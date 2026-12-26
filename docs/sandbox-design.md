@@ -68,7 +68,8 @@ what v1 then added; §2 onwards describes it.
   ([self-hosting: Isolation and its limits](self-hosting.md#isolation-and-its-limits), `runner-pod.yaml.example`).
   Nothing in that profile changes; this design adds Pods beside it.
 - **Production, on .3** ([deployment record](managed-runner-k3s-xfs-deployment.md)):
-  - single-node k3s v1.37;
+  - k3s v1.37, single-node when this was written; since 2026-12-23 the server is `hpc` (192.168.1.12) and .3 an agent
+    ([topology](managed-runner-k3s-xfs-deployment.md#cluster-topology-since-2026-12-23));
   - Ceph Tentacle with two HDD OSDs, pool `kubernetes` at size 2. The OSDs run on **10.66.0.2** (LAN 192.168.1.12),
     not on .3. Since 2026-12-02 there are three monitors: on 192.168.1.12, on .3 itself (192.168.1.11:3300 and :6789)
     and on 10.66.0.4, the apiserver's host. .3's Pods reach the first over the LAN and the last over WireGuard;
@@ -446,8 +447,9 @@ brings more memory with it.
 1. It mounts, under `/.orbit/vol/rootfs`: `proc`; `sysfs`, read-only; `/dev`, bound from the container; a fresh
    `tmpfs` on `/run`; and the container's `/etc/resolv.conf` and `/etc/hosts`, bound over the image's.
 2. **It proves its egress before it accepts any command.** A connection to every target in `sandboxProbeTargets`
-   must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) and the Kubernetes API
-   (6443) on the node's private and public addresses, the Ceph monitors (on .3, 192.168.1.11:3300 and :6789,
+   must be refused. These are `host:port` pairs known to listen, such as the kubelet (10250) on each node's
+   addresses, the Kubernetes API (6443) on the server node's (in production `hpc`: 192.168.1.12 and 10.66.0.2), the
+   Ceph monitors (on .3, 192.168.1.11:3300 and :6789,
    and on 192.168.1.12; their WireGuard address 10.66.0.2 is refused even unconfined, so it proves nothing) and the
    registry (10.66.0.3:30500). A refusal at an address where nothing listens would prove
    nothing, since an unconfined Pod fails there too. Until they are, `ctl run` answers "the
@@ -743,6 +745,8 @@ from their own terminal (S17) runs for no session.
   - a sandbox is active while the supervisor runs any command or a client is attached;
   - a daemon that detached itself, such as Postgres started with `pg_ctl`, does not count;
   - the session it runs for, if any, also counts while it has a turn running or a job;
+  - a preview's owner reaching it, signed in, counts at their last byte; a public visitor does not
+    ([cloud-services-design.md](cloud-services-design.md) §4.1);
   - a runner that failed, waits for room or went offline (a laptop closed) has no turns, so its sandboxes stop after
     15 minutes rather than holding the cluster's room for 8 hours;
   - each run's idle time is counted from that run's start, so a woken sandbox gets its own 15 minutes.
@@ -1479,8 +1483,9 @@ amendment says so.
 - **`seed: checkout`** needs nothing new: the runner watches for `SEEDING` for up to 2 hours (§7.1).
 - **Commands.** `orbit sandbox exec`, `cp` and `bg_run {sandbox}` refuse a queued sandbox as they refuse any that is
   not running (409 `SANDBOX_NOT_RUNNING`), in words that say why: "The sandbox is queued for room on Orbit Cloud:
-  only a running sandbox takes commands." `orbit sandbox exec` and `bg_run {sandbox}` first wait through the states
-  that have a deadline on the way up (§6: `RESOLVING` to `STARTING`, `SEEDING`, `WAKING`), then run the command.
+  only a running sandbox takes commands." `orbit sandbox exec` and `bg_run {sandbox}` first wait, for up to 2 hours,
+  while the sandbox is queued or on its way up (§6: `QUEUED`, `RESOLVING` to `STARTING`, `SEEDING`, `WAKING`), then
+  run the command.
 
 ### 16.2 Order and fairness
 

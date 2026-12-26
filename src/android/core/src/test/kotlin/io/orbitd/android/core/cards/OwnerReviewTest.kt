@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -112,6 +114,23 @@ class OwnerReviewTest {
         }
         assertEquals("Not recorded", OwnerReview.refusalTitle("FORBIDDEN"))
         assertEquals("Not recorded", OwnerReview.refusalTitle(null))
+    }
+
+    /** The same words in Chinese, off the catalog the web draws them from. */
+    @Test fun theWordsInTheReadersLanguage() {
+        val zh = OwnerReviewWords(OrbitL10n(UiLanguage.ZH_HANS))
+        assertEquals("未记录：此卡片已过期", zh.refusalTitle("OWNER_CONFIRMATION_STALE"))
+        assertEquals("未记录", zh.refusalTitle(null))
+        assertEquals("30 分钟", zh.windowWords(1800))
+        assertEquals("1 小时 30 分钟", zh.windowWords(5400))
+        assertEquals("30 分钟内没有回答。只有完成此工作的代理检查过。", zh.notReviewedNote("TIMED_OUT", 1800))
+        assertEquals("你已确认完成 · 16:00", zh.receiptLine(buildJsonObject { put("decision", "CONFIRM") }, "16:00"))
+        val under = buildJsonObject {
+            put("state", "UNDER_REVIEW"); put("reviewId", "r1"); put("since", "2026-10-09T00:05:00Z"); put("dueAt", JsonNull)
+            put("windowSeconds", 1800); putJsonObject("reviewer") { put("title", "Reviewer A") }
+        }
+        val bar = zh.bar(under, OwnerReview.Place.CARD) { "8:05" }
+        assertEquals(listOf("自 8:05 起审查中", "审查完成后 Orbit 会询问你。你现在仍可确认。"), bar.lines.map { it.text })
     }
 
     /** Reopen task is offered under a receipt once the task has settled. */

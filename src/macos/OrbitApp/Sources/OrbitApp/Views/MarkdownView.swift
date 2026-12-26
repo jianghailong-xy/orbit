@@ -1032,6 +1032,7 @@ private struct MarkdownFileLinkView: View {
     @Environment(\.sessionImagePreview) private var sessionPreview
     @Environment(\.previewOwnerID) private var ownerID
     @Environment(\.openTextFilePreview) private var openTextFilePreview
+    @Environment(\.l10n) private var l10n
     private var store: AttachmentImageStore? { envStore ?? app?.consoleRegistry?.attachments }
     @Namespace private var previewNS
     @State private var previewTarget: ImagePreviewTarget?
@@ -1129,7 +1130,7 @@ private struct MarkdownFileLinkView: View {
             } else if let expired {
                 card
                     .accessibilityLabel(fileName)
-                    .accessibilityHint(EvidenceFiles.expiredLine(expired.expiredAt))
+                    .accessibilityHint(EvidenceFiles.expiredLine(expired.expiredAt, l10n: l10n))
             } else {
                 card
                     .accessibilityLabel(fileName)
@@ -1214,7 +1215,7 @@ private struct MarkdownFileLinkView: View {
                     .foregroundStyle(isOpenInPanel && image == nil ? OrbitTokens.Palette.brand : Color.primary)
                     #endif
                 if let expired {
-                    Text(EvidenceFiles.expiredLine(expired.expiredAt))
+                    Text(EvidenceFiles.expiredLine(expired.expiredAt, l10n: l10n))
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                 } else if canFetch {

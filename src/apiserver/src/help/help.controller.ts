@@ -21,6 +21,7 @@ import {
 } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { AuthUser } from '../common/current-user.decorator';
+import { humanErrorBody } from '../common/human-error';
 import { PrismaService } from '../prisma/prisma.service';
 import { HelpLibrary } from './help-library';
 import { Reads } from '../auth/owner-actor-reads.decorator';
@@ -66,7 +67,10 @@ export class HelpController {
   /** `?lang=<HELP_LANGUAGES code>`: the language the reader asked for; absent is English. */
   private language(raw: unknown): HelpLanguage {
     if (raw === undefined) return DEFAULT_HELP_LANGUAGE;
-    if (!isHelpLanguage(raw)) throw new BadRequestException(`unknown help language: ${String(raw)}`);
+    if (!isHelpLanguage(raw)) {
+      const language = String(raw);
+      throw new BadRequestException(humanErrorBody(`unknown help language: ${language}`, 'server.errHelpUnknownLanguage', { language }));
+    }
     return raw;
   }
 
@@ -84,7 +88,7 @@ export class HelpController {
     @Query('lang') lang: unknown,
   ): Promise<HelpArticle> {
     const article = this.library.article(slug, await this.admin(req), this.language(lang));
-    if (!article) throw new NotFoundException('no such help article');
+    if (!article) throw new NotFoundException(humanErrorBody('no such help article', 'server.errHelpArticleNotFound'));
     return article;
   }
 

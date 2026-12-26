@@ -51,7 +51,7 @@ function stubDeepSeek() {
   globalThis.fetch = (async (_url: string, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
     const system = body.messages.find((m) => m.role === 'system')!.content;
-    const text = body.messages.find((m) => m.role === 'user')!.content;
+    const text = body.messages.find((m) => m.role === 'user')!.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1');
     deepSeek.calls.push(text);
     const [, from, into] = /from (.+?) into (.+?)\. The message/.exec(system)!;
     deepSeek.pairs.push(`${from} -> ${into}`);

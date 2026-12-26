@@ -12,38 +12,64 @@ import Foundation
 
 /// Every sentence the article pages say. The web's constant each one mirrors is named beside it.
 public enum WikiArticleCopy {
-    public static let contents = "Contents"                              // WIKI_CONTENTS
-    public static let home = "Home"                                      // WIKI_DIRECTORY_HOME
-    public static let browse = "Browse by category"                      // WIKI_BROWSE
-    public static let azIndex = "A–Z index"                              // WIKI_AZ_INDEX
+    public static func contents(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.contents) }
+    public static var contents: String { contents(OrbitL10n(.en)) }                                        // WIKI_CONTENTS
+    public static func home(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.directoryHome) }
+    public static var home: String { home(OrbitL10n(.en)) }                                                // WIKI_DIRECTORY_HOME
+    public static func browse(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.browse) }
+    public static var browse: String { browse(OrbitL10n(.en)) }                                            // WIKI_BROWSE
+    public static func azIndex(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.azIndex) }
+    public static var azIndex: String { azIndex(OrbitL10n(.en)) }                                          // WIKI_AZ_INDEX
     /// The heading over topics no category has been given.
-    public static let other = "Other"                                    // WIKI_OTHER_TOPICS
-    public static let footnotes = "Footnotes"                            // WIKI_FOOTNOTES
-    public static let entries = "Entries"                                // WIKI_ARTICLE_ENTRIES
-    public static let footnoteGone = "This entry is no longer in the wiki."   // WIKI_FOOTNOTE_GONE
-    public static let openEntry = "Open entry"                           // WIKI_ACTION_OPEN
-    public static let topicOverview = "Topic overview"                   // WIKI_TOPIC_OVERVIEW
-    public static let noArticleYet = "No article yet. The maintenance run writes one once this topic has entries."
-    public static let noArticles = "No article has been written yet. The maintenance run writes one for each topic that has entries."
+    public static func other(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.otherTopics) }
+    public static var other: String { other(OrbitL10n(.en)) }                                              // WIKI_OTHER_TOPICS
+    public static func footnotes(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.footnotes) }
+    public static var footnotes: String { footnotes(OrbitL10n(.en)) }                                      // WIKI_FOOTNOTES
+    public static func entries(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.articleEntries) }
+    public static var entries: String { entries(OrbitL10n(.en)) }                                          // WIKI_ARTICLE_ENTRIES
+    public static func footnoteGone(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.footnoteGone) }
+    public static var footnoteGone: String { footnoteGone(OrbitL10n(.en)) }                                // WIKI_FOOTNOTE_GONE
+    public static func openEntry(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.actionOpen) }
+    public static var openEntry: String { openEntry(OrbitL10n(.en)) }                                      // WIKI_ACTION_OPEN
+    public static func topicOverview(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.topicOverview) }
+    public static var topicOverview: String { topicOverview(OrbitL10n(.en)) }                              // WIKI_TOPIC_OVERVIEW
+    public static func noArticleYet(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noArticleYet) }
+    public static var noArticleYet: String { noArticleYet(OrbitL10n(.en)) }
+    public static func noArticles(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noArticles) }
+    public static var noArticles: String { noArticles(OrbitL10n(.en)) }
     /// A topic nothing files itself under yet (`WIKI_TOPIC_MISSING`).
-    public static let noTopicEntries = "No entry in this space carries that topic."
+    public static func noTopicEntries(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.topicMissing) }
+    public static var noTopicEntries: String { noTopicEntries(OrbitL10n(.en)) }
 
     /// The topic page's kind groups (`WIKI_TOPIC_GROUPS`), which an article's entries are drawn in.
-    public static let groupPrinciples = "Principles & conventions"       // WIKI_GROUP_PRINCIPLES
-    public static let groupDecisions = "Decisions"                       // WIKI_GROUP_DECISIONS
-    public static let groupPitfalls = "Pitfalls"                         // WIKI_GROUP_PITFALLS
-    public static let groupRecipes = "Recipes"                           // WIKI_GROUP_RECIPES
-    public static let groupConcepts = "Concepts"                         // WIKI_GROUP_CONCEPTS
-    public static let notePrinciples = "What every task in this topic starts from"
-    public static let noteDecisions = "Active decisions, newest first"
-    public static let notePitfalls = "Traps a run has actually hit, with the way out"
-    public static let noteRecipes = "Steps that worked, with how to check them"
-    public static let noteConcepts = "The words this topic uses, defined once"
-    public static func showMore(_ count: Int) -> String { "Show \(count) more" }   // wikiShowMore
-    public static let showLess = "Show less"                             // WIKI_SHOW_LESS
+    public static func groupPrinciples(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.groupPrinciples) }
+    public static var groupPrinciples: String { groupPrinciples(OrbitL10n(.en)) }                          // WIKI_GROUP_PRINCIPLES
+    public static func groupDecisions(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.groupDecisions) }
+    public static var groupDecisions: String { groupDecisions(OrbitL10n(.en)) }                            // WIKI_GROUP_DECISIONS
+    public static func groupPitfalls(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.groupPitfalls) }
+    public static var groupPitfalls: String { groupPitfalls(OrbitL10n(.en)) }                              // WIKI_GROUP_PITFALLS
+    public static func groupRecipes(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.groupRecipes) }
+    public static var groupRecipes: String { groupRecipes(OrbitL10n(.en)) }                                // WIKI_GROUP_RECIPES
+    public static func groupConcepts(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.groupConcepts) }
+    public static var groupConcepts: String { groupConcepts(OrbitL10n(.en)) }                              // WIKI_GROUP_CONCEPTS
+    public static func notePrinciples(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.groupNotePrinciples) }
+    public static var notePrinciples: String { notePrinciples(OrbitL10n(.en)) }
+    public static func noteDecisions(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.groupNoteDecisions) }
+    public static var noteDecisions: String { noteDecisions(OrbitL10n(.en)) }
+    public static func notePitfalls(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.groupNotePitfalls) }
+    public static var notePitfalls: String { notePitfalls(OrbitL10n(.en)) }
+    public static func noteRecipes(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.groupNoteRecipes) }
+    public static var noteRecipes: String { noteRecipes(OrbitL10n(.en)) }
+    public static func noteConcepts(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.groupNoteConcepts) }
+    public static var noteConcepts: String { noteConcepts(OrbitL10n(.en)) }
+    public static func showMore(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.showMore, ["count": .number(count)])
+    }
+    public static func showLess(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.showLess) }
+    public static var showLess: String { showLess(OrbitL10n(.en)) }                                        // WIKI_SHOW_LESS
 
     /// A count as the pages print it: `11,689` (`wikiCount`).
-    public static func count(_ value: Int) -> String {
+    public static func count(_ value: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let digits = String(abs(value))
         var out = ""
         for (i, digit) in digits.enumerated() {
@@ -53,18 +79,28 @@ public enum WikiArticleCopy {
         return value < 0 ? "-" + out : out
     }
 
-    public static func entriesCited(_ count: Int) -> String { "\(count) \(count == 1 ? "entry" : "entries") cited" }
+    public static func entriesCited(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.entriesCited, ["count": .number(count)])
+    }
     /// What the list under an article is, in mock 13's words: the entries its read says it was written
     /// from (`entryIds`), by kind (`wikiArticleEntriesHint`).
-    public static func entriesHint(_ n: Int) -> String { "the \(count(n)) this article is written from, by kind" }
-    public static func articleCount(_ n: Int) -> String { "\(count(n)) \(n == 1 ? "article" : "articles")" }
-    public static func entryCount(_ n: Int) -> String { "\(count(n)) \(n == 1 ? "entry" : "entries")" }
-    public static func topicCount(_ n: Int) -> String { "\(count(n)) \(n == 1 ? "topic" : "topics")" }
+    public static func entriesHint(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.articleEntriesHint, ["count": .text(count(n, l10n: l10n))])
+    }
+    public static func articleCount(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.articleCount, ["count": .number(n), "formatted": .text(count(n, l10n: l10n))])
+    }
+    public static func entryCount(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.entryCount, ["count": .number(n), "formatted": .text(count(n, l10n: l10n))])
+    }
+    public static func topicCount(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.topicCount, ["count": .number(n), "formatted": .text(count(n, l10n: l10n))])
+    }
 
     /// The entry card's last line: what backs it (`wikiSourcesLine`).
-    public static func sourcesLine(sources: Int, sessions: Int) -> String {
-        var parts = ["\(sources) \(sources == 1 ? "source" : "sources")"]
-        if sessions > 0 { parts.append("\(sessions) \(sessions == 1 ? "session" : "sessions")") }
+    public static func sourcesLine(sources: Int, sessions: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var parts = [l10n.t(OrbitL10n.Wiki.sourceCount, ["count": .number(sources)])]
+        if sessions > 0 { parts.append(l10n.t(OrbitL10n.Wiki.sessionCount, ["count": .number(sessions)])) }
         return parts.joined(separator: " · ")
     }
 
@@ -72,26 +108,34 @@ public enum WikiArticleCopy {
     public static func noteLabel(_ n: Int) -> String { "[\(n)]" }
 
     /// Browse's lines (`wikiBrowseSummary`, `wikiCategorySummary`, `wikiBrowseTopicLine`, `wikiMoreArticles`).
-    public static func browseSummary(articles: Int, topics: Int, entries: Int) -> String {
-        "\(articleCount(articles)) · \(topicCount(topics)) · \(entryCount(entries))"
+    public static func browseSummary(articles: Int, topics: Int, entries: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(articleCount(articles, l10n: l10n)) · \(topicCount(topics, l10n: l10n)) · \(entryCount(entries, l10n: l10n))"
     }
-    public static func categorySummary(topics: Int, articles: Int, entries: Int) -> String {
-        "\(topicCount(topics)) · \(articleCount(articles)) · \(entryCount(entries))"
+    public static func categorySummary(topics: Int, articles: Int, entries: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(topicCount(topics, l10n: l10n)) · \(articleCount(articles, l10n: l10n)) · \(entryCount(entries, l10n: l10n))"
     }
-    public static func browseTopicLine(entries: Int, articles: Int) -> String {
-        "\(entryCount(entries)) · \(articleCount(articles))"
+    public static func browseTopicLine(entries: Int, articles: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(entryCount(entries, l10n: l10n)) · \(articleCount(articles, l10n: l10n))"
     }
-    public static func moreArticles(_ n: Int) -> String { "\(n) more" }
+    public static func moreArticles(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.moreArticles, ["count": .number(n)])
+    }
 
     /// The index's line under its title (`wikiIndexSummary`).
-    public static func indexSummary(_ n: Int) -> String { "\(articleCount(n)) by title · Chinese titles by pinyin" }
+    public static func indexSummary(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.indexSummary, ["articles": .text(articleCount(n, l10n: l10n))])
+    }
 
     /// An article's head line (`wikiArticleUpdated`): the day it was written, the ref it was written
     /// at, and how many entries it was written from.
-    public static func updated(generatedAt: String?, ref: String?, entryCount n: Int, timeZone: TimeZone = .current) -> String {
-        let day = generatedAt.flatMap { WikiModeLogic.monthDay($0, timeZone: timeZone) } ?? ""
-        let at = ref.map { " at \(WikiLogic.shortSha($0))" } ?? ""
-        return "Updated \(day)\(at) · written by \(WikiCopy.historyMaintenance) from \(count(n)) \(n == 1 ? "entry" : "entries")"
+    public static func updated(generatedAt: String?, ref: String?, entryCount n: Int, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let day = generatedAt.flatMap { WikiModeLogic.monthDay($0, timeZone: timeZone, l10n: l10n) } ?? ""
+        let by = WikiCopy.historyMaintenance(l10n)
+        let entries = entryCount(n, l10n: l10n)
+        if let ref {
+            return l10n.t(OrbitL10n.Wiki.articleUpdatedAt, ["day": .text(day), "ref": .text(WikiLogic.shortSha(ref)), "by": .text(by), "entries": .text(entries)])
+        }
+        return l10n.t(OrbitL10n.Wiki.articleUpdated, ["day": .text(day), "by": .text(by), "entries": .text(entries)])
     }
 }
 
@@ -138,7 +182,7 @@ public enum WikiArticleLogic {
     /// The directory's groups (`wikiDirectoryGroups`): the server's categories in its order, under its
     /// titles, with their topics, a category with no topic left out, and the uncategorized last under
     /// `Other` — keyed with the empty string, which no category of the server's is.
-    public static func directoryGroups(_ directory: WikiArticleDirectory) -> [DirectoryGroup] {
+    public static func directoryGroups(_ directory: WikiArticleDirectory, l10n: OrbitL10n = OrbitL10n(.en)) -> [DirectoryGroup] {
         func row(_ topic: WikiArticleDirectory.Topic) -> DirectoryTopic {
             let title = topic.title.flatMap { $0.isEmpty ? nil : $0 } ?? topic.slug
             return DirectoryTopic(slug: topic.slug, title: title, count: topic.article.map { $0.entryCount ?? 0 },
@@ -152,7 +196,7 @@ public enum WikiArticleLogic {
         }
         let other = directory.uncategorized ?? []
         if !other.isEmpty {
-            groups.append(DirectoryGroup(key: "", title: WikiArticleCopy.other, topics: other.map(row)))
+            groups.append(DirectoryGroup(key: "", title: WikiArticleCopy.other(l10n), topics: other.map(row)))
         }
         return groups
     }
@@ -182,10 +226,10 @@ public enum WikiArticleLogic {
 
     /// Browse by category (`wikiBrowseCategories`): every group of the directory with its topics'
     /// counts summed — a topic's articles are its own and its subtopic parts.
-    public static func browseCategories(_ directory: WikiArticleDirectory) -> [BrowseCategory] {
+    public static func browseCategories(_ directory: WikiArticleDirectory, l10n: OrbitL10n = OrbitL10n(.en)) -> [BrowseCategory] {
         let all = (directory.categories ?? []).flatMap { $0.topics ?? [] } + (directory.uncategorized ?? [])
         let bySlug = Dictionary(all.map { ($0.slug, $0) }, uniquingKeysWith: { first, _ in first })
-        return directoryGroups(directory).map { group in
+        return directoryGroups(directory, l10n: l10n).map { group in
             let rows = group.topics.compactMap { row -> BrowseTopic? in
                 guard let topic = bySlug[row.slug] else { return nil }
                 let parts = topic.parts ?? []
@@ -256,9 +300,9 @@ public enum WikiArticleLogic {
     }
 
     /// An index row's second line (`wikiIndexMeta`): its topic and entries, or `Topic overview`.
-    public static func indexMeta(_ item: WikiArticleIndex.Item) -> String {
-        if item.part == 0 { return WikiArticleCopy.topicOverview }
-        return "\(item.topic.title ?? item.topic.slug) · \(WikiArticleCopy.entryCount(item.entryCount ?? 0))"
+    public static func indexMeta(_ item: WikiArticleIndex.Item, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if item.part == 0 { return WikiArticleCopy.topicOverview(l10n) }
+        return "\(item.topic.title ?? item.topic.slug) · \(WikiArticleCopy.entryCount(item.entryCount ?? 0, l10n: l10n))"
     }
 
     // MARK: one article
@@ -320,18 +364,18 @@ public enum WikiArticleLogic {
     }
 
     /// The kinds an article's tags count, in the registry's order (`wikiArticleKindTags`).
-    private static let kindPlurals: [(WikiEntryKind, String, String)] = [
-        (.principle, "principle", "principles"), (.convention, "convention", "conventions"),
-        (.decision, "decision", "decisions"), (.pitfall, "pitfall", "pitfalls"),
-        (.recipe, "recipe", "recipes"), (.concept, "concept", "concepts"),
-        (.assumption, "assumption", "assumptions"),
+    private static let kindCountKeys: [(WikiEntryKind, String)] = [
+        (.principle, OrbitL10n.Wiki.kindCountPrinciple), (.convention, OrbitL10n.Wiki.kindCountConvention),
+        (.decision, OrbitL10n.Wiki.kindCountDecision), (.pitfall, OrbitL10n.Wiki.kindCountPitfall),
+        (.recipe, OrbitL10n.Wiki.kindCountRecipe), (.concept, OrbitL10n.Wiki.kindCountConcept),
+        (.assumption, OrbitL10n.Wiki.kindCountAssumption),
     ]
 
     /// The tags after the category and the topic: how many entries of each kind the list holds.
-    public static func kindTags(_ kinds: [WikiEntryKind?]) -> [String] {
-        kindPlurals.compactMap { kind, one, many in
+    public static func kindTags(_ kinds: [WikiEntryKind?], l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
+        kindCountKeys.compactMap { kind, key in
             let n = kinds.filter { $0 == kind }.count
-            return n == 0 ? nil : "\(WikiArticleCopy.count(n)) \(n == 1 ? one : many)"
+            return n == 0 ? nil : l10n.t(key, ["count": .number(n), "formatted": .text(WikiArticleCopy.count(n, l10n: l10n))])
         }
     }
 
@@ -345,20 +389,25 @@ public enum WikiArticleLogic {
 
     /// The groups the entries under an article are drawn in (`WIKI_TOPIC_GROUPS`): principles and
     /// conventions together, then one kind each.
-    public static let entryGroupKinds: [(title: String, note: String, kinds: [WikiEntryKind])] = [
-        (WikiArticleCopy.groupPrinciples, WikiArticleCopy.notePrinciples, [.principle, .convention]),
-        (WikiArticleCopy.groupDecisions, WikiArticleCopy.noteDecisions, [.decision]),
-        (WikiArticleCopy.groupPitfalls, WikiArticleCopy.notePitfalls, [.pitfall]),
-        (WikiArticleCopy.groupRecipes, WikiArticleCopy.noteRecipes, [.recipe]),
-        (WikiArticleCopy.groupConcepts, WikiArticleCopy.noteConcepts, [.concept]),
-    ]
+    public static func entryGroupKinds(_ l10n: OrbitL10n) -> [(title: String, note: String, kinds: [WikiEntryKind])] {
+        [
+            (WikiArticleCopy.groupPrinciples(l10n), WikiArticleCopy.notePrinciples(l10n), [.principle, .convention]),
+            (WikiArticleCopy.groupDecisions(l10n), WikiArticleCopy.noteDecisions(l10n), [.decision]),
+            (WikiArticleCopy.groupPitfalls(l10n), WikiArticleCopy.notePitfalls(l10n), [.pitfall]),
+            (WikiArticleCopy.groupRecipes(l10n), WikiArticleCopy.noteRecipes(l10n), [.recipe]),
+            (WikiArticleCopy.groupConcepts(l10n), WikiArticleCopy.noteConcepts(l10n), [.concept]),
+        ]
+    }
+    public static var entryGroupKinds: [(title: String, note: String, kinds: [WikiEntryKind])] {
+        entryGroupKinds(OrbitL10n(.en))
+    }
 
     /// An article's entries by kind (`wikiArticleGroups`): each group leads with the entries the
     /// article cites, in footnote order, then the rest newest first; an empty group is left out.
-    public static func entryGroups(_ entries: [WikiEntry], cited: [String]) -> [EntryGroup] {
+    public static func entryGroups(_ entries: [WikiEntry], cited: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> [EntryGroup] {
         var rank: [String: Int] = [:]
         for (i, id) in cited.enumerated() where rank[PublicID.storageKey(id)] == nil { rank[PublicID.storageKey(id)] = i }
-        return entryGroupKinds.compactMap { group in
+        return entryGroupKinds(l10n).compactMap { group in
             let held = entries.filter { $0.kind.map(group.kinds.contains) ?? false }
             let first = held.filter { rank[PublicID.storageKey($0.id)] != nil }
                 .sorted { rank[PublicID.storageKey($0.id)]! < rank[PublicID.storageKey($1.id)]! }

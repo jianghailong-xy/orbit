@@ -477,6 +477,8 @@ func orbitTopLevelCommands(t *testing.T) []string {
 func TestEveryOrbitCommandIsPreApprovedOrExcludedWithAReason(t *testing.T) {
 	// On the Orbit Cloud runner, the one place browser_request_sign_in is offered and pre-approved.
 	t.Setenv(envManagedRunnerGeneration, "3")
+	t.Setenv(envPreview, "on")
+	t.Setenv(envServices, "on")
 	rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, true), "\n")
 	catalogWords := map[string]bool{}
 	for _, op := range operationCatalog().Ops {
@@ -548,10 +550,15 @@ func TestSandboxCommandsArePreApprovedOnlyWhileTheSwitchIsOn(t *testing.T) {
 			control = append(control, cli.words)
 		}
 	}
-	if strings.Join(control, ", ") != "sandbox create, sandbox delete, sandbox extend, sandbox list, sandbox mount, sandbox stop, sandbox unmount, sandbox wake" {
+	if strings.Join(control, ", ") != "sandbox create, sandbox delete, sandbox expose, sandbox extend, sandbox list, sandbox mount, sandbox stop, sandbox unexpose, sandbox unmount, sandbox wake" {
 		t.Fatalf("unexpected sandbox control commands: %q", control)
 	}
 	for _, on := range []bool{true, false} {
+		if on {
+			t.Setenv(envPreview, "on")
+		} else {
+			t.Setenv(envPreview, "off")
+		}
 		rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, on), "\n")
 		for _, words := range control {
 			if !strings.HasPrefix(words, "sandbox ") {
@@ -562,6 +569,41 @@ func TestSandboxCommandsArePreApprovedOnlyWhileTheSwitchIsOn(t *testing.T) {
 			}
 		}
 		for _, never := range []string{" sandbox exec", " sandbox cp", " sandbox *)", " sandbox)"} {
+			if strings.Contains(rules, never) {
+				t.Errorf("switch on=%v: a rule pre-approves%s", on, never)
+			}
+		}
+	}
+}
+
+// The hosted services' commands are pre-approved only while ORBIT_SERVICES is on, each as its own rule.
+// Nothing ever pre-approves `orbit service exec`, `orbit service cp`, or the whole of `orbit service`.
+func TestServiceCommandsArePreApprovedOnlyWhileTheSwitchIsOn(t *testing.T) {
+	var control []string
+	for _, cli := range orbitCLICommands() {
+		if cli.service {
+			control = append(control, cli.words)
+		}
+	}
+	if strings.Join(control, ", ") != "service create, service delete, service deploy, service get, service list, service logs, service restart, service secret-request, service start, service stop" {
+		t.Fatalf("unexpected service control commands: %q", control)
+	}
+	for _, on := range []bool{true, false} {
+		if on {
+			t.Setenv(envServices, "on")
+		} else {
+			t.Setenv(envServices, "off")
+		}
+		rules := strings.Join(orbitCLIAllowedTools(capabilityTestExe, true, true, true), "\n")
+		for _, words := range control {
+			if !strings.HasPrefix(words, "service ") {
+				t.Errorf("%q is a service command outside `orbit service`", words)
+			}
+			if got := strings.Contains(rules, "Bash("+capabilityTestExe+" "+words+" *)"); got != on {
+				t.Errorf("switch on=%v: `orbit %s` pre-approved=%v", on, words, got)
+			}
+		}
+		for _, never := range []string{" service exec", " service cp", " service *)", " service)"} {
 			if strings.Contains(rules, never) {
 				t.Errorf("switch on=%v: a rule pre-approves%s", on, never)
 			}

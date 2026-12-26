@@ -20,16 +20,16 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import io.orbitd.android.R
-import io.orbitd.android.composer.CoordinatorHandoffCopy
-import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.cards.ReaderSide
 import io.orbitd.android.cards.WaitingBelow
 import io.orbitd.android.cards.drawable
 import io.orbitd.android.core.cards.InteractionCard
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.core.cards.transcriptCards
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.translation.TranslationShown
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -201,8 +201,9 @@ internal fun rememberStuckQuestion(rows: List<TranscriptRow>, list: LazyListStat
 @Composable
 internal fun QuestionCapsule(row: TranscriptRow, jump: (TranscriptRow) -> Unit) {
     val text = remember(row) { StickySummary.words(row.event) }
+    val label = LocalOrbitL10n.current.t(Sessions.transcriptJumpToQuestion)
     Row(Modifier.widthIn(max = 260.dp).height(SESSION_HEADER_PILL_HEIGHT).sessionHeaderPillSurface(CircleShape)
-        .clickable(role = Role.Button) { jump(row) }.semantics { contentDescription = "Jump to your last question" }
+        .clickable(role = Role.Button) { jump(row) }.semantics { contentDescription = label }
         .padding(horizontal = 14.dp).testTag("question-capsule"),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(StickySummary.ARROW, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
@@ -218,7 +219,7 @@ internal fun QuestionCapsule(row: TranscriptRow, jump: (TranscriptRow) -> Unit) 
 internal fun HandingOverCapsule() {
     Box(Modifier.height(SESSION_HEADER_PILL_HEIGHT).sessionHeaderPillSurface(CircleShape)
         .padding(horizontal = 14.dp).testTag("handing-over-capsule"), contentAlignment = Alignment.Center) {
-        Text(CoordinatorHandoffCopy.BADGE_HANDING_OVER, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(LocalOrbitL10n.current.t(Sessions.consoleHandoffBadge), color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -235,7 +236,7 @@ internal fun WaitingCapsule(here: WaitingBelow, show: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.widthIn(max = 260.dp).height(SESSION_HEADER_PILL_HEIGHT)
         .sessionHeaderPillSurface(CircleShape, borderTint = amber.copy(alpha = 0.35f))
-        .clickable(onClickLabel = NeedsYouLogic.belowHint, role = Role.Button, onClick = show)
+        .clickable(onClickLabel = LocalOrbitL10n.current.t(Sessions.ownerRequestShowsWaitingHere), role = Role.Button, onClick = show)
         .padding(start = 10.dp, end = 12.dp).testTag("waiting-capsule"),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(here.glyph.drawable), null, Modifier.size(20.dp), tint = amber)

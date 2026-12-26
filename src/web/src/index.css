@@ -4094,17 +4094,139 @@ button.toast--pill:focus-visible {
   font-size: 12px;
   font-style: italic;
 }
-.bg-shell-meta {
-  color: var(--text-3);
+.bg-shell-command {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.bg-shell-command > .anticon {
+  flex: none;
+  color: var(--text-3);
+}
+.bg-shell-command-text {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bg-shell-goto {
-  align-self: flex-start;
+.bg-shell-detail .bg-shell-command-less {
   font-size: 12px;
+}
+.bg-shell-goto {
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .bg-shell-id.is-in-details {
+    display: none;
+  }
+}
+/* A background process's output, in its row above and on its Job card (components/JobOutput.tsx): a
+   window of 8 lines, 6 on a phone, so an opened row fits the list's own height; taller on the card. */
+.job-out {
+  position: relative;
+  padding: 6px 0;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+}
+.job-out-lines {
+  max-height: calc(8 * 17.6px);
+  margin: 0;
+  padding: 0 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 17.6px;
+}
+@media (max-width: 600px) {
+  .job-out-lines {
+    max-height: calc(6 * 17.6px);
+  }
+}
+.job-out.is-tall .job-out-lines {
+  max-height: 480px;
+}
+.job-out-line {
+  min-height: 17.6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.job-out-line:last-child {
+  color: var(--text-1);
+}
+.job-out-note,
+.job-out-alike,
+.job-out-fold {
+  color: var(--text-3);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+.job-out-note {
+  white-space: normal;
+}
+.job-out-alike,
+.job-out-fold {
+  margin-left: 10px;
+  user-select: none;
+}
+.job-out-fold {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11px;
+  line-height: inherit;
+  cursor: pointer;
+}
+.job-out-fold:hover {
+  color: var(--text-1);
+}
+.job-out-say,
+.job-out-why {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.job-out-say {
+  padding: 0 10px;
+}
+.job-out-newest {
+  position: absolute;
+  right: 14px;
+  bottom: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: var(--brand);
+  font-size: 11px;
+  cursor: pointer;
+}
+.job-out-foot {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.job-out-foot > .is-warn {
+  color: var(--warning);
+}
+.job-out-actions {
+  flex: none;
+  margin-left: auto;
+}
+.chat-job-detail > .job-out-foot {
+  margin-top: 6px;
 }
 /* The Tasks card (SessionCreatedTasksStrip.tsx) sits in the tray's shell above; these are
    only what a task list adds to it. Collapsed, the title never wraps and stays whole: beside a lone
@@ -6840,6 +6962,13 @@ button.toast--pill:focus-visible {
   left: -10px;
   right: -10px;
 }
+/* A folder row's target ends at the row's edges. Past them it took the clicks of the row below, and grew an open
+   folder's pinned layer by 8px, which Chrome could show as a black bar over the first session. */
+.session-folder-more::before {
+  top: -9px;
+  bottom: -9px;
+  right: -4px;
+}
 .session-kebab:hover {
   background: var(--bg-hover-strong);
   color: var(--text-1);
@@ -7070,17 +7199,17 @@ body.dragging-session-global {
   line-height: 18px;
 }
 /* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the triangle before the icon
-   opens it, the rest of the row still opens its page. Its box is 32px, reaching left to the row's edge
-   (owner 2026-12-21: 24px was easy to miss), with the triangle centred where a session row's icon is. Its rows
-   are the list's own session and project rows, moved in so their icon sits under the folder's and their title
-   under its name. */
+   opens it, the rest of the row still opens its page. Its box is 32px wide and the row's height, reaching left to
+   the row's edge (owner 2026-12-21: 24px was easy to miss; 2026-12-25: so was 32px of the row's 44), with the
+   triangle centred where a session row's icon is. Its rows are the list's own session and project rows, moved in
+   so their icon sits under the folder's and their title under its name. */
 .session-folder-toggle {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
+  align-self: stretch;
   width: 32px;
-  height: 32px;
   margin-left: -8px;
   margin-right: -8px;
   padding: 0;
@@ -7090,14 +7219,17 @@ body.dragging-session-global {
   font-size: 9px;
   cursor: pointer;
 }
-/* The 32px box is the target; what hover and focus draw is a 20px box around the triangle, so the light stays small. */
+/* The whole box is the target; what hover and focus draw is a 28px box around the triangle. */
 button.session-folder-toggle {
   position: relative;
 }
 button.session-folder-toggle::before {
   content: '';
   position: absolute;
-  inset: 6px;
+  top: calc(50% - 14px);
+  left: 2px;
+  width: 28px;
+  height: 28px;
   border-radius: 5px;
 }
 .session-folder-toggle .anticon {
@@ -7238,6 +7370,14 @@ button.session-folder-toggle ~ .session-folder-end {
 .session-folder-row.menu-open .session-folder-toggle ~ .session-folder-end {
   display: flex;
 }
+/* Beside a needs-you count the ⋯ takes the count's place, as on a Workspace row, so nothing in the row shifts. */
+button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
+  position: absolute;
+  right: 8px;
+}
+.session-folder-row.menu-open button.session-folder-toggle ~ .session-folder-needs {
+  visibility: hidden;
+}
 .session-folder-chev {
   color: var(--text-4);
   font-size: 10px;
@@ -7266,6 +7406,9 @@ button.session-folder-toggle ~ .session-folder-end {
   }
   .session-folder-row:hover .session-folder-toggle ~ .session-folder-end {
     display: flex;
+  }
+  .session-folder-row:hover button.session-folder-toggle ~ .session-folder-needs {
+    visibility: hidden;
   }
   .session-folder-row:hover .session-folder-chev {
     display: none;
@@ -9899,6 +10042,70 @@ button.composer-usage:focus-visible {
 .chat-mode-line.is-gap,
 .chat-mode-line.is-gap b {
   color: var(--warning);
+}
+/* Sanitized read-only timeline marker summaries on public share pages, guest views, and HTML exports. */
+.timeline-marker-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  margin: 4px 0;
+  border-radius: 8px;
+  background: var(--bg-subtle, rgba(127, 127, 127, 0.06));
+  border: 1px solid var(--border-subtle);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.timeline-marker-kind {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.timeline-marker-summary.is-positive .timeline-marker-kind {
+  color: var(--success, var(--text-2));
+}
+.timeline-marker-summary.is-warning .timeline-marker-kind {
+  color: var(--warning);
+}
+.timeline-marker-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  flex: 1;
+}
+.timeline-marker-title {
+  color: var(--text-1);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.timeline-marker-outcome {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  color: var(--text-2);
+}
+.timeline-marker-summary.is-warning .timeline-marker-outcome {
+  color: var(--warning);
+}
+.timeline-marker-detail {
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.timeline-marker-time {
+  margin-left: auto;
+  padding-left: 8px;
+  flex: none;
+  color: var(--text-4);
+  font-size: 12px;
 }
 /* What is above the loaded window: a page in flight, or the way back to the first message. Sticky
    inside the scroller — it has to stay reachable wherever the reader is, and the top of the content
@@ -19042,6 +19249,9 @@ a.evidence-decision-receipt-title:hover {
   line-height: 1.45;
   color: var(--text-3);
 }
+.tdp-field-note.is-engine {
+  color: var(--text-2);
+}
 .tdp-hint-value {
   display: inline-flex;
   align-items: center;
@@ -26621,6 +26831,271 @@ a.evidence-decision-receipt-title:hover {
   flex: 1;
 }
 
+/* Projects › Brief (docs/mocks/projects-brief/board.png, revision 3). The switch sits beside the
+   title; the title then stops taking the row's free space, and the actions keep the right edge. */
+.projects-title-row-tabs .page-title {
+  flex: none;
+}
+.projects-tab-switch {
+  flex: none;
+}
+.projects-brief {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--text-1);
+}
+.projects-brief-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 6px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.projects-brief-headline {
+  margin: 4px 0 18px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.projects-brief-headline-asking {
+  color: var(--warning);
+}
+.projects-brief-subline {
+  display: block;
+}
+/* Refresh failed: what was last true stays on the page, dimmed under the warning bar. */
+.projects-brief-stale .projects-brief-headline,
+.projects-brief-stale .projects-brief-chips,
+.projects-brief-stale .projects-brief-group {
+  opacity: 0.7;
+}
+.projects-brief-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -8px 0 10px;
+}
+.projects-brief-chip {
+  padding: 1px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.projects-brief-chip-on {
+  border-color: var(--brand-border);
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.projects-brief-group {
+  margin-bottom: 14px;
+}
+.projects-brief-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 18px 0 6px;
+}
+.projects-brief-group-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.projects-brief-count {
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.projects-brief-note {
+  color: var(--text-4);
+  font-size: 12px;
+}
+.projects-brief-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.projects-brief-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+.projects-brief-kind {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.projects-brief-kind-error {
+  color: var(--error);
+}
+.projects-brief-kind-brand {
+  color: var(--brand);
+}
+.projects-brief-kind-warning {
+  color: var(--warning);
+}
+.projects-brief-text {
+  min-width: 0;
+}
+.projects-brief-question {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.projects-brief-context {
+  color: var(--text-3);
+}
+.projects-brief-severity {
+  color: var(--error);
+}
+.projects-brief-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  white-space: nowrap;
+}
+.projects-brief-button {
+  padding: 4px 12px;
+  border: 1px solid var(--brand-border);
+  border-radius: 8px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+.projects-brief-button:hover {
+  color: var(--brand);
+  border-color: var(--brand);
+}
+.projects-brief-secondary,
+.projects-brief-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.projects-brief-secondary {
+  color: var(--text-3);
+}
+.projects-brief-secondary:hover {
+  color: var(--text-1);
+}
+.projects-brief-link {
+  color: var(--brand);
+}
+.projects-brief-group > .projects-brief-link {
+  margin: 8px 6px 0;
+}
+.projects-brief-rest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-top: 22px;
+  padding: 12px 6px;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.projects-brief-rest a {
+  color: var(--brand);
+  text-decoration: none;
+}
+.projects-brief-search-empty {
+  margin: 14px 6px;
+  color: var(--text-3);
+}
+.projects-brief-closing {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 0 6px;
+  color: var(--text-3);
+}
+.projects-brief-checked {
+  flex: none;
+  color: var(--text-4);
+  font-size: 12px;
+}
+.projects-rest-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0 4px;
+  color: var(--text-2);
+}
+
+/* The phone screen of board revision 3: the switch takes a row of its own under the title, and
+   each row stacks its label, question, and context with the short button beside it. */
+.projects-brief-phone .projects-brief-headline {
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+.projects-brief-phone .projects-brief-subline {
+  display: inline;
+  color: var(--text-1);
+}
+.projects-brief-phone .projects-brief-row {
+  display: block;
+  padding: 8px 2px;
+}
+.projects-brief-phone .projects-brief-kind {
+  display: block;
+}
+.projects-brief-phone .projects-brief-question {
+  font-size: 13.5px;
+}
+.projects-brief-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-top: 3px;
+}
+.projects-brief-phone .projects-brief-actions {
+  flex: none;
+  align-items: baseline;
+  margin-left: auto;
+}
+.projects-brief-phone .projects-brief-button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 400;
+}
+.projects-brief-phone .projects-brief-rest {
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.projects-brief-phone .projects-brief-closing {
+  font-size: 12.5px;
+}
+
 /* Projects list rows. Every row is exactly two lines tall — one title, one goal — because the
    goal is truncated by the box rather than by a character count: how many rendered lines 180
    characters occupy depends on how much of them is CJK (a full-width glyph is twice a Latin one),
@@ -26795,6 +27270,16 @@ a.evidence-decision-receipt-title:hover {
 @media (max-width: 640px) {
   .projects-title-actions {
     gap: 2px;
+  }
+  .projects-title-row-tabs {
+    flex-wrap: wrap;
+  }
+  .projects-title-row-tabs .projects-tab-switch {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .projects-tab-switch .orbit-segmented-item {
+    flex: 1;
   }
   .projects-scope-action.orbit-button {
     padding-inline: 8px;
@@ -28732,16 +29217,6 @@ a.evidence-decision-receipt-title:hover {
 .chat-job-output {
   margin-top: 6px;
 }
-.chat-job-output .chat-pre {
-  max-height: 480px;
-  margin: 0 0 4px;
-  padding: 8px 10px;
-  overflow: auto;
-  border-radius: 6px;
-  background: var(--bg-sunken);
-  font-size: 11px;
-  line-height: 1.6;
-}
 .chat-job-detail > .chat-job-wakes {
   margin: 8px 0 0;
 }
@@ -28756,10 +29231,6 @@ a.evidence-decision-receipt-title:hover {
 .chat-job-stop {
   flex: none;
   font-size: 12px;
-}
-.chat-job-detail > .chat-job-stop {
-  display: inline-block;
-  margin-top: 4px;
 }
 /* The folded card's Stop is its hover menu; where nothing hovers (a phone), it stays drawn. */
 .chat-job-stop.is-hover {
@@ -32942,6 +33413,7 @@ button.agent-progress-agent:hover {
   position: sticky; top: 0; z-index: 4; display: flex; justify-content: flex-end;
   gap: 8px; align-items: flex-start;
   pointer-events: none; height: 0; overflow: visible;
+  gap: 8px; align-items: flex-start;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
 /* A phone's search, on the pages that draw no search line. */
@@ -33575,6 +34047,7 @@ button.agent-progress-agent:hover {
   line-height: 1.5;
 }
 .project-done-findings ul { list-style: none; padding: 0; margin: 0; }
+.project-done-no-merge { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
 .project-done-land-action {
   margin-top: 8px;
   width: 100%;
@@ -35173,6 +35646,69 @@ td > .routing-report-tier + .model-routing-flag {
 }
 .sandbox-purged .bg-shell-head:hover {
   background: transparent;
+}
+
+.sandbox-previews {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-left: 10px;
+}
+.sandbox-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--fill-subtle);
+  font-size: 12px;
+}
+.sandbox-preview-port {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.sandbox-preview-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--fill-muted);
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+.sandbox-preview-chip.is-public {
+  background: var(--brand-tint);
+  color: var(--brand-strong);
+}
+.sandbox-preview-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.admin-previews-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.admin-previews-table th,
+.admin-previews-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.admin-previews-table th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.admin-previews-table tr:last-child td {
+  border-bottom: none;
 }
 
 /* A key with no model of its own (docs/mocks/provider-key-no-models): the chip, its row in the Provider

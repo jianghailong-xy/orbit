@@ -120,12 +120,15 @@ final class TasksModel {
         lists.filter(TaskListLogic.listIsCompleted)
     }
 
-    var scopeTitle: String {
+    var scopeTitle: String { scopeTitle(OrbitL10n(.en)) }
+
+    func scopeTitle(_ l10n: OrbitL10n) -> String {
         switch scope {
-        case .all:      return "All tasks"
-        case .unlisted: return "No list"
+        case .all:      return l10n.taskList.allTasks
+        case .unlisted: return l10n.taskList.noList
         case .list(let id):
-            return lists.first(where: { $0.id == id })?.title ?? loadedListTitle ?? "Task List"
+            return lists.first(where: { $0.id == id })?.title ?? loadedListTitle
+                ?? l10n.t(OrbitL10n.Projects.listUntitledList)
         }
     }
 
@@ -1127,8 +1130,11 @@ final class TasksModel {
             // A Run over a task another run already holds is the reported failure, and the refusal
             // names that run — so it is kept whole and read as a way out. Anything this build has
             // no words for still falls through to the sentence the server wrote.
-            if let conflict = TaskRunHandoff.readConflict(error) { runConflict = conflict }
-            else { errorText = friendly(error) }
+            if let conflict = TaskRunHandoff.readConflict(error, l10n: OrbitL10n(UiLanguageCache.resolved(for: api.baseURL))) {
+                runConflict = conflict
+            } else {
+                errorText = friendly(error)
+            }
             return false
         }
     }
@@ -1136,14 +1142,28 @@ final class TasksModel {
     func clearRunConflict() { runConflict = nil }
 
     private func friendly(_ error: Error) -> String {
-        if case APIError.unauthorized = error { return "Session expired — sign in again." }
+        if case APIError.unauthorized = error { return OrbitL10n(.en).t(OrbitL10n.Sessions.listSessionExpired) }
         if case APIError.http(_, let body) = error,
            let body, let data = body.data(using: .utf8),
            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let message = object["message"] as? String, !message.isEmpty {
             return message
         }
-        return "Request failed — check your connection."
+        return OrbitL10n(.en).t(OrbitL10n.Sessions.listRequestFailed)
+    }
+
+    /// `errorText` in the UI language, for a view that draws it: the two sentences this model writes
+    /// itself are translated, and a server's own message is shown as it was sent.
+    func localizedErrorText(_ l10n: OrbitL10n) -> String? {
+        errorText.map { Self.localizedError($0, l10n) }
+    }
+
+    static func localizedError(_ text: String, _ l10n: OrbitL10n) -> String {
+        for key in [OrbitL10n.Sessions.listSessionExpired, OrbitL10n.Sessions.listRequestFailed]
+        where text == OrbitL10n(.en).t(key) {
+            return l10n.t(key)
+        }
+        return text
     }
 
     private func isCancellation(_ error: Error) -> Bool {

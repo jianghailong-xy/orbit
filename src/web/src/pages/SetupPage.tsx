@@ -2,12 +2,14 @@ import { useQuery } from '@tanstack/react-query';
 import type { FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { api, setSession } from '../api';
+import { SignedOutLanguageSwitcher } from '../components/SignedOutLanguageSwitcher';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Field, FieldFeedback } from '../components/ui/Field';
 import { Input } from '../components/ui/Input';
 import { PasswordInput } from '../components/ui/PasswordInput';
 import { useFormFields } from '../components/ui/useFormFields';
+import { useLocale } from '../lib/locale';
 import { firstRunLanding } from '../lib/managedRunner';
 import { setupStatusQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
@@ -32,16 +34,17 @@ const isEmail = (value: string) => value.length <= 320 && EMAIL.test(value);
  * onboarding step.
  */
 export function SetupPage() {
+  const { t } = useLocale();
   const message = useToast();
   const status = useQuery(setupStatusQuery());
   const form = useFormFields(
     EMPTY,
     {
-      email: [(value) => (!value ? 'Please enter Email' : isEmail(value) ? null : 'Email is not a valid email')],
-      password: [(value) => (!value ? 'Please enter Password' : [...value].length < 6 ? 'Password must be at least 6 characters' : null)],
+      email: [(value) => (!value ? t('auth.setupErrorEmailRequired') : isEmail(value) ? null : t('auth.setupErrorEmailInvalid'))],
+      password: [(value) => (!value ? t('auth.setupErrorPasswordRequired') : [...value].length < 6 ? t('auth.setupErrorPasswordShort') : null)],
       confirm: [
-        (value) => (value ? null : 'Please enter Confirm password'),
-        (value, values) => (!value || values.password === value ? null : 'passwords do not match'),
+        (value) => (value ? null : t('auth.setupErrorConfirmRequired')),
+        (value, values) => (!value || values.password === value ? null : t('auth.setupErrorPasswordMismatch')),
       ],
     },
     { confirm: ['password'] },
@@ -67,7 +70,7 @@ export function SetupPage() {
       // server that offers managed runners, at the landing where the one bootstrap started opens).
       location.href = await firstRunLanding();
     } catch (err) {
-      message.error("Couldn't create the account", (err as Error).message);
+      message.error(t('auth.setupCreateFailed'), (err as Error).message);
     }
   };
   // The two password fields show whether their checks passed once they have been checked.
@@ -75,25 +78,27 @@ export function SetupPage() {
     form.checked(name) ? <FieldFeedback status={form.errors[name]?.length ? 'error' : 'success'} /> : undefined;
 
   return (
-    <div style={{ display: 'grid', placeItems: 'center', height: '100vh', background: 'var(--bg-base)' }}>
-      <Card title="🛰 Orbit · First-run setup" style={{ width: 440 }}>
+    <div style={{ display: 'grid', placeItems: 'center', height: '100vh', background: 'var(--bg-base)', position: 'relative' }}>
+      <div style={{ position: 'absolute', top: 16, right: 20 }}>
+        <SignedOutLanguageSwitcher />
+      </div>
+      <Card title={t('auth.setupTitle')} style={{ width: 440 }}>
         <p style={{ margin: '0 0 1em', color: 'var(--text-3)' }}>
-          Create the first account for this deployment. This screen is shown only until the
-          first user exists.
+          {t('auth.setupIntro')}
         </p>
         <form onSubmit={submit}>
-          <Field id="name" label="Name">
+          <Field id="name" label={t('auth.setupName')}>
             {(control) => (
               <Input
                 {...control}
-                placeholder="Defaults to the email name"
+                placeholder={t('auth.setupNamePlaceholder')}
                 autoComplete="name"
                 value={form.values.name}
                 onChange={(e) => form.set('name', e.target.value)}
               />
             )}
           </Field>
-          <Field id="email" label="Email" required errors={form.errors.email}>
+          <Field id="email" label={t('auth.email')} required errors={form.errors.email}>
             {(control) => (
               <Input
                 {...control}
@@ -105,7 +110,7 @@ export function SetupPage() {
               />
             )}
           </Field>
-          <Field id="password" label="Password" required errors={form.errors.password}>
+          <Field id="password" label={t('auth.password')} required errors={form.errors.password}>
             {(control) => (
               <PasswordInput
                 {...control}
@@ -117,7 +122,7 @@ export function SetupPage() {
               />
             )}
           </Field>
-          <Field id="confirm" label="Confirm password" required errors={form.errors.confirm}>
+          <Field id="confirm" label={t('auth.setupConfirmPassword')} required errors={form.errors.confirm}>
             {(control) => (
               <PasswordInput
                 {...control}
@@ -130,7 +135,7 @@ export function SetupPage() {
             )}
           </Field>
           <Button type="submit" variant="primary" style={{ width: '100%' }}>
-            Create account & sign in
+            {t('auth.setupSubmit')}
           </Button>
         </form>
       </Card>

@@ -36,6 +36,9 @@ import { DriveQuotaService } from '../drive/drive-quota.service';
 import { WELCOME } from '../email/email-outbox';
 import { deleteAccountSandboxRows, purgeAccountSandboxes } from '../managed-runners/sandbox-account-deletion';
 import { wakeAllowanceHeldSandboxes } from '../managed-runners/managed-sandbox-capacity';
+import { deleteAccountServiceRows, purgeAccountServices } from '../managed-runners/service-account-deletion';
+import type { ServiceLifecycle } from '../managed-runners/service-lifecycle';
+import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminRoleGuard } from './admin-role.guard';
@@ -97,6 +100,7 @@ export class AdminController {
     @Optional() private readonly driveQuota?: DriveQuotaService,
     // ManagedRunnerModule provides it, null where this server has no sandbox runtime.
     @Optional() @Inject(SANDBOX_RUNTIME) private readonly sandboxes?: SandboxRuntime | null,
+    @Optional() @Inject(SERVICE_LIFECYCLE) private readonly services?: ServiceLifecycle | null,
   ) {}
 
   /**
@@ -209,12 +213,18 @@ export class AdminController {
       if (admins <= 1) throw new BadRequestException('cannot delete the last admin');
     }
     await refuseLastTeamOwner(this.prisma, id);
-    if ((await this.prisma.managedSandbox.count({ where: { accountId: id } })) > 0) {
+    const [sandboxes, services] = await Promise.all([
+      this.prisma.managedSandbox.count({ where: { accountId: id } }),
+      this.prisma.managedService.count({ where: { accountId: id } }),
+    ]);
+    if (sandboxes || services) {
       if (!(await this.deletableWithoutSandboxes(id))) throw stillOwns();
+      await purgeAccountServices(this.prisma, this.services, id);
       await purgeAccountSandboxes(this.prisma, this.sandboxes, id);
     }
     try {
       await withTransactionRetry(this.prisma, async (tx) => {
+        await deleteAccountServiceRows(tx, id);
         await deleteAccountSandboxRows(tx, id);
         await tx.user.delete({ where: { id } });
       }, loggedRetry(this.log, 'users.adminDeleteUser'));
@@ -232,6 +242,7 @@ export class AdminController {
     const rollBack = new Error('rolled back');
     try {
       await withTransactionRetry(this.prisma, async (tx) => {
+        await tx.managedService.deleteMany({ where: { accountId: id } });
         await tx.managedSandbox.deleteMany({ where: { accountId: id } });
         await tx.user.delete({ where: { id } });
         throw rollBack;
@@ -246,8 +257,8 @@ export class AdminController {
    * Disable an account, or enable it again (docs/google-sign-in-design.md §5.5). Disabling revokes
    * every refresh token it holds; its personal access tokens are kept, refused while it is disabled.
    * Enabling deletes its refresh tokens instead, so a device still holding one is told the token is
-   * unknown and signs in again, rather than tripping the reuse detection a revoked token would. Nothing
-   * the account owns is touched either way. Refused for the administrator's own account and for the
+   * unknown and signs in again, rather than tripping the reuse detection a revoked token would. Disabling
+   * also revokes every preview route immediately; enabling does not restore it. Other account data stays as it is. Refused for the administrator's own account and for the
    * last administrator not disabled. An account already as asked is answered as it is, and nothing is
    * written. Recorded in Activity as this administrator's; this server refuses or admits the account's
    * tokens at once, every other within 30 seconds.
@@ -268,8 +279,17 @@ export class AdminController {
         data: { disabledAt: dto.disabled ? new Date() : null },
       });
       if (count === 1) {
-        if (dto.disabled) await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
-        else await tx.refreshToken.deleteMany({ where: { userId: id } });
+        if (dto.disabled) {
+          await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+          await tx.managedService.updateMany({
+            where: { accountId: id, deletedAt: null, OR: [{ stopReason: null }, { stopReason: { not: 'ACCOUNT_DELETED' } }] },
+            data: { state: 'STOPPING', stopReason: 'ACCOUNT_DISABLED' },
+          });
+          await tx.managedSandboxRoute.updateMany({
+            where: { OR: [{ sandbox: { accountId: id } }, { service: { accountId: id } }], revokedAt: null },
+            data: { revokedAt: new Date(), pendingPublicApproval: false },
+          });
+        } else await tx.refreshToken.deleteMany({ where: { userId: id } });
         await tx.activity.create({
           data: {
             actorId: admin.actorId,

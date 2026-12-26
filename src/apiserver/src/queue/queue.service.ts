@@ -138,6 +138,8 @@ import { browserClaimFields, MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrow
 import { WHOSE_MACHINE } from '../managed-runners/team-machines';
 import { agyHookTrustClaimFields } from '../sessions/agy-hook-trust';
 import { MANAGED_RUNNER_SANDBOX_GATE, sandboxClaimFields, type ManagedRunnerSandboxGate } from '../managed-runners/managed-runner-sandbox-gate';
+import { MANAGED_RUNNER_PREVIEW_GATE, previewClaimFields, type ManagedRunnerPreviewGate } from '../managed-runners/managed-runner-preview-gate';
+import { MANAGED_RUNNER_SERVICES_GATE, servicesClaimFields, type ManagedRunnerServicesGate } from '../managed-runners/managed-runner-services-gate';
 import { DISPATCH_PAUSED } from './dispatch-pause';
 import { CLAUDE_REGION_ERROR_PREFIX, claudeRegionHold } from '../runners/runner-region';
 import { holdNoticeSql } from './hold-notice';
@@ -229,6 +231,10 @@ export class QueueService {
     @Optional() @Inject(MANAGED_RUNNER_BROWSER_GATE) private readonly browserGate?: ManagedRunnerBrowserGate,
     /** The sandbox switch, said on every claim (sandboxClaimFields); absent in the specs that build this by hand: off. */
     @Optional() @Inject(MANAGED_RUNNER_SANDBOX_GATE) private readonly sandboxGate?: ManagedRunnerSandboxGate,
+    /** The preview switch, said on every claim (previewClaimFields); absent in the specs that build this by hand: off. */
+    @Optional() @Inject(MANAGED_RUNNER_PREVIEW_GATE) private readonly previewGate?: ManagedRunnerPreviewGate,
+    /** The hosted services switch, said on every claim (servicesClaimFields); absent in the specs that build this by hand: off. */
+    @Optional() @Inject(MANAGED_RUNNER_SERVICES_GATE) private readonly servicesGate?: ManagedRunnerServicesGate,
   ) {}
 
   /**
@@ -1513,6 +1519,12 @@ export class QueueService {
       // The sandbox switch (managed-runner-sandbox-gate.ts): `sandboxEnabled` while it is on, so the runner offers the
       // sandbox tools; absent, they are not there.
       ...sandboxClaimFields(this.sandboxGate),
+      // The preview switch (managed-runner-preview-gate.ts): `previewEnabled` while it is on, so the runner offers the
+      // preview tools; absent, they are not there.
+      ...previewClaimFields(this.previewGate),
+      // The hosted services switch (managed-runner-services-gate.ts): `servicesEnabled` while it is on, so the runner
+      // offers the service tools; absent, they are not there.
+      ...servicesClaimFields(this.servicesGate),
       // The owner's approvals of a checkout's own .agents/hooks.json on this runner (sessions/agy-hook-trust.ts), on
       // an Antigravity claim of an account that has any: the runner lets exactly those files through its guard.
       ...(await agyHookTrustClaimFields(this.prisma, session.ownerId, session.assignedRunnerId, provider)),

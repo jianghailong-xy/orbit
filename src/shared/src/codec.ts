@@ -101,6 +101,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'runsForSessionId',
   'createdByRunnerId',
   'runActorId',
+  // `managed_sandbox_route_auth_code.route_id` (2379): the preview route a sign-in code is for. An address, as `sandboxId`.
+  'routeId',
   'id',
   'ownerId',
   'userId',
@@ -855,6 +857,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'sourceEntryId',
   'targetEntryId',
   'destParentId',
+  // Orbit Cloud hosted services (migration 2445, docs/cloud-services-design.md §1, §4.2): a hosted service,
+  // the sandbox a release was promoted from, and the service's current release. Addresses routes and tools
+  // accept and return; never a fence.
+  'serviceId',
+  'sourceSandboxId',
+  'currentReleaseId',
 ]);
 
 /** `@db.Uuid` columns that are NOT public ids. They are opaque lease/fence tokens: the runner
@@ -902,6 +910,9 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'mergeOperationOwner',
   'commitOperationId',
   'commitOperationOwner',
+  // `runner.worktree_reclaim_id` (migration 2322): opaque compare-and-swap correlation token echoed as `operationId`
+  // between runner and apiserver, never exposed as a public row address.
+  'worktreeReclaimId',
   // Deployment and coordinator epochs are equality identities, not rows with a public lookup
   // surface. Translating one would make a heartbeat bind to another expectation or let a logical
   // clock/RunEvent appear to belong to a different lease generation.
@@ -953,4 +964,8 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // SQL (managed-runner-instance.ts, drive-mount-credential.ts), and in activity payloads. No route takes it, and it was
   // never translated; this keeps it so.
   'mappingId',
+  // `dingtalk_link.app_id` and `dingtalk_inbound_event.app_id` (migration 2412): the dingtalk_app row a link or a message
+  // belongs to. No row is handed to a caller with it and no request carries it, so the generic codec never meets it; the
+  // name is shared with Feishu's and GitHub's app ids, which this keeps untranslated as they were.
+  'appId',
 ]);

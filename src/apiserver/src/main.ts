@@ -9,6 +9,7 @@ import { WorkVisibilityInterceptor } from './auth/work-visibility.interceptor';
 import { drainable, type DrainableServer, DRAIN_MS, endStreams, LINGER_MS, STOP_MS } from './common/graceful-stop';
 import { holdIdleConnections } from './common/idle-connections';
 import { httpRequestMetrics } from './common/http-request-metrics';
+import { HumanErrorLocaleFilter } from './common/human-error.filter';
 import { PublicIdExceptionFilter } from './common/public-id.filter';
 import { publicIdHeaders } from './common/public-id-headers';
 import { PublicIdInterceptor } from './common/public-id.interceptor';
@@ -21,6 +22,7 @@ import { outsideThePoolGateway } from './providers/pool-gateway.controller';
 import { listenForMetricsScrapes } from './metrics/metrics-listener';
 import { listenForRunnerLinkCalls } from './runner-api/runner-link-call';
 import { GITHUB_WEBHOOK_PATH, type RawBodyRequest } from './github/github-webhook';
+import { PREVIEW_PREFIX_EXCLUSIONS } from './preview/preview.controller';
 
 declare global {
   interface BigInt {
@@ -77,7 +79,7 @@ async function bootstrap() {
     next();
   });
 
-  app.setGlobalPrefix('api');
+  app.setGlobalPrefix('api', { exclude: PREVIEW_PREFIX_EXCLUSIONS });
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: false }),
   );
@@ -107,7 +109,10 @@ async function bootstrap() {
   const httpAdapter = app.get(HttpAdapterHost).httpAdapter;
   app.useGlobalFilters(
     new TransientDbConflictFilter(
-      new RunnerLinkErrorFilter(new PublicIdExceptionFilter(httpAdapter), httpAdapter),
+      new RunnerLinkErrorFilter(
+        new HumanErrorLocaleFilter(new PublicIdExceptionFilter(httpAdapter)),
+        httpAdapter,
+      ),
       httpAdapter,
     ),
   );

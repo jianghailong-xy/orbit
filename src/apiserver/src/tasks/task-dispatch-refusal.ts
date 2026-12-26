@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import { CreatorType, Prisma } from '@prisma/client';
 import {
+  CHECKOUT_REFUSAL_CODES,
   dispatchRefusalNextStep,
   SOURCE_FIX_ACTIONS,
   SOURCE_REFUSAL_CODES,
@@ -97,11 +98,12 @@ export interface RefusedRunSource {
  * The refusal in a failed run's last words, or null when they are anything else.
  *
  * The runner writes a checkout refusal as `<code>: <reason>` (`runSessionProcess`,
- * src/runner-go/session.go), and a run that got that far has a resolved SOURCE — a Legacy session
- * never reaches `setupSourceWorktree`. Both halves are required, so an engine whose own error
- * happens to begin with an upper-case word is not mistaken for one, and any §10.1 code counts: the
- * table is the one list of what a SOURCE refusal can be called, and a second, narrower list here
- * would be a copy of it free to fall behind.
+ * src/runner-go/session.go). A resolved SOURCE is required for every code but the checkout
+ * gate's two: a Legacy (UNBOUND) session's worktree setup refuses with those as well, and since
+ * it never reaches resolution they are the only codes its error line can carry. Both halves are
+ * required, so an engine whose own error happens to begin with an upper-case word is not mistaken
+ * for one, and any §10.1 code counts: the table is the one list of what a SOURCE refusal can be
+ * called, and a second, narrower list here would be a copy of it free to fall behind.
  *
  * The checkout is the second of the two gates that can refuse and say nothing: the first is
  * resolution, which stops BEFORE a pin exists and reaches this record through the pin door instead
@@ -111,10 +113,21 @@ export function readDispatchRefusal(
   error: string | null | undefined,
   run: Pick<RefusedRunSource, 'sourceState'>,
 ): { code: SourceRefusalCode; reason: string } | null {
-  if (!error || !hasResolvedSource(run.sourceState)) return null;
+  if (!error) return null;
   const said = /^([A-Z][A-Z_]+): ([\s\S]+)$/.exec(error.trim());
   if (!said || !(SOURCE_REFUSAL_CODES as readonly string[]).includes(said[1]!)) return null;
-  return { code: said[1] as SourceRefusalCode, reason: said[2]!.trim() };
+  const code = said[1] as SourceRefusalCode;
+  const reason = said[2]!.trim();
+  if (hasResolvedSource(run.sourceState)) return { code, reason };
+  // A Legacy (UNBOUND) session never reaches resolution, so the only refusal its error line can
+  // carry is the checkout gate's — anything else that merely looks like a code is an engine's
+  // words. And there, WORKTREE_REQUIRED can only be an older runner spelling what a current one
+  // calls CHECKOUT_FAILED: the Legacy path has no isolation gate to trip (a configuration that
+  // cannot isolate DEGRADES to shared rather than refusing), so every checkout refusal it reports
+  // is environmental. Classify it as what it is, so the task's record, its comment and the
+  // coordinator's message all give the checkout fix rather than "enable isolation".
+  if (!(CHECKOUT_REFUSAL_CODES as readonly string[]).includes(code)) return null;
+  return { code: code === 'WORKTREE_REQUIRED' ? 'CHECKOUT_FAILED' : code, reason };
 }
 
 /**
@@ -225,6 +238,13 @@ export async function raiseSourceUnresolvedBlocker(
   refusal: { taskId: string; code: SourceRefusalCode; run: { sourceRef: string | null } },
   at: Date,
 ): Promise<string | null> {
+  // SR50's one exception: CHECKOUT_FAILED is a machine's own problem — a full disk, a stale
+  // path, a checkout that would not come back — and nothing about the project's line. There is
+  // no configuration for a person to change and a retry succeeds once the machine has room, so
+  // the refusal is recorded on the task and stops there; opening the project's CRITICAL
+  // "this line is unresolved" item for it would tell every reader the project stopped when one
+  // runner's disk did.
+  if (refusal.code === 'CHECKOUT_FAILED') return null;
   const task = await tx.task.findUnique({
     where: { id: refusal.taskId },
     select: { projectId: true },

@@ -11,7 +11,7 @@
  *       cannot run over its limit, and the create succeeds all the same;
  *   (4) an opening held for its translation gets the pass when it is released;
  *   (5) a Scheduled page chat opened in the app is a person's too: first in line, and over the limit;
- *   (6) the claim's turn check is answered by conversation_turn_person_pending_idx (migration 2314).
+ *   (6) the claim's turn check is answered by conversation_turn_person_waiting_idx (migration 2443).
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/person-first-claim.pg.spec.ts
  *
@@ -200,7 +200,7 @@ test('A person\'s message takes the next free slot first, and a person\'s new se
   await t.test('(4) an opening held for its translation gets the pass when it is released', async () => {
     const r = await runner('translated', 1);
     await session(r, 'running', RunStatus.RUNNING);
-    // As createWithHeldOpening leaves it: the app's opening, HELD while it is translated (here: its translation failed).
+    // As createWithOpening leaves it: the app's opening, HELD while it is translated (here: its translation failed).
     const id = await session(r, 'bonjour', RunStatus.PENDING, { openingSenderClient: 'android' });
     const held = await db.conversationTurn.create({
       data: {
@@ -228,15 +228,15 @@ test('A person\'s message takes the next free slot first, and a person\'s new se
     assert.equal(claimedId(await claim(r)), id);
   });
 
-  await t.test('(6) the claim\'s turn check uses conversation_turn_person_pending_idx', async () => {
+  await t.test('(6) the claim\'s turn check uses conversation_turn_person_waiting_idx', async () => {
     await sql.query('BEGIN');
     try {
       await sql.query('SET LOCAL enable_seqscan = off');
       const plan = await sql.query(`EXPLAIN SELECT 1 FROM "conversation_turn" waiting
          WHERE waiting."session_id" = $1::uuid
-           AND waiting."status" = 'PENDING' AND waiting."sender_client" IN ('web', 'ios', 'macos', 'android', 'feishu')`, [randomUUID()]);
+           AND waiting."status" = 'PENDING' AND waiting."sender_client" IN ('web', 'ios', 'macos', 'android', 'feishu', 'dingtalk')`, [randomUUID()]);
       const text = plan.rows.map((row: Record<string, string>) => row['QUERY PLAN']).join('\n');
-      assert.match(text, /conversation_turn_person_pending_idx/, text);
+      assert.match(text, /conversation_turn_person_waiting_idx/, text);
     } finally {
       await sql.query('ROLLBACK');
     }

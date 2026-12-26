@@ -49,6 +49,8 @@ func mcpServerFromEnv(t *Transport) *mcpServer {
 		documentsOff:          !documentsEnabledFromEnv(),
 		browserOn:             browserToolsEnabledFromEnv(),
 		sandboxOn:             sandboxToolsEnabledFromEnv(),
+		previewOn:             previewToolsEnabledFromEnv(),
+		servicesOn:            serviceToolsEnabledFromEnv(),
 		workflowsOff:          !workflowsEnabledFromEnv(),
 		scheduleRun:           scheduleRunFromEnv(),
 		sessionRole:           sessionRoleFromEnv(),
@@ -73,6 +75,8 @@ type mcpServer struct {
 	documentsOff          bool   // spawned with ORBIT_DOCUMENTS=off: no drive tools (drive_switch.go)
 	browserOn             bool   // spawned with ORBIT_BROWSER=on: the browser tools (browser_tools.go)
 	sandboxOn             bool   // spawned with ORBIT_SANDBOX=on: the sandbox tools (sandbox_tools.go)
+	previewOn             bool   // spawned with ORBIT_PREVIEW=on: sandbox_expose and sandbox_unexpose (sandbox_tools.go)
+	servicesOn            bool   // spawned with ORBIT_SERVICES=on: the hosted service tools (service_tools.go)
 	workflowsOff          bool   // spawned with ORBIT_WORKFLOWS=off: no workflow tool (subagent_workflow.go)
 	scheduleRun           bool   // spawned with ORBIT_SCHEDULE_RUN=1: a scheduled run's session (schedule_tools.go)
 	sessionRole           string // spawned with ORBIT_SESSION_ROLE=POLICY_GATE|LANDING_VERIFIER (landing_tools.go)
@@ -569,6 +573,10 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 	}
 	// And the sandbox tools (sandbox_tools.go).
 	if result, handled := s.callSandboxTool(name, args); handled {
+		return result
+	}
+	// And the hosted service tools (service_tools.go).
+	if result, handled := s.callServiceTool(name, args); handled {
 		return result
 	}
 	// So are the file tools: `orbit file` runs the same runFileTool (file_tools.go).
@@ -1270,7 +1278,7 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		if err != nil {
 			return toolResult("integration request promotion failed: "+err.Error(), true)
 		}
-		return toolResult("Promotion request recorded. It remains pending until a candidate is created; normal checks and merge authorization still apply.\n"+prettyJSON(raw), false)
+		return toolResult("Promotion request recorded (no owner approval card is created). Check the response for whether a promotion candidate was created; normal checks and merge authorization still apply.\n"+prettyJSON(raw), false)
 
 	case "integration_observe":
 		id := getString(args, "projectId")
@@ -2193,6 +2201,24 @@ func (s *mcpServer) runTool(name string, args map[string]interface{}) map[string
 		raw, err := s.t.engineInstallState(s.sessionID, s.orchestrationToken, runnerID)
 		if err != nil {
 			return toolResult("read the install status failed: "+err.Error(), true)
+		}
+		return toolResult(prettyJSON(raw), false)
+
+	case "runner_worktree_reclaim":
+		if !s.orchestrationEnabled() {
+			return toolResult(orchestrationOffMsg, true)
+		}
+		runnerID := getString(args, "runnerId")
+		if runnerID == "" {
+			return toolResult("runnerId is required", true)
+		}
+		raw, err := runnerWorktreeReclaim(s.t, cliOrchestrationContext{sessionID: s.sessionID, token: s.orchestrationToken},
+			runnerID, getBool(args, "includeIdle"), getBool(args, "wait"))
+		if err != nil {
+			if len(raw) > 0 {
+				return toolResult(prettyJSON(raw)+"\n"+err.Error(), true)
+			}
+			return toolResult("request the worktree reclaim failed: "+err.Error(), true)
 		}
 		return toolResult(prettyJSON(raw), false)
 

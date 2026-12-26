@@ -7,30 +7,33 @@ import CoreGraphics   // CGSize/CGRect's Swift members on Apple platforms; Found
 /// (`NavNode.settingsPage`). Change password and Model routing are the ones opened from a page rather than the list:
 /// Profile's, and Providers' (Machines & models' on a Mac and an iPad), as the web has Model routing under Providers.
 public enum SettingsPage: String, Hashable, Sendable, CaseIterable {
-    case general, notifications, storage, sandboxes, profile, sharedLinks, accessTokens, github, providers, changePassword
+    case general, notifications, appearance, storage, sandboxes, profile, sharedLinks, accessTokens, github, providers, changePassword
     case modelRouting
     /// The part of the team on screen (docs/mocks/team-accounts ㉒ ㉕ ㉘).
     case teamMembers, teamVisibility, teamPushing
 
     /// The page's navigation title — the same words as the row that opens it.
-    public var title: String {
+    public func title(l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch self {
-        case .general:        return SettingsHome.title(.general)
-        case .notifications:  return SettingsHome.title(.notifications)
-        case .storage:        return SettingsHome.title(.storage)
-        case .sandboxes:      return SettingsHome.title(.sandboxes)
-        case .profile:        return SettingsHome.title(.profile)
-        case .sharedLinks:    return SettingsHome.title(.sharedLinks)
-        case .accessTokens:   return SettingsHome.title(.accessTokens)
-        case .github:         return SettingsHome.title(.github)
-        case .providers:      return SettingsHome.title(.providers)
-        case .changePassword: return SettingsCopy.changePassword
-        case .modelRouting:   return ModelRouting.title
-        case .teamMembers:    return SettingsHome.title(.teamMembers)
-        case .teamVisibility: return SettingsHome.title(.teamVisibility)
-        case .teamPushing:    return SettingsHome.title(.teamPushing)
+        case .general:        return SettingsHome.title(.general, l10n: l10n)
+        case .notifications:  return SettingsHome.title(.notifications, l10n: l10n)
+        case .appearance:     return SettingsHome.title(.appearance, l10n: l10n)
+        case .storage:        return SettingsHome.title(.storage, l10n: l10n)
+        case .sandboxes:      return SettingsHome.title(.sandboxes, l10n: l10n)
+        case .profile:        return SettingsHome.title(.profile, l10n: l10n)
+        case .sharedLinks:    return SettingsHome.title(.sharedLinks, l10n: l10n)
+        case .accessTokens:   return SettingsHome.title(.accessTokens, l10n: l10n)
+        case .github:         return SettingsHome.title(.github, l10n: l10n)
+        case .providers:      return SettingsHome.title(.providers, l10n: l10n)
+        case .changePassword: return l10n.t(OrbitL10n.Settings.changePassword)
+        case .modelRouting:   return l10n.t(OrbitL10n.Settings.pageModelRouting)
+        case .teamMembers:    return SettingsHome.title(.teamMembers, l10n: l10n)
+        case .teamVisibility: return SettingsHome.title(.teamVisibility, l10n: l10n)
+        case .teamPushing:    return SettingsHome.title(.teamPushing, l10n: l10n)
         }
     }
+
+    public var title: String { title() }
 }
 
 /// Settings' own list on iOS, top to bottom: which groups it has, which rows each holds, and what a
@@ -87,15 +90,16 @@ public enum SettingsHome {
 
     /// A group's header. Providers has none: it holds the one row that says that name, and a header over
     /// it would say it twice.
-    public static func header(_ group: Group) -> String? {
+    public static func header(_ group: Group) -> String? { header(group, l10n: OrbitL10n(.en)) }
+    public static func header(_ group: Group, l10n: OrbitL10n) -> String? {
         switch group {
-        case .personal:     return "Personal"
+        case .personal:     return l10n.t(OrbitL10n.Settings.groupPersonal)
         case .team:         return nil
-        case .resources:    return "Resources"
-        case .integrations: return GithubCopy.INTEGRATIONS
-        case .machines:     return MachinesAndModels.machines
+        case .resources:    return l10n.t(OrbitL10n.Settings.groupResources)
+        case .integrations: return l10n.t(OrbitL10n.Settings.groupIntegrations)
+        case .machines:     return l10n.t(OrbitL10n.Settings.groupMachines)
         case .providers:    return nil
-        case .workspaces:   return "Workspaces"
+        case .workspaces:   return l10n.t(OrbitL10n.Settings.groupWorkspaces)
         }
     }
 
@@ -114,18 +118,19 @@ public enum SettingsHome {
     }
 
     /// The web nav's labels.
-    public static func title(_ row: Row) -> String {
+    public static func title(_ row: Row) -> String { title(row, l10n: OrbitL10n(.en)) }
+    public static func title(_ row: Row, l10n: OrbitL10n) -> String {
         switch row {
-        case .general:       return "General"
-        case .notifications: return "Notifications"
-        case .appearance:    return "Appearance"
-        case .storage:       return "Storage"
-        case .sandboxes:     return "Sandboxes"
-        case .profile:       return "Profile"
-        case .sharedLinks:   return "Shared links"
-        case .accessTokens:  return AccessTokensList.title
-        case .github:        return GithubCopy.TITLE
-        case .providers:     return "Providers"
+        case .general:       return l10n.t(OrbitL10n.Settings.pageGeneral)
+        case .notifications: return l10n.t(OrbitL10n.Settings.pageNotifications)
+        case .appearance:    return l10n.t(OrbitL10n.Settings.appearance)
+        case .storage:       return l10n.t(OrbitL10n.Settings.pageStorage)
+        case .sandboxes:     return l10n.t(OrbitL10n.Settings.pageSandboxes)
+        case .profile:       return l10n.t(OrbitL10n.Settings.groupProfile)
+        case .sharedLinks:   return l10n.t(OrbitL10n.Settings.pageSharedLinks)
+        case .accessTokens:  return l10n.t(OrbitL10n.Settings.pageAccessTokens)
+        case .github:        return l10n.t(OrbitL10n.Settings.pageGithub)
+        case .providers:     return l10n.t(OrbitL10n.Settings.groupProviders)
         case .teamMembers:    return "Members"
         case .teamVisibility: return "Visibility"
         case .teamPushing:    return TeamAccounts.PushAsMeCopy.title
@@ -151,12 +156,12 @@ public enum SettingsHome {
         }
     }
 
-    /// The page a row opens. Nil for Appearance, a menu on the row itself.
+    /// The page a row opens.
     public static func page(_ row: Row) -> SettingsPage? {
         switch row {
         case .general:       return .general
         case .notifications: return .notifications
-        case .appearance:    return nil
+        case .appearance:    return .appearance
         case .storage:       return .storage
         case .sandboxes:     return .sandboxes
         case .profile:       return .profile
@@ -175,21 +180,21 @@ public enum SettingsHome {
     /// "1 needs you" — how many lines the Machines & models page's Needs you holds; with none, how many of
     /// the account's machines can take work right now. Settings' Machines header says it of the machines'
     /// lines alone, the Mac's Machines & models row of them all.
-    public static func machinesAndModelsValue(needsYou: Int, runners: [Runner]) -> String {
-        needsYouValue(needsYou) ?? runnersValue(runners)
+    public static func machinesAndModelsValue(needsYou: Int, runners: [Runner], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        needsYouValue(needsYou, l10n: l10n) ?? runnersValue(runners, l10n: l10n)
     }
 
     /// "1 needs you", "3 need you" — nil with none.
-    public static func needsYouValue(_ count: Int) -> String? {
+    public static func needsYouValue(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard count > 0 else { return nil }
-        return count == 1 ? "1 needs you" : "\(count) need you"
+        return l10n.t(OrbitL10n.Common.needsYouCount, ["count": .number(count)])
     }
 
     /// "3 of 4 online" — how many of the account's machines can take work right now.
-    public static func runnersValue(_ runners: [Runner]) -> String {
-        guard !runners.isEmpty else { return "None" }
+    public static func runnersValue(_ runners: [Runner], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard !runners.isEmpty else { return l10n.t(OrbitL10n.Common.none) }
         let online = runners.filter { $0.online == true }.count
-        return "\(online) of \(runners.count) online"
+        return l10n.t(OrbitL10n.Common.onlineOfTotal, ["online": .number(online), "total": .number(runners.count)])
     }
 
     /// "@ada" — the GitHub account connected, once the connection has been read; nil before, and when none is.
@@ -199,25 +204,27 @@ public enum SettingsHome {
     }
 
     /// "25 active" — the links that open for anyone who has them.
-    public static func sharedLinksValue(active: Int) -> String {
-        active > 0 ? "\(active) active" : "None"
+    public static func sharedLinksValue(active: Int) -> String { sharedLinksValue(active: active, l10n: OrbitL10n(.en)) }
+    public static func sharedLinksValue(active: Int, l10n: OrbitL10n) -> String {
+        active > 0 ? l10n.t(OrbitL10n.Common.activeCount, ["count": .number(active)]) : l10n.t(OrbitL10n.Common.none)
     }
 
     /// "3 active" — the tokens that still work.
-    public static func accessTokensValue(active: Int) -> String {
-        active > 0 ? "\(active) active" : "None"
+    public static func accessTokensValue(active: Int) -> String { accessTokensValue(active: active, l10n: OrbitL10n(.en)) }
+    public static func accessTokensValue(active: Int, l10n: OrbitL10n) -> String {
+        active > 0 ? l10n.t(OrbitL10n.Common.activeCount, ["count": .number(active)]) : l10n.t(OrbitL10n.Common.none)
     }
 
     /// Whether this device lets Orbit alert at all. Nil while that hasn't been asked yet.
-    public static func notificationsValue(allowed: Bool?) -> String? {
-        allowed.map { $0 ? "On" : "Off" }
+    public static func notificationsValue(allowed: Bool?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        allowed.map { $0 ? l10n.t(OrbitL10n.Common.on) : l10n.t(OrbitL10n.Common.off) }
     }
 
     // MARK: - Workspaces group (docs/mocks/mobile-workspace-settings)
 
     /// Link shown at the top of a workspace's Settings page when opened from Settings (closes
     /// Settings and jumps to that workspace's sessions).
-    public static let openWorkspace = "Open workspace"
+    public static var openWorkspace: String { OrbitL10n(.en).t(OrbitL10n.Settings.openWorkspace) }
 
     /// Most recently used first; never-used (or no `lastActiveAt`) last, keeping the list's own order.
     /// Matches the web's `byRecentUse` (`SettingsLayout.tsx`) and macOS (`SettingsMacSidebar`).
@@ -230,9 +237,10 @@ public enum SettingsHome {
 
     /// Trailing muted label on a Workspaces row in Settings: `"N machines"` when multiple machines are
     /// attached, else the primary machine's display name (Orbit Cloud for managed).
-    public static func workspaceMachineLabel(_ workspace: Agent, runners: [Runner], managedRunnerID: String?) -> String? {
+    public static func workspaceMachineLabel(_ workspace: Agent, runners: [Runner], managedRunnerID: String?,
+                                             l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if let machines = workspace.machines, machines.count > 1 {
-            return "\(machines.count) machines"
+            return l10n.t(OrbitL10n.Common.machinesCount, ["count": .number(machines.count)])
         }
         let targetID = workspace.recommendedRunnerID ?? workspace.runnerId
         guard let targetID, let runner = runners.first(where: { $0.id == targetID }) else { return nil }
@@ -293,22 +301,24 @@ public enum SessionSettings {
             row == .promptSuggestions ? [.row(row), .promptOptimizer] : [.row(row)]
         } + [.updates]
 
-    public static func title(_ row: Row) -> String {
+    public static func title(_ row: Row) -> String { title(row, l10n: OrbitL10n(.en)) }
+    public static func title(_ row: Row, l10n: OrbitL10n) -> String {
         switch row {
-        case .defaultPermission: return "Default permission"
-        case .orchestration:     return "Session orchestration"
-        case .promptSuggestions: return SettingsCopy.suggestedReplies
-        case .recaps:            return SettingsCopy.sessionRecaps
+        case .defaultPermission: return l10n.t(OrbitL10n.Settings.defaultPermission)
+        case .orchestration:     return l10n.t(OrbitL10n.Settings.sessionOrchestration)
+        case .promptSuggestions: return l10n.t(OrbitL10n.Settings.suggestedReplies)
+        case .recaps:            return l10n.t(OrbitL10n.Settings.sessionRecaps)
         }
     }
 
     /// The line under a row: what it does, in the web Settings page's words.
-    public static func footer(_ row: Row) -> String {
+    public static func footer(_ row: Row) -> String { footer(row, l10n: OrbitL10n(.en)) }
+    public static func footer(_ row: Row, l10n: OrbitL10n) -> String {
         switch row {
-        case .defaultPermission: return SettingsCopy.defaultPermissionHint
-        case .orchestration:     return SettingsCopy.letSessionsOrchestrateHint
-        case .promptSuggestions: return SettingsCopy.suggestedRepliesHint
-        case .recaps:            return SettingsCopy.sessionRecapsHint
+        case .defaultPermission: return l10n.t(OrbitL10n.Settings.defaultPermissionModeFull)
+        case .orchestration:     return l10n.t(OrbitL10n.Settings.letSessionsOrchestrateFull)
+        case .promptSuggestions: return l10n.t(OrbitL10n.Settings.suggestedRepliesFull)
+        case .recaps:            return l10n.t(OrbitL10n.Settings.sessionRecapsFull)
         }
     }
 }
@@ -402,60 +412,77 @@ public enum SettingsCopy {
     // MARK: Notifications
 
     /// The group about this device's own switch — "This iPhone", "This iPad".
-    public static func deviceHeader(_ model: String) -> String { "This \(model)" }
-    public static let allowNotifications = "Allow notifications"
-    public static let deviceFooter = "Set in iOS Settings — tap to open."
+    public static func deviceHeader(_ model: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.notificationsThisDevice, ["device": .text(model)])
+    }
+    public static var allowNotifications: String { OrbitL10n(.en).t(OrbitL10n.Settings.notificationsAllow) }
+    public static var deviceFooter: String { OrbitL10n(.en).t(OrbitL10n.Settings.notificationsIosFooter) }
     /// Over the two switches the web page has: they are the account's, so every device follows them.
-    public static let accountHeader = "Sent to all your devices"
-    public static let sessionFinished = "When a session finishes"
-    public static let sessionFinishedHint = "Alert your devices when a session you started finishes on its own or fails for good. Task, coordinator and agent-started sessions stay quiet; Project done still rings."
-    public static let agentMessage = "When an agent asks for you"
-    public static let agentMessageHint = "Let a running agent alert your devices itself — to ask something only you can answer, or to report what you were waiting for. At most one per session per minute."
+    public static var accountHeader: String { OrbitL10n(.en).t(OrbitL10n.Settings.notificationsSentAllDevices) }
+    public static var sessionFinished: String { OrbitL10n(.en).t(OrbitL10n.Settings.notifySessionFinished) }
+    public static var sessionFinishedHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.notifySessionFinishedDescription) }
+    public static var agentMessage: String { OrbitL10n(.en).t(OrbitL10n.Settings.notifyAgentMessage) }
+    public static var agentMessageHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.notifyAgentMessageDescription) }
     /// What alerts whatever the two switches say — the server gates only those two
     /// (`push.service.ts`), and a list that left these out would answer "I turned it all off, why
     /// does it still ring?" with nothing.
-    public static let alwaysHeader = "Always sent"
-    public static let alwaysSent = ["Tool approvals", "Projects waiting on you", "Engine sign-outs", "Watch matches"]
-    public static let always = "Always"
-    public static let alwaysFooter = "Each one waits on you, or is a watch you set up."
+    public static var alwaysHeader: String { OrbitL10n(.en).t(OrbitL10n.Settings.notificationsAlwaysHeader) }
+    public static func alwaysSent(l10n: OrbitL10n) -> [String] {
+        [
+            l10n.t(OrbitL10n.Settings.notificationsAlwaysToolApprovals),
+            l10n.t(OrbitL10n.Settings.notificationsAlwaysProjectsWaiting),
+            l10n.t(OrbitL10n.Settings.notificationsAlwaysEngineSignOuts),
+            l10n.t(OrbitL10n.Settings.notificationsAlwaysWatchMatches),
+        ]
+    }
+    public static var alwaysSent: [String] { alwaysSent(l10n: OrbitL10n(.en)) }
+    public static var always: String { OrbitL10n(.en).t(OrbitL10n.Settings.notificationsAlways) }
+    public static var alwaysFooter: String { OrbitL10n(.en).t(OrbitL10n.Settings.notificationsAlwaysFooter) }
 
     /// The card at the top of Settings while this device won't show Orbit's alerts at all.
-    public static let notificationsOffTitle = "Notifications are off"
-    public static let notificationsOffDetail = "Hear when a session finishes or an agent asks for you."
-    public static let turnOn = "Turn on"
+    public static var notificationsOffTitle: String { OrbitL10n(.en).t(OrbitL10n.Settings.notificationsOffTitle) }
+    public static var notificationsOffDetail: String { OrbitL10n(.en).t(OrbitL10n.Settings.notificationsOffDetail) }
+    public static var turnOn: String { OrbitL10n(.en).t(OrbitL10n.Settings.turnOn) }
+
+    // MARK: Appearance (the web's Appearance page)
+
+    public static var theme: String { OrbitL10n(.en).t(OrbitL10n.Settings.theme) }
+    public static var themeDescription: String { OrbitL10n(.en).t(OrbitL10n.Settings.themeDescription) }
+    public static var language: String { OrbitL10n(.en).t(OrbitL10n.Settings.language) }
+    public static var languageDescription: String { OrbitL10n(.en).t(OrbitL10n.Settings.languageDescription) }
 
     // MARK: Default permission (the web page's Session defaults card)
 
     /// What the mode is for, as the web says it under its "Default permission mode" — the footer of
     /// the row on iOS' Sessions page.
-    public static let defaultPermissionHint = "The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in."
+    public static var defaultPermissionHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.defaultPermissionModeFull) }
 
     // MARK: Card-free task creates (the web page's Orchestration card)
 
-    public static let cardFreeTaskCreatesTitle = "Tasks a session files without asking"
-    public static let cardFreeTaskCreatesShortHint = "After this many, each task a session creates waits for your OK on a card. 0 asks for every one."
-    public static let cardFreeTaskCreatesFullHint = "A session's first tasks are created without a confirmation card; the one after, and every one after that, waits for you. Every task the session created counts, including ones you approved. A session in a narrower mode than your default always asks. 8 unless you set another number, up to 50."
+    public static var cardFreeTaskCreatesTitle: String { OrbitL10n(.en).t(OrbitL10n.Settings.cardFreeTaskCreates) }
+    public static var cardFreeTaskCreatesShortHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.cardFreeTaskCreatesShort) }
+    public static var cardFreeTaskCreatesFullHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.cardFreeTaskCreatesFull) }
 
     // MARK: Session orchestration (the web page's card)
 
     /// The account's one switch, where a form has room to label and explain it (macOS). On iOS' Sessions
     /// page the row is the switch, under the row's own name, and the hint is its footer.
-    public static let letSessionsOrchestrate = "Let sessions orchestrate"
-    public static let letSessionsOrchestrateHint = "Sessions in every workspace can start and manage other sessions, and manage your agents and runners, through the orbit MCP tools and CLI: create, change and delete agents, install engines on runners and delete them. Off → those tools are hidden and refused."
+    public static var letSessionsOrchestrate: String { OrbitL10n(.en).t(OrbitL10n.Settings.letSessionsOrchestrate) }
+    public static var letSessionsOrchestrateHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.letSessionsOrchestrateFull) }
 
     // MARK: Route by tier (the web's Model routing page)
 
     /// The account's master switch for routing by tier, on unless turned off. On the Model routing
     /// page the row is the switch and the hint its footer.
-    public static let smartModelSelection = "Route by tier"
-    public static let smartModelSelectionHint = "Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's."
+    public static var smartModelSelection: String { OrbitL10n(.en).t(OrbitL10n.Settings.routeByTier) }
+    public static var smartModelSelectionHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.routeByTierFull) }
 
     // MARK: Optimize For (board docs/mocks/routing-mode-account, approved 2026-11-19)
 
     /// The account's one routing pick, directly under Route by tier (Smart model selection until 2026-11-22), and
     /// drawn only while that is on, the one thing that reads it (owner, 2026-11-20); its saved value is kept meanwhile.
-    public static let optimizeFor = "Optimize For"
-    public static let optimizeForHint = "What to favour when a model is picked at a tier."
+    public static var optimizeFor: String { OrbitL10n(.en).t(OrbitL10n.Settings.optimizeFor) }
+    public static var optimizeForHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.optimizeForDescription) }
 
     // MARK: Run pinned tasks elsewhere (the web's Model routing page)
 
@@ -466,80 +493,82 @@ public enum SettingsCopy {
 
     /// The account's switch for the engine's guess at the next message, on unless turned off. On iOS'
     /// Sessions page the row is the switch and the hint its footer, as smart model selection's is.
-    public static let suggestedReplies = "Suggested replies"
-    public static let suggestedRepliesHint = "When a Claude turn ends, the empty message box offers what you'd probably type next. Each suggestion is one more request on that session's Claude account."
+    public static var suggestedReplies: String { OrbitL10n(.en).t(OrbitL10n.Settings.suggestedReplies) }
+    public static var suggestedRepliesHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.suggestedRepliesFull) }
 
     // MARK: Session recaps (the web page's Session defaults card)
 
     /// The account's switch for the server's rolling recap — the line on a session's list row and the
     /// Recap card its conversation ends with — on unless turned off. On iOS' Sessions page the row is
     /// the switch and the hint its footer, as its two neighbours'.
-    public static let sessionRecaps = "Session recaps"
-    public static let sessionRecapsHint = "Session lists show the one-line summary the server writes for each conversation, in place of its raw last reply, and the conversation ends with it. Off: the raw last reply, and no summary in the conversation."
+    public static var sessionRecaps: String { OrbitL10n(.en).t(OrbitL10n.Settings.sessionRecaps) }
+    public static var sessionRecapsHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.sessionRecapsFull) }
 
     // MARK: Beta updates (the web General page's Updates section, docs/runner-beta-updates-design.md)
 
     /// The account's switch for beta releases of its runners, Orbit Cloud included, and of the Mac app: off unless
     /// turned on. The last section of General, on iOS and on the Mac; the words are `PERSONAL_SETTINGS.acceptBetaUpdates`.
-    public static let updates = "Updates"
-    public static let betaUpdates = "Beta updates"
-    public static let betaUpdatesHint = "Your runners, Orbit Cloud included, and the Mac app install beta releases as they ship. Off: each stays on its release until a stable release is out."
+    public static var updates: String { OrbitL10n(.en).t(OrbitL10n.Settings.updates) }
+    public static var betaUpdates: String { OrbitL10n(.en).t(OrbitL10n.Settings.betaUpdates) }
+    public static var betaUpdatesHint: String { OrbitL10n(.en).t(OrbitL10n.Settings.betaUpdatesDescription) }
 
     // MARK: Change password (the web's Profile page)
 
-    public static let currentPassword = "Current password"
-    public static let newPassword = "New password"
-    public static let confirmPassword = "Confirm new password"
-    public static let passwordRule = "At least 6 characters"
-    public static let passwordsDoNotMatch = "Passwords do not match"
-    public static let changePassword = "Change password"
-    public static let passwordChanged = "Password changed"
+    public static var currentPassword: String { OrbitL10n(.en).t(OrbitL10n.Settings.currentPassword) }
+    public static var newPassword: String { OrbitL10n(.en).t(OrbitL10n.Settings.newPassword) }
+    public static var confirmPassword: String { OrbitL10n(.en).t(OrbitL10n.Settings.confirmNewPassword) }
+    public static var passwordRule: String { OrbitL10n(.en).t(OrbitL10n.Settings.passwordRule) }
+    public static var passwordsDoNotMatch: String { OrbitL10n(.en).t(OrbitL10n.Settings.passwordsDoNotMatch) }
+    public static var changePassword: String { OrbitL10n(.en).t(OrbitL10n.Settings.changePassword) }
+    public static var passwordChanged: String { OrbitL10n(.en).t(OrbitL10n.Settings.passwordChanged) }
 
     // MARK: Edit profile (the card Settings' header opens)
 
     /// What the header does, for VoiceOver: the avatar and name are the button.
-    public static let editProfile = "Edit profile"
+    public static var editProfile: String { OrbitL10n(.en).t(OrbitL10n.Settings.pageEditProfile) }
     /// Over the field — the web Profile page's word for it.
-    public static let nameLabel = "Name"
-    public static let namePlaceholder = "Your name"
+    public static var nameLabel: String { OrbitL10n(.en).t(OrbitL10n.Settings.name) }
+    public static var namePlaceholder: String { OrbitL10n(.en).t(OrbitL10n.Settings.namePlaceholder) }
     /// Who sees the name besides its owner: the people in their shared pools, on the member list and
     /// beside each key given. A public link never shows it.
-    public static let nameCaption = "People in your shared pools see you by this name."
-    public static let saveProfile = "Save profile"
-    public static func nameNotSaved(_ reason: String) -> String { "Couldn't save your name — \(reason)." }
+    public static var nameCaption: String { OrbitL10n(.en).t(OrbitL10n.Settings.nameCaption) }
+    public static var saveProfile: String { OrbitL10n(.en).t(OrbitL10n.Settings.saveProfile) }
+    public static func nameNotSaved(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.nameNotSavedReason, ["reason": .text(reason)])
+    }
     /// The photo's actions. On iOS they are the menu the card's avatar opens, as ChatGPT's is: the
     /// library, the camera (a phone's alone) or Files, and — when there is a photo — taking it away.
     /// The web Profile page and macOS Settings choose a file, in `choosePhoto`'s words.
-    public static let photoLibrary = "Photo library"
-    public static let takePhoto = "Take photo"
-    public static let chooseFile = "Choose file"
-    public static let choosePhoto = "Choose photo"
-    public static let removePhoto = "Remove photo"
+    public static var photoLibrary: String { OrbitL10n(.en).t(OrbitL10n.Settings.photoLibrary) }
+    public static var takePhoto: String { OrbitL10n(.en).t(OrbitL10n.Settings.takePhoto) }
+    public static var chooseFile: String { OrbitL10n(.en).t(OrbitL10n.Settings.chooseFile) }
+    public static var choosePhoto: String { OrbitL10n(.en).t(OrbitL10n.Settings.choosePhoto) }
+    public static var removePhoto: String { OrbitL10n(.en).t(OrbitL10n.Settings.removePhoto) }
     /// The crop screen's button: the circle's square becomes the card's photo, until Save profile.
-    public static let savePhoto = "Save"
-    public static func photoNotSaved(_ reason: String) -> String { "Couldn't save your photo — \(reason)." }
+    public static var savePhoto: String { OrbitL10n(.en).t(OrbitL10n.Common.save) }
+    public static func photoNotSaved(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.photoNotSavedReason, ["reason": .text(reason)])
+    }
 
     // MARK: Sign out
 
-    public static let signOut = "Sign out"
+    public static var signOut: String { OrbitL10n(.en).t(OrbitL10n.Auth.signOut) }
     /// The question the confirmation asks. It names nothing: the server (`orbitd.io`) is the app's
     /// business rather than the person's — ChatGPT's own log out names the account, and this screen
     /// already shows that one row up, so the question would only repeat it.
-    public static let signOutTitle = "Sign out?"
+    public static var signOutTitle: String { OrbitL10n(.en).t(OrbitL10n.Settings.signOutTitle) }
 
     // MARK: Danger Zone (shared heading for destructive settings sections across the system)
 
-    public static let dangerZone = "Danger Zone"
+    public static var dangerZone: String { OrbitL10n(.en).t(OrbitL10n.Settings.dangerZone) }
 
     // MARK: Delete account (App Store Review Guideline 5.1.1(v))
 
-    public static let deleteAccount = "Delete Account"
-    public static let deleteAccountTitle = "Delete your account?"
+    public static var deleteAccount: String { OrbitL10n(.en).t(OrbitL10n.Settings.deleteAccount) }
+    public static var deleteAccountTitle: String { OrbitL10n(.en).t(OrbitL10n.Settings.deleteAccountTitle) }
     /// What deleting does, said before it is done: at once, everywhere, and for good.
-    public static let deleteAccountMessage =
-        "You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. "
-        + "Your sessions, tasks, projects and files are erased within 30 days. This can't be undone."
-    public static let deleteAccountConfirm = "Delete Account"
-    public static let deletingAccount = "Deleting account…"
-    public static let deleteAccountFailed = "Couldn't delete your account"
+    public static var deleteAccountMessage: String { OrbitL10n(.en).t(OrbitL10n.Settings.deleteAccountMessage) }
+    public static var deleteAccountConfirm: String { OrbitL10n(.en).t(OrbitL10n.Settings.deleteAccount) }
+    public static var deletingAccount: String { OrbitL10n(.en).t(OrbitL10n.Settings.deletingAccount) }
+    public static var deleteAccountFailed: String { OrbitL10n(.en).t(OrbitL10n.Settings.deleteAccountFailed) }
 }

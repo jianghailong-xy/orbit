@@ -5,9 +5,12 @@ import { HELP_ADMIN_CATEGORY, HELP_CATEGORIES, HELP_LANGUAGES, type HelpCategory
 import { MenuOutlined } from '@ant-design/icons';
 import { getToken } from '../../api';
 import { HelpDrawer } from '../../components/HelpDrawer';
+import { SignedOutLanguageSwitcher } from '../../components/SignedOutLanguageSwitcher';
+import { helpCategoryTitle } from '../../lib/help/helpContent';
 import { GuidePanel } from '../../components/GuidePanel';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery } from '../../lib/help/helpQueries';
+import { useLocale } from '../../lib/locale';
 import { servesPublicHome } from '../../lib/publicHome';
 import { settingsReturnPath } from '../../lib/settingsReturn';
 import { useMediaQuery } from '../../lib/useMediaQuery';
@@ -27,6 +30,7 @@ const FALLBACK_CATEGORIES: HelpCategory[] = HELP_CATEGORIES.filter((c) => c.slug
  * article reads signed out; signed in, the help drawer docks as a 380px column on the right.
  */
 export function HelpLayout() {
+  const { t } = useLocale();
   const queryClient = useQueryClient();
   const narrow = useMediaQuery(NARROW_HELP_QUERY);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -71,24 +75,25 @@ export function HelpLayout() {
                 Orbit
               </Link>
               <div className="help-top-links">
-                <Link to="/download">Download</Link>
+                <Link to="/download">{t('common.helpTopDownload')}</Link>
                 <Link to="/help" aria-current="page">
-                  Docs
+                  {t('common.helpTopDocs')}
                 </Link>
-                {showHostedLinks && <Link to="/#pricing">Pricing</Link>}
+                {showHostedLinks && <Link to="/#pricing">{t('common.helpTopPricing')}</Link>}
               </div>
               <div className="help-top-right">
                 {signedIn ? (
                   <Link className="help-pill help-pill--solid" to={settingsReturnPath()}>
-                    Open Orbit
+                    {t('common.helpTopOpenOrbit')}
                   </Link>
                 ) : (
                   <>
+                    <SignedOutLanguageSwitcher />
                     <Link className="help-pill" to="/login">
-                      Sign in
+                      {t('common.helpTopSignIn')}
                     </Link>
                     <Link className="help-pill help-pill--solid" to="/login">
-                      Get started
+                      {t('common.helpTopGetStarted')}
                     </Link>
                   </>
                 )}
@@ -102,12 +107,12 @@ export function HelpLayout() {
             <button
               type="button"
               className="help-menu-button"
-              aria-label="Help menu"
+              aria-label={t('common.helpMenuAria')}
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((open) => !open)}
             >
               <MenuOutlined />
-              <span>Help center</span>
+              <span>{t('common.navHelpCenter')}</span>
             </button>
           )}
           {(!narrow || menuOpen) && <HelpNav signedIn={signedIn} />}
@@ -123,21 +128,22 @@ export function HelpLayout() {
 }
 
 function HelpNav({ signedIn }: { signedIn: boolean }) {
+  const { t } = useLocale();
   const { category: openCategory } = useParams();
   const { language, setLanguage } = useHelpLanguage();
   const index = useQuery(helpIndexQuery(language));
   const categories = index.data?.categories ?? FALLBACK_CATEGORIES;
   return (
-    <nav className="help-nav autohide-scrollbar" aria-label="Help">
+    <nav className="help-nav autohide-scrollbar" aria-label={t('common.helpTitle')}>
       <div className="help-nav-groups">
-        <HelpNavRow to="/help" label="Home" end />
-        <div className="help-nav-group" role="group" aria-label="Categories">
+        <HelpNavRow to="/help" label={t('common.helpNavHome')} end />
+        <div className="help-nav-group" role="group" aria-label={t('common.helpNavCategories')}>
           <div className="help-nav-heading">
-            <span>Categories</span>
+            <span>{t('common.helpNavCategories')}</span>
           </div>
           {categories.map((category) => (
             <div key={category.slug}>
-              <HelpNavRow to={`/help/${category.slug}`} label={category.title} end />
+              <HelpNavRow to={`/help/${category.slug}`} label={helpCategoryTitle(category.slug, t)} end />
               {category.slug === openCategory && (
                 <div className="help-nav-articles">
                   {(index.data?.articles ?? [])
@@ -150,21 +156,21 @@ function HelpNav({ signedIn }: { signedIn: boolean }) {
             </div>
           ))}
         </div>
-        <div className="help-nav-group" role="group" aria-label="More">
+        <div className="help-nav-group" role="group" aria-label={t('common.helpNavMore')}>
           <div className="help-nav-heading">
-            <span>More</span>
+            <span>{t('common.helpNavMore')}</span>
           </div>
-          <HelpNavRow to="/help/whats-new" label="What's new" />
-          {signedIn && <HelpNavRow to="/help/questions" label="Your questions" />}
+          <HelpNavRow to="/help/whats-new" label={t('common.helpNavWhatsNew')} />
+          {signedIn && <HelpNavRow to="/help/questions" label={t('common.helpNavYourQuestions')} />}
         </div>
-        <div className="help-nav-group" role="group" aria-label="Language">
+        <div className="help-nav-group" role="group" aria-label={t('common.helpNavLanguage')}>
           <div className="help-nav-heading">
-            <span>Language</span>
+            <span>{t('common.helpNavLanguage')}</span>
           </div>
           <div className="help-language-row">
             <select
               className="help-language-select"
-              aria-label="Article language"
+              aria-label={t('common.helpNavArticleLanguageAria')}
               value={language}
               onChange={(event) => setLanguage(event.target.value as HelpLanguage)}
             >

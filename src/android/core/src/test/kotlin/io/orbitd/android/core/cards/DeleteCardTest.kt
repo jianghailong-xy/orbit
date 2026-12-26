@@ -1,7 +1,6 @@
 package io.orbitd.android.core.cards
 
 import io.orbitd.android.core.protocol.Wire
-import java.io.File
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -85,17 +84,19 @@ class DeleteCardTest {
         assertEquals("On no runner", DeleteCards.onRunner(alone.host))
     }
 
-    /** The words are the web's and iOS's, read out of the sources that say them there. A missing source fails, never skips. */
+    /** The words are the web's, by the catalog keys both read; the tools are the server's. */
     @Test fun everyClientSaysTheCardTheSameWay() {
-        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/web/src/components/ApprovalPanel.tsx").isFile }
-        val web = File(root, "src/web/src/components/ApprovalPanel.tsx").readText()
-        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/OrbitAskPreview.swift").readText().replace(Regex("\"\\s*\\+\\s*\""), "")
-        listOf(CardVerb.DELETE_IT.label, DeleteCards.goesWith, DeleteCards.noWorkspaces, DeleteCards.runnerNote, DeleteCards.workspaceNote, DeleteCards.onRunner(null)).forEach { words ->
-            assertTrue("the web says \"$words\"", web.contains(words))
-            assertTrue("iOS says \"$words\"", swift.contains(words))
-        }
-        assertTrue(swift.contains("\"Delete this \\(noun)?\""))
-        val server = File(root, "src/apiserver/src/runner-api/runner-delete-approval.ts").readText()
+        ApprovalCopyParity.assertShared("DeleteCards.kt", listOf("approvalDeleteGoesWith",
+            "approvalDeleteNoWorkspaces", "approvalDeleteRunnerNote", "approvalDeleteWorkspaceNote", "approvalOnRunner", "approvalOnNoRunner"))
+        ApprovalCopyParity.assertShared("ApprovalWords.kt", listOf("approvalDeleteIt"))
+        assertEquals("Deleted with it", DeleteCards.goesWith)
+        assertEquals("No workspaces are bound to it.", DeleteCards.noWorkspaces)
+        assertEquals("This removes the runner and its workspaces from your account. Re-register the machine to add it back.", DeleteCards.runnerNote)
+        assertEquals("The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it.", DeleteCards.workspaceNote)
+        ApprovalCopyParity.assertTranslated("Delete this runner?") { DeleteCards.title(DeleteCards.runnerTool, it) }
+        ApprovalCopyParity.assertTranslated("On HPC") { DeleteCards.onRunner("HPC", it) }
+        ApprovalCopyParity.assertTranslated("On no runner") { DeleteCards.onRunner(null, it) }
+        val server = ApprovalCopyParity.source("src/apiserver/src/runner-api/runner-delete-approval.ts")
         listOf(DeleteCards.runnerTool, DeleteCards.workspaceTool).forEach { assertTrue("the server files its card as $it", server.contains("'$it'")) }
     }
 }

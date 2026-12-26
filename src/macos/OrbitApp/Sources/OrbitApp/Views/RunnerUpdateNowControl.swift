@@ -10,6 +10,7 @@ import OrbitKit
 /// runner page keeps Update Runner Now for one that does not. The runners are read again when it is
 /// pressed, so the turns it names are as of the press.
 struct RunnerUpdateNowControl: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     let runnerID: String
     /// The name the reader knows the runner by; the runner's own when nil.
@@ -42,9 +43,9 @@ struct RunnerUpdateNowControl: View {
     private var button: some View {
         Button { ask() } label: {
             #if os(iOS)
-            Text(RunnerPageCopy.RUNNER_UPDATE_NOW).frame(maxWidth: .infinity)
+            Text(RunnerPageCopy.updateNow(l10n)).frame(maxWidth: .infinity)
             #else
-            Text(RunnerPageCopy.RUNNER_UPDATE_NOW)
+            Text(RunnerPageCopy.updateNow(l10n))
             #endif
         }
         .buttonStyle(.bordered)
@@ -52,13 +53,13 @@ struct RunnerUpdateNowControl: View {
         .accessibilityIdentifier("runner-update-now")
         .orbitConfirmation({ $0.title }, isPresented: askingShown, presenting: asking) { confirmation in
             Button(confirmation.confirm, role: .destructive) { update(confirmation) }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: { confirmation in
             Text(confirmation.message)
         }
-        .alert(RunnerPageCopy.RUNNER_UPDATE_NOW_FAILED, isPresented: Binding(
+        .alert(RunnerPageCopy.updateNowFailed(l10n), isPresented: Binding(
             get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-            Button("OK", role: .cancel) { failure = nil }
+            Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { failure = nil }
         } message: {
             Text(failure ?? "")
         }
@@ -75,7 +76,7 @@ struct RunnerUpdateNowControl: View {
             await app.runners?.load()
             busy = false
             guard let runner else { return }
-            asking = RunnerUpdateNow.confirmation(runner, machine: machine ?? RunnerPageFormat.displayName(runner),
+            asking = RunnerUpdateNow.confirmation(runner, machine: machine ?? RunnerPageFormat.displayName(runner, l10n: l10n),
                                                   now: Date())
         }
     }
@@ -86,7 +87,7 @@ struct RunnerUpdateNowControl: View {
             if let reason = await app.runners?.updateNow(runnerID) {
                 failure = reason
             } else {
-                let toast = RunnerPageCopy.runnerUpdateNowToast(version: confirmation.version)
+                let toast = RunnerPageCopy.runnerUpdateNowToast(version: confirmation.version, l10n: l10n)
                 if let onNotice { onNotice(toast) } else { done = toast }
             }
             busy = false

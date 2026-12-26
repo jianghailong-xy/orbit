@@ -193,7 +193,10 @@ func captureOrReset(ctx context.Context, c *sandboxExecClient, q url.Values, pat
 			if err = file.Close(); err != nil {
 				return false, err
 			}
-			return false, os.Rename(file.Name(), path)
+			if err = os.Rename(file.Name(), path); err == nil && ctl.Message != "" {
+				fmt.Fprintln(c.stderr, ctl.Message) // a macOS desktop that may be incomplete in the picture
+			}
+			return false, err
 		default:
 			return false, errors.New("unexpected Android response")
 		}

@@ -1,6 +1,7 @@
 import { HelpForError } from './help/HelpLearnMore';
 import { WarningFilled } from '@ant-design/icons';
 import {
+  CHECKOUT_REFUSAL_CODES,
   dispatchRefusalNextStep,
   isConnectionFailureText,
   isRetryableApiErrorText,
@@ -13,11 +14,7 @@ import {
 } from '@orbit/shared';
 import { isClaudeRegionError } from '../lib/claudeRegion';
 import {
-  CLAUDE_REGION_CHECK_AGAIN,
-  CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE,
-  CLAUDE_REGION_SUPPORTED_REGIONS,
   CLAUDE_REGION_SUPPORTED_REGIONS_URL,
-  CLAUDE_REGION_USE_ANOTHER_PROVIDER,
   claudeRegionCantUseAnthropicOn,
   claudeRegionChecked,
   claudeRegionConnectionIsIn,
@@ -29,8 +26,11 @@ import { ENGINE_CLI_NAME } from '../lib/runnerEngines';
 import { sessionRetryPending, sessionRunStateOf, type SessionStateSource } from '../lib/sessionState';
 import { sourceRefusalWhy } from '../lib/sourceRefusal';
 import { FailureCardFrame, type FailureCardFacts, type FailureCardPresses } from './FailureCardFrame';
-import { FROM_ORBIT } from './ProjectProgressStatus';
 import { antigravityRepair } from './Transcript';
+import { t as englishT, type createTranslator, type UiLanguage, type PlainMessageKey } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A run that never became one, as the card both kinds of session draw for it.
@@ -86,25 +86,25 @@ export type NeverStartedActionId =
   | 'retry-clone';
 
 /** The label each press wears — the repo's existing words, never a second spelling. */
-export const NEVER_STARTED_ACTION_LABEL: Readonly<Record<NeverStartedActionId, string>> = {
+export const NEVER_STARTED_ACTION_LABEL: Readonly<Record<NeverStartedActionId, PlainMessageKey>> = {
   // SR34's recovery for a refused SOURCE is a NEW run of the task, which is what the task panel's
   // Run now does; on an ordinary session the conversation itself is resumable, so its message goes
   // again (the transcript's own retry, whose button this is).
-  'start-again': 'Start it again',
-  'send-again': 'Send it again',
-  install: 'Install',
-  'open-providers': 'Open Machines & models',
-  'open-runner': 'Open the runner',
-  'chat-about': 'Chat about this',
+  'start-again': 'projects.runnerNeverStartAgain',
+  'send-again': 'projects.runnerNeverSendAgain',
+  install: 'sessions.transcriptInstall',
+  'open-providers': 'sessions.consoleManagedOpenMachines',
+  'open-runner': 'projects.runnerNeverOpenRunner',
+  'chat-about': 'sessions.ownerRequestChat',
   // The region check's three ways out (claudeRegionCopy, board 02 B).
-  'other-provider': CLAUDE_REGION_USE_ANOTHER_PROVIDER,
-  'move-session': CLAUDE_REGION_MOVE_TO_ANOTHER_MACHINE,
-  'check-again': CLAUDE_REGION_CHECK_AGAIN,
+  'other-provider': 'settings.claudeRegionUseAnotherProvider',
+  'move-session': 'settings.claudeRegionMoveToAnotherMachine',
+  'check-again': 'settings.claudeRegionCheckAgain',
   // The conversation's first line says Retry for the same press (board 01, P5).
-  'retry-clone': 'Retry the clone',
+  'retry-clone': 'projects.runnerNeverRetryClone',
 };
 
-export const NEVER_STARTED_TITLE = 'This run never started';
+export const NEVER_STARTED_TITLE = englishT('projects.runnerNeverTitle');
 
 /**
  * The gate: this card is about a run whose ENGINE NEVER SPOKE.
@@ -188,8 +188,8 @@ export interface NeverStartedInput {
 }
 
 /** The engine's product name, from the one table that keeps them (lib/runnerEngines). */
-function engineName(runtime: string): string {
-  return ENGINE_CLI_NAME[runtime as keyof typeof ENGINE_CLI_NAME] ?? 'this engine';
+function engineName(runtime: string, t: TranslateFn): string {
+  return ENGINE_CLI_NAME[runtime as keyof typeof ENGINE_CLI_NAME] ?? t('projects.runnerNeverThisEngine');
 }
 
 /** `refs/heads/x` as the second half of the subject line, whole: it is an address, not prose. */
@@ -210,40 +210,40 @@ function refusalDetailText(detail: NeverStartedSession['sourceRefusalDetail']): 
 /** How the machine's causes read. Every sentence is one the repo or the design mock already
  *  carries — the repair card it comes from, or the mock whose wording it keeps, is named beside
  *  it; nothing here is copy written for this card alone. */
-const MACHINE_COPY = {
-  upgradeWhy: 'Waiting for a newer runner', // DshRepairCard / AntigravityRepairCard, updateRunner
+const machineCopy = (t: TranslateFn) => ({
+  upgradeWhy: t('sessions.transcriptWaitingNewerRunner'), // DshRepairCard / AntigravityRepairCard, updateRunner
   /** AntigravityRepairCard's updateRunner body's second sentence, with this card's one subject. */
-  upgradeClause: 'The runner updates itself when no session is running on it, and this run starts then.',
-  notInstalledBody: 'Install it from the Machines & models page, then send your message again.', // both repair cards
+  upgradeClause: t('projects.runnerNeverUpgradeClause'),
+  notInstalledBody: t('sessions.transcriptInstallFromMachines'), // both repair cards
   /** The same install, for a run still in the queue: it is claimed once the engine is there, so a
    *  second send would only be a second turn. The queue notice's own promise (runnerSlots). */
-  notInstalledWaitingBody: 'Install it from the Machines & models page, and this run starts as soon as it’s installed.',
-  unsupportedWhy: (machine: string) => `DeepSeek Harness can’t run on ${machine}`, // DshRepairCard
+  notInstalledWaitingBody: t('projects.runnerNeverInstallWaiting'),
+  unsupportedWhy: (machine: string) => t('projects.runnerNeverDshCantRun', { machine }), // DshRepairCard
   unsupportedBody:
-    'DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can.',
-  dshKeyWhy: 'DeepSeek Harness needs a DeepSeek key', // DshRepairCard
-  dshKeyBody: 'This session has no DeepSeek key to run on. Add or re-enable a DeepSeek key on the Machines & models page, then send your message again.',
-  dshBadKeyWhy: 'DeepSeek rejected this API key', // DshRepairCard
+    t('sessions.transcriptDshUnsupportedDesc'),
+  dshKeyWhy: t('sessions.transcriptDshNeedsKeyTitle'), // DshRepairCard
+  dshKeyBody: t('sessions.transcriptDshNeedsKeyDesc'),
+  dshBadKeyWhy: t('sessions.transcriptDshInvalidKeyTitle'), // DshRepairCard
   /** DshRepairCard's, naming the key when the session's is known. */
   dshBadKeyBody: (keyName: string | null | undefined) =>
-    `Update ${keyName ?? 'the DeepSeek key'} on the Machines & models page, then send your message again.`,
-  antigravityAuthWhy: 'Antigravity needs authentication', // AntigravityRepairCard
+    t('sessions.transcriptDshInvalidKeyDesc', { key: keyName ?? t('sessions.transcriptDshTheKey') }),
+  antigravityAuthWhy: t('sessions.transcriptAgyNeedsAuthTitle'), // AntigravityRepairCard
   antigravityAuthBody:
-    'Sign in with Google on this runner, or connect a Gemini API key on the Machines & models page.',
-  offlineWhy: 'The runner holding this session went offline',
+    t('sessions.transcriptAgyNeedsKeyDesc'),
+  offlineWhy: t('projects.runnerNeverOffline'),
   offlineBody: (machine: string) =>
-    `${machine} stopped reporting while this run was starting. Nothing was produced, and nothing was sent anywhere.`,
-  offlineFoot: 'Disconnected — runner went offline', // WorkspaceView.tsx, failedTitle's words
+    t('projects.runnerNeverOfflineBody', { machine }),
+  offlineFoot: t('sessions.consoleDisconnectedTip'), // WorkspaceView.tsx, failedTitle's words
   /** The one sentence here no repair card carries: the machine's own words sit under it. */
-  workDirWhy: (machine: string) => `The working directory on ${machine} can’t be used`,
+  workDirWhy: (machine: string) => t('projects.runnerNeverWorkDir', { machine }),
   /** Over the runner's own refusal, which says what the file defines and the two ways on. */
-  projectConfigWhy: (named: string) => `Orbit refused to start Antigravity because of ${named}`,
-  diedWhy: 'The engine died before it could read your message',
+  projectConfigWhy: (named: string) => t('projects.runnerNeverProjectConfig', { name: named }),
+  diedWhy: t('projects.runnerNeverDied'),
   diedBody:
-    'The CLI exited on startup with no output. Retrying on this runner rarely helps; the runner’s own report says what it has.',
-  waitingFoot: 'No engine ran · your message is still here',
-  endedFoot: 'Ended · no engine ran · 0 turns',
-} as const;
+    t('projects.runnerNeverDiedBody'),
+  waitingFoot: t('projects.runnerNeverWaitingFoot'),
+  endedFoot: t('projects.runnerNeverEndedFoot'),
+});
 
 /** Sentences the machine writes when an engine cannot run at all, read BY PATTERN and never by
  *  copying the server's constants: the sentence the card shows is the server's own. */
@@ -284,12 +284,24 @@ const RESOLVED_SOURCE_STATES = new Set(['SELECTED', 'PINNED', 'REFUSED']);
  * tasks/task-dispatch-refusal.ts reads the same string off the same row). Both are the same fact to
  * this card, and the code decides which gate it stopped at — exactly as the task's own timeline
  * says it. The Legacy gate is the server's: a session with no resolved SOURCE never had one to
- * refuse, so an error that merely looks like a code is not read as one.
+ * refuse AT RESOLUTION, so an error that merely looks like a resolution code is not read as one —
+ * but the checkout gate's two codes CAN be its, because its worktree setup refuses with exactly
+ * those. There WORKTREE_REQUIRED is only ever an older runner spelling CHECKOUT_FAILED (the
+ * Legacy path degrades rather than refusing when isolation is off), so its next step is the
+ * checkout fix, never "enable isolation".
  */
-function sourceRefused(session: NeverStartedSession, error: string, runnerName?: string | null): NeverStartedFacts | null {
+function sourceRefused(
+  session: NeverStartedSession,
+  error: string,
+  runnerName: string | null | undefined,
+  t: TranslateFn,
+): NeverStartedFacts | null {
   const said = /^([A-Z][A-Z_]+): ([\s\S]+)$/.exec(error);
+  const resolved = RESOLVED_SOURCE_STATES.has(session.sourceState ?? '');
   const byCode =
-    said && RESOLVED_SOURCE_STATES.has(session.sourceState ?? '') && SOURCE_REFUSAL_CODES.includes(said[1] as SourceRefusalCode)
+    said
+    && SOURCE_REFUSAL_CODES.includes(said[1] as SourceRefusalCode)
+    && (resolved || (CHECKOUT_REFUSAL_CODES as readonly string[]).includes(said[1]!))
       ? { code: said[1] as SourceRefusalCode, reason: said[2]!.trim() }
       : null;
   if (session.sourceState !== 'REFUSED' && !byCode) return null;
@@ -299,21 +311,25 @@ function sourceRefused(session: NeverStartedSession, error: string, runnerName?:
     session.sourceRef ?? (typeof detail?.ref === 'string' ? detail.ref : null);
   // The server's own pairing wins (it is the one that froze the refusal); the table it wrote that
   // from is the shared one, so the checkout shape — whose pairing only the task's record carries —
-  // gets the same advice rather than a second, narrower mapping invented on this side.
+  // gets the same advice rather than a second, narrower mapping invented on this side. One
+  // re-pairing, for the compat case the comment above names: on a Legacy session WORKTREE_REQUIRED
+  // is an old runner's CHECKOUT_FAILED, so the table's ENABLE_ISOLATION would point at a
+  // configuration this session never had.
   const fixAction: SourceFixAction | string | null =
-    detail?.fixAction ?? (code ? SOURCE_FIX_ACTIONS[code] : null);
+    detail?.fixAction
+    ?? (code === 'WORKTREE_REQUIRED' && !resolved ? 'FIX_RUNNER_CHECKOUT' : code ? SOURCE_FIX_ACTIONS[code] : null);
   return {
     cause: 'SOURCE_REFUSED',
     subject: subjectLine(code, ref),
     detail: refusalDetailText(detail) ?? byCode?.reason ?? null,
     why: fixAction === 'CLONE_WORKSPACE_REPO'
-      ? `The work folder on ${runnerName || 'this runner'} is not a git checkout of the project’s repository.`
-      : sourceRefusalWhy(fixAction),
+      ? t('projects.runnerNeverNotCheckout', { machine: runnerName || t('sessions.transcriptThisRunner') })
+      : sourceRefusalWhy(fixAction, t),
     body: null,
-    next: fixAction ? dispatchRefusalNextStep({ fixAction, ref }) : null,
+    next: fixAction ? dispatchRefusalNextStep({ fixAction, ref }, t) : null,
     actions: fixAction === 'CLONE_WORKSPACE_REPO' ? ['chat-about']
       : session.taskId ? ['start-again', 'chat-about'] : ['send-again', 'chat-about'],
-    foot: sessionRunStateOf(session) === 'FAILED' ? MACHINE_COPY.endedFoot : MACHINE_COPY.waitingFoot,
+    foot: sessionRunStateOf(session) === 'FAILED' ? machineCopy(t).endedFoot : machineCopy(t).waitingFoot,
   };
 }
 
@@ -328,37 +344,37 @@ function sourceRefused(session: NeverStartedSession, error: string, runnerName?:
  * blocked — a check passed, the hold is about to release — keeps the server's own words, without its
  * code, rather than a place it no longer reports.
  */
-function regionUnsupported(input: NeverStartedInput, error: string, machine: string): NeverStartedFacts {
+function regionUnsupported(input: NeverStartedInput, error: string, machine: string, t: TranslateFn, locale?: UiLanguage): NeverStartedFacts {
   const region = input.region?.verdict === 'blocked' ? input.region : null;
   const failed = sessionRunStateOf(input.session) === 'FAILED';
   return {
     cause: 'REGION_UNSUPPORTED',
     // Ukraine's excluded regions carry their own code (UA-43): the country alone is a listed one.
     subject: claudeRegionSubject(region ? (region.regionCode ?? region.country) : null),
-    detail: region ? claudeRegionChecked(formatResetTime(region.checkedAt), region.name, region.viaProxy) : null,
-    why: claudeRegionCantUseAnthropicOn(machine),
-    body: region ? claudeRegionConnectionIsIn(machine, region.name) : error.slice(error.indexOf(':') + 1).trim(),
-    bodyLink: { label: CLAUDE_REGION_SUPPORTED_REGIONS, href: CLAUDE_REGION_SUPPORTED_REGIONS_URL },
+    detail: region ? claudeRegionChecked(formatResetTime(region.checkedAt, undefined, locale, t), region.name, region.viaProxy, t) : null,
+    why: claudeRegionCantUseAnthropicOn(machine, t),
+    body: region ? claudeRegionConnectionIsIn(machine, region.name, t) : error.slice(error.indexOf(':') + 1).trim(),
+    bodyLink: { label: t('settings.claudeRegionSupportedRegions'), href: CLAUDE_REGION_SUPPORTED_REGIONS_URL },
     next: null,
     actions: ['other-provider', 'move-session', 'check-again'],
     // Held, the message is still queued; a control plane that predates the hold failed the run.
-    foot: failed ? MACHINE_COPY.endedFoot : MACHINE_COPY.waitingFoot,
+    foot: failed ? machineCopy(t).endedFoot : machineCopy(t).waitingFoot,
   };
 }
 
 /** A session whose workspace's clone from GitHub failed: it stays queued, and starts once a Retry's clone is done. */
-function cloneFailed(input: NeverStartedInput): NeverStartedFacts {
-  const machine = input.runnerName || 'this runner';
+function cloneFailed(input: NeverStartedInput, t: TranslateFn): NeverStartedFacts {
+  const machine = input.runnerName || t('sessions.transcriptThisRunner');
   const repository = input.clone?.repository ?? null;
   return {
     cause: 'WORKSPACE_CLONE_FAILED',
     subject: null,
     detail: input.clone?.error?.trim() || null,
-    why: repository ? `${machine} couldn’t clone ${repository}` : `${machine} couldn’t clone this workspace’s repository`,
-    body: 'This run starts once the clone is done. Retry it, and your message goes as soon as the repository is there.',
+    why: repository ? t('projects.runnerNeverCloneFailed', { machine, repository }) : t('projects.runnerNeverCloneFailedUnnamed', { machine }),
+    body: t('projects.runnerNeverCloneBody'),
     next: null,
     actions: ['retry-clone', 'open-runner'],
-    foot: MACHINE_COPY.waitingFoot,
+    foot: machineCopy(t).waitingFoot,
   };
 }
 
@@ -369,16 +385,16 @@ function cloneFailed(input: NeverStartedInput): NeverStartedFacts {
  * `antigravityRepair`) so nothing here re-decides which DSH code means what; the generic sentences
  * are recognised by pattern, because a runtime this build has never heard of can still report one.
  */
-function machineCause(input: NeverStartedInput, error: string): NeverStartedFacts | null {
+function machineCause(input: NeverStartedInput, error: string, t: TranslateFn, locale?: UiLanguage): NeverStartedFacts | null {
   const { session, runtime } = input;
-  const machine = input.runnerName || 'this runner';
+  const machine = input.runnerName || t('sessions.transcriptThisRunner');
   const task = !!session.taskId;
   const dsh = runtime === 'dsh' ? dshRepair(error) : null;
   const antigravity = runtime === 'antigravity' ? antigravityRepair(error) : null;
 
   // Before anything read by pattern: the region refusal is the only cause here with a code of its
   // own, and the machine's name in its sentence could hold any of the words the tests below look for.
-  if (isClaudeRegionError(error)) return regionUnsupported(input, error, machine);
+  if (isClaudeRegionError(error)) return regionUnsupported(input, error, machine, t, locale);
   // Also before the patterns, for the path it quotes. Orbit refused on purpose: no engine died, and the same message
   // is refused the same way until the checkout or the mode changes, so sending it again is not offered.
   const refusedConfig = projectConfigRefused(error);
@@ -391,11 +407,11 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       cause: 'PROJECT_CONFIG_REFUSED',
       subject: null,
       detail: null,
-      why: MACHINE_COPY.projectConfigWhy(refusedConfig),
+      why: machineCopy(t).projectConfigWhy(refusedConfig),
       body: error,
       next: null,
       actions: ['open-runner'],
-      foot: MACHINE_COPY.waitingFoot,
+      foot: machineCopy(t).waitingFoot,
     };
   }
   // Next: the sentence quotes a path, and the words the tests below look for can be in a folder's name.
@@ -405,11 +421,11 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       cause: 'WORK_DIR',
       subject: null,
       detail: workDir[0],
-      why: MACHINE_COPY.workDirWhy(machine),
+      why: machineCopy(t).workDirWhy(machine),
       body: null,
       next: null,
       actions: task ? ['start-again', 'open-runner'] : ['send-again', 'open-runner'],
-      foot: MACHINE_COPY.endedFoot,
+      foot: machineCopy(t).endedFoot,
     };
   }
   if (dsh === 'updateRunner' || antigravity === 'updateRunner' || UPGRADE_SENTENCE.test(error)) {
@@ -417,13 +433,13 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       cause: 'RUNNER_UPGRADE',
       subject: null,
       detail: null,
-      why: MACHINE_COPY.upgradeWhy,
+      why: machineCopy(t).upgradeWhy,
       // The waiting half says nothing is wrong with the work and nothing is being asked of the
       // reader — the one cause here whose recovery is a machine's own, on its own schedule.
-      body: `${error} ${MACHINE_COPY.upgradeClause}`,
+      body: `${error} ${machineCopy(t).upgradeClause}`,
       next: null,
       actions: ['open-runner'],
-      foot: MACHINE_COPY.waitingFoot,
+      foot: machineCopy(t).waitingFoot,
     };
   }
   if (dsh === 'unsupportedPlatform') {
@@ -431,11 +447,11 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       cause: 'ENGINE_UNSUPPORTED',
       subject: null,
       detail: null,
-      why: MACHINE_COPY.unsupportedWhy(machine),
-      body: MACHINE_COPY.unsupportedBody,
+      why: machineCopy(t).unsupportedWhy(machine),
+      body: machineCopy(t).unsupportedBody,
       next: null,
       actions: ['open-runner'],
-      foot: MACHINE_COPY.waitingFoot,
+      foot: machineCopy(t).waitingFoot,
     };
   }
   if (dsh === 'needsKey' || dsh === 'invalidKey') {
@@ -445,11 +461,11 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       providerKey: true,
       subject: null,
       detail: null,
-      why: bad ? MACHINE_COPY.dshBadKeyWhy : MACHINE_COPY.dshKeyWhy,
-      body: bad ? MACHINE_COPY.dshBadKeyBody(input.keyName) : MACHINE_COPY.dshKeyBody,
+      why: bad ? machineCopy(t).dshBadKeyWhy : machineCopy(t).dshKeyWhy,
+      body: bad ? machineCopy(t).dshBadKeyBody(input.keyName) : machineCopy(t).dshKeyBody,
       next: null,
       actions: ['open-providers', task ? 'start-again' : 'send-again'],
-      foot: MACHINE_COPY.waitingFoot,
+      foot: machineCopy(t).waitingFoot,
     };
   }
   // A dropped or blocked connection can open with the same "Failed to authenticate"; the credentials are fine there.
@@ -461,22 +477,24 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       subject: null,
       detail: null,
       why: ready
-        ? `${engineName(runtime)} is signed in${input.runnerName ? ` on “${input.runnerName}”` : ''}`
+        ? input.runnerName
+          ? t('projects.runnerNeverSignedInOn', { engine: engineName(runtime, t), machine: input.runnerName })
+          : t('projects.runnerNeverSignedIn', { engine: engineName(runtime, t) })
         : antigravity === 'needsKey'
-          ? MACHINE_COPY.antigravityAuthWhy
-          : `${engineName(runtime)} needs authentication`,
+          ? machineCopy(t).antigravityAuthWhy
+          : t('projects.runnerNeverNeedsAuth', { engine: engineName(runtime, t) }),
       body: ready
         ? task
-          ? 'This runner is ready. Start it again to run the task.'
-          : 'This runner is ready. Send your message again to continue.'
+          ? t('projects.runnerNeverReadyStart')
+          : t('projects.runnerNeverReadySend')
         : antigravity === 'needsKey'
-          ? MACHINE_COPY.antigravityAuthBody
+          ? machineCopy(t).antigravityAuthBody
           : error,
       next: null,
       actions: ready
         ? [task ? 'start-again' : 'send-again', 'open-providers']
         : ['open-providers', task ? 'start-again' : 'send-again'],
-      foot: MACHINE_COPY.waitingFoot,
+      foot: machineCopy(t).waitingFoot,
     };
   }
   if (dsh === 'notInstalled' || antigravity === 'notInstalled' || NOT_INSTALLED_SENTENCE.test(error)) {
@@ -486,16 +504,16 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       detail: null,
       // Both repair cards name the machine this way; "on this runner" is the fallback for a
       // session whose runner the caller could not name.
-      why: `${engineName(runtime)} isn’t installed on ${machine}`,
+      why: t('projects.runnerNeverNotInstalled', { engine: engineName(runtime, t), machine }),
       body:
         sessionRunStateOf(session) === 'QUEUED'
-          ? MACHINE_COPY.notInstalledWaitingBody
-          : MACHINE_COPY.notInstalledBody,
+          ? machineCopy(t).notInstalledWaitingBody
+          : machineCopy(t).notInstalledBody,
       next: null,
       // The install is a machine's engine-row press, and only the host knows whether it can make
       // one for this engine — an id it cannot perform draws no button at all.
       actions: ['install', 'open-runner'],
-      foot: MACHINE_COPY.waitingFoot,
+      foot: machineCopy(t).waitingFoot,
     };
   }
   if (OFFLINE_SENTENCE.test(error)) {
@@ -503,11 +521,11 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       cause: 'RUNNER_OFFLINE',
       subject: null,
       detail: null,
-      why: MACHINE_COPY.offlineWhy,
-      body: MACHINE_COPY.offlineBody(machine),
+      why: machineCopy(t).offlineWhy,
+      body: machineCopy(t).offlineBody(machine),
       next: null,
       actions: task ? ['start-again', 'open-runner'] : ['send-again', 'open-runner'],
-      foot: MACHINE_COPY.offlineFoot,
+      foot: machineCopy(t).offlineFoot,
     };
   }
   // A failure that Transcript already renders as an AutoRetryCard (a spent quota or a retryable
@@ -521,11 +539,11 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       cause: 'ENGINE_DIED',
       subject: null,
       detail: error || null,
-      why: MACHINE_COPY.diedWhy,
-      body: error ? null : MACHINE_COPY.diedBody,
+      why: machineCopy(t).diedWhy,
+      body: error ? null : machineCopy(t).diedBody,
       next: null,
       actions: task ? ['start-again', 'open-runner'] : ['send-again', 'open-runner'],
-      foot: MACHINE_COPY.endedFoot,
+      foot: machineCopy(t).endedFoot,
     };
   }
   return null;
@@ -538,9 +556,13 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
  * anything the error line says; with no refusal, the cause has to come from the machine, and only
  * for a run whose engine never spoke (see `applies`).
  */
-export function runNeverStarted(input: NeverStartedInput): NeverStartedFacts | null {
+export function runNeverStarted(
+  input: NeverStartedInput,
+  t: TranslateFn = englishT,
+  locale?: UiLanguage,
+): NeverStartedFacts | null {
   const error = typeof input.session.error === 'string' ? input.session.error.trim() : '';
-  const refused = sourceRefused(input.session, error, input.runnerName);
+  const refused = sourceRefused(input.session, error, input.runnerName, t);
   if (refused) return refused;
   if (!applies(input.session)) return null;
   // Held by its workspace's clone (docs/github-workspace-design.md §6). Still cloning is a wait that ends by itself, which
@@ -552,12 +574,12 @@ export function runNeverStarted(input: NeverStartedInput): NeverStartedFacts | n
   if (input.session.queuedReason === 'runner_disk_busy') return null;
   // Held by its Cloud Runner's memory: the same kind of wait, said by the same notice.
   if (input.session.queuedReason === 'runner_memory_low') return null;
-  if (input.session.queuedReason === 'WORKSPACE_CLONE_FAILED') return cloneFailed(input);
+  if (input.session.queuedReason === 'WORKSPACE_CLONE_FAILED') return cloneFailed(input, t);
   // Nothing failed and nothing said why: a session merely waiting to be claimed is not a story, and
   // this card would be inventing one. Failed with no words at all IS the story (the engine exited
   // before it said anything), and only that case is read below.
   if (error === '' && sessionRunStateOf(input.session) !== 'FAILED') return null;
-  return machineCause(input, error);
+  return machineCause(input, error, t, locale);
 }
 
 export interface NeverStartedActions {
@@ -590,6 +612,7 @@ function CardButton({
   disabled: boolean;
   primary: boolean;
 }) {
+  const { t } = useLocale();
   return (
     <button
       type="button"
@@ -598,7 +621,7 @@ function CardButton({
       onClick={onClick}
       disabled={disabled}
     >
-      {NEVER_STARTED_ACTION_LABEL[id]}
+      {t(NEVER_STARTED_ACTION_LABEL[id])}
     </button>
   );
 }
@@ -618,6 +641,7 @@ export function RunNeverStartedCard(
 }
 
 function NeverStartedCard({ never, actions }: { never: NeverStartedFacts; actions: NeverStartedActions }) {
+  const { t } = useLocale();
   const handlers: Record<NeverStartedActionId, (() => void) | undefined> = {
     'start-again': actions.startAgain,
     'send-again': actions.sendAgain,
@@ -641,8 +665,8 @@ function NeverStartedCard({ never, actions }: { never: NeverStartedFacts; action
     <div className="chat-authfix" data-run-never-started={never.cause} data-help-error={helpError}>
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
-        <div className="chat-authfix-title">{NEVER_STARTED_TITLE}</div>
-        <span className="criteria-provenance prov-neutral">{FROM_ORBIT}</span>
+        <div className="chat-authfix-title">{t('projects.runnerNeverTitle')}</div>
+        <span className="criteria-provenance prov-neutral">{t('projects.projectFromOrbit')}</span>
       </div>
       <div className="chat-authfix-desc run-never-started-why">{never.why}</div>
       {never.body ? (

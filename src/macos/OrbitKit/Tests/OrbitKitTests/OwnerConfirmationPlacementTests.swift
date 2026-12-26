@@ -41,9 +41,9 @@ final class OwnerConfirmationPlacementTests: XCTestCase {
     }
 
     /// The row the card is asking about: the run's last message, the one it reported.
-    private func report(_ id: String, ts: String = "2026-09-16T11:17:04.000Z") -> TranscriptItem {
+    private func report(_ id: String, seq: Int = 3, ts: String = "2026-09-16T11:17:04.000Z") -> TranscriptItem {
         .assistant(AssistantBubble(id: id, text: "Done — the gate is green.", streamingText: "",
-                                   seq: 3, turnId: "t1", ts: ts))
+                                   seq: seq, turnId: "t1", ts: ts))
     }
 
     private func state(_ items: [TranscriptItem]) -> TranscriptState {
@@ -130,25 +130,26 @@ final class OwnerConfirmationPlacementTests: XCTestCase {
                        ["i1", "i2", cardID, "working-indicator", "transcript-bottom"])
     }
 
-    // MARK: what this change may not take with it
+    // MARK: live open standing questions align at the tail (Option C)
 
-    /// The other delivered cards sit where they ARRIVED, on purpose: a proposal delivered an hour
-    /// ago must not walk back down to the tail every time somebody speaks, which is what the
-    /// "N open questions below" bar points up at. Only the confirmation's arrival is somebody
-    /// else's clock, so only the confirmation moved.
-    func testTheOtherDeliveredQuestionsStillStayWhereTheyArrived() {
+    /// Live open standing questions (`criteriaDecision`, `evidenceDecision`, `coordinatorQuestion`,
+    /// `startProject`, `criteriaChange`, `acceptanceConfirmation`, asking `projectDone`, asking
+    /// `promotionApproval`) follow the tail in `trailingDecisions` (matching Web and Android) rather
+    /// than freezing onto `items.last?.id` at delivery, transitioning to `.at(decidedAt)` timeline
+    /// receipts once settled.
+    func testLiveOpenStandingQuestionsFollowTheTailMatchingWebAndAndroid() {
         let atDelivery = [question("i1")]
         let items = [question("i1"), report("i2")]
         let criteria = deliveredNow(.criteriaDecision(intentID: "in-1"), into: atDelivery)
         let evidence = deliveredNow(.evidenceDecision(taskID: taskID, evidenceRevision: "2"),
                                     into: atDelivery)
         let settlement = deliveredNow(.acceptanceConfirmation, into: atDelivery)
-        XCTAssertEqual(criteria.placement, .onArrival(afterItemID: "i1"))
-        XCTAssertEqual(evidence.placement, .onArrival(afterItemID: "i1"))
-        XCTAssertEqual(settlement.placement, .onArrival(afterItemID: "i1"))
+        XCTAssertEqual(criteria.placement, .onArrival(afterItemID: nil))
+        XCTAssertEqual(evidence.placement, .onArrival(afterItemID: nil))
+        XCTAssertEqual(settlement.placement, .onArrival(afterItemID: nil))
         XCTAssertEqual(rows(items: items, cards: [criteria, evidence, settlement]),
-                       ["i1", "criteria-decision-in-1", "evidence-decision-\(taskID)@2",
-                        "acceptance-confirmation", "i2", "transcript-bottom"])
+                       ["i1", "i2", "criteria-decision-in-1", "evidence-decision-\(taskID)@2",
+                        "acceptance-confirmation", "transcript-bottom"])
     }
 
     // MARK: the record of an answer, where it was MADE
@@ -169,62 +170,43 @@ final class OwnerConfirmationPlacementTests: XCTestCase {
                               waiting: nil, decisions: decisions)
     }
 
-    /// The card the console adopts for a receipt, built the way `adoptOwnerReceipts` builds it: the
-    /// address the card re-derives itself from, and the moment the transcript places it by.
-    private func card(_ receipt: OwnerConfirmations.Receipt) -> DeliveredDecisionCard {
+    /// The card the console adopts for a receipt, placed by server-projected `afterSeq`.
+    private func card(_ receipt: OwnerConfirmations.Receipt,
+                      afterSeq: TimelineMarkerPlacement) -> DeliveredDecisionCard {
         DeliveredDecisionCard(kind: .ownerDecisionReceipt(taskID: receipt.taskId,
                                                           decisionID: receipt.decided.id),
-                              placement: .at(receipt.moment))
+                              placement: .afterSeq(afterSeq, at: receipt.moment))
     }
 
-    /// The record of an ANSWERED confirmation is a record of something that happened, not a question
-    /// waiting: it goes where it happened. The report it is about carries the clock before it, so
-    /// the receipt lands under that REPORT — and above a row that arrived later, which is what tells
-    /// the two rules apart: the last row loaded at this instant is i4, and a record placed by when
-    /// it was read would sit under that instead.
     func testAnAnsweredReportsReceiptIsDrawnWhereTheDecisionWasMade() {
-        let items = [question("i1"), thought("i2"), report("i3"),
-                     report("i4", ts: "2026-09-16T12:00:00.000Z")]
-        // The press that answered i3's report: seconds after the report's own clock, an hour before
-        // the next row's.
+        let items = [question("i1"), thought("i2"), report("i3", seq: 3),
+                     report("i4", seq: 4, ts: "2026-09-16T12:00:00.000Z")]
         let receipts = OwnerConfirmations.receipts(read([decision("d1", at: "2026-09-16T11:17:05.000Z")]),
                                                    sessionID: Self.reportSession)
         XCTAssertEqual(receipts.map(\.moment), ["2026-09-16T11:17:05.000Z"])
         XCTAssertEqual(receipts.map(\.id), [receiptID])
-        XCTAssertEqual(rows(items: items, cards: receipts.map(card)),
+        XCTAssertEqual(rows(items: items, cards: receipts.map { card($0, afterSeq: .seq(3)) }),
                        ["i1", "i2", "i3", receiptID, "i4", "transcript-bottom"])
     }
 
-    /// THE SCREENSHOT'S CASE, corrected 2026-09-22. The conversation ran for a day after the
-    /// decisions; this console holds only the tail of it, so every clocked row is LATER than the
-    /// decision. It used to be dropped — "no honest place" — and the console that had adopted it
-    /// earlier kept it, frozen to a row the window then trimmed, so it trailed at the BOTTOM of the
-    /// conversation. Now it leads at the HEAD of the window: as close to where it happened as this
-    /// device can get, and the load-earlier row below it pages the window back to the row itself.
     func testADecisionOlderThanEveryLoadedRowLeadsAtTheHeadAndNotAtTheTail() {
-        let items = [question("i1"), thought("i2"), report("i3")]
+        let items = [question("i1"), thought("i2"), report("i3", seq: 3)]
         let receipts = OwnerConfirmations.receipts(
             read([decision("d1", at: "2026-09-15T09:00:00.000Z")]),
             sessionID: Self.reportSession)
         XCTAssertEqual(receipts.map(\.moment), ["2026-09-15T09:00:00.000Z"])
-        XCTAssertEqual(rows(items: items, cards: receipts.map(card)),
+        XCTAssertEqual(rows(items: items, cards: receipts.map { card($0, afterSeq: .head) }),
                        [receiptID, "i1", "i2", "i3", "transcript-bottom"])
     }
 
-    /// A newer report while an older decision's receipt is on screen: the receipt keeps its place up
-    /// in the conversation and the next question trails below everything. Both halves of the rule at
-    /// once, in the order a reader would have lived through them — a record is placed by its own
-    /// moment, a question by what it is about.
     func testAReceiptAboveAndTheNextQuestionBelowInOneTranscript() {
-        let items = [question("i1"), thought("i2"), report("i3")]
+        let items = [question("i1"), thought("i2"), report("i3", seq: 3)]
         let receipts = OwnerConfirmations.receipts(read([decision("d1", at: "2026-09-16T11:17:05.000Z")]),
                                                    sessionID: Self.reportSession)
-        // i4 arrives AFTER the press — its own clock says so, which is what keeps it below the
-        // record now that the row is resolved against every loaded row rather than against the
-        // three this device happened to hold when the read came back.
-        let later = report("i4", ts: "2026-09-16T12:00:00.000Z")
+        let later = report("i4", seq: 4, ts: "2026-09-16T12:00:00.000Z")
         let next = deliveredNow(confirmation(), into: items + [later])
-        XCTAssertEqual(rows(items: items + [later], cards: receipts.map(card) + [next]),
+        XCTAssertEqual(rows(items: items + [later],
+                            cards: receipts.map { card($0, afterSeq: .seq(3)) } + [next]),
                        ["i1", "i2", "i3", receiptID, "i4", cardID, "transcript-bottom"])
     }
 
@@ -326,12 +308,10 @@ final class OwnerConfirmationPlacementTests: XCTestCase {
                        + "which is what piled three of them at the bottom of the conversation")
 
         let adopt = try section(source, from: "private func adoptOwnerReceipts(",
-                                to: "/// Where one delivered proposal stands right now")
+                                to: "private func adoptPromotionReceipts(")
         XCTAssertTrue(adopt.contains("OwnerConfirmations.receipts(read, sessionID: sessionID)"),
-                      "the receipt's place is the door's own clock, and the console has to ask for it")
-        XCTAssertTrue(adopt.contains("placement: .at(receipt.moment)"),
-                      "the adopted row must carry the door's own clock for the transcript to "
-                      + "resolve against the rows it holds at render time — a captured row id is "
-                      + "what the trimmed window outlives")
+                      "the receipt's place is derived from the read")
+        XCTAssertTrue(adopt.contains("deliverTimeline(.ownerDecisionReceipt(taskID: receipt.taskId, decisionID: receipt.decided.id)"),
+                      "the adopted receipt must be placed via server-projected timeline markers")
     }
 }

@@ -239,6 +239,7 @@ export const HEARTBEAT_DELIVERIES = {
     ],
   },
   repoCleanupRequest: { how: 'MARKED', writers: ['workspaces/workspaces.service.ts#requestRepoCleanup'], pending: 'a clean-up pending' },
+  worktreeReclaimRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#requestWorktreeReclaim'], pending: 'a worktree reclaim pending' },
   cloneRequests: {
     how: 'MARKED',
     writers: ['sessions/sessions.service.ts#createInNewWorkspace', 'github/github-workspace.service.ts#retryClone',
@@ -1196,6 +1197,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
     || answer.claudeAccountSwapRequest !== undefined
     || answer.installRequest !== undefined
     || answer.repoCleanupRequest !== undefined
+    || answer.worktreeReclaimRequest !== undefined
     || answer.claudeHistoryRequest !== undefined
     || answer.dirProbeRequest !== undefined
     || answer.guideProbeRequest !== undefined

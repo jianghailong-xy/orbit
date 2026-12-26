@@ -1,5 +1,9 @@
 package io.orbitd.android.core.translation
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -67,8 +71,20 @@ object Translation {
     /** The name without its parenthesis: "Chinese (Simplified)" reads "Chinese". */
     fun shortName(lang: String): String = name(lang).replace(Regex("\\s*\\(.*\\)$"), "")
 
+    /** The language's name in the UI language (`common.language*`, web `translationLanguageName`); an unknown code reads as itself. */
+    fun name(lang: String, l10n: OrbitL10n): String {
+        if (!isLanguage(lang)) return lang
+        val key = "common.language" + lang.split('-').joinToString("") { part -> part.lowercase().replaceFirstChar { it.uppercase() } }
+        return l10n.t(key)
+    }
+
+    /** The name without its parenthesis in the UI language: both Chinese scripts read `common.languageZhShort` (web `translationLanguageShortName`). */
+    fun shortName(lang: String, l10n: OrbitL10n): String =
+        if (lang == "zh-Hans" || lang == "zh-Hant") l10n.t(Common.languageZhShort) else name(lang, l10n)
+
     /** The composer tag (6A): "<Language> → <Agent language>", both without their parenthesis — "Chinese → English". */
-    fun tag(lang: String, agentLang: String = DEFAULT_AGENT_LANGUAGE): String = "${shortName(lang)} → ${shortName(agentLang)}"
+    fun tag(lang: String, agentLang: String = DEFAULT_AGENT_LANGUAGE, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        l10n.t(Sessions.translationTag, mapOf("from" to shortName(lang, l10n), "to" to shortName(agentLang, l10n)))
 
     /** The account's language: `preferences.translationLanguage`, absent (or unknown) = the default pick. */
     fun language(preferences: JsonObject?): String =

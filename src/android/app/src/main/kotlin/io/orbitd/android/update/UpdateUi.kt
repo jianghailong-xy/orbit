@@ -58,7 +58,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -69,6 +68,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.BuildConfig
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings as SettingsKeys
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.ui.LocalOrbitColors
 import java.net.URI
@@ -78,12 +81,13 @@ import java.util.Date
  *  build shows the version alone: Play updates it. */
 @Composable
 fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier, selfUpdate: Boolean = BuildConfig.SELF_UPDATE) {
+    val l10n = LocalOrbitL10n.current
     val state by updates.state.collectAsState()
     val includeBeta by updates.includeBeta.collectAsState()
     val context = LocalContext.current
     val accent = MaterialTheme.colorScheme.primary
-    val message = updateMessage(context, state)
-    val action = updateAction(updates, state)
+    val message = updateMessage(context, l10n, state)
+    val action = updateAction(updates, l10n, state)
     val idle = state !is UpdateState.Disabled && state !is UpdateState.Checking && state !is UpdateState.Downloading &&
         state !is UpdateState.Verifying && state !is UpdateState.Installing
 
@@ -101,7 +105,7 @@ fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier, selfUpdate:
             )
             Spacer(Modifier.height(14.dp))
             Text(
-                stringResource(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE),
+                l10n.t(SettingsKeys.aboutVersion, mapOf("version" to BuildConfig.VERSION_NAME, "code" to BuildConfig.VERSION_CODE)),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
             )
@@ -109,7 +113,7 @@ fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier, selfUpdate:
         if (!selfUpdate) return@Column
 
         Text(
-            stringResource(R.string.about_updates),
+            l10n.t(SettingsKeys.aboutUpdates),
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -168,7 +172,7 @@ fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier, selfUpdate:
                 }
                 val actionTint = if (idle) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.check_for_updates), color = actionTint) },
+                    headlineContent = { Text(l10n.t(SettingsKeys.checkForUpdates), color = actionTint) },
                     leadingContent = {
                         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                             Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(20.dp), tint = actionTint)
@@ -180,7 +184,7 @@ fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier, selfUpdate:
                 HorizontalDivider()
                 val toggleTint = if (idle) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.receive_beta_updates), color = toggleTint) },
+                    headlineContent = { Text(l10n.t(SettingsKeys.receiveBetaUpdates), color = toggleTint) },
                     leadingContent = {
                         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                             Icon(painterResource(R.drawable.ic_rocket), null, Modifier.size(20.dp), tint = toggleTint)
@@ -198,7 +202,7 @@ fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier, selfUpdate:
             }
         }
         Text(
-            stringResource(R.string.receive_beta_updates_hint),
+            l10n.t(SettingsKeys.receiveBetaUpdatesHint),
             Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -247,16 +251,17 @@ fun UpdatePromptHost(updates: AppUpdater, content: @Composable () -> Unit) {
             updates.onInstallStatus(PackageInstaller.STATUS_FAILURE, null)
         }
     }
+    val l10n = LocalOrbitL10n.current
     val release = updates.prompt.collectAsState().value ?: return
     val state by updates.state.collectAsState()
-    val action = updateAction(updates, state)
+    val action = updateAction(updates, l10n, state)
     val working = state is UpdateState.Downloading || state is UpdateState.Verifying || state is UpdateState.Installing
     AlertDialog(
         onDismissRequest = updates::dismissPrompt,
-        title = { Text(stringResource(R.string.update_title)) },
+        title = { Text(l10n.t(SettingsKeys.updateTitle)) },
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.update_available, release.manifest.versionName, release.manifest.versionCode))
+                Text(l10n.t(SettingsKeys.updateAvailable, mapOf("version" to release.manifest.versionName, "code" to release.manifest.versionCode)))
                 if (state is UpdateState.Available) release.manifest.notes.trim().takeIf { it.isNotEmpty() }?.let { notes ->
                     UpdateReleaseNotes(notes)
                 } else UpdateProgress(state)
@@ -264,15 +269,15 @@ fun UpdatePromptHost(updates: AppUpdater, content: @Composable () -> Unit) {
         },
         confirmButton = {
             action?.let { (label, run) ->
-                TextButton(onClick = run) { Text(if (state is UpdateState.Available) stringResource(R.string.update_now) else label) }
+                TextButton(onClick = run) { Text(if (state is UpdateState.Available) l10n.t(SettingsKeys.updateNow) else label) }
             }
         },
         dismissButton = {
             TextButton(onClick = updates::dismissPrompt) {
-                Text(stringResource(when {
-                    state is UpdateState.Available -> R.string.update_later
-                    working -> R.string.update_hide
-                    else -> R.string.update_close
+                Text(l10n.t(when {
+                    state is UpdateState.Available -> SettingsKeys.updateLater
+                    working -> SettingsKeys.updateHide
+                    else -> Common.close
                 }))
             }
         },
@@ -286,6 +291,7 @@ private fun FoldableReleaseNotes(
     onCardSurface: Boolean,
     collapsedMaxHeight: Dp = 280.dp,
 ) {
+    val l10n = LocalOrbitL10n.current
     val foldable = notes.length > 600 || notes.count { it == '\n' } >= 10
     var expanded by rememberSaveable(notes) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -300,7 +306,7 @@ private fun FoldableReleaseNotes(
                 onClick = { expanded = !expanded },
                 contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
             ) {
-                Text(stringResource(if (expanded) R.string.update_notes_show_less else R.string.update_notes_show_more))
+                Text(l10n.t(if (expanded) SettingsKeys.updateNotesShowLess else SettingsKeys.updateNotesShowMore))
             }
         }
     }
@@ -353,7 +359,8 @@ private fun openUpdateLink(context: Context, raw: String) {
 @Composable
 private fun UpdateProgress(state: UpdateState) {
     val context = LocalContext.current
-    updateMessage(context, state)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    val l10n = LocalOrbitL10n.current
+    updateMessage(context, l10n, state)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     if (state is UpdateState.Downloading) LinearProgressIndicator(
         progress = { (state.received.toFloat() / state.release.manifest.apkSize).coerceIn(0f, 1f) },
         modifier = Modifier.fillMaxWidth(),
@@ -361,40 +368,43 @@ private fun UpdateProgress(state: UpdateState) {
 }
 
 @Composable
-private fun updateAction(updates: AppUpdater, state: UpdateState): Pair<String, () -> Unit>? {
+private fun updateAction(updates: AppUpdater, l10n: OrbitL10n, state: UpdateState): Pair<String, () -> Unit>? {
     val context = LocalContext.current
     return when (state) {
-        is UpdateState.Available -> stringResource(R.string.update_install) to { updates.install(state.release) }
-        is UpdateState.PermissionRequired -> stringResource(R.string.update_open_settings) to {
+        is UpdateState.Available -> l10n.t(SettingsKeys.updateInstall) to { updates.install(state.release) }
+        is UpdateState.PermissionRequired -> l10n.t(SettingsKeys.updateOpenSettings) to {
             context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
         }
         is UpdateState.Failed -> state.release?.takeIf { state.reason != UpdateFailure.SIGNATURE }?.let { release ->
-            stringResource(R.string.update_try_again) to { updates.install(release) }
+            l10n.t(SettingsKeys.updateTryAgain) to { updates.install(release) }
         }
         else -> null
     }
 }
 
-private fun updateMessage(context: Context, state: UpdateState): String? = when (state) {
+private fun updateMessage(context: Context, l10n: OrbitL10n, state: UpdateState): String? = when (state) {
     UpdateState.Idle -> null
-    UpdateState.Disabled -> context.getString(R.string.update_disabled)
-    UpdateState.Checking -> context.getString(R.string.update_checking)
-    UpdateState.Current -> context.getString(R.string.update_current)
-    is UpdateState.Available -> context.getString(R.string.update_available, state.release.manifest.versionName, state.release.manifest.versionCode)
-    is UpdateState.Downloading -> context.getString(R.string.update_downloading,
-        Formatter.formatShortFileSize(context, state.received), Formatter.formatShortFileSize(context, state.release.manifest.apkSize))
-    is UpdateState.Verifying -> context.getString(R.string.update_verifying)
-    is UpdateState.PermissionRequired -> context.getString(R.string.update_permission)
-    is UpdateState.Installing -> context.getString(R.string.update_installing)
+    UpdateState.Disabled -> l10n.t(SettingsKeys.updateDisabled)
+    UpdateState.Checking -> l10n.t(SettingsKeys.updateChecking)
+    UpdateState.Current -> l10n.t(SettingsKeys.updateCurrent)
+    is UpdateState.Available -> l10n.t(SettingsKeys.updateAvailable, mapOf("version" to state.release.manifest.versionName, "code" to state.release.manifest.versionCode))
+    is UpdateState.Downloading -> l10n.t(SettingsKeys.updateDownloading, mapOf(
+        "received" to Formatter.formatShortFileSize(context, state.received),
+        "total" to Formatter.formatShortFileSize(context, state.release.manifest.apkSize),
+    ))
+    is UpdateState.Verifying -> l10n.t(SettingsKeys.updateVerifying)
+    is UpdateState.PermissionRequired -> l10n.t(SettingsKeys.updatePermission)
+    is UpdateState.Installing -> l10n.t(SettingsKeys.updateInstalling)
     is UpdateState.Failed -> when (state.reason) {
-        UpdateFailure.OFFLINE -> context.getString(R.string.update_offline)
-        UpdateFailure.RATE_LIMITED -> context.getString(R.string.update_rate_limited,
-            DateFormat.getTimeFormat(context).format(Date(state.retryAt ?: System.currentTimeMillis())))
-        UpdateFailure.CHECK_FAILED -> context.getString(R.string.update_check_failed)
-        UpdateFailure.DOWNLOAD_FAILED -> context.getString(R.string.update_download_failed)
-        UpdateFailure.CHECKSUM -> context.getString(R.string.update_checksum)
-        UpdateFailure.SIGNATURE -> context.getString(R.string.update_signature)
-        UpdateFailure.INSTALL_CANCELLED -> context.getString(R.string.update_cancelled)
-        UpdateFailure.INSTALL_FAILED -> context.getString(R.string.update_install_failed)
+        UpdateFailure.OFFLINE -> l10n.t(SettingsKeys.updateOffline)
+        UpdateFailure.RATE_LIMITED -> l10n.t(SettingsKeys.updateRateLimited, mapOf(
+            "time" to DateFormat.getTimeFormat(context).format(Date(state.retryAt ?: System.currentTimeMillis())),
+        ))
+        UpdateFailure.CHECK_FAILED -> l10n.t(SettingsKeys.updateCheckFailed)
+        UpdateFailure.DOWNLOAD_FAILED -> l10n.t(SettingsKeys.updateDownloadFailed)
+        UpdateFailure.CHECKSUM -> l10n.t(SettingsKeys.updateChecksum)
+        UpdateFailure.SIGNATURE -> l10n.t(SettingsKeys.updateSignature)
+        UpdateFailure.INSTALL_CANCELLED -> l10n.t(SettingsKeys.updateCancelled)
+        UpdateFailure.INSTALL_FAILED -> l10n.t(SettingsKeys.updateInstallFailed)
     }
 }

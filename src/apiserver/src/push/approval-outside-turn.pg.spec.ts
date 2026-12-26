@@ -49,8 +49,8 @@ test('an approval raised outside a dispatched turn alerts the owner and is count
   const db = prismaClientFor(url);
   const push = new PushService(db as unknown as PrismaService, CONFIG);
   const sent: Array<{ kind: string; sessionId?: string }> = [];
-  (push as unknown as { deliver: (tokens: unknown[], body: string) => Promise<number> }).deliver = async (tokens, body) => {
-    const payload = JSON.parse(body) as { kind: string; sessionID?: string };
+  (push as unknown as { deliver: (tokens: unknown[], body: string | ((locale: 'en' | 'zh-Hans') => string)) => Promise<number> }).deliver = async (tokens, body) => {
+    const payload = JSON.parse(typeof body === 'function' ? body('en') : body) as { kind: string; sessionID?: string };
     sent.push({ kind: payload.kind, sessionId: payload.sessionID });
     return tokens.length;
   };

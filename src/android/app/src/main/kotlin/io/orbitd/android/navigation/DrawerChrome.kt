@@ -67,6 +67,9 @@ import io.orbitd.android.core.teams.AccountSummary
 import io.orbitd.android.directory.QueuedDiskLow
 import io.orbitd.android.teams.AccountSwitchRow
 import io.orbitd.android.teams.TeamColorLine
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.OrbitMenuDivider
@@ -127,6 +130,7 @@ fun rememberOrbitDrawerState(): OrbitDrawerState = remember { OrbitDrawerState()
 @Composable
 fun OrbitDrawerShell(state: OrbitDrawerState, gesturesEnabled: Boolean = true, drawer: @Composable () -> Unit, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
+    val l10n = LocalOrbitL10n.current
     val density = LocalDensity.current
     val surface = LocalOrbitColors.current.drawer
     val page = MaterialTheme.colorScheme.background
@@ -248,7 +252,7 @@ fun OrbitDrawerShell(state: OrbitDrawerState, gesturesEnabled: Boolean = true, d
         }.background(page)) {
             content()
             if (shown) Box(Modifier.fillMaxSize().testTag("drawer-scrim")
-                .semantics { contentDescription = "Close navigation"; onClick { scope.launch { state.close() }; true } }
+                .semantics { contentDescription = l10n.t(Common.closeNavigation); onClick { scope.launch { state.close() }; true } }
                 .pointerInput(Unit) { detectTapGestures { scope.launch { state.close() } } })
         }
         // Closed at a destination root (`gesturesEnabled`), the left edge's swipe opens the drawer instead of going Back. Android
@@ -284,28 +288,30 @@ private val HEADER_HEIGHT = 66.dp
 /** iOS `drawerHeader`: the account the app is in, its row the way to the others, and the search disc. The title until the accounts are read. */
 @Composable
 fun DrawerHeader(account: AccountSummary?, onSearch: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(start = if (account == null) DrawerMetrics.textLeading else DrawerMetrics.hInset,
         end = DrawerMetrics.hInset, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (account == null) Text("Orbit", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
         else AccountSwitchRow(account, Modifier.weight(1f).padding(end = 10.dp))
-        DrawerDisc(R.drawable.ic_search, "Search sessions", raised = false, onClick = onSearch)
+        DrawerDisc(R.drawable.ic_search, l10n.t(Common.searchSessions), raised = false, onClick = onSearch)
     }
 }
 
 /** iOS `actionBar`: a prominent New session capsule and, trailing it, the round Settings button. */
 @Composable
 fun DrawerActionBar(onNewSession: () -> Unit, onSettings: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().padding(start = DrawerMetrics.hInset, end = DrawerMetrics.hInset, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Button(onClick = onNewSession, Modifier.shadow(8.dp, CircleShape, clip = false),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 11.dp)) {
             Icon(painterResource(R.drawable.ic_compose), null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("New session", fontWeight = FontWeight.SemiBold)
+            Text(l10n.t(Common.newSession), fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
-        DrawerDisc(R.drawable.ic_settings, "Settings", raised = true, onClick = onSettings, modifier = Modifier.testTag("drawer:settings"))
+        DrawerDisc(R.drawable.ic_settings, l10n.t(Settings.title), raised = true, onClick = onSettings, modifier = Modifier.testTag("drawer:settings"))
     }
 }
 
@@ -389,6 +395,7 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
     machineNames: List<String> = emptyList(),
     /** Its long-press menu, top to bottom ([workspaceRowMenu]), and what picking an entry does. No menu without entries. */
     menu: List<WorkspaceRowItem> = emptyList(), onMenu: (WorkspaceRowItem) -> Unit = {}) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val badged = diskHeld && stateLabel == null
     val namesNone = machines == null && machineNames.size > 1
@@ -396,14 +403,14 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
     // How many run is said whether or not the spinner is drawn: the drawer stays composed while closed.
     Box {
     DrawerRow(selected, onClick, modifier.semantics {
-            listOfNotNull("$running running".takeIf { running > 0 }, QueuedDiskLow.TITLE.takeIf { badged })
+            listOfNotNull(l10n.t(Common.runningCount, mapOf("count" to running)).takeIf { running > 0 }, QueuedDiskLow.title(l10n).takeIf { badged })
                 .takeIf { it.isNotEmpty() }?.let { stateDescription = it.joinToString(", ") }
         },
         icon = if (cloud) R.drawable.ic_cloud else R.drawable.ic_folder,
         iconTint = if (stateLabel != null && !selected) secondary.copy(alpha = 0.6f) else null,
         iconBadge = if (badged) ({ LowDiskBadge(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp)) }) else null,
         onLongClick = if (menu.isNotEmpty()) ({ menuOpen = true }) else null,
-        longClickLabel = if (menu.isNotEmpty()) WORKSPACE_ROW_ACTIONS else null,
+        longClickLabel = if (menu.isNotEmpty()) l10n.t(Common.workspaceActions) else null,
         trailing = when {
             waiting > 0 -> ({ NeedsYouCount(waiting) })
             running > 0 && live -> ({ RunningMark() })
@@ -413,7 +420,7 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
         Row(verticalAlignment = Alignment.CenterVertically) {
             // The name wins the width (iOS layoutPriority 2); the runner takes what is left.
             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (disabled) Text("disabled", Modifier.padding(start = 6.dp)
+            if (disabled) Text(l10n.t(Common.disabled), Modifier.padding(start = 6.dp)
                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), CircleShape).padding(horizontal = 5.dp, vertical = 1.dp),
                 style = MaterialTheme.typography.labelSmall, maxLines = 1)
             if (machines != null) {
@@ -428,7 +435,7 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
     OrbitDropdownMenu(menuOpen, { menuOpen = false }, Modifier.testTag("workspace-row-menu"),
         offset = androidx.compose.ui.unit.DpOffset(DrawerMetrics.hInset, 4.dp)) {
         menu.forEach { item ->
-            val label = item.label
+            val label = item.label(l10n)
             if (label == null) OrbitMenuDivider()
             else DropdownMenuItem(text = { Text(label) }, onClick = { menuOpen = false; onMenu(item) },
                 modifier = Modifier.testTag("workspace-row-menu:${item.name.lowercase()}"))
@@ -452,9 +459,10 @@ internal fun DrawerGroupLabel(title: String, count: Int) {
 /** The amber count in a drawer row's trailing slot (iOS `NeedsYouCountCapsule`): how many things under the row wait on you. */
 @Composable
 internal fun NeedsYouCount(count: Int, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     val amber = LocalOrbitColors.current.needsYou
     Text("$count", modifier.background(amber.copy(alpha = 0.15f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp)
-        .clearAndSetSemantics { contentDescription = DrawerCopy.waitingForYou(count) },
+        .clearAndSetSemantics { contentDescription = DrawerCopy.waitingForYou(count, l10n) },
         color = amber, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
 }
 
@@ -470,7 +478,8 @@ internal fun LowDiskBadge(modifier: Modifier = Modifier) {
 /** The running spinner in a drawer row's trailing slot (iOS `SpinnerGlyph(color: .secondary)`, said "Running"). */
 @Composable
 internal fun RunningMark(modifier: Modifier = Modifier, size: Dp = 12.dp) {
-    Box(modifier.clearAndSetSemantics { contentDescription = DrawerCopy.running }) {
+    val l10n = LocalOrbitL10n.current
+    Box(modifier.clearAndSetSemantics { contentDescription = DrawerCopy.running(l10n) }) {
         androidx.compose.material3.CircularProgressIndicator(Modifier.size(size), color = MaterialTheme.colorScheme.onSurfaceVariant, strokeWidth = 1.5.dp)
     }
 }

@@ -122,7 +122,7 @@ test('Feishu: the owner answers a tool approval on its card — Allow once and D
   // ── the account: its own app with Alice as its owner, a runner and a workspace; no device ─────────────────────────
   const ownerId = randomUUID();
   const email = `feishu-card-approval-${RUN}@feishu-card-approval.invalid`;
-  await db.user.create({ data: { id: ownerId, email, name: 'Feishu approvals', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' } });
+  await db.user.create({ data: { id: ownerId, email, name: 'Feishu approvals', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER', preferences: { uiLanguage: 'en' } } });
   await db.feishuApp.create({
     data: { ownerId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret), ownerOpenId: ALICE, ownerName: 'Alice', alertsInFeishu: true },
   });

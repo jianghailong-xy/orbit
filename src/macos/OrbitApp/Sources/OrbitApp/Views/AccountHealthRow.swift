@@ -4,6 +4,7 @@ import OrbitKit
 /// An account Orbit has stopped routing to: why, since when, when it is tried again, and Check again
 /// (docs/routing-account-health-design.md §8 item 2). Drawn only while a block stands.
 struct AccountHealthRow: View {
+    @Environment(\.l10n) private var l10n
     let block: AccountHealthBlock
     let now: Date
     let checkAgain: () async -> String?
@@ -13,7 +14,7 @@ struct AccountHealthRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(AccountHealth.line(block, now: now))
+            Text(AccountHealth.line(block, now: now, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(AccountHealth.isClassified(block) ? Color.orange : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -25,7 +26,7 @@ struct AccountHealthRow: View {
                     failure = await checkAgain()
                     checking = false
                 }
-            } label: { Text(checking ? "Checking…" : AccountHealth.checkAgainTitle) }
+            } label: { Text(checking ? l10n.t(OrbitL10n.Projects.mergeRecoveryChecking) : AccountHealth.checkAgainTitle(l10n)) }
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)

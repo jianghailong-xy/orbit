@@ -2,8 +2,10 @@ import type {
   SessionReplyCard,
   SessionRequestOutcome,
   SessionRequestState,
+  UiLanguage,
 } from '@orbit/shared';
 import { SESSION_REQUEST_OUTCOMES } from '@orbit/shared';
+import { dateLocales } from './timeWords';
 
 /**
  * One Orbit session asking another for a reply (docs/session-request-reply-contract.md §6), as the
@@ -14,58 +16,41 @@ import { SESSION_REQUEST_OUTCOMES } from '@orbit/shared';
  * The ASKER's card is the turn the outcome came back as (`sessionReplies`), a snapshot — an outcome is
  * written once. Both are read-only: the account owner does not answer on the recipient's behalf.
  *
- * Every word here is shared with the native cards (OrbitKit `SessionRequestCopy`), and
- * `SessionRequestCopyParityTests.swift` reads this file to hold the two to it.
+ * The native cards (OrbitKit `SessionRequestCopy`) say the same words by the same catalog keys, and
+ * `SessionRequestCopyParityTests.swift` reads this file and the two cards to hold them to it.
  */
 
-/** The recipient's card: the line saying this message is a request. */
-export const SESSION_REQUEST_ASKS = 'Asked for a reply';
-/** Before the deadline, on the same line. */
-export const SESSION_REQUEST_DUE = 'due';
-
 /** What each state is called on the recipient's card. */
-export const SESSION_REQUEST_STATE_LABEL: Record<SessionRequestState, string> = {
-  OPEN: 'Waiting for a reply',
-  REPLIED: 'Replied',
-  NO_REPLY: 'Closed: went idle without replying',
-  RECIPIENT_ENDED: 'Closed: this session ended',
-  EXPIRED: 'Closed: the deadline passed',
-  UNDELIVERED: 'Closed: never delivered',
-};
+export const SESSION_REQUEST_STATE_KEY = {
+  OPEN: 'sessions.messageRequestOpen',
+  REPLIED: 'sessions.messageRequestReplied',
+  NO_REPLY: 'sessions.messageRequestNoReply',
+  RECIPIENT_ENDED: 'sessions.messageRequestEnded',
+  EXPIRED: 'sessions.messageRequestExpired',
+  UNDELIVERED: 'sessions.messageRequestUndelivered',
+} as const satisfies Record<SessionRequestState, string>;
 
-/** The asker's card: whose reply this is. */
-export const SESSION_REPLY_FROM = 'Reply from';
 /** What each outcome is called on the asker's card. */
-export const SESSION_REPLY_OUTCOME_LABEL: Record<SessionRequestOutcome, string> = {
-  REPLIED: 'Replied',
-  NO_REPLY: 'No reply',
-  RECIPIENT_ENDED: 'Session ended',
-  EXPIRED: 'Expired',
-  UNDELIVERED: 'Not delivered',
-};
-/** Above the request the outcome answers. */
-export const SESSION_REPLY_YOU_ASKED = 'You asked';
-/** Above the recipient's last words, when there is no reply to show instead. */
-export const SESSION_REPLY_LAST_WORDS = 'Its last words, not a reply';
-/** The chosen answer, when the request offered options. */
-export const SESSION_REPLY_CHOSE = 'Chose';
-/** The link back to the original request, in the asked session's transcript. */
-export const SESSION_REPLY_OPEN_REQUEST = 'Open the request ↗';
-/** The foot line: who wrote this turn. */
-export const SESSION_REPLY_NOT_YOU = 'Handed back by Orbit, not typed by you';
-/** What an UNDELIVERED outcome says in place of a reply. */
-export const SESSION_REPLY_NEVER_SEEN = 'The session never saw the request.';
+export const SESSION_REPLY_OUTCOME_KEY = {
+  REPLIED: 'sessions.messageRequestReplied',
+  NO_REPLY: 'sessions.messageOutcomeNoReply',
+  RECIPIENT_ENDED: 'sessions.messageOutcomeEnded',
+  EXPIRED: 'sessions.messageOutcomeExpired',
+  UNDELIVERED: 'sessions.messageOutcomeUndelivered',
+} as const satisfies Record<SessionRequestOutcome, string>;
 
 /** The deadline as a card says it: the time today, otherwise the day and the time. */
-export function formatReplyBy(iso: string, now: Date = new Date()): string {
+export function formatReplyBy(iso: string, now: Date = new Date(), language: UiLanguage = 'en'): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return '';
-  const time = at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const locales = dateLocales(language);
+  const time = at.toLocaleTimeString(locales, { hour: '2-digit', minute: '2-digit' });
   const sameDay = at.getFullYear() === now.getFullYear()
     && at.getMonth() === now.getMonth()
     && at.getDate() === now.getDate();
   if (sameDay) return time;
-  return `${at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+  const day = at.toLocaleDateString(locales, { month: 'short', day: 'numeric' });
+  return language === 'en' ? `${day}, ${time}` : `${day} ${time}`;
 }
 
 /**

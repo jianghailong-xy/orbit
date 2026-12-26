@@ -239,104 +239,110 @@ public enum OpenItemDeliveryCard {
     /// The header every delivery is drawn under — what the turn is, before what it is about.
     public static let header = "Exception item"
 
+    public static func header(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.openItemHeader) }
+    public static func taskLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.openItemTaskLabel) }
+
     /// What opened the item, named the way the rest of the product names it.
-    public static func kindLabel(_ kind: ProjectOpenItemKind) -> String {
+    public static func kindLabel(_ kind: ProjectOpenItemKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch kind {
-        case .integrationConflict:    return "Merge conflict"
-        case .integrationCheckFailed: return "Checks failed"
-        case .integrationError:       return "Integration error"
-        case .taskFailed:             return "Task failed"
-        case .checkUnavailable:       return "The check could not run"
-        case .promotionApproval:      return "Merge approval"
-        case .coordinatorQuestion:    return "Question"
-        case .fusePaused:             return "Project paused"
-        // The browser's `KIND_LABEL` has no word for these four either; the header names them, and
-        // a second name invented here would be a wording the web does not share.
-        case .deliveryReview:         return header
-        case .landingLeaseExpired:    return header
-        case .landingUnobserved:      return header
-        case .landedWithoutConfirmation: return header
-        case .unknown:                return header
+        case .integrationConflict:    return l10n.t(OrbitL10n.Sessions.openItemKindConflict)
+        case .integrationCheckFailed: return l10n.t(OrbitL10n.Sessions.openItemKindCheckFailed)
+        case .integrationError:       return l10n.t(OrbitL10n.Sessions.openItemKindIntegrationError)
+        case .taskFailed:             return l10n.t(OrbitL10n.Sessions.openItemKindTaskFailed)
+        case .checkUnavailable:       return l10n.t(OrbitL10n.Sessions.openItemKindCheckUnavailable)
+        case .promotionApproval:      return l10n.t(OrbitL10n.Sessions.openItemKindPromotionApproval)
+        case .coordinatorQuestion:    return l10n.t(OrbitL10n.Sessions.openItemKindCoordinatorQuestion)
+        case .fusePaused:             return l10n.t(OrbitL10n.Sessions.openItemKindFusePaused)
+        case .deliveryReview:         return header(l10n)
+        case .landingLeaseExpired:    return header(l10n)
+        case .landingUnobserved:      return header(l10n)
+        case .landedWithoutConfirmation: return header(l10n)
+        case .unknown:                return header(l10n)
         }
     }
 
     /// Why an attempt failed, in the words a reader acts on.
-    public static func how(_ how: String?) -> String {
+    public static func how(_ how: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch how {
         case "ACCEPTANCE_EXIT_MISMATCH":
-            return "The acceptance command disagreed with what the task declared"
+            return l10n.t(OrbitL10n.Sessions.openItemHowExitMismatch)
         case "RUN_FAILED":
-            return "A turn of the run failed"
+            return l10n.t(OrbitL10n.Sessions.openItemHowRunFailed)
         case "RUNNER_FINALIZED_FAILED":
-            return "The runner finished the run as failed"
+            return l10n.t(OrbitL10n.Sessions.openItemHowRunnerFinalizedFailed)
         case "REAPED_API_ERROR":
-            return "The run stopped on an API or sign-in error and was reaped"
+            return l10n.t(OrbitL10n.Sessions.openItemHowReapedApiError)
         case "ATTEMPT_LOST_RUNNER_OFFLINE":
-            return "Its runner went offline and the attempt was taken back"
+            return l10n.t(OrbitL10n.Sessions.openItemHowLostOffline)
         case "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED":
-            return "Its runtime never started and the attempt was taken back"
+            return l10n.t(OrbitL10n.Sessions.openItemHowLostRuntime)
         case "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED":
-            return "Its checkout was not ready in time, so the engine never started and the attempt was taken back"
+            return l10n.t(OrbitL10n.Sessions.openItemHowLostCheckout)
         case "REPORTED_FAILED":
-            return "Somebody filed it as failed"
+            return l10n.t(OrbitL10n.Sessions.openItemHowReportedFailed)
         default:
-            return "The task failed"
+            return l10n.t(OrbitL10n.Sessions.openItemHowTaskFailed)
         }
     }
 
     /// The one line that says what happened, out of the kind's own fields. Nil for a kind whose
     /// fields say nothing more than the title already did.
-    public static func headline(_ card: OpenItemDelivery) -> String? {
-        let target = card.targetRef.map { " into \($0)" } ?? ""
+    public static func headline(_ card: OpenItemDelivery, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let target = card.targetRef.map { l10n.t(OrbitL10n.Sessions.openItemIntoTarget, ["target": .text($0)]) } ?? ""
         if card.kind == .taskFailed, let failure = card.failure {
-            let exit = failure.exitCode.map { " — exit \($0), expected \(failure.expectedExitCode ?? 0)" } ?? ""
-            return "\(how(failure.how))\(exit) · attempt \(failure.attempt) of "
-                + "\(failure.limit) in this chain."
+            let exit = failure.exitCode.map {
+                l10n.t(OrbitL10n.Sessions.openItemExitDetail,
+                       ["exit": .text(String($0)), "expected": .text(String(failure.expectedExitCode ?? 0))])
+            } ?? ""
+            return l10n.t(OrbitL10n.Sessions.openItemTaskFailedHeadline, [
+                "how": .text(how(failure.how, l10n: l10n)),
+                "exit": .text(exit),
+                "attempt": .text(String(failure.attempt)),
+                "limit": .text(String(failure.limit)),
+            ])
         }
         if card.kind == .integrationConflict {
-            // The "will not retry" half the agent read stays in the disclosure: to a person it reads
-            // as stuck, while the coordinator is already the one handling it. The branch is named by
-            // its name, not by `refs/heads/…`. Web: `headline`.
             let raw = card.targetRef ?? ""
             let branch = raw.hasPrefix("refs/heads/")
                 ? String(raw.dropFirst("refs/heads/".count)) : raw
             if !branch.isEmpty {
-                return "git refused the merge into \(branch); \(branch) did not move."
+                return l10n.t(OrbitL10n.Sessions.openItemConflictBranch, ["branch": .text(branch)])
             }
-            return "git refused the merge; the target branch did not move."
+            return l10n.t(OrbitL10n.Sessions.openItemConflictNoBranch)
         }
         if card.kind == .integrationCheckFailed, let check = card.check {
-            return "Check \(check.name) exited \(check.exitCode.map(String.init) ?? "?") where "
-                + "\(check.expectedExitCode.map(String.init) ?? "?") was declared; the target branch "
-                + "did not move."
+            return l10n.t(OrbitL10n.Sessions.openItemCheckFailedHeadline, [
+                "name": .text(check.name),
+                "exit": .text(check.exitCode.map(String.init) ?? "?"),
+                "expected": .text(check.expectedExitCode.map(String.init) ?? "?"),
+            ])
         }
         if card.kind == .integrationError {
-            return "The integration job ended with \(card.errorCode ?? "an error")\(target); the "
-                + "target branch did not move."
+            return l10n.t(OrbitL10n.Sessions.openItemIntegrationErrorHeadline, [
+                "error": .text(card.errorCode ?? l10n.t(OrbitL10n.Sessions.openItemAnError)),
+                "into": .text(target),
+            ])
+        }
+        if card.kind == .deliveryReview {
+            return l10n.t(OrbitL10n.Sessions.openItemDeliveryReviewHeadline)
         }
         return nil
     }
 
-    /// What the platform already knew about the work when it handed the item over — the fact that
-    /// used to cost the coordinator a re-check of the merge receipts every time an item came round.
-    ///
-    /// `NOT_KNOWN` is said as what it is: no receipt is no EVIDENCE, never "it did not land", because
-    /// work lands by paths that leave no row behind and a card that denied one would send a reader
-    /// looking for a merge that already happened.
-    public static func landingLine(_ card: OpenItemDelivery) -> (text: String, landed: Bool)? {
+    public static func landingLine(_ card: OpenItemDelivery, l10n: OrbitL10n = OrbitL10n(.en)) -> (text: String, landed: Bool)? {
         guard let landing = card.landing else { return nil }
         switch landing.state {
         case .onUpstream:
-            return ("Already on \(landing.upstream) — a merge receipt records this work there.", true)
+            return (l10n.t(OrbitL10n.Sessions.openItemLandingOnUpstream, ["upstream": .text(landing.upstream)]), true)
         case .onIntegrationLine:
-            return ("On \(landing.integration), not yet on \(landing.upstream) — a merge receipt "
-                + "records it on the project branch.", true)
+            return (l10n.t(OrbitL10n.Sessions.openItemLandingOnIntegration,
+                           ["integration": .text(landing.integration), "upstream": .text(landing.upstream)]), true)
         case .notKnown:
             let receipts = landing.receipts
             let text = receipts == 0
-                ? "No merge receipt for this work — Orbit cannot tell whether it has landed."
-                : "\(receipts) merge receipt\(receipts == 1 ? "" : "s"), none naming "
-                    + "\(landing.upstream) — Orbit cannot tell whether this work has landed."
+                ? l10n.t(OrbitL10n.Sessions.openItemLandingNoReceipts)
+                : l10n.t(OrbitL10n.Sessions.openItemLandingReceipts,
+                         ["count": .number(receipts), "upstream": .text(landing.upstream)])
             return (text, false)
         }
     }
@@ -348,6 +354,13 @@ public enum OpenItemDeliveryCard {
     /// The third link, after the two main's card already had (board v4 06 b): the landing this
     /// attempt belongs to. A delivery whose item recorded no landing draws nothing.
     public static let openLanding = "Open the landing ↗"
+
+    public static func openTask(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.openItemOpenTask) }
+    public static func openSession(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.openItemOpenSession) }
+    public static func goToItemCard(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.openItemGoToCard) }
+    public static func itemCardNotHere(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.openItemCardNotHere) }
+    public static func undelivered(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.ownerAnswerUndelivered) }
+    public static func rawSummary(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.ownerAnswerTold) }
 
     /// The link to the item's own card, where its doors are pressed (board card-ui-polish ②): this
     /// card is the notice, that one is where the item is acted on. A conversation that does not hold
@@ -369,22 +382,24 @@ public enum OpenItemDeliveryCard {
 
     /// "Show 2 more files" / "Show fewer files". Nil when every file the item named is already on
     /// screen, which is also what keeps the button off a card that conflicted on none.
-    public static func filesToggle(total: Int, expanded: Bool) -> String? {
+    public static func filesToggle(total: Int, expanded: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard total > filesShown else { return nil }
-        return expanded ? "Show fewer files" : "Show \(total - filesShown) more files"
+        return expanded
+            ? l10n.t(OrbitL10n.Sessions.openItemShowFewerFiles)
+            : l10n.t(OrbitL10n.Sessions.openItemShowMoreFiles, ["count": .number(total - filesShown)])
     }
 
     /// "Sent to the coordinator · 3m ago", or nil for a delivery with no clock — a line about when
     /// it was sent says nothing when nobody recorded when.
-    public static func meta(_ card: OpenItemDelivery, ts: String? = nil, now: Date = Date()) -> String? {
+    public static func meta(_ card: OpenItemDelivery, ts: String? = nil, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let ts, let relative = RelativeTime.format(ts, now: now) else { return nil }
-        return "\(sentToCoordinator) · \(relative)"
+        return l10n.t(OrbitL10n.Sessions.ownerAnswerSent, ["time": .text(l10n.agoWords(relative))])
     }
 
     /// "Item 34ShSQc0zVFxWSokxZive", the id line inside the disclosure. The id is drawn in the public
     /// spelling the web draws it in, and is kept as it arrived when it is in neither spelling.
-    public static func rawItemId(_ card: OpenItemDelivery) -> String {
-        "Item \(PublicID.toPublic(card.itemId))"
+    public static func rawItemId(_ card: OpenItemDelivery, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.openItemItemId, ["id": .text(PublicID.toPublic(card.itemId))])
     }
 
     /// The task this item is about, as the app's own `orbit-task:` door — nil when the item is about

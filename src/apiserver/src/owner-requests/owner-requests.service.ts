@@ -71,6 +71,7 @@ import {
   newLandingPolicyChangePayload,
 } from './landing-policy-change';
 import { NO_DONE_RECORD, reopenRecordOfPress } from '../projects/project-done-derived';
+import { CompletionInputRouter } from '../projects/completion-input-router.service';
 import { tellCoordinatorProjectReopened } from '../projects/project-started';
 import { SessionsService } from '../sessions/sessions.service';
 import {
@@ -91,6 +92,17 @@ import { GIT_IDENTITY_KIND, settingOwnerOnlyBody, settingsChangeTitle } from '@o
 import { normalizeDefaultModels } from '../providers/engine-provider';
 import { applySettingsChanges } from './settings-apply';
 import { SandboxControl } from '../managed-runners/sandbox-control';
+import {
+  checkedPublicPreviewMinutes,
+  PREVIEW_PUBLIC_OFF,
+  publicPreviewsEnabled,
+} from '../managed-runners/sandbox-preview';
+import {
+  isValidServiceSecretName,
+  SERVICE_SECRET_NAME_INVALID,
+  SERVICE_SECRET_STORE_UNAVAILABLE,
+  serviceSecretStoreAvailable,
+} from '../managed-runners/service-secret-crypto';
 import { clampedManagedConcurrency, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { regateWaitingCandidatesInTx, settleRegatedLandings } from '../projects/landing-owner-reach';
@@ -111,8 +123,11 @@ import {
   OWNER_REQUEST_EXPIRED,
   OWNER_REQUEST_NOT_ASKER,
   OWNER_REQUEST_NOT_PENDING,
+  OWNER_SECRET_MAX_DAYS,
   OwnerRequestNotFileable,
   PROJECT_REOPEN,
+  PUBLIC_PREVIEW,
+  reservedSecretEnvVar,
   SETTINGS_ALREADY_SET,
   SETTINGS_CHANGE,
   SETTINGS_CHANGE_DECLINED,
@@ -226,8 +241,8 @@ export type OwnerRequestView = Prisma.OwnerRequestGetPayload<{ select: typeof VI
   askedBySessionId: string;
   /** SECRET: the latest grant of the owner's key (design §2), or null before one was entered. Never the value. */
   secretGrant?: OwnerSecretGrantView | null;
-  /** SECRET: what ends the key (§6.1) — its task (TASK_ENDED) or, for a session with no task, the session. */
-  secretScope?: 'TASK' | 'SESSION';
+  /** SECRET: what ends the key (§6.1) — its task (TASK_ENDED), its session, or a hosted service (SERVICE). */
+  secretScope?: 'TASK' | 'SESSION' | 'SERVICE';
   /** SECRET: every key the request asks for, in order — one for a single-key request. They share `secretSpec.runnerId`. */
   secretSpecs?: OwnerRequestSecretKey[];
   /** BROWSER_SIGN_IN and PROJECT_REOPEN: the asking session's title, which the card names ("From session …"); null
@@ -283,6 +298,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     /** The profile a managed runner's concurrency ceiling is read from (managed-runner-concurrency.ts): a CHANGE above
      *  it is refused when filed and clamped when applied. Absent or null (managed runners off): no ceiling. */
     @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
+    /** Re-wakes LANDING_WORK_READY after reopening a project with uncovered staged work (`reopenProject`). */
+    @Optional() private readonly completionInputs?: CompletionInputRouter,
   ) {}
 
   onModuleInit(): void {
@@ -767,6 +784,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
           why: text.why,
           payload: newProjectReopenPayload({
             projectId,
+            projectTitle: project.title,
             statusAtAsk: project.status as ProjectReopenSettledStatus,
             settledAt: projectSettledAt(project),
             plannedWork: text.plannedWork,
@@ -898,6 +916,10 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       }).catch((e) =>
         this.logger.warn(`coordinator not told project ${projectId} was reopened: ${(e as { message?: string })?.message ?? String(e)}`));
     }
+    if (!answered.alreadyOpen) {
+      await this.completionInputs?.routeLandingWorkReady([projectId]).catch((e) =>
+        this.logger.warn(`LANDING_WORK_READY delivery after reopening project ${projectId} failed: ${(e as { message?: string })?.message ?? String(e)}`));
+    }
     return this.get(ownerId, id);
   }
 
@@ -951,6 +973,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       });
       const payload = newLandingPolicyChangePayload({
         projectId,
+        projectTitle: project.title,
         basePolicyRevision: currentPolicy?.policyRevision ?? 0,
         previousPolicyText: currentPolicy?.policyText ?? '',
         proposedPolicyText: text.policyText,
@@ -1264,7 +1287,213 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** The owner's requests in one list (`open` unless named), newest first, of the sessions this reader sees and those they answer. */
+  /**
+   * A runner session's `visibility: public` request. The expose door has already created an OWNER route marked
+   * pending; this files its one owner card. Nothing here or at that door grants public access.
+   */
+  async requestPublicPreview(
+    ownerId: string,
+    askingSessionId: string,
+    routeId: string,
+    publicMinutes?: number,
+  ): Promise<OwnerRequestView & { created: boolean }> {
+    const minutes = checkedPublicPreviewMinutes(publicMinutes);
+    const route = await this.prisma.managedSandboxRoute.findFirst({
+      where: {
+        id: routeId,
+        pendingPublicApproval: true,
+        revokedAt: null,
+        OR: [
+          { sandbox: { accountId: ownerId } },
+          { service: { accountId: ownerId, deletedAt: null, state: { not: 'DELETED' } } },
+        ],
+      },
+      select: {
+        id: true,
+        host: true,
+        port: true,
+        sandbox: { select: { account: { select: { user: { select: { disabledAt: true } } } } } },
+        service: { select: { name: true, account: { select: { disabledAt: true } } } },
+      },
+    });
+    const ownerAccount = route?.sandbox?.account ?? route?.service?.account ?? null;
+    const ownerDisabled = route?.sandbox ? route.sandbox.account.user?.disabledAt : route?.service?.account.disabledAt;
+    if (!route || !ownerAccount || ownerDisabled) throw new NotFoundException('preview not found');
+    if (!(await publicPreviewsEnabled(this.prisma))) {
+      throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews are off on this Orbit server.' });
+    }
+    const pending = { path: ['routeId'], equals: route.id } as const;
+    const existing = await this.prisma.ownerRequest.findFirst({
+      where: { ownerId, kind: PUBLIC_PREVIEW, state: 'PENDING', payload: pending },
+      select: { id: true },
+    });
+    if (existing) return { ...(await this.get(ownerId, existing.id)), created: false };
+
+    const now = new Date();
+    const isService = Boolean(route.service);
+    const data = {
+      ownerId,
+      askedBySessionId: askingSessionId,
+      kind: PUBLIC_PREVIEW,
+      state: 'PENDING',
+      title: isService ? `Make service ${route.service!.name} public?` : `Make preview port ${route.port} public?`,
+      why: `A session asked to let anyone with https://${route.host} open it for ${minutes} minutes. The content is user-hosted and can change after approval.`,
+      payload: { routeId: route.id, host: route.host, publicMinutes: minutes } as Prisma.InputJsonValue,
+      expiresAt: new Date(now.getTime() + 24 * 60 * 60_000),
+    } satisfies Prisma.OwnerRequestCreateManyInput;
+    const [created] = (await this.prisma.ownerRequest.createManyAndReturn({
+      data: [data], skipDuplicates: true, select: VIEW,
+    })).filter(filedBySession);
+    const card = created ?? await this.prisma.ownerRequest.findFirst({
+      where: { ownerId, kind: PUBLIC_PREVIEW, state: 'PENDING', payload: pending }, select: VIEW,
+    });
+    if (!card || !filedBySession(card)) {
+      throw new ConflictException({ code: 'PREVIEW_PUBLIC_REQUEST_STALE', message: 'The public preview request changed. Ask again.' });
+    }
+    if (created) {
+      await this.prisma.session.updateMany({ where: { id: askingSessionId }, data: { listedAt: now } });
+      void this.push?.notifyOwnerRequest(card.id);
+      this.realtime?.publishOwnerSignalChanged(ownerId, [askingSessionId]);
+    }
+    return { ...card, created: Boolean(created) };
+  }
+
+  /** The owner's Confirm is the only door that turns a pending route PUBLIC, for the lifetime written on its card. */
+  async confirmPublicPreview(
+    ownerId: string,
+    id: string,
+    actingSessionId: string | null,
+    credential: AuthCredential | undefined,
+    client: OwnerRequestClient | null = null,
+  ): Promise<OwnerRequestView> {
+    if (actingSessionId !== null || credential?.kind !== 'LOGIN') {
+      throw new ForbiddenException({
+        code: 'PREVIEW_PUBLIC_OWNER_LOGIN_REQUIRED',
+        message: 'Only the account owner, signed in without an acting session, can make this preview public.',
+      });
+    }
+    const answered = await withTransactionRetry(this.prisma, async (tx) => {
+      const now = new Date();
+      const [request] = await tx.$queryRaw<Array<{
+        kind: string; state: string; expiresAt: Date | null; payload: unknown; askedBySessionId: string | null;
+      }>>`
+        SELECT "kind", "state", "expires_at" AS "expiresAt", "payload", "asked_by_session_id" AS "askedBySessionId"
+          FROM "owner_request"
+         WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid AND "asked_by_help_ask_id" IS NULL
+         FOR UPDATE`;
+      if (!request) throw new NotFoundException('owner request not found');
+      if (request.kind !== PUBLIC_PREVIEW) throw new BadRequestException('only a PUBLIC_PREVIEW request makes a preview public');
+      if (request.state !== 'PENDING') {
+        throw new ConflictException({ code: OWNER_REQUEST_NOT_PENDING, state: request.state, message: `this request is already ${request.state}` });
+      }
+      if (request.expiresAt && request.expiresAt.getTime() <= now.getTime()) {
+        throw new ConflictException({ code: OWNER_REQUEST_EXPIRED, message: 'this public preview request has expired; nothing was written' });
+      }
+      if (!(await publicPreviewsEnabled(tx))) {
+        throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews are off on this Orbit server.' });
+      }
+      const payload = (request.payload ?? {}) as { routeId?: unknown; publicMinutes?: unknown };
+      if (typeof payload.routeId !== 'string') throw new BadRequestException('the public preview request names no route');
+      const minutes = checkedPublicPreviewMinutes(payload.publicMinutes);
+      const publicUntil = new Date(now.getTime() + minutes * 60_000);
+      const granted = await tx.managedSandboxRoute.updateMany({
+        where: {
+          id: payload.routeId, pendingPublicApproval: true, revokedAt: null, visibility: 'OWNER',
+          OR: [
+            { sandbox: { accountId: ownerId, account: { disabledAt: null } } },
+            { service: { accountId: ownerId, deletedAt: null, state: { not: 'DELETED' }, account: { disabledAt: null } } },
+          ],
+        },
+        data: { visibility: 'PUBLIC', publicUntil, pendingPublicApproval: false },
+      });
+      if (granted.count !== 1) {
+        throw new ConflictException({ code: 'PREVIEW_PUBLIC_REQUEST_STALE', message: 'The preview is no longer waiting for this approval.' });
+      }
+      const settled = await tx.ownerRequest.updateMany({
+        where: { id, ownerId, state: 'PENDING' },
+        data: {
+          state: 'DONE', resolvedAt: now, resolvedByUserId: ownerId, resolvedClient: client,
+          answer: { publicUntil: publicUntil.toISOString() } as Prisma.InputJsonValue,
+        },
+      });
+      if (settled.count !== 1) throw new ConflictException({ code: OWNER_REQUEST_NOT_PENDING, message: 'this request already ended' });
+      await enqueueResolutions(tx, [id]);
+      return request.askedBySessionId;
+    }, loggedRetry(this.logger, 'ownerRequests.confirmPublicPreview'));
+    this.delivery?.kick();
+    if (answered) this.realtime?.publishOwnerSignalChanged(ownerId, [answered]);
+    return this.get(ownerId, id);
+  }
+
+  /**
+   * Files a write-only SECRET owner card targeting a hosted service's `ManagedServiceSecret` store
+   * (docs/cloud-services-design.md §3.4, §5.2). Values entered by the owner are stored encrypted in
+   * `ManagedServiceSecret` and never returned to any agent or read route.
+   */
+  async requestServiceSecrets(
+    ownerId: string,
+    askingSessionId: string,
+    service: { id: string; name: string },
+    rawNames: readonly string[],
+    rawWhy: string,
+  ): Promise<OwnerRequestView> {
+    if (!serviceSecretStoreAvailable()) {
+      throw new ConflictException({
+        code: SERVICE_SECRET_STORE_UNAVAILABLE,
+        message: 'Service secret storage is unavailable because PROVIDER_SECRET_KEY is not configured.',
+      });
+    }
+    const why = rawWhy.trim();
+    if (!why || why.length > 2000) {
+      throw new BadRequestException('why is required and must be at most 2000 characters.');
+    }
+    const names = [...new Set(rawNames.map((n) => (typeof n === 'string' ? n.trim() : '')))];
+    if (names.length === 0 || names.length > 8) {
+      throw new BadRequestException('names must list between 1 and 8 secret names.');
+    }
+    for (const name of names) {
+      if (!isValidServiceSecretName(name)) {
+        throw new BadRequestException({
+          code: SERVICE_SECRET_NAME_INVALID,
+          message: `Secret name ${JSON.stringify(name)} must match ^[A-Z][A-Z0-9_]{0,63}$.`,
+        });
+      }
+      if (reservedSecretEnvVar(name)) {
+        throw new BadRequestException(`Secret name ${name} is reserved and cannot be requested.`);
+      }
+    }
+    const now = new Date();
+    const keys = names.map((name) => ({ name, envVar: name }));
+    const secretSpec = {
+      name: names[0],
+      envVar: names[0],
+      serviceId: service.id,
+      serviceName: service.name,
+      ...(keys.length > 1 ? { keys } : {}),
+    };
+    const title = names.length === 1
+      ? `Provide ${names[0]} for service ${service.name}`
+      : `Provide ${names.length} secrets for service ${service.name}`;
+    const created = await this.prisma.ownerRequest.create({
+      data: {
+        ownerId,
+        askedBySessionId: askingSessionId,
+        kind: 'SECRET',
+        state: 'PENDING',
+        title,
+        why,
+        secretSpec: secretSpec as Prisma.InputJsonValue,
+        expiresAt: new Date(now.getTime() + OWNER_SECRET_MAX_DAYS * 24 * 60 * 60_000),
+      },
+      select: VIEW,
+    });
+    await this.prisma.session.updateMany({ where: { id: askingSessionId }, data: { listedAt: now } });
+    void this.push?.notifyOwnerRequest(created.id);
+    this.realtime?.publishOwnerSignalChanged(ownerId, [askingSessionId]);
+    return this.get(ownerId, created.id);
+  }
+
+  /** The owner's requests in one list (`open` unless named), newest first. */
   async list(reader: WorkReader, filter: string | undefined): Promise<{ requests: OwnerRequestView[] }> {
     const viewer = viewerFrom(reader);
     const { ownerId } = viewer;
@@ -1443,12 +1672,13 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       const scoped = grant ? grant.taskScoped : Boolean(taskOf.get(r.askedBySessionId));
       // `secretSpec` reads as it always has (the first key); `secretSpecs` lists them all.
       const { keys: _keys, ...secretSpec } = (r.secretSpec ?? {}) as Record<string, unknown>;
+      const isServiceSecret = typeof secretSpec.serviceId === 'string' && secretSpec.serviceId.length > 0;
       return {
         ...r,
         secretSpec: r.secretSpec ? (secretSpec as Prisma.JsonValue) : r.secretSpec,
         secretSpecs: secretKeysOf(r.secretSpec),
         secretGrant: grant,
-        secretScope: scoped ? 'TASK' : 'SESSION',
+        secretScope: isServiceSecret ? 'SERVICE' : (scoped ? 'TASK' : 'SESSION'),
       };
     });
   }
@@ -1480,6 +1710,9 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<OwnerRequestView> {
     const request = await this.get(ownerId, id);
     await assertAnswersRequest(this.prisma, ownerId, actorId, request);
+    if (request.kind === PUBLIC_PREVIEW) {
+      throw new BadRequestException('a PUBLIC_PREVIEW request is confirmed with POST /owner-requests/:id/confirm-public-preview');
+    }
     if (request.kind === 'SECRET') {
       throw new BadRequestException('a SECRET request is done when the runner has the key: enter it with POST /owner-requests/:id/secret');
     }
@@ -1650,6 +1883,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       }, now, client));
     // Committed off, as the owner's own PATCH does it (users.controller.ts): what runs stops now, its storage kept.
     if (changes.some((change) => change.key === 'sandboxesEnabled' && change.to === false)) await this.sandboxes?.accountTurnedOff(ownerId);
+    this.realtime?.publishForUser(ownerId, RunEventType.PREFERENCES_CHANGED, ownerId);
     return settled;
   }
 
@@ -1776,11 +2010,18 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     sendAsWritten?: boolean,
     actingSessionId: string | null = null,
     actorId = ownerId,
+    credential?: AuthCredential,
   ): Promise<OwnerRequestView> {
     const note = reason?.trim();
     if (!note) throw new BadRequestException('reason is required: say why, so the session asking can act on it');
     const request = await this.get(ownerId, id);
     await assertAnswersRequest(this.prisma, ownerId, actorId, request);
+    if (request.kind === PUBLIC_PREVIEW && (actingSessionId !== null || credential?.kind !== 'LOGIN')) {
+      throw new ForbiddenException({
+        code: 'PREVIEW_PUBLIC_OWNER_LOGIN_REQUIRED',
+        message: 'Only the account owner, signed in without an acting session, can answer this public preview card.',
+      });
+    }
     if (request.kind === LANDING_POLICY_CHANGE && actingSessionId !== null) {
       throw new ForbiddenException({
         code: LANDING_POLICY_OWNER_CHANNEL_ONLY,
@@ -1834,9 +2075,18 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       const rows = await tx.ownerRequest.updateManyAndReturn({
         where: { state: 'PENDING', expiresAt: { lte: now } },
         data: { state: 'EXPIRED', resolvedAt: now },
-        select: { id: true, kind: true, ownerId: true, askedBySessionId: true },
+        select: { id: true, kind: true, ownerId: true, askedBySessionId: true, payload: true },
       });
       const ids = rows.map((row) => row.id);
+      const previewRouteIds = rows.flatMap((row) => {
+        const routeId = row.kind === PUBLIC_PREVIEW ? (row.payload as { routeId?: unknown } | null)?.routeId : null;
+        return typeof routeId === 'string' ? [routeId] : [];
+      });
+      if (previewRouteIds.length > 0) {
+        await tx.managedSandboxRoute.updateMany({
+          where: { id: { in: previewRouteIds } }, data: { pendingPublicApproval: false },
+        });
+      }
       // The runner reads the sign-in card's outcome directly.
       await enqueueResolutions(tx, rows.filter((row) => row.kind !== BROWSER_SIGN_IN_KIND).map((row) => row.id));
       await endUndeliveredGrants(tx, ids, 'EXPIRED');
@@ -1875,6 +2125,15 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         // (browser_request_sign_in reads the answer and returns it), so a turn saying the same would be a second answer.
         const kind = await tx.ownerRequest.findUnique({ where: { id }, select: { kind: true, payload: true, resolvedByUserId: true } });
         if (to === 'DONE' && kind?.resolvedByUserId) await recordSharedAnswer(tx, ownerId, id, kind.resolvedByUserId, kind);
+        if (kind?.kind === PUBLIC_PREVIEW) {
+          const routeId = (kind.payload as { routeId?: unknown } | null)?.routeId;
+          if (typeof routeId === 'string') {
+            await tx.managedSandboxRoute.updateMany({
+              where: { id: routeId, sandbox: { accountId: ownerId } },
+              data: { pendingPublicApproval: false },
+            });
+          }
+        }
         // A GIT_IDENTITY was filed by the server from a runner's result, not asked by its session's agent: its ending is
         // the paused writes running again (or staying paused), never a turn of that session's.
         if (!kind || !(isScheduleItemKind(kind.kind) || isConditionItemKind(kind.kind) || kind.kind === BROWSER_SIGN_IN_KIND

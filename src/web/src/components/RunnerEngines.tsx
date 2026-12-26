@@ -45,12 +45,14 @@ import {
   runsOnEnvKey,
 } from '../lib/engineAccounts';
 import {
-  CURSOR_STATE_LABEL,
+  cursorStateLabel,
   cursorRunnerState,
   cursorStateHint,
   type CursorRunnerFacts,
 } from '../lib/cursorRuntime';
+import { windowName } from '../lib/modelPickerCopy';
 import {
+  planUsageRowReading,
   bindingPlanUsageRow,
   currentPlanUsageRows,
   cursorUsageLimit,
@@ -58,68 +60,40 @@ import {
   planUsageRowSpent,
   planUsageSnapshotForProvider,
   type PlanUsageDisplayRow,
+  planUsageGroupName,
 } from '../lib/planUsage';
 import { formatResetTime } from '../lib/providerPools';
 import { runnersQuery } from '../lib/queries';
 import { claudeRegionBlocked, useClaudeRegionCheckAgain } from '../lib/claudeRegion';
 import {
-  CLAUDE_REGION_CHECK_AGAIN,
-  CLAUDE_REGION_NOT_SUPPORTED,
-  CLAUDE_REGION_SUPPORTED_REGIONS,
   CLAUDE_REGION_SUPPORTED_REGIONS_URL,
   claudeRegionAccounts,
   claudeRegionChecked,
   claudeRegionMachineNote,
 } from '../lib/claudeRegionCopy';
 import {
-  RUNNER_ENGINE_COULDNT_CHECK,
-  RUNNER_ENGINE_NO_PROVIDER_KEY,
-  RUNNER_ENGINE_NO_QUOTA_LIMIT,
-  RUNNER_ENGINE_NO_READING,
-  RUNNER_ENGINE_RENEW,
-  RUNNER_ENGINE_UPDATE_DISMISS,
-  RUNNER_ENGINE_USES_API_KEYS,
   runnerEngineAccountsUnchecked,
   runnerEngineCouldntCheckAccounts,
   runnerEngineCouldntCheckNote,
-  RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE,
   runnerEngineNext,
 } from '../lib/runnerCopy';
 import {
-  RUNNER_ACCOUNT_IN_USE_OPEN,
-  RUNNER_ACCOUNT_IN_USE_RUNNING,
-  RUNNER_ACCOUNT_IN_USE_UNTITLED,
-  RUNNER_ACCOUNT_IN_USE_WAITING,
-  RUNNER_DEFAULT_USE_AGAIN,
   runnerAccountInUseMany,
   runnerAccountInUseOne,
   runnerAccountMovingMany,
   runnerAccountMovingOne,
   runnerAccountRemoveDetailAutomatic,
-  RUNNER_ACCOUNT_REMOVE_DETAIL,
   runnerAccountRemoveDetailLast,
   runnerAccountRemoveTitle,
   runnerDefaultRemoveDetail,
   runnerDefaultRemovedLine,
   runnerDefaultUseAgainFailed,
-  RUNNER_ACCOUNT_SET_DEFAULT,
-  RUNNER_ACCOUNT_SET_DEFAULT_BUSY,
-  RUNNER_ACCOUNT_SET_DEFAULT_CONFIRM,
-  RUNNER_ACCOUNT_SET_DEFAULT_HINT,
-  RUNNER_ACCOUNT_SET_DEFAULT_OFFLINE,
-  RUNNER_ACCOUNT_SET_DEFAULT_UNCHANGED,
-  RUNNER_ACCOUNT_SET_DEFAULT_UPDATE,
-  RUNNER_ACCOUNT_SETTING_DEFAULT_TERMINAL,
   runnerAccountSetDefaultDetail,
   runnerAccountSetDefaultFailed,
   runnerAccountSetDefaultTitle,
   runnerAccountSettingDefault,
   runnerAccountSettingDefaultMany,
   runnerAccountSettingDefaultOne,
-  RUNNER_DEFAULT_SIGN_OUT,
-  RUNNER_DEFAULT_SIGN_OUT_CONFIRM,
-  RUNNER_DEFAULT_SIGN_OUT_RUNNING_DETAIL,
-  RUNNER_DEFAULT_SIGNING_OUT,
   runnerDefaultSignOutDetail,
   runnerDefaultSignOutFailed,
   runnerDefaultSignOutRunningMany,
@@ -131,7 +105,6 @@ import { loginExpiresLine, signedOutNote } from '../lib/accountLogin';
 import { foldFromAnywhere } from '../lib/foldHead';
 import {
   ago,
-  ENGINE_UPDATE_WARNING_DISMISSED,
   engineUpdateDismissedFor,
   engineVersionNumber,
   updateNoteOf,
@@ -145,6 +118,11 @@ import { GoogleSignInTerms, KIMI_SITE, RunnerSignIn } from './RunnerSignIn';
 import type { Runner } from './TasksSidePanel';
 import { useMachineName } from '../lib/managedRunner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
+import { type PlainMessageKey } from '@orbit/shared';
+import { renderSegments, useLocale } from '../lib/locale';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** An engine this page has a row for: one a runner signs in with, or OpenCode / PI — which it does not. */
 type RowEngine = LoginEngine | 'opencode' | 'pi';
@@ -216,13 +194,14 @@ export function useOpenAccounts() {
  * row, so either one hides both.
  */
 export function useDismissEngineUpdateWarning(runnerId: string) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   return useMutation({
     mutationFn: (engine: ReportedEngine) =>
       api(`/runners/${runnerId}/engines/${engine}/update-warning/dismiss`, { method: 'POST' }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
-    onError: (e: Error) => message.error("Couldn't dismiss the warning", e.message),
+    onError: (e: Error) => message.error(t('projects.runnerEngineDismissWarningFailed'), e.message),
   });
 }
 
@@ -275,14 +254,14 @@ export function engineHealthOf(runner: Runner, engine: RowEngine): RunnerEngineH
 }
 
 
-const STATUS_TAG: Record<RowKind, { color: string; label: string }> = {
-  in: { color: 'green', label: 'Signed in' },
-  out: { color: 'orange', label: 'Signed out' },
-  unknown: { color: 'default', label: 'Unknown' },
-  missing: { color: 'default', label: 'Not installed' },
-  installing: { color: 'blue', label: 'Installing…' },
-  installed: { color: 'green', label: 'Installed' },
-  'install-failed': { color: 'red', label: 'Install failed' },
+const STATUS_TAG: Record<RowKind, { color: string; label: PlainMessageKey }> = {
+  in: { color: 'green', label: 'settings.runnerEngineSignedIn' },
+  out: { color: 'orange', label: 'settings.runnerEngineSignedOut' },
+  unknown: { color: 'default', label: 'settings.deepseekUnknown' },
+  missing: { color: 'default', label: 'settings.runnerEngineNotInstalled' },
+  installing: { color: 'blue', label: 'settings.machinesInstallingEllipsis' },
+  installed: { color: 'green', label: 'projects.runnerEngineInstalled' },
+  'install-failed': { color: 'red', label: 'settings.machinesInstallFailed' },
 };
 
 /** An engine's version as a number — the name beside it already says which CLI it is, so
@@ -292,13 +271,13 @@ function versionOf(engine: RowEngine, health?: RunnerEngineHealth): string {
 }
 
 /** The sub-line under an engine's name: what is on this machine, or what would be. */
-function metaFor(kind: RowKind, engine: RowEngine, health?: RunnerEngineHealth): string {
-  if (kind === 'installing') return health?.installed ? 'Reinstalling' : 'Not installed yet';
-  if (kind === 'installed') return 'Waiting for this runner to check in';
+function metaFor(kind: RowKind, engine: RowEngine, health?: RunnerEngineHealth, t: TranslateFn = englishT): string {
+  if (kind === 'installing') return health?.installed ? t('projects.runnerEngineReinstalling') : t('projects.runnerEngineNotInstalledYet');
+  if (kind === 'installed') return t('projects.runnerEngineWaitingCheckIn');
   if (!health?.installed) {
     // After a failed attempt the offer has already been made (and the panel below says how it
     // went), so this just states the fact.
-    return kind === 'missing' ? 'Not installed — Orbit can install it here' : 'Not installed';
+    return kind === 'missing' ? t('projects.runnerEngineOfferInstall') : t('settings.runnerEngineNotInstalled');
   }
   // Which of Kimi's two sites the login is on: the same CLI signs in to either, and a session spends
   // that site's subscription.
@@ -409,7 +388,7 @@ const STALE_QUOTA_MS = 30 * 60_000;
 /** A login with no reading: what an account on a machine blocked for its Claude region is judged on. */
 const NO_QUOTA: Quota = { windows: [], stale: null, noLimit: false };
 
-function quotaOf(kind: RowKind, snapshot: PlanUsageSnapshot | null, online: boolean, now: number, engine?: RowEngine): Quota {
+function quotaOf(kind: RowKind, snapshot: PlanUsageSnapshot | null, online: boolean, now: number, engine?: RowEngine, t: TranslateFn = englishT, locale?: UiLanguage): Quota {
   const cursor =
     engine === 'cursor'
       ? { plan: snapshot?.planName ?? null, spent: kind === 'in' ? cursorUsageLimit(snapshot, now) : null }
@@ -421,7 +400,7 @@ function quotaOf(kind: RowKind, snapshot: PlanUsageSnapshot | null, online: bool
   // would only repeat that.
   const stale =
     windows.length > 0 && online && read && now - Date.parse(read) > STALE_QUOTA_MS
-      ? `Usage as of ${formatResetTime(read, now)} · ${ago(read, now)}`
+      ? t('projects.usageAsOf', { resetTime: formatResetTime(read, now, locale, t), ago: ago(read, now, t) })
       : null;
   return { windows, stale, noLimit: kimiNoQuotaLimit(snapshot), ...(cursor ? { cursor } : {}) };
 }
@@ -434,26 +413,28 @@ function statusOf(
   now: number,
   signIn = true,
   health?: RunnerEngineHealth,
+  t: TranslateFn = englishT,
+  locale?: UiLanguage,
 ): { color: string; label: string } {
   // A Cursor CLI account is spent when a turn on it met Cursor's limit, which no reading says.
   const spent = kind === 'in' ? quota.cursor?.spent : null;
-  if (spent) return { color: 'orange', label: spent.resetsAt ? `Spent · resets ${formatResetTime(spent.resetsAt, now)}` : 'Spent' };
+  if (spent) return { color: 'orange', label: spent.resetsAt ? t('settings.poolStatusSpentResets', { when: formatResetTime(spent.resetsAt, now, locale, t) }) : t('settings.poolStatusSpent') };
   const binding = bindingPlanUsageRow(quota.windows);
   // Signed in with nothing read: the sign-in is all there is to say. For OpenCode (no Orbit sign-in),
   // Orbit-configured keys take precedence over local no-key/probe-unknown status.
   if (kind !== 'in' || !binding) {
     if (kind === 'unknown') {
       if (!signIn) {
-        if (health?.openCodeOrbitKeys) return { color: 'default', label: RUNNER_ENGINE_USES_API_KEYS };
-        if (health?.openCodeNoKey || health?.piNoKey) return { color: 'default', label: RUNNER_ENGINE_NO_PROVIDER_KEY };
+        if (health?.openCodeOrbitKeys) return { color: 'default', label: t('settings.runnerEngineUsesApiKeys') };
+        if (health?.openCodeNoKey || health?.piNoKey) return { color: 'default', label: t('settings.runnerEngineNoProviderKey') };
       }
-      return { color: 'default', label: RUNNER_ENGINE_COULDNT_CHECK };
+      return { color: 'default', label: t('settings.runnerEngineCouldntCheck') };
     }
-    return STATUS_TAG[kind];
+    return { color: STATUS_TAG[kind].color, label: t(STATUS_TAG[kind].label) };
   }
-  if (binding.window.utilization < 100) return { color: 'green', label: 'Available' };
+  if (binding.window.utilization < 100) return { color: 'green', label: t('settings.poolStatusAvailable') };
   const resetsAt = binding.window.resetsAt;
-  return { color: 'orange', label: resetsAt ? `Spent · resets ${formatResetTime(resetsAt, now)}` : 'Spent' };
+  return { color: 'orange', label: resetsAt ? t('settings.poolStatusSpentResets', { when: formatResetTime(resetsAt, now, locale, t) }) : t('settings.poolStatusSpent') };
 }
 
 /** Whether a login can take a session now: signed in, and no window of its spent. */
@@ -464,23 +445,24 @@ function available(kind: RowKind, quota: Quota): boolean {
 /** The quota column: each window with how much of it is used and when it resets, or why there is
  *  nothing to show — under the name of the account it is, when the row speaks for several (`next`). */
 function QuotaCell({ kind, quota, next, signIn = true }: { kind: RowKind; quota: Quota; next?: string; signIn?: boolean }) {
+  const { t, resolved } = useLocale();
   return (
     <div className="re-quota">
-      {next && <div className="re-quota-head re-quota-next">{runnerEngineNext(next)}</div>}
+      {next && <div className="re-quota-head re-quota-next">{runnerEngineNext(next, t)}</div>}
       {quota.windows.length > 0 ? (
         <>
           {quota.windows.map((row) => (
             <div key={row.key} className="re-window">
-              {row.groupLabel && <div className="re-quota-head">{row.groupLabel}</div>}
+              {row.groupLabel && <div className="re-quota-head">{planUsageGroupName(row.groupLabel, t)}</div>}
               <div className="re-quota-head">
-                <b>{row.label}</b>
-                <span>{row.headline ?? `${row.percent}%${row.remaining ? ' remaining' : ''}`}</span>
+                <b>{windowName(row.label, t)}</b>
+                <span>{planUsageRowReading(row, t)}</span>
               </div>
               <div className={`runner-util ${planUsageRowSpent(row) ? 'spent' : row.nearLimit ? 'full' : ''}`}>
                 <span className="runner-util-fill" style={{ width: `${planUsageRowSpent(row) ? 100 : row.percent}%` }} />
               </div>
               {row.window.resetsAt && (
-                <div className="re-reset">resets {formatResetTime(row.window.resetsAt)}</div>
+                <div className="re-reset">{t('settings.poolResetsWhen', { when: formatResetTime(row.window.resetsAt, undefined, resolved, t) })}</div>
               )}
             </div>
           ))}
@@ -492,31 +474,29 @@ function QuotaCell({ kind, quota, next, signIn = true }: { kind: RowKind; quota:
         <>
           {quota.cursor.plan && (
             <div className="re-quota-head">
-              <b>{quota.cursor.plan} plan</b>
+              <b>{t('projects.runnerPlanNamed', { plan: quota.cursor.plan })}</b>
             </div>
           )}
           <Tooltip
-            content={`Cursor doesn’t report how much of ${
-              quota.cursor.plan ? `the ${quota.cursor.plan} plan’s` : 'this account’s'
-            } usage is left, so Orbit shows no number rather than 0%.`}
+            content={quota.cursor.plan ? t('projects.runnerPlanUsageUnavailable', { plan: quota.cursor.plan }) : t('projects.runnerSpentUsageUnavailable')}
             delay={TEXT_TOOLTIP_DELAY_MS}
           >
             <span className="re-quota-none">
-              Usage unavailable
+              {t('projects.usageUnavailable')}
             </span>
           </Tooltip>
         </>
       ) : (
-        <Tooltip content={kind === 'unknown' && signIn ? 'No quota reading — the sign-in check didn’t answer.' : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip content={kind === 'unknown' && signIn ? t('projects.usageNoReadingUnanswered') : undefined} delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="re-quota-none">
             {kind === 'in'
               ? quota.noLimit
-                ? RUNNER_ENGINE_NO_QUOTA_LIMIT
-                : 'No quota reported'
+                ? t('settings.runnerEngineNoQuotaLimit')
+                : t('settings.runnerEngineNoQuota')
               : kind === 'out'
-                ? 'Sign in to see quota'
+                ? t('projects.usageSignInToSee')
                 : kind === 'unknown' && signIn
-                  ? RUNNER_ENGINE_NO_READING
+                  ? t('settings.runnerEngineNoReading')
                   : '—'}
           </span>
         </Tooltip>
@@ -538,6 +518,7 @@ function signingOutDefault(runner: Runner, engine: RowEngine): boolean {
  * unless Default is signed in and the runner declares `<engine>-default-sign-out/v1`.
  */
 function useDefaultSignOut(runner: Runner, engine: RowEngine, isDefault: boolean, name: string, signedIn: boolean, anchor: RefObject<Element | null>, returnFocus: RefObject<HTMLButtonElement | null>) {
+  const { t } = useLocale();
   const machineNameOf = useMachineName();
   const message = useToast();
   const qc = useQueryClient();
@@ -551,7 +532,7 @@ function useDefaultSignOut(runner: Runner, engine: RowEngine, isDefault: boolean
       await qc.invalidateQueries({ queryKey: runnersQuery().queryKey });
       setAwaiting(true);
     },
-    onError: (e: Error) => message.error(runnerDefaultSignOutFailed(name), e.message),
+    onError: (e: Error) => message.error(runnerDefaultSignOutFailed(name, t), e.message),
   });
   const removal = runner.accountRemove;
   const outcome = removal?.engine === engine && removal.account === 'default' ? removal : null;
@@ -560,20 +541,20 @@ function useDefaultSignOut(runner: Runner, engine: RowEngine, isDefault: boolean
     setAwaiting(false);
     if (outcome.status !== 'failed') return;
     if (outcome.sessions?.length) setRunning(outcome.sessions.length);
-    else message.error(runnerDefaultSignOutFailed(name), outcome.message ?? undefined);
-  }, [awaiting, outcome, message, name]);
+    else message.error(runnerDefaultSignOutFailed(name, t), outcome.message ?? undefined);
+  }, [awaiting, outcome, message, name, t]);
   const available = signedIn && !!runner.capabilities?.includes(`${engine}-default-sign-out/v1`);
   // The relayed sign-out is Default's alone: an added account's row on the same engine is not signing out.
   const pending = send.isPending || (isDefault && signingOutDefault(runner, engine));
   const machine = machineNameOf(runner);
   const command = engine === 'claude' || engine === 'codex' ? engine : null;
-  const common = { anchor, returnFocus, popupClassName: 're-confirm', danger: true, confirmText: RUNNER_DEFAULT_SIGN_OUT_CONFIRM } as const;
+  const common = { anchor, returnFocus, popupClassName: 're-confirm', danger: true, confirmText: t('settings.runnerDefaultSignOutConfirm') } as const;
   const questions = available ? (
     <>
       <Popconfirm
         {...common}
-        title={runnerDefaultSignOutTitle(name)}
-        description={`${runnerDefaultSignOutDetail(machine)}${command ? ` ${runnerDefaultSignOutTerminal(machine, command)}` : ''}`}
+        title={runnerDefaultSignOutTitle(name, t)}
+        description={`${runnerDefaultSignOutDetail(machine, t)}${command ? ` ${runnerDefaultSignOutTerminal(machine, command, t)}` : ''}`}
         open={confirming}
         onOpenChange={(open) => { if (!open) setConfirming(false); }}
         onCancel={() => setConfirming(false)}
@@ -581,8 +562,8 @@ function useDefaultSignOut(runner: Runner, engine: RowEngine, isDefault: boolean
       />
       <Popconfirm
         {...common}
-        title={running === 1 ? runnerDefaultSignOutRunningOne(name) : runnerDefaultSignOutRunningMany(running, name)}
-        description={RUNNER_DEFAULT_SIGN_OUT_RUNNING_DETAIL}
+        title={running === 1 ? runnerDefaultSignOutRunningOne(name, t) : runnerDefaultSignOutRunningMany(running, name, t)}
+        description={t('settings.runnerDefaultSignOutRunningDetail')}
         open={running > 0}
         onOpenChange={(open) => { if (!open) setRunning(0); }}
         onCancel={() => setRunning(0)}
@@ -617,45 +598,59 @@ function RunnerAccountMenu({ onRename, onSignIn, signInLabel, onSetDefault, setD
   pause?: { name: string; until?: string | null; endpoint: string; windows: PlanUsageDisplayRow[] };
   moreRef?: RefObject<HTMLButtonElement | null>;
 }) {
+  const { t } = useLocale();
   // Rename opens the name's editor once the closing menu has handed focus back to More. Opened any
   // sooner, the editor can mount in the same commit that removes the menu, whose focus return then
   // still lands on More, blurring (and so closing) the editor.
   const renameOnFocus = useRef(false);
+  const renameTimer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (renameTimer.current !== null) window.clearTimeout(renameTimer.current);
+  }, []);
   const rename = () => {
     renameOnFocus.current = true;
     // Chosen before focus entered the menu: More still has it, or whatever had it before More was pressed. The
     // closing menu hands focus to More only from inside itself or from nowhere, so whatever has it lets go.
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && !focused.closest('[role="menu"]')) focused.blur();
+    // If the closing menu never returns focus to More (for example, focus had not entered the
+    // menu yet after another row's menu closed), open the editor once the close microtask settles.
+    if (renameTimer.current !== null) window.clearTimeout(renameTimer.current);
+    renameTimer.current = window.setTimeout(() => {
+      renameTimer.current = null;
+      if (!renameOnFocus.current) return;
+      renameOnFocus.current = false;
+      onRename?.();
+    }, 0);
   };
   const menu = (controls?: AccountPauseControls) => {
     const items: MenuItem[] = [
-      ...(onRename ? [{ key: 'rename', icon: <EditOutlined aria-hidden />, label: 'Rename', onSelect: rename }] : []),
-      ...(onSignIn ? [{ key: 'login', icon: <LoginOutlined aria-hidden />, label: signInLabel ?? 'Re-sign in', disabled: offline, onSelect: onSignIn }] : []),
+      ...(onRename ? [{ key: 'rename', icon: <EditOutlined aria-hidden />, label: t('settings.machineSetupCreatedRename'), onSelect: rename }] : []),
+      ...(onSignIn ? [{ key: 'login', icon: <LoginOutlined aria-hidden />, label: signInLabel ?? t('projects.runnerAccountReSignIn'), disabled: offline, onSelect: onSignIn }] : []),
       ...(controls ? controls.paused ? [
-        { key: 'resume', icon: <PlayCircleOutlined aria-hidden />, label: 'Resume now', disabled: controls.pending, onSelect: controls.resume },
-        { key: 'duration', icon: <PauseOutlined aria-hidden />, label: 'Change pause duration…', disabled: controls.pending, onSelect: controls.choose },
+        { key: 'resume', icon: <PlayCircleOutlined aria-hidden />, label: t('projects.runnerAccountResumeNow'), disabled: controls.pending, onSelect: controls.resume },
+        { key: 'duration', icon: <PauseOutlined aria-hidden />, label: t('projects.runnerAccountChangePause'), disabled: controls.pending, onSelect: controls.choose },
       ] : [
-        { key: 'pause', icon: <PauseOutlined aria-hidden />, label: 'Pause account…', disabled: controls.pending, onSelect: controls.choose },
+        { key: 'pause', icon: <PauseOutlined aria-hidden />, label: t('projects.runnerAccountPause'), disabled: controls.pending, onSelect: controls.choose },
       ] : []),
       ...(onSetDefault ? [{
         key: 'set-default',
         icon: <StarOutlined aria-hidden />,
         label: (
           <span className="re-menu-label">
-            <span>{RUNNER_ACCOUNT_SET_DEFAULT}</span>
-            <span className="re-menu-hint">{setDefaultBlocked ?? RUNNER_ACCOUNT_SET_DEFAULT_HINT}</span>
+            <span>{t('settings.runnerAccountSetDefault')}</span>
+            <span className="re-menu-hint">{setDefaultBlocked ?? t('settings.runnerAccountSetDefaultHint')}</span>
           </span>
         ),
-        textValue: RUNNER_ACCOUNT_SET_DEFAULT,
+        textValue: t('settings.runnerAccountSetDefault'),
         title: setDefaultBlocked ?? undefined,
         disabled: !!setDefaultBlocked,
         onSelect: onSetDefault,
       }] : []),
-      ...(onSignOut ? [{ key: 'sign-out', icon: <LogoutOutlined aria-hidden />, label: RUNNER_DEFAULT_SIGN_OUT, disabled: offline || signingOut, onSelect: onSignOut }] : []),
+      ...(onSignOut ? [{ key: 'sign-out', icon: <LogoutOutlined aria-hidden />, label: t('settings.runnerDefaultSignOut'), disabled: offline || signingOut, onSelect: onSignOut }] : []),
       ...(onRemove ? [
         { type: 'separator' as const, key: 'divider' },
-        { key: 'remove', icon: <DeleteOutlined aria-hidden />, label: 'Remove account', danger: true, disabled: (offline && !removesInOrbit) || removing, onSelect: onRemove },
+        { key: 'remove', icon: <DeleteOutlined aria-hidden />, label: t('projects.runnerAccountRemove'), danger: true, disabled: (offline && !removesInOrbit) || removing, onSelect: onRemove },
       ] : []),
     ];
     if (items.length === 0) return null;
@@ -664,11 +659,15 @@ function RunnerAccountMenu({ onRename, onSignIn, signInLabel, onSetDefault, setD
         align="end"
         popupClassName="re-account-menu"
         items={items}
-        tooltip="More actions"
-        trigger={<Button ref={moreRef} size="small" variant="text" className="re-action re-more" icon={<EllipsisOutlined />} aria-label="More actions"
+        tooltip={t('sessions.listMoreActions')}
+        trigger={<Button ref={moreRef} size="small" variant="text" className="re-action re-more" icon={<EllipsisOutlined />} aria-label={t('sessions.listMoreActions')}
           onFocus={() => {
             if (!renameOnFocus.current) return;
             renameOnFocus.current = false;
+            if (renameTimer.current !== null) {
+              window.clearTimeout(renameTimer.current);
+              renameTimer.current = null;
+            }
             onRename?.();
           }} />}
       />
@@ -701,6 +700,7 @@ function FoldedAccounts({
   usage: PlanUsage | null;
   now: number;
 }) {
+  const { t, resolved } = useLocale();
   const signedOut = accounts.filter((account) => accountKindOf(account) === 'out' && !runsOnEnvKey(health, account)).length;
   // A fold must not hide a check that got no answer either: it is the one state a folded head could
   // otherwise call nothing at all.
@@ -708,28 +708,28 @@ function FoldedAccounts({
   const account = accounts.find((entry) => entry.id === next);
   const kind: RowKind = account ? (runsOnEnvKey(health, account) ? 'in' : accountKindOf(account)) : 'out';
   const quota: Quota = account
-    ? quotaOf(kind, accountPlanUsage(usage, engine, account.id), !!runner.online, now, engine)
+    ? quotaOf(kind, accountPlanUsage(usage, engine, account.id), !!runner.online, now, engine, t, resolved)
     : { windows: [], stale: null, noLimit: false };
   const binding = bindingPlanUsageRow(quota.windows);
   return (
     <>
       {signedOut > 0 ? (
         <div className="re-status">
-          <Badge tone="orange">{signedOut} signed out</Badge>
+          <Badge tone="orange">{t('projects.runnerAccountsSignedOut', { signedOut: String(signedOut) })}</Badge>
         </div>
       ) : unchecked > 0 ? (
         <div className="re-status">
-          <Badge>{runnerEngineAccountsUnchecked(unchecked)}</Badge>
+          <Badge>{runnerEngineAccountsUnchecked(unchecked, t)}</Badge>
         </div>
       ) : account ? (
-        <AccountPauseStatus until={account.pausedUntil} now={now} detail={kind === 'in' ? 'Signed in' : undefined} status={statusOf(kind, quota, now)} />
+        <AccountPauseStatus until={account.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={statusOf(kind, quota, now, undefined, undefined, t, resolved)} />
       ) : (
         <div className="re-status" />
       )}
       <QuotaCell
         kind={kind}
         quota={{ ...quota, windows: binding ? [binding] : [] }}
-        next={account && accountNameOf(account)}
+        next={account && accountNameOf(account, t)}
       />
     </>
   );
@@ -767,6 +767,7 @@ function EngineRow({
   open: boolean;
   onFold: (open: boolean) => void;
 }) {
+  const { t, segments, resolved } = useLocale();
   const machineNameOf = useMachineName();
   const message = useToast();
   const qc = useQueryClient();
@@ -783,14 +784,14 @@ function EngineRow({
   const envKey = engine === 'antigravity' && kind === 'in' && health?.authSource !== 'google';
   // Anything but `available` is a runner an update fixes: so is the `unsupported_platform` a server
   // from before the Windows sign-in still answers for a Windows runner.
-  const loginHint = googleLogin && googleLogin !== 'available' ? 'Update this runner to sign in with Google.' : null;
+  const loginHint = googleLogin && googleLogin !== 'available' ? t('settings.accountCopyHintUpdate') : null;
   // Cursor CLI's own admission (cursorRunnerState): a runner that predates it, a platform its pinned
   // build was never measured on, or a build other than the pinned one. Each is the row's whole story —
   // nothing signed in or read can change it — and says what fixes it under the row. Not installed is
   // every engine's `missing`, with its Install.
   const cursorState = engine === 'cursor' ? cursorRunnerState(runner) : 'ready';
   const cursorBlocked = cursorState === 'updateRunner' || cursorState === 'unsupportedPlatform' || cursorState === 'unsupportedVersion';
-  const cursorHint = cursorBlocked ? cursorStateHint(cursorState, health) : null;
+  const cursorHint = cursorBlocked ? cursorStateHint(cursorState, health, t) : null;
   // This machine's Claude connection comes out where Anthropic doesn't offer Claude (runner.region,
   // docs/claude-region-check-contract.md): Orbit runs no Anthropic account here and starts no Claude
   // sign-in, so the row says so in place of what its accounts could take, and Check again stands where
@@ -802,17 +803,14 @@ function EngineRow({
   const openCodeHint = loginEngine === null && health?.installed && kind !== 'in'
     ? engine === 'pi'
       ? <>
-          Runs on your configured API keys, or uses runner-local <code>~/.pi/agent</code> configuration
-          on that machine.
+          {renderSegments(segments('projects.runnerPiKeysHint'), { 0: (children) => <code>{children}</code> })}
         </>
       : health.openCodeOrbitKeys
         ? <>
-            Runs on your configured API keys. For OpenCode&apos;s own providers, run{' '}
-            <code>opencode auth login</code> on that machine.
+            {renderSegments(segments('projects.runnerOpenCodeKeysHint'), { 0: (children) => <code>{children}</code> })}
           </>
         : <>
-            Add a provider API key, or run <code>opencode auth login</code> on that machine — OpenCode&apos;s
-            sign-in is provider-specific, so it can&apos;t be driven from here.
+            {renderSegments(segments('projects.runnerOpenCodeAddKeyHint'), { 0: (children) => <code>{children}</code> })}
           </>
     : null;
   const offline = !runner.online;
@@ -826,7 +824,7 @@ function EngineRow({
     mutationFn: () =>
       api(`/runners/${runner.id}/install`, { method: 'POST', body: { engine } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
-    onError: (e: Error) => message.error("Couldn't start the install", e.message),
+    onError: (e: Error) => message.error(t('projects.runnerInstallStartFailed'), e.message),
   });
   const dismissInstall = useMutation({
     mutationFn: () => api(`/runners/${runner.id}/install`, { method: 'DELETE' }),
@@ -847,7 +845,7 @@ function EngineRow({
   // The engine's one account, which this row is when it stands alone — not when it heads a group of
   // one, as it does while Default is removed from Orbit (accountRowsOf).
   const single = !grouped && engineKeepsAccounts(engine) && health?.accounts?.length === 1 ? health.accounts[0] : undefined;
-  const signOut = useDefaultSignOut(runner, engine, single?.id === 'default', single ? accountNameOf(single) : '', single?.id === 'default' && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
+  const signOut = useDefaultSignOut(runner, engine, single?.id === 'default', single ? accountNameOf(single, t) : '', single?.id === 'default' && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
   // What the head says for its group: how many of its accounts could take a session now, out of
   // those staying — one being removed is counted as gone already.
   const kept = accounts.filter((account) => !beingRemoved(runner, engine, account.id));
@@ -857,14 +855,14 @@ function EngineRow({
     single?.pausedUntil ?? kept.map((account) => account.pausedUntil).filter((until) => accountIsPaused(until)).sort()[0],
   );
   const snapshot = planUsageSnapshotForProvider(usage, engine);
-  const quota = quotaOf(kind, snapshot, !!runner.online, now, engine);
+  const quota = quotaOf(kind, snapshot, !!runner.online, now, engine, t, resolved);
   const ready = kept.filter((account) => {
     // Antigravity's Default on the machine's Gemini key says no for a Google sign-in it does not
     // need: it takes sessions on the key.
     const own = runsOnEnvKey(health, account) ? 'in' : accountKindOf(account);
     // An account's quota is its engine's to read, and only an engine with a sign-in has accounts.
     const accountQuota = loginEngine === null ? null : accountPlanUsage(usage, loginEngine, account.id);
-    return !accountIsPaused(account.pausedUntil, now) && available(own, quotaOf(own, accountQuota, !!runner.online, now, engine));
+    return !accountIsPaused(account.pausedUntil, now) && available(own, quotaOf(own, accountQuota, !!runner.online, now, engine, t, resolved));
   }).length;
   // The accounts whose sign-in check got no answer. The head counts them out of "available" and
   // names them after it, because "0 of N accounts available" reads as "nothing is logged in" — a
@@ -895,7 +893,7 @@ function EngineRow({
   // build is the one Orbit pins, which its note says.
   const note = kind === 'missing' || (cursorBlocked && !health?.installed)
     ? null
-    : updateNoteOf(health?.update, undefined, engine === 'cursor', engineUpdateDismissedFor(runner, engine));
+    : updateNoteOf(health?.update, undefined, engine === 'cursor', engineUpdateDismissedFor(runner, engine), t);
   const warn = note?.tone === 'warn' && !offline;
   const dismissWarning = useDismissEngineUpdateWarning(runner.id);
   // Fix with an agent on this row's update warning: the same fix the machine's Needs Attention card starts.
@@ -909,7 +907,7 @@ function EngineRow({
     if (cursorState === 'unsupportedVersion') {
       return (
         <Button size="small" className="re-action re-install" icon={<DownloadOutlined aria-hidden />} disabled={offline} loading={install.isPending} onClick={() => install.mutate()}>
-          Reinstall
+          {t('projects.runnerEngineReinstall')}
         </Button>
       );
     }
@@ -920,7 +918,7 @@ function EngineRow({
     if (loginEngine === null && health?.installed && kind !== 'installing' && kind !== 'install-failed') {
       return (
         <Button size="small" variant="link" className="re-action re-add-key" icon={<PlusOutlined aria-hidden />} onClick={() => navigate('/settings/providers/new')}>
-          Add key
+          {t('settings.runnerAddKey')}
         </Button>
       );
     }
@@ -931,30 +929,30 @@ function EngineRow({
       if ((kind === 'in' && !envKey) || kind === 'unknown') return null;
       // Signed out, it reads Sign in like every engine's row (the panel it opens names Google); on the
       // machine's Gemini key, naming Google is what tells this sign-in from the key.
-      return <Button size="small" variant="primary" className="re-action" disabled={offline} onClick={() => onSignIn(signIn === engine ? null : engine)}>{envKey ? 'Sign in with Google' : 'Sign in'}</Button>;
+      return <Button size="small" variant="primary" className="re-action" disabled={offline} onClick={() => onSignIn(signIn === engine ? null : engine)}>{envKey ? t('settings.accountCopySignInWithGoogle') : t('sessions.composerSignIn')}</Button>;
     }
     if (offline) {
       // Nothing on an offline machine can be pressed. An engine with a sign-in still shows where
       // the button would be; OpenCode has none to show, and an unanswered check is no sign-out.
-      return loginEngine === null || kind === 'in' || kind === 'unknown' ? null : <Button size="small" className="re-action" disabled>Sign in</Button>;
+      return loginEngine === null || kind === 'in' || kind === 'unknown' ? null : <Button size="small" className="re-action" disabled>{t('sessions.composerSignIn')}</Button>;
     }
     switch (kind) {
       case 'missing':
         return (
           <Button size="small" className="re-action re-install" icon={<DownloadOutlined aria-hidden />} loading={install.isPending} onClick={() => install.mutate()}>
-            Install
+            {t('sessions.transcriptInstall')}
           </Button>
         );
       case 'installing':
         return (
           <Button size="small" variant="text" className="re-action" onClick={() => dismissInstall.mutate()}>
-            Cancel
+            {t('common.cancel')}
           </Button>
         );
       case 'install-failed':
         return (
           <Button size="small" className="re-action" loading={install.isPending} onClick={() => install.mutate()}>
-            Retry
+            {t('common.retry')}
           </Button>
         );
       case 'in':
@@ -977,7 +975,7 @@ function EngineRow({
             className="re-action"
             onClick={() => onSignIn(signIn === engine ? null : engine)}
           >
-            Sign in
+            {t('sessions.composerSignIn')}
           </Button>
         );
     }
@@ -987,20 +985,20 @@ function EngineRow({
     <>
       {grouped && regionBlocked ? (
         // None of them can take a session here; how many there are is all there is to count.
-        <>{versionOf(engine, health)} · {claudeRegionAccounts(kept.length)}</>
+        <>{versionOf(engine, health)} · {claudeRegionAccounts(kept.length, t)}</>
       ) : grouped ? (
         <>
           {versionOf(engine, health)} ·{' '}
           <b>
             {kept.length > 0 && unchecked === kept.length
-              ? runnerEngineCouldntCheckAccounts(kept.length)
-              : `${ready} of ${kept.length} accounts available`}
+              ? runnerEngineCouldntCheckAccounts(kept.length, t)
+              : t('projects.runnerAccountsAvailable', { ready: String(ready), count: String(kept.length) })}
           </b>
-          {unchecked > 0 && unchecked < kept.length && <> · {runnerEngineAccountsUnchecked(unchecked)}</>}
+          {unchecked > 0 && unchecked < kept.length && <> · {runnerEngineAccountsUnchecked(unchecked, t)}</>}
         </>
       ) : (
         // A build Orbit doesn't run says which it is; nothing it would answer about a sign-in matters.
-        <>{cursorBlocked ? versionOf(engine, health) : metaFor(kind, engine, health)}</>
+        <>{cursorBlocked ? versionOf(engine, health) : metaFor(kind, engine, health, t)}</>
       )}
       {/* Whether this CLI is being kept current, next to what it currently is — the two
           halves of the same question, and useless apart. */}
@@ -1011,7 +1009,7 @@ function EngineRow({
       {note && (
         <Tooltip content={health?.update?.message} delay={TEXT_TOOLTIP_DELAY_MS}>
           <span
-            className={`re-upd${warn ? ' warn' : ''}${note.text.endsWith(ENGINE_UPDATE_WARNING_DISMISSED) ? ' dismissed' : ''}`}
+            className={`re-upd${warn ? ' warn' : ''}${note.text.endsWith(t('settings.runnerEngineUpdateWarningDismissed')) ? ' dismissed' : ''}`}
           >
             {/* Folded, the head shares its width with a status and a quota, so the note takes a line
                 of its own (.re-grp.folded) rather than leave half of itself on the next. */}
@@ -1082,7 +1080,7 @@ function EngineRow({
       {!grouped && cursorBlocked && (
         <>
           <div className="re-status">
-            <Badge tone="orange">{CURSOR_STATE_LABEL[cursorState as Exclude<typeof cursorState, 'ready'>]}</Badge>
+            <Badge tone="orange">{cursorStateLabel(cursorState as Exclude<typeof cursorState, 'ready'>, t)}</Badge>
           </div>
           <div className="re-quota">
             <span className="re-quota-none">—</span>
@@ -1093,7 +1091,7 @@ function EngineRow({
       {regionBlocked && (
         <>
           <div className="re-status">
-            <Badge tone="orange">{CLAUDE_REGION_NOT_SUPPORTED}</Badge>
+            <Badge tone="orange">{t('settings.claudeRegionNotSupported')}</Badge>
           </div>
           <div className="re-quota">
             <span className="re-quota-none">—</span>
@@ -1103,11 +1101,11 @@ function EngineRow({
       {!grouped && !cursorBlocked && !regionBlocked && (
         <>
           {signOut.pending ? (
-            <div className="re-status"><Badge tone="info" icon={<LoadingOutlined />}>{RUNNER_DEFAULT_SIGNING_OUT}</Badge></div>
+            <div className="re-status"><Badge tone="info" icon={<LoadingOutlined />}>{t('settings.runnerDefaultSigningOut')}</Badge></div>
           ) : (
-            <AccountPauseStatus until={single?.pausedUntil} now={now} detail={kind === 'in' ? 'Signed in' : undefined} status={antigravity?.supported === false ? { color: 'orange', label: 'Update runner' } : statusOf(kind, quota, now, loginEngine !== null, health)} />
+            <AccountPauseStatus until={single?.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={antigravity?.supported === false ? { color: 'orange', label: t('settings.runnerResourcesUpdate') } : statusOf(kind, quota, now, loginEngine !== null, health, t, resolved)} />
           )}
-          {envKey ? <div className="re-quota re-meta">env key · runs on your Gemini key</div> : <QuotaCell kind={kind} quota={quota} signIn={loginEngine !== null} />}
+          {envKey ? <div className="re-quota re-meta">{t('settings.accountCopyEnvKeyLine')}</div> : <QuotaCell kind={kind} quota={quota} signIn={loginEngine !== null} />}
         </>
       )}
       {folded && !regionBlocked && loginEngine !== null && (
@@ -1122,7 +1120,7 @@ function EngineRow({
             loading={regionCheck.checking}
             onClick={regionCheck.checkAgain}
           >
-            {CLAUDE_REGION_CHECK_AGAIN}
+            {t('settings.claudeRegionCheckAgain')}
           </Button>
         )}
         {addAccountTo && (
@@ -1138,7 +1136,7 @@ function EngineRow({
               onFold(true);
             }}
           >
-            Add account
+            {t('settings.poolAddAccount')}
           </Button>
         )}
         {/* A group's sign-ins are its accounts', each on its own row. */}
@@ -1153,11 +1151,11 @@ function EngineRow({
             onSignIn={!regionBlocked && loginEngine !== null && (kind === 'in' || (kind === 'unknown' && !single?.keychainUnreadable)) && (loginEngine !== 'antigravity' || (googleLogin === 'available' && !envKey))
               ? () => onSignIn(signIn === engine ? null : engine)
               : undefined}
-            signInLabel={kind === 'unknown' ? 'Sign in' : undefined}
+            signInLabel={kind === 'unknown' ? t('sessions.composerSignIn') : undefined}
             // A Gemini key is not an account of the machine's to pause: Default on it is no Google
             // sign-in at all.
             pause={single && ((kind === 'in' && !envKey) || accountIsPaused(single.pausedUntil, now)) ? {
-              name: accountNameOf(single), until: single.pausedUntil,
+              name: accountNameOf(single, t), until: single.pausedUntil,
               endpoint: `/runners/${runner.id}/accounts/${engine}/${single.id}/pause`, windows: quota.windows,
             } : undefined}
           />
@@ -1170,43 +1168,43 @@ function EngineRow({
           The rows above keep their own badges; signing in is not the fix for a timeout. */}
       {grouped && !folded && unchecked > keychainLocked && !regionBlocked && (
         <div className="re-dup">
-          <span>{runnerEngineCouldntCheckNote()}</span>
+          <span>{runnerEngineCouldntCheckNote(t)}</span>
         </div>
       )}
 
       {/* The engine's one account says what an account row says: a login about to lapse, and what
           being signed out costs — here, the engine on this machine. */}
-      {!grouped && single && !envKey && !regionBlocked && loginExpiresLine(single, now) && (
+      {!grouped && single && !envKey && !regionBlocked && loginExpiresLine(single, now, t) && (
         <div className="re-dup re-expiring">
-          <span>{loginExpiresLine(single, now)}</span>
+          <span>{loginExpiresLine(single, now, t)}</span>
           <button className="re-link" type="button" disabled={offline} onClick={() => onSignIn(signIn === engine ? null : engine)}>
-            {RUNNER_ENGINE_RENEW}
+            {t('settings.runnerEngineRenew')}
           </button>
         </div>
       )}
       {!grouped && kind === 'out' && !loginHint && !cursorBlocked && !regionBlocked && (
         <div className="re-dup">
-          <span>{signedOutNote(engineNameOf(engine), true)}</span>
+          <span>{signedOutNote(engineNameOf(engine), true, t)}</span>
         </div>
       )}
       {/* Only an engine Orbit signs in has a sign-in check to explain: OpenCode's unknown is its own
           provider's, said under the row by openCodeHint. */}
       {!grouped && kind === 'unknown' && loginEngine !== null && !loginHint && !cursorBlocked && !regionBlocked && !envKey && (
         <div className="re-dup">
-          <span>{single?.keychainUnreadable ? RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE : runnerEngineCouldntCheckNote()}</span>
+          <span>{single?.keychainUnreadable ? t('settings.runnerEngineKeychainUnreadableNote') : runnerEngineCouldntCheckNote(t)}</span>
         </div>
       )}
       {/* Why, and what still runs here; then when it was checked and where Claude's connection came out. */}
       {regionBlocked && runner.region && (
         <div className="re-login-note">
           <div className="rsi-hint">
-            {claudeRegionMachineNote(runner.region.name)}{' '}
+            {claudeRegionMachineNote(runner.region.name, t)}{' '}
             <a href={CLAUDE_REGION_SUPPORTED_REGIONS_URL} target="_blank" rel="noreferrer">
-              {CLAUDE_REGION_SUPPORTED_REGIONS}
+              {t('settings.claudeRegionSupportedRegions')}
             </a>
           </div>
           <div className="rsi-hint re-region-checked">
-            {claudeRegionChecked(ago(runner.region.checkedAt, now), runner.region.name, runner.region.viaProxy)}
+            {claudeRegionChecked(ago(runner.region.checkedAt, now, t), runner.region.name, runner.region.viaProxy, t)}
           </div>
         </div>
       )}
@@ -1220,13 +1218,13 @@ function EngineRow({
       {kind === 'installing' && (
         <div className="re-panel">
           <div className="re-panel-row">
-            Installing {engineNameOf(engine)} on {machineNameOf(runner)}…
+            {t('projects.runnerInstallingOn', { engine: engineNameOf(engine), machine: machineNameOf(runner) })}
           </div>
           {runner.install?.command && <code className="re-cmd">{runner.install.command}</code>}
           <div className="re-panel-hint">
             {runner.install?.status === 'pending'
-              ? 'The runner picks it up on its next check-in, so this can take up to a minute to start.'
-              : 'You can leave this page — it keeps running on that machine.'}
+              ? t('projects.runnerInstallPickup')
+              : t('projects.runnerInstallLeave')}
           </div>
         </div>
       )}
@@ -1234,12 +1232,12 @@ function EngineRow({
         <div className="re-panel bad">
           {/* The machine's own words. Without them a failed install is only fixable by opening a
               terminal on that box, which is exactly what this page exists to avoid. */}
-          <div className="re-panel-row">{runner.install?.message || 'The installer failed.'}</div>
+          <div className="re-panel-row">{runner.install?.message || t('projects.runnerInstallerFailed')}</div>
           {/* Labelled, because the message above usually ends in an alternative command — without
               this the two commands read as a pair with no way to tell which one already failed. */}
           {runner.install?.command && (
             <div className="re-panel-hint">
-              Orbit ran <code className="re-cmd">{runner.install.command}</code>
+              {renderSegments(segments('projects.runnerInstallRan', { command: runner.install.command }), { 0: (children) => <code className="re-cmd">{children}</code> })}
             </div>
           )}
           {/* Fix with an agent, before Dismiss; the row's Retry stays where it is (lib/agentFix.ts). */}
@@ -1249,7 +1247,7 @@ function EngineRow({
             )}
             {installFixView?.state === 'fixing' && <AgentFixLine view={installFixView} />}
             <button className="re-link" type="button" onClick={() => dismissInstall.mutate()}>
-              Dismiss
+              {t('common.dismiss')}
             </button>
           </div>
           {installFixView?.state !== 'fixing' && <AgentFixLine view={installFixView} />}
@@ -1261,7 +1259,7 @@ function EngineRow({
       {warn && (
         <div className="re-panel warn">
           <div className="re-panel-row">
-            {health?.update?.message || `Orbit hasn't managed to update ${engineNameOf(engine)} here.`}
+            {health?.update?.message || t('projects.runnerEngineUpdateNotManaged', { engine: engineNameOf(engine) })}
           </div>
           {/* Points at the machine rather than naming a shell command: that is where updating
               lives now, and telling someone to open a terminal for something the UI can do was
@@ -1277,7 +1275,7 @@ function EngineRow({
           )}
           {updateFixView?.state !== 'fixing' && <AgentFixLine view={updateFixView} />}
           <div className="re-panel-hint">
-            Orbit tries every 30 min.
+            {t('projects.runnerEngineUpdateRetries')}
             {/* Until the next release: only a warning against a known latest has one to wait for. */}
             {health?.update?.latest && (
               <>
@@ -1288,14 +1286,14 @@ function EngineRow({
                   disabled={dismissWarning.isPending}
                   onClick={() => dismissWarning.mutate(engine)}
                 >
-                  {RUNNER_ENGINE_UPDATE_DISMISS}
+                  {t('settings.runnerEngineUpdateDismiss')}
                 </button>
               </>
             )}
             {!machinePage && (
               <>
                 {' '}
-                <Link to={`/settings/machines/${encodeId(runner.id)}`}>Update this machine’s engines →</Link>
+                <Link to={`/settings/machines/${encodeId(runner.id)}`}>{t('projects.runnerUpdateMachineEngines')}</Link>
               </>
             )}
           </div>
@@ -1345,9 +1343,10 @@ function AccountName({
   editing: boolean;
   setEditing: (editing: boolean) => void;
 }) {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
-  const [draft, setDraft] = useState(accountNameOf(account));
+  const [draft, setDraft] = useState(accountNameOf(account, t));
   // Escape blurs the input too; this tells that blur not to save.
   const cancelled = useRef(false);
   // The input hugs its text, measured off an unseen twin, as the session title's does.
@@ -1364,15 +1363,15 @@ function AccountName({
       }),
     // Returned, so the new name stays on the row until the list carries it rather than flicking back.
     onSuccess: () => qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
-    onError: (e: Error) => message.error("Couldn't rename the account", e.message),
+    onError: (e: Error) => message.error(t('projects.runnerAccountRenameFailed'), e.message),
   });
-  const shown = rename.isPending ? (rename.variables ?? accountNameOf(account)) : accountNameOf(account);
+  const shown = rename.isPending ? (rename.variables ?? accountNameOf(account, t)) : accountNameOf(account, t);
   useEffect(() => {
     if (!editing) setDraft(shown);
   }, [editing, shown]);
   // Default named something else says what it still is: the login this machine's own environment
   // selects, which a terminal shares — and which signing in there changes.
-  const renamedDefault = account.id === 'default' && shown !== 'Default';
+  const renamedDefault = account.id === 'default' && shown !== t('projects.runnerAccountDefault');
   const start = () => {
     setDraft(shown);
     setEditing(true);
@@ -1390,7 +1389,7 @@ function AccountName({
           autoFocus
           value={draft}
           maxLength={60}
-          aria-label={`Rename ${shown}`}
+          aria-label={t('projects.runnerAccountRenameNamed', { name: shown })}
           autoComplete="off"
           spellCheck={false}
           onChange={(e) => setDraft(e.target.value)}
@@ -1426,12 +1425,12 @@ function AccountName({
   return (
     <div className="re-name" onDoubleClick={start}>
       <span className="re-name-text">{shown}</span>
-      {renamedDefault && <span className="re-chip">DEFAULT</span>}
+      {renamedDefault && <span className="re-chip">{t('projects.runnerAccountDefaultChip')}</span>}
       {/* Where Automatic starts the next session — the account pools' mark for the same thing. */}
       {next && (
-        <Tooltip content="Automatic starts new sessions here" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip content={t('projects.runnerAccountNextHint')} delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="re-chip">
-            NEXT
+            {t('settings.poolChipNext')}
           </span>
         </Tooltip>
       )}
@@ -1486,6 +1485,7 @@ function AccountRow({
   signIn: string | null;
   onSignIn: (panel: string | null) => void;
 }) {
+  const { t, segments, resolved } = useLocale();
   const machineNameOf = useMachineName();
   const message = useToast();
   const qc = useQueryClient();
@@ -1522,10 +1522,10 @@ function AccountRow({
       // A refusal the control plane could make itself (an older runner, or Default with no other
       // account beside it) arrives as an error; anything the machine decided arrives here. Default's
       // removal is Orbit's own and arrives done.
-      if (state?.status === 'failed' && state.message) message.error("Couldn't remove the account", state.message);
+      if (state?.status === 'failed' && state.message) message.error(t('projects.runnerAccountRemoveFailed'), state.message);
       void qc.invalidateQueries({ queryKey: runnersQuery().queryKey });
     },
-    onError: (e: Error) => message.error("Couldn't remove the account", e.message),
+    onError: (e: Error) => message.error(t('projects.runnerAccountRemoveFailed'), e.message),
   });
   // Set as default (Claude Code, added accounts): the runner swaps this login with the one in ~/.claude,
   // after any turn in progress on either account ends. One swap per runner at a time.
@@ -1539,30 +1539,30 @@ function AccountRow({
         { method: 'POST' },
       ),
     onSettled: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
-    onError: (e: Error) => message.error(runnerAccountSetDefaultFailed(accountNameOf(account)), e.message),
+    onError: (e: Error) => message.error(runnerAccountSetDefaultFailed(accountNameOf(account, t), t), e.message),
   });
   // The failure stays on the runner's record until the owner dismisses it here, or asks again.
   const dismissSwapFailure = useMutation({
     mutationFn: () =>
       api<{ ok: true }>(`/runners/${runner.id}/accounts/${engine}/${account.id}/set-default`, { method: 'DELETE' }),
     onSettled: () => void qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
-    onError: (e: Error) => message.error("Couldn't dismiss it", e.message),
+    onError: (e: Error) => message.error(t('projects.runnerAccountDismissFailed'), e.message),
   });
   const canSetDefault = engine === 'claude' && !isDefault;
   const setDefaultBlocked = !runner.online
-    ? RUNNER_ACCOUNT_SET_DEFAULT_OFFLINE
+    ? t('settings.runnerAccountSetDefaultOffline')
     : !CLAUDE_ACCOUNT_SWAP_CAPABILITIES.every((c) => runner.capabilities?.includes(c))
-      ? RUNNER_ACCOUNT_SET_DEFAULT_UPDATE
+      ? t('settings.runnerAccountSetDefaultUpdate')
       : swapping || setDefault.isPending
-        ? RUNNER_ACCOUNT_SET_DEFAULT_BUSY
+        ? t('settings.runnerAccountSetDefaultBusy')
         : null;
   // Each account's quota is its own: the runner reads every account in that account's CODEX_HOME,
   // and an account it has not read shows none rather than borrowing another's limit.
   const now = usePauseClock(account.pausedUntil);
   const snapshot = accountPlanUsage(withEnginePlanUsage(runner.planUsage, runner.engines), engine, account.id);
-  const quota = quotaOf(kind, snapshot, !!runner.online, now, engine);
+  const quota = quotaOf(kind, snapshot, !!runner.online, now, engine, t, resolved);
   const toggle = () => onSignIn(signIn === panel ? null : panel);
-  const expiring = envKey ? null : loginExpiresLine(account, now);
+  const expiring = envKey ? null : loginExpiresLine(account, now, t);
   // Default comes off Orbit's list, not the machine, and only while another account is there to
   // run on (RunnersService.removeAccount).
   const removable = !isDefault || others > 0;
@@ -1571,16 +1571,16 @@ function AccountRow({
   // removing Default stops only Orbit using it, until Use again. Either is asked first, wherever it is
   // offered — anchored to More once its menu has closed, or to the duplicate panel's own Remove.
   const removeQuestion = {
-    title: runnerAccountRemoveTitle(accountNameOf(account)),
+    title: runnerAccountRemoveTitle(accountNameOf(account, t), t),
     description: isDefault
-      ? runnerDefaultRemoveDetail(runnerName, engineNameOf(engine))
+      ? runnerDefaultRemoveDetail(runnerName, engineNameOf(engine), t)
       : !defaultRemoved
-        ? RUNNER_ACCOUNT_REMOVE_DETAIL
+        ? t('settings.runnerAccountRemoveDetail')
         : others > 0
-          ? runnerAccountRemoveDetailAutomatic(runnerName)
-          : runnerAccountRemoveDetailLast(runnerName, defaultName),
+          ? runnerAccountRemoveDetailAutomatic(runnerName, t)
+          : runnerAccountRemoveDetailLast(runnerName, defaultName, t),
     popupClassName: 're-confirm',
-    confirmText: 'Remove',
+    confirmText: t('settings.poolRemove'),
     danger: true,
     onConfirm: () => {
       remove.mutate();
@@ -1589,16 +1589,17 @@ function AccountRow({
   };
   const defaultAccount = runner.engines?.find((entry) => entry.engine === engine)?.accounts?.find((entry) => entry.id === 'default');
   const setDefaultQuestion = {
-    title: runnerAccountSetDefaultTitle(accountNameOf(account)),
+    title: runnerAccountSetDefaultTitle(accountNameOf(account, t), t),
     description: runnerAccountSetDefaultDetail(
-      accountNameOf(account),
+      accountNameOf(account, t),
       defaultAccount ? tildePath(accountDir(defaultAccount)) : '~/.claude',
       defaultName,
       tildePath(accountDir(account)),
       runnerName,
+      t,
     ),
     popupClassName: 're-confirm',
-    confirmText: RUNNER_ACCOUNT_SET_DEFAULT_CONFIRM,
+    confirmText: t('settings.runnerAccountSetDefaultConfirm'),
     onConfirm: () => {
       setDefault.mutate();
       setConfirmingDefault(false);
@@ -1609,7 +1610,7 @@ function AccountRow({
   const swapForeign = swapMine?.status === 'pending' ? swapMine.foreignProcesses.length : 0;
   const menuAnchor = useRef<HTMLSpanElement>(null);
   const more = useRef<HTMLButtonElement>(null);
-  const signOut = useDefaultSignOut(runner, engine, isDefault, accountNameOf(account), isDefault && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
+  const signOut = useDefaultSignOut(runner, engine, isDefault, accountNameOf(account, t), isDefault && kind === 'in' && !envKey && !regionBlocked, menuAnchor, more);
   const menu = (
     <RunnerAccountMenu
       offline={!runner.online}
@@ -1620,12 +1621,12 @@ function AccountRow({
       moreRef={more}
       onRename={() => setEditing(true)}
       onSignIn={(kind === 'in' || (kind === 'unknown' && !account.keychainUnreadable)) && !envKey && !regionBlocked ? toggle : undefined}
-      signInLabel={kind === 'unknown' ? 'Sign in' : undefined}
+      signInLabel={kind === 'unknown' ? t('sessions.composerSignIn') : undefined}
       onSetDefault={canSetDefault ? () => setConfirmingDefault(true) : undefined}
       setDefaultBlocked={setDefaultBlocked}
       onRemove={removable ? () => setConfirmingRemove(true) : undefined}
       pause={(kind === 'in' && !envKey) || accountIsPaused(account.pausedUntil, now) ? {
-        name: accountNameOf(account), until: account.pausedUntil,
+        name: accountNameOf(account, t), until: account.pausedUntil,
         endpoint: `/runners/${runner.id}/accounts/${engine}/${account.id}/pause`, windows: quota.windows,
       } : undefined}
     />
@@ -1646,9 +1647,9 @@ function AccountRow({
             <div className="re-meta">
               {engine === 'kimi' && account.kimiRegion && `${KIMI_SITE[account.kimiRegion].domain} · `}
               {/* A Cursor CLI account says its plan first, as Cursor names it. */}
-              {engine === 'cursor' && snapshot?.planName && `${snapshot.planName} plan · `}
+              {engine === 'cursor' && snapshot?.planName && t('projects.runnerAccountPlanPrefix', { planName: snapshot.planName })}
               {tildePath(accountDir(account))}
-              {account.fingerprintPrefix && ` · account ${account.fingerprintPrefix}…`}
+              {account.fingerprintPrefix && t('projects.runnerAccountFingerprint', { fingerprint: account.fingerprintPrefix })}
             </div>
           </Tooltip>
           <AccountHealthLine runnerId={runner.id} engine={engine} account={account.id} />
@@ -1659,16 +1660,16 @@ function AccountRow({
       </div>
       {removing || signOut.pending ? (
         <div className="re-status">
-          <Badge tone="info" icon={<LoadingOutlined />}>{removing ? 'Removing…' : RUNNER_DEFAULT_SIGNING_OUT}</Badge>
+          <Badge tone="info" icon={<LoadingOutlined />}>{removing ? t('projects.runnerAccountRemoving') : t('settings.runnerDefaultSigningOut')}</Badge>
         </div>
       ) : (
         // On a machine blocked for its region the account can take no session there: its sign-in is all
         // there is to say, never Available.
-        <AccountPauseStatus until={account.pausedUntil} now={now} detail={kind === 'in' ? 'Signed in' : undefined} status={statusOf(kind, regionBlocked ? NO_QUOTA : quota, now)} />
+        <AccountPauseStatus until={account.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={statusOf(kind, regionBlocked ? NO_QUOTA : quota, now, undefined, undefined, t, resolved)} />
       )}
       {/* What the engine's own row says for the same key when it is the machine's one account. */}
       {envKey ? (
-        <div className="re-quota re-meta">env key · runs on your Gemini key</div>
+        <div className="re-quota re-meta">{t('settings.accountCopyEnvKeyLine')}</div>
       ) : regionBlocked ? (
         <div className="re-quota">
           <span className="re-quota-none">—</span>
@@ -1681,7 +1682,7 @@ function AccountRow({
             the case the login really is gone. */}
         {kind === 'out' && !regionBlocked && (
           <Button size="small" className="re-action" variant={runner.online ? 'primary' : 'default'} disabled={!runner.online || removing} onClick={toggle}>
-            Sign in
+            {t('sessions.composerSignIn')}
           </Button>
         )}
         {/* The confirmation stays anchored to More after its menu closes. */}
@@ -1716,8 +1717,7 @@ function AccountRow({
       {duplicateOf && (
         <div className="re-dup">
           <span>
-            This is the same account as <b>{accountNameOf(duplicateOf)}</b> — signing in twice does
-            not double the quota.
+            {renderSegments(segments('projects.runnerAccountDuplicate', { name: accountNameOf(duplicateOf, t) }), { 0: (children) => <b>{children}</b> })}
           </span>
           <Popconfirm
             {...removeQuestion}
@@ -1735,20 +1735,20 @@ function AccountRow({
         <div className="re-dup re-expiring">
           <span>{expiring}</span>
           <button className="re-link" type="button" disabled={!runner.online} onClick={toggle}>
-            {RUNNER_ENGINE_RENEW}
+            {t('settings.runnerEngineRenew')}
           </button>
         </div>
       )}
       {/* Why its check came back unknown, when the Mac's Keychain is the reason, and the fix. */}
       {kind === 'unknown' && account.keychainUnreadable && !removing && !regionBlocked && (
         <div className="re-dup">
-          <span>{RUNNER_ENGINE_KEYCHAIN_UNREADABLE_NOTE}</span>
+          <span>{t('settings.runnerEngineKeychainUnreadableNote')}</span>
         </div>
       )}
       {/* What its being signed out costs, under its Sign in. */}
       {kind === 'out' && !removing && !regionBlocked && (
         <div className="re-dup">
-          <span>{signedOutNote(engineNameOf(engine), false)}</span>
+          <span>{signedOutNote(engineNameOf(engine), false, t)}</span>
         </div>
       )}
       {/* The machine would not do it, and its reason is the only thing that can explain why: a
@@ -1757,8 +1757,8 @@ function AccountRow({
         <div className="re-dup">
           <span>
             {moving === 1
-              ? runnerAccountMovingOne(engineNameOf(engine))
-              : runnerAccountMovingMany(engineNameOf(engine), moving)}
+              ? runnerAccountMovingOne(engineNameOf(engine), t)
+              : runnerAccountMovingMany(engineNameOf(engine), moving, t)}
           </span>
         </div>
       )}
@@ -1767,11 +1767,11 @@ function AccountRow({
         <div className="re-dup re-swapping">
           <span>
             {swapWaiting === 0
-              ? runnerAccountSettingDefault(accountNameOf(account))
+              ? runnerAccountSettingDefault(accountNameOf(account, t), t)
               : swapWaiting === 1
-                ? runnerAccountSettingDefaultOne(accountNameOf(account))
-                : runnerAccountSettingDefaultMany(accountNameOf(account), swapWaiting)}
-            {swapForeign > 0 && ` ${RUNNER_ACCOUNT_SETTING_DEFAULT_TERMINAL}`}
+                ? runnerAccountSettingDefaultOne(accountNameOf(account, t), t)
+                : runnerAccountSettingDefaultMany(accountNameOf(account, t), swapWaiting, t)}
+            {swapForeign > 0 && ` ${t('settings.runnerAccountSettingDefaultTerminal')}`}
           </span>
         </div>
       )}
@@ -1781,15 +1781,15 @@ function AccountRow({
           <button
             type="button"
             className="wt-notice-close re-panel-close"
-            aria-label="Dismiss"
+            aria-label={t('common.dismiss')}
             disabled={dismissSwapFailure.isPending}
             onClick={() => dismissSwapFailure.mutate()}
           >
             ✕
           </button>
-          <div className="re-panel-row">{runnerAccountSetDefaultFailed(accountNameOf(account))}</div>
+          <div className="re-panel-row">{runnerAccountSetDefaultFailed(accountNameOf(account, t), t)}</div>
           {swapMine.message && <div className="re-panel-row">{swapMine.message}</div>}
-          <div className="re-panel-hint">{RUNNER_ACCOUNT_SET_DEFAULT_UNCHANGED}</div>
+          <div className="re-panel-hint">{t('settings.runnerAccountSetDefaultUnchanged')}</div>
         </div>
       )}
       {(refused || blocking.length > 0) && (
@@ -1798,12 +1798,12 @@ function AccountRow({
             {blocking.length === 0
               ? refused
               : blocking.length === 1
-                ? runnerAccountInUseOne(engineNameOf(engine))
-                : runnerAccountInUseMany(engineNameOf(engine), blocking.length)}
+                ? runnerAccountInUseOne(engineNameOf(engine), t)
+                : runnerAccountInUseMany(engineNameOf(engine), blocking.length, t)}
           </div>
           {blocking.length > 0 && <BlockingSessions sessions={blocking} />}
           <div className="re-panel-hint">
-            {tildePath(accountDir(account))} on {machineNameOf(runner)} is untouched.
+            {t('projects.runnerAccountUntouched', { dir: tildePath(accountDir(account)), machine: machineNameOf(runner) })}
           </div>
         </div>
       )}
@@ -1824,18 +1824,19 @@ function AccountRow({
 
 /** The sessions keeping an account from being removed, each opening its session: end them there. */
 function BlockingSessions({ sessions }: { sessions: RunnerAccountRemoveSession[] }) {
+  const { t } = useLocale();
   return (
     <ul className="re-blocking">
       {sessions.map((s) => {
         const tone = s.status === 'RUNNING' || s.status === 'PENDING' ? 'running' : s.status === 'AWAITING_INPUT' ? 'waiting' : 'other';
-        const label = tone === 'running' ? RUNNER_ACCOUNT_IN_USE_RUNNING : tone === 'waiting' ? RUNNER_ACCOUNT_IN_USE_WAITING : null;
+        const label = tone === 'running' ? t('settings.runnerAccountInUseRunning') : tone === 'waiting' ? t('settings.runnerAccountInUseWaiting') : null;
         return (
           <li key={s.id}>
             <Link className="re-blocking-row" data-row-focus="" to={`/sessions/${encodeId(s.id)}`}>
               <span className={`re-blocking-dot ${tone}`} aria-hidden />
-              <span className="re-blocking-title">{s.title.trim() || RUNNER_ACCOUNT_IN_USE_UNTITLED}</span>
+              <span className="re-blocking-title">{s.title.trim() || t('settings.runnerAccountInUseUntitled')}</span>
               {label && <span className="re-blocking-state">{label}</span>}
-              <span className="re-blocking-open">{RUNNER_ACCOUNT_IN_USE_OPEN} →</span>
+              <span className="re-blocking-open">{t('settings.runnerAccountInUseOpen')} →</span>
             </Link>
           </li>
         );
@@ -1848,15 +1849,16 @@ function BlockingSessions({ sessions }: { sessions: RunnerAccountRemoveSession[]
  *  lives on the machine, which keeps it and its sign-in, and Use again, which brings it back. Orbit's
  *  own record, as the removal is, so it works with the runner offline. */
 function RemovedDefault({ runner, engine, removed }: { runner: Runner; engine: LoginEngine; removed: RunnerRemovedDefault }) {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
-  const name = accountNameOf({ id: 'default', name: removed.name });
+  const name = accountNameOf({ id: 'default', name: removed.name }, t);
   const line = useId();
   const restore = useMutation({
     mutationFn: () => api(`/runners/${runner.id}/accounts/${engine}/default/restore`, { method: 'POST' }),
     // Returned, so the button stays busy until the list carries Default back and this line goes.
     onSuccess: () => qc.invalidateQueries({ queryKey: runnersQuery().queryKey }),
-    onError: (e: Error) => message.error(runnerDefaultUseAgainFailed(name), e.message),
+    onError: (e: Error) => message.error(runnerDefaultUseAgainFailed(name, t), e.message),
   });
   return (
     <div className="re-row re-acct re-acct-end re-removed">
@@ -1864,13 +1866,13 @@ function RemovedDefault({ runner, engine, removed }: { runner: Runner; engine: L
         <span className="re-rail" aria-hidden="true" />
         <Tooltip content={removed.home} delay={TEXT_TOOLTIP_DELAY_MS} mono>
           <div id={line} className="re-removed-line">
-            {runnerDefaultRemovedLine(name, tildePath(removed.home))}
+            {runnerDefaultRemovedLine(name, tildePath(removed.home), t)}
           </div>
         </Tooltip>
       </div>
       <div className="re-act">
         <Button size="small" className="re-action re-use-again" loading={restore.isPending} aria-describedby={line} onClick={() => restore.mutate()}>
-          {RUNNER_DEFAULT_USE_AGAIN}
+          {t('settings.runnerDefaultUseAgain')}
         </Button>
       </div>
     </div>
@@ -1904,9 +1906,10 @@ function AddEngineAccount({
   /** Fold the panel away: its own Cancel, and the moment the account it added is done. */
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
-  const [picked] = useState(() => defaultAccountName(accounts));
+  const [picked] = useState(() => defaultAccountName(accounts, t));
   const [name, setName] = useState(picked);
   // The accounts the runner had when the panel opened. The one this sign-in adds is the newest it
   // reports that is not among them: the runner lists added accounts in the order they were made.
@@ -1925,18 +1928,18 @@ function AddEngineAccount({
     // Not returned: an error toast stays until dismissed, and a mutation awaits what onError returns,
     // so returning it would hold the rename pending — and the panel waiting on it — until then.
     onError: (e: Error) => {
-      message.error("Couldn't rename the account", e.message);
+      message.error(t('projects.runnerAccountRenameFailed'), e.message);
     },
   });
   const save = () => {
     const to = name.trim();
     // An empty name changes nothing, as on a row: the field goes back to the name the account has.
-    if (!to) setName(added ? accountNameOf(added) : (waiting ?? picked));
+    if (!to) setName(added ? accountNameOf(added, t) : (waiting ?? picked));
     else if (!added) setWaiting(to);
-    else if (to !== accountNameOf(added)) rename.mutate({ id: added.id, to });
+    else if (to !== accountNameOf(added, t)) rename.mutate({ id: added.id, to });
   };
   const addedId = added?.id;
-  const addedName = added && accountNameOf(added);
+  const addedName = added && accountNameOf(added, t);
   useEffect(() => {
     if (!addedId || waiting === null) return;
     setWaiting(null);
@@ -1958,7 +1961,7 @@ function AddEngineAccount({
   return (
     <>
       <label className="re-add">
-        <span className="re-add-label">Account name</span>
+        <span className="re-add-label">{t('projects.runnerAccountNameLabel')}</span>
         <input
           className="rsi-input"
           value={name}
@@ -1972,7 +1975,7 @@ function AddEngineAccount({
             if (e.nativeEvent.isComposing) return; // let the IME (e.g. pinyin) keep Enter
             if (e.key === 'Enter') e.currentTarget.blur();
           }}
-          placeholder="Work"
+          placeholder={t('projects.runnerAccountNamePlaceholder')}
           maxLength={60}
           autoComplete="off"
           spellCheck={false}
@@ -2033,6 +2036,7 @@ export function MachineEngines({
    *  (webShowsEngine); this machine alone without them. */
   fleet?: readonly CursorRunnerFacts[];
 }) {
+  const { t } = useLocale();
   const engines = runner.engines ?? null;
   if (!engines) {
     // Never three rows of "Unknown": this runner hasn't told us anything, which is a
@@ -2040,10 +2044,9 @@ export function MachineEngines({
     return (
       <>
         <div className="re-unreported">
-          This runner hasn&apos;t reported its engines yet. Update it to the latest version — an
-          older runner can&apos;t be signed in or installed from here.
+          {t('projects.runnerEnginesUnreported')}
         </div>
-        <div className="re-row" data-engine="antigravity"><div className="re-id"><ProviderTile slug="antigravity" label={engineNameOf('antigravity')} size={28} /><div className="re-name">{engineNameOf('antigravity')}</div></div><Badge>Update runner</Badge><div className="re-login-note">Update this runner to sign in with Google.</div></div>
+        <div className="re-row" data-engine="antigravity"><div className="re-id"><ProviderTile slug="antigravity" label={engineNameOf('antigravity')} size={28} /><div className="re-name">{engineNameOf('antigravity')}</div></div><Badge>{t('settings.runnerResourcesUpdate')}</Badge><div className="re-login-note">{t('settings.accountCopyHintUpdate')}</div></div>
       </>
     );
   }
@@ -2097,7 +2100,7 @@ export function MachineEngines({
                 runner={runner}
                 engine={accountEngine}
                 account={account}
-                defaultName={accountNameOf(accounts.find((entry) => entry.id === 'default') ?? { id: 'default', name: removed?.name })}
+                defaultName={accountNameOf(accounts.find((entry) => entry.id === 'default') ?? { id: 'default', name: removed?.name }, t)}
                 defaultRemoved={!!removed}
                 others={staying.filter((entry) => entry.id !== account.id).length}
                 next={account.id === next}

@@ -3,10 +3,14 @@ import {
   decodeCursorModel,
   ENGINE_CLI_NAMES,
   runnerCatalogRow,
+  t as englishT,
+  type createTranslator,
   type RunnerEngineHealth,
   type RunnerModelCatalog,
   type RunnerModelInfo,
 } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * What the clients need to know about Cursor CLI (`cursor`) that no other engine shares, read the way
@@ -76,11 +80,19 @@ export function cursorRunnerState(runner: CursorRunnerFacts | null | undefined):
 }
 
 /** The words a picker row or a machine's row uses for a state that blocks a session. */
+const STATE_KEY = {
+  updateRunner: 'settings.runnerResourcesUpdate',
+  unsupportedPlatform: 'sessions.pickerCursorNotSupported',
+  unsupportedVersion: 'sessions.pickerCursorUnsupportedVersion',
+  notInstalled: 'settings.runnerEngineNotInstalled',
+} as const;
+export const cursorStateLabel = (state: Exclude<CursorRunnerState, 'ready'>, t: TranslateFn = englishT): string =>
+  t(STATE_KEY[state]);
 export const CURSOR_STATE_LABEL: Record<Exclude<CursorRunnerState, 'ready'>, string> = {
-  updateRunner: 'Update runner',
-  unsupportedPlatform: 'Not supported here',
-  unsupportedVersion: 'Unsupported version',
-  notInstalled: 'Not installed',
+  updateRunner: cursorStateLabel('updateRunner'),
+  unsupportedPlatform: cursorStateLabel('unsupportedPlatform'),
+  unsupportedVersion: cursorStateLabel('unsupportedVersion'),
+  notInstalled: cursorStateLabel('notInstalled'),
 };
 
 /** One sentence under a machine's Cursor CLI row on what the state means and what fixes it. Not
@@ -89,15 +101,16 @@ export const CURSOR_STATE_LABEL: Record<Exclude<CursorRunnerState, 'ready'>, str
 export function cursorStateHint(
   state: CursorRunnerState,
   health?: Pick<RunnerEngineHealth, 'installationError'> | null,
+  t: TranslateFn = englishT,
 ): string | null {
   switch (state) {
     case 'updateRunner':
-      return `This runner predates ${CURSOR_CLI}. It updates itself when no session is running on it.`;
+      return t('sessions.pickerCursorPredates', { cli: CURSOR_CLI });
     case 'unsupportedVersion':
-      return `Orbit runs ${CURSOR_CLI} ${CURSOR_PINNED_VERSION}. Reinstall puts that version back on this runner; sessions here can’t start until then.`;
+      return t('sessions.pickerCursorReinstall', { cli: CURSOR_CLI, version: CURSOR_PINNED_VERSION });
     case 'unsupportedPlatform': {
       const said = (health?.installationError ?? '').replace(/^CURSOR_PLATFORM_UNSUPPORTED:\s*/, '').trim();
-      return said ? `${said.replace(/\.+$/, '')}.` : `Orbit doesn’t run ${CURSOR_CLI} on this runner’s platform yet.`;
+      return said ? `${said.replace(/\.+$/, '')}.` : t('sessions.pickerCursorPlatform', { cli: CURSOR_CLI });
     }
     default:
       return null;
@@ -132,12 +145,10 @@ export function cursorConversationStarted(session: CursorConversationFacts | nul
 /** Under the Provider menu of a Cursor CLI session that has talked, on a runner that can't carry its
  *  conversation: why its other accounts and keys are listed but can't be picked (D5). The server's
  *  refusal of the same request says the same in its own words. */
-export const CURSOR_MOVE_BLOCKED_NOTE =
-  `${CURSOR_CLI} can’t carry a conversation to another account or key yet. Start a new session to use one of these.`;
+export const cursorMoveBlockedNote = (t: TranslateFn): string => t('sessions.pickerCursorMoveBlocked', { cli: CURSOR_CLI });
 
 /** In the model menu under Auto, which has no parameters to set (contract §10). */
-export const CURSOR_AUTO_NOTE =
-  'Auto picks a model for each request. Cursor doesn’t report which one it used, and Auto has no effort or context to set.';
+export const cursorAutoNote = (t: TranslateFn): string => t('sessions.pickerCursorAutoNote');
 
 /** A Cursor CLI session's model value read against the runner's catalogue: the model the menu checks, its
  *  row, and the settings the value names beside it (shared cursorModels.ts, contract §10). A value the
@@ -170,16 +181,16 @@ export interface CursorSettingRow {
 /** The menu's rows for a Cursor model's context size and fast lane, in the board's order (Web 5 ①), each
  *  only where the model's row lists it: Context, then Speed, which is Cursor's `fast` and reads Standard or
  *  Fast as every engine's Speed row does. Auto has none. */
-export function cursorSettingRows(pick: CursorModelPick | null | undefined): CursorSettingRow[] {
+export function cursorSettingRows(pick: CursorModelPick | null | undefined, t: TranslateFn = englishT): CursorSettingRow[] {
   if (!pick) return [];
   return [
-    { id: 'context', title: 'Context' },
-    { id: 'fast', title: 'Speed' },
+    { id: 'context', title: t('sessions.composerContext') },
+    { id: 'fast', title: t('sessions.pickerSpeed') },
   ].flatMap(({ id, title }) => {
     const parameter = pick.row?.parameters?.find((candidate) => candidate.id === id);
     const values = (parameter?.values ?? [])
       .filter((option) => option.value)
-      .map((option) => (id === 'fast' && option.value !== 'true' ? { ...option, label: 'Standard' } : option));
+      .map((option) => (id === 'fast' ? { ...option, label: fastLaneLabel(option, t) } : option));
     if (!parameter || values.length === 0) return [];
     const defaultValue = parameter.default ?? '';
     const named = pick.parameters[id];
@@ -188,6 +199,10 @@ export function cursorSettingRows(pick: CursorModelPick | null | undefined): Cur
     return [{ id, title, value, label, defaultValue, values }];
   });
 }
+
+/** Cursor's `fast` read as every engine's Speed row does; the catalogue's own name for the lane, where it has another one. */
+const fastLaneLabel = (option: { value: string; label: string }, t: TranslateFn): string =>
+  option.value !== 'true' ? t('sessions.pickerStandard') : option.label === englishT('sessions.pickerFast') ? t('sessions.pickerFast') : option.label;
 
 /** What the composer's chip says after the effort of a Cursor model (board Web 5 ⑤, "Claude Opus 5.5 High ·
  *  1M · Fast"): a context other than the model's own, then the fast lane when it is on. */
@@ -199,12 +214,11 @@ export function cursorChipSettings(rows: readonly CursorSettingRow[]): string[] 
 
 /** Under the tray of messages waiting for a running Cursor CLI turn (contract §3.2: a prompt sent
  *  mid-turn cancels the turn, so Orbit queues it). */
-export const CURSOR_QUEUE_NOTE =
-  `${CURSOR_CLI} can’t take a message mid-turn — sending one would stop the turn. These go in order once it ends.`;
+export const cursorQueueNote = (t: TranslateFn): string => t('sessions.trayCursorNote', { cli: CURSOR_CLI });
+export const CURSOR_QUEUE_NOTE = cursorQueueNote(englishT);
 
 /** The composer's placeholder while a Cursor CLI turn runs. */
-export const CURSOR_RUNNING_PLACEHOLDER = `Reply — it goes to ${CURSOR_CLI} when this turn ends…`;
+export const cursorRunningPlaceholder = (t: TranslateFn): string => t('sessions.composerCursorPlaceholder', { cli: CURSOR_CLI });
 
 /** The context gauge's popover: Cursor CLI never reports context use over ACP (contract §4.1). */
-export const CURSOR_CONTEXT_UNAVAILABLE =
-  `${CURSOR_CLI} doesn’t report how much of the window a session has used, so there is no reading to show.`;
+export const cursorContextUnavailable = (t: TranslateFn): string => t('sessions.composerCursorContext', { cli: CURSOR_CLI });

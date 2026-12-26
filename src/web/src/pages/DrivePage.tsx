@@ -63,9 +63,11 @@ import {
   trashDriveEntry,
   type DriveEntry,
 } from '../lib/drive';
-import { type DriveMark } from '../lib/driveChanges';
+import { formatUiNumber } from '@orbit/shared';
+import { driveMarkLabel, type DriveMark } from '../lib/driveChanges';
 import { useDriveChanges } from '../lib/useDriveChanges';
 import { addUploads, useDriveUploads, type UploadRequest } from '../lib/driveUploads';
+import { useLocale } from '../lib/locale';
 import { showToast } from '../lib/toastStore';
 import { useToast } from '../lib/toast';
 import { useColumnWidth } from '../lib/wikiDirectoryWidth';
@@ -161,6 +163,7 @@ function TreeFolder({
   markOf: (entryId: string) => DriveMark | null;
   onShown: (entryIds: readonly string[]) => void;
 }) {
+  const { t } = useLocale();
   const mark = folder.root ? null : markOf(folder.id);
   useEffect(() => {
     if (mark) onShown([folder.id]);
@@ -213,7 +216,7 @@ function TreeFolder({
           type="button"
           className="files-tree-toggle"
           hidden={leaf}
-          aria-label={isOpen ? `Close ${folder.name}` : `Open ${folder.name}`}
+          aria-label={isOpen ? t('drive.closeFolderAria', { folder: folder.name }) : t('drive.openFolderAria', { folder: folder.name })}
           onClick={(event) => {
             event.stopPropagation();
             toggle(folder.id);
@@ -223,7 +226,7 @@ function TreeFolder({
         </button>
         <FolderOutlined className="files-folder-icon" aria-hidden="true" />
         <span className="files-tree-name">{folder.name}</span>
-        {mark && <span className="files-mark">{mark}</span>}
+        {mark && <span className="files-mark">{driveMarkLabel(mark, t)}</span>}
       </div>
       {isOpen &&
         listing.data?.entries
@@ -289,6 +292,8 @@ export function DrivePage({ view = 'files' }: { view?: 'files' | 'trash' }) {
 }
 
 function DriveBrowser() {
+  const { t, resolved } = useLocale();
+  const driveTitle = t('drive.title');
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -527,7 +532,7 @@ function DriveBrowser() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [multiSelected]);
   const linkOf = (entry: DriveEntry) => links.data?.find((link) => link.root.id === entry.id) ?? null;
-  const folderName = folder?.parentId ? folder.name : 'Drive';
+  const folderName = folder?.parentId ? folder.name : driveTitle;
 
   const dropInto = (event: DragEvent, target: { id: string; name: string } | null) => {
     if (!event.dataTransfer.types.includes('Files')) return;
@@ -545,7 +550,7 @@ function DriveBrowser() {
     const ids = pickedIds.includes(entry.id) ? pickedIds : [entry.id];
     event.dataTransfer.setData(DRIVE_ROWS_DRAG_TYPE, JSON.stringify({ ids }));
     event.dataTransfer.effectAllowed = 'move';
-    setTitleDragImage(event.dataTransfer, ids.length === 1 ? entry.name : `${ids.length} items`);
+    setTitleDragImage(event.dataTransfer, ids.length === 1 ? entry.name : driveItemCount(ids.length, t, resolved));
     setDraggingIds(ids);
   };
   const endRowDrag = () => {
@@ -575,15 +580,15 @@ function DriveBrowser() {
           await moveDriveEntry(id, into.id);
           moved.push({ name: entry?.name ?? null });
         } catch (error) {
-          toast.error(`Couldn't move ${entry?.name ?? 'the item'}`, messageOf(error));
+          toast.error(t('drive.failedMove', { name: entry?.name ?? t('drive.failedMoveFallbackItem') }), messageOf(error));
         }
       }
       if (moved.length === 0) return;
       await client.invalidateQueries({ queryKey: ['drive'] });
-      if (moved.length === 1) toast.success(`Moved to ${into.name}`, moved[0]!.name ?? undefined);
+      if (moved.length === 1) toast.success(t('drive.movedTo', { folder: into.name }), moved[0]!.name ?? undefined);
       else {
         const names = moved.map((item) => item.name).filter((name): name is string => name != null);
-        toast.success(`Moved ${moved.length} items to ${into.name}`, names.length > 0 ? names.join(', ') : undefined);
+        toast.success(t('drive.movedItemsTo', { count: String(moved.length), folder: into.name }), names.length > 0 ? names.join(', ') : undefined);
       }
     })();
   };
@@ -612,11 +617,11 @@ function DriveBrowser() {
 
   const newFolder = async (parentId: string | null) => {
     try {
-      const made = await createDriveFolder(parentId, 'New folder');
+      const made = await createDriveFolder(parentId, t('drive.newFolder'));
       await client.invalidateQueries({ queryKey: ['drive', 'folder'] });
       setRenaming({ id: made.id, name: made.name });
     } catch (error) {
-      toast.error("Couldn't make the folder", messageOf(error));
+      toast.error(t('drive.failedMakeFolder'), messageOf(error));
     }
   };
 
@@ -630,7 +635,7 @@ function DriveBrowser() {
       await renameDriveEntry(entry.id, name);
       await client.invalidateQueries({ queryKey: ['drive'] });
     } catch (error) {
-      toast.error(`Couldn't rename ${entry.name}`, messageOf(error));
+      toast.error(t('drive.failedRename', { name: entry.name }), messageOf(error));
     }
   };
 
@@ -639,7 +644,7 @@ function DriveBrowser() {
     downloadingRef.current.add(entry.id);
     setDownloadingIds(new Set(downloadingRef.current));
     try {
-      await download(toast, entry.id, entry.name);
+      await download(toast, entry.id, entry.name, undefined, t);
     } finally {
       downloadingRef.current.delete(entry.id);
       setDownloadingIds(new Set(downloadingRef.current));
@@ -664,22 +669,22 @@ function DriveBrowser() {
       setPicked((was) => (was.includes(entry.id) ? was.filter((id) => id !== entry.id) : was));
       await client.invalidateQueries({ queryKey: ['drive'] });
       showToast({
-        message: 'Moved to Trash',
+        message: t('drive.movedToTrash'),
         subtitle: entry.name,
         tone: 'neutral',
         icon: 'trash',
         key: `drive-trash-${entry.id}`,
         action: {
-          label: 'Undo',
-          ariaLabel: `Undo moving ${entry.name} to Trash`,
+          label: t('drive.changesUndo'),
+          ariaLabel: t('drive.undoMovingToTrashAria', { name: entry.name }),
           onClick: () =>
             void restoreDriveGroup(trashGroupId)
               .then(() => client.invalidateQueries({ queryKey: ['drive'] }))
-              .catch((error: unknown) => toast.error(`Couldn't restore ${entry.name}`, messageOf(error))),
+              .catch((error: unknown) => toast.error(t('drive.failedRestoreName', { name: entry.name }), messageOf(error))),
         },
       });
     } catch (error) {
-      toast.error(`Couldn't move ${entry.name} to Trash`, messageOf(error));
+      toast.error(t('drive.failedMoveToTrash', { name: entry.name }), messageOf(error));
     }
   };
 
@@ -692,7 +697,7 @@ function DriveBrowser() {
         const { trashGroupId } = await trashDriveEntry(entry.id);
         trashed.push({ entry, trashGroupId });
       } catch (error) {
-        toast.error(`Couldn't move ${entry.name} to Trash`, messageOf(error));
+        toast.error(t('drive.failedMoveToTrash', { name: entry.name }), messageOf(error));
       }
     }
     if (trashed.length === 0) return;
@@ -700,18 +705,18 @@ function DriveBrowser() {
     await client.invalidateQueries({ queryKey: ['drive'] });
     const subtitle = trashed.map((item) => item.entry.name).join(', ');
     showToast({
-      message: trashed.length === 1 ? 'Moved to Trash' : `Moved ${trashed.length} items to Trash`,
+      message: trashed.length === 1 ? t('drive.movedToTrash') : t('drive.movedItemsToTrash', { count: String(trashed.length) }),
       subtitle,
       tone: 'neutral',
       icon: 'trash',
       key: `drive-trash-batch-${trashed[0]!.trashGroupId}`,
       action: {
-        label: 'Undo',
-        ariaLabel: `Undo moving ${trashed.length} items to Trash`,
+        label: t('drive.changesUndo'),
+        ariaLabel: t('drive.undoMovingItemsToTrashAria', { count: String(trashed.length) }),
         onClick: () =>
           void Promise.all(trashed.map((item) => restoreDriveGroup(item.trashGroupId)))
             .then(() => client.invalidateQueries({ queryKey: ['drive'] }))
-            .catch((error: unknown) => toast.error("Couldn't restore items", messageOf(error))),
+            .catch((error: unknown) => toast.error(t('drive.failedRestoreItems'), messageOf(error))),
       },
     });
   };
@@ -724,47 +729,48 @@ function DriveBrowser() {
 
   const rowMenu = (entry: DriveEntry): MenuItem[] => [
     entry.kind === 'FOLDER'
-      ? { key: 'open', label: 'Open', onSelect: () => openFolder(entry.id) }
-      : { key: 'open', label: 'Open', onSelect: () => openViewer(entry) },
+      ? { key: 'open', label: t('drive.open'), onSelect: () => openFolder(entry.id) }
+      : { key: 'open', label: t('drive.open'), onSelect: () => openViewer(entry) },
     ...(entry.kind === 'FILE'
       ? [
-          { key: 'download', label: 'Download', onSelect: () => void downloadOne(entry) },
+          { key: 'download', label: t('drive.download'), onSelect: () => void downloadOne(entry) },
           {
             key: 'share',
-            label: 'Share link…',
+            label: t('drive.shareLink'),
             onSelect: () => setDialog({ kind: 'share', entry }),
           },
         ]
       : []),
     { type: 'separator', key: 'sep-1' },
-    { key: 'rename', label: 'Rename', onSelect: () => setRenaming({ id: entry.id, name: entry.name }) },
-    { key: 'move', label: 'Move to…', onSelect: () => setDialog({ kind: 'move', entries: [entry] }) },
-    { key: 'new-folder', label: 'New folder here', onSelect: () => void newFolder(folder?.id ?? null) },
+    { key: 'rename', label: t('drive.rename'), onSelect: () => setRenaming({ id: entry.id, name: entry.name }) },
+    { key: 'move', label: t('drive.moveToEllipsis'), onSelect: () => setDialog({ kind: 'move', entries: [entry] }) },
+    { key: 'new-folder', label: t('drive.newFolderHere'), onSelect: () => void newFolder(folder?.id ?? null) },
     { type: 'separator', key: 'sep-2' },
-    { key: 'trash', label: 'Move to Trash', danger: true, onSelect: () => void moveToTrash(entry) },
+    { key: 'trash', label: t('drive.moveToTrash'), danger: true, onSelect: () => void moveToTrash(entry) },
   ];
 
   const multiRowMenu = (items: readonly DriveEntry[]): MenuItem[] => {
     const files = items.filter((entry) => entry.kind === 'FILE');
+    const itemsLabel = driveItemCount(items.length, t, resolved);
     return [
       ...(files.length > 0
         ? [
             {
               key: 'download',
-              label: files.length === 1 ? 'Download 1 file' : `Download ${files.length} files`,
+              label: t('drive.downloadFilesCount', { count: files.length, formatted: formatUiNumber(files.length, resolved) }),
               onSelect: () => void downloadMany(files),
             },
           ]
         : []),
       {
         key: 'move',
-        label: `Move ${items.length} items to…`,
+        label: t('drive.moveItemsTo', { items: itemsLabel }),
         onSelect: () => setDialog({ kind: 'move', entries: items }),
       },
       { type: 'separator', key: 'sep-1' },
       {
         key: 'trash',
-        label: `Move ${items.length} items to Trash`,
+        label: t('drive.moveItemsToTrash', { items: itemsLabel }),
         danger: true,
         onSelect: () => void moveManyToTrash(items),
       },
@@ -772,32 +778,32 @@ function DriveBrowser() {
   };
 
   const searchRowMenu = (entry: DriveEntry): MenuItem[] => [
-    { key: 'open', label: 'Open', onSelect: () => openSearchEntry(entry) },
+    { key: 'open', label: t('drive.open'), onSelect: () => openSearchEntry(entry) },
     ...(entry.kind === 'FILE'
       ? [
-          { key: 'download', label: 'Download', onSelect: () => void downloadOne(entry) },
+          { key: 'download', label: t('drive.download'), onSelect: () => void downloadOne(entry) },
           {
             key: 'share',
-            label: 'Share link…',
+            label: t('drive.shareLink'),
             onSelect: () => setDialog({ kind: 'share', entry }),
           },
         ]
       : []),
     { type: 'separator', key: 'sep-1' },
-    { key: 'move', label: 'Move to…', onSelect: () => setDialog({ kind: 'move', entries: [entry] }) },
+    { key: 'move', label: t('drive.moveToEllipsis'), onSelect: () => setDialog({ kind: 'move', entries: [entry] }) },
     { type: 'separator', key: 'sep-2' },
-    { key: 'trash', label: 'Move to Trash', danger: true, onSelect: () => void moveToTrash(entry) },
+    { key: 'trash', label: t('drive.moveToTrash'), danger: true, onSelect: () => void moveToTrash(entry) },
   ];
 
   const downloadButton = (entry: DriveEntry) => {
     if (entry.kind !== 'FILE') return null;
     const busy = downloadingIds.has(entry.id);
     return (
-      <Tooltip content="Download" side="top" disabled={busy}>
+      <Tooltip content={t('drive.download')} side="top" disabled={busy}>
         <button
           type="button"
           className={`files-row-download${busy ? ' busy' : ''}`}
-          aria-label={`Download ${entry.name}`}
+          aria-label={t('drive.downloadNameAria', { name: entry.name })}
           aria-busy={busy || undefined}
           disabled={busy}
           onClick={() => void downloadOne(entry)}
@@ -813,7 +819,7 @@ function DriveBrowser() {
       items={items ?? rowMenu(entry)}
       returnFocus={renameInput}
       trigger={
-        <button type="button" className={className} aria-label={`More for ${entry.name}`}>
+        <button type="button" className={className} aria-label={t('drive.moreForAria', { name: entry.name })}>
           <EllipsisOutlined />
         </button>
       }
@@ -856,11 +862,11 @@ function DriveBrowser() {
         <header className="files-head">
           <h1 className="files-title">
             {crumbs.length === 0 ? (
-              'Drive'
+              driveTitle
             ) : (
               <>
                 <Link to="/drive" className="files-title-parent">
-                  Drive
+                  {driveTitle}
                 </Link>
                 {crumbs.map((name, i) => (
                   <span key={`${name}-${i}`}>
@@ -882,16 +888,16 @@ function DriveBrowser() {
             <Input
               className="files-search-box"
               prefix={<SearchOutlined />}
-              aria-label="Search Drive"
-              placeholder="Search Drive"
+              aria-label={t('drive.searchDrive')}
+              placeholder={t('drive.searchDrive')}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
             <Button icon={<FolderAddOutlined />} onClick={() => void newFolder(folder?.id ?? null)}>
-              New folder
+              {t('drive.newFolder')}
             </Button>
             <Button variant="primary" icon={<UploadOutlined />} onClick={() => picker.current?.click()}>
-              Upload
+              {t('drive.upload')}
             </Button>
             <PageChatButton
               open={agents.open}
@@ -905,7 +911,7 @@ function DriveBrowser() {
               type="file"
               multiple
               hidden
-              aria-label="Files to upload"
+              aria-label={t('drive.filesToUploadAria')}
               onChange={(event) => {
                 const files = [...(event.target.files ?? [])];
                 event.target.value = '';
@@ -916,10 +922,10 @@ function DriveBrowser() {
         </header>
         <div className="files-body">
           <div className="files-side">
-            <nav className="files-tree" role="tree" aria-label="Folders">
+            <nav className="files-tree" role="tree" aria-label={t('drive.folders')}>
               {rootId && (
                 <TreeFolder
-                  folder={{ id: rootId, name: 'Drive', root: true }}
+                  folder={{ id: rootId, name: driveTitle, root: true }}
                   depth={0}
                   current={folder?.id ?? ''}
                   open={open}
@@ -932,11 +938,11 @@ function DriveBrowser() {
                 />
               )}
             </nav>
-            <PanelResizer className="files-side-resizer" aria-label="Resize folders" {...column.handleProps} />
+            <PanelResizer className="files-side-resizer" aria-label={t('drive.resizeFoldersAria')} {...column.handleProps} />
           </div>
           <section
             className={`files-list-wrap${dropOver ? ' drop-over' : ''}`}
-            aria-label={`${folderName} contents`}
+            aria-label={t('drive.folderContentsAria', { folder: folderName })}
             onDragOver={(event) => {
               if (!event.dataTransfer.types.includes('Files')) return;
               event.preventDefault();
@@ -948,15 +954,15 @@ function DriveBrowser() {
             onDrop={(event) => dropInto(event, null)}
           >
             {searching ? (
-              <div className="files-search" role="region" aria-label="Search results">
+              <div className="files-search" role="region" aria-label={t('drive.searchResultsAria')}>
                 {found.isError ? (
                   <div className="files-empty" role="alert">
-                    Couldn't search: {messageOf(found.error)}
+                    {t('drive.searchFailed', { reason: messageOf(found.error) })}
                   </div>
                 ) : settled !== search.trim() || found.isPending ? (
-                  <div className="files-empty">Searching…</div>
+                  <div className="files-empty">{t('drive.searching')}</div>
                 ) : found.data.entries.length === 0 ? (
-                  <div className="files-empty">Nothing matches “{settled}”.</div>
+                  <div className="files-empty">{t('drive.nothingMatchesQuery', { query: settled })}</div>
                 ) : (
                   <table className="files-list">
                     <colgroup>
@@ -968,11 +974,11 @@ function DriveBrowser() {
                       </colgroup>
                     <thead>
                       <tr>
-                        <th className="files-col-name">Name</th>
-                        <th className="files-col-writer">Folder</th>
-                        <th className="files-col-size">Size</th>
-                        <th className="files-col-when">Modified</th>
-                        <th className="files-col-more" aria-label="Actions" />
+                        <th className="files-col-name">{t('drive.colName')}</th>
+                        <th className="files-col-writer">{t('drive.colFolder')}</th>
+                        <th className="files-col-size">{t('drive.colSize')}</th>
+                        <th className="files-col-when">{t('drive.colModified')}</th>
+                        <th className="files-col-more" aria-label={t('drive.colActions')} />
                       </tr>
                     </thead>
                     <tbody>
@@ -990,9 +996,9 @@ function DriveBrowser() {
                               <span className="files-name">{entry.name}</span>
                             </span>
                           </td>
-                          <td className="files-col-writer">{entry.folderPath === '/' ? 'Drive' : `Drive${entry.folderPath}`}</td>
+                          <td className="files-col-writer">{entry.folderPath === '/' ? driveTitle : `${driveTitle}${entry.folderPath}`}</td>
                           <td className="files-col-size">{entry.kind === 'FILE' ? formatSize(entry.sizeBytes) : '—'}</td>
-                          <td className="files-col-when">{formatWhen(entry.lastWriter.at)}</td>
+                          <td className="files-col-when">{formatWhen(entry.lastWriter.at, new Date(), t, resolved)}</td>
                           <td className="files-col-more" onClick={(event) => event.stopPropagation()}>
                             <span className="files-row-actions">
                               {downloadButton(entry)}
@@ -1007,13 +1013,13 @@ function DriveBrowser() {
               </div>
             ) : listing.isError ? (
               <div className="files-empty" role="alert">
-                Couldn't read this folder: {messageOf(listing.error)}
+                {t('drive.readFolderFailedReason', { reason: messageOf(listing.error) })}
               </div>
             ) : (
               <>
               {selectedEntries.length >= 2 && (
-                <div className="files-selection-bar" role="toolbar" aria-label="Selection actions">
-                  <span className="files-selection-count">{selectedEntries.length} selected</span>
+                <div className="files-selection-bar" role="toolbar" aria-label={t('drive.selectionActionsAria')}>
+                  <span className="files-selection-count">{t('drive.selectedCount', { count: String(selectedEntries.length) })}</span>
                   {selectedFiles.length > 0 && (
                     <span className="files-selection-meta">· {formatSize(selectedBytes)}</span>
                   )}
@@ -1025,19 +1031,19 @@ function DriveBrowser() {
                         icon={<DownloadOutlined />}
                         onClick={() => void downloadMany(selectedFiles)}
                       >
-                        Download ({selectedFiles.length})
+                        {t('drive.downloadCount', { count: String(selectedFiles.length) })}
                       </Button>
                     )}
                     <Button size="small" onClick={() => setDialog({ kind: 'move', entries: selectedEntries })}>
-                      Move to…
+                      {t('drive.moveToEllipsis')}
                     </Button>
                     <Button size="small" danger onClick={() => void moveManyToTrash(selectedEntries)}>
-                      Move to Trash
+                      {t('drive.moveToTrash')}
                     </Button>
                     <button
                       type="button"
                       className="files-selection-clear"
-                      aria-label="Clear selection"
+                      aria-label={t('drive.clearSelectionAria')}
                       onClick={clearSelection}
                     >
                       <CloseOutlined />
@@ -1055,19 +1061,21 @@ function DriveBrowser() {
                       </colgroup>
                 <thead>
                   <tr>
-                    <th className="files-col-name">Name</th>
-                    <th className="files-col-writer">Last written by</th>
-                    <th className="files-col-size">Size</th>
-                    <th className="files-col-when">Modified</th>
-                    <th className="files-col-more" aria-label="Actions" />
+                    <th className="files-col-name">{t('drive.colName')}</th>
+                    <th className="files-col-writer">{t('drive.colLastWrittenBy')}</th>
+                    <th className="files-col-size">{t('drive.colSize')}</th>
+                    <th className="files-col-when">{t('drive.colModified')}</th>
+                    <th className="files-col-more" aria-label={t('drive.colActions')} />
                   </tr>
                 </thead>
                 <tbody>
-                  {entries.map((entry) => (
+                  {entries.map((entry) => {
+                    const rowMark = changes.markOf(entry.id);
+                    return (
                     <tr
                       key={entry.id}
                       data-entry={entry.name}
-                      className={`files-row${entry.id === selectedId || pickedIds.includes(entry.id) ? ' selected' : ''}${changes.markOf(entry.id) ? ' marked' : ''}${draggingIds.includes(entry.id) ? ' dragging' : ''}${rowTarget === entry.id ? ' drop-over' : ''}`}
+                      className={`files-row${entry.id === selectedId || pickedIds.includes(entry.id) ? ' selected' : ''}${rowMark ? ' marked' : ''}${draggingIds.includes(entry.id) ? ' dragging' : ''}${rowTarget === entry.id ? ' drop-over' : ''}`}
                       aria-selected={entry.id === selectedId || pickedIds.includes(entry.id)}
                       {...folderTargetProps(entry)}
                       draggable
@@ -1084,7 +1092,7 @@ function DriveBrowser() {
                             ref={renameInput}
                             autoFocus
                             size="small"
-                            aria-label={`New name for ${entry.name}`}
+                            aria-label={t('drive.newNameForAria', { name: entry.name })}
                             value={renaming.name}
                             onClick={(event) => event.stopPropagation()}
                             onChange={(event) => setRenaming({ id: entry.id, name: event.target.value })}
@@ -1100,8 +1108,8 @@ function DriveBrowser() {
                         ) : (
                           <span className="files-name">{entry.name}</span>
                         )}
-                        {linkOf(entry) && <LinkOutlined className="files-shared-mark" aria-label="Shared" />}
-                        {changes.markOf(entry.id) && <span className="files-mark">{changes.markOf(entry.id)}</span>}
+                        {linkOf(entry) && <LinkOutlined className="files-shared-mark" aria-label={t('drive.shared')} />}
+                        {rowMark && <span className="files-mark">{driveMarkLabel(rowMark, t)}</span>}
                         </span>
                       </td>
                       <td className="files-col-writer">
@@ -1109,8 +1117,8 @@ function DriveBrowser() {
                       </td>
                       <td className="files-col-size">{entry.kind === 'FILE'
                           ? formatSize(entry.sizeBytes)
-                          : countOf.has(entry.id) ? driveItemCount(countOf.get(entry.id)!) : '—'}</td>
-                      <td className="files-col-when">{formatWhen(entry.lastWriter.at)}</td>
+                          : countOf.has(entry.id) ? driveItemCount(countOf.get(entry.id)!, t, resolved) : '—'}</td>
+                      <td className="files-col-when">{formatWhen(entry.lastWriter.at, new Date(), t, resolved)}</td>
                       <td className="files-col-more" onClick={(event) => event.stopPropagation()}>
                         <span className="files-row-actions">
                           {downloadButton(entry)}
@@ -1124,7 +1132,8 @@ function DriveBrowser() {
                         </span>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                   {pending.map((u) => (
                     <tr key={u.key} className="files-row pending" data-entry={u.name}>
                       <td className="files-col-name">
@@ -1134,7 +1143,7 @@ function DriveBrowser() {
                         </span>
                       </td>
                       <td className="files-col-writer">
-                        {pendingStatus(u)} <DrivePendingActions upload={u} />
+                        {pendingStatus(u, t)} <DrivePendingActions upload={u} />
                       </td>
                       <td className="files-col-size">{formatSize(u.size)}</td>
                       <td className="files-col-when">—</td>
@@ -1146,12 +1155,12 @@ function DriveBrowser() {
               </>
             )}
             {listing.data && entries.length === 0 && pending.length === 0 && (
-              <div className="files-empty">Nothing here yet. Drop files or folders here, or press Upload.</div>
+              <div className="files-empty">{t('drive.emptyFolderWeb')}</div>
             )}
             {dropOver && (
               <div className="files-drop-hint" aria-hidden="true">
-                <strong>Drop to upload to {folderName}</strong>
-                <span>Files or folders, any size</span>
+                <strong>{t('drive.dropToUploadTo', { folder: folderName })}</strong>
+                <span>{t('drive.dropAnySize')}</span>
               </div>
             )}
           </section>

@@ -66,7 +66,7 @@ final class WatchWakeTests: XCTestCase {
     // MARK: the card it becomes
 
     func testTheCardNamesWhatHappenedAndWhyForEveryKind() throws {
-        let titles = WatchWakeKind.allCases.map(WatchWakeCard.title)
+        let titles = WatchWakeKind.allCases.map { WatchWakeCard.title($0) }
         XCTAssertEqual(titles, ["Watch triggered", "Watch expired", "Watch stopped: access lost",
                                 "Watch stopped: every target is gone"])
         // Each end says, in its own words, that this session will not be woken by it again.
@@ -132,19 +132,27 @@ final class WatchWakeTests: XCTestCase {
         // An end has no generation.
         let expired = try XCTUnwrap(WatchWakeText.parse(F.expiryWake()))
         XCTAssertEqual(WatchWakeCard.meta(expired), "Queued by a watch, not typed by you")
-        XCTAssertEqual(WatchWakeCard.rawSummary, "What the agent received")
-        XCTAssertEqual(WatchWakeCard.undelivered, "The session has not confirmed it received this.")
+        XCTAssertEqual(OrbitL10n(.en).t(WatchWakeCard.rawSummary), "What the agent received")
+        XCTAssertEqual(OrbitL10n(.en).t(WatchWakeCard.undelivered), "The session has not confirmed it received this.")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(WatchWakeCard.rawSummary), "智能体收到的内容")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(WatchWakeCard.undelivered), "会话尚未确认已收到此消息。")
     }
 
     /// Withdrawing a wake is not Cancel: nothing folds back into the composer and nothing sends it
     /// again, so the action says what it does and the confirmation it asks for says what follows.
     func testTheQueuedFootSaysWhatWithdrawingCosts() {
-        XCTAssertEqual(WatchWakeQueue.status, "Queued for next turn")
-        XCTAssertEqual(WatchWakeQueue.withdraw, "Withdraw wake")
-        XCTAssertEqual(WatchWakeQueue.consequence,
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(en.t(WatchWakeQueue.status), "Queued for next turn")
+        XCTAssertEqual(en.t(WatchWakeQueue.withdraw), "Withdraw wake")
+        XCTAssertEqual(en.t(WatchWakeQueue.consequence),
                        "If withdrawn, this session is not woken this time, and the watch won't send it again.")
-        XCTAssertEqual(WatchWakeQueue.confirmTitle, "Withdraw this wake?")
-        XCTAssertEqual(WatchWakeQueue.keep, "Keep it queued")
+        XCTAssertEqual(en.t(WatchWakeQueue.confirmTitle), "Withdraw this wake?")
+        XCTAssertEqual(en.t(WatchWakeQueue.keep), "Keep it queued")
+        for key in [WatchWakeQueue.status, WatchWakeQueue.withdraw, WatchWakeQueue.consequence,
+                    WatchWakeQueue.confirmTitle, WatchWakeQueue.keep] {
+            XCTAssertNotEqual(zh.t(key), en.t(key), key)
+            XCTAssertNotEqual(zh.t(key), key, "\(key) has no Chinese")
+        }
     }
 
     // MARK: the line the card became
@@ -161,7 +169,8 @@ final class WatchWakeTests: XCTestCase {
         XCTAssertFalse(WatchWakeCard.isFailed(wake), "done is no failure")
         // A lone target is the line itself: nothing of it stays out of the fold.
         XCTAssertTrue(WatchWakeCard.failures(wake).shown.isEmpty)
-        XCTAssertEqual(WatchWakeCard.details, "Details")
+        XCTAssertEqual(OrbitL10n(.en).t(WatchWakeCard.details), "Details")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(WatchWakeCard.details), "详情")
     }
 
     /// The fixture's Match: one task FAILED. The line takes the error tone a failed job's line takes.

@@ -1,8 +1,11 @@
 import { Prisma, TaskStatus } from '@prisma/client';
+import type { UiLanguage } from '@orbit/shared';
 
+import { serverTranslator } from '../common/server-locale';
 import { CRITERIA_WEAKENING_EFFECT_CLASS } from '../projects/criteria-weakening-intent';
 import { stillUnanswered } from '../projects/criteria-pending-decisions';
 import { DONE_REQUEST_KIND } from '../projects/project-done-request';
+import { readDerivedProjectDoneReading } from '../projects/project-done-derived';
 import { LOOKS_FINISHED_DELIVERY, projectsToRecordAsDone } from '../projects/project-looks-finished';
 import { standardSetsAwaitingConfirmation } from '../projects/standard-set-awaiting-confirmation';
 import { readWaitingOwnerConfirmations } from '../tasks/owner-confirmation-read';
@@ -63,8 +66,22 @@ export interface OwnerCard {
   subjectId: string;
   title: string;
   body: string;
+  /** Locale-aware body builder for per-device push fan-out; falls back to `body` when omitted. */
+  renderBody?: (locale: UiLanguage) => string;
+  /** Locale-aware title builder when the title itself is a fallback chrome string (e.g. SCHEDULE_CARD). */
+  renderTitle?: (locale: UiLanguage) => string;
   /** The conversation is open (not ended, filed away or in Trash): only then does the badge count it. */
   open: boolean;
+}
+
+/** Render a decision card's push body in the target `UiLanguage`. */
+export function ownerCardBodyForLocale(card: Pick<OwnerCard, 'body' | 'renderBody'>, locale: UiLanguage = 'en'): string {
+  return card.renderBody ? card.renderBody(locale) : card.body;
+}
+
+/** Render a decision card's push title in the target `UiLanguage`. */
+export function ownerCardTitleForLocale(card: Pick<OwnerCard, 'title' | 'renderTitle'>, locale: UiLanguage = 'en'): string {
+  return card.renderTitle ? card.renderTitle(locale) : card.title;
 }
 
 /** The push kind every one of these cards is sent as; `cardKind` in the payload says which. */
@@ -113,6 +130,8 @@ export async function readOwnerCards(
     ...await evidenceCardsOutsideProjects(tx, ownerId, readAt),
   ];
   for (const row of evidence) {
+    const renderBody = (locale: UiLanguage) =>
+      serverTranslator(locale).t('server.pushOwnerCardEvidence', { revision: String(row.revision) });
     cards.push({
       key: evidenceCardKey(row.evidenceId),
       kind: 'EVIDENCE',
@@ -121,7 +140,8 @@ export async function readOwnerCards(
       taskId: row.taskId,
       subjectId: row.evidenceId,
       title: row.title,
-      body: `Does this evidence settle the task? · Revision ${row.revision}`,
+      body: renderBody('en'),
+      renderBody,
     });
   }
 
@@ -133,6 +153,7 @@ export async function readOwnerCards(
       select: { id: true, title: true },
     })).map((task) => [task.id, task.title]));
     for (const waiting of confirmations) {
+      const renderBody = (locale: UiLanguage) => serverTranslator(locale).t('server.pushOwnerCardOwnerConfirmation');
       cards.push({
         key: ownerConfirmationCardKey(waiting.requestId),
         kind: 'OWNER_CONFIRMATION',
@@ -141,7 +162,8 @@ export async function readOwnerCards(
         taskId: waiting.taskId,
         subjectId: waiting.requestId,
         title: titles.get(waiting.taskId) ?? 'Orbit',
-        body: 'Waiting for your confirmation',
+        body: renderBody('en'),
+        renderBody,
       });
     }
   }
@@ -154,6 +176,7 @@ export async function readOwnerCards(
     });
     for (const row of await stillUnanswered(tx, filed)) {
       if (row.projectId == null || !coordinatorOf.has(row.projectId)) continue;
+      const renderBody = (locale: UiLanguage) => serverTranslator(locale).t('server.pushOwnerCardCriteriaDecision');
       cards.push({
         key: `criteria-decision:${row.id}`,
         kind: 'CRITERIA_DECISION',
@@ -162,11 +185,13 @@ export async function readOwnerCards(
         taskId: null,
         subjectId: row.id,
         title: projectTitle.get(row.projectId) ?? 'Orbit',
-        body: 'A criteria change is waiting for your decision',
+        body: renderBody('en'),
+        renderBody,
       });
     }
 
     for (const [projectId, digest] of await standardSetsAwaitingConfirmation(tx, ownerId, projectIds)) {
+      const renderBody = (locale: UiLanguage) => serverTranslator(locale).t('server.pushOwnerCardStandardSet');
       cards.push({
         key: `standard-set:${projectId}:${digest}`,
         kind: 'STANDARD_SET',
@@ -175,7 +200,8 @@ export async function readOwnerCards(
         taskId: null,
         subjectId: projectId,
         title: projectTitle.get(projectId) ?? 'Orbit',
-        body: 'Confirm the new criteria?',
+        body: renderBody('en'),
+        renderBody,
       });
     }
 
@@ -185,6 +211,7 @@ export async function readOwnerCards(
       select: { id: true, projectId: true },
     });
     for (const request of doneRequests) {
+      const renderBody = (locale: UiLanguage) => serverTranslator(locale).t('server.pushOwnerCardDoneRequest');
       cards.push({
         key: `done-request:${request.id}`,
         kind: 'DONE_REQUEST',
@@ -193,7 +220,8 @@ export async function readOwnerCards(
         taskId: null,
         subjectId: request.id,
         title: projectTitle.get(request.projectId) ?? 'Orbit',
-        body: 'Is this project done?',
+        body: renderBody('en'),
+        renderBody,
       });
     }
 
@@ -210,6 +238,15 @@ export async function readOwnerCards(
       for (const projectId of due.keys()) {
         const delivery = deliveries.find((row) => row.projectId === projectId);
         if (!delivery) continue;
+        const reading = await readDerivedProjectDoneReading(tx, ownerId, projectId);
+        const hasUnlanded = reading.derived.criteria.some(
+          (criterion) =>
+            criterion.landing !== 'LANDED'
+            && criterion.landingReason !== 'CODELESS'
+            && criterion.landingReason !== 'NOTHING_TO_LAND',
+        );
+        const key = hasUnlanded ? 'server.pushOwnerCardRecordAsDoneUnlanded' : 'server.pushOwnerCardRecordAsDone';
+        const renderBody = (locale: UiLanguage) => serverTranslator(locale).t(key);
         cards.push({
           key: `record-as-done:${projectId}:${delivery.id}`,
           kind: 'RECORD_AS_DONE',
@@ -218,7 +255,8 @@ export async function readOwnerCards(
           taskId: null,
           subjectId: projectId,
           title: projectTitle.get(projectId) ?? 'Orbit',
-          body: 'This project looks finished · Record it as done?',
+          body: renderBody('en'),
+          renderBody,
         });
       }
     }

@@ -23,6 +23,7 @@ export interface LandingDispatcher {
   dispatchDependentsOf(ownerId: string, doneTaskId: string): Promise<string[]>;
 }
 import {
+  MERGE_RECEIPT_LANDING_POLICY,
   MERGE_RECEIPT_MAX_CONFLICTS,
   MERGE_RECEIPT_RESULTS,
   MergeReceiptRecorder,
@@ -34,6 +35,7 @@ import {
   normalizeSha,
   resultLanded,
 } from './merge-receipt';
+import { branchName } from '../projects/project-criterion-landing';
 import { assertEngineSession } from './engine-session';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { SessionsService } from './sessions.service';
@@ -519,7 +521,15 @@ export class MergeReceiptService {
     }
     const session = await db.session.findFirst({
       where: { id: sessionId, ownerId },
-      select: { id: true, branch: true, taskId: true, mergeStatus: true, sessionKind: true, task: { select: { projectId: true } } },
+      select: {
+        id: true,
+        branch: true,
+        taskId: true,
+        mergeStatus: true,
+        sessionKind: true,
+        task: { select: { projectId: true } },
+        coordinatorForProject: { select: { id: true } },
+      },
     });
     if (!session) throw new NotFoundException('session not found');
     // A landing session has no branch of its own to record a merge against (§2.9 LS6).
@@ -559,6 +569,34 @@ export class MergeReceiptService {
       input.result === 'CONFLICT'
         ? (input.conflicts ?? []).map((p) => String(p)).slice(0, MERGE_RECEIPT_MAX_CONFLICTS)
         : [];
+
+    // Sealed PLATFORM projects land into upstream through `landing_submit_candidate` only
+    // (`docs/design/agent-first-landing.md` §9.2): refuse an agent's `MERGED` receipt targeting
+    // upstream so it cannot self-certify an upstream landing outside the Policy Gate. Receipts
+    // written by `land_tree` (`fromIntegrationJob`), platform observation (`RUNNER`), the owner
+    // (`USER`), and `ALREADY_MERGED` (which opens `LANDED_WITHOUT_CONFIRMATION`) stay unaffected.
+    const policyProjectId = session.task?.projectId ?? session.coordinatorForProject?.id ?? null;
+    if (recordedBy === 'AGENT' && input.result === 'MERGED' && policyProjectId) {
+      const line = await db.projectCodebase.findFirst({
+        where: { projectId: policyProjectId, slot: 'primary' },
+        select: { deliveryMode: true, upstreamRef: true },
+      });
+      if (line?.deliveryMode === 'PLATFORM' && branchName(targetBranch) === branchName(line.upstreamRef)) {
+        const sealedPolicy = await db.projectLandingPolicy.findFirst({
+          where: { projectId: policyProjectId, confirmedAt: { not: null } },
+          select: { id: true },
+        });
+        if (sealedPolicy) {
+          throw new ConflictException({
+            code: MERGE_RECEIPT_LANDING_POLICY,
+            message:
+              `This project has a sealed Landing Policy on ${branchName(line.upstreamRef)}; `
+              + 'agents cannot record a MERGED receipt targeting upstream directly. '
+              + 'Land upstream work through landing_submit_candidate instead.',
+          });
+        }
+      }
+    }
 
     // `[K6]` §7 CP3, for a caller that CLAIMS the work landed.
     //

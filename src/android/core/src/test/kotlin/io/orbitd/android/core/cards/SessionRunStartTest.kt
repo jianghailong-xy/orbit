@@ -1,5 +1,9 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -11,6 +15,9 @@ import java.io.File
  * SOURCE_UNRESOLVED blocker lines (ProjectPageSectionsTests).
  */
 class SessionRunStartTest {
+    private val en = OrbitL10n(UiLanguage.EN)
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
+
     private fun session(status: String = "FAILED", error: String? = null, sourceState: String? = null, code: String? = null,
         detail: JsonObject? = null, taskId: String? = "task-1") = buildJsonObject {
         put("id", "s"); put("status", status); put("runStatus", status)
@@ -37,7 +44,7 @@ class SessionRunStartTest {
 
     @Test fun aRefusedRunDrawsTheNeverStartedCard() {
         val card = SessionRunStart.card(refusedBaseline)!!
-        assertEquals("This run never started", SessionRunStart.title)
+        assertEquals("This run never started", SessionRunStart.title())
         assertEquals("Its baseline is a branch that doesn't exist yet", card.why)
         assertEquals("This project's integration line has not been created.", card.body)
     }
@@ -53,6 +60,24 @@ class SessionRunStartTest {
         assertEquals("No engine ran — the task is still open.", card.footer)
     }
 
+    /** The same refusal in Simplified Chinese: every sentence is the catalog's, while the code, the ref and git's own words stay as sent. */
+    @Test fun theCardFollowsTheReadersLanguage() {
+        val english = SessionRunStart.card(refusedBaseline)!!
+        val chinese = SessionRunStart.card(refusedBaseline, l10n = zh)!!
+        assertEquals(zh.t(Projects.runnerNeverTitle), SessionRunStart.title(zh))
+        assertNotEquals(SessionRunStart.title(), SessionRunStart.title(zh))
+        assertNotEquals(english.why, chinese.why)
+        assertNotEquals(english.body, chinese.body)
+        assertNotEquals(english.footer, chinese.footer)
+        assertEquals(english.lines, chinese.lines)
+        assertEquals(english.actions.map { it.kind }, chinese.actions.map { it.kind })
+        english.actions.zip(chinese.actions).forEach { (en, zh) -> assertNotEquals(en.label, zh.label) }
+        assertEquals(zh.t(Sessions.ownerRequestChat), chinese.actions.last().label)
+        val offline = session(error = "runner offline")
+        assertNotEquals(SessionRunStart.card(offline)!!.why, SessionRunStart.card(offline, l10n = zh)!!.why)
+        assertNotEquals(SessionRunStart.nextStep("FIX_REF", null), SessionRunStart.nextStep("FIX_REF", null, zh))
+    }
+
     @Test fun theNextStepIsTheServersSentenceForThatAction() {
         val step = SessionRunStart.nextStep("FIX_REF", "refs/heads/project/34bZ3i4AvgJaaow5E9tH")
         assertTrue(step.startsWith("The repository had no `refs/heads/project/34bZ3i4AvgJaaow5E9tH` when it was resolved:"))
@@ -64,6 +89,9 @@ class SessionRunStartTest {
             .contains("what is missing is its landed commit on the integration line project/x:"))
         assertTrue(SessionRunStart.nextStep("SYNC_INTEGRATION_LINE", null).contains("what is missing is its landed commit on the line this run starts from:"))
         assertTrue(SessionRunStart.nextStep("FIX_REF", null).contains("The repository had no ref for this run to start from when it was resolved:"))
+        assertTrue(SessionRunStart.nextStep("FIX_RUNNER_CHECKOUT", null)
+            .startsWith("The runner could not create or restore this run's checkout:"))
+        assertTrue(SessionRunStart.nextStep("ENABLE_ISOLATION", null).contains("worktree isolation is not turned off, then start it."))
         assertEquals("Check the refusal details above, fix the repository or workspace setup, then start it. Until then, a new start meets the same refusal.",
             SessionRunStart.nextStep("SOMETHING_NEW", null))
     }
@@ -155,8 +183,8 @@ class SessionRunStartTest {
             assertEquals(listOf(SessionRunStart.Kind.OPEN_RUNNER), card.actions.map { it.kind })
             assertEquals("No engine ran · your message is still here", card.footer)
         }
-        // The web card's words (`MACHINE_COPY.projectConfigWhy`).
-        assertTrue(source("src/web/src/components/RunNeverStartedCard.tsx").contains("`Orbit refused to start Antigravity because of \${named}`"))
+        // The web card reads the same catalog key.
+        assertTrue(source("src/web/src/components/RunNeverStartedCard.tsx").contains("t('projects.runnerNeverProjectConfig', { name: named })"))
     }
 
     /** A checkout the runner could not read is the transcript's auto-retry card's; one it read and refused is this card's. */
@@ -223,7 +251,7 @@ class SessionRunStartTest {
             assertEquals("The working directory on build-box can’t be used", card.why)
             assertEquals("", card.body)
             assertEquals(listOf("working directory $dir $tail"), card.lines)
-            assertEquals(SessionRunStart.endedFoot, card.footer)
+            assertEquals(en.t(SessionRunStart.endedFoot), card.footer)
         }
     }
 
@@ -233,7 +261,7 @@ class SessionRunStartTest {
             assertEquals("DeepSeek Harness can’t run on bsd-box", card.why)
             assertTrue(card.body.contains("Node 26"))
             assertEquals(listOf(SessionRunStart.Kind.OPEN_RUNNER), card.actions.map { it.kind })
-            assertEquals(SessionRunStart.waitingFoot, card.footer)
+            assertEquals(en.t(SessionRunStart.waitingFoot), card.footer)
         }
     }
 
@@ -264,7 +292,7 @@ class SessionRunStartTest {
         assertEquals("The engine died before it could read your message", blank.why)
         assertTrue(blank.body.contains("exited on startup with no output"))
         assertEquals(emptyList<String>(), blank.lines)
-        assertEquals(SessionRunStart.endedFoot, blank.footer)
+        assertEquals(en.t(SessionRunStart.endedFoot), blank.footer)
 
         val unknown = SessionRunStart.card(buildJsonObject {
             put("id", "s"); put("status", "FAILED"); put("runStatus", "FAILED"); put("numTurns", 0); put("error", "unexpected exec error")
@@ -303,49 +331,54 @@ class SessionRunStartTest {
             put("queuedReason", "WORKSPACE_CLONE_FAILED"); putJsonObject("workspace") { put("cloneError", " git clone exited 128 ") }
         }
         val card = SessionRunStart.card(detail, runnerName = "mini", cloneRepository = "acme/api")!!
-        assertEquals("mini couldn't clone acme/api", card.why)
+        assertEquals("mini couldn’t clone acme/api", card.why)
         assertEquals("This run starts once the clone is done. Retry it, and your message goes as soon as the repository is there.", card.body)
         assertEquals(listOf("git clone exited 128"), card.lines)
         assertEquals(listOf("Retry the clone", "Open the runner"), card.actions.map { it.label })
         assertTrue(card.actions.first().primary)
-        assertEquals(SessionRunStart.waitingFoot, card.footer)
-        assertEquals("this runner couldn't clone this workspace's repository", SessionRunStart.card(detail)!!.why)
+        assertEquals(en.t(SessionRunStart.waitingFoot), card.footer)
+        assertEquals("this runner couldn’t clone this workspace’s repository", SessionRunStart.card(detail)!!.why)
     }
 
-    /** Kotlin cannot import the web card or OrbitKit's, so this reads both: every fixAction and its two lines of prose are OrbitKit's,
-     * and every sentence a machine-side card draws is the web's. */
+    /** Kotlin cannot import the web card or OrbitKit's, so this reads both: every fixAction is handled in OrbitKit with catalog keys
+     * translated in both en and zh-Hans, and every sentence a machine-side card draws shares its catalog key with web's `RunNeverStartedCard.tsx`. */
     @Test fun theCardsWordsAreOrbitKitsAndTheWebs() {
         val root = generateSequence(java.io.File(System.getProperty("user.dir"))) { it.parentFile }
             .first { java.io.File(it, "src/web/src/components/RunNeverStartedCard.tsx").isFile }
-        fun source(path: String) = java.io.File(root, path).readText().replace('’', '\'').replace(Regex("\\s+"), " ")
+        fun source(path: String) = java.io.File(root, path).readText().replace(Regex("\\s+"), " ")
         val swift = source("src/macos/OrbitKit/Sources/OrbitKit/App/SessionRunStart.swift")
         val web = source("src/web/src/components/RunNeverStartedCard.tsx")
         val table = Regex("SOURCE_FIX_ACTIONS\\b[^=]*= \\{(.*?)\\}").find(source("src/shared/src/source.ts"))!!.groupValues[1]
         val actions = Regex("[A-Z_]+: '([A-Z_]+)'").findAll(table).map { it.groupValues[1] }.toSet()
-        assertEquals(14, actions.size)
+        assertEquals(15, actions.size)
         for (action in actions) {
-            val (why, body) = SessionRunStart.refusalProse(action)
-            val swiftWhy = why.replace('’', '\'')
+            val (enWhy, enBody) = SessionRunStart.refusalProse(action, en)
+            val (zhWhy, zhBody) = SessionRunStart.refusalProse(action, zh)
+            assertTrue(action, swift.contains("case \"$action\":"))
+            assertTrue(action, enWhy.isNotEmpty() && enBody.isNotEmpty())
+            assertNotEquals(action, enWhy, zhWhy)
+            assertNotEquals(action, enBody, zhBody)
             if (action == "CLONE_WORKSPACE_REPO") {
-                // Swift builds this body with nextStep(...), not a literal, so the literal check cannot apply.
-                assertTrue(action, swift.contains("case \"$action\": return (\"$swiftWhy\", nextStep(fixAction: fixAction, ref: nil))"))
-                assertEquals(SessionRunStart.nextStep("CLONE_WORKSPACE_REPO", null), body)
-            } else {
-                assertTrue("$action: $why", swift.contains("case \"$action\": return (\"$swiftWhy\", \"${body.replace('’', '\'')}\")"))
+                assertEquals(SessionRunStart.nextStep("CLONE_WORKSPACE_REPO", null, en), enBody)
+                assertEquals(SessionRunStart.nextStep("CLONE_WORKSPACE_REPO", null, zh), zhBody)
             }
         }
-        fun says(text: String) = assertTrue("the web no longer says $text", web.contains(text.replace('’', '\'')))
-        fun card(error: String?, status: String = "FAILED", engine: String = "claude", signedIn: Boolean = false, taskId: String? = null) =
-            SessionRunStart.card(session(status, error, taskId = taskId), runnerName = "M", engine = engine, signedIn = signedIn)!!
-        says(SessionRunStart.title); says(SessionRunStart.waitingFoot); says(SessionRunStart.endedFoot); says(SessionRunStart.installAdvice)
-        says(card("runner offline").why); says(card("runner offline").body.removePrefix("M "))
-        says(card(null).why); says(card(null).body)
-        says(card("DSH_PLATFORM_UNSUPPORTED: freebsd", engine = "dsh").body)
-        says(card("OpenCode isn't installed on this runner", status = "PENDING").body)
-        says(card("claude is not signed in", signedIn = true).body)
-        says(card("claude is not signed in", signedIn = true, taskId = "t").body)
-        for (kind in listOf(card("claude is not signed in"), card("runner offline", taskId = "t"), card("runner offline")).flatMap { it.actions })
-            says("'${kind.label}'")
+        val sharedKeys = listOf(
+            Projects.runnerNeverTitle, Projects.runnerNeverWaitingFoot, Projects.runnerNeverEndedFoot,
+            Sessions.transcriptInstallFromMachines, Projects.runnerNeverInstallWaiting,
+            Projects.runnerNeverOffline, Projects.runnerNeverOfflineBody, Projects.runnerNeverDied,
+            Projects.runnerNeverDiedBody, Sessions.transcriptDshUnsupportedDesc,
+            Projects.runnerNeverReadyStart, Projects.runnerNeverReadySend,
+            Projects.runnerNeverStartAgain, Projects.runnerNeverSendAgain,
+            Projects.runnerNeverOpenRunner, Sessions.consoleManagedOpenMachines, Sessions.ownerRequestChat,
+        )
+        val args = mapOf("machine" to "M")
+        for (key in sharedKeys) {
+            assertTrue("web no longer references $key", web.contains("'$key'"))
+            assertNotEquals("missing zh-Hans translation for $key", en.t(key, args), zh.t(key, args))
+        }
+        assertEquals(en.t(Projects.runnerNeverTitle), SessionRunStart.title(en))
+        assertEquals(zh.t(Projects.runnerNeverTitle), SessionRunStart.title(zh))
     }
 
     @Test fun theSourceColumnsDecodeAndAnOlderPayloadDecodesToo() {

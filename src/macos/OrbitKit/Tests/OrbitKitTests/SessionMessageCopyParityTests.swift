@@ -2,12 +2,12 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// The two clients read one `sessionMessage` payload the same way and say the same words about it,
-/// and this is the tripwire that keeps them doing it.
+/// The two clients read one `sessionMessage` payload the same way and say the same words about it, by
+/// the same catalog keys, and this is the tripwire that keeps them doing it.
 ///
-/// `SessionMessage.swift` is a hand-copy of the browser's reading of the payload and of the card's
-/// words (`lib/sessionMessage.ts`). The Swift client and the browser bundle share no compiler, so a
-/// sentence reworded at one end would simply never appear at the other.
+/// `SessionMessage.swift` is a hand-copy of the browser's reading of the payload and of the card
+/// (`lib/sessionMessage.ts`, `components/SessionMessageCard.tsx`). The Swift client and the browser
+/// bundle share no compiler, so a key changed at one end would simply never reach the other.
 ///
 /// Shaped after `TaskStartCopyParityTests`, including the part that matters most: a missing
 /// counterpart is a FAILURE and never an `XCTSkip`.
@@ -16,6 +16,7 @@ final class SessionMessageCopyParityTests: XCTestCase {
     private static let webLib = "src/web/src/lib/sessionMessage.ts"
     private static let webCard = "src/web/src/components/SessionMessageCard.tsx"
     private static let shared = "src/shared/src/session-message.ts"
+    private static let swiftCopy = "src/macos/OrbitKit/Sources/OrbitKit/Transcript/SessionMessage.swift"
 
     private enum ParityError: Error, CustomStringConvertible {
         case noRepo
@@ -80,15 +81,6 @@ final class SessionMessageCopyParityTests: XCTestCase {
         return String(source[start.lowerBound..<end.lowerBound])
     }
 
-    /// A named constant, anchored on its declaration — not on the sentence, which a comment alone
-    /// could satisfy.
-    private func assertDeclares(_ source: String, _ name: String, _ value: String, line: UInt = #line) {
-        let quoted = "'\(value.replacingOccurrences(of: "'", with: "\\'"))'"
-        XCTAssertTrue(source.contains("\(name) = \(quoted)"),
-                      "\(name) drifted: \(Self.webLib) no longer declares it as \(quoted)",
-                      file: #filePath, line: line)
-    }
-
     // MARK: the payload
 
     func testEveryFieldOfTheCardIsCalledWhatSharedCallsIt() throws {
@@ -113,19 +105,44 @@ final class SessionMessageCopyParityTests: XCTestCase {
 
     // MARK: the words
 
-    func testTheCardsWordsAreTheWebsWords() throws {
-        let web = try flat(Self.webLib)
-        assertDeclares(web, "SESSION_MESSAGE_FROM", SessionMessageCard.from)
-        assertDeclares(web, "SESSION_MESSAGE_UNTITLED", SessionMessageCard.untitled)
-        assertDeclares(web, "SESSION_MESSAGE_NOT_YOU", SessionMessageCard.notYou)
-        assertDeclares(web, "SESSION_MESSAGE_OPEN_TASK", SessionMessageCard.openTask)
-        assertDeclares(web, "SESSION_MESSAGE_UNDELIVERED", SessionMessageCard.undelivered)
+    func testSharedCatalogKeysMatchAcrossWebAndSwift() throws {
+        let web = try flat(Self.webLib) + flat(Self.webCard)
+        let swift = try flat(Self.swiftCopy)
+        for key in ["messageFrom", "listUntitled", "messageFromSession", "messageItsTask", "messageUndelivered",
+                    "messageNarrower", "messageShowMore", "pickerModeDefault", "pickerModePlan",
+                    "pickerModeAcceptEdits", "pickerModeAuto", "pickerModeDontAsk", "pickerModeBypass"] {
+            XCTAssertTrue(web.contains("'sessions.\(key)'"), "Web's session-message card is missing sessions.\(key)")
+            XCTAssertTrue(swift.contains("OrbitL10n.Sessions.\(key)"), "SessionMessage.swift is missing OrbitL10n.Sessions.\(key)")
+        }
+        XCTAssertTrue(web.contains("'common.showLess'"))
+        XCTAssertTrue(swift.contains("OrbitL10n.Common.showLess"))
+    }
+
+    func testTheCardsWordsRenderInEnglishAndSimplifiedChinese() {
+        XCTAssertEqual([SessionMessageCard.from, SessionMessageCard.untitled, SessionMessageCard.notYou,
+                        SessionMessageCard.openTask, SessionMessageCard.undelivered,
+                        SessionMessageCard.showMore, SessionMessageCard.showLess],
+                       ["From", "Untitled session", "Sent by another Orbit session, not by you", "Its task ↗",
+                        "The session has not confirmed it received this.", "Show more", "Show less"])
+        let l10n = OrbitL10n(.zhHans)
+        let zh = SessionMessageCard.Words(l10n)
+        XCTAssertEqual(zh.notYou, l10n.t(OrbitL10n.Sessions.messageFromSession))
+        for (chinese, english) in [(zh.from, SessionMessageCard.from), (zh.untitled, SessionMessageCard.untitled),
+                                   (zh.notYou, SessionMessageCard.notYou), (zh.openTask, SessionMessageCard.openTask),
+                                   (zh.undelivered, SessionMessageCard.undelivered),
+                                   (zh.showMore, SessionMessageCard.showMore), (zh.showLess, SessionMessageCard.showLess)] {
+            XCTAssertNotEqual(chinese, english)
+        }
+        XCTAssertEqual(SessionMessageCard.narrower(from: "acceptEdits", to: "bypassPermissions", l10n: l10n),
+                       l10n.t(OrbitL10n.Sessions.messageNarrower,
+                              ["from": .text(l10n.t(OrbitL10n.Sessions.pickerModeAcceptEdits)),
+                               "to": .text(l10n.t(OrbitL10n.Sessions.pickerModeBypass))]))
     }
 
     /// A narrower sender gets the same line at both ends, and the same block is left out of the fold.
     func testTheNarrowerLineAndTheBlockLeftOutAreTheWebs() throws {
         let web = try flat(Self.webLib)
-        XCTAssertTrue(web.contains("`Sender runs in ${modeLabel(from)}, narrower than this session's ${modeLabel(to)}: not taken as your approval`"),
+        XCTAssertTrue(web.contains("t('sessions.messageNarrower', { from: modeLabel(from, t), to: modeLabel(to, t) })"),
                       "the narrower sender's line drifted from \(Self.webLib)")
         XCTAssertTrue(web.contains("/<orbit-session-message\\b[^>]*>[\\s\\S]*?<\\/orbit-session-message>/g"),
                       "the web no longer leaves the same block out")
@@ -137,16 +154,16 @@ final class SessionMessageCopyParityTests: XCTestCase {
     /// is the sender line's tooltip (docs/mocks/session-message-bubble).
     func testTheFootLineIsBuiltTheSameWay() throws {
         let card = try flat(Self.webCard)
-        let tip = try XCTUnwrap(card.range(of: "<Tooltip content={SESSION_MESSAGE_NOT_YOU}"),
+        let tip = try XCTUnwrap(card.range(of: "<Tooltip content={t('sessions.messageFromSession')}"),
                                 "who this is not is no longer the sender line's tooltip")
         let head = try XCTUnwrap(card.range(of: "<div className=\"smc-head\">"), "the sender line drifted")
         XCTAssertTrue(tip.lowerBound < head.lowerBound, "the not-you tooltip no longer wraps the sender line")
-        XCTAssertTrue(card.contains("const sentAt = ts ? relTime(ts) : null;"), "the foot line's time drifted")
+        XCTAssertTrue(card.contains("const sentAt = ts ? relTime(ts, t) : null;"), "the foot line's time drifted")
         let foot = try section(card, from: "<div className=\"smc-meta\">", to: "</div>", Self.webCard)
         let time = try XCTUnwrap(foot.range(of: "{sentAt && <span>{sentAt}</span>}"), "the foot line no longer opens with the time")
-        let task = try XCTUnwrap(foot.range(of: "{SESSION_MESSAGE_OPEN_TASK}"), "the foot line no longer links the task")
+        let task = try XCTUnwrap(foot.range(of: "{t('sessions.messageItsTask')}"), "the foot line no longer links the task")
         XCTAssertTrue(time.lowerBound < task.lowerBound, "the foot line's time and task swapped")
-        XCTAssertFalse(foot.contains("SESSION_MESSAGE_NOT_YOU"), "the foot line says who this is not again")
+        XCTAssertFalse(foot.contains("sessions.messageFromSession"), "the foot line says who this is not again")
         let now = Date(timeIntervalSince1970: 1_790_000_000)
         XCTAssertEqual(SessionMessageCard.meta(ts: "2026-10-01T15:40:00.000Z", now: now),
                        RelativeTime.format("2026-10-01T15:40:00.000Z", now: now))
@@ -159,8 +176,7 @@ final class SessionMessageCopyParityTests: XCTestCase {
                       "the folded line count drifted from \(Self.webCard)")
         XCTAssertTrue(card.contains("SESSION_MESSAGE_CLAMP_FROM = \(SessionMessageCard.clampFrom);"),
                       "the line count a message folds past drifted from \(Self.webCard)")
-        XCTAssertTrue(card.contains("SESSION_MESSAGE_SHOW_MORE = '\(SessionMessageCard.showMore)'"))
-        XCTAssertTrue(card.contains("SESSION_MESSAGE_SHOW_LESS = '\(SessionMessageCard.showLess)'"))
+        XCTAssertTrue(card.contains("{expanded ? t('common.showLess') : t('sessions.messageShowMore')}"))
         XCTAssertTrue(card.contains("el.scrollHeight > line * SESSION_MESSAGE_CLAMP_FROM"),
                       "the web no longer folds by measured height")
         XCTAssertFalse(SessionMessageCard.folds(height: 120, lineHeight: 20), "six lines show whole")

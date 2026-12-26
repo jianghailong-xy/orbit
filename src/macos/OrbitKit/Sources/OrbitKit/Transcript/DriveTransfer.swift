@@ -115,10 +115,10 @@ public enum DriveTransfer {
         return try? JSONDecoder().decode(JSONValue.self, from: data)
     }
 
-    private static func refusal(_ text: String?) -> String {
+    private static func refusal(_ text: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let line = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             .split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
-        return line.isEmpty ? "Couldn't transfer this file" : line
+        return line.isEmpty ? l10n.t(OrbitL10n.Drive.transferCouldntTransfer) : line
     }
 
     // MARK: a run of files
@@ -200,77 +200,112 @@ public enum DriveTransfer {
         public let symbol: String
     }
 
-    public static func words(_ kind: Kind) -> Words {
+    public static func words(_ kind: Kind, l10n: OrbitL10n = OrbitL10n(.en)) -> Words {
         switch kind {
-        case .put: return Words(going: "Uploading", went: "Uploaded", title: "Uploading to Drive", past: "uploaded",
-                                couldnt: "Couldn't upload", symbol: "arrow.up")
-        case .get: return Words(going: "Downloading", went: "Downloaded", title: "Downloading from Drive",
-                                past: "downloaded", couldnt: "Couldn't download", symbol: "arrow.down")
+        case .put:
+            return Words(
+                going: l10n.t(OrbitL10n.Drive.transferUploading),
+                went: l10n.t(OrbitL10n.Drive.transferUploaded),
+                title: l10n.t(OrbitL10n.Drive.transferUploadingToDrive),
+                past: l10n.t(OrbitL10n.Drive.transferUploadedLower),
+                couldnt: l10n.t(OrbitL10n.Drive.transferCouldntUpload),
+                symbol: "arrow.up")
+        case .get:
+            return Words(
+                going: l10n.t(OrbitL10n.Drive.transferDownloading),
+                went: l10n.t(OrbitL10n.Drive.transferDownloaded),
+                title: l10n.t(OrbitL10n.Drive.transferDownloadingFromDrive),
+                past: l10n.t(OrbitL10n.Drive.transferDownloadedLower),
+                couldnt: l10n.t(OrbitL10n.Drive.transferCouldntDownload),
+                symbol: "arrow.down")
         }
     }
 
     /// "8 s", "2 min 5 s".
-    public static func duration(_ seconds: TimeInterval) -> String {
+    public static func duration(_ seconds: TimeInterval, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let s = max(1, Int(seconds.rounded()))
-        return s < 60 ? "\(s) s" : "\(s / 60) min \(s % 60) s"
+        return s < 60
+            ? l10n.t(OrbitL10n.Drive.durationSeconds, ["seconds": .number(s)])
+            : l10n.t(OrbitL10n.Drive.durationMinutesSeconds, ["minutes": .number(s / 60), "seconds": .number(s % 60)])
     }
 
     /// The card's title: what it is doing, or what it did.
-    public static func title(_ summary: Summary) -> String {
-        let words = words(summary.kind)
+    public static func title(_ summary: Summary, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = words(summary.kind, l10n: l10n)
         if !summary.finished { return words.title }
-        if summary.clean { return "\(words.went) \(DriveLogic.files(summary.done))" }
-        return "\(words.went) \(summary.done) of \(DriveLogic.files(summary.total))"
+        if summary.clean {
+            return l10n.t(OrbitL10n.Drive.transferDoneCount, [
+                "went": .text(words.went),
+                "files": .text(DriveLogic.files(summary.done, l10n: l10n)),
+            ])
+        }
+        return l10n.t(OrbitL10n.Drive.transferDoneOfCount, [
+            "went": .text(words.went),
+            "done": .number(summary.done),
+            "files": .text(DriveLogic.files(summary.total, l10n: l10n)),
+        ])
     }
 
     /// The bold part of the line under the bar: "Uploading 7 of 15", "Uploading file 7", "14 uploaded, 1 failed".
-    public static func counting(_ summary: Summary) -> String {
-        let words = words(summary.kind)
+    public static func counting(_ summary: Summary, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = words(summary.kind, l10n: l10n)
         if summary.finished {
-            return ["\(summary.done) \(words.past)",
-                    summary.failed > 0 ? "\(summary.failed) failed" : nil,
-                    summary.stopped > 0 ? "\(summary.stopped) stopped" : nil]
-                .compactMap { $0 }.joined(separator: ", ")
+            return [
+                l10n.t(OrbitL10n.Drive.transferCountPast, ["count": .number(summary.done), "past": .text(words.past)]),
+                summary.failed > 0 ? l10n.t(OrbitL10n.Drive.transferCountFailed, ["count": .number(summary.failed)]) : nil,
+                summary.stopped > 0 ? l10n.t(OrbitL10n.Drive.transferCountStopped, ["count": .number(summary.stopped)]) : nil,
+            ]
+            .compactMap { $0 }.joined(separator: ", ")
         }
         let position = summary.done + summary.failed + 1
         // The agent starts its calls one at a time, so the whole count is known only once a call is waiting behind
         // the one going.
-        return summary.waiting > 0 ? "\(words.going) \(position) of \(summary.total)" : "\(words.going) file \(position)"
+        return summary.waiting > 0
+            ? l10n.t(OrbitL10n.Drive.transferGoingOf, ["going": .text(words.going), "position": .number(position), "total": .number(summary.total)])
+            : l10n.t(OrbitL10n.Drive.transferGoingFile, ["going": .text(words.going), "position": .number(position)])
     }
 
     /// The bytes after it: "58 MB of 131 MB", "58 MB so far", "131 MB in 26 s".
-    public static func bytes(_ summary: Summary) -> String {
+    public static func bytes(_ summary: Summary, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let sent = DriveLogic.formatSize(summary.sentBytes)
-        if summary.finished { return sent + (summary.elapsed.map { " in \(duration($0))" } ?? "") }
-        if let left = summary.leftBytes, summary.waiting == 0 {
-            return "\(sent) of \(DriveLogic.formatSize(summary.sentBytes + left))"
+        if summary.finished {
+            return sent + (summary.elapsed.map { l10n.t(OrbitL10n.Drive.syncInDuration, ["duration": .text(duration($0, l10n: l10n))]) } ?? "")
         }
-        return "\(sent) so far"
+        if let left = summary.leftBytes, summary.waiting == 0 {
+            return l10n.t(OrbitL10n.Drive.bytesOf, [
+                "sent": .text(sent),
+                "total": .text(DriveLogic.formatSize(summary.sentBytes + left)),
+            ])
+        }
+        return l10n.t(OrbitL10n.Drive.transferSoFar, ["sent": .text(sent)])
     }
 
     /// The right of that line: the speed and time left while it goes, "No progress for 21 s" when it stalls, the
     /// average once it is over.
-    public static func pace(_ summary: Summary, rate: Double?, stalledFor: TimeInterval?) -> String? {
+    public static func pace(_ summary: Summary, rate: Double?, stalledFor: TimeInterval?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if summary.finished {
             guard let elapsed = summary.elapsed, elapsed >= 1 else { return nil }
-            return "average \(DriveLogic.rate(Double(summary.sentBytes) / elapsed))"
+            return l10n.t(OrbitL10n.Drive.transferAverage, ["rate": .text(DriveLogic.rate(Double(summary.sentBytes) / elapsed))])
         }
-        if let stalledFor { return "No progress for \(Int(stalledFor)) s" }
+        if let stalledFor { return l10n.t(OrbitL10n.Drive.transferNoProgress, ["seconds": .number(Int(stalledFor))]) }
         guard let rate, rate > 0 else { return nil }
-        let left = summary.waiting == 0 ? summary.leftBytes.flatMap { DriveLogic.timeLeft(bytesLeft: $0, rate: rate) } : nil
+        let left = summary.waiting == 0 ? summary.leftBytes.flatMap { DriveLogic.timeLeft(bytesLeft: $0, rate: rate, l10n: l10n) } : nil
         return [DriveLogic.rate(rate), left].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// A row's size column: "2.6 MB", "3.2 MB of 11 MB", "Waiting", "Stopped", "Failed".
-    public static func rowSize(_ file: File) -> String {
+    public static func rowSize(_ file: File, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch file.status {
         case .done: return file.size.map(DriveLogic.formatSize) ?? ""
         case .running:
             guard let size = file.size else { return "" }
-            return "\(DriveLogic.formatSize(file.sent)) of \(DriveLogic.formatSize(size))"
-        case .waiting: return "Waiting"
-        case .stopped: return "Stopped"
-        case .failed: return "Failed"
+            return l10n.t(OrbitL10n.Drive.bytesOf, [
+                "sent": .text(DriveLogic.formatSize(file.sent)),
+                "total": .text(DriveLogic.formatSize(size)),
+            ])
+        case .waiting: return l10n.t(OrbitL10n.Drive.transferWaiting)
+        case .stopped: return l10n.t(OrbitL10n.Drive.transferStopped)
+        case .failed: return l10n.t(OrbitL10n.Drive.transferFailed)
         }
     }
 

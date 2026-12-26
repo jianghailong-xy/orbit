@@ -238,6 +238,7 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
   'src/web/src/components/TaskAttributionCard.tsx':
     'renders provenance beside authority, labelled evidence; decides nothing',
   'src/web/src/components/TaskAttributionCard.test.tsx': 'asserts the label is rendered',
+  'src/web/src/components/Tasks.l10n.test.tsx': 'a fixture for the attribution card, asserting its labels in each language',
   'src/web/src/lib/judgments.ts':
     'types completion-evidence source provenance for the human review face; decides nothing',
   'src/web/src/pages/JudgmentReviewPage.test.tsx':

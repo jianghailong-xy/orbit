@@ -11,8 +11,11 @@ import {
 } from '@orbit/shared';
 import type { ProjectSection, SectionProject } from '../components/ProjectSections';
 import type { ProjectPanoramaBuckets } from '../components/ProjectPanoramaHeader';
-import { READY_TO_CLOSE } from './projectDone';
-import { mainBranchName, READY_TO_START } from './projectStart';
+
+import { mainBranchName } from './projectStart';
+import { t as englishT, type createTranslator, type PlainMessageKey } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The projects index is an execution-and-attention router, not a second activity feed.
@@ -87,42 +90,44 @@ export type AttentionReason =
   | 'no-activity-ready'
   | 'ready-to-close';
 
+type MessageKey = PlainMessageKey;
+
 const SECTIONS: ReadonlyArray<{
   key: AttentionSectionKey;
-  title: string;
-  note: string;
+  title: MessageKey;
+  note: MessageKey;
   defaultCollapsed?: boolean;
 }> = [
   {
     key: 'attention',
-    title: 'Needs attention',
+    title: 'projects.projectAttentionNeeds',
     note:
-      'Owner-only decisions, stale coordination, non-convergence, quiet work, or closure · reason/severity first, then oldest signal',
+      'projects.projectAttentionNeedsNote',
   },
   {
     key: 'running',
-    title: 'Running',
-    note: 'Fresh work in flight · newest task activity first',
+    title: 'projects.projectAttentionRunning',
+    note: 'projects.projectAttentionRunningNote',
   },
   {
     key: 'ready',
-    title: 'Ready',
-    note: 'Can start now, nothing running · oldest task activity first',
+    title: 'projects.projectAttentionReady',
+    note: 'projects.projectAttentionReadyNote',
   },
   {
     key: 'waiting',
-    title: 'Waiting',
-    note: 'Dependency-blocked or verification-gated work remains · oldest task activity first',
+    title: 'projects.projectAttentionWaiting',
+    note: 'projects.projectAttentionWaitingNote',
   },
   {
     key: 'definition',
-    title: 'Needs definition',
-    note: 'No tasks filed yet · title A–Z',
+    title: 'projects.projectAttentionDefinition',
+    note: 'projects.projectAttentionDefinitionNote',
   },
   {
     key: 'completed',
-    title: 'Completed',
-    note: 'Closed projects · newest task activity first · folded by default',
+    title: 'projects.projectAttentionCompleted',
+    note: 'projects.projectAttentionCompletedNote',
     defaultCollapsed: true,
   },
 ];
@@ -397,18 +402,18 @@ const ATTENTION_SEVERITY_RANK: Record<NonNullable<ProjectAttentionSummary['maxSe
   INFO: 2,
 };
 
-const ATTENTION_SEVERITY_LABEL: Record<NonNullable<ProjectAttentionSummary['maxSeverity']>, string> = {
-  CRITICAL: 'Critical',
-  WARNING: 'Warning',
-  INFO: 'Info',
-};
+const ATTENTION_SEVERITY_LABEL = {
+  CRITICAL: 'projects.projectSeverityCritical',
+  WARNING: 'projects.projectSeverityWarning',
+  INFO: 'projects.projectSeverityInfo',
+} as const satisfies Record<NonNullable<ProjectAttentionSummary['maxSeverity']>, MessageKey>;
 
 /** Compact age for the human-attention chip. Future/invalid instants make no age claim. */
-function elapsedDayLabel(at: string | null | undefined, now: number): string | null {
+function elapsedDayLabel(at: string | null | undefined, now: number, t: TranslateFn = englishT): string | null {
   const rank = instantRank(at);
   if (rank === Number.NEGATIVE_INFINITY || rank > now) return null;
   const days = Math.floor((now - rank) / DAY_MS);
-  return days === 0 ? '<1d' : `${days}d`;
+  return days === 0 ? `<${t('sessions.ownerRequestSpanDays', { count: String(1) })}` : t('sessions.ownerRequestSpanDays', { count: String(days) });
 }
 
 const MINUTE_MS = 60 * 1000;
@@ -422,28 +427,28 @@ const HOUR_MS = 60 * MINUTE_MS;
  * question is an errand, and the owner reads a half-hour wait and an eighteen-hour one differently.
  * Past a day the two agree, and both say `<n>d`.
  */
-export function elapsedLabel(at: string | null | undefined, now: number): string | null {
+export function elapsedLabel(at: string | null | undefined, now: number, t: TranslateFn = englishT): string | null {
   const rank = instantRank(at);
   if (rank === Number.NEGATIVE_INFINITY || rank > now) return null;
   const waited = now - rank;
-  if (waited < MINUTE_MS) return '<1m';
-  if (waited < HOUR_MS) return `${Math.floor(waited / MINUTE_MS)}m`;
-  if (waited < DAY_MS) return `${Math.floor(waited / HOUR_MS)}h`;
-  return `${Math.floor(waited / DAY_MS)}d`;
+  if (waited < MINUTE_MS) return `<${t('sessions.ownerRequestSpanMinutes', { count: String(1) })}`;
+  if (waited < HOUR_MS) return t('sessions.ownerRequestSpanMinutes', { count: String(Math.floor(waited / MINUTE_MS)) });
+  if (waited < DAY_MS) return t('sessions.ownerRequestSpanHours', { count: String(Math.floor(waited / HOUR_MS)) });
+  return t('sessions.ownerRequestSpanDays', { count: String(Math.floor(waited / DAY_MS)) });
 }
 
 /** What the coordinator is doing with the item it holds, by the item's kind (§7.1 V2). Work not seen
  *  on its line (§10.7) is said in the words its `need` uses — "Not on the line yet" — which R29-10
  *  settled as the final phrase for both lists (`SESSION_PROJECT_COORDINATOR_COPY`). */
-export const COORDINATOR_LEAD_COPY: Record<CoordinatorLeadKind, string> = {
-  INTEGRATION_CONFLICT: 'resolving a merge conflict',
-  INTEGRATION_CHECK_FAILED: 'checks failed',
-  INTEGRATION_ERROR: 'handling an integration error',
-  TASK_FAILED: 'handling a failed task',
-  CHECK_UNAVAILABLE: 'handling an unavailable check',
-  DELIVERY_REVIEW: 'reviewing a delivery',
-  LANDING_UNOBSERVED: 'handling work not on the line yet',
-};
+export const COORDINATOR_LEAD_COPY = {
+  INTEGRATION_CONFLICT: 'projects.projectLeadConflict',
+  INTEGRATION_CHECK_FAILED: 'projects.projectLeadCheckFailed',
+  INTEGRATION_ERROR: 'projects.projectLeadIntegrationError',
+  TASK_FAILED: 'projects.projectLeadTaskFailed',
+  CHECK_UNAVAILABLE: 'projects.projectLeadCheckUnavailable',
+  DELIVERY_REVIEW: 'projects.projectLeadDeliveryReview',
+  LANDING_UNOBSERVED: 'projects.projectLeadUnobserved',
+} as const satisfies Record<CoordinatorLeadKind, MessageKey>;
 
 /**
  * What the row says the owner must do, by the item's kind — the words the waiting time is appended
@@ -453,22 +458,21 @@ export const COORDINATOR_LEAD_COPY: Record<CoordinatorLeadKind, string> = {
  * sentence somebody has to write, and it should say so at the compiler rather than draw an empty
  * chip nobody looks at twice.
  */
-const OWNER_ITEM_SAYS: Record<OwnerItemKind, (item: ProjectOwnerItem, main: string) => string> = {
-  PROMOTION_APPROVAL: (_item, main) => `Needs you · Approve merge to ${main}`,
-  COORDINATOR_QUESTION: (item) =>
-    `Needs you · ${item.count} question${item.count === 1 ? '' : 's'} from coordinator`,
-  ESCALATED: (item) => `Needs you · ${item.count} escalated to you`,
-  FUSE_PAUSED: () => 'Paused · coordinator stopped itself',
-  LANDED_WITHOUT_CONFIRMATION: () => 'Needs you · Landed without your confirmation',
+const OWNER_ITEM_SAYS: Record<OwnerItemKind, (item: ProjectOwnerItem, main: string, t: TranslateFn) => string> = {
+  PROMOTION_APPROVAL: (_item, main, t) => t('projects.projectNeedsMergeApproval', { main }),
+  COORDINATOR_QUESTION: (item, _main, t) => t('projects.projectNeedsAnswer', { count: item.count }),
+  ESCALATED: (item, _main, t) => t('projects.projectNeedsEscalated', { count: String(item.count) }),
+  FUSE_PAUSED: (_item, _main, t) => t('projects.projectFusePaused'),
+  LANDED_WITHOUT_CONFIRMATION: (_item, _main, t) => t('projects.projectNeedsLandedUnconfirmed'),
 };
 
 /** The fifth, in the words the coordinator's session row and its pinned strip say it
  *  (`READY_TO_START`, lib/projectStart.ts): its coordinator has asked to start the project. */
-export const READY_TO_START_SAYS = `Needs you · ${READY_TO_START}`;
+const readyToStartSays = (t: TranslateFn = englishT) => t('projects.projectNeedsStart'); export const READY_TO_START_SAYS = readyToStartSays();
 
 /** The sixth, in the words the coordinator's session row and the project page say it
  *  (`READY_TO_CLOSE`, lib/projectDone.ts): its coordinator has asked to record the project done. */
-export const READY_TO_CLOSE_SAYS = `Needs you · ${READY_TO_CLOSE}`;
+const readyToCloseSays = (t: TranslateFn = englishT) => t('projects.projectNeedsClose'); export const READY_TO_CLOSE_SAYS = readyToCloseSays();
 
 /** Returns a new array; the React Query cache's array is never sorted in place. */
 export function orderWithinSection<T extends AttentionProject>(
@@ -517,10 +521,12 @@ export function orderWithinSection<T extends AttentionProject>(
 /** The complete index contract: fixed lanes, total classification, and a visible order per lane. */
 export function projectAttentionSections<T extends AttentionProject & SectionProject>(
   all: readonly T[],
-  now: number,
+  now: number, t: TranslateFn = englishT,
 ): ProjectSection<T>[] {
   return SECTIONS.map((section) => ({
     ...section,
+    title: t(section.title),
+    note: t(section.note),
     projects: orderWithinSection(
       section.key,
       all.filter((project) => attentionSectionOf(project, now) === section.key),
@@ -537,20 +543,20 @@ export interface AttentionChip {
 }
 
 /** The row-level explanation for why a project leads the page. */
-export function attentionChipOf(project: AttentionProject, now: number): AttentionChip | null {
+export function attentionChipOf(project: AttentionProject, now: number, t: TranslateFn = englishT): AttentionChip | null {
   const reason = attentionReasonOf(project, now);
   if (!reason) return null;
 
   // The coordinator asked to start the project, and has been waiting this long for the owner to.
   if (reason === 'ready-to-start') {
-    const age = elapsedLabel(startRequestOf(project)?.waitingSince, now);
-    return { tone: 'warning', text: [READY_TO_START_SAYS, age].filter(Boolean).join(' · ') };
+    const age = elapsedLabel(startRequestOf(project)?.waitingSince, now, t);
+    return { tone: 'warning', text: [readyToStartSays(t), age].filter(Boolean).join(' · ') };
   }
 
   // The coordinator asked to record the project done, and has been waiting this long.
   if (reason === 'done-request') {
-    const age = elapsedLabel(doneRequestOf(project)?.waitingSince, now);
-    return { tone: 'warning', text: [READY_TO_CLOSE_SAYS, age].filter(Boolean).join(' · ') };
+    const age = elapsedLabel(doneRequestOf(project)?.waitingSince, now, t);
+    return { tone: 'warning', text: [readyToCloseSays(t), age].filter(Boolean).join(' · ') };
   }
 
   // What the owner has to go and do, and how long it has been waiting for them. The four are one
@@ -559,32 +565,32 @@ export function attentionChipOf(project: AttentionProject, now: number): Attenti
   if (isOwnerItemReason(reason)) {
     const item = leadOwnerItem(project);
     if (!item) return null;
-    const age = elapsedLabel(item.oldestWaitingSince, now);
-    const says = OWNER_ITEM_SAYS[item.kind](item, mainBranchName(project.mainBranch));
+    const age = elapsedLabel(item.oldestWaitingSince, now, t);
+    const says = OWNER_ITEM_SAYS[item.kind](item, mainBranchName(project.mainBranch), t);
     return { tone: 'warning', text: [says, age].filter(Boolean).join(' · ') };
   }
 
   if (reason === 'coordinator-handling') {
     const held = project.attention?.coordinatorItems;
     if (!held) return null;
-    const age = elapsedLabel(held.oldestWaitingSince, now);
+    const age = elapsedLabel(held.oldestWaitingSince, now, t);
     return {
       tone: 'brand',
-      text: ['Coordinator', COORDINATOR_LEAD_COPY[held.leadKind], age].filter(Boolean).join(' · '),
+      text: [t('projects.projectCoordinator'), t(COORDINATOR_LEAD_COPY[held.leadKind]), age].filter(Boolean).join(' · '),
     };
   }
 
   if (reason === 'needs-user') {
     const blockers = project.attention?.userBlockers ?? 0;
     const severity = project.attention?.maxSeverity;
-    const age = elapsedDayLabel(project.attention?.attentionSinceAt, now);
+    const age = elapsedDayLabel(project.attention?.attentionSinceAt, now, t);
     return {
       tone: 'warning',
       text: [
-        'Needs you',
-        severity ? ATTENTION_SEVERITY_LABEL[severity] : null,
+        t('common.needsYou'),
+        severity ? t(ATTENTION_SEVERITY_LABEL[severity]) : null,
         age,
-        `${blockers} blocker${blockers === 1 ? '' : 's'}`,
+        t('projects.projectBlockerCount', { count: blockers }),
       ].filter(Boolean).join(' · '),
     };
   }
@@ -593,16 +599,16 @@ export function attentionChipOf(project: AttentionProject, now: number): Attenti
     const blockers = autoRemediationBlockerCount(project);
     const userBlockers = project.attention?.userBlockers ?? 0;
     const severity = project.attention?.maxSeverity;
-    const age = elapsedDayLabel(project.attention?.attentionSinceAt, now);
+    const age = elapsedDayLabel(project.attention?.attentionSinceAt, now, t);
     return {
       tone: 'warning',
       text: [
-        'Auto-remediation',
-        'Coordinator-owned',
-        severity ? ATTENTION_SEVERITY_LABEL[severity] : null,
+        t('projects.projectAutoRemediation'),
+        t('projects.projectCoordinatorOwned'),
+        severity ? t(ATTENTION_SEVERITY_LABEL[severity]) : null,
         age,
-        `${blockers} blocker${blockers === 1 ? '' : 's'}`,
-        userBlockers > 0 ? `${userBlockers} need you` : null,
+        t('projects.projectBlockerCount', { count: blockers }),
+        userBlockers > 0 ? t('projects.projectNeedYou', { count: String(userBlockers) }) : null,
       ].filter(Boolean).join(' · '),
     };
   }
@@ -614,16 +620,16 @@ export function attentionChipOf(project: AttentionProject, now: number): Attenti
     const settled = done + cancelled;
     return {
       tone: 'brand',
-      text: `${settled}/${running + ready + blocked + awaitingVerification + failed + settled} tasks settled · project still open`,
+      text: t('projects.projectSettledStillOpen', { settled: String(settled), total: String(running + ready + blocked + awaitingVerification + failed + settled) }),
     };
   }
 
   const days = quietDays(project.lastActivityAt, now);
   if (days === null) return null;
   if (reason === 'no-activity-running') {
-    return { tone: 'warning', text: `Running · no activity ${days}d` };
+    return { tone: 'warning', text: t('projects.projectQuietRunning', { days: String(days) }) };
   }
-  return { tone: 'warning', text: `Ready · no activity ${days}d` };
+  return { tone: 'warning', text: t('projects.projectQuietReady', { days: String(days) }) };
 }
 
 /** Where a project's finished work lands, as the row states it beside the title. */

@@ -8,6 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.core.cards.DshRuntime
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -18,14 +20,16 @@ import kotlinx.serialization.json.JsonObject
  */
 @Composable
 internal fun DshInstallSection(runner: JsonObject, offline: Boolean, install: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val state = DshRuntime.state(runner)
+    val hint = state.hint(l10n)
     val relay = runner.obj("install")
     val said = relay?.takeIf { it.str("engine") == DshRuntime.ENGINE }?.str("message")?.takeIf { it.isNotEmpty() }
-    if (state.hint == null && said == null) return
+    if (hint == null && said == null) return
     FormSection {
-        state.hint?.let { Text(it, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
+        hint?.let { Text(it, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
         if (state.installable) TextButton(enabled = !offline && relay?.str("status") !in setOf("pending", "installing"), onClick = install) {
-            Text("Install DeepSeek Harness")
+            Text(l10n.t(Settings.machinesInstallEngine, mapOf("engine" to "DeepSeek Harness")))
         }
         said?.let { Text(it, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
     }

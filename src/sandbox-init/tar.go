@@ -27,6 +27,10 @@ import (
 // extracts into the directory PATH (made if missing); an entry whose name is absolute or leaves PATH is refused.
 
 func tarOut(w io.Writer, src string) error {
+	return tarOutTree(w, src, nil)
+}
+
+func tarOutTree(w io.Writer, src string, excluded map[string]bool) error {
 	src = filepath.Clean(src)
 	base := filepath.Base(src)
 	if src == "/" {
@@ -38,9 +42,18 @@ func tarOut(w io.Writer, src string) error {
 		if err != nil {
 			return err
 		}
+		if excluded[p] {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		fi, err := os.Lstat(p)
 		if err != nil {
 			return err
+		}
+		if excluded != nil && fi.Mode()&(fs.ModeDevice|fs.ModeNamedPipe|fs.ModeSocket) != 0 {
+			return nil
 		}
 		rel, _ := filepath.Rel(src, p)
 		name := path.Join(base, filepath.ToSlash(rel))
@@ -90,6 +103,10 @@ func tarOut(w io.Writer, src string) error {
 }
 
 func tarIn(r io.Reader, dst string) error {
+	return tarInTree(r, dst, false)
+}
+
+func tarInTree(r io.Reader, dst string, serviceCopy bool) error {
 	dst = filepath.Clean(dst)
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return err
@@ -167,6 +184,9 @@ func tarIn(r io.Reader, dst string) error {
 			}
 			continue // shares the first name's metadata
 		case tar.TypeFifo, tar.TypeChar, tar.TypeBlock:
+			if serviceCopy {
+				return errors.New("device and FIFO entries are refused during promotion")
+			}
 			if err := removeNonDir(target); err != nil {
 				return err
 			}

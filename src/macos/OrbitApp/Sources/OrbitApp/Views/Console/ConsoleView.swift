@@ -20,6 +20,7 @@ struct ConsoleView: View {
     // Routes to the run a message followed (`handedOverSessionID`) and to the one a refusal names
     // — both platforms — and, on iOS, the session the ⋯ menu acts on.
     @Environment(AppModel.self) private var appModel
+    @Environment(\.l10n) private var l10n
     /// The public read-only link's sheet — opened from the nav bar on iOS, the window toolbar on macOS.
     @State private var showShare = false
     @State private var startingReplacementCoordinator = false
@@ -254,7 +255,7 @@ struct ConsoleView: View {
                     HStack(spacing: 14) {
                         sessionMenu(session)
                             .modifier(MacSessionHeaderActionChrome())
-                            .orbitTooltip("More actions", side: .bottom, align: .end)
+                            .orbitTooltip(l10n.t(OrbitL10n.Sessions.listMoreActions), side: .bottom, align: .end)
                         // Share…, a button of its own beside ⋯ as on the wide web; none in Trash, where a
                         // session can't be shared (docs/share-links-design.md §3).
                         if session.effectiveLifecycleState != .trash {
@@ -266,8 +267,8 @@ struct ConsoleView: View {
                             }
                             .buttonStyle(.plain)
                             .modifier(MacSessionHeaderActionChrome())
-                            .accessibilityLabel("Share session")
-                            .help("Share a read-only link to this session")
+                            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listShareSession))
+                            .help(l10n.t(OrbitL10n.Sessions.transcriptShareHint))
                         }
                     }
                 }
@@ -313,7 +314,8 @@ struct ConsoleView: View {
     @ViewBuilder private func macHeaderTitle(_ session: Session?) -> some View {
         // Brand blue while its settings are open beside it (③-c), as the Project sessions button is.
         let open = session != nil && appModel.macSessionSettingsID == session?.id
-        let title = Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
+        let title = Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name,
+                                            l10n: l10n))
             .font(.orbitHeader)
             .foregroundStyle(open ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
             .lineLimit(1)
@@ -321,7 +323,7 @@ struct ConsoleView: View {
         if let session, session.effectiveLifecycleState != .trash, session.isLanding != true {
             Button { openSettings(session) } label: { title.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Session settings")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.consoleSessionSettings))
                 .accessibilityAddTraits(.isHeader)
         } else {
             title.accessibilityAddTraits(.isHeader)
@@ -336,7 +338,7 @@ struct ConsoleView: View {
             appModel.toggleTaskSidebar(for: session)
         } label: {
             HStack(spacing: 3) {
-                Text(TaskRunCardCopy.kicker)
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestTask))
                 Image(systemName: "chevron.right")
                     .font(.orbitMicro.weight(.semibold))
             }
@@ -350,9 +352,9 @@ struct ConsoleView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(isOpen ? "Close task sidebar" : "Open task sidebar")
-        .accessibilityLabel("Task")
-        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .help(l10n.t(isOpen ? OrbitL10n.Sessions.transcriptCloseTaskSidebar : OrbitL10n.Sessions.transcriptOpenTaskSidebar))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.ownerRequestTask))
+        .accessibilityValue(l10n.t(isOpen ? OrbitL10n.Sessions.transcriptSidebarOpen : OrbitL10n.Sessions.transcriptSidebarClosed))
         .accessibilityAddTraits(isOpen ? [.isSelected] : [])
         .accessibilityIdentifier("session-task-sidebar-button")
     }
@@ -520,7 +522,8 @@ struct ConsoleView: View {
                ) {
                 let waitingEntries = CoordinatorWaiting.entries(
                     openItems: console.openItems,
-                    evidenceDecisions: console.evidenceDecisions
+                    evidenceDecisions: console.evidenceDecisions,
+                    l10n: l10n
                 )
                 CoordinatorWaitingStripView(
                     mode: waitingMode,
@@ -562,7 +565,7 @@ struct ConsoleView: View {
             // calm line that sending wakes it, rather than the notice (board 3).
             if let managed = console.managed, managed.showsBanner {
                 if managed.display.kind == .sleeping {
-                    Text(ManagedRunnerCopy.Asleep.composer)
+                    Text(ManagedRunnerCopy.Asleep.composer(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -590,7 +593,7 @@ struct ConsoleView: View {
                 // line or retry card for the same failure give way to it (oneCard).
                 SessionFailureCardView(console: console)
                     .padding(.bottom, .composerBandGap)
-            } else if let runStart = console.runStart {
+            } else if let runStart = console.runStart(l10n) {
                 SessionRunStartCardView(console: console, card: runStart, onMove: moveFromCard)
                     .padding(.bottom, .composerBandGap)
             } else if let repair = console.queuedDshRepair {
@@ -645,7 +648,7 @@ struct ConsoleView: View {
                 BackgroundTrayView(procs: console.state.background, progress: console.state.taskProgress,
                                    row: BackgroundRowRule.row(console.state.background, items: console.state.items,
                                                               lastAgentTurnStartedAt: console.state.agentTurnStartedAt,
-                                                              sessionLive: console.isLive),
+                                                              sessionLive: console.isLive, l10n: l10n),
                                    paused: foldsChrome(console) || foldsBand(console),
                                    revealJob: { console.revealJob($0) },
                                    hasJobCard: { console.hasJobCard($0) },
@@ -683,7 +686,7 @@ struct ConsoleView: View {
             // the way to the successor in the composer's place.
             let handoffSession = appModel.session(id: console.sessionID)
             let handoff = handoffSession?.coordinatorHandoff
-            let handoffRow = CoordinatorHandoffRow.resolve(handoff, enginePhase: handoffSession?.enginePhase)
+            let handoffRow = CoordinatorHandoffRow.resolve(handoff, enginePhase: handoffSession?.enginePhase, l10n: l10n)
             if let handoffRow {
                 if case .completed = handoffRow {} else {
                     CoordinatorHandoffStatusView(row: handoffRow, savedSuccessor: handoff?.successor,
@@ -812,7 +815,7 @@ struct ConsoleView: View {
                     } else {
                         Button {} label: { Image(systemName: "ellipsis") }
                             .disabled(true)
-                            .accessibilityLabel("Session actions")
+                            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptSessionActions))
                     }
                 }
             }
@@ -986,9 +989,10 @@ struct ConsoleView: View {
                 if let count { Text("\(count)").monospacedDigit() }
             }
         }
-        .accessibilityLabel(SessionProjectSheet.buttonLabel)
-        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil]
-            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectSessionsButton))
+        .accessibilityValue([count.map { l10n.t(OrbitL10n.Sessions.folderSessions, ["count": .text("\($0)")]) },
+                             active ? l10n.t(OrbitL10n.Sessions.projectActive) : nil]
+            .compactMap { $0 }.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator)))
         .accessibilityIdentifier("project-sessions-button")
     }
 
@@ -999,7 +1003,8 @@ struct ConsoleView: View {
         let session = appModel.session(id: sessionID)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
+                Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name,
+                                         l10n: l10n))
                     .font(.headline)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -1025,7 +1030,7 @@ struct ConsoleView: View {
                     Button {} label: { Image(systemName: "ellipsis") }
                         .disabled(true)
                         .frame(width: 32, height: 32)
-                        .accessibilityLabel("Session actions")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptSessionActions))
                 }
             }
             .padding(.leading, 16)
@@ -1064,9 +1069,11 @@ struct ConsoleView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(SessionProjectSheet.buttonLabel)
-        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
-            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectSessionsButton))
+        .accessibilityValue([count.map { l10n.t(OrbitL10n.Sessions.folderSessions, ["count": .text("\($0)")]) },
+                             active ? l10n.t(OrbitL10n.Sessions.projectActive) : nil,
+                             shown ? l10n.t(OrbitL10n.Sessions.transcriptFilterShown) : nil]
+            .compactMap { $0 }.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator)))
         .accessibilityIdentifier("project-sessions-button")
     }
 
@@ -1077,7 +1084,7 @@ struct ConsoleView: View {
             appModel.toggleTaskSidebar(for: session)
         } label: {
             HStack(spacing: 3) {
-                Text(TaskRunCardCopy.kicker)
+                Text(l10n.t(OrbitL10n.Sessions.ownerRequestTask))
                 Image(systemName: "chevron.right")
                     .font(.orbitMicroLabel.weight(.semibold))
             }
@@ -1091,8 +1098,8 @@ struct ConsoleView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Task")
-        .accessibilityValue(isOpen ? "Open" : "Closed")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.ownerRequestTask))
+        .accessibilityValue(l10n.t(isOpen ? OrbitL10n.Sessions.transcriptSidebarOpen : OrbitL10n.Sessions.transcriptSidebarClosed))
         .accessibilityAddTraits(isOpen ? [.isSelected] : [])
         .accessibilityIdentifier("session-task-sidebar-button")
     }
@@ -1159,35 +1166,35 @@ struct ConsoleView: View {
         #endif
         return OrbitMenu(align: .trailing, minWidth: 240) {
             if session.effectiveLifecycleState == .trash {
-                OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up",
+                OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listMoveToOpen), systemImage: "tray.and.arrow.up",
                                 disabled: session.capabilities?.canRestore == false) {
                     appModel.moveSessionToOpen(session.id)
                 }
                 OrbitMenuDivider()
-                OrbitMenuAction("Delete Permanently", systemImage: "trash.slash", role: .destructive) {
+                OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listDeletePermanently), systemImage: "trash.slash", role: .destructive) {
                     confirmPurge = true
                 }
             } else {
                 OrbitMenuSection {
                     #if os(iOS)
-                    OrbitMenuAction(SharePanelCopy.share, systemImage: "square.and.arrow.up") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Settings.shareMenuAction), systemImage: "square.and.arrow.up") {
                         showShare = true
                     }
                     #endif
                     if let url = appModel.sessionWebURL(session.id) {
-                        OrbitMenuAction(SharePanelCopy.copyLink, systemImage: "link") {
+                        OrbitMenuAction(l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle), systemImage: "link") {
                             PlatformPasteboard.copyString(url.absoluteString)
-                            appModel.showToast(SharePanelCopy.linkCopied)
+                            appModel.showToast(l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied))
                         }
                     }
                 }
                 OrbitMenuSection {
-                    OrbitMenuAction(SessionFindCopy.menuItem, systemImage: "magnifyingglass") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.consoleFindInSession), systemImage: "magnifyingglass") {
                         findState.open()
                     }
                 }
                 OrbitMenuSection {
-                    OrbitMenuAction("Rename…", systemImage: "pencil") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listRename), systemImage: "pencil") {
                         #if os(macOS)
                         // The Mac renames in the settings column's Name, as the web does (session-settings-column ④).
                         appModel.renameInMacSessionSettings()
@@ -1196,24 +1203,24 @@ struct ConsoleView: View {
                         renaming = true
                         #endif
                     }
-                    OrbitMenuAction(session.pinnedAt == nil ? "Pin" : "Unpin",
+                    OrbitMenuAction(l10n.t(session.pinnedAt == nil ? OrbitL10n.Sessions.listPin : OrbitL10n.Sessions.listUnpin),
                                     systemImage: session.pinnedAt == nil ? "pin" : "pin.slash") {
                         appModel.setPinned(session, pinned: session.pinnedAt == nil)
                     }
-                    OrbitMenuAction("Move…", systemImage: "folder", disabled: sessionWorkspace(session) == nil) {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.folderMoveEllipsis), systemImage: "folder", disabled: sessionWorkspace(session) == nil) {
                         openMove(session)
                     }
-                    OrbitMenuAction("Tags…", systemImage: "tag",
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.tagTagsEllipsis), systemImage: "tag",
                                     trailing: tagCount > 0 ? .text("\(tagCount)") : nil) {
                         taggingSession = session
                     }
-                    OrbitMenuAction(SessionSettingsPanel.menuItem, systemImage: "gearshape") {
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listSettingsEllipsis), systemImage: "gearshape") {
                         openSettings(session)
                     }
                     #if os(macOS)
                     // What the agent here can reach in Orbit and what it was told (docs/mocks/agent-tools
                     // board ⑤), an item of the web's ⋯ too.
-                    OrbitMenuAction(AgentToolsCopy.title, systemImage: "puzzlepiece.extension",
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.transcriptAgentTools), systemImage: "puzzlepiece.extension",
                                     trailing: .status(agentToolsStatus.word, tone: agentToolsTone)) {
                         showAgentTools = true
                     }
@@ -1221,27 +1228,28 @@ struct ConsoleView: View {
                 }
                 if let taskID = session.taskId {
                     OrbitMenuSection {
-                        OrbitMenuAction("Open Task", systemImage: "arrow.up.right") {
+                        OrbitMenuAction(l10n.t(OrbitL10n.Sessions.transcriptOpenTask), systemImage: "arrow.up.right") {
                             appModel.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,
                                                           overPage: opensTasksOverPage)
                         }
                     }
                 } else if let projectID = session.projectId {
                     OrbitMenuSection {
-                        OrbitMenuAction("Open Project", systemImage: "arrow.up.right") {
+                        OrbitMenuAction(l10n.t(OrbitL10n.Sessions.projectOpenProject), systemImage: "arrow.up.right") {
                             appModel.openProjectFromConversation(projectID, overConsole: opensPagesOverConsole)
                         }
                     }
                 }
                 OrbitMenuSection {
                     if session.effectiveLifecycleState == .completed {
-                        OrbitMenuAction("Move to Open", systemImage: "tray.and.arrow.up",
+                        OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listMoveToOpen), systemImage: "tray.and.arrow.up",
                                         disabled: session.capabilities?.canRestore == false) {
                             appModel.moveSessionToOpen(session.id)
                         }
                     } else if session.effectiveLifecycleState == .open {
-                        OrbitMenuAction("Complete Session",
-                                        subtitle: session.effectiveRunState.isLive ? "Stops the current run" : nil,
+                        OrbitMenuAction(l10n.t(OrbitL10n.Macos.completeSession),
+                                        subtitle: session.effectiveRunState.isLive
+                                            ? l10n.t(OrbitL10n.Sessions.transcriptStopsRun) : nil,
                                         systemImage: "checkmark.circle",
                                         disabled: session.capabilities?.canComplete == false) {
                             appModel.sessionCompletionConfirmation = appModel.completeSession(session.id)
@@ -1249,8 +1257,9 @@ struct ConsoleView: View {
                     }
                 }
                 OrbitMenuSection {
-                    OrbitMenuAction("Move to Trash",
-                                    subtitle: session.effectiveRunState.isLive ? "Stops the current run" : nil,
+                    OrbitMenuAction(l10n.t(OrbitL10n.Sessions.listMoveToTrash),
+                                    subtitle: session.effectiveRunState.isLive
+                                            ? l10n.t(OrbitL10n.Sessions.transcriptStopsRun) : nil,
                                     systemImage: "trash",
                                     role: .destructive) {
                         appModel.deleteSession(session.id)
@@ -1274,14 +1283,14 @@ struct ConsoleView: View {
         #if os(iOS)
         .menuOrder(.fixed)
         #endif
-        .accessibilityLabel("Session actions")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptSessionActions))
         // Raised by this menu, so it hangs off the menu rather than off the page: the panel opens
         // against the ⋯ that was pressed.
-        .orbitConfirmation("Delete permanently?", isPresented: $confirmPurge) {
-            Button("Delete Permanently", role: .destructive) { appModel.purgeSession(sessionID) }
-            Button("Cancel", role: .cancel) {}
+        .orbitConfirmation(l10n.t(OrbitL10n.Sessions.listDeletePermanentlyTitle), isPresented: $confirmPurge) {
+            Button(l10n.t(OrbitL10n.Sessions.listDeletePermanently), role: .destructive) { appModel.purgeSession(sessionID) }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text("This session and its full transcript will be permanently deleted. This can't be undone.")
+            Text(l10n.t(OrbitL10n.Sessions.listDeletePermanentlyDetail))
         }
     }
 }
@@ -1365,6 +1374,8 @@ private final class TranscriptRowsMemo {
         let consoleID: ObjectIdentifier
         let stateRevision: Int
         let canPageOlder: Bool
+        let detached: Bool
+        let liveBlockerIDs: Set<String>
         let showWorkingIndicator: Bool
         let running: Bool
         let statusCards: [LocalStatusCard]
@@ -1374,8 +1385,11 @@ private final class TranscriptRowsMemo {
         let recap: RecapCard?
         let handoffReceived: SessionCoordinatorHandoffReceived?
         let createdWorkspace: CreatedWorkspaceLine?
+        let scheduleChangeOpening: ScheduleChangeOpening?
+        let scheduleRunStripID: String?
         let chatCards: [TranscriptChatCard]
         let watches: [String: WatchSessionSummary]
+        let settledFoldSignature: [String: SettledExceptionFold.Standing]
         let settledFoldsOpen: Set<String>
         let undeliveredRetry: UserBubble?
         let replacedAcceptedID: String?
@@ -1383,10 +1397,12 @@ private final class TranscriptRowsMemo {
 
     typealias Value = (rows: [TranscriptRow], folds: [String: SettledExceptionFold.Run])
     private var last: (key: Key, value: Value)?
+    private(set) var revision = 0
 
     func value(for key: Key, build: () -> Value) -> Value {
         if let last, last.key == key { return last.value }
         let built = build()
+        revision &+= 1
         last = (key, built)
         return built
     }
@@ -1395,6 +1411,7 @@ private final class TranscriptRowsMemo {
 struct TranscriptView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.opensTasksOverPage) private var opensTasksOverPage
+    @Environment(\.l10n) private var l10n
     @Environment(\.opensPagesOverConsole) private var opensPagesOverConsole
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openApprovalReview) private var openApprovalReview
@@ -1504,16 +1521,25 @@ struct TranscriptView: View {
     /// parse there (`expected ')' in expression list`), which is what the first version of this
     /// landed as — two red compile gates.
     private func tracker(ruler: QuestionRuler) -> some ViewModifier {
+        let triggerLoadOlder: () -> Void = {
+            if canPageOlder && !console.loadingOlder {
+                Task { await console.loadOlder() }
+            }
+        }
         #if os(iOS)
         return ScrollTracker(atBottom: $atBottom, tailOutOfView: $tailOutOfView, ruler: ruler,
-                             recompute: recomputeStuck, follow: repinAfterResize, scroll: transcriptScroll,
+                             canPageOlder: canPageOlder,
+                             recompute: recomputeStuck, follow: repinAfterResize,
+                             loadOlder: triggerLoadOlder, scroll: transcriptScroll,
                              readingBack: readingBack,
                              dragged: { if bandOpened.wrappedValue { bandOpened.wrappedValue = false } },
                              readerScrolled: { landing = nil; console.readerTookOver() },
                              landingHolds: { landingHolds(offset: $0, resizedTo: $1) })
         #else
         return ScrollTracker(atBottom: $atBottom, tailOutOfView: $tailOutOfView, ruler: ruler,
+                             canPageOlder: canPageOlder,
                              recompute: recomputeStuck, follow: repinAfterResize,
+                             loadOlder: triggerLoadOlder,
                              readerScrolled: { landing = nil; console.readerTookOver() },
                              landingHolds: { landingHolds(offset: $0, resizedTo: $1) })
         #endif
@@ -1582,7 +1608,7 @@ struct TranscriptView: View {
 
     /// What `stranded` is re-decided on: the tail leaving or entering the view, the pin, and every
     /// publish or non-state insert — whose follow may yet close the gap.
-    private var strandKey: String { "\(tailOutOfView)|\(atBottom)|\(console.stateRevision)|\(console.decisionCards.count)" }
+    private var strandKey: String { "\(tailOutOfView)|\(atBottom)|\(console.stateRevision)|\(console.placedDecisionCards.count)" }
 
     /// The conversation's creation stamp, preferring the console's own detail read so sessions
     /// opened outside `app.sessions` still filter `.beforeConversation` records.
@@ -1595,7 +1621,7 @@ struct TranscriptView: View {
     /// late receipts, cards, or a recap land without bumping `stateRevision` (web fd1fbec4e4).
     private var insertsKey: TranscriptInsertsKey {
         TranscriptInsertsKey(
-            decisionIDs: console.decisionCards.map(\.id),
+            decisionIDs: console.placedDecisionCards.map(\.id),
             permissionIDs: console.permissionModeCards.map(\.id),
             chatIDs: chatCards?.cards.map(\.id) ?? [],
             hasRecap: recapCard != nil,
@@ -1714,6 +1740,8 @@ struct TranscriptView: View {
                 ZStack(alignment: .leading) {
                     transcriptRow(row, folds: folded.folds)
                 }
+                    .modifier(AnchorRow(rowID: row.id, enabled: row.tracksViewport,
+                                        ruler: ruler, recompute: recomputeStuck))
                     .environment(\.sessionFindHighlight, findQuery.map {
                         SessionFindHighlightContext(query: $0, isCurrentRow: row.id == findCurrentRowID)
                     })
@@ -1773,12 +1801,15 @@ struct TranscriptView: View {
         .defaultScrollAnchor(.bottom)
         .modifier(tracker(ruler: ruler))
         .modifier(ViewportResize(atBottom: atBottom, onResize: repinAfterResize))
-        // The transcript viewport's top edge in global space — the line `AnchorRow` tests each row
-        // against to find the one under the top. Stable during a scroll (only shifts on layout, e.g.
-        // the keyboard), so reading it here doesn't churn.
+        // The transcript viewport's top and bottom edges in global space — the bounds `AnchorRow`
+        // tests each content row against for top-edge anchoring and on-screen visibility. Stable
+        // during a scroll (only shifts on layout, e.g. the keyboard), so reading it here doesn't churn.
         .background {
             GeometryReader { g in
-                Color.clear.onChange(of: g.frame(in: .global).minY, initial: true) { _, y in ruler.viewportTop = y }
+                Color.clear.onChange(of: g.frame(in: .global), initial: true) { _, rect in
+                    ruler.viewportTop = rect.minY
+                    ruler.viewportBottom = rect.maxY
+                }
             }
         }
         // On the list alone, under `chrome`, so the jump-to-latest disc floating over it stays solid.
@@ -1819,7 +1850,11 @@ struct TranscriptView: View {
             } else if atBottom && !console.detached && !reviewingCard {
                 proxy.scrollTo(bottomID, anchor: .bottom)
             } else if let prependAnchor {
-                proxy.scrollTo(ruler.topAnchorID ?? prependAnchor, anchor: .top)
+                let currentRows = rows
+                let target = ruler.topAnchorID.flatMap { TranscriptRows.resolveAnchor($0, in: currentRows) }
+                    ?? TranscriptRows.resolveAnchor(prependAnchor, in: currentRows)
+                    ?? prependAnchor
+                proxy.scrollTo(target, anchor: .top)
             }
             recomputeStuck()   // a new turn — or one measured for the first time — can change the answer
         }
@@ -1863,7 +1898,7 @@ struct TranscriptView: View {
             // The reader's place went with the transcript that was on screen: the new one has
             // not been laid out yet, and the bar's direction word must not answer for the
             // session that just left.
-            console.noteTopVisible(nil)
+            console.noteViewport(topRowID: nil, onScreenRowIDs: [])
             proxy.scrollTo(bottomID, anchor: .bottom)
         }
         // A message the user just sent forces the transcript back to the live tail — even if
@@ -1887,13 +1922,15 @@ struct TranscriptView: View {
         .onChange(of: console.scrollRequest) { _, request in
             guard let request else { return }
             atBottom = false
-            landing = nil   // the reader chose another card to read
+            landing = nil   // release any prior held row before locking onto the requested card
             #if os(iOS)
             // Same coast fix as the jump-to-latest disc: cancel the momentum first, or the
             // deceleration swallows the scroll.
             transcriptScroll.halt()
             #endif
+            let sessionID = console.sessionID
             DispatchQueue.main.async {
+                landing = TranscriptLanding(rowID: request.rowID, sessionID: sessionID, place: .center, at: Date())
                 holdScroll(to: request.rowID, anchor: .center, opensReview: true)
             }
         }
@@ -2042,7 +2079,7 @@ struct TranscriptView: View {
                     && CoordinatorContextActions.locksComposer(app.session(id: console.sessionID)?.coordinatorHandoff)
                 let here = hidesStickyQuestion ? nil : console.waitingBelow
                 let saysWaiting = !handingOver
-                    && (here.map { $0.side == .above || !atBottom || console.detached } ?? false)
+                    && (here.map { $0.side != .here && ($0.side == .above || !atBottom || console.detached) } ?? false)
                 Group {
                     if handingOver {
                         handingOverCapsule
@@ -2103,18 +2140,26 @@ struct TranscriptView: View {
     // Which turns are questions is read once per published state (`StickyQuestions`, kept on the
     // ruler), so a scroll is a lookup rather than a walk re-reading every turn's text.
     private func recomputeStuck() {
+        let currentRows = rows
+        if let top = ruler.topAnchorID, !currentRows.contains(where: { $0.id == top }) {
+            ruler.topAnchorID = nil
+        }
+        let effectiveTop = ruler.effectiveTopRowID(in: currentRows)
         #if os(iOS)
         // Where the reader is, for the console: the needs-you bar's direction word points at a card
-        // and has to say which way it is. Reported here rather than read off the ruler by the bar,
-        // which is an inset of the whole console and has no ruler of its own.
-        console.noteTopVisible(ruler.topAnchorID)
+        // and has to say which way it is (`.above`, `.below`, or `.here` when on screen).
+        console.noteViewport(topRowID: effectiveTop,
+                             onScreenRowIDs: ruler.onScreenRowIDs,
+                             renderedRowIDs: currentRows.map(\.id))
         #endif
-        let questions = ruler.questions(console) { StickyQuestions($0.state.items, isQuestion: namesAQuestion) }
+        let questions = ruler.questions(console, revision: rowsMemo.revision) {
+            StickyQuestions(rows: currentRows, isQuestion: namesAQuestion)
+        }
         var found: String? = nil
         // Both answers are held (`StickyQuestionHold`): the header moves the list by its own height,
         // so a reading taken with it shown and one taken with it hidden can disagree, and a single
         // threshold between them flips the header on every frame.
-        if let anchor = ruler.topAnchorID {
+        if let anchor = effectiveTop {
             found = StickyQuestionHold.named(found: questions.above(anchor), anchor: anchor, showing: stuckID)
         } else if StickyQuestionHold.fallbackNames(contentOffset: Double(ruler.contentOffset),
                                                    showing: stuckID != nil) {
@@ -2154,17 +2199,22 @@ struct TranscriptView: View {
             consoleID: ObjectIdentifier(console),
             stateRevision: console.stateRevision,
             canPageOlder: canPageOlder,
+            detached: console.detached,
+            liveBlockerIDs: console.liveBlockerCardIDs,
             showWorkingIndicator: console.showWorkingIndicator,
             running: console.turnRunning,
             statusCards: console.localStatusCards,
-            decisionCards: console.decisionCards,
+            decisionCards: console.placedDecisionCards,
             permissionModeCards: console.permissionModeCards,
             conversationCreatedAt: conversationCreatedAt,
             recap: recapCard,
             handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
             createdWorkspace: console.createdWorkspaceLine,
+            scheduleChangeOpening: console.scheduleChangeOpening,
+            scheduleRunStripID: console.scheduleRun?.run.id,
             chatCards: chatCards?.cards ?? [],
             watches: app.watches?.summaries ?? [:],
+            settledFoldSignature: console.settledFoldSignature,
             settledFoldsOpen: settledFoldsOpen,
             undeliveredRetry: console.undeliveredRetryBubble,
             replacedAcceptedID: console.undeliveredPlaceholderID)
@@ -2187,13 +2237,16 @@ struct TranscriptView: View {
                              canPageOlder: canPageOlder,
                              showWorkingIndicator: console.showWorkingIndicator,
                              running: console.turnRunning,
-                             decisionCards: console.decisionCards + console.permissionModeCards,
-                             clocks: console.receiptClocks,
+                             decisionCards: console.placedDecisionCards + console.permissionModeCards,
+                             detached: console.detached,
+                             liveBlockerIDs: console.liveBlockerCardIDs,
                              conversationCreatedAt: conversationCreatedAt,
                              recap: recapCard,
                              watchName: watchWakeName,
                              handoffReceived: app.session(id: console.sessionID)?.coordinatorHandoffReceived,
                              createdWorkspace: console.createdWorkspaceLine,
+                             scheduleChangeOpening: console.scheduleChangeOpening != nil,
+                             scheduleRunStripID: console.scheduleRun?.run.id,
                              undeliveredRetry: console.undeliveredRetryBubble,
                              replacedAcceptedID: console.undeliveredPlaceholderID,
                              chatCards: chatCards?.cards ?? [])
@@ -2261,6 +2314,7 @@ struct TranscriptView: View {
         let trailing = panelGutters ? Self.panelGutter : Self.rowTrailing
         switch row {
         case .loadOlder: return EdgeInsets(top: 8, leading: leading, bottom: 8, trailing: trailing)
+        case .earlierBlockersHeader: return EdgeInsets(top: 12, leading: leading, bottom: 2, trailing: trailing)
         case .bottom:    return EdgeInsets()
         case .turnHead:  return EdgeInsets(top: 0, leading: leading, bottom: 4, trailing: trailing)
         #if os(macOS)
@@ -2327,19 +2381,39 @@ struct TranscriptView: View {
                     createdAt: conversationCreatedAt)) {
                 app.route(to: .session(received.handoffFromSessionId))
             }
-        case .loadOlder:
+        case .scheduleChangeOpening:
+            ScheduleChangeOpeningRowView(console: console).orbitCardWidth()
+        case .scheduleRunStrip:
+            ScheduleRunStripRowView(console: console).orbitCardWidth()
+        case .loadOlder(_, let hiddenRecords):
             // List laziness keeps this un-materialized — and the fetch un-fired — while the user
             // stays at the tail.
-            HStack {
-                Spacer()
+            VStack(spacing: 4) {
                 ProgressView().controlSize(.small)
-                Spacer()
+                if let label = TranscriptRows.hiddenRecordsLabel(hiddenRecords, l10n: l10n) {
+                    Text(label)
+                        .font(.orbitMeta)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("load-older-hidden-records")
+                }
             }
+            .frame(maxWidth: .infinity)
             .onAppear { Task { await console.loadOlder() } }
+        case .earlierBlockersHeader(let count):
+            HStack(spacing: 6) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.orbitMicro.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(TranscriptRows.earlierBlockersLabel(count, l10n: l10n))
+                    .font(.orbitMeta.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .orbitCardWidth()
+            .accessibilityIdentifier("earlier-blockers-header")
         case .item(let item):
             TranscriptItemView(item: item, fullPayload: console.fullPayload, console: console,
                                openSession: { app.route(to: .session($0)) })
-                .modifier(AnchorRow(itemID: item.id, ruler: ruler, recompute: recomputeStuck))
         case .turnHead(let line):
             // No `AnchorRow`: the head belongs to the message above it, which is the anchor.
             TurnHeadRowView(line: line)
@@ -2428,7 +2502,7 @@ struct TranscriptView: View {
                 }
                 .padding(.vertical, 8)
                 .padding(.bottom, .composerBandFade)
-                .accessibilityLabel(SessionRecordLink.Copy.loadingNewer)
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptLoadingNewer))
                 .onAppear { Task { await console.loadNewer() } }
             } else {
                 Color.clear.frame(height: CGFloat.composerBandFade + 1)
@@ -2455,7 +2529,7 @@ struct TranscriptView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(open ? SettledExceptionFold.hide : SettledExceptionFold.show)
+                    Text(l10n.t(open ? OrbitL10n.Sessions.optimizerHide : OrbitL10n.Sessions.optimizerShow))
                         .font(.subheadline).foregroundStyle(.tint)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 9)
@@ -2533,7 +2607,7 @@ struct TranscriptView: View {
             HStack(spacing: 8) {
                 // Priority, not `fixedSize()`: the label is served first, so the line beside it is
                 // what gives way.
-                Text(StickySummary.yourQuestion)
+                Text(StickySummary.yourQuestionLabel(l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail).layoutPriority(1)
                 Text(shown)
@@ -2550,8 +2624,8 @@ struct TranscriptView: View {
             .contentShape(Rectangle())
             #endif
         }
-        .accessibilityLabel("Jump to your last question")
-        .help("Jump to your last question")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptJumpToQuestion))
+        .help(l10n.t(OrbitL10n.Sessions.transcriptJumpToQuestion))
     }
 
     #if os(iOS)
@@ -2577,7 +2651,11 @@ struct TranscriptView: View {
             PlatformHaptics.tap()
             atBottom = false
             transcriptScroll.halt()
-            console.requestScroll(to: here.rowID)
+            if let target = here.aroundTarget {
+                console.openRecord(target)
+            } else {
+                console.requestScroll(to: here.rowID)
+            }
         } label: { _ in
             HStack(spacing: 8) {
                 Image(systemName: here.glyph.symbol)
@@ -2586,8 +2664,10 @@ struct TranscriptView: View {
                 Text(here.text)
                     .font(.orbitSubtext.weight(.semibold)).foregroundStyle(.primary)
                     .lineLimit(1).truncationMode(.tail)
-                Image(systemName: here.side == .above ? "chevron.up" : "chevron.down")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                if here.side == .above || here.side == .below {
+                    Image(systemName: here.side == .above ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                }
             }
             .padding(.leading, 10)
             .padding(.trailing, 16)
@@ -2597,7 +2677,7 @@ struct TranscriptView: View {
             .contentShape(Capsule())
         }
         .accessibilityLabel(here.text)
-        .accessibilityHint("Shows what is waiting in this conversation")
+        .accessibilityHint(l10n.t(OrbitL10n.Sessions.ownerRequestShowsWaitingHere))
     }
 
     private static var waitingCapsuleHeight: CGFloat {
@@ -2608,7 +2688,7 @@ struct TranscriptView: View {
     /// web and Mac headers' word, in the question capsule's glass. Nothing to press — the row in the
     /// transcript carries the handoff's actions and its clock.
     private var handingOverCapsule: some View {
-        Text(CoordinatorHandoffCopy.badgeHandingOver)
+        Text(l10n.t(OrbitL10n.Sessions.consoleHandoffBadge))
             .font(.orbitSubtext.weight(.medium)).foregroundStyle(.secondary)
             .lineLimit(1).truncationMode(.tail)
             .padding(.horizontal, 14)
@@ -2704,8 +2784,8 @@ struct TranscriptView: View {
         }
         // 6 above the room the tail row keeps under the list, which ends at the composer.
         .padding(.bottom, CGFloat.composerBandFade + 6)
-        .accessibilityLabel(console.detached ? SessionRecordLink.Copy.jumpToLatest : "Scroll to latest")
-        .help(console.detached ? SessionRecordLink.Copy.jumpToLatest : "Scroll to latest")
+        .accessibilityLabel(l10n.t(console.detached ? OrbitL10n.Sessions.transcriptJumpToLatest : OrbitL10n.Sessions.transcriptScrollToLatest))
+        .help(l10n.t(console.detached ? OrbitL10n.Sessions.transcriptJumpToLatest : OrbitL10n.Sessions.transcriptScrollToLatest))
     }
 
     /// The jump to the latest: the floating disc's.
@@ -2743,7 +2823,8 @@ struct TranscriptView: View {
             }
             Spacer()
             if !console.state.pendingApprovals.isEmpty {
-                Label("\(console.state.pendingApprovals.count) pending", systemImage: "hand.raised.fill")
+                Label(l10n.t(OrbitL10n.Sessions.transcriptPendingCount, ["count": .text("\(console.state.pendingApprovals.count)")]),
+                      systemImage: "hand.raised.fill")
                     .font(.caption).foregroundStyle(.orange)
             }
             // No count of background processes here: the Background processes tray above the
@@ -2765,14 +2846,15 @@ struct TranscriptView: View {
         // The machine by name: a session held for the Claude region says Anthropic is unavailable there.
         guard let session = app.session(id: console.sessionID),
               let subtitle = SessionHeader.subtitle(for: session, watching: watching, now: now,
-                                                    machine: console.runnerName) else {
+                                                    machine: console.runnerName, l10n: l10n) else {
             // A status word this build does not know reads as the neutral ended wording.
             let status = console.state.status
-            return Text(status == .unknown ? "Ended"
+            return Text(status == .unknown ? l10n.t(OrbitL10n.Sessions.displayEnded)
                         : status.rawValue.replacingOccurrences(of: "_", with: " ").capitalized)
                 .foregroundColor(.secondary)
         }
-        let word = SessionHeader.headerWord(for: session, watching: watching, now: now, machine: console.runnerName)
+        let word = SessionHeader.headerWord(for: session, watching: watching, now: now, machine: console.runnerName,
+                                            l10n: l10n)
         guard subtitle.hasPrefix(word) else { return Text(subtitle).foregroundColor(.secondary) }
         let tone = SessionStatusGlyph.make(for: session, watching: watching, now: now, machine: console.runnerName).tone
         return Text(word).fontWeight(.semibold).foregroundColor(Self.statusWordColor(tone))
@@ -2787,10 +2869,10 @@ struct TranscriptView: View {
         if let session = app.session(id: console.sessionID),
            let state = SessionDisplay.state(session.displayFacts),
            let subtitle = SessionHeader.subtitle(for: session, watching: watching, now: now,
-                                                 machine: console.runnerName) {
+                                                 machine: console.runnerName, l10n: l10n) {
             SessionHeaderStateLine(session: session, state: state, subtitle: subtitle,
                                    word: SessionHeader.headerWord(for: session, watching: watching, now: now,
-                                                                  machine: console.runnerName))
+                                                                  machine: console.runnerName, l10n: l10n))
         } else {
             headerStatus
         }
@@ -2812,6 +2894,7 @@ struct TranscriptView: View {
 /// The status bar's line with the session facts: the state word from `phase` (blue while Running), its marks, then
 /// "lifecycle · when" (`SessionDisplay`).
 struct SessionHeaderStateLine: View {
+    @Environment(\.l10n) private var l10n
     let session: Session
     let state: SessionDisplayState
     let subtitle: String
@@ -2820,7 +2903,7 @@ struct SessionHeaderStateLine: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(word).fontWeight(.semibold)
-                .foregroundColor(word == state.word && state == .running ? .blue : .primary)
+                .foregroundColor(word == state.localizedWord(l10n) && state == .running ? .blue : .primary)
             SessionMarkPills(marks: SessionDisplay.marks(session.displayFacts) ?? [])
             Text(subtitle.hasPrefix(word) ? String(subtitle.dropFirst(word.count)) : subtitle)
                 .foregroundColor(.secondary)
@@ -2934,6 +3017,7 @@ private struct CoastingButton<Label: View>: View {
 /// Structured inline rendering for the app-handled `/status` command. Shared by live transcripts
 /// and the New Session draft so both platforms use one compact, wrapping layout.
 struct SessionStatusCardView: View {
+    @Environment(\.l10n) private var l10n
     let card: LocalStatusCard
 
     var body: some View {
@@ -2942,7 +3026,7 @@ struct SessionStatusCardView: View {
                 Image(systemName: "info.circle.fill")
                     .font(.orbitGlyph)
                     .foregroundStyle(.blue)
-                Text("Status")
+                Text(l10n.t(OrbitL10n.Sessions.approvalMergeStatus))
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
@@ -2981,7 +3065,7 @@ struct SessionStatusCardView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Session status")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.consoleSessionStatus))
     }
 }
 
@@ -3191,11 +3275,15 @@ private struct ScrollTracker: ViewModifier {
     /// is `atBottom`'s question. See `TranscriptView.tailOutOfView`.
     @Binding var tailOutOfView: Bool
     let ruler: QuestionRuler
+    let canPageOlder: Bool
     let recompute: () -> Void
     /// Asks the transcript for its tail (`TranscriptView.repinAfterResize`): the geometry moved it
     /// out of view under a pinned reader — the sticky header pushing the rows down as it arrives,
     /// rows measured taller than they were estimated. See `TailPinning.followsGeometry`.
     let follow: () -> Void
+    /// Pulls the next older history page when scrolled within `TailPinning.loadOlderOffset` (400pt)
+    /// of the top (web parity: `LOAD_OLDER_AT`), in addition to `.loadOlder.onAppear`.
+    var loadOlder: () -> Void = {}
     #if os(iOS)
     /// The List's own `UIScrollView`, for the one fact UIKit knows better than any geometry: whether
     /// a finger is on it. See `readerIsMoving`.
@@ -3295,6 +3383,12 @@ private struct ScrollTracker: ViewModifier {
                     if readingBack.wrappedValue != back { readingBack.wrappedValue = back }
                     #endif
                     ruler.contentOffset = CGFloat(now.offset)
+                    if TailPinning.shouldLoadOlder(canPageOlder: canPageOlder,
+                                                   offset: now.offset,
+                                                   pinned: pinned,
+                                                   bottomGap: now.bottomGap) {
+                        loadOlder()
+                    }
                     recompute()
                     if TailPinning.followsGeometry(pinned: pinned, from: was, to: now,
                                                    moving: scrolling || readerIsMoving) {
@@ -3314,58 +3408,130 @@ private struct ScrollTracker: ViewModifier {
     }
 }
 
-/// Publishes the id of the item currently under the transcript's top edge (`ruler.topAnchorID`). Every
-/// row carries this — the anchor can be any kind of turn — and the one whose frame straddles the viewport
-/// top claims it. Because that row is by definition on screen, the anchor is always read from live
-/// geometry and never has to survive recycling; the header then derives the last question above it purely
-/// from the message list (see `recomputeStuck`). `.global` (not the List-ambiguous `.scrollView`) gives
-/// an unambiguous screen frame, compared against the viewport top the parent captures. Passive
-/// `onGeometryChange` observers, not the per-row scroll-target tracking that froze the List — and the
-/// action fires only on the rare frame a row crosses the top line, not every frame. iOS 18+/macOS 15+.
+/// Publishes the id of the item currently under the transcript's top edge (`ruler.topAnchorID`) and
+/// tracks whether each content row is currently visible on screen (`ruler.onScreenRowIDs`, matching
+/// Web's 48pt / half-height threshold in `DecisionRail.tsx`). Attached to every content
+/// `TranscriptRow` — not just `.item` — so scrolling across `.steps`, `.decisionCard`, `.exchanges`,
+/// `.approval`, or `.recap` rows updates both `waitingCapsule` and `stuckID` cleanly without going
+/// stale. `.global` (not the List-ambiguous `.scrollView`) gives an unambiguous screen frame,
+/// compared against the viewport bounds the parent captures. Passive `onGeometryChange` observers,
+/// not the per-row scroll-target tracking that froze the List — and the action fires only on the
+/// rare frame a row crosses the top line or enters/leaves the viewport, not every frame. iOS 18+/macOS 15+.
 private struct AnchorRow: ViewModifier {
-    let itemID: String
+    private struct Visibility: Equatable {
+        let straddlesTop: Bool
+        let onScreen: Bool
+    }
+
+    let rowID: String
+    let enabled: Bool
     let ruler: QuestionRuler
     let recompute: () -> Void
 
     func body(content: Content) -> some View {
-        if #available(iOS 18, macOS 15, *) {
-            content.onGeometryChange(for: Bool.self) { proxy in
-                let f = proxy.frame(in: .global)
-                return f.minY <= ruler.viewportTop && ruler.viewportTop < f.maxY
-            } action: { straddlesTop in
-                if straddlesTop, ruler.topAnchorID != itemID { ruler.topAnchorID = itemID; recompute() }
-            }
+        if #available(iOS 18, macOS 15, *), enabled {
+            content
+                .onGeometryChange(for: Visibility.self) { proxy in
+                    let f = proxy.frame(in: .global)
+                    let top = ruler.viewportTop
+                    let bottom = ruler.viewportBottom
+                    let straddlesTop = f.minY <= top && top < f.maxY
+                    let onScreen = NeedsYouLogic.isRowOnScreen(
+                        minY: Double(f.minY), maxY: Double(f.maxY),
+                        viewportMinY: Double(top), viewportMaxY: Double(bottom))
+                    return Visibility(straddlesTop: straddlesTop, onScreen: onScreen)
+                } action: { vis in
+                    if ruler.updateRow(rowID, straddlesTop: vis.straddlesTop, onScreen: vis.onScreen) {
+                        recompute()
+                    }
+                }
+                .onDisappear {
+                    if ruler.rowDisappeared(rowID) {
+                        recompute()
+                    }
+                }
         } else {
             content
         }
     }
 }
 
-/// Backing store for the sticky header (see `TranscriptView.recomputeStuck`). A plain reference type,
-/// held in `@State`: the rows and the scroll tracker mutate it every frame without invalidating the
-/// view; only the recomputed `stuckID` drives redraws.
+/// Backing store for the sticky header and viewport visibility (see `TranscriptView.recomputeStuck`).
+/// A plain reference type, held in `@State`: the rows and the scroll tracker mutate it every frame
+/// without invalidating the view; only the recomputed `stuckID` and changed viewport reports drive redraws.
 final class QuestionRuler {
-    var viewportTop: CGFloat = 0      // transcript viewport's top edge, in global space
-    var contentOffset: CGFloat = 0    // scroll offset (from onScrollGeometryChange) — only for the initial fallback
-    var topAnchorID: String?          // id of the item straddling the viewport top — the header's sole scroll input
-    // The questions of one console's published state, rebuilt only when that state moves.
+    var viewportTop: CGFloat = 0         // transcript viewport's top edge, in global space
+    var viewportBottom: CGFloat = 0      // transcript viewport's bottom edge, in global space
+    var contentOffset: CGFloat = 0       // scroll offset (from onScrollGeometryChange) — only for the initial fallback
+    var topAnchorID: String?             // id of the content row straddling the viewport top
+    var onScreenRowIDs: Set<String> = [] // content rows currently visible (48pt / half-height threshold)
+    // The questions of one console's assembled rows, rebuilt only when those rows move.
     private var questionsCache: (console: ObjectIdentifier, revision: Int, questions: StickyQuestions)?
 
-    func reset() { topAnchorID = nil; contentOffset = 0 }
+    func reset() {
+        topAnchorID = nil
+        onScreenRowIDs.removeAll()
+        contentOffset = 0
+    }
+
+    /// Update one content row's top-straddling and on-screen visibility state. Returns true when
+    /// either `topAnchorID` or `onScreenRowIDs` changed.
+    func updateRow(_ rowID: String, straddlesTop: Bool, onScreen: Bool) -> Bool {
+        var changed = false
+        if straddlesTop {
+            if topAnchorID != rowID {
+                topAnchorID = rowID
+                changed = true
+            }
+        } else if topAnchorID == rowID {
+            topAnchorID = nil
+            changed = true
+        }
+        if onScreen {
+            if onScreenRowIDs.insert(rowID).inserted { changed = true }
+        } else {
+            if onScreenRowIDs.remove(rowID) != nil { changed = true }
+        }
+        return changed
+    }
+
+    /// Clear a row when it disappears from the recycling List so neither `topAnchorID` nor
+    /// `onScreenRowIDs` goes stale.
+    func rowDisappeared(_ rowID: String) -> Bool {
+        var changed = false
+        if topAnchorID == rowID {
+            topAnchorID = nil
+            changed = true
+        }
+        if onScreenRowIDs.remove(rowID) != nil {
+            changed = true
+        }
+        return changed
+    }
+
+    /// The effective top visible content row in `rows`: prefers `topAnchorID` when it is still in
+    /// `rows`, otherwise the first on-screen content row in `rows`.
+    func effectiveTopRowID(in rows: [TranscriptRow]) -> String? {
+        if let top = topAnchorID, rows.contains(where: { $0.id == top }) {
+            return top
+        }
+        return rows.first(where: { onScreenRowIDs.contains($0.id) })?.id
+    }
 
     @MainActor
-    func questions(_ console: ConsoleModel, read: (ConsoleModel) -> StickyQuestions) -> StickyQuestions {
+    func questions(_ console: ConsoleModel, revision: Int, read: () -> StickyQuestions) -> StickyQuestions {
         let key = ObjectIdentifier(console)
-        if let cached = questionsCache, cached.console == key, cached.revision == console.stateRevision {
+        if let cached = questionsCache, cached.console == key, cached.revision == revision {
             return cached.questions
         }
-        let questions = read(console)
-        questionsCache = (key, console.stateRevision, questions)
+        let questions = read()
+        questionsCache = (key, revision, questions)
         return questions
     }
 }
 
 struct TranscriptItemView: View {
+    @Environment(\.l10n) private var l10n
     let item: TranscriptItem
     /// Refetch for a tool card the server clipped to a preview (ConsoleModel.fullPayload).
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
@@ -3404,23 +3570,25 @@ struct TranscriptItemView: View {
             // theirs under the call rather than left inside its result (`OwnerChatReply`).
             if let words = OwnerChatReply.words(of: c) {
                 VStack(alignment: .leading, spacing: 12) {
-                    ToolCardView(card: c, fullPayload: fullPayload)
+                    ToolCardView(card: c, fullPayload: fullPayload, l10n: l10n)
                     UserBubbleView(bubble: UserBubble(id: "owner-chat-\(c.id)", text: words, pending: false))
                 }
             } else {
-                ToolCardView(card: c, fullPayload: fullPayload)
+                ToolCardView(card: c, fullPayload: fullPayload, l10n: l10n)
             }
-        case .interrupt(_, _, let runnerRestart, let runnerUpdate):
+        case .interrupt(_, _, let runnerRestart, let runnerUpdate, _):
             if let runnerUpdate {
                 // The owner's Update Now cut it: the web's line, its ⊘ included (D4).
-                Text(RunnerPageCopy.runnerUpdateInterruptedLine(version: runnerUpdate.targetVersion))
+                Text(runnerUpdate.targetVersion.map { RunnerPageCopy.runnerUpdateInterruptedTo(version: $0, l10n: l10n) }
+                     ?? RunnerPageCopy.updateInterrupted(l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
             } else {
                 // Nobody pressed Stop on a turn the runner's restart cut off: the row says what did (web parity).
-                Label(runnerRestart ? "Interrupted — the runner restarted" : "Interrupted", systemImage: "stop.circle")
+                Label(l10n.t(runnerRestart ? OrbitL10n.Sessions.transcriptInterruptedByRestart : OrbitL10n.Sessions.displayInterrupted),
+                      systemImage: "stop.circle")
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
-        case .error(_, let message):
+        case .error(_, let message, _):
             if let console, console.failureCardStands,
                message.trimmingCharacters(in: .whitespacesAndNewlines)
                    == console.sessionError?.trimmingCharacters(in: .whitespacesAndNewlines) {
@@ -3431,13 +3599,13 @@ struct TranscriptItemView: View {
                 DshRepairCardView(console: console, repair: repair).orbitCardWidth()
             } else if let repair = EngineAuth.antigravityRepair(message), let console, console.executesAntigravity {
                 AntigravityRepairCardView(console: console, repair: repair).orbitCardWidth()
-            } else if let summary = ToolFailureSummary.parse(message) {
+            } else if let summary = ToolFailureSummary.parse(message, l10n: l10n) {
                 ToolFailureCardView(message: message, summary: summary).orbitCardWidth()
             } else {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
+                Label(l10n.storedLine(message), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red).textSelection(.enabled)
             }
-        case .authError(let id, let message):
+        case .authError(let id, let message, _):
             if let console, console.failureCardStands,
                message.trimmingCharacters(in: .whitespacesAndNewlines)
                    == console.sessionError?.trimmingCharacters(in: .whitespacesAndNewlines) {
@@ -3465,11 +3633,11 @@ struct TranscriptItemView: View {
                 Label(notice.shownMessage, systemImage: "clock.fill")
                     .foregroundStyle(.secondary).textSelection(.enabled)
             }
-        case .notice(let id, let message, _):
+        case .notice(let id, let message, _, _):
             // A heads-up, not a failure — web's `.chat-notice`: the warning tone at label size,
             // behind the triangle. An account switch the conversation has moved past is history,
             // muted with the sign-in card it came with.
-            Label(message, systemImage: "exclamationmark.triangle.fill")
+            Label(l10n.storedLine(message), systemImage: "exclamationmark.triangle.fill")
                 .font(.orbitLabel)
                 .foregroundStyle(console?.settlement.settledNotices.contains(id) == true ? Color.secondary : Color.orange)
                 .textSelection(.enabled)
@@ -3511,6 +3679,7 @@ struct TranscriptItemView: View {
 /// the repeats folded into the row are a dimmed count after them. The whole logged line, stamp and
 /// module included, is the row's help text, as it is web's tooltip.
 struct DiagnosticNoticeRow: View {
+    @Environment(\.l10n) private var l10n
     let notice: DiagnosticNotice
     /// The session's console, on the one diagnostic a reader can act on: Codex's missing bubblewrap.
     var console: ConsoleModel? = nil
@@ -3522,7 +3691,7 @@ struct DiagnosticNoticeRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 if !notice.label.isEmpty {
-                    Text(notice.label).font(.orbitMeta).monospacedDigit().foregroundStyle(.tertiary)
+                    Text(l10n.diagnosticLabel(notice.label)).font(.orbitMeta).monospacedDigit().foregroundStyle(.tertiary)
                 }
                 Text(notice.text).foregroundStyle(.secondary).textSelection(.enabled)
                 if notice.repeats > 1 {
@@ -3543,34 +3712,35 @@ struct DiagnosticNoticeRow: View {
 /// `SandboxFixAction`): the button and where its session runs, the agent at work, or the one that
 /// already finished with the row — a transcript is history, so a handled row offers no second agent.
 struct SandboxFixActionView: View {
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     var openSession: ((String) -> Void)? = nil
 
     var body: some View {
-        if let state = RunnerAgentFixLogic.sandboxState(console.runnerAgentFix) {
+        if let state = RunnerAgentFixLogic.sandboxState(console.runnerAgentFix, l10n: l10n) {
             VStack(alignment: .leading, spacing: 6) {
                 switch state {
                 case .ready(let hint):
-                    Button(RunnerPageCopy.AGENT_FIX_BUTTON) { Task { await console.fixSandbox() } }
+                    Button(RunnerPageCopy.agentFixButton(l10n)) { Task { await console.fixSandbox() } }
                         .buttonStyle(RunnerCapsuleButtonStyle())
                         .disabled(console.sandboxFixStarting)
                     hintLine(hint)
                 case .blocked(let reason):
-                    Button(RunnerPageCopy.AGENT_FIX_BUTTON) {}
+                    Button(RunnerPageCopy.agentFixButton(l10n)) {}
                         .buttonStyle(RunnerCapsuleButtonStyle())
                         .disabled(true)
                     hintLine(reason)
                 case .fixing(let entry):
                     HStack(spacing: 6) {
                         Circle().fill(Color.accentColor).frame(width: 6, height: 6)
-                        Text(RunnerPageCopy.agentFixFixing(workspace: entry.workspaceName))
+                        Text(RunnerPageCopy.agentFixFixing(workspace: entry.workspaceName, l10n: l10n))
                             .foregroundStyle(.secondary)
                         openLink(entry.sessionId)
                     }
                     .font(.orbitLabel)
                 case .handled(let sessionId, let workspaceName):
                     HStack(spacing: 6) {
-                        Text(RunnerPageCopy.agentFixFixed(workspace: workspaceName))
+                        Text(RunnerPageCopy.agentFixFixed(workspace: workspaceName, l10n: l10n))
                             .foregroundStyle(.secondary)
                         openLink(sessionId)
                     }
@@ -3593,7 +3763,7 @@ struct SandboxFixActionView: View {
 
     @ViewBuilder private func openLink(_ sessionId: String) -> some View {
         if let openSession {
-            Button(RunnerPageCopy.AGENT_FIX_OPEN_SESSION) { openSession(sessionId) }
+            Button(RunnerPageCopy.agentFixOpenSession(l10n)) { openSession(sessionId) }
                 .linkButtonStyle()
         }
     }
@@ -3657,6 +3827,7 @@ private struct DelayedConsoleProgressView: View {
 /// docs/mocks/project-sessions-column boards 2–4): brand-tinted while open, muted grey while folded,
 /// with subtle hover fill.
 private struct MacProjectSessionsHeaderButton: View {
+    @Environment(\.l10n) private var l10n
     let count: Int?
     let active: Bool
     let shown: Bool
@@ -3690,10 +3861,12 @@ private struct MacProjectSessionsHeaderButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(SessionProjectSheet.buttonLabel)
-        .accessibilityLabel(SessionProjectSheet.buttonLabel)
-        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
-            .compactMap { $0 }.joined(separator: ", "))
+        .help(l10n.t(OrbitL10n.Sessions.projectSessionsButton))
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.projectSessionsButton))
+        .accessibilityValue([count.map { l10n.t(OrbitL10n.Sessions.folderSessions, ["count": .text("\($0)")]) },
+                             active ? l10n.t(OrbitL10n.Sessions.projectActive) : nil,
+                             shown ? l10n.t(OrbitL10n.Sessions.transcriptFilterShown) : nil]
+            .compactMap { $0 }.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator)))
         .accessibilityIdentifier("project-sessions-button")
     }
 }
@@ -3744,6 +3917,7 @@ private struct MacProjectSessionsHeaderButton: View {
 /// The pill itself (web `jumpUpPill`): the person's last question first — a press lands it at the top —
 /// and the way back to the beginning beside it as a double chevron; with no question, the way back alone.
 struct MacJumpUpPill: View {
+    @Environment(\.l10n) private var l10n
     let jumpUp: MacJumpUp
 
     var body: some View {
@@ -3759,7 +3933,7 @@ struct MacJumpUpPill: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(JumpUpSegmentStyle())
-                .accessibilityLabel("Jump to your last question")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptJumpToQuestion))
                 .help(q.text)
                 Divider()
                 Button { jumpUp.toStart?() } label: {
@@ -3770,14 +3944,14 @@ struct MacJumpUpPill: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(JumpUpSegmentStyle())
-                .accessibilityLabel("Jump to the beginning")
-                .help("Jump to the beginning")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.consoleJumpToBeginning))
+                .help(l10n.t(OrbitL10n.Sessions.consoleJumpToBeginning))
             }
             .frame(height: 30)
             .jumpUpCapsule()
         } else if reading.hasMoreOlder {
             Button { jumpUp.toStart?() } label: {
-                Label("Jump to the beginning", systemImage: "arrow.up")
+                Label(l10n.t(OrbitL10n.Sessions.consoleJumpToBeginning), systemImage: "arrow.up")
                     .font(.orbitSubtext).foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .frame(height: 30)

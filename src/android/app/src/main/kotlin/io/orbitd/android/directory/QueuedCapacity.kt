@@ -1,5 +1,9 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import java.time.Instant
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -25,68 +29,71 @@ data class RunningOverLimit(val active: Int, val limit: Int, val runnerName: Str
  * docs/mocks/queued-card-runner-full, approved as recommended): the list's and header's word, the foot-row tag `Queued · runner full` on
  * each turn still waiting for its own turn, drawn where `Queued · runner updating` is, and the popover that counts how the slots are
  * taken. A runner counts a session against its maxConcurrent while it runs a turn OR while a background job of its own still runs, so it
- * can be full with fewer turns than slots: the server reports those slots apart as `queuedHeldByJobs`. Every word a port of web
- * `queuedCapacity.ts`'s (OrbitKit `QueuedCapacity`), held to that source by QueuedCapacityCopyParityTest.
+ * can be full with fewer turns than slots: the server reports those slots apart as `queuedHeldByJobs`. Every word is one of web
+ * `queuedCapacity.ts`'s keys (OrbitKit `QueuedCapacity`), held to that source by QueuedCapacityTest.
  */
 internal object QueuedCapacity {
+    private val en = OrbitL10n(UiLanguage.EN)
     val REASONS = setOf("runner_at_capacity", "tree_at_capacity", "batch_at_capacity")
-    const val RUNNER_FULL_TITLE = "Runner full"
-    const val RUNNER_FULL_TAG = "runner full"
-    const val RUN_FULL_TITLE = "Run full"
-    const val RUN_FULL_TAG = "run full"
-    const val BATCH_FULL_TITLE = "Batch full"
-    const val BATCH_FULL_TAG = "batch full"
     /** The session list's line for any of the three (board session-row-runner-full, the owner's pick C; web `CAPACITY_HELD_LINE`). The
      * row's own time already counts the wait, so the line adds no clock. */
-    const val CAPACITY_HELD_LINE = "Waiting for a free slot"
-    /** The popover's button on a held message (docs/mocks/queued-run-now): start this one turn over the limit. */
-    const val RUN_NOW = "Run now"
-    const val RUN_NOW_FAILED = "Couldn't run now"
+    val CAPACITY_HELD_LINE: String = en.t(Sessions.subagentWaitingForSlot)
 
     /**
      * The line under Run now (web `runNowNote`): the server's refusal sentence where it cannot press, else what pressing does. Null,
      * which draws no button either, on a gate no slot holds and from a server that does not offer Run now. [runnerActive] and
      * [runnerLimit] are the runner's own slots, which a full run or batch counts from.
      */
-    fun runNowNote(gate: QueuedGate, machine: String?, runnerActive: Int? = null, runnerLimit: Int? = null): String? {
+    fun runNowNote(gate: QueuedGate, machine: String?, runnerActive: Int? = null, runnerLimit: Int? = null, l10n: OrbitL10n = en): String? {
         if (!isCapacityHeld(gate)) return null
         gate.runNowRefusal?.takeIf { it.isNotEmpty() }?.let { return it }
         if (!gate.runNowAvailable) return null
         val runnerFull = gate.queuedReason == "runner_at_capacity"
         val active = if (runnerFull) gate.queuedActive ?: runnerActive else runnerActive
         val limit = if (runnerFull) gate.queuedLimit ?: runnerLimit else runnerLimit
-        if (active == null || limit == null) return "Starts this turn now. The limit stays the same."
-        val next = active + 1
-        val suffix = if (next % 100 in 11..13) "th" else when (next % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
-        val where = machine?.trim()?.takeIf { it.isNotEmpty() }?.let { "on $it" } ?: "on this runner"
-        return "Starts it as the $next$suffix session $where. This turn only; the limit stays $limit."
+        if (active == null || limit == null) return l10n.t(Sessions.transcriptCapacityStartsNow)
+        val said = mapOf("ordinal" to ordinal(active + 1, l10n), "limit" to limit)
+        val m = machine?.trim()?.takeIf { it.isNotEmpty() } ?: return l10n.t(Sessions.transcriptCapacityStartsAs, said)
+        return l10n.t(Sessions.transcriptCapacityStartsAsOn, said + ("machine" to m))
+    }
+
+    /** `17th` in English; the bare number where a language writes the ordinal into its sentence. */
+    private fun ordinal(n: Int, l10n: OrbitL10n): String {
+        val key = if (n % 100 in 11..13) Sessions.transcriptOrdinalTh else when (n % 10) {
+            1 -> Sessions.transcriptOrdinalSt
+            2 -> Sessions.transcriptOrdinalNd
+            3 -> Sessions.transcriptOrdinalRd
+            else -> Sessions.transcriptOrdinalTh
+        }
+        return l10n.t(key, mapOf("count" to n))
     }
 
     /** The amber tag on a turn running over its runner's limit (web `runningOverLimitTag`). */
-    fun overLimitTag(overflow: RunningOverLimit): String = "over limit · ${overflow.active}/${overflow.limit}"
+    fun overLimitTag(overflow: RunningOverLimit, l10n: OrbitL10n = en): String =
+        l10n.t(Sessions.transcriptCapacityOverLimit, mapOf("active" to overflow.active, "limit" to overflow.limit))
 
     /** What the tag says when pressed (web `runningOverLimitHint`). */
-    fun overLimitHint(overflow: RunningOverLimit): String {
-        val runner = overflow.runnerName?.trim()?.takeIf { it.isNotEmpty() }
-        return if (runner != null) "Started over $runner's limit by you" else "Started over the runner's limit by you"
+    fun overLimitHint(overflow: RunningOverLimit, l10n: OrbitL10n = en): String {
+        val runner = overflow.runnerName?.trim()?.takeIf { it.isNotEmpty() } ?: return l10n.t(Sessions.transcriptCapacityStartedOver)
+        return l10n.t(Sessions.transcriptCapacityStartedOverOn, mapOf("runner" to runner))
     }
 
     /** Whether a full runner, run or batch holds this queued session (web `isCapacityHeld`). */
     fun isCapacityHeld(gate: QueuedGate?): Boolean = gate?.queuedReason in REASONS
 
     /** `Runner full`, `Run full` or `Batch full` (web `capacityHeldTitle`). */
-    fun title(gate: QueuedGate): String = when (gate.queuedReason) {
-        "tree_at_capacity" -> RUN_FULL_TITLE
-        "batch_at_capacity" -> BATCH_FULL_TITLE
-        else -> RUNNER_FULL_TITLE
-    }
+    fun title(gate: QueuedGate, l10n: OrbitL10n = en): String = l10n.t(when (gate.queuedReason) {
+        "tree_at_capacity" -> Sessions.transcriptCapacityRunFull
+        "batch_at_capacity" -> Sessions.transcriptCapacityBatchFull
+        else -> Sessions.transcriptCapacityRunnerFull
+    })
 
     /** The foot-row tag's words: `runner full`, `run full` or `batch full` (web `capacityHeldTag`). */
-    fun tag(gate: QueuedGate): String = when (gate.queuedReason) {
-        "tree_at_capacity" -> RUN_FULL_TAG
-        "batch_at_capacity" -> BATCH_FULL_TAG
-        else -> RUNNER_FULL_TAG
-    }
+    fun tag(gate: QueuedGate, l10n: OrbitL10n = en): String = l10n.t(when (gate.queuedReason) {
+        "tree_at_capacity" -> Sessions.transcriptCapacityRunFullTag
+        "batch_at_capacity" -> Sessions.transcriptCapacityBatchFullTag
+        else -> Sessions.transcriptCapacityRunnerFullTag
+    })
 
     private fun counted(gate: QueuedGate): String {
         val active = gate.queuedActive ?: return ""
@@ -95,36 +102,39 @@ internal object QueuedCapacity {
     }
 
     /** What the tag opens (board ③ and ⑤; web `capacityHeldMessageText`); the list row's tooltip and a scheduled run still say it. */
-    fun messageText(gate: QueuedGate, machine: String?): String {
-        val w = words(gate, machine)
-        return "${w.headline}${w.split?.let { ": $it" } ?: ""}. This message is sent ${w.whenSent}."
-    }
+    fun messageText(gate: QueuedGate, machine: String?, l10n: OrbitL10n = en): String =
+        sentence(words(gate, machine, l10n), Sessions.transcriptCapacityMessageSent, l10n)
 
     private class Words(val headline: String, val split: String?, val whenSent: String)
 
+    /** Why it waits, then [then]: what happens when a slot frees (web `capacityHeldSentence`). */
+    private fun sentence(w: Words, then: String, l10n: OrbitL10n): String {
+        val said = mapOf("headline" to w.headline, "then" to l10n.t(then, mapOf("when" to w.whenSent)))
+        val split = w.split ?: return l10n.t(Sessions.transcriptCapacitySentence, said)
+        return l10n.t(Sessions.transcriptCapacitySentenceSplit, said + ("split" to split))
+    }
+
     /** The sentence's three parts, which the popover lays out apart (web `capacityHeldWords`). */
-    private fun words(gate: QueuedGate, machine: String?): Words {
-        if (gate.queuedReason == "tree_at_capacity") {
-            return Words("This run is already using all its slots${counted(gate)}", null, "as soon as one of its sessions finishes")
+    private fun words(gate: QueuedGate, machine: String?, l10n: OrbitL10n): Words {
+        if (gate.queuedReason == "tree_at_capacity" || gate.queuedReason == "batch_at_capacity") {
+            val key = if (gate.queuedReason == "tree_at_capacity") Sessions.transcriptCapacityRunSlots else Sessions.transcriptCapacityBatchMax
+            return Words(l10n.t(key, mapOf("counts" to counted(gate))), null, l10n.t(Sessions.transcriptCapacityWhenSessionFinishes))
         }
-        if (gate.queuedReason == "batch_at_capacity") {
-            return Words("This batch is running its maximum${counted(gate)}", null, "as soon as one of its sessions finishes")
-        }
-        val who = machine?.trim()?.takeIf { it.isNotEmpty() } ?: RunnerUpdating.THE_RUNNER
+        val who = machine?.trim()?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.transcriptCapacityTheRunner)
         val active = gate.queuedActive
         val limit = gate.queuedLimit
-        if (active == null || limit == null) return Words("$who is using all its slots", null, "as soon as one frees up")
+        if (active == null || limit == null) {
+            return Words(l10n.t(Sessions.transcriptCapacityAllSlots, mapOf("who" to who)), null, l10n.t(Sessions.transcriptCapacityWhenFrees))
+        }
+        val runningOf = l10n.t(Sessions.transcriptCapacityRunningOf, mapOf("who" to who, "active" to active, "limit" to limit))
         val held = gate.queuedHeldByJobs ?: 0
         if (held > 0) {
-            val turns = maxOf(0, active - held)
-            val running = if (turns == 1) "1 session is running a turn" else "$turns sessions are running a turn"
             // Over the limit after a Run now the slots are no longer all there is to count (docs/mocks/queued-run-now ③).
-            val headline = if (active > limit) "$who is running $active of ${if (limit == 1) "1 session" else "$limit sessions"}" else "$who is using all $limit slots"
-            return Words(headline,
-                "$running and $held ${if (held == 1) "holds" else "hold"} a slot with a background job", "as soon as one frees up")
+            val headline = if (active > limit) runningOf else l10n.t(Sessions.transcriptCapacityAllSlotsOf, mapOf("who" to who, "limit" to limit))
+            return Words(headline, l10n.t(Sessions.transcriptCapacitySplit, mapOf("turns" to maxOf(0, active - held), "held" to held)),
+                l10n.t(Sessions.transcriptCapacityWhenFrees))
         }
-        val sessions = if (limit == 1) "1 session" else "$limit sessions"
-        return Words("$who is running $active of $sessions", null, "as soon as one finishes")
+        return Words(runningOf, null, l10n.t(Sessions.transcriptCapacityWhenFinishes))
     }
 
     /** The slots a full gate counts, as the popover's meter draws them (web `SlotMeter`). */
@@ -133,7 +143,7 @@ internal object QueuedCapacity {
     /** The popover as the owner picked it (docs/mocks/runner-full-popover ④; web `capacityHeldPop`). */
     data class Pop(val headline: String, val meter: SlotMeter?, val legend: List<String>, val whenSent: String)
 
-    fun pop(gate: QueuedGate, machine: String?): Pop {
+    fun pop(gate: QueuedGate, machine: String?, l10n: OrbitL10n = en): Pop {
         val active = gate.queuedActive
         val limit = gate.queuedLimit
         val held = if (active != null && limit != null && gate.queuedReason == "runner_at_capacity") minOf(gate.queuedHeldByJobs ?: 0, active) else 0
@@ -141,30 +151,32 @@ internal object QueuedCapacity {
         val meter = if (active != null && limit != null && limit > 0) SlotMeter(active - held, held, limit) else null
         val legend = buildList {
             if (meter != null && held > 0) {
-                add("${meter.turns} running a turn")
-                add(if (held == 1) "1 background job" else "$held background jobs")
+                add(l10n.t(Sessions.transcriptCapacityRunningTurn, mapOf("count" to meter.turns)))
+                add(l10n.t(Sessions.exchangeKindJob, mapOf("count" to held)))
             }
             if (queuedAgents > 0) {
-                add(if (queuedAgents == 1) "1 agent waiting ahead in FIFO" else "$queuedAgents agents waiting ahead in FIFO")
+                add(l10n.t(Sessions.transcriptCapacityAgentsAhead, mapOf("count" to queuedAgents)))
             }
         }
-        val w = words(gate, machine)
-        return Pop(w.headline, meter, legend, "Sent ${w.whenSent}.")
+        val w = words(gate, machine, l10n)
+        return Pop(w.headline, meter, legend, l10n.t(Sessions.transcriptCapacitySent, mapOf("when" to w.whenSent)))
     }
 
     /** The same gate's sentence, said of a scheduled run waiting for its first turn. */
-    fun runText(gate: QueuedGate, machine: String?): String =
-        messageText(gate, machine).replace("This message is sent", "The run starts")
+    fun runText(gate: QueuedGate, machine: String?, l10n: OrbitL10n = en): String =
+        sentence(words(gate, machine, l10n), Sessions.transcriptCapacityRunStarts, l10n)
 
     /** `Waiting 15 min`, from when the session went PENDING; null with no clock to read (web `capacityHeldWaited`). */
-    fun waited(gate: QueuedGate, now: Instant): String? {
+    fun waited(gate: QueuedGate, now: Instant, l10n: OrbitL10n = en): String? {
         val since = gate.since ?: return null
         val at = runCatching { Instant.parse(since) }.getOrNull() ?: return null
         if (at.isAfter(now)) return null
         val minutes = (now.toEpochMilli() - at.toEpochMilli()) / 60_000
-        if (minutes < 1) return RunnerUpdating.LESS_THAN_A_MINUTE
-        if (minutes < 60) return "Waiting $minutes min"
+        if (minutes < 1) return l10n.t(Settings.runnerUpdatingWaitingLessThanMinute)
+        if (minutes < 60) return l10n.t(Settings.runnerUpdatingWaitingMinutes, mapOf("minutes" to minutes))
+        val hours = minutes / 60
         val rest = minutes % 60
-        return "Waiting ${minutes / 60} h${if (rest != 0L) " $rest min" else ""}"
+        return if (rest == 0L) l10n.t(Settings.runnerUpdatingWaitingHours, mapOf("hours" to hours))
+            else l10n.t(Settings.runnerUpdatingWaitingHoursMinutes, mapOf("hours" to hours, "minutes" to rest))
     }
 }

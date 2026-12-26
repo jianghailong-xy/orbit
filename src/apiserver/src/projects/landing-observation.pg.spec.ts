@@ -1042,7 +1042,7 @@ test('(9) O-R3: work that reached a PLATFORM project\'s main without the owner\'
       });
       assert.equal(m9Receipt.opened, null, 'M9');
 
-      // A project branch is not main, and AGENT_PUSH is the owner's standing authorization.
+      // An unsealed project branch is not main, and AGENT_PUSH is the owner's standing authorization.
       for (const [label, options] of [
         ['unconfirmed-branch', { line: 'PROJECT_BRANCH', deliveryMode: 'PLATFORM' }],
         ['unconfirmed-push', { line: 'MAIN', deliveryMode: 'AGENT_PUSH' }],
@@ -1054,6 +1054,44 @@ test('(9) O-R3: work that reached a PLATFORM project\'s main without the owner\'
         }, 'AGENT');
         assert.deepEqual(await openItems(stack, other, 'LANDED_WITHOUT_CONFIRMATION'), [], label);
       }
+
+      // Agent-First Landing §9.2: a sealed PLATFORM project on a project branch DOES open
+      // LANDED_WITHOUT_CONFIRMATION when an agent records ALREADY_MERGED targeting upstream (while
+      // staging onto the project branch does not).
+      const sealedBranch = await world(stack, 'unconfirmed-sealed-branch', {
+        line: 'PROJECT_BRANCH', deliveryMode: 'PLATFORM',
+      });
+      await stack.db.projectLandingPolicy.create({
+        data: {
+          projectId: sealedBranch.projectId,
+          ownerId: sealedBranch.ownerId,
+          authority: 'AUTOMATIC',
+          policyText: 'Land through landing_submit_candidate.',
+          hardGuardrails: [],
+          policyRevision: 1,
+          confirmedAt: new Date(),
+          confirmedByUserId: sealedBranch.ownerId,
+        },
+      });
+      const sealedTask = await finishedTask(stack, sealedBranch, 'pushed out-of-band on sealed project branch', {
+        branch: 'orbit/sealed-branch-agent', branchSha: sha('3'), baseSha: sha('b'),
+      });
+      // Staging on the project branch opens no item.
+      await stack.receipts.record(sealedBranch.ownerId, sealedTask.sessionId, {
+        result: 'ALREADY_MERGED', sourceSha: sha('3'), targetBranch: `project/${sealedBranch.projectId.slice(0, 8)}`,
+      }, 'AGENT');
+      assert.deepEqual(await openItems(stack, sealedBranch, 'LANDED_WITHOUT_CONFIRMATION'), [],
+        'staging on the project branch does not open LANDED_WITHOUT_CONFIRMATION');
+      // Out-of-band ALREADY_MERGED targeting upstream DOES open LANDED_WITHOUT_CONFIRMATION.
+      const upstreamReceipt = await stack.receipts.record(sealedBranch.ownerId, sealedTask.sessionId, {
+        result: 'ALREADY_MERGED', sourceSha: sha('3'), targetBranch: 'main',
+      }, 'AGENT');
+      assert.deepEqual(
+        (await openItems(stack, sealedBranch, 'LANDED_WITHOUT_CONFIRMATION')).map((item) => ({
+          taskId: item.taskId, assignee: item.assignee, key: item.dedupeKey,
+        })),
+        [{ taskId: sealedTask.taskId, assignee: 'OWNER', key: `UL:${sealedTask.taskId}:${upstreamReceipt.receipt.id}` }],
+      );
     } finally {
       await stack.db.$disconnect();
     }

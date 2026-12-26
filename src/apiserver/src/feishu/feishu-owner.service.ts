@@ -9,51 +9,57 @@ import {
   FEISHU_NO_OWNER_MESSAGE,
   FEISHU_NOT_ALLOWED,
   FEISHU_NOT_ALLOWED_MESSAGE,
+  FEISHU_REFUSAL_ERROR_KEYS,
   feishuBotApplink,
   type FeishuConnectCode,
   type FeishuIntegration,
   type FeishuPlatform,
   type FeishuTestMessageResult,
+  type UiLanguage,
 } from '@orbit/shared';
+import { humanErrorBody, withErrorKey } from '../common/human-error';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
 import { FeishuAppService } from './feishu-app.service';
+import { resolveFeishuLocale } from './feishu-locale';
 import { feishuOpenIdOf, feishuRoleOf } from './feishu-member';
 import type { FeishuAppCredentials } from './feishu-open-platform';
 import { FeishuOutbound, feishuDedupeUuid, type FeishuSendResult } from './feishu-outbound';
 
-/** What the bot answers in Feishu (§5). English, as every word the bot sends (CLAUDE.md §5). */
-export const FEISHU_OWNER_REPLIES = {
-  connected: "You're connected as the owner of this Orbit bot.",
-  expired:
-    'This code has expired. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account) and send it here within 10 minutes.',
-  invalid:
-    "This code isn't valid: it may have been used already, or mistyped. Generate a new one in Orbit (Settings → Feishu → Connect your Feishu account).",
-  /** Read in a group, so it names no Orbit (§15.1). */
-  group:
-    'Owner codes are only accepted in a direct message with the bot. This code no longer works: generate a new one and send it to the bot directly.',
-  disconnected:
-    "You're no longer the owner of this Orbit bot. Orbit stops sending you alerts here; the app stays connected. To connect again, generate a new code in Orbit.",
-  test: 'This is a test message from Orbit. Your alerts will arrive here.',
-  /** A direct message from someone other than the owner (§7.3). */
-  stranger: 'This bot only takes direct messages from its owner.',
-  /**
-   * A direct message while nobody is the owner yet (§7.3). Anyone may send it, so it names no Orbit and says nothing of
-   * how to become the owner (§15.1): the one who set the app up knows, from the settings page.
-   */
-  noOwner: "This bot isn't set up yet.",
-  /** The toast for a click on a card by someone other than the owner, e.g. on a forwarded card (§7.4). */
-  strangerCard: 'Only the owner of this bot can answer this card.',
-  /** In a team (docs/team-design.md §8.2): the code made its sender the member who generated it. */
-  memberConnected: "Your Feishu account is connected. What you send this bot is done as you, in your team's Orbit account.",
-  memberDisconnected:
-    'Your Feishu account is no longer connected. This bot stops sending you alerts and takes no more requests from you. To connect again, generate a new code in Orbit.',
-  /** A message to a team's bot from an open_id that maps to no member. Anyone may read it, so it names no Orbit (§15.1). */
-  unmapped: "This bot doesn't know who you are, so nothing was done. Ask whoever runs it how to connect your Feishu account.",
-  /** The toast for a click by one, e.g. on a forwarded card. */
-  unmappedCard: "Your Feishu account isn't connected to this bot, so this card was not answered.",
-} as const;
+/** What the bot answers in Feishu (§5), localized for `locale`. */
+export function feishuOwnerReplies(locale: UiLanguage = 'en') {
+  const { t } = uiTranslator(locale);
+  return {
+    connected: t('server.feishuOwnerConnected'),
+    expired: t('server.feishuOwnerExpired'),
+    invalid: t('server.feishuOwnerInvalid'),
+    /** Read in a group, so it names no Orbit (§15.1). */
+    group: t('server.feishuOwnerGroup'),
+    disconnected: t('server.feishuOwnerDisconnected'),
+    test: t('server.feishuOwnerTest'),
+    /** A direct message from someone other than the owner (§7.3). */
+    stranger: t('server.feishuOwnerStranger'),
+    /**
+     * A direct message while nobody is the owner yet (§7.3). Anyone may send it, so it names no Orbit and says nothing of
+     * how to become the owner (§15.1): the one who set the app up knows, from the settings page.
+     */
+    noOwner: t('server.feishuOwnerNoOwner'),
+    /** The toast for a click on a card by someone other than the owner, e.g. on a forwarded card (§7.4). */
+    strangerCard: t('server.feishuOwnerStrangerCard'),
+    /** In a team (docs/team-design.md §8.2): the code made its sender the member who generated it. */
+    memberConnected: "Your Feishu account is connected. What you send this bot is done as you, in your team's Orbit account.",
+    memberDisconnected:
+      'Your Feishu account is no longer connected. This bot stops sending you alerts and takes no more requests from you. To connect again, generate a new code in Orbit.',
+    /** A message to a team's bot from an open_id that maps to no member. Anyone may read it, so it names no Orbit (§15.1). */
+    unmapped: "This bot doesn't know who you are, so nothing was done. Ask whoever runs it how to connect your Feishu account.",
+    /** The toast for a click by one, e.g. on a forwarded card. */
+    unmappedCard: "Your Feishu account isn't connected to this bot, so this card was not answered.",
+  };
+}
+
+export const FEISHU_OWNER_REPLIES = feishuOwnerReplies('en');
 
 /** The characters a code is made of: no 0/O, 1/I, so it can be read off a screen and typed. */
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -128,9 +134,13 @@ export class FeishuOwnerService {
 
   /** `POST /integrations/feishu/connect-codes`: a new code of this person for the account's app, replacing any they had. */
   async createCode(ownerId: string, userId = ownerId): Promise<FeishuConnectCode> {
-    if (!(await this.apps.allowed())) throw new ForbiddenException({ code: FEISHU_NOT_ALLOWED, message: FEISHU_NOT_ALLOWED_MESSAGE });
+    if (!(await this.apps.allowed())) {
+      throw new ForbiddenException(
+        withErrorKey({ code: FEISHU_NOT_ALLOWED, message: FEISHU_NOT_ALLOWED_MESSAGE }, FEISHU_REFUSAL_ERROR_KEYS[FEISHU_NOT_ALLOWED]),
+      );
+    }
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId }, select: { platform: true, appId: true } });
-    if (!app) throw new NotFoundException(FEISHU_NO_APP_MESSAGE);
+    if (!app) throw new NotFoundException(humanErrorBody(FEISHU_NO_APP_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.NO_APP));
     const code = generateConnectCode();
     const expiresAt = new Date(Date.now() + FEISHU_CONNECT_CODE_TTL_MINUTES * 60_000);
     const codeHash = hashConnectCode(code);
@@ -152,7 +162,7 @@ export class FeishuOwnerService {
       return this.apps.integration(ownerId, userId);
     }
     const { count } = await this.prisma.feishuApp.updateMany({ where: { ownerId }, data: { ownerOpenId: null, ownerName: null } });
-    if (count === 0) throw new NotFoundException(FEISHU_NO_APP_MESSAGE);
+    if (count === 0) throw new NotFoundException(humanErrorBody(FEISHU_NO_APP_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.NO_APP));
     this.logger.log(`account ${ownerId} disconnected the owner of its Feishu app`);
     return this.apps.integration(ownerId);
   }
@@ -163,24 +173,49 @@ export class FeishuOwnerService {
    */
   async sendTest(ownerId: string, userId = ownerId): Promise<FeishuTestMessageResult> {
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId } });
-    if (!app) throw new NotFoundException(FEISHU_NO_APP_MESSAGE);
+    if (!app) throw new NotFoundException(humanErrorBody(FEISHU_NO_APP_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.NO_APP));
     const openId = userId === ownerId ? app.ownerOpenId : (await feishuOpenIdOf(this.prisma, app, userId))?.openId;
-    if (!openId) throw new ConflictException({ code: FEISHU_NO_OWNER, message: FEISHU_NO_OWNER_MESSAGE });
+    if (!openId) {
+      throw new ConflictException(
+        withErrorKey({ code: FEISHU_NO_OWNER, message: FEISHU_NO_OWNER_MESSAGE }, FEISHU_REFUSAL_ERROR_KEYS[FEISHU_NO_OWNER]),
+      );
+    }
     if (!app.enabled) {
-      throw new ConflictException({ code: 'FEISHU_APP_OFF', message: 'This Feishu app is switched off. Switch it on to send a test message.' });
+      throw new ConflictException(
+        withErrorKey(
+          { code: 'FEISHU_APP_OFF', message: 'This Feishu app is switched off. Switch it on to send a test message.' },
+          'server.errFeishuAppOff',
+        ),
+      );
     }
     const credentials = credentialsOf(app);
     if (!credentials) {
-      throw new ConflictException({
-        code: 'FEISHU_SECRET_UNREADABLE',
-        message: 'The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message.',
-      });
+      throw new ConflictException(
+        withErrorKey(
+          {
+            code: 'FEISHU_SECRET_UNREADABLE',
+            message: 'The saved App Secret can no longer be decrypted. Enter the App Secret again to send a test message.',
+          },
+          'server.errFeishuSecretUnreadable',
+        ),
+      );
     }
-    const sent = await this.outbound.send(credentials, { receiveIdType: 'open_id', receiveId: openId }, text(FEISHU_OWNER_REPLIES.test));
+    const locale = await resolveFeishuLocale(this.prisma, userId, app.platform);
+    const sent = await this.outbound.send(
+      credentials,
+      { receiveIdType: 'open_id', receiveId: openId },
+      text(feishuOwnerReplies(locale).test),
+    );
     if (!sent.ok) {
       const lastError = `Feishu error ${sent.feishuCode ?? sent.status ?? 'unknown'}: ${sent.feishuMsg || 'no reason given'}`;
       await this.prisma.feishuApp.updateMany({ where: { id: app.id }, data: { lastError } });
-      throw new BadGatewayException({ code: 'FEISHU_SEND_FAILED', message: `Feishu did not deliver the test message (${lastError}).` });
+      throw new BadGatewayException(
+        withErrorKey(
+          { code: 'FEISHU_SEND_FAILED', message: `Feishu did not deliver the test message (${lastError}).` },
+          'server.errFeishuSendFailed',
+          { reason: lastError },
+        ),
+      );
     }
     this.logger.log(`account ${ownerId} sent a Feishu test message to its owner`);
     return { sent: true };
@@ -190,8 +225,9 @@ export class FeishuOwnerService {
    * A text message to the bot (§5.1, §5.2, §7.3): an owner code, or the owner's `disconnect`. Answers whether it was one
    * of them; anything else is left to the rest of the router.
    */
-  async handleMessage(app: FeishuOwnerApp, message: FeishuTextMessage): Promise<boolean> {
+  async handleMessage(app: FeishuOwnerApp, message: FeishuTextMessage, locale?: UiLanguage): Promise<boolean> {
     const code = codeIn(message.text);
+    const resolveReplies = async () => feishuOwnerReplies(locale ?? (await resolveFeishuLocale(this.prisma, app.ownerId, app.platform)));
     if (!code) {
       if (message.chatType === 'p2p' && message.text.trim().toLowerCase() === 'disconnect' && app.ownerOpenId && app.ownerOpenId === message.openId) {
         if (app.member) {
@@ -205,17 +241,18 @@ export class FeishuOwnerService {
           data: { ownerOpenId: null, ownerName: null },
         });
         this.logger.log(`the owner of Feishu app ${app.appId} disconnected from Feishu`);
-        await this.reply(app, message, FEISHU_OWNER_REPLIES.disconnected);
+        await this.reply(app, message, (await resolveReplies()).disconnected);
         return true;
       }
       return false;
     }
+    const replies = await resolveReplies();
     const codeHash = hashConnectCode(code);
     if (message.chatType === 'group') {
       // The group saw it: nobody may use it now.
       await this.prisma.feishuConnectCode.deleteMany({ where: { codeHash, ownerId: app.ownerId } });
       this.logger.log(`an owner code was sent to Feishu app ${app.appId} in a group; not accepted, and dropped`);
-      await this.reply(app, message, FEISHU_OWNER_REPLIES.group);
+      await this.reply(app, message, replies.group);
       return true;
     }
     const outcome = await this.claimCode(app, codeHash, message.openId);
@@ -232,13 +269,13 @@ export class FeishuOwnerService {
       if (name) {
         await this.prisma.feishuApp.updateMany({ where: { appId: app.appId, ownerOpenId: message.openId }, data: { ownerName: name } });
       }
-      await this.reply(app, message, FEISHU_OWNER_REPLIES.connected);
+      await this.reply(app, message, replies.connected);
     } else if (outcome === 'INVALID' && app.ownerOpenId === message.openId) {
       // The same event processed again, or the owner sending their used code once more: they are the owner.
-      await this.reply(app, message, app.member ? FEISHU_OWNER_REPLIES.memberConnected : FEISHU_OWNER_REPLIES.connected);
+      await this.reply(app, message, app.member ? FEISHU_OWNER_REPLIES.memberConnected : replies.connected);
     } else {
       this.logger.log(`an owner code sent to Feishu app ${app.appId} was ${outcome === 'EXPIRED' ? 'expired' : 'not valid'}`);
-      await this.reply(app, message, outcome === 'EXPIRED' ? FEISHU_OWNER_REPLIES.expired : FEISHU_OWNER_REPLIES.invalid);
+      await this.reply(app, message, outcome === 'EXPIRED' ? replies.expired : replies.invalid);
     }
     return true;
   }

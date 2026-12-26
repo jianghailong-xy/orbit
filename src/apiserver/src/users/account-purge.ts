@@ -6,6 +6,9 @@ import { fileGraceMs, offHostPruneAtFor } from '../files/file-retention';
 import { messageOf } from '../files/file-store';
 import { FilesService } from '../files/files.service';
 import { deleteAccountSandboxRows, purgeAccountSandboxes } from '../managed-runners/sandbox-account-deletion';
+import { deleteAccountServiceRows, purgeAccountServices } from '../managed-runners/service-account-deletion';
+import type { ServiceLifecycle } from '../managed-runners/service-lifecycle';
+import { SERVICE_LIFECYCLE } from '../managed-runners/service-sweep';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from '../managed-runners/sandbox-worker';
 import { PrismaService } from '../prisma/prisma.service';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
@@ -71,6 +74,7 @@ const isTeam = (owner: string) => `EXISTS (SELECT 1 FROM account team WHERE team
 const PERSON_COLUMNS: ReadonlyArray<readonly [table: string, column: string, owner?: string]> = [
   ['approval', 'decided_by_id', '(SELECT s.owner_id FROM session s WHERE s.id = t.session_id)'],
   ['attachment', 'uploaded_by_guest_id', 't.owner_id'],
+  ['dingtalk_deployment_setting', 'updated_by_id'],
   ['dispatch_pause', 'updated_by_id'],
   ['drive_direct_grant', 'owner_id'],
   ['email_outbox', 'created_by_id'],
@@ -163,6 +167,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     @Optional() private readonly leader?: ControlPlaneLeader,
     /** Null or absent: this process has no sandbox runtime, and an account that still holds a sandbox's volume waits. */
     @Optional() @Inject(SANDBOX_RUNTIME) private readonly sandboxes?: SandboxRuntime | null,
+    @Optional() @Inject(SERVICE_LIFECYCLE) private readonly services?: ServiceLifecycle | null,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -225,6 +230,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     const cutoff = new Date(now.getTime() - ACCOUNT_PURGE_GRACE_DAYS * DAY_MS);
     // Asked before anything outside the database is deleted; a close is never taken back, and step 1 asks again.
     if (!(await this.prisma.user.count({ where: { id: userId, closedAt: { lt: cutoff } } }))) return null;
+    await purgeAccountServices(this.prisma, this.services, userId);
     await purgeAccountSandboxes(this.prisma, this.sandboxes, userId);
     // The content the account's rows name, read before they go: after the commit, these are the bytes to
     // let go of. A row written after this read cannot be the account's: it is disabled, and step 3 holds it.
@@ -322,6 +328,7 @@ export class AccountPurge implements OnApplicationBootstrap, OnModuleDestroy {
     // 4. What does not cascade from `user` or `account`, children first.
     let rows = 0;
     rows += await tx.$executeRaw`DELETE FROM managed_runner WHERE owner_id = ${userId}::uuid`;
+    rows += await deleteAccountServiceRows(tx, userId);
     rows += await deleteAccountSandboxRows(tx, userId);
     rows += await tx.$executeRaw`DELETE FROM session WHERE owner_id = ${userId}::uuid`;
     rows += await tx.$executeRaw`DELETE FROM task WHERE owner_id = ${userId}::uuid`;

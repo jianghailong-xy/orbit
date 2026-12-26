@@ -1,11 +1,15 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import java.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -77,5 +81,20 @@ class LandingSessionModelTest {
         assertFalse("an older server never says Retry", attempt.retryable)
         assertFalse("…nor the push boundary", attempt.pushBoundaryPassed)
         assertNull(attempt.sourceSessionId)
+    }
+
+    /** The timed-out merge card's words in Chinese and in English: the catalog's, and a refused door with the server's reason. */
+    @Test fun theTimedOutMergeCardsWordsAreTheCatalogs() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val words = LandingSessionWords(zh)
+        assertEquals(zh.t(Projects.mergeAbandon), words.ABANDON)
+        assertEquals(zh.t(Projects.mergeRerunCheck), words.RERUN_THE_CHECK)
+        assertEquals(zh.t(Projects.mergeMoreJobsQueued, mapOf("count" to 2)), words.moreJobsQueued(3))
+        assertNotEquals(LandingSessionCopy.moreJobsQueued(3), words.moreJobsQueued(3))
+        assertEquals("Re-run failed — the runner is offline.", LandingSessionCopy.rerunFailed("the runner is offline."))
+        assertEquals("Abandon failed — gone.", LandingSessionCopy.abandonFailed("gone"))
+        assertEquals(zh.t(Projects.mergeRerunFailedWhy, mapOf("reason" to "x")), words.rerunFailed("x."))
+        // The reason the server records stays English whatever the reader reads.
+        assertEquals(LandingSessionCopy.RERUN_CHECK_REASON, words.RERUN_CHECK_REASON)
     }
 }

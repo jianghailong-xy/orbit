@@ -66,7 +66,8 @@ public struct ToolDisplay: Equatable, Sendable {
 
     /// Map a tool name + raw input + status to its display form. `id` is the toolUseId; a user-run
     /// `!`-shell command is tagged `shell-…` by the runner and rendered as a distinct "Shell" card.
-    public static func describe(name: String, input: JSONValue, status: ToolStatus, id: String) -> ToolDisplay {
+    public static func describe(name: String, input: JSONValue, status: ToolStatus, id: String,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> ToolDisplay {
         let isShell = id.hasPrefix("shell-")
 
         if isShell {
@@ -133,7 +134,7 @@ public struct ToolDisplay: Equatable, Sendable {
             return ToolDisplay(label: "apply_patch", symbol: "pencil", tone: .write,
                                summary: nil, summaryMono: false,
                                path: files.first.map(splitPath),
-                               meta: files.count > 1 ? "(files.count) files" : nil,
+                               meta: files.count > 1 ? l10n.t(OrbitL10n.Sessions.trayFiles, ["count": .number(files.count)]) : nil,
                                body: body, autoOpen: false)
 
         case "MultiEdit":
@@ -145,7 +146,7 @@ public struct ToolDisplay: Equatable, Sendable {
             return ToolDisplay(label: "MultiEdit", symbol: "pencil", tone: .write,
                                summary: nil, summaryMono: false,
                                path: input["file_path"]?.stringValue.map(splitPath),
-                               meta: "\(edits.count) edits",
+                               meta: l10n.t(OrbitL10n.Sessions.transcriptToolEdits, ["count": .text("\(edits.count)")]),
                                body: hunks.isEmpty ? .none : .diff(hunks), autoOpen: false)
 
         case "Glob":
@@ -159,7 +160,7 @@ public struct ToolDisplay: Equatable, Sendable {
                                path: nil, meta: nil, body: .none, autoOpen: false)
 
         case "TodoWrite":
-            return ToolDisplay(label: "Todos", symbol: "checklist", tone: .plain,
+            return ToolDisplay(label: l10n.t(OrbitL10n.Sessions.transcriptToolTodos), symbol: "checklist", tone: .plain,
                                summary: nil, summaryMono: false, path: nil, meta: nil,
                                body: todoBody(input["todos"]), autoOpen: false)
 
@@ -189,7 +190,7 @@ public struct ToolDisplay: Equatable, Sendable {
         // and its description; the type, tier, model and duration sit on the grey second line below
         // (see `SubagentBlock`), because a phone has no room for web's trailing meta.
         case SubagentBlock.toolName:
-            return ToolDisplay(label: SubagentBlock.label, symbol: "sparkle", tone: .agent,
+            return ToolDisplay(label: l10n.t(OrbitL10n.Sessions.approvalAgent), symbol: "sparkle", tone: .agent,
                                summary: input["description"]?.stringValue, summaryMono: false,
                                path: nil, meta: nil, body: .none, autoOpen: false)
 
@@ -209,14 +210,14 @@ public struct ToolDisplay: Equatable, Sendable {
             // meta; the card prefers the launch receipt's summary once that lands (a resumed run
             // carries no script at all). It opens to its progress; the script stays folded below.
             let script = input["script"]?.stringValue
-            return ToolDisplay(label: "Workflow", symbol: "square.stack.3d.up", tone: .agent,
+            return ToolDisplay(label: l10n.t(OrbitL10n.Sessions.transcriptToolWorkflow), symbol: "square.stack.3d.up", tone: .agent,
                                summary: TaskProgressCopy.workflowTitle(input: input, result: nil, progress: nil),
                                summaryMono: false, path: nil, meta: nil,
                                body: (script?.isEmpty == false) ? .code(script!) : .none, autoOpen: false)
 
         case "ExitPlanMode":
             let plan = input["plan"]?.stringValue
-            return ToolDisplay(label: "Plan", symbol: "list.clipboard", tone: .agent,
+            return ToolDisplay(label: l10n.t(OrbitL10n.Sessions.transcriptToolPlan), symbol: "list.clipboard", tone: .agent,
                                summary: nil, summaryMono: false, path: nil, meta: nil,
                                body: (plan?.isEmpty == false) ? .markdown(plan!) : .none, autoOpen: true)
 
@@ -225,7 +226,7 @@ public struct ToolDisplay: Equatable, Sendable {
             // result (`QuestionRecords`) — so it does not open itself; a tap replays every option.
             let questions = Approvals.parseQuestions(from: input)
             let headers = questions.compactMap(\.header).filter { !$0.isEmpty }
-            return ToolDisplay(label: "Question", symbol: "questionmark.circle", tone: .agent,
+            return ToolDisplay(label: l10n.t(OrbitL10n.Sessions.approvalQuestion), symbol: "questionmark.circle", tone: .agent,
                                summary: headers.isEmpty ? nil : headers.joined(separator: "  ·  "),
                                summaryMono: false, path: nil, meta: nil,
                                body: questions.isEmpty ? .none : .question(questions), autoOpen: false)
@@ -244,7 +245,7 @@ public struct ToolDisplay: Equatable, Sendable {
             let project = name.hasSuffix("project_create")
             let title = input["title"]?.stringValue
             let prose = input[project ? "goal" : "description"]?.stringValue
-            return ToolDisplay(label: project ? "Create project" : "Create task",
+            return ToolDisplay(label: l10n.t(project ? OrbitL10n.Sessions.approvalCreateProject : OrbitL10n.Sessions.approvalCreateTask),
                                symbol: project ? "folder.badge.plus" : "checklist", tone: .agent,
                                summary: (title?.isEmpty == false) ? title : nil, summaryMono: false,
                                path: nil, meta: nil,
@@ -255,7 +256,7 @@ public struct ToolDisplay: Equatable, Sendable {
             let tasks = Approvals.batchTasks(from: input)
             let tree = Approvals.batchTreeRows(tasks).map(\.text).joined(separator: "\n")
             let shape = Approvals.describeBatchShape(tasks)
-            return ToolDisplay(label: "Create tasks", symbol: "square.stack.3d.up", tone: .agent,
+            return ToolDisplay(label: l10n.t(OrbitL10n.Sessions.approvalCreateTasks), symbol: "square.stack.3d.up", tone: .agent,
                                summary: shape.isEmpty ? nil : shape, summaryMono: false,
                                path: nil, meta: tasks.isEmpty ? nil : "\(tasks.count)",
                                body: tree.isEmpty ? .none : .code(tree), autoOpen: false)
@@ -272,9 +273,11 @@ public struct ToolDisplay: Equatable, Sendable {
             // only in the server-computed preview — so the sentences the card shows cannot be
             // rebuilt here, and ids alone read worse than nothing.
             let note = input["note"]?.stringValue
-            return ToolDisplay(label: "Restructure dependencies", symbol: "point.3.connected.trianglepath.dotted",
+            return ToolDisplay(label: l10n.t(OrbitL10n.Sessions.transcriptToolRestructure), symbol: "point.3.connected.trianglepath.dotted",
                                tone: .agent,
-                               summary: (note?.isEmpty == false) ? note : "+\(added) / −\(ops - added) edges",
+                               summary: (note?.isEmpty == false) ? note
+                                   : l10n.t(OrbitL10n.Sessions.transcriptToolEdges,
+                                            ["added": .text("\(added)"), "removed": .text("\(ops - added)")]),
                                summaryMono: false,
                                path: nil, meta: ops == 0 ? nil : "\(ops)",
                                body: .none, autoOpen: false)

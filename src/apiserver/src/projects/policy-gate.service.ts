@@ -23,6 +23,7 @@ import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
+import { turnStateFilter } from '../sessions/session-turn-state';
 import { SessionsService } from '../sessions/sessions.service';
 import { normalizeRepoUrl } from '../wiki/wiki.service';
 import {
@@ -2133,6 +2134,9 @@ export class PolicyGateService {
       }
     }
 
+    // Last: the verdict and what it owed others are done, and this stops the turn that called.
+    await this.endGateSession(input.ownerId, actingSessionId);
+
     return {
       candidateId: committed.candidateId,
       verdict: committed.verdict,
@@ -2149,6 +2153,55 @@ export class PolicyGateService {
       ...(committed.roundsExhausted !== undefined ? { roundsExhausted: committed.roundsExhausted } : {}),
       ...(reasonDefaulted ? { reasonDefaulted: true } : {}),
     };
+  }
+
+  /**
+   * End a `POLICY_GATE` session its candidate no longer needs, as End does. Its candidate has left `PLANNING` / `JUDGING`
+   * by now, so `handlePolicyGateSessionEnded` reads nothing to retry in this end. A failure never undoes the verdict: it is
+   * logged, and `endSettledGateSessions` ends the session later.
+   */
+  private async endGateSession(ownerId: string, sessionId: string): Promise<boolean> {
+    if (!this.sessions) return false;
+    try {
+      await this.sessions.end(ownerId, sessionId);
+      return true;
+    } catch (error) {
+      this.logger.warn(`POLICY_GATE session ${sessionId} was not ended: ${(error as Error)?.message ?? error}`);
+      return false;
+    }
+  }
+
+  /**
+   * The backstop of `recordVerdict`'s end, run by the landing candidate reaper: ends every idle `POLICY_GATE` session that no
+   * unsettled candidate names. That is one whose end failed or was cut off by a restart, one a retry replaced, and one whose
+   * candidate failed without a verdict. A candidate names its session before the session exists, so none is ended early.
+   */
+  async endSettledGateSessions(): Promise<number> {
+    const idle = await this.prisma.session.findMany({
+      where: {
+        openedBy: 'POLICY_GATE',
+        ...turnStateFilter([null]),
+        startedAt: { not: null },
+        cancelRequestedAt: null,
+        deletedAt: null,
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, ownerId: true },
+    });
+    if (idle.length === 0) return 0;
+    const live = await this.prisma.projectLandingCandidate.findMany({
+      where: {
+        policySessionId: { in: idle.map((s) => s.id) },
+        state: { in: ['PREPARING', 'PLANNING', 'VERIFYING', 'JUDGING'] },
+      },
+      select: { policySessionId: true },
+    });
+    const named = new Set(live.map((c) => c.policySessionId));
+    let ended = 0;
+    for (const session of idle) {
+      if (!named.has(session.id) && await this.endGateSession(session.ownerId, session.id)) ended += 1;
+    }
+    return ended;
   }
 
   /**

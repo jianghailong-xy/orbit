@@ -410,11 +410,12 @@ public enum SessionProviderChoices {
 
     /// The formatted reason shown on an unavailable engine row, or nil when the engine can run.
     /// Greyed-out rows and region-blocked rows carry no fix arrow because no install/sign-in fixes them.
-    public static func engineReasonText(_ engine: EngineChoice) -> String? {
+    public static func engineReasonText(_ engine: EngineChoice, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let reason = engine.unavailable else { return nil }
         let greyed = engine.fixEngine == nil
         return greyed || engine.regionBlocked
-            ? reason : "\(reason)\(fixSuffix(engine.fixEngine, unavailable: reason))"
+            ? ComposerWords(l10n).word(reason)
+            : ComposerWords(l10n).reason(reason, fix: fixSuffix(engine.fixEngine, unavailable: reason))
     }
 
     /// Whether an unavailable engine row prints its reason under the engine name instead of at the

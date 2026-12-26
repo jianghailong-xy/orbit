@@ -10,20 +10,35 @@ public struct ProviderKeyEdit: Encodable, Equatable, Sendable {
     public var defaultModel: String?
     public var enabled: Bool?
 
-    public static let edit = "Edit key"
-    public static let title = "Edit key"
-    public static let name = "Name"
-    public static let apiKeyLabel = "API key"
-    public static let apiKeyPlaceholder = "Leave blank to keep the current key"
-    public static let endpoint = "Endpoint"
-    public static let defaultModelLabel = "Default model"
-    public static let on = "On"
-    public static let save = "Save"
-    public static let cancel = "Cancel"
-    public static let delete = "Delete key"
+    public static func edit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersEditKey) }
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersEditKey) }
+    public static func name(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.name) }
+    public static func apiKeyLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersApiKey) }
+    public static func apiKeyPlaceholder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersKeepCurrentKeyPlaceholder) }
+    public static func endpoint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersEndpoint) }
+    public static func defaultModelLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersDefaultModel) }
+    public static func on(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.on) }
+    public static func save(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.save) }
+    public static func cancel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.cancel) }
+    public static func delete(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersDeleteKey) }
+    public static func deleteDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersDeleteSimpleDetail) }
 
-    public static func deleteTitle(_ key: ConfiguredProvider) -> String { "Delete “\(key.label)”?" }
-    public static let deleteDetail = "Sessions can no longer use it. This can't be undone."
+    public static let edit = edit(OrbitL10n(.en))
+    public static let title = title(OrbitL10n(.en))
+    public static let name = name(OrbitL10n(.en))
+    public static let apiKeyLabel = apiKeyLabel(OrbitL10n(.en))
+    public static let apiKeyPlaceholder = apiKeyPlaceholder(OrbitL10n(.en))
+    public static let endpoint = endpoint(OrbitL10n(.en))
+    public static let defaultModelLabel = defaultModelLabel(OrbitL10n(.en))
+    public static let on = on(OrbitL10n(.en))
+    public static let save = save(OrbitL10n(.en))
+    public static let cancel = cancel(OrbitL10n(.en))
+    public static let delete = delete(OrbitL10n(.en))
+
+    public static func deleteTitle(_ key: ConfiguredProvider, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.providersDeleteSimpleTitle, ["label": .text(key.label)])
+    }
+    public static let deleteDetail = deleteDetail(OrbitL10n(.en))
 
     /// What the edit sends, or nil when nothing changed. Name and endpoint are trimmed and may not be
     /// emptied (the server refuses both); the key is sent only when one was typed.

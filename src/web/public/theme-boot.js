@@ -39,3 +39,36 @@
     }
   } catch (e) {}
 })();
+
+// This classic script runs in the head, before the splash markup is parsed.
+// Mutation observers run before rendering, so the caption is set on its first paint.
+(function () {
+  var preference;
+  try { preference = localStorage.getItem('orbit-ui-language'); } catch (e) {}
+  var language = preference === 'en' || preference === 'zh-Hans' ? preference : 'en';
+  if (preference !== 'en' && preference !== 'zh-Hans') {
+    var candidates = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''];
+    for (var i = 0; i < candidates.length; i++) {
+      var tag = candidates[i].toLowerCase();
+      if (/^zh-hant(?:-|$)|^zh-(tw|hk|mo)(?:-|$)|^en(?:-|$)/.test(tag)) break;
+      if (/^zh-hans(?:-|$)|^zh-(cn|sg)(?:-|$)|^zh$/.test(tag)) {
+        language = 'zh-Hans';
+        break;
+      }
+    }
+  }
+  document.documentElement.lang = language;
+  function paintCaption() {
+    var caption = document.querySelector('#boot .boot-cap');
+    if (!caption) return false;
+    caption.textContent = language === 'zh-Hans' ? '正在加载工作区…' : 'Loading your workspace…';
+    return true;
+  }
+  if (!paintCaption()) {
+    var observer = new MutationObserver(function () {
+      if (paintCaption()) observer.disconnect();
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', function () { observer.disconnect(); }, { once: true });
+  }
+})();

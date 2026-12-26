@@ -124,6 +124,11 @@ export const ADMINS: readonly string[] = [
   'POST /integrations/feishu/agent-setup',
   'POST /integrations/feishu/setup-sessions/:userCode/approve',
   'POST /integrations/feishu/setup-sessions/:userCode/deny',
+  'POST /owner-requests/:id/confirm-public-preview',
+  'POST /services/:id/visibility',
+  'PUT /services/:id/secrets/:name',
+  'DELETE /services/:id/secrets/:name',
+  'POST /previews/grant',
 ];
 
 /** An agent is refused these too, and a team asks for no one member there: why. */

@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.orbitd.android.cards.failureReason
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.DataKind
 import io.orbitd.android.core.auth.SessionChanged
@@ -298,7 +300,7 @@ class AccountsStore(private val session: AuthSession, private val scope: Corouti
 /** What a team says of a refusal, else the server's own sentence as it wrote it, and a reason of the client's as one. */
 internal fun teamSentence(error: Throwable): String {
     TeamAccounts.refusal(error)?.let { return it }
-    val said = failureReason(error).replaceFirstChar(Char::uppercase)
+    val said = failureReason(error, OrbitL10n(UiLanguage.EN)).replaceFirstChar(Char::uppercase)
     return if (said.lastOrNull() in setOf('.', '!', '?')) said else "$said."
 }
 

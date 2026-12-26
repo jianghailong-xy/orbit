@@ -38,6 +38,13 @@ import io.orbitd.android.BuildConfig
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.AccountSandbox
 import io.orbitd.android.core.cards.AccountSandboxes
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.UiLanguagePreference
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Auth
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
@@ -95,6 +102,7 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         "machines" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.MACHINES)
         "providers" -> TeamAdminOnly { MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS) }
         "model-routing" -> TeamAdminOnly { ModelRoutingPage(api, revision) }
+        "appearance" -> AppearanceSettingsPage(api, revision)
         "sessions" -> SessionSettingsPage(api, revision)
         "workspace" -> TeamAdminOnly { WorkspaceSettings(api, route.workspaceId, revision, back, workspaceDeleted, changed, open,
             fromSettings = fromSettings, openWorkspace = route.workspaceId?.let { id -> { openWorkspace(id) } }) }
@@ -111,50 +119,56 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
         }
         // Android only: the installed version and its updates from GitHub (iOS updates through TestFlight).
         // Build information sits here since the list lost its version line (iOS's Settings has none).
-        "about" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            about()
-            SettingsGroup(null) {
-                ListItem(
-                    headlineContent = { Text("Build information") },
-                    colors = settingsRowColors(),
-                    leadingContent = { SettingsIcon(R.drawable.ic_info) },
-                    trailingContent = {
-                        Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    },
-                    modifier = Modifier.clickable(role = Role.Button) { open(OrbitRoute(Destination.BUILD)) },
-                )
+        "about" -> {
+            val l10n = LocalOrbitL10n.current
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                about()
+                SettingsGroup(null) {
+                    ListItem(
+                        headlineContent = { Text(l10n.t(Settings.buildInformation)) },
+                        colors = settingsRowColors(),
+                        leadingContent = { SettingsIcon(R.drawable.ic_info) },
+                        trailingContent = {
+                            Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        },
+                        modifier = Modifier.clickable(role = Role.Button) { open(OrbitRoute(Destination.BUILD)) },
+                    )
+                }
+                Spacer(Modifier.height(24.dp))
             }
-            Spacer(Modifier.height(24.dp))
         }
         else -> SettingsHome(api, revision, open, logout, deviceAlerts, driveStorage, deleteAccount)
     }
 }
 
-fun settingsTitle(page: String?, record: String? = null): String = when (page) {
+fun settingsTitle(page: String?, record: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = when (page) {
     "share" -> ShareCopy.title(record?.substringBefore(':') ?: "SESSION")
-    "profile" -> "Edit profile"; "account" -> SETTINGS_PROFILE; "password" -> "Change password"
+    "profile" -> l10n.t(Settings.pageEditProfile); "account" -> l10n.t(Settings.groupProfile); "password" -> l10n.t(Settings.changePassword)
     // A pool's page and a DeepSeek key's are titled by its name once read, as iOS titles them.
     "machines-and-models" -> when {
         record?.startsWith("key:") == true -> providerKeyTitle(record.removePrefix("key:"))
         record?.startsWith("cursor-key:") == true -> providerKeyTitle(record.removePrefix("cursor-key:"))
         record != null -> poolTitle(record.substringAfter(':'))
         else -> null
-    } ?: MachinesAndModels.TITLE
-    "machines" -> MachinesAndModels.MACHINES; "providers" -> SETTINGS_PROVIDERS; "model-routing" -> ModelRouting.TITLE
-    "sessions" -> GENERAL; "workspace" -> "Workspace settings"; "sharing" -> "Shared links"; "access-tokens" -> AccessTokens.TITLE
+    } ?: l10n.t(Settings.pageMachinesAndModels)
+    "machines" -> l10n.t(Settings.groupMachines); "providers" -> l10n.t(Settings.groupProviders); "model-routing" -> l10n.t(Settings.pageModelRouting)
+    "appearance" -> l10n.t(Settings.appearance)
+    "sessions" -> l10n.t(Settings.pageGeneral); "workspace" -> l10n.t(Settings.pageWorkspaceSettings); "sharing" -> l10n.t(Settings.pageSharedLinks); "access-tokens" -> l10n.t(Settings.pageAccessTokens)
     TEAM_MEMBERS -> "Members"; TEAM_VISIBILITY -> "Visibility"; TEAM_PUSHING -> TeamAccounts.PushAsMeCopy.TITLE
-    "github" -> GithubCopy.TITLE; "sandboxes" -> AccountSandboxes.TITLE; "admin" -> "Admin"; "notifications" -> "Notifications"; "about" -> "About"; else -> "Settings"
+    "github" -> l10n.t(Settings.pageGithub); "sandboxes" -> l10n.t(Settings.pageSandboxes); "admin" -> l10n.t(Common.navAdmin); "notifications" -> l10n.t(Settings.pageNotifications); "about" -> l10n.t(Settings.pageAbout); else -> l10n.t(Settings.title)
 }
 
 /** SettingsHome.runnersValue: "3 of 4 online" — how many of the account's machines can take work right now. */
-internal fun settingsRunnersValue(runners: List<JsonObject>): String =
-    if (runners.isEmpty()) "None" else "${runners.count { it.flag("online") }} of ${runners.size} online"
+internal fun settingsRunnersValue(runners: List<JsonObject>, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+    if (runners.isEmpty()) l10n.t(Common.none) else l10n.t(Common.onlineOfTotal, mapOf("online" to runners.count { it.flag("online") }, "total" to runners.size))
 
-internal fun settingsSharedLinksValue(active: Int): String = if (active > 0) "$active active" else "None"
+internal fun settingsSharedLinksValue(active: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+    if (active > 0) l10n.t(Common.activeCount, mapOf("count" to active)) else l10n.t(Common.none)
 
 /** SettingsHome.accessTokensValue: "3 active" — the tokens that still work. */
-internal fun settingsAccessTokensValue(active: Int): String = if (active > 0) "$active active" else "None"
+internal fun settingsAccessTokensValue(active: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+    if (active > 0) l10n.t(Common.activeCount, mapOf("count" to active)) else l10n.t(Common.none)
 
 /** SettingsHome.title(.general): Personal's first row, which opens the account's five session settings, and that page's title (the
  * web nav's label). The route keeps its old id, "sessions". */
@@ -168,7 +182,7 @@ internal const val SETTINGS_RESOURCES = "Resources"
 internal const val SETTINGS_PROFILE = "Profile"
 internal const val SETTINGS_STORAGE = "Storage"
 /** SettingsHome.title(.providers): the row opening the pools' half of the Machines & models page, and that page's title. */
-internal const val SETTINGS_PROVIDERS = "Providers"
+internal val SETTINGS_PROVIDERS: String get() = OrbitL10n(UiLanguage.EN).t(Settings.groupProviders)
 /** SettingsHome.header(.workspaces): every workspace, most recently used first, and New workspace (docs/mocks/mobile-workspace-settings). */
 internal const val SETTINGS_WORKSPACES = "Workspaces"
 /** SettingsHome.openWorkspace: link at the top of a workspace's Settings page when opened from Settings Home. */
@@ -185,9 +199,9 @@ internal fun settingsWorkspacesByRecentUse(workspaces: List<JsonObject>): List<J
 }
 
 /** SettingsHome.workspaceMachineLabel: `"N machines"` when multiple machines are attached, else the primary machine's name. */
-internal fun settingsWorkspaceMachineLabel(workspace: JsonObject, runners: List<JsonObject>, managedRunnerId: String?): String? {
+internal fun settingsWorkspaceMachineLabel(workspace: JsonObject, runners: List<JsonObject>, managedRunnerId: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
     val attached = workspace["machines"] as? JsonArray
-    if (attached != null && attached.size > 1) return "${attached.size} machines"
+    if (attached != null && attached.size > 1) return l10n.t(Common.machinesCount, mapOf("count" to attached.size))
     val recommendedId = workspace.str("recommendedMachineId")?.let { rec ->
         attached?.mapNotNull { it as? JsonObject }?.firstOrNull { ObjectId.same(it.text("id"), rec) }?.str("runnerId")
     } ?: attached?.mapNotNull { it as? JsonObject }?.firstOrNull()?.str("runnerId")
@@ -198,17 +212,18 @@ internal fun settingsWorkspaceMachineLabel(workspace: JsonObject, runners: List<
 }
 
 /** SettingsHome.workspaceSubtitle: repository without scheme/suffix when known, else the machine label. */
-internal fun settingsWorkspaceSubtitle(workspace: JsonObject, runners: List<JsonObject>, managedRunnerId: String?): String? {
+internal fun settingsWorkspaceSubtitle(workspace: JsonObject, runners: List<JsonObject>, managedRunnerId: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
     val raw = workspace.str("repoUrl")?.trim().orEmpty()
     if (raw.isNotEmpty()) {
         val trimmed = raw.removePrefix("https://").removePrefix("http://").removeSuffix(".git")
         if (trimmed.isNotEmpty()) return trimmed
     }
-    return settingsWorkspaceMachineLabel(workspace, runners, managedRunnerId)
+    return settingsWorkspaceMachineLabel(workspace, runners, managedRunnerId, l10n)
 }
 
 /** SettingsHome.needsYouValue: "1 needs you", "3 need you" — null with none. */
-internal fun settingsNeedsYouValue(count: Int): String? = when { count <= 0 -> null; count == 1 -> "1 needs you"; else -> "$count need you" }
+internal fun settingsNeedsYouValue(count: Int, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+    if (count <= 0) null else l10n.t(Common.needsYouCount, mapOf("count" to count))
 
 /** SettingsCopy's hints for the Sessions page's other rows, each its row's footer there, in the web Settings page's words. */
 internal const val DEFAULT_PERMISSION_HINT = "The mode a new session starts in, unless the composer picks another. Account-wide: the mode is a property of the run, not of the workspace it runs in."
@@ -225,8 +240,8 @@ internal const val SUGGESTED_REPLIES_HINT = "When a Claude turn ends, the empty 
 
 /** The smart model selection switch, on Providers › Model routing as the web's ModelRoutingPage has it: its name doesn't say what it
  * does, so the web's hint is under it. */
-internal const val SMART_MODEL_SELECTION = "Route by tier"
-internal const val SMART_MODEL_SELECTION_HINT = "Coordinators suggest a tier for each task, and a SubAgent's size sets its own. Task runs and SubAgents run on a model of that tier from your providers. Off: tasks keep their Agent's model and SubAgents their parent session's."
+internal val SMART_MODEL_SELECTION: String get() = OrbitL10n(UiLanguage.EN).t(Settings.routeByTier)
+internal val SMART_MODEL_SELECTION_HINT: String get() = OrbitL10n(UiLanguage.EN).t(Settings.routeByTierFull)
 
 /** UserPreferences.smartModelSelection: off only for an explicit boolean false; absent, or anything else, reads as on. */
 internal fun smartModelSelection(preferences: JsonObject?): Boolean =
@@ -234,8 +249,8 @@ internal fun smartModelSelection(preferences: JsonObject?): Boolean =
 
 /** The Optimize For row, directly below Route by tier on Model routing (board docs/mocks/routing-mode-account/01-account-wide-optimize-for.png):
  * the account-wide preference `preferences.optimizeFor`, one segmented control for every Agent at once. */
-internal const val OPTIMIZE_FOR = "Optimize For"
-internal const val OPTIMIZE_FOR_DETAIL = "What to favour when a model is picked at a tier."
+internal val OPTIMIZE_FOR: String get() = OrbitL10n(UiLanguage.EN).t(Settings.optimizeFor)
+internal val OPTIMIZE_FOR_DETAIL: String get() = OrbitL10n(UiLanguage.EN).t(Settings.optimizeForDescription)
 internal val OPTIMIZE_FOR_VALUES = listOf("cost", "balance", "intelligence")
 
 /** UserPreferences.optimizeFor: one of cost, balance, intelligence; absent — or a value this build cannot read — means balance. */
@@ -279,6 +294,7 @@ internal object DeleteAccountCopy {
 @Composable
 internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord): (String, JsonPrimitive) -> Unit {
     val appearance = LocalAppearanceChanged.current
+    val uiLanguageChanged = LocalUiLanguageChanged.current
     val smartSelectionChanged = LocalSmartSelectionChanged.current
     val recapsChanged = LocalSessionRecapsChanged.current
     val translationChanged = LocalTranslationChanged.current
@@ -290,6 +306,7 @@ internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord)
             val saved = (record.value as? JsonObject)?.get("preferences") as? JsonObject
             when (key) {
                 "theme" -> appearance(saved?.text("theme")?.ifBlank { null } ?: "system")
+                "uiLanguage" -> uiLanguageChanged(UiLanguagePreference.fromStored(saved?.text("uiLanguage")).tag)
                 "modelRouting" -> smartSelectionChanged(smartModelSelection(saved))
                 "recaps" -> recapsChanged(sessionRecapsEnabled(saved))
                 "translationEnabled", "translationLanguage", "translationAgentLanguage", "translationBilingual" -> translationChanged(AccountTranslation.of(record.value as? JsonObject))
@@ -299,12 +316,42 @@ internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord)
     }
 }
 
+/** Settings → Appearance (web `AppearancePage.tsx`, iOS `AppearanceSettingsPage`): Theme and Language,
+ * both account-synced and independent of Session Translation. */
+@Composable
+private fun AppearanceSettingsPage(api: ManagementApi, revision: Long) {
+    val l10n = LocalOrbitL10n.current
+    val record = remember(api) { PersonalRecord { api.get("users/me") } }
+    PersonalRecordLifecycle(record, revision)
+    val preference = rememberPreferenceWrite(api, record)
+    val user = record.value as? JsonObject
+    val preferences = user?.get("preferences") as? JsonObject ?: JsonObject(emptyMap())
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (record.busy || record.stale || record.error != null) PersonalRecordStatus(record)
+        SettingsGroup(null, footer = l10n.t(Settings.themeDescription)) {
+            SettingsPicker(l10n.t(Settings.theme), R.drawable.ic_appearance, preferences.text("theme").ifBlank { "system" },
+                listOf("system" to l10n.t(Settings.system), "light" to l10n.t(Settings.light), "dark" to l10n.t(Settings.dark)), record.ready,
+                Modifier.settingRow("theme")) { preference("theme", JsonPrimitive(it)) }
+            SettingChangedLine("theme", user, preference)
+        }
+        SettingsGroup(null, footer = l10n.t(Settings.languageDescription)) {
+            SettingsPicker(l10n.t(Settings.language), R.drawable.ic_globe,
+                UiLanguagePreference.fromStored(preferences.text("uiLanguage")).tag,
+                UiLanguagePreference.entries.map { it.tag to if (it == UiLanguagePreference.SYSTEM) l10n.t(Settings.system) else it.displayName }, record.ready,
+                Modifier.settingRow("uiLanguage")) { preference("uiLanguage", JsonPrimitive(it)) }
+            SettingChangedLine("uiLanguage", user, preference)
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
 /** The account, then SettingsHome's groups — Personal, Resources (Storage and Sandboxes when enabled), Machines (each machine listed,
  * one tap from here, then Add machine), Integrations (GitHub), then Providers — then About (Android only: its updates) and Sign out:
  * iOS's Settings list. */
 @Composable
 private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit, logout: () -> Unit,
     deviceAlerts: () -> Boolean?, driveStorage: String?, deleteAccount: (suspend () -> Unit)? = null) {
+    val l10n = LocalOrbitL10n.current
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
@@ -331,7 +378,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     var confirmingSetup by remember { mutableStateOf(false) }
     val managedStatus = managed.shown?.status
     val managedRunnerId = managedStatus?.runnerId?.let { id -> machines.runners.firstOrNull { ObjectId.same(it.text("id"), id) }?.text("id") }
-    val managedRow = ManagedRunner.row(managedRunnerId, managedStatus)
+    val managedRow = ManagedRunner.row(managedRunnerId, managedStatus, l10n)
     fun setUp() = scope.launch {
         managed.ensure()
         managed.refusal?.let { notice.show(it); return@launch }
@@ -353,18 +400,18 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(api, revision, resumedCount) {
+    LaunchedEffect(api, revision, resumedCount, l10n.language) {
         alerts = deviceAlerts()
         // Each row's value is its own read; only an answer the server gave is shown.
         launch { machines.load() }
         launch { machinesAndModels.loadPools() }
         launch { machinesAndModels.loadShared() }
         launch {
-            try { sharedLinks = settingsSharedLinksValue(sharingLinks(api).count { it.text("state") == "ACTIVE" }) }
+            try { sharedLinks = settingsSharedLinksValue(sharingLinks(api).count { it.text("state") == "ACTIVE" }, l10n) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
         launch {
-            try { accessTokens = settingsAccessTokensValue(AccessTokens.tokens(accessTokenList(api.get("access-tokens")), AccessTokens.Tab.ACTIVE).size) }
+            try { accessTokens = settingsAccessTokensValue(AccessTokens.tokens(accessTokenList(api.get("access-tokens")), AccessTokens.Tab.ACTIVE).size, l10n) }
             catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
         launch {
@@ -377,7 +424,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         val name = user?.text("name")?.ifBlank { null } ?: user?.text("email").orEmpty()
         Column(Modifier.fillMaxWidth().clickable(enabled = user != null, role = Role.Button) { page("profile") }
-            .semantics(mergeDescendants = true) { contentDescription = "Edit profile"; stateDescription = name }
+            .semantics(mergeDescendants = true) { contentDescription = l10n.t(Settings.pageEditProfile); stateDescription = name }
             .padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box {
                 AccountAvatar(name, photo, 72.dp)
@@ -394,24 +441,21 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text("Notifications are off", style = MaterialTheme.typography.titleMedium)
-                    Text("Hear when a session finishes or an agent asks for you.", style = MaterialTheme.typography.bodySmall)
+                    Text(l10n.t(Settings.notificationsOffTitle), style = MaterialTheme.typography.titleMedium)
+                    Text(l10n.t(Settings.notificationsOffDetail), style = MaterialTheme.typography.bodySmall)
                 }
-                Button(onClick = { page("notifications") }) { Text("Turn on") }
+                Button(onClick = { page("notifications") }) { Text(l10n.t(Settings.turnOn)) }
             }
         }
         // In a team what is the person's own is headed "You", beside the group the team heads (docs/mocks/team-accounts ㉒).
-        SettingsGroup(if (team != null) "You" else SETTINGS_PERSONAL) {
+        SettingsGroup(if (team != null) "You" else l10n.t(Settings.groupPersonal)) {
             // The account's session settings are a page of their own, as on iOS (SessionSettings).
-            SettingsLink(GENERAL, R.drawable.ic_settings) { page("sessions") }
-            SettingsLink("Notifications", R.drawable.ic_bell, when (alerts) { true -> "On"; false -> "Off"; null -> "Unavailable" }) { page("notifications") }
-            SettingsPicker("Appearance", R.drawable.ic_appearance, preferences.text("theme").ifBlank { "system" },
-                listOf("system" to "System", "light" to "Light", "dark" to "Dark"), record.ready,
-                Modifier.settingRow("theme")) { preference("theme", JsonPrimitive(it)) }
-            SettingChangedLine("theme", user, preference)
-            SettingsLink(SETTINGS_PROFILE, R.drawable.ic_person) { page("account") }
-            SettingsLink("Shared links", R.drawable.ic_link, sharedLinks) { page("sharing") }
-            SettingsLink(AccessTokens.TITLE, R.drawable.ic_key, accessTokens) { page("access-tokens") }
+            SettingsLink(l10n.t(Settings.pageGeneral), R.drawable.ic_settings) { page("sessions") }
+            SettingsLink(l10n.t(Settings.pageNotifications), R.drawable.ic_bell, when (alerts) { true -> l10n.t(Common.on); false -> l10n.t(Common.off); null -> l10n.t(Common.unavailable) }) { page("notifications") }
+            SettingsLink(l10n.t(Settings.appearance), R.drawable.ic_appearance) { page("appearance") }
+            SettingsLink(l10n.t(Settings.groupProfile), R.drawable.ic_person) { page("account") }
+            SettingsLink(l10n.t(Settings.pageSharedLinks), R.drawable.ic_link, sharedLinks) { page("sharing") }
+            SettingsLink(l10n.t(Settings.pageAccessTokens), R.drawable.ic_key, accessTokens) { page("access-tokens") }
         }
         if (team != null) SettingsGroup(team.name) {
             SettingsLink("Members", R.drawable.ic_people) { page(TEAM_MEMBERS) }
@@ -420,15 +464,15 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         }
         val sandboxesAvailable = user?.flag("sandboxesAvailable") == true
         if (driveStorage != null || sandboxesAvailable) {
-            SettingsGroup(SETTINGS_RESOURCES) {
+            SettingsGroup(l10n.t(Settings.groupResources)) {
                 // Drive's Storage, with Trash a step in, only while the server has Drive on (docs/mocks/drive-mac-android-files-native ⑱).
                 driveStorage?.let { value ->
-                    SettingsLink(SETTINGS_STORAGE, R.drawable.ic_chart, value.ifEmpty { null }) { open(OrbitRoute(Destination.DRIVE_STORAGE)) }
+                    SettingsLink(l10n.t(Settings.pageStorage), R.drawable.ic_chart, value.ifEmpty { null }) { open(OrbitRoute(Destination.DRIVE_STORAGE)) }
                 }
                 if (sandboxesAvailable) {
-                    val sbStatus = AccountSandboxes.homeRowValue(AccountSandboxes.sandboxesOn(preferences), sandboxes)
+                    val sbStatus = AccountSandboxes.homeRowValue(AccountSandboxes.sandboxesOn(preferences), sandboxes, l10n)
                     SettingsLink(
-                        AccountSandboxes.TITLE,
+                        l10n.t(Settings.pageSandboxes),
                         R.drawable.ic_cloud,
                         sbStatus?.text,
                         valueColor = if (sbStatus?.active == true) Ink.green else null,
@@ -439,7 +483,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         // Machines, between Personal and Integrations: each machine as the Machines & models page draws it, one tap from here, then Add
         // machine. What needs a person is said in amber on the header.
         val needsYou = machinesAndModels.attention(machines.runners, workspaces, now, managedRow?.let { managedRunnerId }).count { it.isMachine }
-        SettingsGroup(MachinesAndModels.MACHINES, trailing = runners?.let { MachinesAndModels.settingsValue(needsYou, it) },
+        SettingsGroup(l10n.t(Settings.groupMachines), trailing = runners?.let { MachinesAndModels.settingsValue(needsYou, it, l10n) },
             trailingColor = if (needsYou > 0) Ink.amber else null) {
             managed.shown?.takeIf { manages && it.display.ensure && it.display.kind == "setup" }?.let { shown ->
                 Box(Modifier.padding(horizontal = 16.dp)) {
@@ -463,15 +507,15 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 modifier = Modifier.clickable(role = Role.Button) { adding = true })
         }
         // Integrations → GitHub, between Machines and Providers as the web's settings nav groups it (docs/github-workspace-design.md §8).
-        SettingsGroup(GithubCopy.INTEGRATIONS, footer = GithubCopy.GITHUB_ROW_HINT) {
-            SettingsLink(GithubCopy.TITLE, R.drawable.ic_github) { page("github") }
+        SettingsGroup(l10n.t(Settings.groupIntegrations), footer = GithubCopy.rowHint(l10n)) {
+            SettingsLink(l10n.t(Settings.pageGithub), R.drawable.ic_github) { page("github") }
         }
         // No header over Providers: its one row says its name (SettingsHome.header).
         SettingsGroup(null) {
             // Only once both pool lists have answered, and only what needs you: the pools have no count of their own to show.
             val poolsNeedYou = if (machinesAndModels.poolsSettled)
-                settingsNeedsYouValue(machinesAndModels.attention(runners.orEmpty(), workspaces, now).count { !it.isMachine }) else null
-            SettingsLink(SETTINGS_PROVIDERS, R.drawable.ic_cloud, poolsNeedYou, valueColor = Ink.amber) { page("providers") }
+                settingsNeedsYouValue(machinesAndModels.attention(runners.orEmpty(), workspaces, now).count { !it.isMachine }, l10n) else null
+            SettingsLink(l10n.t(Settings.groupProviders), R.drawable.ic_cloud, poolsNeedYou, valueColor = Ink.amber) { page("providers") }
         }
         // Workspaces, after Providers as on web, macOS, and iOS (docs/mocks/mobile-workspace-settings): every workspace
         // ordered by recent use with no fold, then New workspace when at least one machine exists.
@@ -479,11 +523,11 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         val newWorkspaceMachines = if (machines.loaded && manages) MachineSetup.newWorkspaceMachines(machines.runners, workspaces, now, managedStatus) else emptyList()
         if (orderedWorkspaces.isNotEmpty() || newWorkspaceMachines.isNotEmpty()) {
             var newWorkspaceMenu by remember { mutableStateOf(false) }
-            SettingsGroup(SETTINGS_WORKSPACES) {
+            SettingsGroup(l10n.t(Settings.groupWorkspaces)) {
                 orderedWorkspaces.forEach { ws ->
                     val wsId = ws.text("id")
                     val wsName = ws.text("name")
-                    val machine = settingsWorkspaceMachineLabel(ws, machines.runners, managedRunnerId)
+                    val machine = settingsWorkspaceMachineLabel(ws, machines.runners, managedRunnerId, l10n)
                     SettingsLink(wsName, R.drawable.ic_folder, machine) {
                         open(OrbitRoute(Destination.SETTINGS, "workspace", wsId, origin = Origin.LIST))
                     }
@@ -492,7 +536,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                     if (orderedWorkspaces.isNotEmpty()) HorizontalDivider()
                     Box {
                         ListItem(
-                            headlineContent = { Text(NewWorkspaceCopy.NEW_WORKSPACE, color = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(l10n.t(Settings.newWorkspace), color = MaterialTheme.colorScheme.primary) },
                             colors = settingsRowColors(),
                             leadingContent = { Icon(painterResource(R.drawable.ic_plus), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) },
                             modifier = Modifier.testTag("settings-new-workspace").clickable(role = Role.Button) {
@@ -506,7 +550,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                         )
                         OrbitDropdownMenu(newWorkspaceMenu, onDismissRequest = { newWorkspaceMenu = false }) {
                             Text(
-                                NewWorkspaceCopy.NEW_WORKSPACE_ON,
+                                NewWorkspaceCopy.newWorkspaceOn(l10n),
                                 Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -517,7 +561,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                                         Column {
                                             Text(machine.name, maxLines = 1)
                                             Text(
-                                                NewWorkspaceCopy.machineDetail(machine.workspaces, machine.online),
+                                                NewWorkspaceCopy.machineDetail(machine.workspaces, machine.online, l10n),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -536,11 +580,11 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         }
         Spacer(Modifier.height(20.dp))
         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-            SettingsLink("About", R.drawable.ic_info, BuildConfig.VERSION_NAME) { page("about") }
+            SettingsLink(l10n.t(Settings.pageAbout), R.drawable.ic_info, BuildConfig.VERSION_NAME) { page("about") }
         }
         Spacer(Modifier.height(20.dp))
         Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-            ListItem(headlineContent = { Text("Sign out", color = MaterialTheme.colorScheme.error) }, colors = settingsRowColors(),
+            ListItem(headlineContent = { Text(l10n.t(Auth.signOut), color = MaterialTheme.colorScheme.error) }, colors = settingsRowColors(),
                 leadingContent = { SettingsIcon(R.drawable.ic_sign_out, MaterialTheme.colorScheme.error) },
                 modifier = Modifier.clickable(role = Role.Button) { signingOut = true })
         }
@@ -548,7 +592,7 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
             Spacer(Modifier.height(20.dp))
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
                 ListItem(headlineContent = {
-                        Text(if (deletingAccount) DeleteAccountCopy.DELETING else DeleteAccountCopy.ROW, color = MaterialTheme.colorScheme.error)
+                        Text(if (deletingAccount) l10n.t(Settings.deletingAccount) else l10n.t(Settings.deleteAccount), color = MaterialTheme.colorScheme.error)
                     }, colors = settingsRowColors(),
                     leadingContent = {
                         if (deletingAccount) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -566,11 +610,11 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
         val ws = machines.workspacesOf(id).firstOrNull()?.text("id")
         open(OrbitRoute(Destination.DRAFT, workspaceId = ws, id = if (ws == null) id else null))
     }
-    if (signingOut) AlertDialog(onDismissRequest = { signingOut = false }, title = { Text(SETTINGS_SIGN_OUT_TITLE) },
-        confirmButton = { TextButton(onClick = { signingOut = false; logout() }) { Text("Sign out", color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { signingOut = false }) { Text("Cancel") } })
+    if (signingOut) AlertDialog(onDismissRequest = { signingOut = false }, title = { Text(l10n.t(Settings.signOutTitle)) },
+        confirmButton = { TextButton(onClick = { signingOut = false; logout() }) { Text(l10n.t(Auth.signOut), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { signingOut = false }) { Text(l10n.t(Common.cancel)) } })
     if (confirmingDelete && deleteAccount != null) AlertDialog(onDismissRequest = { confirmingDelete = false },
-        title = { Text(DeleteAccountCopy.TITLE) }, text = { Text(DeleteAccountCopy.MESSAGE) },
+        title = { Text(l10n.t(Settings.deleteAccountTitle)) }, text = { Text(l10n.t(Settings.deleteAccountMessage)) },
         confirmButton = {
             TextButton(onClick = {
                 confirmingDelete = false
@@ -580,15 +624,15 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                     deleteFailure = try { deleteAccount(); null }
                         catch (e: CancellationException) { throw e }
                         catch (e: ApiError) { e.messages.joinToString("; ").ifBlank { e.message.orEmpty() } }
-                        catch (e: Exception) { e.message ?: "Could not reach the server" }
+                        catch (e: Exception) { e.message ?: l10n.t(Settings.couldNotReachServer) }
                     deletingAccount = false
                 }
-            }) { Text(DeleteAccountCopy.CONFIRM, color = MaterialTheme.colorScheme.error) }
+            }) { Text(l10n.t(Settings.deleteAccount), color = MaterialTheme.colorScheme.error) }
         },
-        dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } })
+        dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text(l10n.t(Common.cancel)) } })
     deleteFailure?.let { reason ->
-        AlertDialog(onDismissRequest = { deleteFailure = null }, title = { Text(DeleteAccountCopy.FAILED) }, text = { Text(reason) },
-            confirmButton = { TextButton(onClick = { deleteFailure = null }) { Text("OK") } })
+        AlertDialog(onDismissRequest = { deleteFailure = null }, title = { Text(l10n.t(Settings.deleteAccountFailed)) }, text = { Text(reason) },
+            confirmButton = { TextButton(onClick = { deleteFailure = null }) { Text(l10n.t(Common.ok)) } })
     }
 }
 
@@ -596,13 +640,14 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
  * The name and photo are the header's edit card. */
 @Composable
 private fun ProfileSettingsPage(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val user = record.value as? JsonObject
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (record.busy || record.stale || record.error != null) PersonalRecordStatus(record)
-        SettingsGroup(null) { SettingsValue("Email", R.drawable.ic_mail, user?.text("email").orEmpty()) }
-        SettingsGroup(null) { SettingsLink("Change password", R.drawable.ic_password) { open(OrbitRoute(Destination.SETTINGS, "password")) } }
+        SettingsGroup(null) { SettingsValue(l10n.t(Settings.email), R.drawable.ic_mail, user?.text("email").orEmpty()) }
+        SettingsGroup(null) { SettingsLink(l10n.t(Settings.changePassword), R.drawable.ic_password) { open(OrbitRoute(Destination.SETTINGS, "password")) } }
     }
 }
 
@@ -611,6 +656,7 @@ private fun ProfileSettingsPage(api: ManagementApi, revision: Long, open: (Orbit
  * the web has them. Each is written alone the moment it moves; absent on the server means on. */
 @Composable
 private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
+    val l10n = LocalOrbitL10n.current
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
@@ -619,16 +665,16 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
     val user = record.value as? JsonObject
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (record.busy || record.stale || record.error != null) PersonalRecordStatus(record)
-        SettingsGroup(null, footer = DEFAULT_PERMISSION_HINT) {
-            SettingsPicker("Default permission", null, preferences.text("defaultPermissionMode").ifBlank { "auto" }, personalPermissions,
+        SettingsGroup(null, footer = l10n.t(Settings.defaultPermissionModeFull)) {
+            SettingsPicker(l10n.t(Settings.defaultPermission), null, preferences.text("defaultPermissionMode").ifBlank { "auto" }, personalPermissions,
                 record.ready, Modifier.settingRow("defaultPermissionMode")) { preference("defaultPermissionMode", JsonPrimitive(it)) }
             SettingChangedLine("defaultPermissionMode", user, preference)
         }
         // Settings › Translation (docs/mocks/session-translation, frame 9): one account-wide switch, absent = off, and the language
         // the owner writes and reads in, and the one agents work in, both picked from the one list.
         TranslationGroup(record.value as? JsonObject, record.ready) { key, value -> preference(key, value) }
-        SettingsGroup(null, footer = SESSION_ORCHESTRATION_HINT) {
-            SettingsSwitch("Session orchestration", on("enableOrchestration"), record.ready, Modifier.settingRow("enableOrchestration")) { preference("enableOrchestration", JsonPrimitive(it)) }
+        SettingsGroup(null, footer = l10n.t(Settings.letSessionsOrchestrateFull)) {
+            SettingsSwitch(l10n.t(Settings.sessionOrchestration), on("enableOrchestration"), record.ready, Modifier.settingRow("enableOrchestration")) { preference("enableOrchestration", JsonPrimitive(it)) }
             SettingChangedLine("enableOrchestration", user, preference)
         }
         val cardFreeCount = cardFreeTaskCreates(preferences)
@@ -639,8 +685,8 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
             SettingChangedLine("cardFreeTaskCreates", user, preference)
         }
         // The engine's guess at the next message after a Claude turn (docs/prompt-suggestions-design.md).
-        SettingsGroup(null, footer = SUGGESTED_REPLIES_HINT) {
-            SettingsSwitch(SUGGESTED_REPLIES, on("promptSuggestions"), record.ready, Modifier.settingRow("promptSuggestions")) { preference("promptSuggestions", JsonPrimitive(it)) }
+        SettingsGroup(null, footer = l10n.t(Settings.suggestedRepliesFull)) {
+            SettingsSwitch(l10n.t(Settings.suggestedReplies), on("promptSuggestions"), record.ready, Modifier.settingRow("promptSuggestions")) { preference("promptSuggestions", JsonPrimitive(it)) }
             SettingChangedLine("promptSuggestions", user, preference)
         }
         // Prompt optimizer (docs/mocks/prompt-optimizer, frame 1): under Suggested replies, off by default; a server without a DeepSeek
@@ -648,13 +694,13 @@ private fun SessionSettingsPage(api: ManagementApi, revision: Long) {
         PromptOptimizerGroup(record.value as? JsonObject, record.ready, undo = preference) { preference("promptOptimizer", JsonPrimitive(it)) }
         // The server's rolling recap on a session's list row (0418). One switch for the whole account, so turning it off holds on
         // the phone and on the web at once — the moment the server has taken the change, the lists behind Settings redraw without it.
-        SettingsGroup(null, footer = SESSION_RECAPS_HINT) {
-            SettingsSwitch(SESSION_RECAPS, sessionRecapsEnabled(preferences), record.ready, Modifier.settingRow("recaps")) { preference("recaps", JsonPrimitive(it)) }
+        SettingsGroup(null, footer = l10n.t(Settings.sessionRecapsFull)) {
+            SettingsSwitch(l10n.t(Settings.sessionRecaps), sessionRecapsEnabled(preferences), record.ready, Modifier.settingRow("recaps")) { preference("recaps", JsonPrimitive(it)) }
             SettingChangedLine("recaps", user, preference)
         }
         // The last group of the page, as on the web: one account-wide switch, off unless explicitly on.
-        SettingsGroup("Updates", footer = BETA_UPDATES_HINT) {
-            SettingsSwitch(BETA_UPDATES, betaUpdatesEnabled(preferences), record.ready, Modifier.settingRow("acceptBetaUpdates")) { preference("acceptBetaUpdates", JsonPrimitive(it)) }
+        SettingsGroup(l10n.t(Settings.updates), footer = l10n.t(Settings.betaUpdatesDescription)) {
+            SettingsSwitch(l10n.t(Settings.betaUpdates), betaUpdatesEnabled(preferences), record.ready, Modifier.settingRow("acceptBetaUpdates")) { preference("acceptBetaUpdates", JsonPrimitive(it)) }
             SettingChangedLine("acceptBetaUpdates", user, preference)
         }
     }
@@ -765,6 +811,7 @@ private fun CardFreeTaskCreatesRow(count: Int, enabled: Boolean, modifier: Modif
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TranslationGroup(user: JsonObject?, ready: Boolean, write: (String, JsonPrimitive) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val preferences = user?.get("preferences") as? JsonObject
     val unavailable = user != null && !Translation.available(user)
     val enabled = ready && !unavailable
@@ -772,28 +819,28 @@ internal fun TranslationGroup(user: JsonObject?, ready: Boolean, write: (String,
     val agentLanguage = Translation.agentLanguage(preferences)
     // Which picker's sheet is open: the preference key it writes, or null.
     var picking by remember { mutableStateOf<String?>(null) }
-    SettingsGroup(TranslationCopy.TITLE, footer = TranslationCopy.BILINGUAL_FOOTER + " " + TranslationCopy.FOOTER) {
+    SettingsGroup(l10n.t(Settings.sectionTranslation), footer = l10n.t(Settings.translationBilingualFootnote) + " " + l10n.t(Settings.translationFootnote)) {
         val on = !unavailable && Translation.enabled(preferences)
-        ListItem(headlineContent = { Text(TranslationCopy.TRANSLATE_CONVERSATIONS) }, colors = settingsRowColors(),
-            supportingContent = { Text(TranslationCopy.translateConversationsHint(agentLanguage)) },
+        ListItem(headlineContent = { Text(l10n.t(Settings.translateConversations)) }, colors = settingsRowColors(),
+            supportingContent = { Text(l10n.t(Settings.translateConversationsDescription, mapOf("language" to Translation.name(agentLanguage)))) },
             trailingContent = { Switch(checked = on, onCheckedChange = null, enabled = enabled) },
             modifier = Modifier.settingRow("translationEnabled").toggleable(value = on, enabled = enabled, role = Role.Switch) { write("translationEnabled", JsonPrimitive(it)) })
         SettingChangedLine("translationEnabled", user, write)
-        if (unavailable) Text(TranslationCopy.UNAVAILABLE, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
+        if (unavailable) Text(l10n.t(Settings.translationUnavailable), Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth()
             .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(8.dp)).padding(10.dp).testTag("translation-unavailable"),
             color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-        ListItem(headlineContent = { Text(TranslationCopy.YOUR_LANGUAGE) }, colors = settingsRowColors(),
+        ListItem(headlineContent = { Text(l10n.t(Settings.yourLanguage)) }, colors = settingsRowColors(),
             supportingContent = { Text(Translation.name(language)) },
             modifier = Modifier.settingRow("translationLanguage").clickable(enabled = enabled, role = Role.DropdownList) { picking = "translationLanguage" }.alpha(if (unavailable) 0.5f else 1f))
         SettingChangedLine("translationLanguage", user, write)
-        ListItem(headlineContent = { Text(TranslationCopy.AGENTS_WORK_IN) }, colors = settingsRowColors(),
+        ListItem(headlineContent = { Text(l10n.t(Settings.agentsWorkIn)) }, colors = settingsRowColors(),
             supportingContent = { Text(Translation.name(agentLanguage)) },
             modifier = Modifier.settingRow("translationAgentLanguage").clickable(enabled = enabled, role = Role.DropdownList) { picking = "translationAgentLanguage" }.alpha(if (unavailable) 0.5f else 1f))
         SettingChangedLine("translationAgentLanguage", user, write)
         // "Show both languages" (02-bilingual.png, mark A): only while translation is on.
         if (on) {
             val both = Translation.bilingual(preferences)
-            ListItem(headlineContent = { Text(TranslationCopy.SHOW_BOTH_LANGUAGES) }, colors = settingsRowColors(),
+            ListItem(headlineContent = { Text(l10n.t(Settings.showBothLanguages)) }, colors = settingsRowColors(),
                 trailingContent = { Switch(checked = both, onCheckedChange = null, enabled = enabled) },
                 modifier = Modifier.testTag("translation-bilingual").settingRow("translationBilingual")
                     .toggleable(value = both, enabled = enabled, role = Role.Switch) { write("translationBilingual", JsonPrimitive(it)) })
@@ -801,7 +848,7 @@ internal fun TranslationGroup(user: JsonObject?, ready: Boolean, write: (String,
         }
     }
     val key = picking ?: return
-    val (title, current) = if (key == "translationAgentLanguage") TranslationCopy.AGENTS_WORK_IN to agentLanguage else TranslationCopy.YOUR_LANGUAGE to language
+    val (title, current) = if (key == "translationAgentLanguage") l10n.t(Settings.agentsWorkIn) to agentLanguage else l10n.t(Settings.yourLanguage) to language
     ModalBottomSheet(onDismissRequest = { picking = null }) {
         Text(title, Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() },
             style = MaterialTheme.typography.titleMedium)
@@ -826,15 +873,16 @@ internal fun TranslationGroup(user: JsonObject?, ready: Boolean, write: (String,
  */
 @Composable
 internal fun PromptOptimizerGroup(user: JsonObject?, ready: Boolean, undo: (String, JsonPrimitive) -> Unit = { _, _ -> }, write: (Boolean) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val unavailable = PromptOptimizer.unavailable(user)
     val enabled = ready && !unavailable
     val on = !unavailable && PromptOptimizer.enabled(user?.get("preferences") as? JsonObject)
-    SettingsGroup(null, footer = PromptOptimizerCopy.HINT) {
-        ListItem(headlineContent = { Text(PromptOptimizerCopy.TITLE) }, colors = settingsRowColors(),
+    SettingsGroup(null, footer = l10n.t(Settings.promptOptimizerDescription)) {
+        ListItem(headlineContent = { Text(l10n.t(Settings.promptOptimizer)) }, colors = settingsRowColors(),
             trailingContent = { Switch(checked = on, onCheckedChange = null, enabled = enabled) },
             modifier = Modifier.testTag("settings-prompt-optimizer").settingRow("promptOptimizer").toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = write))
         SettingChangedLine("promptOptimizer", user, undo)
-        if (unavailable) Text(PromptOptimizerCopy.UNAVAILABLE, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+        if (unavailable) Text(l10n.t(Settings.promptOptimizerUnavailable), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
             .testTag("prompt-optimizer-unavailable"), color = Ink.amber, style = MaterialTheme.typography.bodySmall)
     }
 }

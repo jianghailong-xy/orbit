@@ -775,6 +775,7 @@ private enum DrawerMetrics {
 /// highlighted. The iPad's sidebar is this same view (`inSidebarColumn`), so the two never drift apart.
 struct NavigationDrawer: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let close: () -> Void
     /// True once any part of the drawer is on screen (open, or peeking mid-drag). While false the rows
     /// still render their static content — only the animated live cues are held back, so opening never
@@ -849,13 +850,13 @@ struct NavigationDrawer: View {
                 Button(SharedWithMe.leaveConfirm, role: .destructive) {
                     Task { leaveFailure = await model.leaveSharedSession(session) }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: { session in
                 Text(SharedWithMe.leaveMessage(session))
             }
-            .alert("Couldn\u{2019}t leave", isPresented: Binding(
+            .alert(l10n.t(OrbitL10n.Sessions.listLeaveFailed), isPresented: Binding(
                 get: { leaveFailure != nil }, set: { if !$0 { leaveFailure = nil } })) {
-                Button("OK", role: .cancel) {}
+                Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) {}
             } message: {
                 Text(leaveFailure ?? "")
             }
@@ -953,7 +954,7 @@ struct NavigationDrawer: View {
         } label: {
             label()
         }
-        .accessibilityLabel("Search sessions")
+        .accessibilityLabel(l10n.t(OrbitL10n.Common.searchSessions))
         .keyboardShortcut("k", modifiers: .command)
     }
 
@@ -994,7 +995,7 @@ struct NavigationDrawer: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "square.and.pencil")
-                    Text("New session")
+                    Text(l10n.t(OrbitL10n.Common.newSession))
                 }
                 .font(.orbitControl.weight(.semibold))
                 .foregroundStyle(.white)
@@ -1020,7 +1021,7 @@ struct NavigationDrawer: View {
                 DrawerCircleGlyph(systemName: AppSection.settings.systemImage, raised: true)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(AppSection.settings.title)
+            .accessibilityLabel(AppSection.settings.title(l10n: l10n))
         }
         .padding(.horizontal, DrawerMetrics.hInset)
         .padding(.bottom, 8)
@@ -1031,7 +1032,7 @@ struct NavigationDrawer: View {
     @ViewBuilder
     private var newSessionBlockedNote: some View {
         if model.newSessionTarget == nil, model.agents?.listPresentation == .failed {
-            Text("New sessions need a connection to Orbit.")
+            Text(l10n.t(OrbitL10n.Common.newSessionsNeedConnection))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, DrawerMetrics.hInset + 6)
@@ -1064,7 +1065,7 @@ struct NavigationDrawer: View {
                     Image(systemName: section.systemImage)
                         .frame(width: 24)
                         .foregroundStyle(selected ? Color.accentColor : .primary)
-                    Text(section.title)
+                    Text(section.title(l10n: l10n))
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
@@ -1089,7 +1090,7 @@ struct NavigationDrawer: View {
                     Image(systemName: AppSection.projects.systemImage)
                         .frame(width: 24)
                         .foregroundStyle(selected ? Color.accentColor : .primary)
-                    Text(AppSection.projects.title)
+                    Text(AppSection.projects.title(l10n: l10n))
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
@@ -1119,7 +1120,7 @@ struct NavigationDrawer: View {
                     Image(systemName: AppSection.wiki.systemImage)
                         .frame(width: 24)
                         .foregroundStyle(selected ? Color.accentColor : .primary)
-                    Text(AppSection.wiki.title)
+                    Text(AppSection.wiki.title(l10n: l10n))
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
@@ -1127,7 +1128,7 @@ struct NavigationDrawer: View {
                         Text("\(waiting)")
                             .font(.orbitMeta.weight(.semibold))
                             .foregroundStyle(.orange)
-                            .accessibilityLabel(WikiCopy.waitingOnYou(waiting))
+                            .accessibilityLabel(WikiCopy.waitingOnYou(waiting, l10n: l10n))
                     }
                 }
             }
@@ -1158,10 +1159,10 @@ struct NavigationDrawer: View {
                                     .frame(width: 10, height: 10)
                                     .background(Circle().fill(Color(uiColor: .systemBackground)).frame(width: 14, height: 14))
                                     .offset(x: 3, y: 3)
-                                    .accessibilityLabel("A scheduled run is running")
+                                    .accessibilityLabel(l10n.t(OrbitL10n.Common.scheduledRunRunning))
                             }
                         }
-                    Text(AppSection.scheduled.title)
+                    Text(AppSection.scheduled.title(l10n: l10n))
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
@@ -1171,7 +1172,7 @@ struct NavigationDrawer: View {
                             .foregroundStyle(.white)
                             .frame(minWidth: 18, minHeight: 18)
                             .background(Color.red, in: Circle())
-                            .accessibilityLabel("\(needs) need you")
+                            .accessibilityLabel(l10n.t(OrbitL10n.Common.needsYouCount, ["count": .number(needs)]))
                     }
                 }
             }
@@ -1190,7 +1191,7 @@ struct NavigationDrawer: View {
             // New workspace on any machine (docs/mocks/new-workspace-form/02-apple-entry, owner A): the + at the
             // group's trailing edge, a menu of machines or the one machine's page.
             HStack(spacing: 8) {
-                Text(AppSection.agents.title)
+                Text(AppSection.agents.title(l10n: l10n))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -1220,7 +1221,7 @@ struct NavigationDrawer: View {
     private var projectRows: some View {
         let open = model.projects?.drawerProjects(coordinators: model.projectCoordinators) ?? []
         if !open.isEmpty {
-            drawerGroupLabel(AppSection.projects.title, count: open.count)
+            drawerGroupLabel(AppSection.projects.title(l10n: l10n), count: open.count)
             ForEach(open) { project in
                 projectRow(project)
             }
@@ -1247,7 +1248,7 @@ struct NavigationDrawer: View {
                     case .running:
                         if live {
                             SpinnerGlyph(color: .secondary)
-                                .accessibilityLabel("Running")
+                                .accessibilityLabel(l10n.t(OrbitL10n.Common.running))
                         }
                     case .idle:
                         EmptyView()
@@ -1366,7 +1367,7 @@ struct NavigationDrawer: View {
                     HStack(spacing: 12) {
                         Image(systemName: machine.isManaged ? "cloud" : "folder.badge.plus")
                             .frame(width: 24)
-                        Text(MachineSetupCopy.setupTitle(machine: machine.name))
+                        Text(MachineSetupCopy.setupTitle(machine: machine.name, l10n: l10n))
                             .lineLimit(1)
                         Spacer(minLength: 0)
                     }
@@ -1390,8 +1391,8 @@ struct NavigationDrawer: View {
                     .frame(width: 24)
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Can't reach Orbit")
-                    Text("Couldn't load workspaces")
+                    Text(l10n.t(OrbitL10n.Sessions.listUnreachable))
+                    Text(l10n.t(OrbitL10n.Common.couldNotLoadWorkspaces))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
@@ -1399,7 +1400,7 @@ struct NavigationDrawer: View {
                 if agents.loading {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button("Retry") { Task { await model.loadAgentsThenLand() } }
+                    Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.loadAgentsThenLand() } }
                         .font(.subheadline.weight(.semibold))
                         .buttonStyle(.borderless)
                 }
@@ -1420,7 +1421,7 @@ struct NavigationDrawer: View {
             pill(selected: selected) {
                 WorkspaceNavigationRow(
                     agent: agent,
-                    runnerLabel: agents.runnerLabel(agent.recommendedRunnerID),
+                    runnerLabel: agents.runnerLabel(agent.recommendedRunnerID, l10n: l10n),
                     selected: selected,
                     offline: offline,
                     running: live && model.runningWorkspaceIDs.contains(agent.id),
@@ -1449,7 +1450,7 @@ struct NavigationDrawer: View {
                 Button {
                     Task { await model.managedRunner?.wake(for: agent) }
                 } label: {
-                    Label("Wake Machine", systemImage: "bolt")
+                    Label(l10n.t(OrbitL10n.Common.wakeMachine), systemImage: "bolt")
                 }
                 .disabled(model.managedRunner?.acting == true)
             case .newSession:
@@ -1457,7 +1458,7 @@ struct NavigationDrawer: View {
                     open(.workspace(agentID: agent.id))
                     model.newSessionInCurrentAgent()
                 } label: {
-                    Label("New Session", systemImage: "plus")
+                    Label(l10n.t(OrbitL10n.Sessions.folderNewSession), systemImage: "plus")
                 }
             case .divider:
                 Divider()
@@ -1466,14 +1467,14 @@ struct NavigationDrawer: View {
                     close()
                     model.nav.openWorkspaceSettings(agent.id, opensAddMachine: true)
                 } label: {
-                    Label("Add Machine…", systemImage: "desktopcomputer")
+                    Label(l10n.t(OrbitL10n.Common.addMachineEllipsis), systemImage: "desktopcomputer")
                 }
             case .settings:
                 Button {
                     close()
                     model.nav.openWorkspaceSettings(agent.id)
                 } label: {
-                    Label("Settings…", systemImage: "gearshape")
+                    Label(l10n.t(OrbitL10n.Sessions.listSettingsEllipsis), systemImage: "gearshape")
                 }
             }
         }
@@ -1532,6 +1533,7 @@ private struct DrawerToggle: ViewModifier {
 /// The hamburger, carrying how many are waiting on you (the owner, 2026-11-15,
 /// docs/mocks/needs-you-capsule/12-once): the resident count, now that a notice of each says it once.
 private struct DrawerToggleButton: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let open: () -> Void
 
@@ -1552,8 +1554,8 @@ private struct DrawerToggleButton: View {
                     }
                 }
         }
-        .accessibilityLabel("Open navigation")
-        .accessibilityValue(waiting > 0 ? "\(waiting) waiting on you" : "")
+        .accessibilityLabel(l10n.t(OrbitL10n.Common.openNavigation))
+        .accessibilityValue(waiting > 0 ? l10n.t(OrbitL10n.Common.waitingOnYou, ["count": .number(waiting)]) : "")
     }
 
     /// The count drawn on the glyph: on iOS 26 the toolbar item's badge carries it instead.
@@ -1576,6 +1578,7 @@ private struct DrawerToggleButton: View {
 /// the detail intermittently landed on the "Select a session" empty state). The created session is
 /// still registered into the agent list, so it is there (and selectable) once you back out to it.
 private struct AgentComposePage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     /// The agent this draft is composing for — carried by the frame showing it, so the page renders
     /// what the stack says rather than reading a second selection that could have moved on.
@@ -1603,7 +1606,7 @@ private struct AgentComposePage: View {
             .id(newSessionDraftIdentity(agent, folderID: folderID))
             .navigationBarTitleDisplayMode(.inline)
         } else {
-            ContentUnavailableView("Select a workspace", systemImage: "folder")
+            ContentUnavailableView(l10n.t(OrbitL10n.Sessions.listSelectWorkspace), systemImage: "folder")
                 .navigationBarTitleDisplayMode(.inline)
         }
     }

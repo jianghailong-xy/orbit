@@ -146,6 +146,19 @@ class RealtimeStore(
         directoryLanded.first { it >= asked }
     }
     fun refreshSession() { sessionRevision.update { it + 1 } }
+    /** Reads the open conversation's tail page again for its [EventPage.markers] alone. The stream carries events and never
+     * markers, so a card its door served after the page was read has no place until this lands. The events and the frontier the
+     * stream resumes from are left as they are. */
+    suspend fun refreshMarkers(handle: SessionHandle, sessionId: String) {
+        val focus = selection.value
+        if (!current(handle) || focus.handle !== handle || focus.id != sessionId) return
+        val page = rest.page(handle, sessionId)
+        updateSession(handle, focus) { session ->
+            if (session.accessDenied || !session.transcript.seeded) session
+            else session.copy(transcript = session.transcript.copy(markers = TimelineMarker.merge(
+                session.transcript.markers, page.markers, hasOlder = session.transcript.hasMore)))
+        }
+    }
     /** Mutations check the live inputs too: collectors may not yet have withdrawn `fresh`. */
     fun canAct(handle: SessionHandle, sessionId: String): Boolean {
         val focus = selection.value

@@ -17,6 +17,7 @@ import {
   type DriveChatRow,
 } from '@orbit/shared';
 import { api } from '../api';
+import { englishTranslator, type Translator } from './locale';
 import { compatibleUuid } from './uuid';
 import { routeId } from './idCodec';
 import {
@@ -34,26 +35,31 @@ import {
 
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
-export const DRIVE_CHAT_PLACEHOLDER = 'Ask about your files';
+export const DRIVE_CHAT_PLACEHOLDER = englishTranslator.t('drive.chatPlaceholder');
 /** Shown under the empty state of a new chat while its box is empty; a press fills the box and sends nothing (board ②). */
 export const DRIVE_CHAT_EXAMPLES = [
-  'Sort these receipts into Receipts 2026 by month',
-  'What’s taking up the most space?',
-  'Find the lease and tell me when the notice period ends',
+  englishTranslator.t('drive.chatExample1'),
+  englishTranslator.t('drive.chatExample2'),
+  englishTranslator.t('drive.chatExample3'),
 ] as const;
-export const DRIVE_CHAT_HISTORY = 'Drive chats';
-export const DRIVE_CHAT_NO_HISTORY = 'No Drive chats yet';
-export const DRIVE_CHAT_UPDATED = 'Drive updated';
+export const driveChatExamples = (t: Translator['t'] = englishTranslator.t): readonly string[] => [
+  t('drive.chatExample1'),
+  t('drive.chatExample2'),
+  t('drive.chatExample3'),
+];
+export const DRIVE_CHAT_HISTORY = englishTranslator.t('drive.chatHistory');
+export const DRIVE_CHAT_NO_HISTORY = englishTranslator.t('drive.chatNoHistory');
+export const DRIVE_CHAT_UPDATED = englishTranslator.t('drive.chatUpdated');
 /**
  * The grey line under the box (board drive-chat 03 ② ④, owner Q3 A): what a message carries — the folder open and the
  * rows selected — as `In Scans`, `In Scans · 3 files selected`; the top level names no folder. Null when there is nothing to say.
  */
-export function driveChatScope(attachments: WikiChatAttachments): string | null {
+export function driveChatScope(attachments: WikiChatAttachments, t: Translator['t'] = englishTranslator.t): string | null {
   const { page } = wikiChatShown(attachments);
   const n = wikiChatShownFiles(attachments)?.ids.length ?? 0;
-  const selected = n === 0 ? null : `${n} ${n === 1 ? 'file' : 'files'} selected`;
+  const selected = n === 0 ? null : t('drive.chatScopeFilesSelected', { count: n });
   if (page?.kind !== 'folder' || page.folderId === null) return selected;
-  const where = `In ${page.label}`;
+  const where = t('drive.chatScopeInFolder', { folder: page.label });
   return selected ? `${where} · ${selected}` : where;
 }
 
@@ -140,9 +146,12 @@ export function driveChatToOpen(chats: readonly WikiChatRow[] | null | undefined
 }
 
 /** The round button (board ⑤): the Wiki's four looks, its green check read as the drive's. */
-export function driveChatFab(counts: WikiChatFabCounts | null | undefined): ReturnType<typeof wikiChatFab> {
+export function driveChatFab(
+  counts: WikiChatFabCounts | null | undefined,
+  t: Translator['t'] = englishTranslator.t,
+): ReturnType<typeof wikiChatFab> {
   const fab = wikiChatFab(counts);
-  return fab.state === 'updated' ? { ...fab, label: DRIVE_CHAT_UPDATED } : fab;
+  return fab.state === 'updated' ? { ...fab, label: t('drive.chatUpdated') } : fab;
 }
 
 // ── Sending ─────────────────────────────────────────────────────────────────────────────────────
@@ -204,8 +213,10 @@ export type DriveChatFrame =
 /** The sentence the server gave for a FAILED state, which names the cause last: `(CODE: message)`. */
 const failedReason = (message: string): string => /\([A-Z0-9_]+: (.+)\)\.?$/su.exec(message)?.[1] ?? message;
 
-export function driveChatFrame(cloud: Pick<DriveChatCloud, 'state' | 'runnerId' | 'reason'>): DriveChatFrame {
-  const copy = DRIVE_CHAT_CLOUD_COPY;
+export function driveChatFrame(
+  cloud: Pick<DriveChatCloud, 'state' | 'runnerId' | 'reason'>,
+  t: Translator['t'] = englishTranslator.t,
+): DriveChatFrame {
   // The Orbit Cloud machine page, where Retry and the engines' sign-in are.
   const machine = cloud.runnerId ? `/settings/machines/${routeId(cloud.runnerId)}` : null;
   const open = (label: string): DriveChatFrameAction | null => (machine ? { label, to: machine, button: false } : null);
@@ -215,25 +226,34 @@ export function driveChatFrame(cloud: Pick<DriveChatCloud, 'state' | 'runnerId' 
     case 'ASLEEP':
       return { kind: 'composer', asleep: true };
     case 'OFF':
-      return { kind: 'message', title: copy.off, body: null, action: null };
+      return { kind: 'message', title: t('drive.chatCloudOff'), body: null, action: null };
     case 'UNAVAILABLE':
-      return { kind: 'message', title: copy.unavailable, body: null, action: null };
+      return { kind: 'message', title: t('drive.chatCloudUnavailable'), body: null, action: null };
     case 'UPDATING':
-      return { kind: 'message', title: copy.updating, body: null, action: null };
+      return { kind: 'message', title: t('drive.chatCloudUpdating'), body: null, action: null };
     case 'NO_MODEL':
-      return { kind: 'message', title: copy.noModelTitle, body: copy.noModelBody, action: open(copy.addModel) };
+      return {
+        kind: 'message',
+        title: t('drive.chatCloudNoModelTitle'),
+        body: t('drive.chatCloudNoModelBody'),
+        action: open(t('drive.chatCloudAddModel')),
+      };
     case 'NOT_PROVISIONED':
       return {
         kind: 'message',
-        title: copy.notProvisionedTitle,
-        body: copy.notProvisionedBody,
-        action: { label: copy.setUp, to: '/settings/machines/managed', button: true },
+        title: t('drive.chatCloudNotProvisionedTitle'),
+        body: t('drive.chatCloudNotProvisionedBody'),
+        action: { label: t('drive.chatCloudSetUp'), to: '/settings/machines/managed', button: true },
       };
     case 'FAILED': {
       const message = cloud.reason?.message ?? '';
       const removed = /Orbit Cloud is DELETING/u.test(message);
-      const title = removed ? copy.deletingTitle : /Orbit Cloud is FENCING/u.test(message) ? copy.fencingTitle : copy.failedTitle;
-      return { kind: 'message', title, body: message ? failedReason(message) : null, action: removed ? null : open(copy.openCloud) };
+      const title = removed
+        ? t('drive.chatCloudDeleting')
+        : /Orbit Cloud is FENCING/u.test(message)
+          ? t('drive.chatCloudFencing')
+          : t('drive.chatCloudFailed');
+      return { kind: 'message', title, body: message ? failedReason(message) : null, action: removed ? null : open(t('drive.chatCloudOpen')) };
     }
   }
 }

@@ -5,17 +5,17 @@ import { RightOutlined } from '@ant-design/icons';
 import { WikiEmpty } from './WikiCards';
 import { WikiContentsButton } from './WikiDirectory';
 import { wikiArticleIndexQuery, wikiDocIndexQuery } from '../lib/queries';
-import { WIKI_TITLE, wikiSpacePath } from '../lib/wiki';
+import { wikiSpacePath } from '../lib/wiki';
 import {
-  WIKI_AZ_INDEX,
   WIKI_INDEX_LETTERS,
-  WIKI_NO_ARTICLES,
   wikiArticlePath,
   wikiIndexGroups,
   wikiIndexMeta,
   wikiIndexSummary,
 } from '../lib/wikiArticles';
 import { wikiDocsIndexGroups, wikiDocsIndexMeta, wikiDocsIndexPath, wikiDocsIndexSummary, type WikiDocsIndexItem } from '../lib/wikiDocs';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * The A–Z index (criterion 10, mocks 15 ④⑤, 16 ②; by document since its second revision, mocks 27 ③④,
@@ -28,6 +28,7 @@ import { wikiDocsIndexGroups, wikiDocsIndexMeta, wikiDocsIndexPath, wikiDocsInde
  * `mandarinToLatin`), and the two are held to one list of cases in the shared fixture.
  */
 export function WikiIndexPage({ spaceId, spaceSlug }: { spaceId: string; spaceSlug: string }) {
+  useLocale();
   const docIndex = useQuery(wikiDocIndexQuery(spaceId));
   // A space with a confirmed plan indexes its documents and their sections (mock 27 ③④); before one, its articles.
   if (docIndex.data?.plan) return <WikiDocsIndexPage items={docIndex.data.items} spaceSlug={spaceSlug} />;
@@ -35,6 +36,7 @@ export function WikiIndexPage({ spaceId, spaceSlug }: { spaceId: string; spaceSl
 }
 
 function WikiArticlesIndex({ spaceId, spaceSlug }: { spaceId: string; spaceSlug: string }) {
+  useLocale();
   const index = useQuery(wikiArticleIndexQuery(spaceId));
   const items = useMemo(() => index.data?.items ?? [], [index.data]);
   const groups = useMemo(() => wikiIndexGroups(items), [items]);
@@ -44,15 +46,15 @@ function WikiArticlesIndex({ spaceId, spaceSlug }: { spaceId: string; spaceSlug:
     <div className="wk-az-page">
       <div className="wk-art-crumbrow">
         <div className="wk-crumb">
-          <Link to={wikiSpacePath(spaceSlug)}>{WIKI_TITLE}</Link>
+          <Link to={wikiSpacePath(spaceSlug)}>{currentTranslator().t('wiki.title')}</Link>
           <RightOutlined className="ic" />
-          <span>{WIKI_AZ_INDEX}</span>
+          <span>{currentTranslator().t('wiki.azIndex')}</span>
         </div>
         <WikiContentsButton />
       </div>
-      <h1 className="t-title">{WIKI_AZ_INDEX}</h1>
+      <h1 className="t-title">{currentTranslator().t('wiki.azIndex')}</h1>
       <div className="t-meta">{wikiIndexSummary(items.length)}</div>
-      <nav className="wk-az-bar" aria-label={WIKI_AZ_INDEX}>
+      <nav className="wk-az-bar" aria-label={currentTranslator().t('wiki.azIndex')}>
         {WIKI_INDEX_LETTERS.map((letter) =>
           present.has(letter) ? (
             <button
@@ -69,7 +71,7 @@ function WikiArticlesIndex({ spaceId, spaceSlug }: { spaceId: string; spaceSlug:
           ),
         )}
       </nav>
-      {index.isSuccess && items.length === 0 && <WikiEmpty>{WIKI_NO_ARTICLES}</WikiEmpty>}
+      {index.isSuccess && items.length === 0 && <WikiEmpty>{currentTranslator().t('wiki.noArticles')}</WikiEmpty>}
       {groups.map((group) => (
         <section className="wk-az-g" key={group.letter} id={`wk-az-${group.letter}`}>
           <h2>
@@ -91,21 +93,22 @@ function WikiArticlesIndex({ spaceId, spaceSlug }: { spaceId: string; spaceSlug:
 
 /** The index by document (mock 27 ③④): documents in bold with their number and category, sections with where they are. */
 function WikiDocsIndexPage({ items, spaceSlug }: { items: readonly WikiDocsIndexItem[]; spaceSlug: string }) {
+  useLocale();
   const groups = useMemo(() => wikiDocsIndexGroups(items), [items]);
   const present = new Set(groups.map((group) => group.letter));
   return (
     <div className="wk-az-page wk-az-docs">
       <div className="wk-art-crumbrow">
         <div className="wk-crumb">
-          <Link to={wikiSpacePath(spaceSlug)}>{WIKI_TITLE}</Link>
+          <Link to={wikiSpacePath(spaceSlug)}>{currentTranslator().t('wiki.title')}</Link>
           <RightOutlined className="ic" />
-          <span>{WIKI_AZ_INDEX}</span>
+          <span>{currentTranslator().t('wiki.azIndex')}</span>
         </div>
         <WikiContentsButton />
       </div>
-      <h1 className="t-title">{WIKI_AZ_INDEX}</h1>
+      <h1 className="t-title">{currentTranslator().t('wiki.azIndex')}</h1>
       <div className="t-meta">{wikiDocsIndexSummary(items)}</div>
-      <nav className="wk-az-bar" aria-label={WIKI_AZ_INDEX}>
+      <nav className="wk-az-bar" aria-label={currentTranslator().t('wiki.azIndex')}>
         {WIKI_INDEX_LETTERS.map((letter) =>
           present.has(letter) ? (
             <button type="button" key={letter} onClick={() => document.getElementById(`wk-az-${letter}`)?.scrollIntoView({ block: 'start' })}>

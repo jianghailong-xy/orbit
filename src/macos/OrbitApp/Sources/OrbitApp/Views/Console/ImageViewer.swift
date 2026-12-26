@@ -200,6 +200,7 @@ struct ImagePagerView: View {
     /// presented without a store in its environment.
     @Environment(AttachmentImageStore.self) private var store: AttachmentImageStore?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
 
     @State private var index: Int
     @State private var pageDX: CGFloat = 0      // live horizontal paging drag
@@ -369,7 +370,7 @@ struct ImagePagerView: View {
         // image could only be shrunk by closing the viewer. While zoomed, the pinch is ours to zoom out.
         .interactiveDismissDisabled(zoomed)
         .onChange(of: notice) { _, new in
-            if let new { AccessibilityNotification.Announcement(new.message).post() }
+            if let new { AccessibilityNotification.Announcement(l10n.t(new.saved ? OrbitL10n.Sessions.transcriptPhotoSaved : OrbitL10n.Sessions.transcriptPhotoSaveFailed)).post() }
         }
         .onChange(of: index) { _, new in inset?.onPage(new) }
     }
@@ -411,7 +412,7 @@ struct ImagePagerView: View {
                 if let img = store.image(for: attachmentID) {
                     pageBody(img, isCurrent: isCurrent, size: size)
                 } else if let expired = store.expiry(attachmentID) {
-                    Text(EvidenceFiles.expiredLine(expired.expiredAt))
+                    Text(l10n.expiredLine(expired.expiredAt))
                         .font(.orbitProse).foregroundStyle(.white.opacity(0.6))
                 } else if store.isNotImage(attachmentID) {
                     // The answer is in and there is no picture: a spinner would wait for ever.
@@ -458,7 +459,8 @@ struct ImagePagerView: View {
                 .background(.white.opacity(0.16), in: Capsule())
                 .padding(.bottom, 30)
                 .opacity(1 - dismissProgress)
-                .accessibilityLabel("Image \(index + 1) of \(images.count)")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptImageOf,
+                                           ["index": .text("\(index + 1)"), "count": .text("\(images.count)")]))
         }
     }
 
@@ -484,20 +486,20 @@ struct ImagePagerView: View {
             if let image = menuImage {
                 VStack(spacing: 8) {
                     VStack(spacing: 0) {
-                        menuRow("Save to Photos") {
-                            Task { await saveToPhotos(image) { notice = SaveNotice(saved: $0) } }
+                        menuRow(l10n.t(OrbitL10n.Sessions.transcriptPhotoSave)) {
+                            Task { await saveToPhotos(image, l10n: l10n) { notice = SaveNotice(saved: $0) } }
                         }
                         menuDivider
-                        menuRow("Copy") {
+                        menuRow(l10n.t(OrbitL10n.Sessions.ownerRequestStepCopy)) {
                             UIPasteboard.general.image = image
                             PlatformHaptics.success()
                         }
                         menuDivider
-                        menuRow("Share…") { shareImage(image) }
+                        menuRow(l10n.t(OrbitL10n.Sessions.listShareEllipsis)) { shareImage(image) }
                     }
                     .background(Self.menuFill, in: Self.menuGroupShape)
                     .clipShape(Self.menuGroupShape)
-                    menuRow("Cancel", weight: .semibold) {}
+                    menuRow(l10n.t(OrbitL10n.Common.cancel), weight: .semibold) {}
                         .background(Self.menuFill, in: Self.menuGroupShape)
                         .clipShape(Self.menuGroupShape)
                 }
@@ -543,7 +545,6 @@ struct ImagePagerView: View {
     private struct SaveNotice: Equatable {
         let saved: Bool
         let id = UUID()
-        var message: String { saved ? "Saved to Photos" : "Couldn't Save Image" }
     }
 
     /// The card a save leaves at the top of the viewer — the look of `ToastHost`'s, which can't show
@@ -557,7 +558,7 @@ struct ImagePagerView: View {
                         .font(.title3)
                         .foregroundStyle(notice.saved ? Color.green : Color.red)
                         .accessibilityHidden(true)
-                    Text(notice.message)
+                    Text(l10n.t(notice.saved ? OrbitL10n.Sessions.transcriptPhotoSaved : OrbitL10n.Sessions.transcriptPhotoSaveFailed))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 18)
@@ -609,14 +610,14 @@ private func shareImage(_ image: UIImage) {
 /// (`NSPhotoLibraryAddUsageDescription` in Info.plist). A refusal gets the way to Settings rather than
 /// nothing, since it's the one failure the user can fix.
 @MainActor
-private func saveToPhotos(_ image: UIImage, onSaved: @escaping (Bool) -> Void) async {
+private func saveToPhotos(_ image: UIImage, l10n: OrbitL10n, onSaved: @escaping (Bool) -> Void) async {
     let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
     guard status == .authorized || status == .limited else {
-        let alert = UIAlertController(title: "Can't Save to Photos",
-                                      message: "Allow Orbit to add photos in Settings.",
+        let alert = UIAlertController(title: l10n.t(OrbitL10n.Sessions.transcriptPhotoDenied),
+                                      message: l10n.t(OrbitL10n.Sessions.transcriptPhotoAllow),
                                       preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Open Settings", style: .default) { _ in
+        alert.addAction(UIAlertAction(title: l10n.t(OrbitL10n.Common.cancel), style: .cancel))
+        alert.addAction(UIAlertAction(title: l10n.t(OrbitL10n.Sessions.transcriptPhotoSettings), style: .default) { _ in
             if let url = URL(string: UIApplication.openSettingsURLString) {
                 UIApplication.shared.open(url)
             }
@@ -688,6 +689,7 @@ struct MacImagePreviewSheet: View {
     let onDismiss: (() -> Void)?
     @Environment(AttachmentImageStore.self) private var envStore: AttachmentImageStore?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
 
     @State private var index: Int
     /// The scale and offset the reader set; nil until they zoom or move it, when the picture rests where
@@ -835,8 +837,8 @@ struct MacImagePreviewSheet: View {
         .buttonStyle(.plain)
         .focusEffectDisabled()
         .keyboardShortcut(.cancelAction)
-        .help("Close")
-        .accessibilityLabel("Close")
+        .help(l10n.t(OrbitL10n.Common.close))
+        .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
     }
 
     /// The web's footer: the position and the title above a pill of zoom controls.
@@ -863,7 +865,7 @@ struct MacImagePreviewSheet: View {
                 let s = restingScale(g)
                 let actual = abs(s - 1) < 0.001
                 HStack(spacing: 4) {
-                    zoomButton("minus.magnifyingglass", label: "Zoom out", key: "-", disabled: s <= g.minScale + 0.001) {
+                    zoomButton("minus.magnifyingglass", label: l10n.t(OrbitL10n.Settings.zoomOut), key: "-", disabled: s <= g.minScale + 0.001) {
                         zoom(g, to: s / LightboxGeometry.step)
                     }
                     Button("\(Int((s * 100).rounded()))%") { toggleActualSize(g) }
@@ -873,8 +875,8 @@ struct MacImagePreviewSheet: View {
                         .foregroundStyle(.white.opacity(0.85))
                         .frame(minWidth: 44)
                         .keyboardShortcut("0", modifiers: .command)
-                        .help(actual ? "Fit to window" : "Actual size")
-                    zoomButton("plus.magnifyingglass", label: "Zoom in", key: "=", disabled: s >= LightboxGeometry.maxScale) {
+                        .help(l10n.t(actual ? OrbitL10n.Sessions.transcriptImageFit : OrbitL10n.Sessions.transcriptImageActualSize))
+                    zoomButton("plus.magnifyingglass", label: l10n.t(OrbitL10n.Settings.zoomIn), key: "=", disabled: s >= LightboxGeometry.maxScale) {
                         zoom(g, to: s * LightboxGeometry.step)
                     }
                 }
@@ -898,7 +900,7 @@ struct MacImagePreviewSheet: View {
                         if let image = store.image(for: attachmentID) {
                             imageStage(image)
                         } else if let expired = store.expiry(attachmentID) {
-                            Text(EvidenceFiles.expiredLine(expired.expiredAt))
+                            Text(l10n.expiredLine(expired.expiredAt))
                                 .font(.orbitProse).foregroundStyle(.white.opacity(0.6))
                         } else if store.isNotImage(attachmentID) {
                             Image(systemName: "photo")
@@ -949,7 +951,7 @@ struct MacImagePreviewSheet: View {
                 .simultaneousGesture(magnify)
                 .onTapGesture(count: 2) { toggleActualSize(g) }
                 .contextMenu {
-                    Button("Copy Image") {
+                    Button(l10n.t(OrbitL10n.Sessions.transcriptImageCopy)) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.writeObjects([image])
                     }
@@ -1167,7 +1169,7 @@ final class MacImagePreviewOverlayController {
 
     func present(targetID: String, startIndex: Int, images: [PreviewImage],
                  store: AttachmentImageStore?, over parent: NSWindow,
-                 onDismiss: @escaping () -> Void) {
+                 l10n: OrbitL10n = OrbitL10n(.en), onDismiss: @escaping () -> Void) {
         if presentedTargetID == targetID, let session, parentWindow === parent, panel != nil {
             session.images = images
             session.store = store
@@ -1189,6 +1191,7 @@ final class MacImagePreviewOverlayController {
 
         let rootView = MacImagePreviewSheet(session: session, startIndex: startIndex, onDismiss: closeAction)
             .environment(store)
+            .environment(\.l10n, l10n)
         let host = NSHostingView(rootView: rootView)
         host.sizingOptions = []
         host.autoresizingMask = [.width, .height]
@@ -1309,6 +1312,7 @@ private struct MacImagePreviewPresenter: NSViewRepresentable {
         var target: ImagePreviewTarget?
         var images: [PreviewImage] = []
         var store: AttachmentImageStore?
+        var l10n = OrbitL10n(.en)
         var clearTarget: () -> Void = {}
         var isDismantled = false
         private var syncScheduled = false
@@ -1338,6 +1342,7 @@ private struct MacImagePreviewPresenter: NSViewRepresentable {
                 images: images,
                 store: store,
                 over: hostWindow,
+                l10n: l10n,
                 onDismiss: { [weak self] in self?.clearTarget() }
             )
         }
@@ -1365,6 +1370,7 @@ private struct MacImagePreviewPresenter: NSViewRepresentable {
         coordinator.target = target
         coordinator.images = images
         coordinator.store = store
+        coordinator.l10n = context.environment.l10n
         coordinator.clearTarget = { self.target = nil }
         view.onWindowAvailable = { [weak coordinator] in
             coordinator?.scheduleSync()

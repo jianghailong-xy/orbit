@@ -228,7 +228,10 @@ func (d *fakeDriver) Delete(_ context.Context, name string) error {
 	return nil
 }
 
-func (d *fakeDriver) Screenshot(context.Context, string) ([]byte, error) {
+func (d *fakeDriver) Screenshot(_ context.Context, _ string, errw io.Writer) ([]byte, error) {
+	if errw != nil {
+		fmt.Fprint(errw, "it may be incomplete")
+	}
 	return []byte("\x89PNG"), nil
 }
 func (d *fakeDriver) IP(context.Context, string) (string, error) { return "192.168.64.2", nil }

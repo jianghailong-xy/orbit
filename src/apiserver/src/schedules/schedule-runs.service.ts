@@ -51,7 +51,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { SCHEDULE_COPY, scheduleFill, RunFailureKind, runFailureIs } from '@orbit/shared';
+import { SCHEDULE_COPY, RunFailureKind, runFailureIs, t as englishT } from '@orbit/shared';
 import { Prisma, type Schedule, type ScheduleRun } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 
@@ -849,8 +849,8 @@ export class ScheduleRunsService {
       if (!schedule || !run || (run.state !== 'CHANGED' && run.state !== 'NO_CHANGE')
           || (run.landingStatus !== 'WAITING' && run.landingStatus !== 'MERGING')) return;
       const failed = status === 'FAILED';
-      const suffix = status === 'LANDED' ? scheduleFill(SCHEDULE_COPY.landing.landed, { sha: sha! })
-        : failed ? scheduleFill(SCHEDULE_COPY.landing.failed, { reason: reason! }) : null;
+      const suffix = status === 'LANDED' ? englishT(SCHEDULE_COPY.landing.landed, { sha: sha! })
+        : failed ? englishT(SCHEDULE_COPY.landing.failed, { reason: reason! }) : null;
       const summary = suffix ? `${run.summary ?? ''}\n${suffix}`.trim() : run.summary;
       await tx.scheduleRun.update({ where: { id: runId }, data: {
         landingStatus: status, landedSha: sha, summary,
@@ -893,6 +893,7 @@ export class ScheduleRunsService {
             if ((await tx.scheduleRun.count({ where: { scheduleId: id, ...RUN_NOT_OVER } })) > 0) return;
             await tx.schedule.update({ where: { id }, data: { plannedEndToldAt: this.clock() } });
             if ((schedule.rule as { kind?: string } | null)?.kind === 'ONCE') return;
+            const runsStarted = await scheduleRunsStarted(tx, id);
             alerts.push({
               kind: 'PLANNED_END',
               ownerId: schedule.ownerId,
@@ -900,7 +901,8 @@ export class ScheduleRunsService {
               runId: null,
               opens: { scheduleId: id },
               ownerRequestId: null,
-              ...plannedEndCopy(schedule.title, await scheduleRunsStarted(tx, id)),
+              ...plannedEndCopy(schedule.title, runsStarted),
+              render: (locale) => plannedEndCopy(schedule.title, runsStarted, locale),
               collapseId: `schedule-planned-end-${id}`,
             });
           },
@@ -1082,6 +1084,7 @@ export class ScheduleRunsService {
             opens: { sessionId },
             ownerRequestId: null,
             ...reportedLateCopy(schedule.title, report.summary),
+            render: (locale) => reportedLateCopy(schedule.title, report.summary, locale),
             collapseId: `schedule-failed-${run.id}`,
           });
         }
@@ -1400,14 +1403,15 @@ export class ScheduleRunsService {
     // An ended or deleted schedule has nothing left to wait on the owner for: a run that outlived it and then failed is
     // still pushed, but files no item nothing would ever close.
     const file = schedule.state !== 'ENDED';
-    const copy = failedCopy({
+    const failedInput = {
       title: schedule.title,
       consecutiveFailures: failure.consecutiveFailures,
       failureReason: failure.reason,
       summary: failure.summary,
       plannedAt: run.plannedAt,
       timezone: schedule.timezone,
-    });
+    };
+    const copy = failedCopy(failedInput);
     const askedBy = file ? (run.sessionId ?? (await scheduleHomeSession(tx, schedule))) : null;
     const itemId = askedBy
       ? await fileScheduleItem(tx, {
@@ -1432,6 +1436,10 @@ export class ScheduleRunsService {
       ownerRequestId: itemId,
       title: copy.title,
       body: copy.body,
+      render: (locale) => {
+        const localized = failedCopy(failedInput, locale);
+        return { title: localized.title, body: localized.body };
+      },
       collapseId: `schedule-failed-${run.id}`,
     });
   }
@@ -1443,7 +1451,7 @@ export class ScheduleRunsService {
       schedule.agentId ? tx.agent.findUnique({ where: { id: schedule.agentId }, select: { name: true, ownerId: true } }) : null,
       tx.workspace.findUnique({ where: { id: schedule.workspaceId }, select: { name: true, ownerId: true } }),
     ]);
-    const copy = heldCopy({
+    const heldInput = {
       title: schedule.title,
       reason,
       plannedAt: run.plannedAt,
@@ -1451,7 +1459,8 @@ export class ScheduleRunsService {
       workspaceName: workspace?.ownerId === schedule.ownerId ? workspace.name : null,
       now: this.clock(),
       timezone: schedule.timezone,
-    });
+    };
+    const copy = heldCopy(heldInput);
     const askedBy = await scheduleHomeSession(tx, schedule);
     const itemId = askedBy
       ? await fileScheduleItem(tx, {
@@ -1475,6 +1484,10 @@ export class ScheduleRunsService {
       ownerRequestId: itemId,
       title: copy.title,
       body: copy.body,
+      render: (locale) => {
+        const localized = heldCopy(heldInput, locale);
+        return { title: localized.title, body: localized.body };
+      },
       collapseId: `schedule-held-${run.id}`,
     });
   }
@@ -1506,6 +1519,7 @@ export class ScheduleRunsService {
       opens: { scheduleId: schedule.id },
       ownerRequestId: null,
       ...overBudgetCopy(schedule.title, schedule.envelopeRunsPerWeek),
+      render: (locale) => overBudgetCopy(schedule.title, schedule.envelopeRunsPerWeek, locale),
       collapseId: `schedule-over-budget-${schedule.id}`,
     }];
   }
@@ -1529,6 +1543,7 @@ export class ScheduleRunsService {
       opens: { scheduleId: schedule.id },
       ownerRequestId: null,
       ...onceMissedCopy(schedule.title),
+      render: (locale) => onceMissedCopy(schedule.title, locale),
       collapseId: `schedule-once-missed-${schedule.id}`,
     };
   }
@@ -1565,7 +1580,7 @@ export class ScheduleRunsService {
           { state: 'DONE', note: 'The approval was answered.', byUserId: schedule.ownerId, now },
         );
         for (const card of pending) {
-          const copy = approvalCopy({
+          const approvalInput = {
             title: schedule.title,
             deadline: new Date(card.createdAt.getTime() + SCHEDULE_APPROVAL_TIMEOUT_MS),
             nextAt: schedule.nextDueAt,
@@ -1573,7 +1588,8 @@ export class ScheduleRunsService {
             workspaceName: workspace?.name ?? '',
             now,
             timezone: schedule.timezone,
-          });
+          };
+          const copy = approvalCopy(approvalInput);
           const itemId = await fileScheduleItem(tx, {
             kind: 'SCHEDULE_APPROVAL',
             ownerId: schedule.ownerId,
@@ -1596,6 +1612,10 @@ export class ScheduleRunsService {
             ownerRequestId: itemId,
             title: copy.title,
             body: copy.body,
+            render: (locale) => {
+              const localized = approvalCopy(approvalInput, locale);
+              return { title: localized.title, body: localized.body };
+            },
             collapseId: `owner-request-${itemId}`,
           });
         }
@@ -1767,6 +1787,12 @@ export class ScheduleRunsService {
   /** The one push a CONDITION run's report sends (§5.2): the schedule, the condition's words and reading, the result. */
   private async firingAlert(tx: Tx, schedule: Schedule, run: ScheduleRun, sessionId: string): Promise<ScheduleAlert> {
     const firing = await this.firingOf(tx, schedule, run);
+    const firingInput = {
+      title: schedule.title,
+      firing: firing ? { text: firing.text, reading: reading(firing.value, firing.unit) } : null,
+      outcome: (run.state === 'CHANGED' ? 'CHANGED' : 'NO_CHANGE') as 'CHANGED' | 'NO_CHANGE',
+      summary: run.summary,
+    };
     return {
       kind: 'FINDING',
       ownerId: schedule.ownerId,
@@ -1774,12 +1800,8 @@ export class ScheduleRunsService {
       runId: run.id,
       opens: { sessionId },
       ownerRequestId: null,
-      ...firingCopy({
-        title: schedule.title,
-        firing: firing ? { text: firing.text, reading: reading(firing.value, firing.unit) } : null,
-        outcome: run.state === 'CHANGED' ? 'CHANGED' : 'NO_CHANGE',
-        summary: run.summary,
-      }),
+      ...firingCopy(firingInput),
+      render: (locale) => firingCopy(firingInput, locale),
       collapseId: firingCollapseId(run.id),
     };
   }

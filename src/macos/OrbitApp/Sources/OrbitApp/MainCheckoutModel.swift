@@ -35,6 +35,8 @@ final class MainCheckoutModel {
     private(set) var sentWorkspace: [String: String] = [:]
     /// Toasts go to the app's host. Wired by `ConsoleModel`.
     @ObservationIgnored var onOutcome: (ToastRequest) -> Void = { _ in }
+    /// The toasts' words follow the account's UI language, as the console's do.
+    private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
 
     init(sessionID: String, api: APIClient) {
         self.sessionID = sessionID
@@ -116,7 +118,7 @@ final class MainCheckoutModel {
             sentWorkspace[requestId] = workspaceID
             return true
         } catch {
-            onOutcome(ToastRequest(message: MainCheckoutCopy.actionFailed, detail: APIClient.failureReason(error),
+            onOutcome(ToastRequest(message: MainCheckoutCopy.Words(l10n).actionFailed, detail: APIClient.failureReason(error),
                                    tone: .error))
             return false
         }
@@ -147,7 +149,7 @@ final class MainCheckoutModel {
             }
             return result
         } catch {
-            onOutcome(ToastRequest(message: MainCheckoutCopy.actionFailed, detail: APIClient.failureReason(error),
+            onOutcome(ToastRequest(message: MainCheckoutCopy.Words(l10n).actionFailed, detail: APIClient.failureReason(error),
                                    tone: .error))
             return nil
         }
@@ -160,7 +162,7 @@ final class MainCheckoutModel {
     func cancel(workspaceID: String, requestId: String) async {
         do { _ = try await api.cancelMainCheckoutAction(workspaceId: workspaceID, requestId: requestId) }
         catch {
-            onOutcome(ToastRequest(message: MainCheckoutCopy.actionFailed, detail: APIClient.failureReason(error),
+            onOutcome(ToastRequest(message: MainCheckoutCopy.Words(l10n).actionFailed, detail: APIClient.failureReason(error),
                                    tone: .error))
         }
     }
@@ -169,7 +171,7 @@ final class MainCheckoutModel {
     /// so a fresh read's is what the person is pushing.
     func push(workspaceID: String) async {
         guard let view = try? await api.mainCheckout(workspaceId: workspaceID) else {
-            onOutcome(ToastRequest(message: MainCheckoutCopy.readFailed, tone: .error))
+            onOutcome(ToastRequest(message: MainCheckoutCopy.Words(l10n).readFailed, tone: .error))
             return
         }
         await push(view, workspaceID: workspaceID)
@@ -186,7 +188,7 @@ final class MainCheckoutModel {
     func cleanUp(workspaceID: String) async {
         do { _ = try await api.repoCleanup(workspaceId: workspaceID) }
         catch {
-            onOutcome(ToastRequest(message: MainCheckoutCopy.actionFailed, detail: APIClient.failureReason(error),
+            onOutcome(ToastRequest(message: MainCheckoutCopy.Words(l10n).actionFailed, detail: APIClient.failureReason(error),
                                    tone: .error))
         }
     }

@@ -2,6 +2,9 @@ package io.orbitd.android.reader
 
 import androidx.compose.runtime.compositionLocalOf
 import io.orbitd.android.core.cards.WorkflowFinishedRun
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.wiki.RelativeTime
@@ -146,9 +149,9 @@ internal data class WorkflowBlock(
         }
 
         /** `$0.84`, or `$0.84 of $5.00` when the call set a limit. */
-        fun money(cost: Double, limit: Double?): String {
+        fun money(cost: Double, limit: Double?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
             val spent = String.format(Locale.US, "$%.2f", cost)
-            return if (limit == null) spent else spent + " of " + String.format(Locale.US, "$%.2f", limit)
+            return if (limit == null) spent else l10n.t(Sessions.workflowBudgetOf, mapOf("spent" to spent, "limit" to String.format(Locale.US, "$%.2f", limit)))
         }
 
         private fun state(row: TranscriptRow, workflow: WorkflowRun?, backgroundRunning: Boolean): State {

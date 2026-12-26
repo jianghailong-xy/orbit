@@ -1,8 +1,13 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.schedule.ConditionDisplay
+import io.orbitd.android.core.schedule.ScheduleDisplay
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
@@ -50,39 +55,54 @@ data class ScheduledRunCard(
 }
 
 object ScheduledRunCards {
-    // Web `SCHEDULED_RUN_COPY`, word for word.
-    const val label = "Scheduled run started"
-    const val firedLabel = "Condition run started"
-    fun run(n: Int) = "Run $n"
-    const val asked = "Asked"
-    const val firedBecause = "Fired because"
-    fun held(duration: String) = "held $duration"
-    const val lastRun = "Last run"
-    const val firstRun = "None, this is the first"
-    const val reported = "Already reported"
-    const val nothingReported = "Nothing yet"
-    const val baseline = "baseline"
-    fun more(n: Int) = "+$n more"
-    const val note = "Note"
-    const val prompt = "Prompt"
-    const val showDetails = "Show details"
-    const val hideDetails = "Hide details"
-    const val openSchedule = "Open the scheduled task ↗"
-    const val planned = "planned"
-    const val fired = "fired"
-    const val raw = "Show what the agent was handed"
-    fun state(state: String): String = when (state) {
-        "NO_CHANGE" -> "No change"
-        "CHANGED" -> "Changed"
-        "FAILED" -> "Failed"
-        else -> state
+    private val EN = OrbitL10n(UiLanguage.EN)
+
+    // Web `SCHEDULED_RUN_COPY`, key for key.
+    const val label = Projects.scheduledRunLabel
+    const val firedLabel = Projects.scheduledRunFiredLabel
+    fun run(n: Int, l10n: OrbitL10n = EN) = l10n.t(Projects.scheduledRunNumber, mapOf("number" to n.toString()))
+    /** "Asked: “Watch the releases”". */
+    fun asked(intent: String, l10n: OrbitL10n = EN) = l10n.t(Projects.scheduledRunAsked, mapOf("intent" to intent))
+    const val firedBecause = Projects.scheduledRunFiredBecause
+    const val lastRun = Projects.scheduledRunLastRun
+    const val firstRun = Projects.scheduledRunFirstRun
+    const val reported = Projects.scheduledRunReported
+    const val nothingReported = Projects.scheduledRunNothingReported
+    const val baseline = Projects.scheduledRunBaseline
+    fun more(n: Int, l10n: OrbitL10n = EN) = l10n.t(Common.moreCount, mapOf("count" to n.toString()))
+    const val note = Sessions.approvalNote
+    const val prompt = Projects.scheduleHistoryFieldsPrompt
+    const val showDetails = Sessions.approvalShowDetails
+    const val hideDetails = Sessions.approvalCoordinatorHideDetails
+    const val openSchedule = Projects.scheduledRunOpenSchedule
+    const val raw = Projects.scheduledRunRaw
+    private val states = mapOf("NO_CHANGE" to Projects.scheduledRunNoChange, "CHANGED" to Projects.scheduleRunStatesChanged,
+        "FAILED" to Projects.scheduleRunStatesFailed)
+    fun state(state: String, l10n: OrbitL10n = EN): String = states[state]?.let { l10n.t(it) } ?: state
+
+    /** "Run 3 · planned 18:00 Asia/Singapore", "Run 3 · fired 03:12 UTC": the card's footnote. */
+    fun meta(card: ScheduledRunCard, l10n: OrbitL10n = EN): String =
+        l10n.t(if (card.trigger == "CONDITION") Projects.scheduledRunFired else Projects.scheduledRunPlanned,
+            mapOf("run" to run(card.runNumber, l10n), "at" to card.plannedLocal))
+
+    /** What fired a condition run: "Raw used above 90% · 90.4%, held 10 min". */
+    fun firingText(firing: ScheduledRunCard.Firing, l10n: OrbitL10n = EN): String =
+        "${firing.condition} · " + (firing.held?.let { l10n.t(Projects.scheduledRunHeldReading, mapOf("reading" to firing.reading,
+            "duration" to held(it, l10n))) } ?: firing.reading)
+
+    private val heldUnitSeconds = mapOf("s" to 1, "min" to 60, "h" to 3600)
+
+    /** How long a firing was held, which the block says in English ("10 min"), in the reader's language (web `scheduledRunHeld`). */
+    fun held(held: String, l10n: OrbitL10n = EN): String {
+        val m = Regex("""^(\d+) (s|min|h)$""").find(held) ?: return held
+        return ConditionDisplay.durationText(m.groupValues[1].toInt() * heldUnitSeconds.getValue(m.groupValues[2]), l10n)
     }
 
     /** How many reported keys the folded card names before counting the rest (web `SCHEDULED_RUN_FOLDED_KEYS`). */
     const val foldedKeys = 3
 
     /** The head a card's run is drawn under (web `label` / `firedLabel`). */
-    fun head(card: ScheduledRunCard) = if (card.trigger == "CONDITION") firedLabel else label
+    fun head(card: ScheduledRunCard, l10n: OrbitL10n = EN) = l10n.t(if (card.trigger == "CONDITION") firedLabel else label)
 
     /** The card the `scheduledRun` field of a turn's payload reads as, or null when it is no card — a payload this does not
      * recognise reads as nothing rather than as half a card, so such a turn keeps the bubble it had (web
@@ -122,8 +142,8 @@ object ScheduledRunCards {
         )
     }
 
-    private val dayFormat = DateTimeFormatter.ofPattern("MMM d", Locale.US)
-
     /** `Sep 27` for `2026-09-27`: a calendar date, read in no zone (web `scheduledRunDay`). */
-    fun day(date: String): String = runCatching { LocalDate.parse(date).format(dayFormat) }.getOrDefault(date)
+    fun day(date: String, l10n: OrbitL10n = EN): String = runCatching {
+        ScheduleDisplay.dateText(LocalDate.parse(date).atStartOfDay(java.time.ZoneOffset.UTC).toInstant(), "UTC", l10n)
+    }.getOrDefault(date)
 }

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -427,6 +428,10 @@ func TestSessionHandoffIsDeclaredInTheRunnerHandshake(t *testing.T) {
 // ahead of the context-reset note and the person's words. The next turn carries the words alone, the `user` events the
 // clients show are the words alone, and a `session_handoff` event names the thread the handoff went into.
 func TestHandoffSeedsANewCodexThreadAndLeadsOnlyItsFirstPrompt(t *testing.T) {
+	// On Windows the runner asks Codex once whether its sandbox starts (`codex sandbox ...`), which the fake does not answer.
+	sandboxStarts := codexUnelevatedSandboxStarts
+	codexUnelevatedSandboxStarts = func() bool { return false }
+	t.Cleanup(func() { codexUnelevatedSandboxStarts = sandboxStarts })
 	for _, c := range []struct{ name, thread string }{
 		{"moved, with no thread named", ""},
 		{"named a thread the handoff never reached", "thread-before-the-handoff"},
@@ -434,6 +439,7 @@ func TestHandoffSeedsANewCodexThreadAndLeadsOnlyItsFirstPrompt(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			const sessionID = "4b6d8f0a-1c3e-4a5b-8d7f-9e0a1b2c3d4e"
 			fake := newFakeCodexBinary(t, map[string]interface{}{}, map[string]interface{}{})
+			testShellScriptLauncher(t, filepath.Join(fake.bin, "codex"))
 			fake.useAsRunnerDefault(t)
 			fake.answerSessionsWith(t)
 			fake.answerTurnsWith(t, codexCompletedAttempt("on it"), codexCompletedAttempt("tests written"))

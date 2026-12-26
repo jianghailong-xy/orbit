@@ -146,7 +146,7 @@ public enum TeamAccounts {
         case .underReview?: (OwnerConfirmations.underReview, nil)
         case .prerequisiteCancelled?: (TaskListCopy.prerequisiteCancelled, nil)
         case .waitingForPrerequisites?: (TaskListCopy.waitingForPrerequisites, nil)
-        case .starts(let local)?: (TaskListCopy.startsPrefix + local, nil)
+        case .starts(let local)?: (TaskListCopy.starts(local), nil)
         case nil: (TaskListLogic.pill(task).label, nil)
         }
     }

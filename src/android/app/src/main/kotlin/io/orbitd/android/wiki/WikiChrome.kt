@@ -1,5 +1,8 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -121,6 +124,7 @@ internal fun WikiSheet(saving: Boolean, close: () -> Unit, modifier: Modifier = 
 /** What a write came to after the page that asked had gone, at the top of the Wiki page now up until it is dismissed. */
 @Composable
 internal fun WikiNoticeBanner(store: WikiStore) {
+    val l10n = LocalOrbitL10n.current
     val state by store.state.collectAsState()
     val notice = state.notice ?: return
     Row(Modifier.fillMaxWidth().background(if (notice.refused) WikiPalette.amber.copy(alpha = 0.16f) else MaterialTheme.colorScheme.secondaryContainer)
@@ -129,7 +133,7 @@ internal fun WikiNoticeBanner(store: WikiStore) {
         Text(notice.text, Modifier.weight(1f).padding(vertical = 8.dp), style = WikiType.subtext,
             color = if (notice.refused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer)
         TextButton(onClick = { store.dismissNotice(notice.serial) }, modifier = Modifier.heightIn(min = 48.dp).testTag("wiki-notice-dismiss")) {
-            Text(WikiCopy.dismiss)
+            Text(WikiCopy.dismiss(l10n))
         }
     }
 }
@@ -175,6 +179,7 @@ internal fun wikiGo(pick: WikiContentsPick, nav: WikiNav) = when (pick) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiContentsSheet(store: WikiStore, at: WikiContentsAt, runnerOnline: Boolean?, close: () -> Unit, pick: (WikiContentsPick) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val state by store.state.collectAsState()
     LaunchedEffect(store) { store.loadDocsDirectory(); store.loadDirectory(); store.loadPlan() }
     val docGroups = if (WikiDocLogic.readsByDocs(state.docsDirectory)) state.docsDirectory?.let(WikiDocLogic::directoryGroups).orEmpty() else emptyList()
@@ -185,13 +190,13 @@ internal fun WikiContentsSheet(store: WikiStore, at: WikiContentsAt, runnerOnlin
     ModalBottomSheet(onDismissRequest = close, modifier = Modifier.testTag("wiki-contents-sheet")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             BarIcon(R.drawable.ic_close, "Close", "wiki-contents-close", onClick = close)
-            Text(WikiArticleCopy.contents, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(WikiArticleCopy.contents(l10n), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         }
         LazyColumn(Modifier.fillMaxWidth()) {
-            item { ContentsRow(WikiArticleCopy.home, R.drawable.ic_home, at == WikiContentsAt.Home, "wiki-contents-home") { choose(WikiContentsPick.Home) } }
-            item { ContentsRow(WikiArticleCopy.browse, R.drawable.ic_grid, at == WikiContentsAt.Browse, "wiki-contents-browse") { choose(WikiContentsPick.Browse) } }
-            item { ContentsRow(WikiArticleCopy.azIndex, R.drawable.ic_index, at == WikiContentsAt.Index, "wiki-contents-index") { choose(WikiContentsPick.Index) } }
-            item { ContentsRow(WikiDocCopy.plan, R.drawable.ic_plan, at == WikiContentsAt.Plan, "wiki-contents-plan", badge = planPending.takeIf { it > 0 }) { choose(WikiContentsPick.Plan) } }
+            item { ContentsRow(WikiArticleCopy.home(l10n), R.drawable.ic_home, at == WikiContentsAt.Home, "wiki-contents-home") { choose(WikiContentsPick.Home) } }
+            item { ContentsRow(WikiArticleCopy.browse(l10n), R.drawable.ic_grid, at == WikiContentsAt.Browse, "wiki-contents-browse") { choose(WikiContentsPick.Browse) } }
+            item { ContentsRow(WikiArticleCopy.azIndex(l10n), R.drawable.ic_index, at == WikiContentsAt.Index, "wiki-contents-index") { choose(WikiContentsPick.Index) } }
+            item { ContentsRow(WikiDocCopy.plan(l10n), R.drawable.ic_plan, at == WikiContentsAt.Plan, "wiki-contents-plan", badge = planPending.takeIf { it > 0 }) { choose(WikiContentsPick.Plan) } }
             docGroups.forEach { group ->
                 item(key = "doc-group:${group.key}") { GroupTitle(group.title) }
                 group.docs.forEach { doc ->
@@ -205,7 +210,7 @@ internal fun WikiContentsSheet(store: WikiStore, at: WikiContentsAt, runnerOnlin
                             Text(doc.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = WikiType.prose.copy(fontWeight = if (open) FontWeight.SemiBold else FontWeight.Normal),
                                 color = when { open -> MaterialTheme.colorScheme.primary; doc.written -> MaterialTheme.colorScheme.onSurface; else -> WikiPalette.secondary })
-                            if (doc.needsReview) Box(Modifier.size(7.dp).background(WikiPalette.amber, CircleShape).semantics { contentDescription = WikiDocCopy.needsReview })
+                            if (doc.needsReview) Box(Modifier.size(7.dp).background(WikiPalette.amber, CircleShape).semantics { contentDescription = WikiDocCopy.needsReview(l10n) })
                             Icon(painterResource(if (open) R.drawable.ic_chevron_down else R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = WikiPalette.secondary)
                         }
                     }
@@ -233,7 +238,7 @@ internal fun WikiContentsSheet(store: WikiStore, at: WikiContentsAt, runnerOnlin
                             Text(topic.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = WikiType.prose.copy(fontWeight = if (open != null) FontWeight.SemiBold else FontWeight.Normal),
                                 color = if (open == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                            topic.count?.let { Text(WikiArticleCopy.count(it), style = WikiType.subtext, color = WikiPalette.secondary) }
+                            topic.count?.let { Text(WikiArticleCopy.count(it, l10n = l10n), style = WikiType.subtext, color = WikiPalette.secondary) }
                             Icon(painterResource(if (open != null && topic.parts.isNotEmpty()) R.drawable.ic_chevron_down else R.drawable.ic_chevron_forward),
                                 null, Modifier.size(14.dp), tint = WikiPalette.secondary)
                         }
@@ -274,7 +279,8 @@ private fun ContentsRow(title: String, icon: Int, lit: Boolean, tag: String, bad
 /** iOS's `.alert(noticeTitle)` (d625d9809): what failed — "Couldn't save the entry" — over what the server said, and OK. */
 @Composable
 internal fun WikiRefusalAlert(title: String, notice: String?, dismiss: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     if (notice == null) return
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { Text(notice) },
-        confirmButton = { TextButton(onClick = dismiss, modifier = Modifier.testTag("wiki-refusal-ok")) { Text("OK") } })
+        confirmButton = { TextButton(onClick = dismiss, modifier = Modifier.testTag("wiki-refusal-ok")) { Text(l10n.t(Common.ok)) } })
 }

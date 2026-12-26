@@ -82,17 +82,22 @@ final class ProjectReopenRequestTests: XCTestCase {
         XCTAssertTrue(ProjectReopenCopy.reopenedLine(done).hasPrefix("↺ Reopened “Share to Orbit” · Nov "))
     }
 
-    /// The Mac's card says what the web's says under the project and at its foot.
+    /// The Mac's card says what the web's says under the project and at its foot (catalog-key parity).
     func testTheMacsCardSaysTheWebsOwnLines() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let web = try String(contentsOf: root.appendingPathComponent("src/web/src/lib/projectReopen.ts"), encoding: .utf8)
-        XCTAssertTrue(web.contains("openProject: '\(ProjectReopenCopy.openProject)'"))
-        XCTAssertTrue(web.contains("foot: '\(ProjectReopenCopy.foot)'"))
+        XCTAssertTrue(web.contains("openProject: t('sessions.consoleOpenProject')"))
+        XCTAssertTrue(web.contains("foot: t('projects.reopenFoot')"))
+        XCTAssertEqual(ProjectReopenCopy.openProject, OrbitL10n(.en).t(OrbitL10n.Sessions.consoleOpenProject))
+        XCTAssertEqual(ProjectReopenCopy.foot, OrbitL10n(.en).t(OrbitL10n.Projects.reopenFoot))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertNotEqual(ProjectReopenCopy.Words(zh).openProject, ProjectReopenCopy.openProject)
+        XCTAssertNotEqual(ProjectReopenCopy.Words(zh).foot, ProjectReopenCopy.foot)
         let card = try String(contentsOf: root.appendingPathComponent(
             "src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectReopenViews.swift"), encoding: .utf8)
-        XCTAssertTrue(card.contains("Button(ProjectReopenCopy.openProject)"))
-        XCTAssertTrue(card.contains("Text(ProjectReopenCopy.foot)"))
+        XCTAssertTrue(card.contains("Button(ProjectReopenCopy.Words(l10n).openProject)"))
+        XCTAssertTrue(card.contains("Text(ProjectReopenCopy.Words(l10n).foot)"))
     }
 
     func testTheProjectPageFindsItsPendingRequest() throws {

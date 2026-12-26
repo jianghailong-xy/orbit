@@ -560,6 +560,9 @@ type HeartbeatResponse struct {
 	// A "clean up this checkout" the user asked for after seeing it reported wedged. Nil on older
 	// control planes and whenever no repair is in flight. Redelivered until we report an outcome.
 	RepoCleanupRequest *RepoCleanupCommand `json:"repoCleanupRequest,omitempty"`
+	// A fenced on-demand sweep of this runner's session checkouts. Redelivered until its result is
+	// accepted; the relay deduplicates it by OperationID and retries an unacknowledged result.
+	WorktreeReclaimRequest *WorktreeReclaimCommand `json:"worktreeReclaimRequest,omitempty"`
 	// Main checkout reads and actions (docs/main-checkout-git-contract.md §10), each handed out
 	// once and answered at /runner/main-checkout/:id/{snapshot,result}. Only to a runner that
 	// declares main-checkout-git/v1.
@@ -1895,6 +1898,14 @@ type ClaimedSession struct {
 	// ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED, with managed runners on and the Kubernetes backend); the tools that act on it
 	// come with the sandbox tasks. Absent means off: absent tools.
 	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
+	// PreviewEnabled is set while sandbox previews are switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED, with the sandbox switch on); the tools that act on it
+	// come with the preview tasks. Absent means off: absent tools.
+	PreviewEnabled bool `json:"previewEnabled,omitempty"`
+	// ServicesEnabled is set while Orbit Cloud hosted services are switched on on the server (its
+	// ORBIT_MANAGED_RUNNER_SERVICES_ENABLED, with the sandbox switch on); injected as ORBIT_SERVICES=on,
+	// which offers the ten service_* tools and `orbit service` (service_tools.go). Absent means off: absent tools.
+	ServicesEnabled bool `json:"servicesEnabled,omitempty"`
 	// WorkflowsDisabled is set when the session's Agent may not start a workflow: its Workflows switch is off, or its
 	// SubAgents are. Injected as ORBIT_WORKFLOWS=off, which leaves the workflow tool out of `orbit mcp`
 	// (subagent_workflow.go); delegate is not affected. Absent means on.
@@ -2191,6 +2202,10 @@ type ReclaimSession struct {
 	BrowserEnabled bool `json:"browserEnabled,omitempty"`
 	// SandboxEnabled, cf. ClaimedSession.SandboxEnabled, said on reclaim for the same reason.
 	SandboxEnabled bool `json:"sandboxEnabled,omitempty"`
+	// PreviewEnabled, cf. ClaimedSession.PreviewEnabled, said on reclaim for the same reason.
+	PreviewEnabled bool `json:"previewEnabled,omitempty"`
+	// ServicesEnabled, cf. ClaimedSession.ServicesEnabled, said on reclaim for the same reason.
+	ServicesEnabled bool `json:"servicesEnabled,omitempty"`
 	// WorkflowsDisabled, cf. ClaimedSession: the Agent's switch may have moved since the session was first claimed.
 	WorkflowsDisabled bool `json:"workflowsDisabled,omitempty"`
 	// NoMachineLogin and NoMachineSetup, cf. ClaimedSession.
@@ -2445,12 +2460,19 @@ type RunFinalizeResponse struct {
 // checkout (Completed / in Trash / no longer a session); any id absent must be kept.
 // Resumable is the other half: the kept sessions that are at rest here, with the branch their
 // next message comes back on. An older control plane omits it, and nothing is resumable then.
+// Ended is the kept sessions that are over here, ended or finished with no retry armed: gcResumableCheckouts takes
+// their checkouts before those of sessions somebody is waiting on, and by the same rule, since a message can still
+// resume them. Branch is empty for one that has none. An older control plane omits it too.
 type WorktreesRemovableResponse struct {
 	Removable []string `json:"removable"`
 	Resumable []struct {
 		ID     string `json:"id"`
 		Branch string `json:"branch"`
 	} `json:"resumable,omitempty"`
+	Ended []struct {
+		ID     string `json:"id"`
+		Branch string `json:"branch"`
+	} `json:"ended,omitempty"`
 }
 
 type Manifest struct {

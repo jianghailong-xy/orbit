@@ -52,6 +52,7 @@ import {
 import { WINDOWS_DEFAULT_PROFILE, windowsProfiles } from './windows-sandbox-profile';
 import { closeSandboxRun, openSandboxRun, recordSandboxEvent } from './sandbox-history';
 import { supervisorMounts, type SupervisorMount } from './sandbox-mount-records';
+import { SandboxPreviews } from './sandbox-preview';
 import { deadlineOf, sandboxDeadlines, seedingDeadlineAfterProgress, spokenDuration, type SandboxDeadlines } from './sandbox-deadlines';
 import {
   parseImageReference,
@@ -320,6 +321,10 @@ export interface SupervisorStatus {
    * attached or not, does not keep a sandbox from idling.
    */
   mounts: SupervisorMount[];
+  /** The ports its preview forwarder lets through (sandbox-preview.ts); none on a base image without one. */
+  ingressPorts: number[];
+  /** When a preview's owner last reached it, signed in: activity for S12's idle. A public visitor's time is not read. */
+  ownerIngressAt: Date | null;
   /** The sandbox volume's used and total bytes (statfs), when the supervisor reported them. */
   disk?: { usedBytes: number; totalBytes: number };
 }
@@ -364,6 +369,8 @@ export class SandboxLifecycle {
   onEvent: (row: ManagedSandbox, event: SandboxEvent) => void = () => undefined;
   /** Off: the switch is off (§3), and no create or wake is accepted; stops and purges go on. */
   readonly enabled: boolean;
+  /** The sandboxes' preview routes: exposed again on each run, and deleted with their sandbox. */
+  readonly previews: SandboxPreviews;
   /** The Macs of `sandbox.macos`; the exec relay (sandbox-exec.ts) and the sweep reach a macOS sandbox through them too. */
   readonly macs: MacHosts;
   private readonly readiness?: SandboxLifecycleReadiness;
@@ -389,6 +396,8 @@ export class SandboxLifecycle {
       macs?: MacHosts;
       /** The kept limit, for a spec that reaches it with a few sandboxes. Default 1000 (SANDBOX_KEPT_CAP). */
       keptLimit?: number;
+      /** The preview switch (managed-runner-preview-gate.ts). Default false. */
+      previewsEnabled?: boolean;
     } = {},
   ) {
     if (!profile.sandbox) throw new Error('the managed runner profile has no sandbox section');
@@ -403,6 +412,7 @@ export class SandboxLifecycle {
     this.macs = options.macs ?? new MacHosts(profile.sandbox.macos);
     this.macs.onAnswer = (sandboxId) => this.onChange(sandboxId);
     this.keptLimit = options.keptLimit ?? SANDBOX_KEPT_CAP;
+    this.previews = new SandboxPreviews(prisma, kube, this.deploymentId, this.sandbox, options.previewsEnabled ?? false, this.log);
   }
 
   // ---- the calls -------------------------------------------------------------------------------------------------
@@ -1117,7 +1127,10 @@ export class SandboxLifecycle {
       return started;
     });
     if (moved) this.waiting.delete(row.id);
-    if (moved && !seeding) await this.tell(row.id, 'RUNNING');
+    if (moved && !seeding) {
+      await this.previews.restore(row.id);
+      await this.tell(row.id, 'RUNNING');
+    }
     return seeding;
   }
 
@@ -1356,7 +1369,8 @@ export class SandboxLifecycle {
 
   /**
    * PURGED, in the account's transaction, as read there: compute given back if it held some, a queued one taken out
-   * of the queue, and its line of history. True when this moved it. Its Pods and volume go once it has committed.
+   * of the queue, its preview routes deleted, and its line of history. True when this moved it. Its Pods and volume go
+   * once it has committed.
    */
   private async purgeIn(tx: Prisma.TransactionClient, found: ManagedSandbox, reason: ManagedSandboxPurgeReason, now: Date): Promise<boolean> {
     const running = found.reservedPods > 0;
@@ -1371,6 +1385,7 @@ export class SandboxLifecycle {
     });
     // A delete takes a queued sandbox out of the queue (§16.4).
     if (moved && queued) await this.queueEndedIn(tx, found, 'CANCELLED', now);
+    if (moved) await tx.managedSandboxRoute.deleteMany({ where: { sandboxId: found.id } });
     if (moved) await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'PURGED', purgeReason: reason, at: now });
     if (moved && running) {
       await releaseSandboxCompute(tx, found.id, now);
@@ -2075,7 +2090,9 @@ export class SandboxLifecycle {
 
   /** SEEDING ends: RUNNING, and the seed's failure, if any, recorded where the session reads it (§6). */
   private async endSeed(row: ManagedSandbox, failure: string | null): Promise<void> {
-    if (await this.transition(row, { state: 'RUNNING', seedFailure: failure, stateDeadlineAt: null })) await this.tell(row.id, 'RUNNING');
+    if (!(await this.transition(row, { state: 'RUNNING', seedFailure: failure, stateDeadlineAt: null }))) return;
+    await this.previews.restore(row.id);
+    await this.tell(row.id, 'RUNNING');
   }
 
   /** `onEvent`, with the row as it is now; what it does never fails the step that moved the sandbox. */
@@ -2276,7 +2293,7 @@ export class SandboxLifecycle {
     try {
       const { exitCode } = await exec.done;
       if (exitCode !== 0) return `ctl status exited ${exitCode}`;
-      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { ready?: unknown; state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; mounts?: unknown; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
+      const status = JSON.parse(Buffer.concat(out).toString('utf8')) as { ready?: unknown; state?: unknown; breaches?: unknown; commandsRunning?: unknown; commands?: unknown; mounts?: unknown; ingress?: { ports?: unknown }; lastIngressAt?: { owner?: unknown }; disk?: { usedBytes?: unknown; totalBytes?: unknown } };
       if (kind === 'MACOS') {
         status.state = 'confined';
         status.commandsRunning = Array.isArray(status.commands) ? status.commands.filter((c) => (c as { state?: unknown })?.state === 'running').length : 0;
@@ -2286,12 +2303,15 @@ export class SandboxLifecycle {
         ? status.breaches.filter((b): b is { target: string; at?: string } => typeof (b as { target?: unknown })?.target === 'string')
         : [];
       const commands = Array.isArray(status.commands) ? (status.commands as Array<{ attached?: unknown }>) : [];
+      const ownerIngressAt = typeof status.lastIngressAt?.owner === 'string' ? new Date(status.lastIngressAt.owner) : null;
       return {
         state: status.state,
         breaches,
         commandsRunning: typeof status.commandsRunning === 'number' ? status.commandsRunning : 0,
         attached: commands.reduce((n, c) => n + (typeof c.attached === 'number' ? c.attached : 0), 0),
         mounts: supervisorMounts(status),
+        ingressPorts: Array.isArray(status.ingress?.ports) ? status.ingress.ports.filter((port): port is number => Number.isInteger(port)) : [],
+        ownerIngressAt: ownerIngressAt && !Number.isNaN(ownerIngressAt.getTime()) ? ownerIngressAt : null,
         ...(typeof status.disk?.usedBytes === 'number' && typeof status.disk.totalBytes === 'number'
           ? { disk: { usedBytes: status.disk.usedBytes, totalBytes: status.disk.totalBytes } }
           : {}),

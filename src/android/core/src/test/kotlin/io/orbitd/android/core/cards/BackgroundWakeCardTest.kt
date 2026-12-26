@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -11,6 +13,9 @@ import java.time.Instant
  * 2026-09-15 (the fixtures are those tests' own, copied verbatim).
  */
 class BackgroundWakeCardTest {
+    private val en = OrbitL10n(UiLanguage.EN)
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
+
     private val enDone = "<background-job-wake>\n  A background job you started with bg_run has news you were waiting for; the control plane opened this turn for it:\n    bgj_13c53745a88a｜job｜/root/orbit/.claude/skills/upgrade/upgrade.sh --pull｜upgrade to 39551b637\n      ended｜completed｜exit code 0\n      output /root/.orbit/runs/4f50733a/bgj_13c53745a88a.output｜this covers bytes 0–16570\n      output tail:\n        ==> recreating apiserver\n        ==> apiserver is healthy\n  The control plane recorded this for you; the user did not say it. Read the full output with mcp__orbit__bg_output by id; pass sinceOffset to read only what is new.\n</background-job-wake>"
     private val enKilled = "<background-job-wake>\n  A background job you started with bg_run has news you were waiting for; the control plane opened this turn for it:\n    bgj_13c53745a88a｜job｜/root/orbit/.claude/skills/upgrade/upgrade.sh --pull｜upgrade to 39551b637\n      ended｜killed｜reason runner_shutdown (the runner process hosting it stopped — a restart or a self-update — and the job was killed with it)\n      output /root/.orbit/runs/4f50733a/bgj_13c53745a88a.output｜this covers bytes 0–16570\n      (no output)\n  The control plane recorded this for you; the user did not say it. Read the full output with mcp__orbit__bg_output by id; pass sinceOffset to read only what is new.\n  A killed job does not come back on its own: to keep waiting, start it again with bg_run.\n</background-job-wake>"
     private val enTwoJobs = "<background-job-wake>\n  A background job you started with bg_run has news you were waiting for; the control plane opened this turn for it:\n    bgj_987dbb363d36｜job｜bash scripts/run-pg-spec.sh src/apiserver/src/tasks/a.pg.spec.ts｜Red run: new pg spec on the unchanged tree\n      ended｜completed｜exit code 0\n      output /root/.orbit/runs/4f50733a/bgj_987dbb363d36.output｜this covers bytes 0–9626\n      output tail:\n        ok 1 - the criterion holds\n    bgj_645de7bb677b｜watch｜gh run watch 34997433169 --exit-status｜watch main CI 34997433169\n      ended｜failed｜exit code 1\n      output /root/.orbit/runs/4f50733a/bgj_645de7bb677b.output｜this covers bytes 0–350697\n      output tail:\n        X Process completed with exit code 1.\n  The control plane recorded this for you; the user did not say it. Read the full output with mcp__orbit__bg_output by id; pass sinceOffset to read only what is new.\n</background-job-wake>"
@@ -57,7 +62,7 @@ class BackgroundWakeCardTest {
         }
         val wakeup = wake(enScheduled)
         assertSame(wakeup, BgJob.wakeupsOnly(wakeup))
-        assertEquals("Scheduled wakeup", BackgroundWakeCard.title)
+        assertEquals("Scheduled wakeup", en.t(BackgroundWakeCard.title))
         assertEquals("waiting for CI run 4242", BackgroundWakeCard.lineName(wakeup))
         val both = requireNotNull(BgJob.wakeupsOnly(wake("$enDone\n\n$enScheduled")))
         assertTrue(BackgroundWakeCard.jobs(both).isEmpty())
@@ -84,9 +89,11 @@ class BackgroundWakeCardTest {
     }
 
     @Test fun theFoldSaysNobodyTypedItAndKeepsTheOriginalBehindIt() {
-        assertEquals("Queued by a scheduled wakeup, not typed by you", BackgroundWakeCard.meta)
-        assertEquals("What the agent received", BackgroundWakeCard.rawSummary)
-        assertEquals("The session has not confirmed it received this.", BackgroundWakeCard.undelivered)
+        assertEquals("Queued by a scheduled wakeup, not typed by you", en.t(BackgroundWakeCard.meta))
+        assertEquals("What the agent received", en.t(BackgroundWakeCard.rawSummary))
+        assertEquals("The session has not confirmed it received this.", en.t(BackgroundWakeCard.undelivered))
+        listOf(BackgroundWakeCard.title, BackgroundWakeCard.meta, BackgroundWakeCard.rawSummary, BackgroundWakeCard.undelivered, BackgroundWakeCard.details)
+            .forEach { assertNotEquals("$it reads the same in Simplified Chinese", en.t(it), zh.t(it)) }
         assertEquals(8, BackgroundWakeCard.tailLines)
         // What the agent received is the blocks themselves; whatever else the note carried is not the line's.
         assertEquals(enDone, wake(enDone).text("text"))
@@ -108,19 +115,23 @@ class BackgroundWakeCardTest {
         assertNull(BackgroundWakeCard.steerState(true, "written", true))
         assertNull(BackgroundWakeCard.steerState(false, "written", false))
         assertNull(BackgroundWakeCard.steerState(false, null, false))
+        listOf("enqueued", "written", "acknowledged", "requeued").forEach {
+            assertNotEquals(it, said(it), BackgroundWakeCard.steerState(true, it, false, zh))
+        }
     }
 
     /** The card keeps the delivery's own words, the confirmed receipt included, and says its details as iOS and the web do. */
     @Test fun theCardSaysItsReceiptAndItsDetailsInTheWordsIosDraws() {
-        assertEquals("Read in this turn", BackgroundWakeCard.steerReceipt("Read in this turn"))
-        assertEquals("Waiting to be read", BackgroundWakeCard.steerReceipt("Waiting to be read"))
-        assertNull(BackgroundWakeCard.steerReceipt(null))
-        assertEquals("Details", BackgroundWakeCard.details)
+        assertEquals("Read in this turn", BackgroundWakeCard.steerState(true, "acknowledged", false))
+        assertEquals("Waiting to be read", BackgroundWakeCard.steerState(true, "written", false))
+        assertNull(BackgroundWakeCard.steerState(true, "failed", false))
+        assertEquals("Details", en.t(BackgroundWakeCard.details))
     }
 
     @Test fun theWakeupRowSaysHowFarOutItWasAskedFor() {
         val today = BackgroundWakeCard.wakeups(wake(enScheduled)).first()
         assertEquals("Asked for 10m out · came due 4m ago", BackgroundWakeCard.wakeupMeta(today, now))
+        assertNotEquals(BackgroundWakeCard.wakeupMeta(today, now), BackgroundWakeCard.wakeupMeta(today, now, zh))
         val older = BackgroundWakeCard.wakeups(wake(zhScheduled)).first()
         assertEquals("Asked for 1h out · came due 4m ago", BackgroundWakeCard.wakeupMeta(older, Instant.parse("2026-09-15T12:33:14.911Z")))
         listOf(60 to "Asked for 1m out", 3_600 to "Asked for 1h out").forEach { (delay, said) ->

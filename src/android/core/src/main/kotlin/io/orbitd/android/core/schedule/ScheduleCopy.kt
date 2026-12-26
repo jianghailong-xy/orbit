@@ -1,431 +1,443 @@
 package io.orbitd.android.core.schedule
 
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+
 // GENERATED from contracts/schedule.contract.json `copy` by src/android/scripts/gen-schedule-copy.py, and held to it
-// word for word by ScheduleCopyParityTest: change the contract, then regenerate this file, never this file alone.
-// The same words and member names as OrbitKit's ScheduleCopy.swift. Placeholders are `{name}`, filled by
-// `ScheduleDisplay.fill`.
+// key for key by ScheduleCopyParityTest: change the contract, then regenerate this file, never this file alone.
+// The same member names as OrbitKit's ScheduleCopy.swift. Every member is a catalog key
+// (src/shared/locales/<language>/projects.json), worded with `OrbitL10n.t`.
 
 /** One access level's words: its label, the create card's May detail, and the envelope card's brief Now. */
 data class ScheduleAccessCopy(val label: String, val detail: String, val brief: String)
 
-/** Why a schedule is held, as a clause, and what has to change before Resume. */
-data class ScheduleHeldCopy(val clause: String, val until: String)
+/**
+ * Why a schedule is held, as a clause, and what has to change before Resume. [unnamed] says it without the agent's or
+ * workspace's name; [inWorkspace] names the workspace a named agent is in.
+ */
+data class ScheduleHeldCopy(val clause: String, val until: String, val unnamed: String? = null, val inWorkspace: String? = null)
 
-/** Every word the Scheduled page, its inspector, the cards and Waiting on you put on screen. */
+/** The key of every word the Scheduled page, its inspector, the cards and Waiting on you put on screen. */
 object ScheduleCopy {
+    /** Between two facts on one line, in every language (the contract's `separator`): not copy, so not a key. */
+    const val separator = " · "
+
     object Nav {
-        const val scheduled = "Scheduled"
+        const val scheduled = Projects.scheduleNavScheduled
     }
     object Page {
-        const val title = "Scheduled"
-        const val allWorkspaces = "All workspaces"
-        const val earlierDays = "Earlier days"
-        const val loadingEarlier = "Loading earlier days…"
-        const val noEarlier = "No earlier runs"
-        const val earlierFailed = "Earlier days could not be loaded. Try again"
-        const val backToToday = "Back to Today"
+        const val title = Projects.schedulePageTitle
+        const val allWorkspaces = Projects.schedulePageAllWorkspaces
+        const val earlierDays = Projects.schedulePageEarlierDays
+        const val loadingEarlier = Projects.schedulePageLoadingEarlier
+        const val noEarlier = Projects.schedulePageNoEarlier
+        const val earlierFailed = Projects.schedulePageEarlierFailed
+        const val dayRunsOne = Projects.schedulePageDayRunsOne
+        const val dayRunsOther = Projects.schedulePageDayRunsOther
+        const val dayFailed = Projects.schedulePageDayFailed
+        const val noRunsOn = Projects.schedulePageNoRunsOn
+        const val noRunsBetween = Projects.schedulePageNoRunsBetween
+        const val showingDay = Projects.schedulePageShowingDay
+        const val backToToday = Projects.schedulePageBackToToday
     }
     val groups: Map<String, String> = mapOf(
-        "TODAY" to "Today",
-        "TOMORROW" to "Tomorrow",
-        "LATER" to "Later",
-        "PAUSED" to "Paused",
+        "TODAY" to Projects.scheduleGroupsToday,
+        "TOMORROW" to Projects.scheduleGroupsTomorrow,
+        "LATER" to Projects.scheduleGroupsLater,
+        "PAUSED" to Projects.scheduleGroupsPaused,
     )
     val weekdays: Map<String, String> = mapOf(
-        "MON" to "Monday",
-        "TUE" to "Tuesday",
-        "WED" to "Wednesday",
-        "THU" to "Thursday",
-        "FRI" to "Friday",
-        "SAT" to "Saturday",
-        "SUN" to "Sunday",
+        "MON" to Projects.scheduleWeekdaysMon,
+        "TUE" to Projects.scheduleWeekdaysTue,
+        "WED" to Projects.scheduleWeekdaysWed,
+        "THU" to Projects.scheduleWeekdaysThu,
+        "FRI" to Projects.scheduleWeekdaysFri,
+        "SAT" to Projects.scheduleWeekdaysSat,
+        "SUN" to Projects.scheduleWeekdaysSun,
     )
     val weekdaysPlural: Map<String, String> = mapOf(
-        "MON" to "Mondays",
-        "TUE" to "Tuesdays",
-        "WED" to "Wednesdays",
-        "THU" to "Thursdays",
-        "FRI" to "Fridays",
-        "SAT" to "Saturdays",
-        "SUN" to "Sundays",
+        "MON" to Projects.scheduleWeekdaysPluralMon,
+        "TUE" to Projects.scheduleWeekdaysPluralTue,
+        "WED" to Projects.scheduleWeekdaysPluralWed,
+        "THU" to Projects.scheduleWeekdaysPluralThu,
+        "FRI" to Projects.scheduleWeekdaysPluralFri,
+        "SAT" to Projects.scheduleWeekdaysPluralSat,
+        "SUN" to Projects.scheduleWeekdaysPluralSun,
     )
     val weekdaysShort: Map<String, String> = mapOf(
-        "MON" to "Mon",
-        "TUE" to "Tue",
-        "WED" to "Wed",
-        "THU" to "Thu",
-        "FRI" to "Fri",
-        "SAT" to "Sat",
-        "SUN" to "Sun",
+        "MON" to Projects.scheduleWeekdaysShortMon,
+        "TUE" to Projects.scheduleWeekdaysShortTue,
+        "WED" to Projects.scheduleWeekdaysShortWed,
+        "THU" to Projects.scheduleWeekdaysShortThu,
+        "FRI" to Projects.scheduleWeekdaysShortFri,
+        "SAT" to Projects.scheduleWeekdaysShortSat,
+        "SUN" to Projects.scheduleWeekdaysShortSun,
     )
-    val months: List<String> = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    val months: List<String> = listOf(Projects.scheduleMonths1, Projects.scheduleMonths2, Projects.scheduleMonths3, Projects.scheduleMonths4, Projects.scheduleMonths5, Projects.scheduleMonths6, Projects.scheduleMonths7, Projects.scheduleMonths8, Projects.scheduleMonths9, Projects.scheduleMonths10, Projects.scheduleMonths11, Projects.scheduleMonths12)
     object Dates {
-        const val dayWithWeekday = "{weekday}, {month} {day}"
-        const val day = "{month} {day}"
-        const val today = "Today"
-        const val tomorrow = "Tomorrow"
-        const val todayLower = "today"
-        const val tomorrowLower = "tomorrow"
-        const val yesterday = "Yesterday"
-        const val yesterdayLower = "yesterday"
-        const val at = "{day} {time}"
+        const val dayWithWeekday = Projects.scheduleDatesDayWithWeekday
+        const val day = Projects.scheduleDatesDay
+        const val today = Projects.scheduleDatesToday
+        const val tomorrow = Projects.scheduleDatesTomorrow
+        const val todayLower = Projects.scheduleDatesTodayLower
+        const val tomorrowLower = Projects.scheduleDatesTomorrowLower
+        const val yesterday = Projects.scheduleDatesYesterday
+        const val yesterdayLower = Projects.scheduleDatesYesterdayLower
+        const val at = Projects.scheduleDatesAt
+        const val dateAt = Projects.scheduleDatesDateAt
     }
     object Rules {
-        const val shortDaily = "Daily {time}"
-        const val shortWeekday = "{weekdays} {time}"
-        const val shortWeekdays = "Weekdays at {time}"
-        const val shortDays = "{days} {time}"
-        const val shortOnce = "Once"
-        const val longDaily = "Every day at {time}"
-        const val longWeekday = "Every {weekday} at {time}"
-        const val longWeekdays = "Weekdays at {time}"
-        const val longDays = "Every {days} at {time}"
-        const val longOnce = "Once"
-        const val daysSeparator = ", "
+        const val shortDaily = Projects.scheduleRulesShortDaily
+        const val shortWeekday = Projects.scheduleRulesShortWeekday
+        const val shortWeekdays = Projects.scheduleRulesShortWeekdays
+        const val shortDays = Projects.scheduleRulesShortDays
+        const val shortOnce = Projects.scheduleRulesShortOnce
+        const val longDaily = Projects.scheduleRulesLongDaily
+        const val longWeekday = Projects.scheduleRulesLongWeekday
+        const val longWeekdays = Projects.scheduleRulesLongWeekdays
+        const val longDays = Projects.scheduleRulesLongDays
+        const val longOnce = Projects.scheduleRulesLongOnce
+        const val daysSeparator = Projects.scheduleRulesDaysSeparator
     }
-    const val separator = " · "
+    const val sentences = Projects.scheduleSentences
     val access: Map<String, ScheduleAccessCopy> = mapOf(
-        "CHECK_ONLY" to ScheduleAccessCopy("Check only", "reads and reports, edits nothing", "reads and reports"),
-        "OPEN_PR" to ScheduleAccessCopy("Open a PR", "edits in its own worktree and opens a PR. It can't merge or deploy.", "edits in its own worktree and opens a PR. It can't merge or deploy."),
-        "LAND" to ScheduleAccessCopy("Edit and land on main", "edits in its own worktree, then Orbit merges it into main after the run. It can't release or deploy.", "edits in its own worktree, then Orbit merges it into main after the run. It can't release or deploy."),
+        "CHECK_ONLY" to ScheduleAccessCopy(Projects.scheduleAccessCheckOnlyLabel, Projects.scheduleAccessCheckOnlyDetail, Projects.scheduleAccessCheckOnlyBrief),
+        "OPEN_PR" to ScheduleAccessCopy(Projects.scheduleAccessOpenPrLabel, Projects.scheduleAccessOpenPrDetail, Projects.scheduleAccessOpenPrBrief),
+        "LAND" to ScheduleAccessCopy(Projects.scheduleAccessLandLabel, Projects.scheduleAccessLandDetail, Projects.scheduleAccessLandBrief),
     )
+    object Landing {
+        const val landed = Projects.scheduleLandingLanded
+        const val failed = Projects.scheduleLandingFailed
+    }
     object Costs {
-        const val upTo = "Up to {runs}"
-        const val runsOnly = "up to {runs}"
-        const val runsOne = "{count} run a week"
-        const val runsOther = "{count} runs a week"
-        const val allowed = "Allowed: {costs}"
+        const val upTo = Projects.scheduleCostsUpTo
+        const val runsOnly = Projects.scheduleCostsRunsOnly
+        const val runs = Projects.scheduleCostsRuns
+        const val allowed = Projects.scheduleCostsAllowed
     }
     object Row {
-        const val runningFor = "running for {minutes} min"
-        const val pausedOn = "paused {date}"
-        const val draft = "draft, waiting for you"
-        const val notified = "you were notified"
-        const val notNotified = "not notified"
-        const val runningShort = "running {minutes} min"
-        const val draftShort = "draft"
-        const val lastRun = "Last run {when}"
-        const val inPlaceOf = "Run now, in place of {time}"
-        const val inPlaceOfShort = "In place of {time}"
-        const val ranEarly = "Ran early, in place of {time}"
-        const val extraRun = "Extra run"
-        const val waitingBehind = "waiting for the {time} run to end"
+        const val runningFor = Projects.scheduleRowRunningFor
+        const val pausedOn = Projects.scheduleRowPausedOn
+        const val draft = Projects.scheduleRowDraft
+        const val notified = Projects.scheduleRowNotified
+        const val notNotified = Projects.scheduleRowNotNotified
+        const val runningShort = Projects.scheduleRowRunningShort
+        const val draftShort = Projects.scheduleRowDraftShort
+        const val lastRun = Projects.scheduleRowLastRun
+        const val inPlaceOf = Projects.scheduleRowInPlaceOf
+        const val inPlaceOfShort = Projects.scheduleRowInPlaceOfShort
+        const val ranEarly = Projects.scheduleRowRanEarly
+        const val extraRun = Projects.scheduleRowExtraRun
+        const val waitingBehind = Projects.scheduleRowWaitingBehind
     }
     object Tags {
-        const val failedInARow = "Failed {count} in a row"
-        const val held = "Held"
-        const val failed = "Failed"
-        const val known = "Known"
-        const val new = "New"
-        const val waiting = "Waiting"
+        const val failedInARow = Projects.scheduleTagsFailedInARow
+        const val held = Projects.scheduleTagsHeld
+        const val failed = Projects.scheduleTagsFailed
+        const val known = Projects.scheduleTagsKnown
+        const val new = Projects.scheduleTagsNew
+        const val waiting = Projects.scheduleTagsWaiting
     }
     val runStates: Map<String, String> = mapOf(
-        "QUEUED" to "Queued",
-        "RUNNING" to "Running",
-        "AWAITING_APPROVAL" to "Waiting for you",
-        "NO_CHANGE" to "Passed",
-        "CHANGED" to "Changed",
-        "FAILED" to "Failed",
-        "SKIPPED" to "Skipped",
-        "MISSED" to "Missed",
-        "HELD" to "Held",
-        "CANCELLED" to "Cancelled",
+        "QUEUED" to Projects.scheduleRunStatesQueued,
+        "RUNNING" to Projects.scheduleRunStatesRunning,
+        "AWAITING_APPROVAL" to Projects.scheduleRunStatesAwaitingApproval,
+        "NO_CHANGE" to Projects.scheduleRunStatesNoChange,
+        "CHANGED" to Projects.scheduleRunStatesChanged,
+        "FAILED" to Projects.scheduleRunStatesFailed,
+        "SKIPPED" to Projects.scheduleRunStatesSkipped,
+        "MISSED" to Projects.scheduleRunStatesMissed,
+        "HELD" to Projects.scheduleRunStatesHeld,
+        "CANCELLED" to Projects.scheduleRunStatesCancelled,
     )
     val failureReasons: Map<String, String> = mapOf(
-        "RUNNER_UNAVAILABLE" to "found no runner online",
-        "RUNNER_FULL" to "waited for a full runner until its window closed",
-        "QUOTA" to "hit the engine's usage limit",
-        "ENGINE_CRASHED_BEFORE_START" to "stopped before its engine started",
-        "REPORTED_FAILED" to "reported a failure",
-        "NO_REPORT" to "ended without a report",
-        "ENGINE_CRASHED" to "ended when its engine stopped",
-        "APPROVAL_TIMEOUT" to "waited 2 hours for an approval with no answer",
-        "RUN_LIMIT" to "ran past its run limit",
-        "CANCELLED_BY_OWNER" to "was stopped by you",
-        "OVER_BUDGET" to "was over what you allowed this week",
-        "LANDING_FAILED" to "could not land on main",
-        "RAN_EARLY" to "ran early by Run now",
+        "RUNNER_UNAVAILABLE" to Projects.scheduleFailureReasonsRunnerUnavailable,
+        "RUNNER_FULL" to Projects.scheduleFailureReasonsRunnerFull,
+        "QUOTA" to Projects.scheduleFailureReasonsQuota,
+        "ENGINE_CRASHED_BEFORE_START" to Projects.scheduleFailureReasonsEngineCrashedBeforeStart,
+        "REPORTED_FAILED" to Projects.scheduleFailureReasonsReportedFailed,
+        "NO_REPORT" to Projects.scheduleFailureReasonsNoReport,
+        "ENGINE_CRASHED" to Projects.scheduleFailureReasonsEngineCrashed,
+        "APPROVAL_TIMEOUT" to Projects.scheduleFailureReasonsApprovalTimeout,
+        "RUN_LIMIT" to Projects.scheduleFailureReasonsRunLimit,
+        "CANCELLED_BY_OWNER" to Projects.scheduleFailureReasonsCancelledByOwner,
+        "OVER_BUDGET" to Projects.scheduleFailureReasonsOverBudget,
+        "LANDING_FAILED" to Projects.scheduleFailureReasonsLandingFailed,
+        "RAN_EARLY" to Projects.scheduleFailureReasonsRanEarly,
     )
     val runReasonTexts: Map<String, String> = mapOf(
-        "OVER_BUDGET" to "Not started: it had already started as many scheduled runs in the past 7 days as you allowed.",
-        "RAN_EARLY" to "Ran early by Run now",
+        "OVER_BUDGET" to Projects.scheduleRunReasonTextsOverBudget,
+        "RAN_EARLY" to Projects.scheduleRunReasonTextsRanEarly,
     )
     val failureReasonsWithSummary: Map<String, String> = mapOf(
-        "REPORTED_FAILED" to "reported a failure: {summary}",
-        "LANDING_FAILED" to "could not land on main: {summary}",
+        "REPORTED_FAILED" to Projects.scheduleFailureReasonsWithSummaryReportedFailed,
+        "LANDING_FAILED" to Projects.scheduleFailureReasonsWithSummaryLandingFailed,
     )
     val heldReasons: Map<String, ScheduleHeldCopy> = mapOf(
-        "WORKSPACE_NOT_OWNED" to ScheduleHeldCopy("the workspace {workspace} is no longer yours", "it is yours again"),
-        "WORKSPACE_DELETED" to ScheduleHeldCopy("the workspace {workspace} was deleted", "it runs in another workspace"),
-        "WORKSPACE_DISABLED" to ScheduleHeldCopy("the workspace {workspace} is disabled", "it is enabled"),
-        "AGENT_MISSING" to ScheduleHeldCopy("the agent \"{agent}\" no longer exists", "it has an agent"),
-        "AGENT_DISABLED" to ScheduleHeldCopy("the agent \"{agent}\" is disabled", "it is enabled"),
-        "OUTSIDE_ENVELOPE" to ScheduleHeldCopy("it no longer fits what you allowed", "you allow it"),
-        "ACCESS_NOT_ENFORCEABLE" to ScheduleHeldCopy("the engine it would run on cannot enforce its access level", "it runs on an engine that can"),
-        "MODE_WIDER_THAN_ACCOUNT_DEFAULT" to ScheduleHeldCopy("your account's default permission mode is narrower than its runs use (set it to Default in Settings > General)", "your default mode allows it"),
-        "NO_REPOSITORY" to ScheduleHeldCopy("the workspace {workspace} has no repository", "it has one"),
-        "SESSION_REFUSED" to ScheduleHeldCopy("its run's session could not be opened", "that is fixed"),
-        "WORKTREE_DISABLED" to ScheduleHeldCopy("the workspace {workspace} has worktrees disabled", "worktrees are enabled"),
+        "WORKSPACE_NOT_OWNED" to ScheduleHeldCopy(Projects.scheduleHeldReasonsWorkspaceNotOwnedClause, Projects.scheduleHeldReasonsWorkspaceNotOwnedUntil, unnamed = Projects.scheduleHeldReasonsWorkspaceNotOwnedUnnamed),
+        "WORKSPACE_DELETED" to ScheduleHeldCopy(Projects.scheduleHeldReasonsWorkspaceDeletedClause, Projects.scheduleHeldReasonsWorkspaceDeletedUntil, unnamed = Projects.scheduleHeldReasonsWorkspaceDeletedUnnamed),
+        "WORKSPACE_DISABLED" to ScheduleHeldCopy(Projects.scheduleHeldReasonsWorkspaceDisabledClause, Projects.scheduleHeldReasonsWorkspaceDisabledUntil, unnamed = Projects.scheduleHeldReasonsWorkspaceDisabledUnnamed),
+        "AGENT_MISSING" to ScheduleHeldCopy(Projects.scheduleHeldReasonsAgentMissingClause, Projects.scheduleHeldReasonsAgentMissingUntil, unnamed = Projects.scheduleHeldReasonsAgentMissingUnnamed, inWorkspace = Projects.scheduleHeldReasonsAgentMissingInWorkspace),
+        "AGENT_DISABLED" to ScheduleHeldCopy(Projects.scheduleHeldReasonsAgentDisabledClause, Projects.scheduleHeldReasonsAgentDisabledUntil, unnamed = Projects.scheduleHeldReasonsAgentDisabledUnnamed, inWorkspace = Projects.scheduleHeldReasonsAgentDisabledInWorkspace),
+        "OUTSIDE_ENVELOPE" to ScheduleHeldCopy(Projects.scheduleHeldReasonsOutsideEnvelopeClause, Projects.scheduleHeldReasonsOutsideEnvelopeUntil),
+        "ACCESS_NOT_ENFORCEABLE" to ScheduleHeldCopy(Projects.scheduleHeldReasonsAccessNotEnforceableClause, Projects.scheduleHeldReasonsAccessNotEnforceableUntil),
+        "MODE_WIDER_THAN_ACCOUNT_DEFAULT" to ScheduleHeldCopy(Projects.scheduleHeldReasonsModeWiderThanAccountDefaultClause, Projects.scheduleHeldReasonsModeWiderThanAccountDefaultUntil),
+        "NO_REPOSITORY" to ScheduleHeldCopy(Projects.scheduleHeldReasonsNoRepositoryClause, Projects.scheduleHeldReasonsNoRepositoryUntil, unnamed = Projects.scheduleHeldReasonsNoRepositoryUnnamed),
+        "SESSION_REFUSED" to ScheduleHeldCopy(Projects.scheduleHeldReasonsSessionRefusedClause, Projects.scheduleHeldReasonsSessionRefusedUntil),
+        "WORKTREE_DISABLED" to ScheduleHeldCopy(Projects.scheduleHeldReasonsWorktreeDisabledClause, Projects.scheduleHeldReasonsWorktreeDisabledUntil, unnamed = Projects.scheduleHeldReasonsWorktreeDisabledUnnamed),
     )
-    const val heldWhere = " in workspace {workspace}"
     val heldShort: Map<String, String> = mapOf(
-        "WORKSPACE_NOT_OWNED" to "workspace not yours",
-        "WORKSPACE_DELETED" to "workspace deleted",
-        "WORKSPACE_DISABLED" to "workspace disabled",
-        "AGENT_MISSING" to "agent missing",
-        "AGENT_DISABLED" to "agent disabled",
-        "OUTSIDE_ENVELOPE" to "outside what you allowed",
-        "ACCESS_NOT_ENFORCEABLE" to "access not enforceable",
-        "MODE_WIDER_THAN_ACCOUNT_DEFAULT" to "wider than your default mode",
-        "NO_REPOSITORY" to "no repository",
-        "SESSION_REFUSED" to "session refused",
-        "WORKTREE_DISABLED" to "worktrees disabled",
+        "WORKSPACE_NOT_OWNED" to Projects.scheduleHeldShortWorkspaceNotOwned,
+        "WORKSPACE_DELETED" to Projects.scheduleHeldShortWorkspaceDeleted,
+        "WORKSPACE_DISABLED" to Projects.scheduleHeldShortWorkspaceDisabled,
+        "AGENT_MISSING" to Projects.scheduleHeldShortAgentMissing,
+        "AGENT_DISABLED" to Projects.scheduleHeldShortAgentDisabled,
+        "OUTSIDE_ENVELOPE" to Projects.scheduleHeldShortOutsideEnvelope,
+        "ACCESS_NOT_ENFORCEABLE" to Projects.scheduleHeldShortAccessNotEnforceable,
+        "MODE_WIDER_THAN_ACCOUNT_DEFAULT" to Projects.scheduleHeldShortModeWiderThanAccountDefault,
+        "NO_REPOSITORY" to Projects.scheduleHeldShortNoRepository,
+        "SESSION_REFUSED" to Projects.scheduleHeldShortSessionRefused,
+        "WORKTREE_DISABLED" to Projects.scheduleHeldShortWorktreeDisabled,
     )
     val endedReasons: Map<String, String> = mapOf(
-        "DELETED" to "deleted",
-        "END_REACHED" to "its end time passed",
-        "GOAL_REACHED" to "goal reached",
+        "DELETED" to Projects.scheduleEndedReasonsDeleted,
+        "END_REACHED" to Projects.scheduleEndedReasonsEndReached,
+        "GOAL_REACHED" to Projects.scheduleEndedReasonsGoalReached,
     )
     object Inspector {
-        const val nextRun = "Next run"
-        const val last = "Last"
-        const val whatItDoes = "What it does"
-        const val whatWasAsked = "What was asked"
-        const val yourWordsIn = "Your words in {session}, {date}"
-        const val notesForNextRun = "Notes for the next run"
-        const val leftByRunOf = "Left by the run of {date}"
-        const val thisMonth = "This month"
-        const val usageOne = "{runs} run · {minutes} min"
-        const val usageOther = "{runs} runs · {minutes} min"
-        const val history = "History"
-        const val session = "session"
-        const val late = "late"
-        const val draftMeta = "Draft · set up by the agent in {workspace} from what you typed"
-        const val openRun = "Open run ›"
+        const val nextRun = Projects.scheduleInspectorNextRun
+        const val last = Projects.scheduleInspectorLast
+        const val whatItDoes = Projects.scheduleInspectorWhatItDoes
+        const val whatWasAsked = Projects.scheduleInspectorWhatWasAsked
+        const val yourWordsIn = Projects.scheduleInspectorYourWordsIn
+        const val notesForNextRun = Projects.scheduleInspectorNotesForNextRun
+        const val leftByRunOf = Projects.scheduleInspectorLeftByRunOf
+        const val thisMonth = Projects.scheduleInspectorThisMonth
+        const val usage = Projects.scheduleInspectorUsage
+        const val history = Projects.scheduleInspectorHistory
+        const val session = Projects.scheduleInspectorSession
+        const val late = Projects.scheduleInspectorLate
+        const val draftMeta = Projects.scheduleInspectorDraftMeta
+        const val openRun = Projects.scheduleInspectorOpenRun
     }
     object RunPane {
-        const val schedule = "Schedule ›"
-        const val phoneSchedule = "Schedule"
-        const val openSession = "Open ↗"
-        const val took = "ran {minutes} min"
-        const val placeholder = "Ask about this run…"
-        const val sessionGone = "This run’s session was deleted."
-        const val ended = "This run’s session has ended and can’t be resumed. Open ↗ shows it on the session page."
+        const val schedule = Projects.scheduleRunPaneSchedule
+        const val phoneSchedule = Projects.scheduleRunPanePhoneSchedule
+        const val openSession = Projects.scheduleRunPaneOpenSession
+        const val took = Projects.scheduleRunPaneTook
+        const val placeholder = Projects.scheduleRunPanePlaceholder
+        const val sessionGone = Projects.scheduleRunPaneSessionGone
+        const val ended = Projects.scheduleRunPaneEnded
     }
     object NotStarted {
-        const val state = "Not started"
-        const val waiting = "Waiting"
-        const val next = "Not started · next run {when}, in {left}"
-        const val noNext = "Not started · no next run"
-        const val waitingFor = "Not started · waiting for {condition}"
-        const val paused = "Paused · no run until you resume it"
-        const val held = "Held · {clause}"
-        const val skipped = "{state} {when}"
-        const val notes = "Notes"
-        const val last = "Last"
-        const val reading = "now {value}"
-        const val checked = "checked {age}"
-        const val leftMinutes = "{minutes} min"
-        const val leftHours = "{hours} h {minutes} min"
-        const val leftWholeHours = "{hours} h"
-        const val leftDays = "{days} days"
+        const val state = Projects.scheduleNotStartedState
+        const val waiting = Projects.scheduleNotStartedWaiting
+        const val next = Projects.scheduleNotStartedNext
+        const val noNext = Projects.scheduleNotStartedNoNext
+        const val waitingFor = Projects.scheduleNotStartedWaitingFor
+        const val paused = Projects.scheduleNotStartedPaused
+        const val held = Projects.scheduleNotStartedHeld
+        const val skipped = Projects.scheduleNotStartedSkipped
+        const val notes = Projects.scheduleNotStartedNotes
+        const val last = Projects.scheduleNotStartedLast
+        const val reading = Projects.scheduleNotStartedReading
+        const val checked = Projects.scheduleNotStartedChecked
+        const val leftMinutes = Projects.scheduleNotStartedLeftMinutes
+        const val leftHours = Projects.scheduleNotStartedLeftHours
+        const val leftWholeHours = Projects.scheduleNotStartedLeftWholeHours
+        const val leftDays = Projects.scheduleNotStartedLeftDays
     }
     object Actions {
-        const val runNow = "Run now"
-        const val pause = "Pause"
-        const val resume = "Resume"
-        const val change = "Change…"
-        const val rename = "Rename…"
-        const val delete = "Delete"
-        const val undo = "Undo"
-        const val open = "Open"
-        const val create = "Create"
-        const val notNow = "Not now"
-        const val openConversation = "Open conversation"
-        const val allow = "Allow"
-        const val openRun = "Open run"
-        const val pauseSchedule = "Pause schedule"
-        const val openSchedule = "Open schedule"
-        const val openAgentSettings = "Open agent settings"
-        const val alwaysAllow = "Always allow"
-        const val allowOnce = "Allow once"
-        const val deny = "Deny"
-        const val stop = "Stop"
-        const val openLastRun = "Open last run"
+        const val runNow = Projects.scheduleActionsRunNow
+        const val pause = Projects.scheduleActionsPause
+        const val resume = Projects.scheduleActionsResume
+        const val change = Projects.scheduleActionsChange
+        const val rename = Projects.scheduleActionsRename
+        const val delete = Common.delete
+        const val undo = Common.undo
+        const val open = Projects.scheduleActionsOpen
+        const val create = Projects.scheduleActionsCreate
+        const val notNow = Projects.scheduleActionsNotNow
+        const val openConversation = Projects.scheduleActionsOpenConversation
+        const val allow = Projects.scheduleActionsAllow
+        const val openRun = Projects.scheduleActionsOpenRun
+        const val pauseSchedule = Projects.scheduleActionsPauseSchedule
+        const val openSchedule = Projects.scheduleActionsOpenSchedule
+        const val openAgentSettings = Projects.scheduleActionsOpenAgentSettings
+        const val alwaysAllow = Projects.scheduleActionsAlwaysAllow
+        const val allowOnce = Projects.scheduleActionsAllowOnce
+        const val deny = Projects.scheduleActionsDeny
+        const val stop = Projects.scheduleActionsStop
+        const val openLastRun = Projects.scheduleActionsOpenLastRun
     }
     object DeleteConfirm {
-        const val title = "Delete “{title}”?"
-        const val body = "It stops running: a run waiting to start is cancelled, and one under way finishes. Its runs and their sessions are kept, but the Scheduled page no longer shows it or its history, and you cannot undo this here."
-        const val confirm = "Delete"
-        const val cancel = "Cancel"
+        const val title = Projects.scheduleDeleteConfirmTitle
+        const val body = Projects.scheduleDeleteConfirmBody
+        const val confirm = Common.delete
+        const val cancel = Common.cancel
     }
     object RenameAlert {
-        const val title = "Rename Schedule"
-        const val body = "Only the name changes. When it runs and what it does stay the same."
-        const val cancel = "Cancel"
-        const val save = "Save"
+        const val title = Projects.scheduleRenameAlertTitle
+        const val body = Projects.scheduleRenameAlertBody
+        const val cancel = Common.cancel
+        const val save = Common.save
     }
     object StopConfirm {
-        const val title = "Stop this run?"
-        const val body = "It ends where it is and counts as stopped by you. Its session is kept, and the schedule runs again at its next time."
-        const val confirm = "Stop"
-        const val cancel = "Cancel"
+        const val title = Projects.scheduleStopConfirmTitle
+        const val body = Projects.scheduleStopConfirmBody
+        const val confirm = Projects.scheduleStopConfirmConfirm
+        const val cancel = Common.cancel
     }
     val keep: Map<String, String> = mapOf(
-        "ACCESS_LEVEL" to "Keep check only",
-        "RUNS_PER_WEEK" to "Keep weekly",
-        "WORKSPACE" to "Keep in {workspace}",
-        "other" to "Keep as it is",
+        "ACCESS_LEVEL" to Projects.scheduleKeepAccessLevel,
+        "RUNS_PER_WEEK" to Projects.scheduleKeepRunsPerWeek,
+        "WORKSPACE" to Projects.scheduleKeepWorkspace,
+        "other" to Projects.scheduleKeepOther,
     )
     object Every {
-        const val minutes = "Every {count} min"
-        const val hour = "Every hour"
-        const val hours = "Every {count} hours"
-        const val window = "{interval}, {time}–{until}"
-        const val from = "{interval} from {time}"
-        const val days = "{rule}, {days}"
-        const val workweek = "Mon–Fri"
-        const val weekend = "weekends"
+        const val minutes = Projects.scheduleEveryMinutes
+        const val hour = Projects.scheduleEveryHour
+        const val hours = Projects.scheduleEveryHours
+        const val window = Projects.scheduleEveryWindow
+        const val from = Projects.scheduleEveryFrom
+        const val days = Projects.scheduleEveryDays
+        const val workweek = Projects.scheduleEveryWorkweek
+        const val weekend = Projects.scheduleEveryWeekend
     }
     object End {
-        const val until = "until {when}"
-        const val today = "{time} today"
-        const val tomorrow = "{time} tomorrow"
-        const val runLeft = "1 run left"
-        const val runsLeft = "{count} runs left"
-        const val missed = "{count} slots missed, {from}–{to}"
-        const val missedDated = "{count} slots missed, {fromDate}, {from}–{toDate}, {to}"
-        const val endLabel = "Ends"
-        const val extend = "Extend the end"
-        const val remove = "Remove the end"
-        const val extendAsk = "{title}: extend the end"
-        const val removeAsk = "{title}: remove the end"
+        const val until = Projects.scheduleEndUntil
+        const val today = Projects.scheduleEndToday
+        const val tomorrow = Projects.scheduleEndTomorrow
+        const val runsLeft = Projects.scheduleEndRunsLeft
+        const val missed = Projects.scheduleEndMissed
+        const val missedDated = Projects.scheduleEndMissedDated
+        const val endLabel = Projects.scheduleEndEndLabel
+        const val extend = Projects.scheduleEndExtend
+        const val remove = Projects.scheduleEndRemove
+        const val extendAsk = Projects.scheduleEndExtendAsk
+        const val removeAsk = Projects.scheduleEndRemoveAsk
     }
     object History {
         val who: Map<String, String> = mapOf(
-            "USER" to "You",
-            "SESSION" to "Session",
-            "RUN" to "Run",
-            "ALLOWED" to "You allowed",
+            "USER" to Projects.scheduleHistoryWhoUser,
+            "SESSION" to Projects.scheduleHistoryWhoSession,
+            "RUN" to Projects.scheduleHistoryWhoRun,
+            "ALLOWED" to Projects.scheduleHistoryWhoAllowed,
         )
         val fields: Map<String, String> = mapOf(
-            "title" to "Name",
-            "prompt" to "Prompt",
-            "intent" to "What was asked",
-            "rule" to "Time",
-            "timezone" to "Time zone",
-            "endAt" to "Ends",
-            "maxRuns" to "Runs",
-            "accessLevel" to "Access",
-            "workspaceId" to "Workspace",
-            "readBack" to "Read-back",
+            "title" to Projects.scheduleHistoryFieldsTitle,
+            "prompt" to Projects.scheduleHistoryFieldsPrompt,
+            "readBack" to Projects.scheduleHistoryFieldsReadBack,
+            "intent" to Projects.scheduleHistoryFieldsIntent,
+            "rule" to Projects.scheduleHistoryFieldsRule,
+            "timezone" to Projects.scheduleHistoryFieldsTimezone,
+            "endAt" to Projects.scheduleHistoryFieldsEndAt,
+            "maxRuns" to Projects.scheduleHistoryFieldsMaxRuns,
+            "accessLevel" to Projects.scheduleHistoryFieldsAccessLevel,
+            "workspaceId" to Projects.scheduleHistoryFieldsWorkspaceId,
         )
-        const val change = "{field} {before} → {after}"
-        const val changeTo = "{field} → {after}"
-        const val changeText = "{field}: {after}"
-        const val ruleChange = "{before} → {after}"
-        const val created = "Created · {access} · {runs}"
-        const val paused = "Paused"
-        const val resumed = "Resumed"
-        const val ended = "Ended: {reason}"
-        const val noEnd = "no end"
-        const val renamed = "Renamed from “{title}”"
+        const val change = Projects.scheduleHistoryChange
+        const val changeTo = Projects.scheduleHistoryChangeTo
+        const val changeText = Projects.scheduleHistoryChangeText
+        const val ruleChange = Projects.scheduleHistoryRuleChange
+        const val created = Projects.scheduleHistoryCreated
+        const val paused = Projects.scheduleHistoryPaused
+        const val resumed = Projects.scheduleHistoryResumed
+        const val ended = Projects.scheduleHistoryEnded
+        const val renamed = Projects.scheduleHistoryRenamed
+        const val noEnd = Projects.scheduleHistoryNoEnd
     }
     object ChangeConversation {
-        const val title = "Change {title}"
-        const val lead = "What should change about {title}? This is what it does now:"
-        const val does = "Does"
-        const val `when` = "When"
-        const val runsIn = "Runs in"
-        const val may = "May"
-        const val costs = "Costs"
-        const val tail = "I can change the time, the days, what it checks and how it reports right away, and you can undo it. More runs, more access or another workspace need your Allow."
-        const val placeholder = "Say what to change…"
-        const val openSchedule = "Open"
-        const val openInScheduled = "Open in Scheduled"
-        const val conversation = "conversation"
+        const val title = Projects.scheduleChangeConversationTitle
+        const val lead = Projects.scheduleChangeConversationLead
+        const val does = Projects.scheduleChangeConversationDoes
+        const val `when` = Projects.scheduleChangeConversationWhen
+        const val runsIn = Projects.scheduleChangeConversationRunsIn
+        const val may = Projects.scheduleChangeConversationMay
+        const val costs = Projects.scheduleChangeConversationCosts
+        const val tail = Projects.scheduleChangeConversationTail
+        const val placeholder = Projects.scheduleChangeConversationPlaceholder
+        const val openSchedule = Projects.scheduleChangeConversationOpenSchedule
+        const val openInScheduled = Projects.scheduleChangeConversationOpenInScheduled
+        const val conversation = Projects.scheduleChangeConversationConversation
     }
     object Record {
-        const val changed = "Changed {title}: {change}"
-        const val ended = "Ended {title}: {reason} · {by}"
-        const val byThisRun = "by this run"
-        const val byYou = "by you"
-        const val byASession = "by a session"
+        const val changed = Projects.scheduleRecordChanged
+        const val ended = Projects.scheduleRecordEnded
+        const val byThisRun = Projects.scheduleRecordByThisRun
+        const val byYou = Projects.scheduleRecordByYou
+        const val byASession = Projects.scheduleRecordByASession
     }
     object CreateCard {
-        const val title = "Create scheduled task?"
-        const val `when` = "When"
-        const val runsIn = "Runs in"
-        const val may = "May"
-        const val costs = "Costs"
-        const val today = "Today"
-        const val firstRun = "First run {day}"
-        const val firstRunInline = "first run {day}"
-        const val runsInEngine = "{workspace} · {engine} agent"
-        const val zoneFromDevice = "your time zone"
-        const val notice = "You'll hear about new findings and failures only."
-        const val noticeAbout = "You'll hear about new {findings} and failures only."
+        const val title = Projects.scheduleCreateCardTitle
+        const val `when` = Projects.scheduleCreateCardWhen
+        const val runsIn = Projects.scheduleCreateCardRunsIn
+        const val may = Projects.scheduleCreateCardMay
+        const val costs = Projects.scheduleCreateCardCosts
+        const val today = Projects.scheduleCreateCardToday
+        const val firstRun = Projects.scheduleCreateCardFirstRun
+        const val firstRunInline = Projects.scheduleCreateCardFirstRunInline
+        const val runsInEngine = Projects.scheduleCreateCardRunsInEngine
+        const val zoneFromDevice = Projects.scheduleCreateCardZoneFromDevice
+        const val notice = Projects.scheduleCreateCardNotice
+        const val noticeAbout = Projects.scheduleCreateCardNoticeAbout
     }
     object EnvelopeCard {
+        const val landTitle = Projects.scheduleEnvelopeCardLandTitle
         val titles: Map<String, String> = mapOf(
-            "ACCESS_LEVEL" to "Let {title} open PRs?",
-            "RUNS_PER_WEEK" to "Let {title} run more often?",
-            "PROBE_COMMAND" to "Let {title} check with a new command?",
-            "WORKSPACE" to "Let {title} run in {workspace}?",
+            "ACCESS_LEVEL" to Projects.scheduleEnvelopeCardTitlesAccessLevel,
+            "RUNS_PER_WEEK" to Projects.scheduleEnvelopeCardTitlesRunsPerWeek,
+            "WORKSPACE" to Projects.scheduleEnvelopeCardTitlesWorkspace,
+            "PROBE_COMMAND" to Projects.scheduleEnvelopeCardTitlesProbeCommand,
         )
-        const val now = "Now"
-        const val asked = "Asked"
-        const val accessJoin = " — "
-        const val appliesFromNextRun = "Applies from the next run."
-        const val checkedEachRun = "Each run checks this again before it starts."
-        const val landTitle = "Let {title} land on main?"
+        const val now = Projects.scheduleEnvelopeCardNow
+        const val asked = Projects.scheduleEnvelopeCardAsked
+        const val accessSide = Projects.scheduleEnvelopeCardAccessSide
+        const val appliesFromNextRun = Projects.scheduleEnvelopeCardAppliesFromNextRun
+        const val checkedEachRun = Projects.scheduleEnvelopeCardCheckedEachRun
     }
     object SessionPreview {
-        const val create = "Waiting for you to confirm"
-        const val envelope = "Waiting for you to allow"
+        const val create = Projects.scheduleSessionPreviewCreate
+        const val envelope = Projects.scheduleSessionPreviewEnvelope
     }
     object Waiting {
-        const val title = "Waiting on you"
-        const val kindsSchedule = "Scheduled"
-        const val kindsRun = "Scheduled run"
-        const val failedTitle = "{title} failed"
-        const val failedTitleInARow = "{title} failed {count} runs in a row"
-        const val failedBody = "The last run {reason} ({when}). It keeps running on schedule until you pause it. Open the run to see where it stopped, or ask a session to fix the prompt."
-        const val heldTitle = "{title} is held"
-        const val heldBody = "It could not start on {when}: {reason}. Nothing runs until {until} and you resume."
-        const val approvalTitle = "{title} wants to run a command"
-        const val approvalBody = "If nobody answers by {deadline} this run fails; the next one starts {next}."
-        const val approvalAlwaysAllow = "Always allow covers {pattern} in {workspace}: later runs won't ask for this."
-        const val widenBody = "{reason} Now: {now}. Asked: {asked}"
+        const val title = Projects.scheduleWaitingTitle
+        const val kindsSchedule = Projects.scheduleWaitingKindsSchedule
+        const val kindsRun = Projects.scheduleWaitingKindsRun
+        const val failedTitle = Projects.scheduleWaitingFailedTitle
+        const val failedTitleInARow = Projects.scheduleWaitingFailedTitleInARow
+        const val failedBody = Projects.scheduleWaitingFailedBody
+        const val heldTitle = Projects.scheduleWaitingHeldTitle
+        const val heldBody = Projects.scheduleWaitingHeldBody
+        const val approvalTitle = Projects.scheduleWaitingApprovalTitle
+        const val approvalBody = Projects.scheduleWaitingApprovalBody
+        const val approvalAlwaysAllow = Projects.scheduleWaitingApprovalAlwaysAllow
+        const val widenBody = Projects.scheduleWaitingWidenBody
     }
     object Push {
-        const val failedBody = "The last run {reason}. It keeps running until you pause it."
-        const val goalReachedTitle = "{title} ended itself"
-        const val reportedLateTitle = "{title} reported after all"
-        const val stoppedAsPlanned = "Stopped as planned after {runs}"
+        const val failedBody = Projects.schedulePushFailedBody
+        const val goalReachedTitle = Projects.schedulePushGoalReachedTitle
+        const val reportedLateTitle = Projects.schedulePushReportedLateTitle
+        const val stoppedAsPlanned = Projects.schedulePushStoppedAsPlanned
     }
     object Empty {
-        const val lead = "Nothing scheduled. Say what should happen and when; an agent sets it up and asks you once."
-        val examples: List<String> = listOf("Every day at 10:00, check the Codex stable release against our pinned version", "Every Monday at 9, list dependencies with known vulnerabilities", "At 18:00 today, check that the deploy is healthy and tell me")
+        const val lead = Projects.scheduleEmptyLead
+        val examples: List<String> = listOf(Projects.scheduleEmptyExamples1, Projects.scheduleEmptyExamples2, Projects.scheduleEmptyExamples3)
     }
     object QuickAdd {
-        const val placeholder = "Describe a scheduled task…"
-        const val hint = "↵ to ask"
+        const val placeholder = Projects.scheduleQuickAddPlaceholder
+        const val hint = Projects.scheduleQuickAddHint
     }
     object RunSession {
-        const val crumb = "Scheduled"
-        const val runOf = "run of {date}"
-        const val strip = "Scheduled run · planned {planned}, started {started} · access {access}"
-        const val reported = "Reported: {state}"
-        const val agent = "{engine} agent"
-        const val duration = "{minutes} min"
-    }
-    object Landing {
-        const val landed = "Landed on main: {sha}."
-        const val failed = "Could not land on main: {reason}"
+        const val crumb = Projects.scheduleRunSessionCrumb
+        const val runOf = Projects.scheduleRunSessionRunOf
+        const val strip = Projects.scheduleRunSessionStrip
+        const val reported = Projects.scheduleRunSessionReported
+        const val agent = Projects.scheduleRunSessionAgent
+        const val duration = Projects.scheduleRunSessionDuration
     }
 
-    /** Every sentence above under its contract path (`group.key`, arrays by index): what the parity test reads. */
+    /** Every key above under its contract path (`group.key`, arrays by index): what the parity test reads. */
     val contract: Map<String, String> by lazy {
         mapOf(
         "nav.scheduled" to Nav.scheduled,
@@ -435,6 +447,12 @@ object ScheduleCopy {
         "page.loadingEarlier" to Page.loadingEarlier,
         "page.noEarlier" to Page.noEarlier,
         "page.earlierFailed" to Page.earlierFailed,
+        "page.dayRuns.one" to Page.dayRunsOne,
+        "page.dayRuns.other" to Page.dayRunsOther,
+        "page.dayFailed" to Page.dayFailed,
+        "page.noRunsOn" to Page.noRunsOn,
+        "page.noRunsBetween" to Page.noRunsBetween,
+        "page.showingDay" to Page.showingDay,
         "page.backToToday" to Page.backToToday,
         "groups.TODAY" to groups.getValue("TODAY"),
         "groups.TOMORROW" to groups.getValue("TOMORROW"),
@@ -482,6 +500,7 @@ object ScheduleCopy {
         "dates.yesterday" to Dates.yesterday,
         "dates.yesterdayLower" to Dates.yesterdayLower,
         "dates.at" to Dates.at,
+        "dates.dateAt" to Dates.dateAt,
         "rules.short.daily" to Rules.shortDaily,
         "rules.short.weekday" to Rules.shortWeekday,
         "rules.short.weekdays" to Rules.shortWeekdays,
@@ -493,7 +512,7 @@ object ScheduleCopy {
         "rules.long.days" to Rules.longDays,
         "rules.long.once" to Rules.longOnce,
         "rules.daysSeparator" to Rules.daysSeparator,
-        "separator" to separator,
+        "sentences" to sentences,
         "access.CHECK_ONLY.label" to access.getValue("CHECK_ONLY").label,
         "access.CHECK_ONLY.detail" to access.getValue("CHECK_ONLY").detail,
         "access.CHECK_ONLY.brief" to access.getValue("CHECK_ONLY").brief,
@@ -503,10 +522,11 @@ object ScheduleCopy {
         "access.LAND.label" to access.getValue("LAND").label,
         "access.LAND.detail" to access.getValue("LAND").detail,
         "access.LAND.brief" to access.getValue("LAND").brief,
+        "landing.landed" to Landing.landed,
+        "landing.failed" to Landing.failed,
         "costs.upTo" to Costs.upTo,
         "costs.runsOnly" to Costs.runsOnly,
-        "costs.runs.one" to Costs.runsOne,
-        "costs.runs.other" to Costs.runsOther,
+        "costs.runs" to Costs.runs,
         "costs.allowed" to Costs.allowed,
         "row.runningFor" to Row.runningFor,
         "row.pausedOn" to Row.pausedOn,
@@ -555,14 +575,21 @@ object ScheduleCopy {
         "failureReasonsWithSummary.REPORTED_FAILED" to failureReasonsWithSummary.getValue("REPORTED_FAILED"),
         "failureReasonsWithSummary.LANDING_FAILED" to failureReasonsWithSummary.getValue("LANDING_FAILED"),
         "heldReasons.WORKSPACE_NOT_OWNED.clause" to heldReasons.getValue("WORKSPACE_NOT_OWNED").clause,
+        "heldReasons.WORKSPACE_NOT_OWNED.unnamed" to heldReasons.getValue("WORKSPACE_NOT_OWNED").unnamed!!,
         "heldReasons.WORKSPACE_NOT_OWNED.until" to heldReasons.getValue("WORKSPACE_NOT_OWNED").until,
         "heldReasons.WORKSPACE_DELETED.clause" to heldReasons.getValue("WORKSPACE_DELETED").clause,
+        "heldReasons.WORKSPACE_DELETED.unnamed" to heldReasons.getValue("WORKSPACE_DELETED").unnamed!!,
         "heldReasons.WORKSPACE_DELETED.until" to heldReasons.getValue("WORKSPACE_DELETED").until,
         "heldReasons.WORKSPACE_DISABLED.clause" to heldReasons.getValue("WORKSPACE_DISABLED").clause,
+        "heldReasons.WORKSPACE_DISABLED.unnamed" to heldReasons.getValue("WORKSPACE_DISABLED").unnamed!!,
         "heldReasons.WORKSPACE_DISABLED.until" to heldReasons.getValue("WORKSPACE_DISABLED").until,
         "heldReasons.AGENT_MISSING.clause" to heldReasons.getValue("AGENT_MISSING").clause,
+        "heldReasons.AGENT_MISSING.unnamed" to heldReasons.getValue("AGENT_MISSING").unnamed!!,
+        "heldReasons.AGENT_MISSING.inWorkspace" to heldReasons.getValue("AGENT_MISSING").inWorkspace!!,
         "heldReasons.AGENT_MISSING.until" to heldReasons.getValue("AGENT_MISSING").until,
         "heldReasons.AGENT_DISABLED.clause" to heldReasons.getValue("AGENT_DISABLED").clause,
+        "heldReasons.AGENT_DISABLED.unnamed" to heldReasons.getValue("AGENT_DISABLED").unnamed!!,
+        "heldReasons.AGENT_DISABLED.inWorkspace" to heldReasons.getValue("AGENT_DISABLED").inWorkspace!!,
         "heldReasons.AGENT_DISABLED.until" to heldReasons.getValue("AGENT_DISABLED").until,
         "heldReasons.OUTSIDE_ENVELOPE.clause" to heldReasons.getValue("OUTSIDE_ENVELOPE").clause,
         "heldReasons.OUTSIDE_ENVELOPE.until" to heldReasons.getValue("OUTSIDE_ENVELOPE").until,
@@ -571,12 +598,13 @@ object ScheduleCopy {
         "heldReasons.MODE_WIDER_THAN_ACCOUNT_DEFAULT.clause" to heldReasons.getValue("MODE_WIDER_THAN_ACCOUNT_DEFAULT").clause,
         "heldReasons.MODE_WIDER_THAN_ACCOUNT_DEFAULT.until" to heldReasons.getValue("MODE_WIDER_THAN_ACCOUNT_DEFAULT").until,
         "heldReasons.NO_REPOSITORY.clause" to heldReasons.getValue("NO_REPOSITORY").clause,
+        "heldReasons.NO_REPOSITORY.unnamed" to heldReasons.getValue("NO_REPOSITORY").unnamed!!,
         "heldReasons.NO_REPOSITORY.until" to heldReasons.getValue("NO_REPOSITORY").until,
         "heldReasons.SESSION_REFUSED.clause" to heldReasons.getValue("SESSION_REFUSED").clause,
         "heldReasons.SESSION_REFUSED.until" to heldReasons.getValue("SESSION_REFUSED").until,
         "heldReasons.WORKTREE_DISABLED.clause" to heldReasons.getValue("WORKTREE_DISABLED").clause,
+        "heldReasons.WORKTREE_DISABLED.unnamed" to heldReasons.getValue("WORKTREE_DISABLED").unnamed!!,
         "heldReasons.WORKTREE_DISABLED.until" to heldReasons.getValue("WORKTREE_DISABLED").until,
-        "heldWhere" to heldWhere,
         "heldShort.WORKSPACE_NOT_OWNED" to heldShort.getValue("WORKSPACE_NOT_OWNED"),
         "heldShort.WORKSPACE_DELETED" to heldShort.getValue("WORKSPACE_DELETED"),
         "heldShort.WORKSPACE_DISABLED" to heldShort.getValue("WORKSPACE_DISABLED"),
@@ -599,8 +627,7 @@ object ScheduleCopy {
         "inspector.notesForNextRun" to Inspector.notesForNextRun,
         "inspector.leftByRunOf" to Inspector.leftByRunOf,
         "inspector.thisMonth" to Inspector.thisMonth,
-        "inspector.usage.one" to Inspector.usageOne,
-        "inspector.usage.other" to Inspector.usageOther,
+        "inspector.usage" to Inspector.usage,
         "inspector.history" to Inspector.history,
         "inspector.session" to Inspector.session,
         "inspector.late" to Inspector.late,
@@ -677,7 +704,6 @@ object ScheduleCopy {
         "end.until" to End.until,
         "end.today" to End.today,
         "end.tomorrow" to End.tomorrow,
-        "end.runLeft" to End.runLeft,
         "end.runsLeft" to End.runsLeft,
         "end.missed" to End.missed,
         "end.missedDated" to End.missedDated,
@@ -692,6 +718,7 @@ object ScheduleCopy {
         "history.who.ALLOWED" to History.who.getValue("ALLOWED"),
         "history.fields.title" to History.fields.getValue("title"),
         "history.fields.prompt" to History.fields.getValue("prompt"),
+        "history.fields.readBack" to History.fields.getValue("readBack"),
         "history.fields.intent" to History.fields.getValue("intent"),
         "history.fields.rule" to History.fields.getValue("rule"),
         "history.fields.timezone" to History.fields.getValue("timezone"),
@@ -699,7 +726,6 @@ object ScheduleCopy {
         "history.fields.maxRuns" to History.fields.getValue("maxRuns"),
         "history.fields.accessLevel" to History.fields.getValue("accessLevel"),
         "history.fields.workspaceId" to History.fields.getValue("workspaceId"),
-        "history.fields.readBack" to History.fields.getValue("readBack"),
         "history.change" to History.change,
         "history.changeTo" to History.changeTo,
         "history.changeText" to History.changeText,
@@ -708,8 +734,8 @@ object ScheduleCopy {
         "history.paused" to History.paused,
         "history.resumed" to History.resumed,
         "history.ended" to History.ended,
-        "history.noEnd" to History.noEnd,
         "history.renamed" to History.renamed,
+        "history.noEnd" to History.noEnd,
         "changeConversation.title" to ChangeConversation.title,
         "changeConversation.lead" to ChangeConversation.lead,
         "changeConversation.does" to ChangeConversation.does,
@@ -739,16 +765,16 @@ object ScheduleCopy {
         "createCard.zoneFromDevice" to CreateCard.zoneFromDevice,
         "createCard.notice" to CreateCard.notice,
         "createCard.noticeAbout" to CreateCard.noticeAbout,
+        "envelopeCard.landTitle" to EnvelopeCard.landTitle,
         "envelopeCard.titles.ACCESS_LEVEL" to EnvelopeCard.titles.getValue("ACCESS_LEVEL"),
         "envelopeCard.titles.RUNS_PER_WEEK" to EnvelopeCard.titles.getValue("RUNS_PER_WEEK"),
-        "envelopeCard.titles.PROBE_COMMAND" to EnvelopeCard.titles.getValue("PROBE_COMMAND"),
         "envelopeCard.titles.WORKSPACE" to EnvelopeCard.titles.getValue("WORKSPACE"),
+        "envelopeCard.titles.PROBE_COMMAND" to EnvelopeCard.titles.getValue("PROBE_COMMAND"),
         "envelopeCard.now" to EnvelopeCard.now,
         "envelopeCard.asked" to EnvelopeCard.asked,
-        "envelopeCard.accessJoin" to EnvelopeCard.accessJoin,
+        "envelopeCard.accessSide" to EnvelopeCard.accessSide,
         "envelopeCard.appliesFromNextRun" to EnvelopeCard.appliesFromNextRun,
         "envelopeCard.checkedEachRun" to EnvelopeCard.checkedEachRun,
-        "envelopeCard.landTitle" to EnvelopeCard.landTitle,
         "sessionPreview.create" to SessionPreview.create,
         "sessionPreview.envelope" to SessionPreview.envelope,
         "waiting.title" to Waiting.title,
@@ -779,8 +805,6 @@ object ScheduleCopy {
         "runSession.reported" to RunSession.reported,
         "runSession.agent" to RunSession.agent,
         "runSession.duration" to RunSession.duration,
-        "landing.landed" to Landing.landed,
-        "landing.failed" to Landing.failed,
         )
     }
 }

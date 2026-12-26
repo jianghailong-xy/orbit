@@ -31,7 +31,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 
-import { PermissionMode, SCHEDULE_CONDITION_COPY, type ConditionSampleReport } from '@orbit/shared';
+import { PermissionMode, SCHEDULE_CONDITION_COPY, t as englishT, type ConditionSampleReport } from '@orbit/shared';
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -243,8 +243,8 @@ test('when-create-carries-grant', { skip }, async () => {
   const lines = card.when!.condition!;
   assert.equal(lines.command, PROBE, 'the probe command, verbatim');
   assert.match(lines.detail, /Checked every 5 min/, 'the probe line says how often it is checked');
-  assert.deepEqual(lines.diagnostics, { label: SCHEDULE_CONDITION_COPY.mayRun, commands: GRANT });
-  assert.equal(SCHEDULE_CONDITION_COPY.mayRun, 'Its runs may run');
+  assert.deepEqual(lines.diagnostics, { label: englishT(SCHEDULE_CONDITION_COPY.mayRun), commands: GRANT });
+  assert.equal(englishT(SCHEDULE_CONDITION_COPY.mayRun), 'Its runs may run');
   assert.ok(!lines.diagnostics!.commands.includes(lines.command), 'two separate lines: the probe is not in the list');
 
   // A PAT can neither create nor decide; one press of the owner writes both.

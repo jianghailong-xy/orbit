@@ -23,8 +23,13 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.cards.Disclosure
 import io.orbitd.android.core.cards.BackgroundWakeCard
+import io.orbitd.android.core.cards.SpanWords
 import io.orbitd.android.core.cards.SubagentFinished
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.markdownInline
 import io.orbitd.android.text.orbitReferenceInlineContent
 import io.orbitd.android.ui.LocalOrbitColors
@@ -42,6 +47,7 @@ import java.time.format.DateTimeFormatter
  */
 internal object SubagentEnd {
     enum class Tone { OK, FAILED, STOPPED }
+    private val en = OrbitL10n(UiLanguage.EN)
 
     val ENDS = setOf("DONE", "FAILED", "INTERRUPTED", "STOPPED")
 
@@ -49,16 +55,11 @@ internal object SubagentEnd {
      * Why a run ended, said to the reader. The control plane's block says it to the agent in one fixed sentence per end (apiserver
      * `ENDED_BECAUSE`), so the card needs nothing but the run's status to say it — even where the block was never loaded, or never sent.
      */
-    val because = mapOf(
-        "INTERRUPTED" to "The runner hosting it stopped (a restart, an update or a crash) before it finished.",
-        "FAILED" to "It did not finish its work.",
-        "STOPPED" to "Stopped by the agent.",
-    )
-
-    const val showFiles = "Show files"
-    const val waiting = "Waiting for the agent to read it ·"
-    const val dontSend = "Don't send"
-    const val whatTheAgentRead = "What the agent read"
+    fun because(status: String, l10n: OrbitL10n = en): String = l10n.t(when (status) {
+        "INTERRUPTED" -> Sessions.subagentBecauseInterrupted
+        "STOPPED" -> Sessions.subagentBecauseStopped
+        else -> Sessions.subagentBecauseFailed
+    })
 
     /** How many of the files an opened end lists before the reader asks for the rest. */
     const val FILES_SHOWN = 3
@@ -72,7 +73,15 @@ internal object SubagentEnd {
     /** The row's word chip: every end but DONE, lower-cased. */
     fun word(status: String): String? = status.takeIf { it != "DONE" }?.lowercase()
 
-    fun fileCount(n: Int) = "$n ${if (n == 1) "file" else "files"} left uncommitted"
+    /** [word] as the chip draws it, in the reader's language. */
+    fun chip(status: String, l10n: OrbitL10n = en): String? = when (status) {
+        "FAILED" -> l10n.t(Sessions.subagentFailed)
+        "INTERRUPTED" -> l10n.t(Sessions.subagentInterrupted)
+        "STOPPED" -> l10n.t(Sessions.subagentStopped)
+        else -> word(status)
+    }
+
+    fun fileCount(n: Int, l10n: OrbitL10n = en): String = l10n.t(Sessions.subagentFilesLeft, mapOf("count" to n))
 
     /** `model-routing.ts · task-route-decision.ts · +7`: the first two files by name, and how many more. */
     fun names(files: List<String>): String {
@@ -81,18 +90,22 @@ internal object SubagentEnd {
     }
 
     /** The opened end's first line: `Interrupted 10m ago: the runner hosting it stopped …`, `Stopped 10m ago by the agent.`; none for DONE. */
-    fun head(run: SubagentRun, now: Instant = Instant.now()): String? {
-        val whenText = run.endedAt?.let { BackgroundWakeCard.relative(it, now) }?.let { " $it" }.orEmpty()
-        return when (tone(run.status)) {
-            Tone.OK -> null
-            Tone.STOPPED -> "Stopped$whenText by the agent."
-            Tone.FAILED -> "${if (run.status == "FAILED") "Failed" else "Interrupted"}$whenText: ${because.getValue(run.status).replaceFirstChar { it.lowercase() }}"
-        }
+    fun head(run: SubagentRun, now: Instant = Instant.now(), l10n: OrbitL10n = en): String? {
+        val tone = tone(run.status)
+        if (tone == Tone.OK) return null
+        val because = because(run.status, l10n)
+        val whenText = run.endedAt?.let { BackgroundWakeCard.relative(it, now) }?.let { "when" to SpanWords.ago(it, l10n) }
+        if (tone == Tone.STOPPED) return if (whenText == null) because else l10n.t(Sessions.subagentStoppedWhen, mapOf(whenText))
+        val reason = "reason" to because.replaceFirstChar { it.lowercase() }
+        val failed = run.status == "FAILED"
+        return if (whenText == null) l10n.t(if (failed) Sessions.subagentFailedHead else Sessions.subagentInterruptedHead, mapOf(reason))
+            else l10n.t(if (failed) Sessions.subagentFailedWhen else Sessions.subagentInterruptedWhen, mapOf(whenText, reason))
     }
 
-    fun filesHead(n: Int) = "${fileCount(n)} in the working tree:"
-    fun more(n: Int) = "… $n more"
-    fun runLine(runId: String, readAt: String?) = "Run $runId" + readAt?.let { " · read by the agent at ${clock(it)}" }.orEmpty()
+    fun filesHead(n: Int, l10n: OrbitL10n = en): String = l10n.t(Sessions.subagentFilesLeftInTree, mapOf("count" to n))
+    fun more(n: Int, l10n: OrbitL10n = en): String = l10n.t(Sessions.subagentMoreFiles, mapOf("count" to n))
+    fun runLine(runId: String, readAt: String?, l10n: OrbitL10n = en): String = l10n.t(Sessions.subagentRun, mapOf("id" to runId)) +
+        readAt?.let { " · ${l10n.t(Sessions.subagentReadAt, mapOf("time" to clock(it)))}" }.orEmpty()
 
     private fun clock(iso: String): String = runCatching {
         DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()).format(Instant.parse(iso))
@@ -142,19 +155,21 @@ internal fun SubagentEndStatus(status: String) {
     val tone = SubagentEnd.tone(status)
     val color = toneColor(tone)
     val word = SubagentEnd.word(status)
+    val l10n = LocalOrbitL10n.current
     if (word == null) {
-        Icon(painterResource(R.drawable.ic_check_circle), "done", Modifier.size(16.dp).testTag("subagent-end-mark:done"), tint = color)
+        Icon(painterResource(R.drawable.ic_check_circle), l10n.t(Sessions.subagentDone), Modifier.size(16.dp).testTag("subagent-end-mark:done"), tint = color)
         return
     }
-    Text(word, Modifier.background(color.copy(alpha = if (tone == SubagentEnd.Tone.FAILED) 0.12f else 0.1f), RoundedCornerShape(4.dp))
+    val chip = SubagentEnd.chip(status, l10n).orEmpty()
+    Text(chip, Modifier.background(color.copy(alpha = if (tone == SubagentEnd.Tone.FAILED) 0.12f else 0.1f), RoundedCornerShape(4.dp))
         .padding(horizontal = 5.dp, vertical = 1.dp).testTag("subagent-end-chip"),
         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = color, maxLines = 1)
     if (tone == SubagentEnd.Tone.STOPPED) {
-        Box(Modifier.size(16.dp).background(color, CircleShape).semantics { contentDescription = word }.testTag("subagent-end-mark:$word"),
+        Box(Modifier.size(16.dp).background(color, CircleShape).semantics { contentDescription = chip }.testTag("subagent-end-mark:$word"),
             contentAlignment = Alignment.Center) {
             Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(1.dp)))
         }
-    } else Icon(painterResource(R.drawable.ic_x_circle), word, Modifier.size(16.dp).testTag("subagent-end-mark:$word"), tint = color)
+    } else Icon(painterResource(R.drawable.ic_x_circle), chip, Modifier.size(16.dp).testTag("subagent-end-mark:$word"), tint = color)
 }
 
 /** `9 files left uncommitted Show files model-routing.ts · task-route-decision.ts · +7` */
@@ -162,10 +177,11 @@ internal fun SubagentEndStatus(status: String) {
 @Composable
 private fun FilesLine(files: List<String>, onShow: () -> Unit) {
     if (files.isEmpty()) return
+    val l10n = LocalOrbitL10n.current
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
     FlowRow(Modifier.testTag("subagent-ending-files"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(SubagentEnd.fileCount(files.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-        Text(SubagentEnd.showFiles, Modifier.clickable(role = Role.Button, onClick = onShow).testTag("subagent-show-files"),
+        Text(SubagentEnd.fileCount(files.size, l10n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+        Text(l10n.t(Sessions.subagentShowFiles), Modifier.clickable(role = Role.Button, onClick = onShow).testTag("subagent-show-files"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         Text(SubagentEnd.names(files), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = grey,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -187,7 +203,7 @@ internal fun SubagentFoldedEnd(run: SubagentRun, modifier: Modifier = Modifier, 
         return
     }
     Column(modifier.testTag("subagent-ending"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(SubagentEnd.because.getValue(run.status), Modifier.testTag("subagent-ending-reason"), style = MaterialTheme.typography.bodyMedium,
+        Text(SubagentEnd.because(run.status, LocalOrbitL10n.current), Modifier.testTag("subagent-ending-reason"), style = MaterialTheme.typography.bodyMedium,
             color = toneColor(tone))
         FilesLine(run.changedFiles, onShowFiles)
     }
@@ -197,11 +213,13 @@ internal fun SubagentFoldedEnd(run: SubagentRun, modifier: Modifier = Modifier, 
 @Composable
 internal fun SubagentWakeQueued(modifier: Modifier = Modifier, onDontSend: (() -> Unit)?) {
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
+    val waiting = l10n.t(Sessions.subagentWaitingToRead)
     Row(modifier.testTag("subagent-queued"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (onDontSend != null) SubagentEnd.waiting else SubagentEnd.waiting.removeSuffix(" ·"), style = MaterialTheme.typography.bodySmall,
+        Text(if (onDontSend != null) waiting else waiting.removeSuffix(" ·"), style = MaterialTheme.typography.bodySmall,
             color = grey)
         onDontSend?.let { dontSend ->
-            Text(SubagentEnd.dontSend, Modifier.clickable(role = Role.Button, onClick = dontSend).testTag("subagent-dont-send"),
+            Text(l10n.t(Sessions.subagentDontSend), Modifier.clickable(role = Role.Button, onClick = dontSend).testTag("subagent-dont-send"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
     }
@@ -218,29 +236,30 @@ internal fun SubagentEndBlock(run: SubagentRun, runId: String?, wake: SubagentWa
     val files = run.changedFiles
     val shown = if (allFiles) files else files.take(SubagentEnd.FILES_SHOWN)
     val tint = if (tone == SubagentEnd.Tone.OK) grey else color
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("subagent-end:${tone.name.lowercase()}")
         .background(tint.copy(alpha = 0.06f), RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp))) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(tint.copy(alpha = 0.5f)))
         Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SubagentEnd.head(run)?.let { Text(it, Modifier.testTag("subagent-end-head"), style = MaterialTheme.typography.bodyMedium, color = color) }
+            SubagentEnd.head(run, l10n = l10n)?.let { Text(it, Modifier.testTag("subagent-end-head"), style = MaterialTheme.typography.bodyMedium, color = color) }
             if (files.isNotEmpty()) {
-                Text(SubagentEnd.filesHead(files.size), Modifier.testTag("subagent-end-files-head"), style = MaterialTheme.typography.bodySmall,
+                Text(SubagentEnd.filesHead(files.size, l10n), Modifier.testTag("subagent-end-files-head"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface)
                 Column(Modifier.testTag("subagent-end-files")) {
                     shown.forEach { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = grey) }
-                    if (shown.size < files.size) Text(SubagentEnd.more(files.size - shown.size),
+                    if (shown.size < files.size) Text(SubagentEnd.more(files.size - shown.size, l10n),
                         Modifier.clickable(role = Role.Button) { allFiles = true }.testTag("subagent-end-more"),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
             if (wake != null) {
-                Disclosure(SubagentEnd.whatTheAgentRead, raw, "subagent-end-raw") { raw = !raw }
+                Disclosure(l10n.t(Sessions.transcriptWhatAgentRead), raw, "subagent-end-raw") { raw = !raw }
                 if (raw) SelectionContainer {
                     Text(wake.text, Modifier.testTag("subagent-end-raw-text"), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = grey)
                 }
             }
-            runId?.let { Text(SubagentEnd.runLine(it, wake?.readAt), Modifier.testTag("subagent-end-run"), style = MaterialTheme.typography.labelSmall, color = grey) }
+            runId?.let { Text(SubagentEnd.runLine(it, wake?.readAt, l10n), Modifier.testTag("subagent-end-run"), style = MaterialTheme.typography.labelSmall, color = grey) }
         }
     }
 }
@@ -249,13 +268,14 @@ internal fun SubagentEndBlock(run: SubagentRun, runId: String?, wake: SubagentWa
 @Composable
 internal fun SubagentQueuedStatus() {
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
+    val queued = LocalOrbitL10n.current.t(Sessions.subagentQueued)
     Row(
-        Modifier.testTag("subagent-queued-status").semantics(mergeDescendants = true) { contentDescription = SubagentBlock.QUEUED_CHIP },
+        Modifier.testTag("subagent-queued-status").semantics(mergeDescendants = true) { contentDescription = queued },
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            SubagentBlock.QUEUED_CHIP,
+            queued,
             Modifier
                 .background(grey.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
                 .padding(horizontal = 5.dp, vertical = 1.dp),
@@ -272,6 +292,7 @@ internal fun SubagentQueuedStatus() {
 @Composable
 internal fun SubagentQueuedLine(slotWait: SubagentSlotWait, modifier: Modifier = Modifier) {
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
     var now by remember { mutableStateOf(Instant.now()) }
     LaunchedEffect(slotWait.since) {
         while (true) {
@@ -285,7 +306,7 @@ internal fun SubagentQueuedLine(slotWait: SubagentSlotWait, modifier: Modifier =
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            SubagentBlock.queuedLine(slotWait),
+            SubagentBlock.queuedLine(slotWait, l10n),
             Modifier.weight(1f),
             color = grey,
             style = MaterialTheme.typography.bodySmall,
@@ -293,7 +314,7 @@ internal fun SubagentQueuedLine(slotWait: SubagentSlotWait, modifier: Modifier =
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            SubagentBlock.waitingElapsed(slotWait.since, now),
+            SubagentBlock.waitingElapsed(slotWait.since, now, l10n),
             color = grey,
             fontFamily = FontFamily.Monospace,
             style = MaterialTheme.typography.labelSmall,
@@ -314,7 +335,7 @@ internal fun SubagentQueuedDetail(slotWait: SubagentSlotWait, runId: String?) {
             now = Instant.now()
         }
     }
-    val where = slotWait.runnerName?.trim()?.takeIf { it.isNotEmpty() }?.let { " on $it" }.orEmpty()
+    val l10n = LocalOrbitL10n.current
     val grey = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         Modifier
@@ -325,10 +346,10 @@ internal fun SubagentQueuedDetail(slotWait: SubagentSlotWait, runId: String?) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Waiting for a free slot$where", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            Text(SubagentBlock.waitingForSlot(slotWait, l10n), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
             if (stopAction != null && runId != null) {
                 Text(
-                    if (stopping) "Stopping…" else "Stop",
+                    l10n.t(if (stopping) Sessions.subagentStopping else Sessions.transcriptStop),
                     Modifier
                         .background(MaterialTheme.colorScheme.error.copy(alpha = 0.1f), RoundedCornerShape(5.dp))
                         .clickable(enabled = !stopping, role = Role.Button) {
@@ -342,7 +363,7 @@ internal fun SubagentQueuedDetail(slotWait: SubagentSlotWait, runId: String?) {
             }
         }
         Text(
-            "${SubagentBlock.queuedDetail(slotWait)} · ${SubagentBlock.waitingElapsed(slotWait.since, now)}",
+            "${SubagentBlock.queuedDetail(slotWait, l10n)} · ${SubagentBlock.waitingElapsed(slotWait.since, now, l10n)}",
             color = grey,
             style = MaterialTheme.typography.bodySmall,
         )

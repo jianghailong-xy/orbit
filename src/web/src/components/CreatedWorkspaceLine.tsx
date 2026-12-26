@@ -6,22 +6,9 @@ import { api, type SessionDetail } from '../api';
 import { connectGithub, githubIntegrationQuery } from '../lib/githubIntegration';
 import { encodeId } from '../lib/idCodec';
 import {
-  CLONE_CLONING,
-  CLONE_INSTALL_ON_GITHUB,
-  CLONE_RECONNECT,
-  CLONE_RETRY,
-  CLONE_RETRY_FAILED,
-  CLONE_SIGN_IN_EXPIRED,
-  CLONE_WAITING,
   cloneAppRemoved,
   cloneCouldNot,
   setupGithubConnectFailed,
-  CREATED_ON,
-  CREATED_RENAME,
-  CREATED_RENAME_FAILED,
-  CREATED_RENAME_LABEL,
-  CREATED_SETTINGS,
-  CREATED_WORKSPACE,
 } from '../lib/machineSetupCopy';
 import { sessionQuery, workspacesQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
@@ -29,6 +16,7 @@ import { useRefreshSessionLists } from '../lib/useControlPlane';
 import { cloneFailureOf, cloneNow, githubRepositoryOf, hearClone, retryClone, useCloneHeard } from '../lib/workspaceClone';
 import { Input } from './ui/Input';
 import './MachineSetupCard.css';
+import { useLocale } from '../lib/locale';
 
 /**
  * The first line of a conversation that made its workspace (board rule 8): what was made, where, and
@@ -55,6 +43,7 @@ export function CreatedWorkspaceLine({
   machine: string;
   runnerId: string;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const refreshSessionLists = useRefreshSessionLists();
   const navigate = useNavigate();
@@ -70,7 +59,7 @@ export function CreatedWorkspaceLine({
       // The session list's rows carry the name too, and the column's title reads it from them.
       refreshSessionLists();
     },
-    onError: (e: Error) => message.error(CREATED_RENAME_FAILED, e.message),
+    onError: (e: Error) => message.error(t('settings.machineSetupCreatedRenameFailed'), e.message),
   });
   // Escape leaves through the same blur as Enter, and has to leave nothing behind.
   const dropped = useRef(false);
@@ -103,12 +92,12 @@ export function CreatedWorkspaceLine({
   return (
     <div className="msc-created">
       <HomeOutlined className="msc-created-mark" aria-hidden="true" />
-      <span>{CREATED_WORKSPACE}</span>
+      <span>{t('settings.machineSetupCreatedWorkspace')}</span>
       {renaming !== null ? (
         <Input
           className="msc-created-name"
           size="small"
-          aria-label={CREATED_RENAME_LABEL}
+          aria-label={t('settings.machineSetupCreatedRenameLabel')}
           autoFocus
           value={renaming}
           onChange={(e) => setRenaming(e.target.value)}
@@ -125,7 +114,7 @@ export function CreatedWorkspaceLine({
         <b>{rename.isPending ? rename.variables : workspace.name}</b>
       )}
       <span>
-        {CREATED_ON} {machine}
+        {t('settings.machineSetupCreatedOn')} {machine}
       </span>
       {workspace.workDir && (
         <>
@@ -145,7 +134,7 @@ export function CreatedWorkspaceLine({
         <>
           <span className="msc-created-sep">·</span>
           <button className="msc-change" type="button" onClick={() => setRenaming(workspace.name)}>
-            {CREATED_RENAME}
+            {t('settings.machineSetupCreatedRename')}
           </button>
           <span className="msc-created-sep">·</span>
           <button
@@ -153,7 +142,7 @@ export function CreatedWorkspaceLine({
             type="button"
             onClick={() => navigate(`/settings/workspaces/${encodeId(workspace.id)}`)}
           >
-            {CREATED_SETTINGS}
+            {t('settings.machineSetupCreatedSettings')}
           </button>
         </>
       )}
@@ -183,6 +172,7 @@ function CloneStatusLine({
   progress: number | null;
   error: string | null;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const message = useToast();
@@ -195,23 +185,23 @@ function CloneStatusLine({
       hearClone(workspaceId, { state: 'PENDING', progress: null });
       void qc.invalidateQueries({ queryKey: sessionQuery(sessionId).queryKey });
     },
-    onError: (e: Error) => message.error(CLONE_RETRY_FAILED, e.message),
+    onError: (e: Error) => message.error(t('settings.machineSetupCloneRetryFailed'), e.message),
   });
   const reconnect = async () => {
     try {
       await connectGithub(`${window.location.pathname}${window.location.search}`);
     } catch (e) {
-      message.error(setupGithubConnectFailed((e as Error).message));
+      message.error(setupGithubConnectFailed((e as Error).message, t));
     }
   };
   const retryButton = (
     <button className="msc-change" type="button" disabled={retry.isPending} onClick={() => retry.mutate()}>
-      {CLONE_RETRY}
+      {t('settings.machineSetupCloneRetry')}
     </button>
   );
   const settings = (
     <button className="msc-change" type="button" onClick={() => navigate(`/settings/workspaces/${encodeId(workspaceId)}`)}>
-      {CREATED_SETTINGS}
+      {t('settings.machineSetupCreatedSettings')}
     </button>
   );
   if (failure) {
@@ -222,12 +212,12 @@ function CloneStatusLine({
       return (
         <div className="msc-created" data-clone="FAILED" data-clone-failure="appRemoved">
           <span className="msc-clone-error">
-            {mark} {cloneAppRemoved(repository)}
+            {mark} {cloneAppRemoved(repository, t)}
           </span>
           {installUrl && (
             <>
               <a href={installUrl} target="_blank" rel="noreferrer">
-                {CLONE_INSTALL_ON_GITHUB} <ExportOutlined />
+                {t('settings.machineSetupCloneInstallOnGithub')} <ExportOutlined />
               </a>
               <span className="msc-created-sep">·</span>
             </>
@@ -240,10 +230,10 @@ function CloneStatusLine({
       return (
         <div className="msc-created" data-clone="FAILED" data-clone-failure="signInExpired">
           <span className="msc-clone-error">
-            {mark} {CLONE_SIGN_IN_EXPIRED}
+            {mark} {t('settings.machineSetupCloneSignInExpired')}
           </span>
           <button className="msc-change" type="button" onClick={() => void reconnect()}>
-            {CLONE_RECONNECT}
+            {t('settings.machineSetupCloneReconnect')}
           </button>
           <span className="msc-created-sep">·</span>
           {retryButton}
@@ -255,7 +245,7 @@ function CloneStatusLine({
     return (
       <div className="msc-created" data-clone="FAILED" data-clone-failure={failure.kind}>
         <span className="msc-clone-error">
-          {mark} {cloneCouldNot(repository, why)}
+          {mark} {cloneCouldNot(repository, why, t)}
         </span>
         {retryButton}
         <span className="msc-created-sep">·</span>
@@ -266,10 +256,10 @@ function CloneStatusLine({
   return (
     <div className="msc-created" data-clone={state} aria-live="polite">
       <LoadingOutlined className="msc-clone-spin" aria-hidden="true" />
-      <span>{state === 'CLONING' ? CLONE_CLONING : CLONE_WAITING}</span>
+      <span>{state === 'CLONING' ? t('settings.machineSetupCloneCloning') : t('settings.machineSetupCloneWaiting')}</span>
       <b>{repository}</b>
       <span>
-        {CREATED_ON} <b>{machine}</b>
+        {t('settings.machineSetupCreatedOn')} <b>{machine}</b>
       </span>
       {progress !== null && (
         <>
@@ -279,7 +269,7 @@ function CloneStatusLine({
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={progress}
-            aria-label={`${CLONE_CLONING} ${repository}`}
+            aria-label={`${t('settings.machineSetupCloneCloning')} ${repository}`}
           >
             <i style={{ width: `${progress}%` }} />
           </span>

@@ -36,6 +36,8 @@ export type SessionOpenedBy =
   /** A chat opened from Drive (drive/drive-chat.ts, migration 1680). */
   | 'DRIVE_CHAT'
   | 'FEISHU'
+  /** The owner's direct message to their DingTalk bot (dingtalk/dingtalk-direct.service.ts, migration 2441). */
+  | 'DINGTALK'
   | 'SERVICE_TOKEN'
   | 'MENTION_REPLY'
   /** A scheduled task's run (schedules/schedule-run-sessions.ts, migration 0830). */

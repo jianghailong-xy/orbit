@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"golang.org/x/sys/unix"
@@ -38,6 +40,10 @@ const ctlUsage = `usage:
   init ctl tar-in PATH     (the archive on stdin)
   init ctl tar-out PATH    (the archive on stdout)
   init ctl df
+  init ctl expose PORT --edge-key PUBKEY
+  init ctl unexpose PORT
+  init ctl configure-service [--edge-key PUBKEY] (start spec and secrets JSON on stdin)
+  init ctl service-logs [--offset N | --tail N | --tail-bytes N] [--limit N]
   init ctl mount ID [--read-only]
   init ctl mount-attach ID
   init ctl mount-direct ID (open the mount daemon's direct listener and print its port)
@@ -64,10 +70,53 @@ func ctlMain(args []string) int {
 		return ctlMountCommand(op, args, os.Stdin, os.Stdout, os.Stderr, systemMountCtl{})
 	case op == "mount-stats" && len(args) == 0:
 		return ctlMountStats(volRoot, os.Stdout, os.Stderr)
+	case op == "service-ready" && len(args) == 0:
+		var out bytes.Buffer
+		if ctlQuery(ctlSocket, ctlRequest{Op: "status"}, &out, io.Discard) != 0 {
+			return 1
+		}
+		var st status
+		if json.Unmarshal(out.Bytes(), &st) != nil || st.State != "confined" {
+			return 1
+		}
+		return 0
 	case (op == "status" || op == "df") && len(args) == 0:
 		return ctlQuery(ctlSocket, ctlRequest{Op: op}, os.Stdout, os.Stderr)
 	case op == "kill" && len(args) == 1:
 		return ctlQuery(ctlSocket, ctlRequest{Op: op, ID: args[0]}, os.Stdout, os.Stderr)
+	case op == "expose":
+		req, ok := parseExposeArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, ctlUsage)
+			return 2
+		}
+		return ctlQuery(ctlSocket, req, os.Stdout, os.Stderr)
+	case op == "unexpose":
+		req, ok := parseUnexposeArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, ctlUsage)
+			return 2
+		}
+		return ctlQuery(ctlSocket, req, os.Stdout, os.Stderr)
+	case op == "configure-service":
+		// Stdin carries service secrets. Protect ctl before reading any input.
+		if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+			fmt.Fprintln(os.Stderr, "orbit-sandbox-init: "+err.Error())
+			return exitRefused
+		}
+		edgeKey, ok := parseConfigureServiceArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, ctlUsage)
+			return 2
+		}
+		return ctlConfigureService(ctlSocket, edgeKey, os.Stdin, os.Stdout, os.Stderr)
+	case op == "service-logs":
+		req, ok := parseServiceLogsArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, ctlUsage)
+			return 2
+		}
+		return ctlServiceLogs(ctlSocket, req, os.Stdout, os.Stderr)
 	case (op == "tar-in" || op == "tar-out") && len(args) == 1:
 		return ctlWithFds(ctlSocket, ctlRequest{Op: op, Path: args[0]})
 	case op == "run" || op == "attach":
@@ -168,6 +217,256 @@ func parseSessionArgs(op string, args []string) (ctlRequest, bool, bool) {
 	return req, frames, true
 }
 
+func parsePortArg(raw string) (int, bool) {
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > 65535 {
+		return 0, false
+	}
+	return n, true
+}
+
+// parseExposeArgs parses `ctl expose PORT [--edge-key PUBKEY]`.
+func parseExposeArgs(args []string) (ctlRequest, bool) {
+	req := ctlRequest{Op: "expose"}
+	havePort := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--edge-key" && i+1 < len(args):
+			i++
+			req.EdgeKey = args[i]
+		case strings.HasPrefix(a, "--edge-key="):
+			req.EdgeKey = strings.TrimPrefix(a, "--edge-key=")
+		case len(a) > 0 && a[0] != '-' && !havePort:
+			p, ok := parsePortArg(a)
+			if !ok {
+				return req, false
+			}
+			req.Port = p
+			havePort = true
+		default:
+			return req, false
+		}
+	}
+	return req, havePort
+}
+
+// parseUnexposeArgs parses `ctl unexpose PORT`.
+func parseUnexposeArgs(args []string) (ctlRequest, bool) {
+	if len(args) != 1 {
+		return ctlRequest{}, false
+	}
+	p, ok := parsePortArg(args[0])
+	if !ok {
+		return ctlRequest{}, false
+	}
+	return ctlRequest{Op: "unexpose", Port: p}, true
+}
+
+// parseConfigureServiceArgs parses `ctl configure-service [--edge-key PUBKEY]`.
+func parseConfigureServiceArgs(args []string) (string, bool) {
+	var edgeKey string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--edge-key" && i+1 < len(args):
+			i++
+			edgeKey = args[i]
+		case strings.HasPrefix(a, "--edge-key="):
+			edgeKey = strings.TrimPrefix(a, "--edge-key=")
+		default:
+			return "", false
+		}
+	}
+	return edgeKey, true
+}
+
+// parseServiceLogsArgs parses `ctl service-logs [--offset N | --tail N | --tail-bytes N] [--limit N]`.
+func parseServiceLogsArgs(args []string) (serviceLogsRequest, bool) {
+	var req serviceLogsRequest
+	modes := 0
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		nextVal := func() (string, bool) {
+			if eq := strings.IndexByte(a, '='); eq >= 0 {
+				return a[eq+1:], true
+			}
+			if i+1 < len(args) {
+				i++
+				return args[i], true
+			}
+			return "", false
+		}
+		switch {
+		case a == "--offset" || strings.HasPrefix(a, "--offset="):
+			raw, ok := nextVal()
+			if !ok {
+				return req, false
+			}
+			off, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || off < 0 {
+				return req, false
+			}
+			req.Offset = &off
+			modes++
+		case a == "--tail" || strings.HasPrefix(a, "--tail="):
+			raw, ok := nextVal()
+			if !ok {
+				return req, false
+			}
+			n, err := strconv.Atoi(raw)
+			if err != nil || n <= 0 {
+				return req, false
+			}
+			req.Tail = n
+			modes++
+		case a == "--tail-bytes" || strings.HasPrefix(a, "--tail-bytes="):
+			raw, ok := nextVal()
+			if !ok {
+				return req, false
+			}
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || n <= 0 {
+				return req, false
+			}
+			req.TailBytes = n
+			modes++
+		case a == "--limit" || strings.HasPrefix(a, "--limit="):
+			raw, ok := nextVal()
+			if !ok {
+				return req, false
+			}
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || n <= 0 {
+				return req, false
+			}
+			req.Limit = n
+		default:
+			return req, false
+		}
+	}
+	if modes > 1 {
+		return req, false
+	}
+	return req, true
+}
+
+func ctlConfigureService(addr, edgeKey string, in io.Reader, out, errw io.Writer) int {
+	raw, err := io.ReadAll(io.LimitReader(in, maxServiceConfigBytes+1))
+	defer clear(raw)
+	if err != nil {
+		fmt.Fprintln(errw, "orbit-sandbox-init: reading service spec: "+err.Error())
+		return exitRefused
+	}
+	if len(raw) > maxServiceConfigBytes {
+		fmt.Fprintln(errw, "orbit-sandbox-init: service spec exceeds 1 MiB limit")
+		return exitRefused
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		fmt.Fprintln(errw, "orbit-sandbox-init: configure-service needs a JSON spec on stdin")
+		return 2
+	}
+
+	c, err := dialSupervisor(addr)
+	if err != nil {
+		fmt.Fprintln(errw, "orbit-sandbox-init: the supervisor is not running: "+err.Error())
+		return exitLost
+	}
+	defer c.Close()
+
+	reqBytes, _ := json.Marshal(ctlRequest{Op: "configure-service", EdgeKey: edgeKey})
+	if _, err := c.Write(reqBytes); err != nil {
+		fmt.Fprintln(errw, "orbit-sandbox-init: "+err.Error())
+		return exitLost
+	}
+
+	rem := raw
+	for len(rem) > 0 {
+		n := len(rem)
+		if n > maxChunk {
+			n = maxChunk
+		}
+		pkt := make([]byte, 1+n)
+		pkt[0] = kindStdin
+		copy(pkt[1:], rem[:n])
+		_, werr := c.Write(pkt)
+		clear(pkt)
+		if werr != nil {
+			fmt.Fprintln(errw, "orbit-sandbox-init: "+werr.Error())
+			return exitLost
+		}
+		rem = rem[n:]
+	}
+	if _, err := c.Write([]byte{kindStdin}); err != nil {
+		fmt.Fprintln(errw, "orbit-sandbox-init: "+err.Error())
+		return exitLost
+	}
+
+	m, err := readControl(c)
+	if err != nil {
+		fmt.Fprintln(errw, "orbit-sandbox-init: no answer from the supervisor")
+		return exitLost
+	}
+	if m.Error != "" {
+		fmt.Fprintln(errw, "orbit-sandbox-init: "+m.Error)
+		return exitRefused
+	}
+	if m.ConfigureService == nil {
+		fmt.Fprintln(errw, "orbit-sandbox-init: an answer with nothing in it")
+		return exitLost
+	}
+	b, _ := json.MarshalIndent(m.ConfigureService, "", "  ")
+	fmt.Fprintln(out, string(b))
+	return 0
+}
+
+func ctlServiceLogs(addr string, req serviceLogsRequest, out, errw io.Writer) int {
+	c, err := dialSupervisor(addr)
+	if err != nil {
+		fmt.Fprintln(errw, "orbit-sandbox-init: the supervisor is not running: "+err.Error())
+		return exitLost
+	}
+	defer c.Close()
+
+	b, _ := json.Marshal(ctlRequest{Op: "service-logs", ServiceLogs: &req})
+	if _, err := c.Write(b); err != nil {
+		fmt.Fprintln(errw, "orbit-sandbox-init: "+err.Error())
+		return exitLost
+	}
+
+	var data bytes.Buffer
+	buf := make([]byte, maxRequest)
+	for {
+		n, err := c.Read(buf)
+		if err != nil || n == 0 {
+			fmt.Fprintln(errw, "orbit-sandbox-init: no answer from the supervisor")
+			return exitLost
+		}
+		switch buf[0] {
+		case kindStdout:
+			data.Write(buf[1:n])
+		case kindControl:
+			var m control
+			if err := json.Unmarshal(buf[1:n], &m); err != nil {
+				fmt.Fprintln(errw, "orbit-sandbox-init: invalid supervisor reply: "+err.Error())
+				return exitLost
+			}
+			if m.Error != "" {
+				fmt.Fprintln(errw, "orbit-sandbox-init: "+m.Error)
+				return exitRefused
+			}
+			if m.ServiceLogs == nil {
+				fmt.Fprintln(errw, "orbit-sandbox-init: an answer with nothing in it")
+				return exitLost
+			}
+			m.ServiceLogs.Data = data.String()
+			enc, _ := json.MarshalIndent(m.ServiceLogs, "", "  ")
+			fmt.Fprintln(out, string(enc))
+			return 0
+		}
+	}
+}
+
 func dialSupervisor(addr string) (*net.UnixConn, error) {
 	return net.DialUnix("unixpacket", nil, &net.UnixAddr{Name: addr, Net: "unixpacket"})
 }
@@ -222,6 +521,10 @@ func ctlQuery(addr string, req ctlRequest, out, errw io.Writer) int {
 		v = m.Df
 	case m.Kill != nil:
 		v = m.Kill
+	case m.Expose != nil:
+		v = m.Expose
+	case m.Unexpose != nil:
+		v = m.Unexpose
 	default:
 		fmt.Fprintln(errw, "orbit-sandbox-init: an answer with nothing in it")
 		return exitLost

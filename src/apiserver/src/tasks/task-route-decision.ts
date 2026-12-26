@@ -1111,6 +1111,8 @@ export async function readTaskRouteSummaries(
 /** One entry of the task's Suggested picker: the model and effort a tier resolves to (§7.5). */
 export interface ModelHintOption {
   level: ModelRoutingLevel;
+  /** The engine the model runs on: a route may leave the task's own. Null exactly when `model` is. */
+  engine: string | null;
   provider: string | null;
   /** Null when the engine has no tier table, or no runner of the Agent's has reported its models. */
   model: string | null;
@@ -1168,6 +1170,7 @@ export async function readModelHintOptions(
     const model = decision?.level ? decision.model : null;
     return {
       level,
+      engine: model ? decision!.engine : null,
       provider: (model ? decision!.provider : null) ?? env?.provider ?? task.provider ?? null,
       model,
       label: model ? runnerCatalogRow(decision!.engine, model, env!.modelCatalog)?.label ?? model : null,

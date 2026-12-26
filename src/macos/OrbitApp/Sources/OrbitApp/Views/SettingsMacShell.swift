@@ -42,6 +42,7 @@ final class SettingsMacNav {
 /// OrbitKit has no calls for it: Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let nav: SettingsMacNav
     @State private var addingRunner = false
     @State private var hoveringMachines = false
@@ -55,13 +56,13 @@ struct SettingsMacSidebar: View {
                 .frame(height: MacChromeLayout.sidebarTopBarHeight)
 
             Button { model.selectedSection = nav.back } label: {
-                Label("Back to Orbit", systemImage: "chevron.left")
+                Label(l10n.t(OrbitL10n.Settings.backToOrbit), systemImage: "chevron.left")
                     .font(.orbitListSubtitle)
                     .foregroundStyle(OrbitTokens.Palette.text2)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 20)
-            Text("Settings")
+            Text(l10n.t(OrbitL10n.Settings.title))
                 .font(.orbitHeader)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 // 12 over and 5 under: with the search field's 30 this ends the head at 134 down the window, so the
@@ -69,7 +70,7 @@ struct SettingsMacSidebar: View {
                 .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 5)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(OrbitTokens.Palette.text3)
-                TextField("Search settings", text: $nav.search)
+                TextField(l10n.t(OrbitL10n.Settings.searchSettings), text: $nav.search)
                     .textFieldStyle(.plain)
                     .font(.orbitListSubtitle)
             }
@@ -84,14 +85,14 @@ struct SettingsMacSidebar: View {
                     if let team = model.accounts.team {
                         group(team.name, pages: [.teamMembers, .teamVisibility, .teamPushing])
                     }
-                    group(model.accounts.team == nil ? "Personal" : "You", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets])
+                    group(model.accounts.team == nil ? l10n.t(OrbitL10n.Settings.groupPersonal) : "You", pages: [.general, .notifications, .appearance, .sharedLinks, .accessTokens, .secrets])
                     // Storage only while the server has Drive on, and Sandboxes only while the server has them, as the web's
                     // nav leaves them out; the group goes when neither is there.
-                    group("Resources", pages: [.storage, .sandboxes].filter {
+                    group(l10n.t(OrbitL10n.Settings.groupResources), pages: [.storage, .sandboxes].filter {
                         ($0 != .storage || model.drive?.shown == true)
                             && ($0 != .sandboxes || model.user?.sandboxesAvailable == true)
                     })
-                    group("Integrations", pages: [.feishu, .github])
+                    group(l10n.t(OrbitL10n.Settings.groupIntegrations), pages: [.feishu, .github])
                     machinesGroup
                     providersGroup
                     workspacesGroup
@@ -117,10 +118,11 @@ struct SettingsMacSidebar: View {
     @ViewBuilder private var profileRow: some View {
         let name = model.user?.name?.trimmingCharacters(in: .whitespaces)
         let email = model.user?.email
-        let title = (name?.isEmpty == false ? name : nil) ?? email ?? SettingsMacPage.profile.title
+        let profileLabel = SettingsMacPage.profile.title(l10n: l10n)
+        let title = (name?.isEmpty == false ? name : nil) ?? email ?? profileLabel
         let sub: String? = (name?.isEmpty == false && email != nil && name != email) ? email
-            : email != nil ? SettingsMacPage.profile.title : nil
-        if matches(title) || matches(SettingsMacPage.profile.title) || (email.map(matches) ?? false) {
+            : email != nil ? profileLabel : nil
+        if matches(title) || matches(profileLabel) || matches(SettingsMacPage.profile.title) || (email.map(matches) ?? false) {
             let selected = inSettings && nav.workspaceID == nil && nav.page == .profile
             Button {
                 nav.page = .profile
@@ -158,12 +160,12 @@ struct SettingsMacSidebar: View {
 
     @ViewBuilder private func group(_ title: String, pages: [SettingsMacPage]) -> some View {
         let shown = pages.filter {
-            matches($0.title)
+            matches($0.title(l10n: l10n)) || matches($0.title)
         }
         if !shown.isEmpty {
             head(title)
             ForEach(shown) { item in
-                row(icon: item.symbol, title: item.title, selected: inSettings && nav.workspaceID == nil && nav.page == item) {
+                row(icon: item.symbol, title: item.title(l10n: l10n), selected: inSettings && nav.workspaceID == nil && nav.page == item) {
                     nav.page = item
                     nav.workspaceID = nil
                     model.selectedSection = .settings
@@ -179,14 +181,14 @@ struct SettingsMacSidebar: View {
         let runners = RunnerPageFormat.managedFirst(model.runners?.runners ?? [], managedRunnerID: managedID)
         let cloudRunner = runners.first.flatMap { RunnerPageFormat.isManaged($0, managedRunnerID: managedID) ? $0 : nil }
         let cloud = cloudRunner.flatMap {
-            LocalMacSidebarState.matchesRunner($0, query: nav.search, managedRunnerID: managedID) ? $0 : nil
+            LocalMacSidebarState.matchesRunner($0, query: nav.search, managedRunnerID: managedID, l10n: l10n) ? $0 : nil
         }
         let control = model.runnerControl
         let nonCloud = cloudRunner == nil ? runners : Array(runners.dropFirst())
         let localRunner = control.flatMap { c in nonCloud.first { c.matchesLocalRunner($0.id) } }
         let own = nonCloud.filter { runner in
             !(control?.matchesLocalRunner(runner.id) ?? false)
-                && LocalMacSidebarState.matchesRunner(runner, query: nav.search, managedRunnerID: managedID)
+                && LocalMacSidebarState.matchesRunner(runner, query: nav.search, managedRunnerID: managedID, l10n: l10n)
         }
         let localAttention = localRunner.map { runnerHasAttention($0, now: now) } ?? false
         let localState = LocalMacSidebarState.resolve(
@@ -201,19 +203,20 @@ struct SettingsMacSidebar: View {
             serverRunner: control?.serverRunner,
             hasAttention: localAttention,
             now: now
-        )
+        , l10n: l10n)
         let localHostname = localRunner?.hostname ?? control?.hostName
         let showLocalMac = LocalMacSidebarState.matches(
             query: nav.search,
             title: localState.title,
-            hostname: localHostname
+            hostname: localHostname,
+            l10n: l10n
         )
         if cloud != nil || showLocalMac || !own.isEmpty {
             // Orbit Cloud leads the Machines group (main c8f511c6b6), as on the web. This Mac sits
             // second — unified with its server runner record when enrolled on the current server so
             // the local machine never appears twice in the sidebar.
             VStack(alignment: .leading, spacing: 0) {
-                head("Machines") {
+                head(l10n.t(OrbitL10n.Settings.groupMachines)) {
                     // The web's group +: under the pointer only (`.settings-nav-add`), 22 pt square.
                     if model.accounts.manages {
                         Button { addingRunner = true } label: {
@@ -221,15 +224,15 @@ struct SettingsMacSidebar: View {
                                 .frame(width: 22, height: 22).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help("Add a machine")
+                        .help(l10n.t(OrbitL10n.Settings.addMachine))
                         .opacity(hoveringMachines ? 1 : 0)
                     }
                 }
                 if let cloud {
-                    let managedRow = ManagedRunnerLogic.row(runnerID: cloud.id, status: managedStatus)
+                    let managedRow = ManagedRunnerLogic.row(runnerID: cloud.id, status: managedStatus, l10n: l10n)
                     let updateAvailable = managedRow != nil && ManagedRunnerUpdateLogic.showsDot(managedStatus)
                     row(icon: "cloud", iconColor: OrbitTokens.Palette.brand,
-                        title: RunnerPageFormat.displayName(cloud, managedRunnerID: managedID),
+                        title: RunnerPageFormat.displayName(cloud, managedRunnerID: managedID, l10n: l10n),
                         selected: model.selectedSection == .runners && model.selectedRunnerID == cloud.id,
                         trailing: AnyView(cloudRowTrailing(cloud, managedRow: managedRow, updateAvailable: updateAvailable))) {
                         nav.workspaceID = nil
@@ -242,7 +245,7 @@ struct SettingsMacSidebar: View {
                         || (model.selectedSection == .runners
                             && model.selectedRunnerID.map { control?.matchesLocalRunner($0) ?? false } == true)
                     let openLocalSubpage = LocalMacSidebarState.prefersLocalSubpage(
-                        query: nav.search, title: localState.title, hostname: localHostname
+                        query: nav.search, title: localState.title, hostname: localHostname, l10n: l10n
                     )
                     machineRow(
                         os: "darwin",
@@ -265,7 +268,7 @@ struct SettingsMacSidebar: View {
                     let selected = model.selectedSection == .runners && model.selectedRunnerID == runner.id
                     machineRow(
                         os: RunnerPageFormat.os(runner),
-                        title: RunnerPageFormat.displayName(runner, managedRunnerID: managedID),
+                        title: RunnerPageFormat.displayName(runner, managedRunnerID: managedID, l10n: l10n),
                         selected: selected,
                         trailing: AnyView(machineRowDot(runner, now: now))
                     ) {
@@ -287,7 +290,7 @@ struct SettingsMacSidebar: View {
             nowMs: RunnerPageFormat.nowMs(now),
             latestVersion: runnersModel.latestVersion,
             managed: false
-        )
+        , l10n: l10n)
         return !items.isEmpty
     }
 
@@ -368,7 +371,7 @@ struct SettingsMacSidebar: View {
                     Circle()
                         .fill(OrbitTokens.Palette.brand)
                         .frame(width: 8, height: 8)
-                    Text(RunnerPageCopy.MANAGED_UPDATE_ROW_LABEL)
+                    Text(RunnerPageCopy.managedUpdateRowLabel(l10n))
                         .font(.orbitShortcutHint)
                         .foregroundStyle(OrbitTokens.Palette.brand)
                         .lineLimit(1)
@@ -403,11 +406,11 @@ struct SettingsMacSidebar: View {
         let keys = model.agents?.ownKeys.count ?? 0
         let pools = model.agents?.providerPools.count ?? 0
         let pages: [(SettingsMacPage, Int?)] = [(.apiKeys, keys), (.pools, pools), (.routing, nil)]
-        let shown = pages.filter { matches($0.0.title) }
+        let shown = pages.filter { matches($0.0.title(l10n: l10n)) || matches($0.0.title) }
         if !shown.isEmpty {
-            head("Providers")
+            head(l10n.t(OrbitL10n.Settings.groupProviders))
             ForEach(shown, id: \.0) { entry in
-                row(icon: entry.0.symbol, title: entry.0.title,
+                row(icon: entry.0.symbol, title: entry.0.title(l10n: l10n),
                     selected: inSettings && nav.workspaceID == nil && nav.page == entry.0,
                     trailing: entry.1.flatMap { $0 > 0 ? AnyView(meta("\($0)")) : nil }) {
                     nav.page = entry.0
@@ -425,10 +428,10 @@ struct SettingsMacSidebar: View {
         let all = Self.byRecentUse(model.agents?.items ?? [])
         let shown = all.filter { matches($0.name) }
         if !shown.isEmpty {
-            head("Workspaces")
+            head(l10n.t(OrbitL10n.Settings.groupWorkspaces))
             ForEach(shown) { workspace in
                 let machine = workspace.runnerId.flatMap { id in runners.first { $0.id == id } }.map {
-                    RunnerPageFormat.displayName($0, managedRunnerID: managedID)
+                    RunnerPageFormat.displayName($0, managedRunnerID: managedID, l10n: l10n)
                 }
                 row(icon: "folder", title: workspace.name, selected: inSettings && nav.workspaceID == workspace.id,
                     trailing: machine.map { AnyView(meta($0)) }) {
@@ -506,6 +509,7 @@ enum SettingsMacColumn {
 /// in the web's settings column (`SettingsMacColumn`), or the machine's own page, or the machines overview.
 struct SettingsMacContent: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let nav: SettingsMacNav
 
     var body: some View {
@@ -515,7 +519,7 @@ struct SettingsMacContent: View {
                     RunnerDetailView().teamAdminOnly().centered()
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
-                        head(SettingsMacPage.machines.title, SettingsMacPage.machines.subtitle)
+                        head(SettingsMacPage.machines.title(l10n: l10n), SettingsMacPage.machines.subtitle(l10n: l10n))
                         RunnersListView()
                     }
                     .centered()
@@ -529,7 +533,7 @@ struct SettingsMacContent: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if nav.page == .thisMac,
                        let local = model.runnerControl?.localRunner(in: model.runners?.runners ?? []) {
-                        MacSettingsSubpageBackBar(title: RunnerPageFormat.displayName(local)) {
+                        MacSettingsSubpageBackBar(title: RunnerPageFormat.displayName(local, l10n: l10n)) {
                             nav.workspaceID = nil
                             model.selectedRunnerID = local.id
                             model.selectedSection = .runners
@@ -538,7 +542,7 @@ struct SettingsMacContent: View {
                     // Account pools has no page head on the web: its section's own title and line say it. Storage draws its
                     // own, and its Trash the web's. Access tokens draws its own, with the web's New token at its end.
                     if nav.page != .pools && nav.page != .storage && nav.page != .accessTokens {
-                        SettingsMacHead(title: nav.page.title, subtitle: nav.page.subtitle)
+                        SettingsMacHead(title: nav.page.title(l10n: l10n), subtitle: nav.page.subtitle(l10n: l10n))
                     }
                     page
                 }

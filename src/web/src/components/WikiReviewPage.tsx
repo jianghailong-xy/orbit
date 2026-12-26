@@ -25,53 +25,7 @@ import { Textarea } from './ui/Textarea';
 import { wikiEntriesQuery, wikiEntryQuery, wikiHandledChallengesQuery, wikiReviewQuery, wikiSpacesQuery } from '../lib/queries';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import {
-  WIKI_ACCEPT_NOTE,
-  WIKI_ACTION_RETIRE,
-  WIKI_AFTER_RETIRE,
-  WIKI_ALWAYS_ASKS,
-  WIKI_AUTO_ACCEPT,
-  WIKI_AUTO_ACCEPT_HINT,
-  WIKI_CHALLENGE,
-  WIKI_CHALLENGE_NOTE,
-  WIKI_DECIDE_FAILED,
-  WIKI_HANDLED_FAILED,
-  WIKI_HANDLED_HINT,
-  WIKI_HANDLED_AGAIN,
-  WIKI_HANDLED_NO_ANSWER,
-  WIKI_HANDLED_WAITS,
-  WIKI_NEXT,
-  WIKI_NO_REVIEW,
-  WIKI_PREVIOUS,
-  WIKI_QUESTION_AFTER,
-  WIKI_QUESTION_ANSWERED,
-  WIKI_QUESTION_FOUND,
-  WIKI_QUESTION_HEAD,
-  WIKI_QUESTION_OWN,
-  WIKI_QUESTION_SEND,
-  WIKI_QUESTION_SUGGESTED,
-  WIKI_QUESTION_WENT_BACK,
-  WIKI_REINFORCE,
-  WIKI_REINFORCE_NOTE,
-  WIKI_REJECT_MENU,
-  WIKI_REVIEW_ACCEPT,
-  WIKI_REVIEW_EDIT,
-  WIKI_REVIEW_KEEP,
-  WIKI_REVIEW_REJECT,
-  WIKI_REVIEW_RETIRE,
-  WIKI_REVIEW_TITLE,
-  WIKI_RETIRE_NOTE,
-  WIKI_RETIRE_REASON_PLACEHOLDER,
-  WIKI_SHOW_THE_PAGES,
-  WIKI_SIMILAR_ENTRIES,
-  WIKI_SIMILAR_NONE,
-  WIKI_SPOT_CHECK_LABEL,
-  WIKI_TAB_ADD,
-  WIKI_TAB_ALL,
-  WIKI_TAB_AMEND,
-  WIKI_TAB_RETIRE,
-  WIKI_TITLE,
-  WIKI_WEB_DERIVED,
-  WIKI_WEB_DERIVED_NOTE,
+  wikiRejectMenu,
   wikiComparedWith,
   wikiFieldRows,
   wikiHandledAnswered,
@@ -101,22 +55,12 @@ import {
 import { useToast } from '../lib/toast';
 import { decideWikiChangeset, useWikiWrite, wikiEditedChanges, type WikiDecision } from '../lib/wikiWrites';
 import {
-  WIKI_AMEND,
-  WIKI_AMEND_ANSWER,
-  WIKI_AMEND_NOTE,
-  WIKI_CANCEL,
-  WIKI_CHALLENGED,
-  WIKI_CHALLENGE_AFTER_AMEND,
-  WIKI_CHALLENGE_AFTER_KEEP,
-  WIKI_CHALLENGE_AFTER_RETIRE,
-  WIKI_CHALLENGE_WAITS,
-  WIKI_RECONFIRM,
-  WIKI_RETIRE,
-  WIKI_RETIRE_ANSWER,
   wikiBrokenAnchors,
   wikiChallengeRef,
   wikiCheckedOnMain,
 } from '../lib/wikiReviewMode';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * Review: the one place an agent's proposal becomes knowledge.
@@ -138,6 +82,7 @@ import {
  * about the proposal.
  */
 export function WikiReviewPage({ spaceSlug }: { spaceSlug: string }) {
+  useLocale();
   // Each space is reviewed in its own Review, never across spaces (owner, 2026-12-17): the queue is the
   // space's, and every card is handed how many entries the proposal was compared against.
   const spaces = useQuery(wikiSpacesQuery());
@@ -210,17 +155,17 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string }) {
       <div className="wk-crumb wk-crumb--back">
         <Link to={`/wiki/${spaceSlug}`}>
           <ArrowLeftOutlined className="back" />
-          {WIKI_TITLE}
+          {currentTranslator().t('wiki.title')}
         </Link>
         <RightOutlined className="ic" />
-        <span>{WIKI_REVIEW_TITLE}</span>
+        <span>{currentTranslator().t('wiki.reviewTitle')}</span>
       </div>
       <div className="rv-head">
         <div>
-          <h1 className="page-title">{WIKI_REVIEW_TITLE}</h1>
+          <h1 className="page-title">{currentTranslator().t('wiki.reviewTitle')}</h1>
           <div className="rv-sub">
             {counts.all === 0
-              ? WIKI_NO_REVIEW
+              ? currentTranslator().t('wiki.noReview')
               : `${wikiProposalsFrom(counts.all, sessions.size)}${
                   oldest ? ` · ${wikiOldest(relTime(oldest))}` : ''
                 }`}
@@ -229,10 +174,10 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string }) {
         <div className="wk-seg" role="tablist">
           {(
             [
-              ['all', WIKI_TAB_ALL, counts.all],
-              ['add', WIKI_TAB_ADD, counts.add],
-              ['amend', WIKI_TAB_AMEND, counts.amend],
-              ['retire', WIKI_TAB_RETIRE, counts.retire],
+              ['all', currentTranslator().t('wiki.tabAll'), counts.all],
+              ['add', currentTranslator().t('wiki.tabAdd'), counts.add],
+              ['amend', currentTranslator().t('wiki.tabAmend'), counts.amend],
+              ['retire', currentTranslator().t('wiki.tabRetire'), counts.retire],
             ] as const
           ).map(([key, label, count]) => (
             <button
@@ -255,7 +200,7 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string }) {
           {phone && shown.length > 1 && (
             <div className="wk-pager">
               <Button disabled={current === 0} onClick={() => setAt(current - 1)} icon={<LeftOutlined />}>
-                {WIKI_PREVIOUS}
+                {currentTranslator().t('wiki.previous')}
               </Button>
               <span className="pos">
                 {wikiOfCount(current + 1, shown.length)}
@@ -266,13 +211,13 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string }) {
                 icon={<RightOutlined />}
                 iconPlacement="end"
               >
-                {WIKI_NEXT}
+                {currentTranslator().t('wiki.next')}
               </Button>
             </div>
           )}
           {shown.length === 0 ? (
-            <WikiCard title={WIKI_REVIEW_TITLE}>
-              <WikiEmpty>{WIKI_NO_REVIEW}</WikiEmpty>
+            <WikiCard title={currentTranslator().t('wiki.reviewTitle')}>
+              <WikiEmpty>{currentTranslator().t('wiki.noReview')}</WikiEmpty>
             </WikiCard>
           ) : (
             visible.map(({ changeset, op }) => (
@@ -294,24 +239,24 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string }) {
           )}
         </div>
         <div className="rv-rail">
-          <WikiCard title={WIKI_AUTO_ACCEPT}>
-            <div className="project-open-items-hint wk-review-sub">{WIKI_AUTO_ACCEPT_HINT}</div>
+          <WikiCard title={currentTranslator().t('wiki.autoAccept')}>
+            <div className="project-open-items-hint wk-review-sub">{currentTranslator().t('wiki.autoAcceptHint')}</div>
             <div className="aa-row first">
               <CheckOutlined className="ic" />
               <div>
-                <b>{WIKI_REINFORCE}</b>
-                <div className="d">{WIKI_REINFORCE_NOTE}</div>
+                <b>{currentTranslator().t('wiki.reinforce')}</b>
+                <div className="d">{currentTranslator().t('wiki.reinforceNote')}</div>
               </div>
             </div>
             <div className="aa-row">
               <CheckOutlined className="ic" />
               <div>
-                <b>{WIKI_CHALLENGE}</b>
-                <div className="d">{WIKI_CHALLENGE_NOTE}</div>
+                <b>{currentTranslator().t('wiki.challenge')}</b>
+                <div className="d">{currentTranslator().t('wiki.challengeNote')}</div>
               </div>
             </div>
             <div className="aa-ask">
-              <b>{WIKI_ALWAYS_ASKS}</b> · {wikiAlwaysAsksNote(wikiSpaceSettings(space?.settings).reviewMode)}
+              <b>{currentTranslator().t('wiki.alwaysAsks')}</b> · {wikiAlwaysAsksNote(wikiSpaceSettings(space?.settings).reviewMode)}
             </div>
           </WikiCard>
         </div>
@@ -328,9 +273,9 @@ function handledFinding(op: WikiChangesetOp): string {
     question?: WikiChallengeQuestion;
   };
   if (question?.reply && research?.asked) return wikiHandledAnswered(wikiQuestionReply(question));
-  if (!research) return researchFailure ? WIKI_HANDLED_NO_ANSWER : WIKI_HANDLED_WAITS;
+  if (!research) return researchFailure ? currentTranslator().t('wiki.handledNoAnswer') : currentTranslator().t('wiki.handledWaits');
   // What research's earlier method found, an escalation among them, is investigated again (`triage.selection`).
-  if (!research.verdict || research.method !== WIKI_CHALLENGE_TRIAGE.method) return WIKI_HANDLED_AGAIN;
+  if (!research.verdict || research.method !== WIKI_CHALLENGE_TRIAGE.method) return currentTranslator().t('wiki.handledAgain');
   const found = research.deferred ? wikiHandledDeferred(research.verdict) : wikiHandledSuggests(research.verdict);
   return research.rationale ? `${found} · ${research.rationale}` : found;
 }
@@ -345,14 +290,15 @@ function ChallengeQuestion({ question, busy, onAnswer }: {
   busy: boolean;
   onAnswer: (answer: { answer?: number; note?: string }) => void;
 }) {
+  useLocale();
   const [own, setOwn] = useState('');
   if (question.reply) {
     return (
       <div className="wk-question is-answered">
-        <div className="chat-q-header">{WIKI_QUESTION_HEAD}</div>
+        <div className="chat-q-header">{currentTranslator().t('wiki.questionHead')}</div>
         <div className="chat-q-text">{question.text}</div>
-        <p><b>{WIKI_QUESTION_ANSWERED}</b> · {wikiQuestionReply(question)}</p>
-        <p className="dim">{WIKI_QUESTION_WENT_BACK}</p>
+        <p><b>{currentTranslator().t('wiki.questionAnswered')}</b> · {wikiQuestionReply(question)}</p>
+        <p className="dim">{currentTranslator().t('wiki.questionWentBack')}</p>
       </div>
     );
   }
@@ -361,9 +307,9 @@ function ChallengeQuestion({ question, busy, onAnswer }: {
   };
   return (
     <div className="wk-question chat-q">
-      <div className="chat-q-header">{WIKI_QUESTION_HEAD}</div>
+      <div className="chat-q-header">{currentTranslator().t('wiki.questionHead')}</div>
       <div className="chat-q-text">{question.text}</div>
-      <p className="wk-question-found"><b>{WIKI_QUESTION_FOUND}</b> · {question.found}</p>
+      <p className="wk-question-found"><b>{currentTranslator().t('wiki.questionFound')}</b> · {question.found}</p>
       <p className="wk-question-why"><b>{wikiQuestionSuggests(question.answers[0]?.label ?? '')}</b> · {question.why}</p>
       <div className="chat-q-opts">
         {question.answers.map((one, i) => (
@@ -371,18 +317,18 @@ function ChallengeQuestion({ question, busy, onAnswer }: {
             onClick={() => onAnswer({ answer: i })}>
             <span className="chat-q-opt-label">
               {one.label}
-              {i === 0 && <span className="wk-question-suggested">{WIKI_QUESTION_SUGGESTED}</span>}
+              {i === 0 && <span className="wk-question-suggested">{currentTranslator().t('wiki.questionSuggested')}</span>}
             </span>
             {one.description && <span className="chat-q-opt-desc">{one.description}</span>}
           </button>
         ))}
       </div>
       <form className="wk-question-own" onSubmit={(event) => { event.preventDefault(); send(); }}>
-        <input type="text" className="chat-q-custom" placeholder={WIKI_QUESTION_OWN} value={own} disabled={busy}
+        <input type="text" className="chat-q-custom" placeholder={currentTranslator().t('wiki.questionOwn')} value={own} disabled={busy}
           onChange={(event) => setOwn(event.target.value)} />
-        <button type="submit" className="card-action card-action--secondary" disabled={busy || own.trim() === ''}>{WIKI_QUESTION_SEND}</button>
+        <button type="submit" className="card-action card-action--secondary" disabled={busy || own.trim() === ''}>{currentTranslator().t('wiki.questionSend')}</button>
       </form>
-      <p className="dim wk-question-after">{WIKI_QUESTION_AFTER}</p>
+      <p className="dim wk-question-after">{currentTranslator().t('wiki.questionAfter')}</p>
     </div>
   );
 }
@@ -403,6 +349,7 @@ function HandledChallenges({
   item: string;
   comparedTo: number | null;
 }) {
+  useLocale();
   const [pressed, setPressed] = useState<boolean | null>(null);
   const open = pressed ?? item !== '';
   const read = useQuery({ ...wikiHandledChallengesQuery(spaceId), enabled: open });
@@ -421,7 +368,7 @@ function HandledChallenges({
       </button>
       {open && (
         <>
-          <p className="rv-handled-hint">{read.isError ? WIKI_HANDLED_FAILED : WIKI_HANDLED_HINT}</p>
+          <p className="rv-handled-hint">{read.isError ? currentTranslator().t('wiki.handledFailed') : currentTranslator().t('wiki.handledHint')}</p>
           {rows.map(({ changeset, op }) => {
             const shown = toggled[op.id] ?? wikiReviewItemAnchor(changeset.id, op.seq) === item;
             return (
@@ -433,7 +380,7 @@ function HandledChallenges({
                   aria-expanded={shown}
                   onClick={() => setToggled((before) => ({ ...before, [op.id]: !shown }))}
                 >
-                  <span className="t">{op.entryTitle ?? WIKI_ENTRY_WORD}</span>
+                  <span className="t">{op.entryTitle ?? currentTranslator().t('wiki.entryWord')}</span>
                   <span className="d">{handledFinding(op)}</span>
                 </button>
                 {shown && <ReviewCard changeset={changeset} op={op} comparedTo={comparedTo} handled />}
@@ -490,7 +437,7 @@ function ReviewCard({
   // Until that read lands, or when it fails, the title Review's own read carries for the entry.
   const title =
     typeof draft.title === 'string' ? draft.title : (target.data?.title ?? op.entryTitle ?? null);
-  const kindWord = kind ? wikiKindWord(kind) : WIKI_ENTRY_WORD;
+  const kindWord = kind ? wikiKindWord(kind) : currentTranslator().t('wiki.entryWord');
   // Amend… only where an amend can land: a decision is only ever superseded, and the server refuses its amend
   // (`KIND_SPECS.decision.amendable`). A kind this build does not know keeps the answer, as it always had it.
   const amendable = !kind || !(kind in KIND_SPECS) || KIND_SPECS[kind as WikiKind].amendable;
@@ -505,7 +452,7 @@ function ReviewCard({
   // and that is said as the refusal it is, never as the answer's own word.
   const decided = (action: WikiDecision['action'], answer: WikiChangeset, about: string | null | undefined = title) => {
     const refusal = wikiDecisionRefusal(wikiRecordedDecision(answer, op.id), op.op, action);
-    if (refusal) toast.error(WIKI_DECIDE_FAILED, refusal);
+    if (refusal) toast.error(currentTranslator().t('wiki.decideFailed'), refusal);
     else toast.success(wikiDecidedToast(op.op, action), about ?? undefined);
   };
   const decide = async (decision: WikiDecision) => {
@@ -513,7 +460,7 @@ function ReviewCard({
       const answer = await write.mutateAsync([decision]);
       decided(decision.action, answer);
     } catch (error) {
-      toast.error(WIKI_DECIDE_FAILED, error instanceof Error ? error.message : undefined);
+      toast.error(currentTranslator().t('wiki.decideFailed'), error instanceof Error ? error.message : undefined);
     }
   };
 
@@ -543,13 +490,13 @@ function ReviewCard({
         <WikiOpChip op={op.op} />
         <span className="kind">{kindWord}</span>
         <span className="by">
-          · Proposed by{' '}
+          · {currentTranslator().t('wiki.proposedBy')}{' '}
           {changeset.sessionId ? (
             <Link to={`/sessions/${encodeURIComponent(changeset.sessionId)}`}>
               {changeset.rationale ? shortRationale(changeset.rationale) : 'a session'}
             </Link>
           ) : (
-            <span>{changeset.origin === 'owner' ? 'you' : WIKI_MAINTENANCE_WORD}</span>
+            <span>{changeset.origin === 'owner' ? currentTranslator().t('wiki.originOwner') : currentTranslator().t('wiki.historyMaintenance')}</span>
           )}
         </span>
         <span className="age">{relTime(changeset.createdAt)}</span>
@@ -558,7 +505,7 @@ function ReviewCard({
         {changeset.notice && <p className="dim">{changeset.notice}</p>}
         {research && typeof research.verdict === 'string' && research.verdict !== 'escalate' && typeof research.rationale === 'string' && (
           <p><b>Research recommends {research.verdict}</b> · {research.rationale}
-            {typeof research.ref === 'string' && <span className="dim"> · {research.source === 'folder' ? 'Folder' : 'Repository'} {research.ref.slice(0, 12)}</span>}
+            {typeof research.ref === 'string' && <span className="dim"> · {research.source === 'folder' ? currentTranslator().t('wiki.folderLabel') : currentTranslator().t('wiki.repositoryLabel')} {research.ref.slice(0, 12)}</span>}
           </p>
         )}
         {question && (
@@ -568,37 +515,37 @@ function ReviewCard({
         {challenge && <ChallengeLine reason={payload.reason} anchors={target.data?.anchors} />}
         {op.spotCheck && (
           <p className="wk-spot-check">
-            <b>{WIKI_SPOT_CHECK_LABEL}</b> · {wikiSpotCheckNote(op.op)}
+            <b>{currentTranslator().t('wiki.spotCheckLabel')}</b> · {wikiSpotCheckNote(op.op)}
           </p>
         )}
         {op.tainted && (
           <div className="wk-warn">
             <GlobalOutlined className="ic" />
             <span>
-              <b>{WIKI_WEB_DERIVED}</b> · {wikiWebDerivedWarning()}
-              <a href="#sources">{WIKI_SHOW_THE_PAGES}</a>
+              <b>{currentTranslator().t('wiki.webDerived')}</b> · {wikiWebDerivedWarning()}
+              <a href="#sources">{currentTranslator().t('wiki.showThePages')}</a>
             </span>
           </div>
         )}
         <div className="wk-prop-t">
           {retire ? (
             <>
-              {WIKI_REVIEW_RETIRE} <span className="q">“{title ?? WIKI_ENTRY_WORD}”</span>
+              {currentTranslator().t('wiki.reviewRetire')} <span className="q">“{title ?? currentTranslator().t('wiki.entryWord')}”</span>
             </>
           ) : (
-            (title ?? WIKI_ENTRY_WORD)
+            (title ?? currentTranslator().t('wiki.entryWord'))
           )}
         </div>
 
         <div className="wk-pkv">
           {retire ? (
             <>
-              <span className="k">Reason</span>
-              <span className="v">{typeof payload.reason === 'string' ? payload.reason : WIKI_ENTRY_WORD}</span>
-              <span className="k">Evidence</span>
+              <span className="k">{currentTranslator().t('wiki.reasonLabel')}</span>
+              <span className="v">{typeof payload.reason === 'string' ? payload.reason : currentTranslator().t('wiki.entryWord')}</span>
+              <span className="k">{currentTranslator().t('wiki.evidenceLabel')}</span>
               <span className="v">{sources.length === 0 ? DASH : <WikiSourceList sources={sources} />}</span>
-              <span className="k">After</span>
-              <span className="v">{WIKI_AFTER_RETIRE}</span>
+              <span className="k">{currentTranslator().t('wiki.afterLabel')}</span>
+              <span className="v">{currentTranslator().t('wiki.afterRetire')}</span>
             </>
           ) : (
             <>
@@ -635,9 +582,9 @@ function ReviewCard({
                   </Fragment>
                 ))
               )}
-              <span className="k">Sources</span>
+              <span className="k">{currentTranslator().t('wiki.sectionSources')}</span>
               <span className="v">{sources.length === 0 ? DASH : <WikiSourceList sources={sources} />}</span>
-              <span className="k">Anchors</span>
+              <span className="k">{currentTranslator().t('wiki.sectionAnchors')}</span>
               <span className="v">
                 {anchorsOf(draft, target.data?.anchors).length === 0 ? (
                   DASH
@@ -652,11 +599,11 @@ function ReviewCard({
                   </div>
                 )}
               </span>
-              <span className="k">{WIKI_SIMILAR_ENTRIES}</span>
+              <span className="k">{currentTranslator().t('wiki.similarEntries')}</span>
               <span className="v wk-none">
                 {op.similar.length === 0 ? (
                   <>
-                    {WIKI_SIMILAR_NONE}
+                    {currentTranslator().t('wiki.similarNone')}
                     {comparedTo !== null && <span className="dim"> · {wikiComparedWith(comparedTo)}</span>}
                   </>
                 ) : (
@@ -669,18 +616,18 @@ function ReviewCard({
               </span>
               {challenge && (
                 <>
-                  <span className="k">After</span>
+                  <span className="k">{currentTranslator().t('wiki.afterLabel')}</span>
                   <span className="v wk-challenge-after">
                     <div>
-                      <b>{WIKI_RECONFIRM}</b> · {WIKI_CHALLENGE_AFTER_KEEP}
+                      <b>{currentTranslator().t('wiki.reconfirm')}</b> · {currentTranslator().t('wiki.challengeAfterKeep')}
                     </div>
                     {amendable && (
                       <div>
-                        <b>{WIKI_AMEND}</b> · {WIKI_CHALLENGE_AFTER_AMEND}
+                        <b>{currentTranslator().t('wiki.amend')}</b> · {currentTranslator().t('wiki.challengeAfterAmend')}
                       </div>
                     )}
                     <div>
-                      <b className="wk-danger">{WIKI_RETIRE}</b> · {WIKI_CHALLENGE_AFTER_RETIRE}
+                      <b className="wk-danger">{currentTranslator().t('wiki.retire')}</b> · {currentTranslator().t('wiki.challengeAfterRetire')}
                     </div>
                   </span>
                 </>
@@ -698,14 +645,14 @@ function ReviewCard({
               className="card-action card-action--primary"
               onClick={() => decide({ opId: op.id, action: 'accept' })}
             >
-              {WIKI_REVIEW_RETIRE}
+              {currentTranslator().t('wiki.reviewRetire')}
             </button>
             <button
               type="button"
               className="card-action card-action--secondary"
               onClick={() => decide({ opId: op.id, action: 'reject', reason: 'not_true' })}
             >
-              {WIKI_REVIEW_KEEP}
+              {currentTranslator().t('wiki.reviewKeep')}
             </button>
           </>
         ) : challenge ? (
@@ -715,7 +662,7 @@ function ReviewCard({
               className="card-action card-action--secondary"
               onClick={() => decide({ opId: op.id, action: 'reconfirm' })}
             >
-              {WIKI_RECONFIRM}
+              {currentTranslator().t('wiki.reconfirm')}
             </button>
             {amendable && researchedSummary !== null && (
                 <button type="button" className="card-action card-action--secondary"
@@ -730,7 +677,7 @@ function ReviewCard({
                 onClick={() => setAmending(true)}
                 disabled={!target.data}
               >
-                {WIKI_AMEND_ANSWER}
+                {currentTranslator().t('wiki.amendAnswer')}
               </button>
             )}
             {currentResearch?.verdict === 'retire' && typeof currentResearch.rationale === 'string' ? (
@@ -740,11 +687,11 @@ function ReviewCard({
               </button>
             ) : (
               <button type="button" className="card-action card-action--danger" onClick={() => setRetiring(true)}>
-                {WIKI_RETIRE_ANSWER}
+                {currentTranslator().t('wiki.retireAnswer')}
               </button>
             )}
             <span className="grow" />
-            {!handled && <span className="note wk-challenge-note">{WIKI_CHALLENGE_WAITS}</span>}
+            {!handled && <span className="note wk-challenge-note">{currentTranslator().t('wiki.challengeWaits')}</span>}
           </>
         ) : (
           <>
@@ -753,30 +700,30 @@ function ReviewCard({
               className="card-action card-action--primary"
               onClick={() => decide({ opId: op.id, action: 'accept' })}
             >
-              {WIKI_REVIEW_ACCEPT}
+              {currentTranslator().t('wiki.reviewAccept')}
             </button>
             <button
               type="button"
               className="card-action card-action--secondary"
               onClick={() => setEditing(true)}
             >
-              {WIKI_REVIEW_EDIT}
+              {currentTranslator().t('wiki.reviewEdit')}
             </button>
             <Menu
-              items={WIKI_REJECT_MENU.map(({ reason, label }) => ({
+              items={wikiRejectMenu().map(({ reason, label }) => ({
                 key: reason,
                 label,
                 onSelect: () => decide({ opId: op.id, action: 'reject', reason: reason as WikiDecision['reason'] }),
               }))}
               trigger={
                 <button type="button" className="card-action card-action--secondary">
-                  {WIKI_REVIEW_REJECT}
+                  {currentTranslator().t('wiki.reviewReject')}
                   <DownOutlined className="ic" />
                 </button>
               }
             />
             <span className="grow" />
-            <span className="note">{op.tainted ? WIKI_WEB_DERIVED_NOTE : WIKI_ACCEPT_NOTE}</span>
+            <span className="note">{op.tainted ? currentTranslator().t('wiki.webDerivedNote') : currentTranslator().t('wiki.acceptNote')}</span>
           </>
         )}
       </div>
@@ -791,8 +738,8 @@ function ReviewCard({
             decided('amend', answer, edited.title ?? title);
           }}
           onClose={() => setAmending(false)}
-          okText={WIKI_AMEND}
-          note={WIKI_AMEND_NOTE}
+          okText={currentTranslator().t('wiki.amend')}
+          note={currentTranslator().t('wiki.amendNote')}
         />
       )}
       {retiring && (
@@ -826,6 +773,7 @@ function ChallengeRetireDialog({
   onRetire: (note: string) => Promise<void>;
   onClose: () => void;
 }) {
+  useLocale();
   const [reason, setReason] = useState(proposed);
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -838,7 +786,7 @@ function ChallengeRetireDialog({
       await onRetire(reason.trim());
     } catch (error) {
       setSaving(false);
-      setRefusal(error instanceof Error ? error.message : 'The server refused it');
+      setRefusal(error instanceof Error ? error.message : currentTranslator().t('wiki.serverRefused'));
       return;
     }
     onClose();
@@ -847,14 +795,14 @@ function ChallengeRetireDialog({
   return (
     <Dialog
       open
-      title={WIKI_ACTION_RETIRE}
+      title={currentTranslator().t('wiki.actionRetire')}
       onClose={onClose}
       initialFocus={cancel}
       className="wk-entry-edit-dialog wk-challenge-retire-dialog"
       footer={
         <>
           <Button ref={cancel} onClick={onClose}>
-            {WIKI_CANCEL}
+            {currentTranslator().t('wiki.cancel')}
           </Button>
           <Button
             variant="primary"
@@ -863,17 +811,17 @@ function ChallengeRetireDialog({
             loading={saving}
             onClick={() => void submit()}
           >
-            {WIKI_RETIRE}
+            {currentTranslator().t('wiki.retire')}
           </Button>
         </>
       }
     >
-      <p className="wk-modal-note">{WIKI_RETIRE_NOTE}</p>
+      <p className="wk-modal-note">{currentTranslator().t('wiki.retireNote')}</p>
       <Textarea
         rows={6}
         value={reason}
         onChange={(event) => setReason(event.target.value)}
-        placeholder={WIKI_RETIRE_REASON_PLACEHOLDER}
+        placeholder={currentTranslator().t('wiki.reasonPlaceholder')}
       />
       {refusal && <Alert type="error" title={refusal} style={{ marginTop: 8 }} />}
     </Dialog>
@@ -895,8 +843,8 @@ function ProposalEditor({
   proposed,
   onAccept,
   onClose,
-  okText = WIKI_REVIEW_ACCEPT,
-  note = WIKI_ACCEPT_NOTE,
+  okText = currentTranslator().t('wiki.reviewAccept'),
+  note = currentTranslator().t('wiki.acceptNote'),
 }: {
   proposed: { title: string; summary: string };
   /** The decide request; it throws what the server refused it with. */
@@ -906,6 +854,7 @@ function ProposalEditor({
   okText?: string;
   note?: string;
 }) {
+  useLocale();
   // What the form opened on is what "changed" is measured against, held as it was: a re-read of the
   // entry while the owner types must not turn a field they never touched into an edit.
   const [opened] = useState(proposed);
@@ -922,7 +871,7 @@ function ProposalEditor({
       await onAccept(edited);
     } catch (error) {
       setSaving(false);
-      setRefusal(error instanceof Error ? error.message : 'The server refused it');
+      setRefusal(error instanceof Error ? error.message : currentTranslator().t('wiki.serverRefused'));
       return;
     }
     onClose();
@@ -931,12 +880,12 @@ function ProposalEditor({
   return (
     <Dialog
       open
-      title={okText === WIKI_REVIEW_ACCEPT ? WIKI_REVIEW_EDIT : okText}
+      title={okText === currentTranslator().t('wiki.reviewAccept') ? currentTranslator().t('wiki.reviewEdit') : okText}
       onClose={onClose}
       className="wk-proposal-dialog"
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{currentTranslator().t('wiki.cancel')}</Button>
           <Button
             variant="primary"
             disabled={Object.keys(edited).length === 0 || title.trim().length === 0}
@@ -961,6 +910,7 @@ function ProposalEditor({
  * checked on. A challenge a session filed about something else is said with its own reason.
  */
 function ChallengeLine({ reason, anchors }: { reason: unknown; anchors: WikiAnchor[] | undefined }) {
+  useLocale();
   const broken = wikiBrokenAnchors(anchors);
   const ref = wikiChallengeRef(anchors);
   return (
@@ -972,14 +922,14 @@ function ChallengeLine({ reason, anchors }: { reason: unknown; anchors: WikiAnch
             {broken.map((anchor, index) => (
               <span key={`${anchor.label}-${index}`}>
                 {index > 0 && '; '}
-                <b>{anchor.state === 'changed' ? 'Changed' : 'Missing'}</b> · {anchor.label}
+                <b>{anchor.state === 'changed' ? currentTranslator().t('wiki.anchorChanged') : currentTranslator().t('wiki.anchorMissing')}</b> · {anchor.label}
               </span>
             ))}
             {ref && <span className="dim"> · {wikiCheckedOnMain(ref)}</span>}
           </>
         ) : (
           <>
-            <b>{WIKI_CHALLENGED}</b> · {typeof reason === 'string' ? reason : WIKI_CHALLENGE_WAITS}
+            <b>{currentTranslator().t('wiki.challenged')}</b> · {typeof reason === 'string' ? reason : currentTranslator().t('wiki.challengeWaits')}
           </>
         )}
       </span>
@@ -1004,6 +954,7 @@ function proposedText(
 
 /** The op's chip, in the contract's own words. A supersede is the card's AMEND. */
 function WikiOpChip({ op }: { op: string }) {
+  useLocale();
   const tone = op === 'add' ? 'add' : op === 'amend' || op === 'supersede' ? 'amend' : 'retire';
   return <span className={`wk-op ${tone}`}>{op === 'supersede' ? 'AMEND' : op.toUpperCase()}</span>;
 }
@@ -1047,6 +998,5 @@ function shortRationale(rationale: string): string {
   return trimmed.length > 48 ? `${trimmed.slice(0, 47)}…` : trimmed;
 }
 
-const WIKI_ENTRY_WORD = 'entry';
-const WIKI_MAINTENANCE_WORD = 'Wiki maintenance';
+
 const DASH = '—';

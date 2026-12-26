@@ -11,6 +11,7 @@ struct MacEvidenceReceipt: View {
 
     private enum Answered { case reading, unread, read(claim: String, gaps: [String]) }
 
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.opensPagesOverConsole) private var overConsole
     @Environment(\.openEvidenceFiles) private var openFiles
@@ -46,24 +47,26 @@ struct MacEvidenceReceipt: View {
     }
 
     private var verdict: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
+        let words = EvidenceDecisions.Words(l10n)
+        return HStack(alignment: .firstTextBaseline, spacing: 7) {
             Text(confirmed ? "✓" : "↩").font(.orbitProseAside.weight(.bold))
                 .foregroundStyle(confirmed ? Palette.successSolid : Palette.warning)
                 .accessibilityHidden(true)
-            Text(confirmed ? EvidenceDecisions.receiptConfirmed : EvidenceDecisions.receiptSentBack)
+            Text(confirmed ? words.receiptConfirmed : words.receiptSentBack)
                 .font(.orbitProseAside.weight(.semibold)).foregroundStyle(Palette.text1).fixedSize()
-            Text(EvidenceDecisions.receiptMeta(decided))
+            Text(EvidenceDecisions.receiptMeta(decided, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(Palette.text3).lineLimit(1)
             Spacer(minLength: 0)
-            Text(EvidenceDecisions.receiptTime(decided.decidedAt))
+            Text(EvidenceDecisions.receiptTime(decided.decidedAt, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(Palette.text3).fixedSize()
             MacCardChip(chip: .init(text: EvidenceDecisions.receiptProvenance,
-                                    help: OwnerConfirmations.authorshipTitle), quiet: true)
+                                    help: OwnerConfirmations.Words(l10n).authorshipTitle), quiet: true)
         }
     }
 
     private var subject: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let words = EvidenceDecisions.Words(l10n)
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
             // A plain button: a default-styled Link in the transcript's List takes the whole row.
             Button {
                 app?.openFromConversation(.task(PublicID.toPublic(decided.taskId)), overConsole: overConsole)
@@ -81,7 +84,7 @@ struct MacEvidenceReceipt: View {
             Spacer(minLength: 0)
             Button { open.toggle() } label: {
                 HStack(spacing: 5) {
-                    Text(open ? EvidenceDecisions.receiptHide : EvidenceDecisions.receiptOpen)
+                    Text(open ? words.receiptHide : words.receiptOpen)
                         .foregroundStyle(Palette.text2)
                     Text(open ? "▴" : "▾").foregroundStyle(Palette.text3)
                 }
@@ -92,19 +95,20 @@ struct MacEvidenceReceipt: View {
     }
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let words = EvidenceDecisions.Words(l10n)
+        return VStack(alignment: .leading, spacing: 8) {
             if let note = decided.note, !note.isEmpty {
-                (Text("\(EvidenceDecisions.noteLabel(decided)):").fontWeight(.semibold)
+                (Text("\(EvidenceDecisions.noteLabel(decided, l10n: l10n)):").fontWeight(.semibold)
                     .foregroundStyle(Palette.text2) + Text(" \(note)").foregroundStyle(Palette.text1))
                     .font(.orbitNote).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
             switch answered {
-            case .reading: quiet(EvidenceDecisions.receiptLoading)
-            case .unread: quiet(EvidenceDecisions.receiptUnread)
+            case .reading: quiet(words.receiptLoading)
+            case .unread: quiet(words.receiptUnread)
             case .read(let claim, let gaps):
                 if claim.isEmpty {
-                    quiet(EvidenceDecisions.noClaim)
+                    quiet(words.noClaim)
                 } else {
                     Text(claim).font(.orbitProseAside).foregroundStyle(Palette.text1)
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -125,7 +129,7 @@ struct MacEvidenceReceipt: View {
             openFiles(EvidenceFilesTarget(taskID: decided.taskId, revision: decided.evidenceRevision, citations: []))
         } label: {
             HStack(spacing: 6) {
-                Text(EvidenceFiles.title)
+                Text(EvidenceFiles.Words(l10n).title)
                 Image(systemName: "chevron.right").font(.orbitChevronFine)
             }
             .font(.orbitNote).foregroundStyle(Palette.brand).contentShape(Rectangle())
@@ -136,7 +140,7 @@ struct MacEvidenceReceipt: View {
     private func gapsBox(_ gaps: [String]) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8)
         return VStack(alignment: .leading, spacing: 4) {
-            Text(EvidenceDecisions.gapsHeading(gaps.count)).font(.orbitCaps).foregroundStyle(Palette.warning)
+            Text(EvidenceDecisions.gapsHeading(gaps.count, l10n: l10n)).font(.orbitCaps).foregroundStyle(Palette.warning)
             ForEach(Array(gaps.enumerated()), id: \.offset) { _, gap in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("•")

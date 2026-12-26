@@ -197,7 +197,7 @@ final class SubagentCardEndTests: XCTestCase {
             XCTAssertEqual(SubagentCardEnd.tone(status), tone)
             XCTAssertEqual(SubagentCardEnd.because(status), reason)
             let files = run("toolu_bg", status).changedFiles ?? []
-            XCTAssertEqual("\(SubagentCardEnd.fileCount(files.count)) \(SubagentCardEnd.showFiles) \(SubagentCardEnd.fileNames(files))",
+            XCTAssertEqual("\(SubagentCardEnd.fileCount(files.count)) \(OrbitL10n(.en).t(OrbitL10n.Sessions.subagentShowFiles)) \(SubagentCardEnd.fileNames(files))",
                            "5 files left uncommitted Show files model-routing.ts · task-route-decision.ts · +3")
         }
     }
@@ -210,7 +210,6 @@ final class SubagentCardEndTests: XCTestCase {
         XCTAssertEqual(SubagentCardEnd.filesHead(nine.count), "9 files left uncommitted in the working tree:")
         XCTAssertEqual(Array(nine.prefix(SubagentCardEnd.filesShown)) + [SubagentCardEnd.moreFiles(nine.count - 3)],
                        ["src/f0.ts", "src/f1.ts", "src/f2.ts", "… 6 more"])
-        XCTAssertEqual(SubagentCardEnd.rawSummary, "What the agent read")
         let clock = try XCTUnwrap(SubagentCardEnd.clock(Self.ts))
         XCTAssertTrue(clock.range(of: "^\\d\\d:\\d\\d$", options: .regularExpression) != nil, clock)
         XCTAssertEqual(SubagentCardEnd.runLine("34y5PintrRUNid0000003", readAt: clock),
@@ -291,8 +290,8 @@ final class SubagentCardEndTests: XCTestCase {
                        "the tail draws nothing for a SubAgent-only wake")
         XCTAssertEqual(subagentRows(rows).count, 1)
         XCTAssertEqual(SubagentCardEnd.queuedWake(state.queued[0])?.runIds, [runId])
-        XCTAssertEqual("\(SubagentCardEnd.waiting) · \(SubagentCardEnd.dontSend)",
-                       "Waiting for the agent to read it · Don't send")
+        XCTAssertEqual([OrbitL10n.Sessions.subagentWaitingToRead, OrbitL10n.Sessions.subagentDontSend].map { OrbitL10n(.en).t($0) },
+                       ["Waiting for the agent to read it ·", "Don't send"])
         // Delivered: off the queue, in the transcript, read.
         XCTAssertNil(SubagentCardEnd.wakes(state.items)[runId])
     }

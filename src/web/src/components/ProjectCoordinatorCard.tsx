@@ -6,10 +6,14 @@ import {
   SessionLifecycleState,
   SessionRunState,
 } from '@orbit/shared';
-import { CHANGE_COPY, COORDINATOR_FIX_LABEL } from '../lib/coordinatorWorkspace';
+import { changeCopy, coordinatorFixLabel } from '../lib/coordinatorWorkspace';
 import { CoordinatorProgressRows } from './ProjectProgressStatus';
 import { Button } from './ui/Button';
 import { Menu } from './ui/Menu';
+import { useLocale, renderSegments } from '../lib/locale';
+import { type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A project's coordination session, drawn as the four states it can actually be in — and, inside
@@ -174,32 +178,35 @@ type Glyph = 'disc' | 'ring' | 'diamond';
  * a session that has already passed it. A COMPLETED one never reaches this function either — it is
  * decided before the sub-states, because every row here is about a conversation still going on.
  */
-function liveSubState(session: CoordinatorSession): { label: string; tone: Tone; glyph: Glyph } {
-  if (session.pendingApprovals > 0) return { label: 'Needs you', tone: 'warning', glyph: 'disc' };
+function liveSubState(session: CoordinatorSession, t: TranslateFn): { label: string; tone: Tone; glyph: Glyph } {
+  if (session.pendingApprovals > 0) return { label: t('common.needsYou'), tone: 'warning', glyph: 'disc' };
   // `isSessionGenerating` — src/apiserver/src/common/session-generating.ts:17.
   if (
     session.runState === SessionRunState.RUNNING
     || (session.runState === SessionRunState.AWAITING_INPUT && session.engineTurnActive)
   ) {
-    return { label: 'Working', tone: 'brand', glyph: 'disc' };
+    return { label: t('sessions.listSectionWorking'), tone: 'brand', glyph: 'disc' };
   }
   // AWAITING_INPUT between turns, QUEUED, SUCCEEDED, FAILED, INTERRUPTED, ENDED. FAILED sits here on
   // purpose: the server reuses a failed coordinator rather than replacing it, so it is a
   // conversation to reopen.
-  return { label: 'Idle', tone: 'neutral', glyph: 'ring' };
+  return { label: t('sessions.displayIdle'), tone: 'neutral', glyph: 'ring' };
 }
 
 /** 1st, 2nd, 3rd, 4th — with the 11th/12th/13th exception a naive implementation gets wrong. */
-function ordinal(n: number): string {
+function ordinal(n: number, t: TranslateFn): string {
   const teens = n % 100;
-  if (teens >= 11 && teens <= 13) return `${n}th`;
-  return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+  const suffix = teens >= 11 && teens <= 13 ? 0 : n % 10;
+  if (suffix === 1) return t('projects.projectOrdinalSt', { n: String(n) });
+  if (suffix === 2) return t('projects.projectOrdinalNd', { n: String(n) });
+  if (suffix === 3) return t('projects.projectOrdinalRd', { n: String(n) });
+  return t('projects.projectOrdinalTh', { n: String(n) });
 }
 
 /** Which coordinator of this project a generation is, in words. Generation is 0-based. */
-function nth(generation: string, offset = 1): string {
+function nth(generation: string, t: TranslateFn, offset = 1): string {
   const n = Number(generation);
-  return ordinal(Number.isFinite(n) ? n + offset : offset);
+  return ordinal(Number.isFinite(n) ? n + offset : offset, t);
 }
 
 /**
@@ -211,10 +218,10 @@ function nth(generation: string, offset = 1): string {
  * coordinator that has never started has no activity to report, and inventing one would be this
  * card asserting a fact.
  */
-function lastActive(session: CoordinatorSession, readAt: string): string | null {
+function lastActive(session: CoordinatorSession, readAt: string, t: TranslateFn): string | null {
   const stamps = [session.lastTurnAt, session.startedAt, session.finishedAt, session.completedAt]
     .map((iso) => (iso ? new Date(iso).getTime() : Number.NaN))
-    .filter((t) => Number.isFinite(t));
+    .filter((at) => Number.isFinite(at));
   const now = new Date(readAt).getTime();
   if (stamps.length === 0 || !Number.isFinite(now)) return null;
 
@@ -222,21 +229,22 @@ function lastActive(session: CoordinatorSession, readAt: string): string | null 
   const min = 60_000;
   const hour = 60 * min;
   const day = 24 * hour;
-  if (diff < min) return 'last active just now';
-  if (diff < hour) return `last active ${Math.floor(diff / min)}m ago`;
-  if (diff < day) return `last active ${Math.floor(diff / hour)}h ago`;
-  return `last active ${Math.floor(diff / day)}d ago`;
+  if (diff < min) return t('projects.projectLastActiveNow');
+  if (diff < hour) return t('projects.projectLastActiveMinutes', { count: String(Math.floor(diff / min)) });
+  if (diff < day) return t('projects.projectLastActiveHours', { count: String(Math.floor(diff / hour)) });
+  return t('projects.projectLastActiveDays', { count: String(Math.floor(diff / day)) });
 }
 
 /** The status pill. `data-tone` and the label live on the SAME element so that "which colour said
  *  what" is answerable from the rendered output rather than from two places that happen to agree. */
 function StatusPill({ label, tone, glyph }: { label: string; tone: Tone; glyph: Glyph }) {
+  const { t } = useLocale();
   const palette = TONES[tone];
   return (
     <span
       data-tone={tone}
       data-glyph={glyph}
-      aria-label={`Coordinator status: ${label}`}
+      aria-label={t('projects.projectCoordinatorStatusLabel', { label })}
       style={{
         display: 'inline-flex',
         alignItems: 'center',
@@ -306,15 +314,16 @@ function IdentityRow({
   tone,
   action,
 }: {
-  label: 'Workspace' | 'Agent';
+  label: string;
   name: string;
   tone: 'neutral' | 'brand';
   /** A link at the row's end, such as the Workspace row's Move…. */
   action?: ReactNode;
 }) {
+  const { t } = useLocale();
   return (
     <div
-      aria-label={`${label}: ${name}`}
+      aria-label={t('projects.projectLabelledValue', { label, name })}
       style={{
         display: 'grid',
         gridTemplateColumns: action ? '72px minmax(0, 1fr) auto' : '72px minmax(0, 1fr)',
@@ -340,33 +349,42 @@ function unavailableCopy(
   detail: CoordinatorRefusalDetail | null,
   workspaceName: string | null,
   requiredAction: string | null,
+  t: TranslateFn,
+  segments: ReturnType<typeof useLocale>['segments'],
 ): { sentence: ReactNode; fix: { label: string; action: CoordinatorAction } | null } {
-  const where = workspaceName ? <b style={{ color: 'var(--text-1)' }}>{workspaceName}</b> : 'its workspace';
+  const bold = { 0: (children: ReactNode) => <b style={{ color: 'var(--text-1)' }}>{children}</b> };
+  const fixLabel = coordinatorFixLabel(t);
   switch (detail) {
     case 'WORKSPACE_DISABLED':
       return {
-        sentence: <>It runs in {where}, which is disabled — and a coordinator cannot be opened anywhere else.</>,
-        fix: workspaceName ? { label: COORDINATOR_FIX_LABEL.WORKSPACE_DISABLED(workspaceName), action: 'enable-workspace' } : null,
+        sentence: workspaceName
+          ? renderSegments(segments('projects.projectUnavailableDisabled', { workspace: workspaceName }), bold)
+          : t('projects.projectUnavailableDisabledUnnamed'),
+        fix: workspaceName ? { label: fixLabel.WORKSPACE_DISABLED(workspaceName), action: 'enable-workspace' } : null,
       };
     case 'WORKSPACE_TRASHED':
       return {
-        sentence: <>It runs in {where}, which is in Trash — and a coordinator cannot be opened anywhere else.</>,
-        fix: workspaceName ? { label: COORDINATOR_FIX_LABEL.WORKSPACE_TRASHED(workspaceName), action: 'restore-workspace' } : null,
+        sentence: workspaceName
+          ? renderSegments(segments('projects.projectUnavailableTrashed', { workspace: workspaceName }), bold)
+          : t('projects.projectUnavailableTrashedUnnamed'),
+        fix: workspaceName ? { label: fixLabel.WORKSPACE_TRASHED(workspaceName), action: 'restore-workspace' } : null,
       };
     case 'WORKSPACE_UNBOUND':
       return {
-        sentence: <>It runs in {where}, which is not bound to a runner — and a coordinator cannot be opened anywhere else.</>,
-        fix: workspaceName ? { label: COORDINATOR_FIX_LABEL.WORKSPACE_UNBOUND(workspaceName), action: 'bind-workspace' } : null,
+        sentence: workspaceName
+          ? renderSegments(segments('projects.projectUnavailableUnbound', { workspace: workspaceName }), bold)
+          : t('projects.projectUnavailableUnboundUnnamed'),
+        fix: workspaceName ? { label: fixLabel.WORKSPACE_UNBOUND(workspaceName), action: 'bind-workspace' } : null,
       };
     case 'WORKSPACE_FORGOTTEN':
       return {
-        sentence: <>This project no longer records the workspace its coordinator ran in, so there is nowhere to reopen it.</>,
+        sentence: <>{t('projects.projectUnavailableForgotten')}</>,
         fix: null,
       };
     default:
       // A refusal this build does not know by name still gets the server's own sentence rather
       // than a shrug.
-      return { sentence: <>{requiredAction ?? 'The coordinator cannot be opened right now.'}</>, fix: null };
+      return { sentence: <>{requiredAction ?? t('projects.projectUnavailableNow')}</>, fix: null };
   }
 }
 
@@ -383,6 +401,7 @@ export function ProjectCoordinatorCard({
   openTaskCount?: number;
   onAction?: (action: CoordinatorAction) => void;
 }) {
+  const { t } = useLocale();
   const { coordination } = status;
   const session = coordination.session;
   // The state the payload's four do not separate, because it is a property of the CONVERSATION and
@@ -392,17 +411,19 @@ export function ProjectCoordinatorCard({
   // a conversation that is over could still be picked up.
   const finished =
     status.state === 'LIVE' && session?.lifecycleState === SessionLifecycleState.COMPLETED;
-  const live = status.state === 'LIVE' && session && !finished ? liveSubState(session) : null;
+  const live = status.state === 'LIVE' && session && !finished ? liveSubState(session, t) : null;
+
+  const needsYou = live !== null && (session?.pendingApprovals ?? 0) > 0;
 
   const pill: { label: string; tone: Tone; glyph: Glyph } =
     live
     ?? (finished
-      ? { label: 'Completed', tone: 'neutral', glyph: 'diamond' }
+      ? { label: t('common.statusCompleted'), tone: 'neutral', glyph: 'diamond' }
       : status.state === 'NEVER_OPENED'
-        ? { label: 'Not started', tone: 'neutral', glyph: 'ring' }
+        ? { label: t('projects.projectCoordinatorNotStarted'), tone: 'neutral', glyph: 'ring' }
         : status.state === 'TRASHED'
-          ? { label: 'Deleted', tone: 'neutral', glyph: 'diamond' }
-          : { label: 'Cannot be opened', tone: 'error', glyph: 'diamond' });
+          ? { label: t('projects.projectCoordinatorDeleted'), tone: 'neutral', glyph: 'diamond' }
+          : { label: t('projects.projectCoordinatorUnavailable'), tone: 'error', glyph: 'diamond' });
 
   // The whole card used to turn amber while it needed a reply, then sat beside a second amber
   // dispatch warning. A slim semantic accent preserves the state without making two large warning
@@ -422,7 +443,7 @@ export function ProjectCoordinatorCard({
         coordination={coordination}
         pill={pill}
         accent={liveAccent?.mark ?? null}
-        needsYou={live?.label === 'Needs you'}
+        needsYou={needsYou}
         finished={finished}
         onAction={onAction}
       />
@@ -433,7 +454,7 @@ export function ProjectCoordinatorCard({
     <section
       data-state={status.state}
       data-layout={layout}
-      aria-label="Coordinator"
+      aria-label={t('projects.projectCoordinator')}
       style={{
         boxSizing: 'border-box',
         width: '100%',
@@ -451,7 +472,7 @@ export function ProjectCoordinatorCard({
         style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
       >
         <span style={{ fontSize: 16, fontWeight: 600, letterSpacing: '-0.01em', color: 'var(--text-1)' }}>
-          Coordinator
+          {t('projects.projectCoordinator')}
         </span>
         <StatusPill {...pill} />
       </header>
@@ -464,7 +485,7 @@ export function ProjectCoordinatorCard({
           coordination={coordination}
           readAt={status.readAt}
           openTaskCount={openTaskCount}
-          needsYou={live?.label === 'Needs you'}
+          needsYou={needsYou}
           finished={finished}
           onAction={onAction}
         />
@@ -486,15 +507,16 @@ function NeverOpened({
   status: CoordinatorStatus;
   onAction?: (action: CoordinatorAction) => void;
 }) {
+  const { t, segments } = useLocale();
   const { landing, refusalCode, refusalDetail, requiredAction } = status.openability;
   const noLanding = refusalCode === 'NO_LANDING_WORKSPACE' || !landing.workspaceName;
 
   return (
     <>
       <p style={{ ...BODY, margin: '10px 0 0' }}>
-        This conversation is where you and it{' '}
-        <b style={{ color: 'var(--text-1)', fontWeight: 600 }}>decide what runs next</b> — and where
-        every judgment this project needs is answered.
+        {renderSegments(segments('projects.projectCoordinatorPurpose'), {
+          0: (children) => <b style={{ color: 'var(--text-1)', fontWeight: 600 }}>{children}</b>,
+        })}
       </p>
 
       <div
@@ -511,22 +533,22 @@ function NeverOpened({
           // because the server's own sentence is addressed to a caller who can pass a field.
           <p style={{ ...BODY, margin: 0 }}>
             {refusalDetail === 'NO_TASK_ASSIGNEE'
-              ? 'No task here is assigned to a workspace yet, so there is none to borrow. Name the one this conversation runs in.'
-              : requiredAction ?? 'There is no workspace to open in yet — name the one this conversation runs in.'}
+              ? t('projects.projectCoordinatorNoAssignee')
+              : requiredAction ?? t('projects.projectCoordinatorNoWorkspace')}
           </p>
         ) : (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                <span style={{ fontSize: 12.5, color: 'var(--text-2)' }}>Opens in</span>
+                <span style={{ fontSize: 12.5, color: 'var(--text-2)' }}>{t('projects.projectCoordinatorOpensIn')}</span>
                 <NameChip name={landing.workspaceName as string} tone="neutral" />
               </span>
               <Button variant="link" size="small" style={{ padding: 0, height: 'auto' }} onClick={() => onAction?.('change-workspace')}>
-                Change
+                {t('projects.projectChangeLink')}
               </Button>
             </div>
             <p style={{ ...MUTED, margin: '5px 0 0' }}>
-              You can move it to another workspace later.
+              {t('projects.projectCoordinatorMoveLater')}
             </p>
           </>
         )}
@@ -538,11 +560,11 @@ function NeverOpened({
           // workspace, which is a thing this card can ask for. The name travels with the open,
           // so this button decides the landing and opens the conversation in one press.
           <Button variant="primary" style={{ width: '100%' }} onClick={() => onAction?.('change-workspace')}>
-            Choose a workspace…
+            {t('projects.projectChooseWorkspace')}
           </Button>
         ) : (
           <Button variant="primary" style={{ width: '100%' }} onClick={() => onAction?.('start')}>
-            Start coordinator
+            {t('projects.projectStartCoordinator')}
           </Button>
         )}
       </div>
@@ -572,25 +594,24 @@ function Live({
   finished: boolean;
   onAction?: (action: CoordinatorAction) => void;
 }) {
-  const age = lastActive(session, readAt);
-  const which = `${nth(coordination.coordinatorGeneration)} coordinator of this project`;
+  const { t, segments } = useLocale();
+  const age = lastActive(session, readAt, t);
+  const which = t('projects.projectCoordinatorNth', { nth: nth(coordination.coordinatorGeneration, t) });
   const dispatchCopy =
     typeof openTaskCount !== 'number'
-      ? 'Open tasks are coordinated from this conversation.'
+      ? t('projects.projectDispatchUnknown')
       : openTaskCount === 0
-        ? 'No open tasks remain.'
-        : `${openTaskCount} open task${openTaskCount === 1 ? ' is' : 's are'} coordinated from this conversation.`;
+        ? t('projects.projectDispatchNone')
+        : t('projects.projectDispatchOpen', { count: openTaskCount });
   // The same tally, said the other way round. "Coordinated from this conversation" is what the open
   // card claims and it is no longer true here: nothing is being coordinated from a conversation that
   // is over — the work is merely still POINTED at it, which is the reason to start the next one.
   const finishedCopy =
     typeof openTaskCount !== 'number'
-      ? 'A completed conversation is told nothing new, and this project still points at it.'
+      ? t('projects.projectFinishedUnknown')
       : openTaskCount === 0
-        ? 'A completed conversation is told nothing new. No open tasks remain.'
-        : `A completed conversation is told nothing new — and ${openTaskCount} open task${
-            openTaskCount === 1 ? ' still points' : 's still point'
-          } at it.`;
+        ? t('projects.projectFinishedNone')
+        : t('projects.projectFinishedOpen', { count: openTaskCount });
 
   return (
     <>
@@ -604,9 +625,9 @@ function Live({
         // reason: the press below does not carry this conversation over. What differs is that this
         // one is not going anywhere — it stays where it is, out of the coordinator's seat.
         <p style={{ ...BODY, margin: '10px 0 0' }}>
-          A new coordinator{' '}
-          <b style={{ color: 'var(--text-1)', fontWeight: 600 }}>opens empty</b> — this conversation
-          stays completed and readable, and stops being the one this project is coordinated from.
+          {renderSegments(segments('projects.projectFinishedReplace'), {
+            0: (children) => <b style={{ color: 'var(--text-1)', fontWeight: 600 }}>{children}</b>,
+          })}
         </p>
       ) : null}
 
@@ -615,12 +636,12 @@ function Live({
       <div style={{ display: 'grid', gap: 7 }}>
         {coordination.workspaceName ? (
           <IdentityRow
-            label="Workspace"
+            label={t('common.workspace')}
             name={coordination.workspaceName}
             tone="neutral"
             action={
               <Button variant="link" size="small" style={{ padding: 0, height: 'auto' }} onClick={() => onAction?.('change-coordinator-workspace')}>
-                {CHANGE_COPY.link}
+                {t('projects.projectChangeLink')}
               </Button>
             }
           />
@@ -650,7 +671,7 @@ function Live({
         <div style={{ fontSize: 11.5, lineHeight: 1.4, color: 'var(--text-3)', marginBottom: 2 }}>
           {/* Not "Completed" a second time — the pill says that. What this box is for is the work
               standing behind the conversation, which is the reason to start the next one. */}
-          {finished ? 'Open work' : 'Manual dispatch'}
+          {finished ? t('projects.projectOpenWork') : t('projects.projectManualDispatch')}
         </div>
         <div style={{ ...BODY, lineHeight: 1.5 }}>{finished ? finishedCopy : dispatchCopy}</div>
       </div>
@@ -686,6 +707,7 @@ function Trashed({
   status: CoordinatorStatus;
   onAction?: (action: CoordinatorAction) => void;
 }) {
+  const { t, segments } = useLocale();
   const { coordination, openability } = status;
   const restorable = coordination.sessionId !== null;
   const title = coordination.session?.title;
@@ -693,26 +715,26 @@ function Trashed({
   return (
     <>
       <p style={{ ...BODY, margin: '10px 0 0' }}>
-        {restorable && title ? <>「{title}」 is in Trash. </> : <>The previous coordinator conversation is gone. </>}
-        Starting a new one{' '}
-        <b style={{ color: 'var(--text-1)', fontWeight: 600 }}>does not carry that conversation over</b> — the
-        replacement opens empty.
+        {restorable && title ? t('projects.projectCoordinatorInTrash', { title }) : t('projects.projectCoordinatorGone')}{' '}
+        {renderSegments(segments('projects.projectCoordinatorNoCarryOver'), {
+          0: (children) => <b style={{ color: 'var(--text-1)', fontWeight: 600 }}>{children}</b>,
+        })}
       </p>
 
       {openability.landing.workspaceName ? (
         <p style={{ ...MUTED, margin: '8px 0 0' }}>
-          The replacement opens in {openability.landing.workspaceName}.{' '}
+          {t('projects.projectReplacementOpensIn', { workspace: openability.landing.workspaceName })}{' '}
           <Button variant="link" size="small" style={{ padding: 0, height: 'auto' }} onClick={() => onAction?.('change-coordinator-workspace')}>
-            {CHANGE_COPY.link}
+            {t('projects.projectChangeLink')}
           </Button>
         </p>
       ) : null}
 
       <div style={ACTIONS}>
         <Button variant="primary" style={{ flex: 1 }} onClick={() => onAction?.('start')}>
-          Start a {nth(coordination.coordinatorGeneration, 2)} coordinator
+          {t('projects.projectStartNthCoordinator', { nth: nth(coordination.coordinatorGeneration, t, 2) })}
         </Button>
-        {restorable ? <Button onClick={() => onAction?.('restore-session')}>Restore</Button> : null}
+        {restorable ? <Button onClick={() => onAction?.('restore-session')}>{t('projects.projectRestoreSession')}</Button> : null}
       </div>
     </>
   );
@@ -732,11 +754,12 @@ function Unavailable({
   status: CoordinatorStatus;
   onAction?: (action: CoordinatorAction) => void;
 }) {
+  const { t, segments } = useLocale();
   const { coordination, openability } = status;
   const { sentence, fix } = unavailableCopy(
     openability.refusalDetail,
     coordination.workspaceName,
-    openability.requiredAction,
+    openability.requiredAction, t, segments,
   );
 
   return (
@@ -750,7 +773,7 @@ function Unavailable({
           </Button>
         ) : null}
         <Button size="small" onClick={() => onAction?.('change-coordinator-workspace')}>
-          {CHANGE_COPY.button}
+          {changeCopy(t).button}
         </Button>
       </div>
     </>
@@ -775,15 +798,16 @@ function LiveRow({
   finished: boolean;
   onAction?: (action: CoordinatorAction) => void;
 }) {
+  const { t } = useLocale();
   return (
     <section
       data-state="LIVE"
       data-layout="row"
-      aria-label="Coordinator"
+      aria-label={t('projects.projectCoordinator')}
       className="project-coordinator-row"
       style={{ boxShadow: accent ? `inset 3px 0 0 ${accent}` : undefined }}
     >
-      <span style={{ ...MUTED, fontSize: 13 }}>Coordinator</span>
+      <span style={{ ...MUTED, fontSize: 13 }}>{t('projects.projectCoordinator')}</span>
       {coordination.workspaceName ? <NameChip name={coordination.workspaceName} tone="neutral" /> : null}
       <StatusPill {...pill} />
       <span className="project-coordinator-row-title" title={session.title}>{session.title}</span>
@@ -819,6 +843,7 @@ function CoordinatorSplit({
   changeWorkspace?: boolean;
   onAction?: (action: CoordinatorAction) => void;
 }) {
+  const { t } = useLocale();
   const item = (title: string, line: string) => (
     <div style={{ padding: '3px 0', maxWidth: 300 }}>
       <div style={{ fontSize: 13.5, fontWeight: 600 }}>{title}</div>
@@ -828,7 +853,7 @@ function CoordinatorSplit({
   return (
     <div className="project-coordinator-split">
       <Button variant="primary" className="project-coordinator-lead" style={{ flex: 1 }} onClick={() => onAction?.('open')}>
-        {finished || !needsYou ? 'Open coordinator' : `Review ${pending} request${pending === 1 ? '' : 's'}`}
+        {finished || !needsYou ? t('projects.projectOpenCoordinator') : t('projects.projectReviewRequests', { count: pending })}
       </Button>
       <Menu
         align="end"
@@ -837,24 +862,24 @@ function CoordinatorSplit({
           ...(changeWorkspace
             ? [{
                 key: 'change-workspace',
-                textValue: CHANGE_COPY.button,
-                label: item(CHANGE_COPY.button, CHANGE_COPY.foot),
+                textValue: changeCopy(t).button,
+                label: item(changeCopy(t).button, changeCopy(t).foot),
                 onSelect: () => onAction?.('change-coordinator-workspace'),
               }]
             : []),
           {
             key: 'replace',
-            textValue: 'Start a new coordinator',
+            textValue: t('sessions.composerNewCoordinator'),
             label: item(
-              'Start a new coordinator',
+              t('sessions.composerNewCoordinator'),
               finished
-                ? 'Opens empty. This conversation stays completed and readable, and stops being the one this project is coordinated from.'
-                : 'Completes this conversation first, then opens an empty one here. Nothing is deleted — it stays readable.',
+                ? t('projects.projectSplitReplaceFinished')
+                : t('projects.projectSplitReplaceOpen'),
             ),
             onSelect: () => onAction?.('replace'),
           },
         ]}
-        trigger={<Button variant="primary" className="project-coordinator-caret" aria-label="More coordinator actions" icon={<DownOutlined />} />}
+        trigger={<Button variant="primary" className="project-coordinator-caret" aria-label={t('projects.projectMoreCoordinatorActions')} icon={<DownOutlined />} />}
       />
     </div>
   );

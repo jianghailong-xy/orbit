@@ -333,6 +333,7 @@ async function recycleAtKeptLimit(
     where: { id: oldest.id },
     data: { state: 'PURGED', purgeReason: 'RECYCLED', purgedAt: now, stateDeadlineAt: null },
   });
+  await tx.managedSandboxRoute.deleteMany({ where: { sandboxId: recycled.id } });
   await recordSandboxEvent(tx, { sandboxId: recycled.id, kind: 'PURGED', purgeReason: 'RECYCLED', at: now });
   return recycled;
 }

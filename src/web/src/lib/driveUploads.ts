@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { api, ApiError, authedFetch } from '../api';
 import { sha256Hex } from './sha256';
 import { DRIVE_STORAGE_FULL, driveFullMessage } from './drive';
+import { currentTranslator, englishTranslator, type Translator } from './locale';
 
 /**
  * Resumable uploads into the drive (docs/drive-technical-design.md §4.1, board 02-web frame 3): each file is
@@ -167,13 +168,13 @@ export function addUploads(requests: UploadRequest[]): void {
 }
 
 /** Resume a paused upload; one waiting since a reload takes the file picked again, if it is the same file. */
-export function resumeUpload(key: string, file?: File): string | null {
+export function resumeUpload(key: string, file?: File, t: Translator['t'] = englishTranslator.t): string | null {
   readKept();
   const upload = find(key);
   if (!upload) return null;
   if (file) {
     if (file.name !== upload.name || file.size !== upload.size) {
-      return `That is not ${upload.name}: pick the same file to go on from where it stopped.`;
+      return t('drive.uploadWrongFile', { name: upload.name });
     }
     patch(key, { file });
   }
@@ -274,10 +275,10 @@ async function send(key: string, signal: AbortSignal): Promise<void> {
       patch(key, {
         status: 'paused',
         rate: null,
-        error: 'Connection lost.',
+        error: currentTranslator().t('drive.uploadConnectionLost'),
       });
     } else if (error instanceof ApiError && error.code === DRIVE_STORAGE_FULL) {
-      patch(key, { status: 'failed', rate: null, error: driveFullMessage(error.body ?? {}, upload.name, upload.size) });
+      patch(key, { status: 'failed', rate: null, error: driveFullMessage(error.body ?? {}, upload.name, upload.size, currentTranslator().t) });
     } else {
       patch(key, { status: 'failed', rate: null, error: error instanceof Error ? error.message : String(error) });
     }

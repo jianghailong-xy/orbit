@@ -3,6 +3,10 @@ package io.orbitd.android.reader
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.HttpMethod
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.DirectoryApi
 import io.orbitd.android.toast.OrbitToasts
@@ -57,6 +61,8 @@ internal class MainCheckoutModel(private val api: MainCheckoutTransport, val ses
     val state = mutable.asStateFlow()
     var workspaceId: String? = null
         private set
+    /** The reader's language, for the toasts and the move targets' words; the views that draw this model set it. */
+    @Volatile var l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)
 
     /** Composer prefill and openers the session supplies; the runner page leaves them unset. */
     var prefill: (String) -> Unit = {}
@@ -138,7 +144,7 @@ internal class MainCheckoutModel(private val api: MainCheckoutTransport, val ses
         val list = try { api.get(listOf("sessions"), listOf("workspaceId" to id, "view" to "open")) }
             catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
         val rows = (list as? JsonArray ?: (list as? JsonObject)?.get("sessions") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-        mutable.update { it.copy(targets = moveTargets(rows, sessionId)) }
+        mutable.update { it.copy(targets = moveTargets(rows, sessionId, l10n)) }
     }
 
     fun request(build: (requestId: String) -> MainCheckout.Request, after: () -> Unit = {}) {
@@ -150,7 +156,7 @@ internal class MainCheckoutModel(private val api: MainCheckoutTransport, val ses
                 api.send(listOf("workspaces", id, "main-checkout", "actions"), body = MainCheckout.encode(build(UUID.randomUUID().toString())))
                 withContext(Dispatchers.Main) { after() }
             } catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { OrbitToasts.show("Couldn't reach the main checkout", detail = reason(error), tone = ToastTone.ERROR) }
+            catch (error: Exception) { OrbitToasts.show(l10n.t(Projects.checkoutCouldntReach), detail = reason(error), tone = ToastTone.ERROR) }
             finally { mutable.update { it.copy(busy = false) }; loadWorkspace() }
         }
     }
@@ -179,7 +185,7 @@ internal class MainCheckoutModel(private val api: MainCheckoutTransport, val ses
             }
             result
         } catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { OrbitToasts.show("Couldn't reach the main checkout", detail = reason(error), tone = ToastTone.ERROR); null }
+        catch (error: Exception) { OrbitToasts.show(l10n.t(Projects.checkoutCouldntReach), detail = reason(error), tone = ToastTone.ERROR); null }
         finally { mutable.update { it.copy(busy = false) }; loadWorkspace() }
     }
 
@@ -194,33 +200,33 @@ internal class MainCheckoutModel(private val api: MainCheckoutTransport, val ses
         scope.launch {
             try { api.send(listOf("workspaces", id, "main-checkout", "actions", requestId, "cancel")) }
             catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { OrbitToasts.show("Couldn't cancel", detail = reason(error), tone = ToastTone.ERROR) }
+            catch (error: Exception) { OrbitToasts.show(l10n.t(Projects.checkoutCouldntCancel), detail = reason(error), tone = ToastTone.ERROR) }
         }
     }
 
     fun cleanUp() {
         val id = workspaceId ?: return
         scope.launch {
-            try { api.send(listOf("workspaces", id, "repo-cleanup")); OrbitToasts.show("Cleaning up the main checkout…", tone = ToastTone.INFO) }
+            try { api.send(listOf("workspaces", id, "repo-cleanup")); OrbitToasts.show(l10n.t(Projects.checkoutCleaningUp), tone = ToastTone.INFO) }
             catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { OrbitToasts.show("Couldn't clean up the checkout", detail = reason(error), tone = ToastTone.ERROR) }
+            catch (error: Exception) { OrbitToasts.show(l10n.t(Sessions.consoleCleanupFailed), detail = reason(error), tone = ToastTone.ERROR) }
         }
     }
 
     private fun reason(error: Exception): String? = when (error) {
         is ApiError -> error.messages.joinToString("\n").ifEmpty { null } ?: ((error.body as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull
-        else -> "Check your connection."
+        else -> l10n.t(Projects.checkoutCheckConnection)
     }
 
     companion object {
         private const val ACTION_WAIT_MS = 90_000L
         /** Sessions of the list a Move can name: worktree sessions on a branch, this one first; a running one is shown, not offered. */
-        fun moveTargets(rows: List<JsonObject>, self: String?): List<MoveTarget> = rows.mapNotNull { row ->
+        fun moveTargets(rows: List<JsonObject>, self: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<MoveTarget> = rows.mapNotNull { row ->
             val s = { k: String -> (row[k] as? JsonPrimitive)?.contentOrNull }
             val id = s("id") ?: return@mapNotNull null
             val branch = s("branch")?.takeIf { s("isolationStatus") == "worktree" && it.isNotEmpty() } ?: return@mapNotNull null
             val status = s("runStatus") ?: s("status")
-            MoveTarget(id, s("title") ?: "Untitled", branch, status in setOf("PENDING", "RUNNING"))
+            MoveTarget(id, s("title") ?: l10n.t(Projects.checkoutUntitledSession), branch, status in setOf("PENDING", "RUNNING"))
         }.sortedByDescending { it.id == self }
     }
 }

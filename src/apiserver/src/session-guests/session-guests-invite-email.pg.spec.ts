@@ -118,7 +118,7 @@ test('session invitation email on PostgreSQL: 0618, one email per person and ses
     return id;
   };
   const invitesOf = (sessionId: string) => rows(
-    `SELECT id, user_id, status, to_address, created_by_id, last_error, sent_at FROM email_outbox
+    `SELECT id, user_id, status, to_address, created_by_id, locale, last_error, sent_at FROM email_outbox
       WHERE kind = 'SESSION_INVITE' AND session_id = $1 ORDER BY created_at`, [sessionId],
   );
 
@@ -262,5 +262,51 @@ test('session invitation email on PostgreSQL: 0618, one email per person and ses
     assert.equal(await worker.drain(), 0);
     assert.equal(received.length, 0);
     assert.equal((await guests.list(owner.id, sessionId)).guests[0].emailSentAt, null);
+  });
+
+  await t.test('(6) SESSION_INVITE locale: guest explicit/ClientVersion first, falling back to inviter', async () => {
+    // Inviter has zh-Hans explicit preference.
+    await db.user.update({ where: { id: owner.id }, data: { preferences: { uiLanguage: 'zh-Hans' } } });
+
+    // 1. Guest with explicit 'en' beats inviter's 'zh-Hans'.
+    const guestEn = await person('guest-en', 'Grace English');
+    await db.user.update({ where: { id: guestEn.id }, data: { preferences: { uiLanguage: 'en' } } });
+    const s1 = await session('Locale Check 1');
+    await guests.invite(owner.id, s1, guestEn.email);
+    assert.equal((await invitesOf(s1))[0].locale, 'en');
+
+    // 2. Guest with 'system' + ClientVersion.locale = 'en' beats inviter's 'zh-Hans'.
+    const guestCvEn = await person('guest-cv-en', 'Gary Client');
+    await db.user.update({ where: { id: guestCvEn.id }, data: { preferences: { uiLanguage: 'system' } } });
+    await db.clientVersion.create({ data: { userId: guestCvEn.id, kind: 'web', version: '1.0.0', locale: 'en' } });
+    const s2 = await session('Locale Check 2');
+    await guests.invite(owner.id, s2, guestCvEn.email);
+    assert.equal((await invitesOf(s2))[0].locale, 'en');
+
+    // 3. Guest with neither explicit preference nor ClientVersion.locale falls back to inviter ('zh-Hans').
+    const guestFallback = await person('guest-fallback', 'Lin Fallback');
+    const s3 = await session('Locale Check 3');
+    await guests.invite(owner.id, s3, guestFallback.email);
+    assert.equal((await invitesOf(s3))[0].locale, 'zh-Hans');
+
+    // 4. Guest with 'system' + ClientVersion.locale = 'zh-Hans' beats inviter's 'en'.
+    await db.user.update({ where: { id: owner.id }, data: { preferences: { uiLanguage: 'en' } } });
+    const guestCvZh = await person('guest-cv-zh', 'Mei Client');
+    await db.user.update({ where: { id: guestCvZh.id }, data: { preferences: { uiLanguage: 'system' } } });
+    await db.clientVersion.create({ data: { userId: guestCvZh.id, kind: 'ios', version: '1.0.0', locale: 'zh-Hans' } });
+    const s4 = await session('Locale Check 4');
+    await guests.invite(owner.id, s4, guestCvZh.email);
+    assert.equal((await invitesOf(s4))[0].locale, 'zh-Hans');
+
+    received.length = 0;
+    assert.equal(await worker.drain(), 4);
+    const byTo = new Map(received.map((r) => [r.body.to[0], r.body]));
+    assert.match(byTo.get(guestEn.email)!.html, /<html lang="en">/);
+    assert.equal(byTo.get(guestEn.email)!.subject, 'Alex Rivera invited you to reply in “Locale Check 1”');
+    assert.match(byTo.get(guestCvEn.email)!.html, /<html lang="en">/);
+    assert.match(byTo.get(guestFallback.email)!.html, /<html lang="zh-Hans">/);
+    assert.equal(byTo.get(guestFallback.email)!.subject, 'Alex Rivera 邀请你在“Locale Check 3”中回复');
+    assert.match(byTo.get(guestCvZh.email)!.html, /<html lang="zh-Hans">/);
+    assert.equal(byTo.get(guestCvZh.email)!.subject, 'Alex Rivera 邀请你在“Locale Check 4”中回复');
   });
 });

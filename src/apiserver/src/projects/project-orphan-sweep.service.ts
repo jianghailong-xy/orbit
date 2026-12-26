@@ -8,18 +8,27 @@ import {
   Optional,
 } from '@nestjs/common';
 import { Prisma, ProjectStatus, TaskStatus } from '@prisma/client';
-import { type ProjectPauseReason, RunEventType, uuidToBase62 } from '@orbit/shared';
+import { type ProjectPauseReason, RunEventType, type UiLanguage, uuidToBase62 } from '@orbit/shared';
 
+import { serverTranslator } from '../common/server-locale';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionsService } from '../sessions/sessions.service';
-import { COORDINATOR_PAUSE_SELECT, conversationIsPaused, coordinatorEndedKey } from './coordinator-evidence-queue';
+import {
+  COORDINATOR_PAUSE_SELECT,
+  conversationIsPaused,
+  coordinatorEndedKey,
+  deliveryRecordOf,
+} from './coordinator-evidence-queue';
+import { coordinatorLivenessWindowSecondsOf } from './coordinator-health';
+import type { StagedLandingTask } from './coordinator-wake';
 import { type PendingItem, type PendingReadWithEvidence, readPendingWithEvidence } from './pending-addressees';
 import { derivedUuid } from './project-dispatch-identity';
 import { LINE_SYNC_DEDUPE_PREFIX, firstHeldTaskId } from './line-sync-hold';
 import { conversationIsOver, openItemsBeingRedone, openItemsNoLongerOwed } from './project-open-item';
+import { readSealedUncoveredStagedTasks } from './uncovered-staged-tasks';
 
 /**
  * THE ORPHAN SWEEP (docs/evidence-always-has-an-addressee-design.md §4, owner decision D3 = A).
@@ -128,18 +137,28 @@ const COORDINATOR_ENDED = 'COORDINATOR_ENDED' satisfies ProjectPauseReason;
 export function coordinatorEndedPush(
   projectTitle: string,
   waiting: 'EVIDENCE' | 'EXCEPTION_ITEM' = 'EVIDENCE',
+  locale: UiLanguage = 'en',
 ): { title: string; body: string } {
+  const { t } = serverTranslator(locale);
   return {
-    title: `${projectTitle}: paused`,
+    title: t('server.pushOrphanCoordinatorEndedTitle', { projectTitle }),
     body: waiting === 'EXCEPTION_ITEM'
-      ? 'Its coordinator has ended and an exception is waiting for it.'
-      : 'Its coordinator has ended and evidence is waiting for it.',
+      ? t('server.pushOrphanCoordinatorEndedException')
+      : t('server.pushOrphanCoordinatorEndedEvidence'),
   };
 }
 
 /** The ledger key of reminder `n` (0, 1, 2, …) about one evidence revision. */
 export function evidenceReminderKey(evidenceId: string, n: number): string {
   return `EVIDENCE_REMIND:${evidenceId}:${n}`;
+}
+
+/** Prefix of ledger keys for unacted `LANDING_WORK_READY` stall reminders. */
+export const LANDING_WORK_READY_REMINDER_PREFIX = 'LANDING_WORK_READY_REMIND:';
+
+/** The ledger key of reminder `n` (0, 1, 2, …) about an unacted `LANDING_WORK_READY` wake. */
+export function landingWorkReadyReminderKey(wakeId: string, n: number): string {
+  return `${LANDING_WORK_READY_REMINDER_PREFIX}${wakeId}:${n}`;
 }
 
 /**
@@ -177,6 +196,38 @@ export function evidenceReminderMessage(
     + 'account owner’s call is asked separately with ask_owner.\n\n'
     + 'Orbit reminds you again each time this wait doubles, and stops once the revision is decided or replaced '
     + 'by a newer one. Go by the state you read now; it may have moved since this was written.'
+  );
+}
+
+/** The plain-text turn that reminds a coordinator of an unacted `LANDING_WORK_READY` wake. */
+export function landingWorkReadyReminderMessage(
+  project: { id: string; title: string },
+  staged: ReadonlyArray<StagedLandingTask>,
+  takenAt: Date,
+  n: number,
+): string {
+  const projectId = uuidToBase62(project.id);
+  const taskIds = staged.map((entry) => uuidToBase62(entry.taskId));
+  const count = staged.length;
+  const stagedBlock = staged.map((entry) => {
+    const id = uuidToBase62(entry.taskId);
+    const title = entry.title.trim() ? ` “${entry.title.trim()}”` : '';
+    const shortSha = entry.sha ? ` (${entry.sha.slice(0, 10)})` : '';
+    return `- ${id}${title}${shortSha}`;
+  }).join('\n');
+  return (
+    `[Reminder ${n + 1}: staged code work is still waiting for a landing candidate]\n\n`
+    + `Project “${project.title}” (${projectId}) still has `
+    + `${count === 1 ? '1 uncovered staged task' : `${count} uncovered staged tasks`} `
+    + `with no live landing candidate since you took up the LANDING_WORK_READY wake at ${takenAt.toISOString()}:\n`
+    + `${stagedBlock}\n\n`
+    + 'It stays yours with no deadline: no timer escalates this to the account owner. '
+    + `Check project_landing_get (projectId: ${projectId}) and task_list (projectId: ${projectId}), `
+    + `and submit a landing candidate with landing_submit_candidate `
+    + `(projectId: ${projectId}, taskIds: [${taskIds.join(', ')}]) when ready.\n\n`
+    + 'Orbit reminds you again each time this wait doubles, and stops once a live landing candidate '
+    + 'covers the staged work or the project is no longer open. Go by the state you read now; it may '
+    + 'have moved since this was written.'
   );
 }
 
@@ -221,6 +272,7 @@ export class ProjectOrphanSweepService {
         OR: [
           { tasks: { some: { status: { in: [TaskStatus.OPEN, TaskStatus.IN_PROGRESS, TaskStatus.FAILED] } } } },
           { openItems: { some: { state: 'OPEN', assignee: 'COORDINATOR' } } },
+          { coordinatorWakes: { some: { event: 'LANDING_WORK_READY', status: 'DELIVERED' } } },
         ],
       },
       select: { id: true, ownerId: true },
@@ -250,6 +302,7 @@ export class ProjectOrphanSweepService {
     return [
       ...await this.reportOrphans(ownerId, projectId, pending),
       ...await this.remindHeld(ownerId, projectId, pending, readAt),
+      ...await this.remindUnactedLandingWorkReady(ownerId, projectId, readAt),
     ];
   }
 
@@ -362,6 +415,7 @@ export class ProjectOrphanSweepService {
       projectId,
       noticeId: derivedUuid(`project-orphan:v1:${projectId}:${orphanKey}`),
       ...coordinatorEndedPush(project.title, triggerKind),
+      render: (locale) => coordinatorEndedPush(project.title, triggerKind, locale),
       taskId,
       // A tap opens the conversation that ended: writing to it is what brings the coordinator back.
       sessionId: coordinator.id,
@@ -446,6 +500,94 @@ export class ProjectOrphanSweepService {
     return reports;
   }
 
+  /**
+   * Coordinator-only doubling stall reminder for unacted `LANDING_WORK_READY` wakes on sealed-policy
+   * projects (`deliveryMode !== 'AGENT_PUSH'`).
+   *
+   * Mirrors `remindHeld`: once the account's `coordinatorLivenessWindowSeconds` elapses since the
+   * coordinator took up the latest delivered `LANDING_WORK_READY` wake (`deliveredAt` set) and
+   * uncovered staged work still remains with no live candidate, writes a plain-text reminder at 1x,
+   * 2x, 4x, ... intervals. Holds while the coordinator conversation is paused or over, stops once a
+   * live candidate covers the staged work or the project is no longer OPEN, and never escalates or
+   * notifies the owner.
+   */
+  private async remindUnactedLandingWorkReady(
+    ownerId: string,
+    projectId: string,
+    readAt: Date,
+  ): Promise<OrphanReport[]> {
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, ownerId },
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        pausedAt: true,
+        owner: { select: { preferences: true } },
+        coordinatorSession: { select: { id: true, ...COORDINATOR_PAUSE_SELECT } },
+      },
+    });
+    if (!project || project.status !== ProjectStatus.OPEN || project.pausedAt !== null) return [];
+    const coordinator = project.coordinatorSession;
+    if (!coordinator || conversationIsOver(coordinator) || conversationIsPaused(coordinator)) return [];
+
+    const staged = await readSealedUncoveredStagedTasks(this.prisma, projectId);
+    if (staged.length === 0) return [];
+
+    const wake = await this.prisma.projectCoordinatorWake.findFirst({
+      where: { projectId, event: 'LANDING_WORK_READY', status: 'DELIVERED' },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, sessionId: true, delivery: true },
+    });
+    if (!wake || wake.sessionId !== coordinator.id) return [];
+    const record = deliveryRecordOf(wake.delivery);
+    if (!record) return [];
+    const turn = await this.prisma.conversationTurn.findFirst({
+      where: { sessionId: coordinator.id, clientTurnId: record.clientTurnId },
+      select: { deliveredAt: true },
+    });
+    if (!turn?.deliveredAt) return [];
+
+    const windowSeconds = coordinatorLivenessWindowSecondsOf(project.owner?.preferences);
+    const n = evidenceReminderDue(turn.deliveredAt, windowSeconds, readAt);
+    if (n === null) return [];
+    const orphanKey = landingWorkReadyReminderKey(wake.id, n);
+    const existing = await this.prisma.projectOrphanNotice.findFirst({
+      where: { projectId, orphanKey },
+      select: { id: true },
+    });
+    if (existing) return [];
+
+    const clientTurnId = derivedUuid(`project-orphan:v1:${projectId}:${orphanKey}`);
+    const content = landingWorkReadyReminderMessage(
+      { id: project.id, title: project.title },
+      staged,
+      turn.deliveredAt,
+      n,
+    );
+    if (!await this.tell(ownerId, coordinator.id, clientTurnId, content)) return [];
+    await this.prisma.projectOrphanNotice.createMany({
+      data: [{
+        projectId,
+        ownerId,
+        taskId: staged[0]!.taskId,
+        orphanKey,
+        kind: 'TASK_RUN',
+        recipient: 'COORDINATOR',
+        sessionId: coordinator.id,
+        clientTurnId,
+      }],
+      skipDuplicates: true,
+    });
+    return [{
+      projectId,
+      orphanKey,
+      recipient: 'COORDINATOR',
+      sessionId: coordinator.id,
+      taskIds: staged.map((entry) => entry.taskId),
+    }];
+  }
+
   private async reportOrphans(ownerId: string, projectId: string, pending: PendingReadWithEvidence): Promise<OrphanReport[]> {
     const groups = new Map<string, PendingItem[]>();
     for (const item of pending.read.items.filter((candidate) => candidate.orphan)) {
@@ -506,8 +648,12 @@ export class ProjectOrphanSweepService {
         ownerId,
         projectId,
         noticeId,
-        title: `${project.title}: nobody has this`,
+        title: serverTranslator('en').t('server.pushOrphanNobodyHasThisTitle', { projectTitle: project.title }),
         body: `${root.detail} ${describe(root)}`,
+        render: (locale) => ({
+          title: serverTranslator(locale).t('server.pushOrphanNobodyHasThisTitle', { projectTitle: project.title }),
+          body: `${root.detail} ${describe(root)}`,
+        }),
         taskId: root.taskId,
         sessionId: root.kind === 'TASK_RUN' ? root.subjectId : null,
       });
