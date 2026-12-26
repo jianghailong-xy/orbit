@@ -1475,7 +1475,9 @@
 /* The types of sandbox this server runs, one tile each (docs/mocks/sandbox-os-label): information, not buttons. */
 .sandbox-types {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Always one row, however many types are on. */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 0;
   padding: 0;
