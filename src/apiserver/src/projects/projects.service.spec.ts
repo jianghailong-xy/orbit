@@ -479,7 +479,7 @@ test('the sidebar names the workspace each project\'s coordinator runs in, and n
     project: {
       findMany: async (args: any) => {
         assert.equal(args.select.coordinatorSession.select.workspaceId, true, 'the rail selects the workspace');
-        return [{ id: 'led', coordinatorSession: { workspaceId: 'w1' } }, { id: 'bare', coordinatorSession: null }];
+        return [{ id: 'led', coordinatorSession: { workspaceId: 'w1', runningSubagents: [], _count: { approvals: 0 } } }, { id: 'bare', coordinatorSession: null }];
       },
     },
     projectCodebase: { findMany: async () => [] },
