@@ -2002,31 +2002,41 @@ internal object RunnerPage {
     fun runningCount(workspace: JsonObject, counts: List<JsonObject>) =
         counts.firstOrNull { ObjectId.same(it.text("workspaceId"), workspace.text("id")) }?.int("running") ?: 0
 
+    /** The machine page's order: the workspaces with something running first, then by name. Never by how many are running, which
+     * would keep moving the rows (web `listedWorkspaces`). */
+    fun listedWorkspaces(workspaces: List<JsonObject>, counts: List<JsonObject>) =
+        workspaces.sortedWith(compareByDescending<JsonObject> { runningCount(it, counts) > 0 }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.text("name") })
+
     // about
     /** `0.1.197 · Latest`; a runner behind that installs the release itself says so, and so does one a staged rollout holds
      * back. One that reports where its updates stand says which it is; an older one is judged by runsAsRoot, as before. */
-    fun versionValue(runner: JsonObject, latest: String?, managed: Boolean = false, l10n: OrbitL10n = en): String? {
+    fun versionValue(runner: JsonObject, latest: String?, managed: Boolean = false, l10n: OrbitL10n = en): String? =
+        versionParts(runner, latest, managed, l10n)?.let { (version, waiting) -> listOfNotNull(version, waiting).joinToString(l10n.t(Settings.runnerLineSeparator)) }
+
+    /** [versionValue] in two: what the runner runs, and the release that waits for it (`0.1.197 installs when no turn is running`),
+     * which About says on a line of its own. */
+    fun versionParts(runner: JsonObject, latest: String?, managed: Boolean = false, l10n: OrbitL10n = en): Pair<String, String?>? {
         val sep = l10n.t(Settings.runnerLineSeparator)
         // Orbit rolls the managed runner's image: its release and that Orbit updates it, or that Orbit keeps it up to date.
-        if (managed) return runner.str("version")?.trim()?.takeIf(::isReleaseVersion)?.let { it + sep + l10n.t(Settings.managedRunnerUpdatedByOrbit) }
-            ?: managedBuildLine(runner.str("version"), l10n)
+        if (managed) return runner.str("version")?.trim()?.takeIf(::isReleaseVersion)?.let { it + sep + l10n.t(Settings.managedRunnerUpdatedByOrbit) to null }
+            ?: managedBuildLine(runner.str("version"), l10n)?.let { it to null }
         val version = runner.str("version")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val newest = latest?.trim()?.takeIf { it.isNotEmpty() } ?: return version
-        if (compareRunnerVersions(version, newest) >= 0) return version + sep + l10n.t(Settings.runnerVersionLatest)
+        val newest = latest?.trim()?.takeIf { it.isNotEmpty() } ?: return version to null
+        if (compareRunnerVersions(version, newest) >= 0) return version + sep + l10n.t(Settings.runnerVersionLatest) to null
         // Held back from a newer beta by the account's Beta updates: its card says so, not that it installs when idle.
-        if (RunnerBetaHeld.latest(runner) != null) return version
+        if (RunnerBetaHeld.latest(runner) != null) return version to null
         // Draining or restarting for a release: `0.1.253 · updating to 0.1.254`.
         val report = runner.obj("selfUpdate")
         val target = report?.str("targetVersion")
-        if (target != null && report.str("phase") in setOf("draining", "restarting")) return version + sep + RunnerCopy.versionUpdatingTo(target, l10n)
+        if (target != null && report.str("phase") in setOf("draining", "restarting")) return version + sep + RunnerCopy.versionUpdatingTo(target, l10n) to null
         val note = when (runner.obj("selfUpdate")?.str("state")) {
             null -> if (runner.bool("runsAsRoot") == true) l10n.t(Settings.runnerVersionInstallsWhenIdle) else null
             "enabled", "waitingForIdle" -> runner.obj("selfUpdate")?.int("quietWindowSeconds")?.takeIf { it > 0 }
                 ?.let { RunnerCopy.versionInstallsWhenQuiet(RunnerCopy.quietMinutes(it), l10n) } ?: l10n.t(Settings.runnerVersionInstallsWhenIdle)
             "heldByRollout" -> l10n.t(Settings.runnerVersionNotRolledOut)
             else -> null
-        } ?: return version
-        return "$version$sep$newest $note"
+        } ?: return version to null
+        return version to "$newest $note"
     }
 
     /** The runner page's Update card (board 4): a release this runner is behind, in the phase it reports — OrbitKit
@@ -2102,14 +2112,14 @@ internal object RunnerPage {
     /** The clock time the card names, as the board writes it: `09:58`. */
     fun updateClock(iso: String, zone: ZoneId = ZoneId.systemDefault()) = isoMs(iso)?.let { format("HH:mm", it, zone) }
 
-    /** `Sep 20, 4:00 PM · 0.1.189 → 0.1.190`: when the runner last updated itself, in the reader's time zone, and between
-     * which versions; none from a runner that doesn't report its updates, or hasn't updated itself yet. */
+    /** `Updated from 0.1.189 · Sep 20, 4:00 PM`: how it came to the version it runs, in the reader's time zone; none from a runner
+     * that doesn't report its updates, hasn't updated itself yet, or was moved to another version by hand since. */
     fun lastUpdate(runner: JsonObject, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): String? {
         val report = runner.obj("selfUpdate") ?: return null
-        val from = report.str("lastUpdatedFrom"); val to = report.str("lastUpdatedTo")
-        val versions = if (from != null && to != null) "$from → $to" else to
-        return listOfNotNull(report.str("lastUpdatedAt")?.let { lastSeen(it, zone, l10n) }, versions).takeIf { it.isNotEmpty() }
-            ?.joinToString(l10n.t(Settings.runnerLineSeparator))
+        val at = report.str("lastUpdatedAt")?.let { lastSeen(it, zone, l10n) } ?: return null
+        if (report.str("lastUpdatedTo").let { it != null && it != runner.str("version")?.trim() }) return null
+        val updated = report.str("lastUpdatedFrom")?.let { l10n.t(Settings.runnerUpdatedFrom, mapOf("version" to it)) } ?: l10n.t(Settings.runnerUpdated)
+        return updated + l10n.t(Settings.runnerLineSeparator) + at
     }
 
     fun runsAsValue(runner: JsonObject, l10n: OrbitL10n = en) = when (runner.bool("runsAsRoot")) {
