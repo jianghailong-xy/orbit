@@ -506,7 +506,7 @@ Ruled out: a clean state saved too early (its desktop was whole at the save, and
 | --- | --- |
 | No load of ours (`bgj_8a9251dff5f9`, `bgj_b607dcb24b4e`, `bgj_468a1b4997f5`, `bgj_99d5be90f9a3`) | 1 of 41 |
 | 8 or 10 busy loops on the Mac (`bgj_4db0aa305062`, `bgj_1da7e47e6ea6`, `bgj_d701977297f4`, `bgj_b7937197dc37`) | 5 of 54 |
-| No load of ours, a video player and a browser open on the Mac's desktop (`bgj_10720a2d703a`) | **10 of 20**, in runs of 6 and 4. That the player is the reason was not tested |
+| No load of ours, a video player and a browser open on the Mac's desktop (`bgj_10720a2d703a`) | **10 of 20**, in runs of 6 and 4. That the player is the reason is a guess, not tested |
 
 The desktop is whole again 7–12 s after the agent's first answer. The longest seen was 12.8 s after the create returned, with 8 busy loops on the Mac (`bgj_ed6fec4c2f01`).
 
@@ -516,7 +516,10 @@ The desktop is whole again 7–12 s after the agent's first answer. The longest 
 - The host sets the clock right after a restore and at no other time. From then on `orbit-mac-agent` watches the Dock's windows. The Dock moves them to a display last of all, so once the one below the others (the wallpaper) and the one above (the Dock) have the display's
   size, the desktop is whole.
 - `screenshot` waits for that, until 20 s after the restore at most. Then it takes the picture anyway, exits 0 and says on stderr that the desktop may be incomplete; `orbit sandbox screenshot` prints that. No later screenshot waits, whatever became of the Dock.
-- **A create does not wait.** Someone who drives the desktop by other means in its first 13 seconds or so still meets the redraw, as often as the table says.
+- **A create does not wait** (decided 2026-12-26). Most sandboxes run builds and tests and never look at the desktop, so they do not pay for it. Someone who drives the desktop by other means in its first 13 seconds or so still meets the redraw,
+  in 1 of 41 to 10 of 20 restores, as the table says. So **before driving the desktop of a new sandbox, take a screenshot**: it returns when the desktop is whole. The sandbox guide and `sandbox_create`'s description say so too.
+- **The limit is 20 s because 10 s is too short.** It is counted from the clock being set. Under load the desktop was whole 11.4, 12.3 and 11.5 s after that (`bgj_ed6fec4c2f01`), so 10 s would have given three incomplete pictures. Only a sandbox whose Dock does not run waits all of
+  it, once.
 
 On the Mac (`TestLabScreenshotDock`, `bgj_10720a2d703a`): with the Dock hidden the first screenshot took 0.5 s and a later one 0.8 s. With the Dock ended, the first took 20.1 s and had the note, and one 21 s after the restore took 0.6 s without it.
 
