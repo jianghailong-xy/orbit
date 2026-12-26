@@ -62,7 +62,7 @@ internal fun TaskEvidenceBody(row: JsonObject, details: () -> Unit) {
             }
         }
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = details).padding(vertical = 4.dp).testTag("task-evidence-details"),
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = details).heightIn(min = 48.dp).testTag("task-evidence-details"),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(words.evidenceDetails, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
@@ -91,7 +91,7 @@ private fun EvidenceChecks(row: JsonObject, kept: (JsonObject) -> Boolean) {
         val passed = (check["succeeded"] as? JsonPrimitive)?.booleanOrNull == true
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(if (failed) "✕" else if (passed) "✓" else "•", Modifier.width(14.dp), fontWeight = FontWeight.Bold,
-                color = if (failed) MaterialTheme.colorScheme.error else LocalOrbitColors.current.success)
+                color = if (failed) MaterialTheme.colorScheme.error else if (passed) LocalOrbitColors.current.success else MaterialTheme.colorScheme.onSurfaceVariant)
             SelectionContainer { Text(TaskDetailLogic.evidenceCheckText(row, index, l10n), style = MaterialTheme.typography.bodySmall,
                 fontFamily = if (check.text("kind") == "TOOL_CALL") FontFamily.Monospace else null) }
         }

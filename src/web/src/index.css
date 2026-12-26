@@ -20964,8 +20964,17 @@ a.evidence-decision-receipt-title:hover {
 .tdp-evidence-mark.is-failed {
   color: var(--error);
 }
-.tdp-evidence-note {
+.tdp-evidence-mark.is-neutral {
+  color: var(--text-3);
+}
+.tdp-evidence-sent-back {
   margin-top: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+}
+.tdp-evidence-note {
+  margin-top: 2px;
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--text-1);

@@ -32,12 +32,16 @@ struct TaskEvidenceBody: View {
                     TaskEvidenceGap(text: gap, lines: allGaps ? nil : 2)
                 }
                 if TaskDetailLogic.evidenceGapsFold(gaps) {
-                    Button(allGaps ? l10n.taskDetail.showLess
-                           : gaps.count > TaskDetailLogic.evidenceGapsShown ? l10n.taskDetail.showAll(gaps.count) : l10n.taskDetail.showMore) {
-                        allGaps.toggle()
+                    Button { allGaps.toggle() } label: {
+                        Text(allGaps ? l10n.taskDetail.showLess
+                             : gaps.count > TaskDetailLogic.evidenceGapsShown ? l10n.taskDetail.showAll(gaps.count) : l10n.taskDetail.showMore)
+                            .font(.orbitLabel.weight(.semibold))
+                            .foregroundStyle(.tint)
+                            .padding(.vertical, 12)
+                            .contentShape(Rectangle())
                     }
-                    .font(.orbitLabel.weight(.semibold))
                     .buttonStyle(.borderless)
+                    .padding(.vertical, -10)
                 }
             }
             Divider()
@@ -50,6 +54,7 @@ struct TaskEvidenceBody: View {
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right").font(.orbitLabel).foregroundStyle(.tertiary)
                 }
+                .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -82,7 +87,7 @@ private struct TaskEvidenceChecks: View {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Text(check.succeeded == false ? "✕" : check.succeeded == true ? "✓" : "•")
                     .font(.orbitSubtext.weight(.bold))
-                    .foregroundStyle(check.succeeded == false ? Color.red : Color.green)
+                    .foregroundStyle(check.succeeded == false ? Color.red : check.succeeded == true ? Color.green : Color.secondary)
                     .frame(width: 14)
                 Text(TaskDetailLogic.evidenceCheckText(row, at: index, l10n: l10n))
                     .font(check.kind == "TOOL_CALL" ? .orbitMono : .orbitSubtext)

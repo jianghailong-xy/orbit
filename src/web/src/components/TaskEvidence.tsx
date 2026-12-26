@@ -107,7 +107,7 @@ function CheckRows({ row, kept }: {
     <ul className="tdp-evidence-checks">
       {checks.map(({ check, i }) => (
         <li key={i}>
-          <span className={`tdp-evidence-mark${check.succeeded === false ? ' is-failed' : ''}`}>
+          <span className={`tdp-evidence-mark${check.succeeded === false ? ' is-failed' : check.succeeded === true ? '' : ' is-neutral'}`}>
             {check.succeeded === false ? '✕' : check.succeeded === true ? '✓' : '•'}
           </span>
           <span className={check.kind === 'TOOL_CALL' ? 'is-code' : undefined}>{evidenceCheckText(check, t, row.citations?.[i]?.label)}</span>

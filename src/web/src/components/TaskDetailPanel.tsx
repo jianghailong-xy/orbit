@@ -2885,7 +2885,10 @@ export function TaskDetailPanel({
                   {' '}{evidenceDecidedLine(latestEvidence, when, t)}
                 </div>
                 {latestEvidence.decision?.decision === 'SEND_BACK' && latestEvidence.decision.note ? (
-                  <div className="tdp-evidence-note">{latestEvidence.decision.note}</div>
+                  <div className="tdp-evidence-sent-back">
+                    <strong>{t('projects.taskEvidenceNoteTitle')}</strong>
+                    <div className="tdp-evidence-note">{latestEvidence.decision.note}</div>
+                  </div>
                 ) : null}
                 <TaskEvidenceBody key={`${taskId}#${latestEvidence.revision}`} taskId={taskId} row={latestEvidence} when={when} />
               </div>

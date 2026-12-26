@@ -984,7 +984,12 @@ private fun EvidenceSection(task: JsonObject, row: JsonObject, details: () -> Un
             append(" " + TaskDetailLogic.evidenceDecidedLine(row, { iso -> iso?.let { TaskTime.relative(it, l10n = l10n) }.orEmpty() }, l10n))
         }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         row.obj("decision")?.takeIf { it.text("decision") == "SEND_BACK" }?.text("note")?.takeIf { it.isNotEmpty() }?.let {
-            Text(it, Modifier.testTag("task-evidence-note"), style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(detailWords.evidenceNoteTitle, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(it, Modifier.testTag("task-evidence-note"), style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            }
+            HorizontalDivider()
+        }
         TaskEvidenceBody(row, details)
     }
 }

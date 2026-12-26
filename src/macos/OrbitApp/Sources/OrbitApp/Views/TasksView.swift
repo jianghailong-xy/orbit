@@ -2311,7 +2311,11 @@ private struct TaskDetailContent: View {
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                 if row.decision?.decision == "SEND_BACK", let note = row.decision?.note, !note.isEmpty {
-                    Text(note).font(.orbitSubtext).lineLimit(4)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.taskDetail.evidenceNoteTitle).font(.orbitLabel.weight(.semibold))
+                        Text(note).font(.orbitSubtext).lineLimit(4)
+                    }
+                    Divider()
                 }
                 TaskEvidenceBody(row: row) { showingEvidence = true }.id("\(task.id)#\(row.revision)")
             }
