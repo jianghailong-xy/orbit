@@ -47,7 +47,7 @@ func newGuest(t *testing.T) *guest {
 		g.setTo = to
 		return nil
 	}
-	go func() { _ = serve(a, g.socket) }()
+	go func() { _ = serve(a, g.socket, filepath.Join(home, "s", "redrawing")) }()
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if code, _, _ := g.ctl(nil, "status"); code == 0 {
 			return g

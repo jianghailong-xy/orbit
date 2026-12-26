@@ -33,8 +33,8 @@ type VmDriver interface {
 	Stop(ctx context.Context, name string) error
 	// Delete removes a stopped VM's bundle. A name that has none is no error.
 	Delete(ctx context.Context, name string) error
-	// Screenshot is a PNG of the guest's screen.
-	Screenshot(ctx context.Context, name string) ([]byte, error)
+	// Screenshot is a PNG of the guest's screen. What the guest says about a picture that it did take goes to errw, if there is one.
+	Screenshot(ctx context.Context, name string, errw io.Writer) ([]byte, error)
 	// IP is the guest's own address, on a network only the guest is on.
 	IP(ctx context.Context, name string) (string, error)
 }

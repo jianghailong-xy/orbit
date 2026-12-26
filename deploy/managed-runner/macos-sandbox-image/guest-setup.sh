@@ -68,6 +68,13 @@ visudo -cf sudoers
 install -o root -g wheel -m 440 sudoers /etc/sudoers.d/orbit-mac-agent
 plutil -replace WorkingDirectory -string /Users/orbit /Library/LaunchAgents/org.cirruslabs.tart-guest-agent.plist
 
+log "no Local Network prompt"
+# macOS asks before a program reaches the network it is on, and the agent's network check tries both of these at every create:
+# the gateway's, and link-local 169.254.0.0/16, where cloud metadata is. With them allowed macOS does not ask (TN3179). What
+# keeps the guest from them is orbit-mac-netfilter, on the Mac.
+defaults write /var/root/Library/Preferences/com.apple.network.local-network AllowedEthernetLocalNetworkAddresses \
+  -array 192.168.64.0/24 169.254.0.0/16
+
 log "software update and Spotlight off"
 # macOS 26 ignores `softwareupdate --schedule off` and drops AutomaticCheckEnabled, so the service that checks goes too.
 launchctl disable system/com.apple.softwareupdated
@@ -75,7 +82,12 @@ for key in AutomaticDownload AutomaticallyInstallMacOSUpdates ConfigDataInstall 
   defaults write /Library/Preferences/com.apple.SoftwareUpdate "$key" -bool false
 done
 defaults write /Library/Preferences/com.apple.commerce AutoUpdate -bool false
-mdutil -a -i off
+# Once in the builds so far, mdutil found the Data volume in an "unknown indexing state" (-405) here and changed nothing.
+for i in $(seq 30); do
+  mdutil -a -i off && break
+  [[ $i -lt 30 ]]
+  sleep 2
+done
 
 log "the next boot's half, and every boot's"
 daemon() { # NAME SCRIPT LOG

@@ -380,16 +380,19 @@ func (t *Tart) Exec(ctx context.Context, name string, args []string, stdio Stdio
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")
 
-func (t *Tart) Screenshot(ctx context.Context, name string) ([]byte, error) {
-	out, errw := limited{max: ctl.MaxScreen}, tail{max: logTail}
-	code, err := t.Exec(ctx, name, []string{"screenshot"}, Stdio{Out: &out, Err: &errw})
+func (t *Tart) Screenshot(ctx context.Context, name string, errw io.Writer) ([]byte, error) {
+	out, said := limited{max: ctl.MaxScreen}, tail{max: logTail}
+	code, err := t.Exec(ctx, name, []string{"screenshot"}, Stdio{Out: &out, Err: &said})
 	switch {
 	case err != nil:
 		return nil, err
 	case code != 0:
-		return nil, fmt.Errorf("the guest's screencapture exited %d: %s", code, clip(string(errw.b)))
+		return nil, fmt.Errorf("the guest's screencapture exited %d: %s", code, clip(string(said.b)))
 	case !bytes.HasPrefix(out.b, pngMagic):
 		return nil, errors.New("the guest sent no PNG")
+	}
+	if errw != nil {
+		_, _ = errw.Write(said.b)
 	}
 	return out.b, nil
 }
