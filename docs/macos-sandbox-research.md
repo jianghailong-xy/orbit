@@ -479,6 +479,8 @@ Since no screenshot failed, there was no evidence for a display-sleep, agent or 
 
 Its clean state is `orbit-screenshot-58fa-clean` (instance `9afe7f4c4aa342e4`), saved at `2026-12-25T01:41:18Z`. The APFS-cloned backup outside every Tart home is `~/orbit-macvm/screenshot-35Jig/kept-clean/orbit-screenshot-58fa-clean`; both state hashes are the one above (`bgj_6a6c5621f46e`).
 
+**Both saved states were deleted on 2026-12-26,** and so was the Mac's local VM of this image (`macos26-dev-58fae485b0`), with the coordinator's permission, to make room for the `swift test` runs below. The image is still in the registry.
+
 **The first build attempt also exposed and fixed a destructive lab guard.** The base cache was absent, so Packer tried to materialize it and the 17 GiB disk guard fired. The old `bake.sh` guard ran `tart stop` on every bundle in its Tart home; Tart 2.43.0's `stopSuspended` deleted M9a's `orbit-macos26-dev-clean-a/state.vzvmsave`. No copy survived. Commits `58fae485b0` and `1118bacf1f` restrict cleanup to the main script's own stateless VM, and a stub test covers both a suspended neighbour and a stateful run-owned VM (`bgj_576e2457272f`). M4's verified seeder restored all 94 base chunks with 1.57 GiB written (`bgj_d01c6beb90ce`) before the successful build. The released, unrestorable M9a bundle was removed later with the coordinator's authorization.
 
 ### M1c results: two macOS VMs at once and a third refused (2026-12-25)
@@ -521,18 +523,72 @@ Preflight (`bgj_d9c90ba47897`, `bgj_19c132dd93d3`): console unlocked (`IOConsole
 | Two VMs (`slot-1` + `slot-2`) | 32.07 GiB | 2933.00M / 4096.00M | 1,292 | 197,870 / 196,452 / 223,775 | 394,310 (6.02 GiB) |
 | After cleanup | 36.21 GiB | 2937.38M / 4096.00M | 429,221 | 121,204 / 125,564 / 194,091 | 143,424 (2.19 GiB) |
 
-**End state** (`bgj_0d59f06c8012`): no VM or filter running, `~/orbit-macvm/m1c` removed, 36 GiB free on `/`, `System-wide memory free percentage: 64%`, and both protected `state.vzvmsave` files (`orbit-screenshot-58fa-clean` and `kept-clean`) verified unchanged at SHA-256 `7d10bad13efa9a3d4743328e68c946e09cf6ac783d5ab2b06215eb169c3fe68c`.
+**End state** (`bgj_0d59f06c8012`): no VM or filter running, `~/orbit-macvm/m1c` removed, 36 GiB free on `/`, `System-wide memory free percentage: 64%`, and both protected `state.vzvmsave` files (`orbit-screenshot-58fa-clean` and `kept-clean`) verified unchanged at SHA-256 `7d10bad13efa9a3d4743328e68c946e09cf6ac783d5ab2b06215eb169c3fe68c`. Both were deleted on 2026-12-26; see the screenshot section above.
+
+### `swift test` of OrbitKit in a macOS sandbox, and what a production Mac needs (2026-12-26, one VM)
+
+The question before buying a Mac: can a macOS sandbox run a real Swift test suite? **Yes, with a new image that has Xcode.** Three fresh sandboxes in a row passed the whole
+suite: 7,313 tests, 5 skipped, 0 failures, exit 0. Each was created with `--seed checkout` and ran `swift test` through `bg_run {sandbox}`, on a throwaway apiserver and runner
+built from the project branch at `e08d4eb85d`, against this Mac's lab channel. Two parts were not the real ones: a scripted stand-in took the model engine's place, and there was no Kubernetes.
+
+**The image is `10.66.0.3:30500/orbit/macos26-dev@sha256:27a4152c1850f9451400d399eeef84c2828189defb176806ab991e70c59afcc8`** (tag `3808e2f8c0`).
+
+**The gap.** On the image before it (`d71f39b8`) the first attempt failed: `error: no such module 'XCTest'`, after 330 s that had built OrbitKit itself (`bgj_a10c57adf1d7`). The Command Line
+Tools have no XCTest. The new image adds the lab Mac's own Xcode 27.3, pinned by its code signature, with no simulator runtime. `guest-check.sh` now builds and runs one XCTest and passes on
+a fresh clone (`bgj_bb097f889bbc`).
+
+**The five skipped tests** are all `PerfBaselineTests`, which run only with `ORBIT_PERF=1`. An ordinary Mac (M2, 8 GB, macOS 27.3) skips the same five and gives the same counts, so nothing is skipped because of the sandbox.
+
+| Measured | Run 1 (`bgj_bc9a683389c6`) | Run 2 (`bgj_4e3bb81616bc`) | Run 3 (`bgj_d2b93b51d854`) | The ordinary Mac |
+| --- | --- | --- | --- | --- |
+| Create, with the checkout seeded | 22.8 s | 49.3 s, about 20 of them waiting for the slot | 33.3 s | – |
+| of which the seed | about 14 s | about 18 s | about 19 s | – |
+| Build | 281 s | 126 s | 140 s | 77 s |
+| Tests | 91 s | 88 s | 95 s | 64 s |
+| Guest memory used, peak, of 4,096 MiB | 3,459 MiB | 3,444 MiB | 3,463 MiB | – |
+| Guest swap | 0 | 0 | 0 | – |
+| Tart's VM process, resident, peak | 3,919 MiB | 1,882 MiB | 2,485 MiB | – |
+| Tart's VM process, `phys_footprint`, peak | 8,031 MiB | 8,046 MiB | 8,051 MiB | – |
+| Host swap in use, before and peak | 4,304 and 5,560 MiB | 4,407 and 4,407 MiB | 3,917 and 4,655 MiB | – |
+| Host disk free, least | 19.9 GiB | 22.1 GiB | 19.7 GiB | – |
+
+**These times are pessimistic.** Other sessions ran native Swift builds on this Mac during the runs, with up to 6.9 GiB in their compilers, and run 1 saw a load average of 584. The guest has 4 processors.
+
+**The two host figures for one VM disagree.** The resident size is too low, because the Mac swaps the guest's pages out. `phys_footprint` is probably too high: the 4 GiB guest is one 4.0 GiB
+region, and the sum over the process's regions is about 4.4 GiB, so the counter seems to count that region twice. Neither was settled; the sums below use both.
+
+| Size | Measured |
+| --- | --- |
+| Image in the registry | 26.88 GiB compressed, 9.76 GiB of it new; the image before it is 22.95 GiB. All 95 parts match (`bgj_943a4816be7c`) |
+| Image on the Mac's disk | 31.3 GiB |
+| One clean state | about 1.9 GiB beyond the image; saved in 88 s (`bgj_d0e1fefdd3d6`) |
+| One running clone, after a full build and test | about 2.5 GiB of its own |
+| Building the image | 10 min 17 s; pushing it, 5 min 18 s |
+
+**Recommendation: 32 GB of memory and 512 GB of disk are enough for two sandboxes at once.** *Extrapolated:* this Mac has 16 GB, so two loaded VMs were never run together.
+
+| Two loaded VMs | Estimate | From |
+| --- | --- | --- |
+| Memory, two guests of 4 GiB | 13–22 GiB | 9 GiB by regions or 16 GiB by `phys_footprint`, and 4–6 GiB assumed for macOS |
+| Memory, two guests of 6 GiB | 17–30 GiB | The same, scaled |
+| Disk | about 90 GiB in ordinary use, 220 GiB at worst | macOS 40 (assumed), the image 31, two clean states 4, two clones 5, swap 10. At worst, a second image during a replacement (31), both 46.6 GiB guest disks rewritten in full, and swap 20 |
+
+- **Give each guest 6 GiB, not 4.** 4 GiB is enough for this suite, with no guest swap, but the peak is 84% of it, about 1.5 GiB of that is the guest's compressor, and OrbitKit is still growing. Two guests of 8 GiB may not fit in 32 GB; they need 48 GB.
+- **Keep the Mac dedicated**, as M2 below says. Most of the swap and the slow builds here came from the other work on it.
+- **512 GB also leaves room for an iOS profile later**, whose simulator runtimes are estimated at 60–90 GB. 256 GB would not hold the worst case.
+- **Two sandboxes need two clean states**, one for each slot (M1c above). The disk estimate counts both.
+- **Still to prove on the production Mac:** two suites at once, and one `swift test` through production (M10).
 
 ## 6. Decisions for the owner
 
 | # | Question | Recommendation |
 | --- | --- | --- |
 | M1 | Host for the lab | 10.66.0.5, VMs on the internal SSD (one VM; 21 GiB left free). A USB4/Thunderbolt NVMe SSD for a second VM or an Xcode image. The spinning disk holds image archives only. |
-| M2 | Host for production | A **dedicated** Mac (M4, ≥ 32 GB, ≥ 512 GB, FileVault off or `authrestart`, automatic login, **screen never locked** (save/restore needs it), no desktop apps, no personal files): the guest is untrusted code beside the host, and 16 GiB already swaps under the desktop load. |
+| M2 | Host for production | A **dedicated** Mac (M4, ≥ 32 GB, ≥ 512 GB, FileVault off or `authrestart`, automatic login, **screen never locked** (save/restore needs it), no desktop apps, no personal files): the guest is untrusted code beside the host, and 16 GiB already swaps under the desktop load. 32 GB and 512 GB are enough for two sandboxes, by estimate (`swift test` results above). |
 | M3 | VM manager | Decided 2026-12-12: wrap Tart (v1, owner-only) with Lume (MIT) as the driver before other accounts; see the [integration plan](macos-sandbox-plan.md). |
 | M4 | Accounts | Owner-only, recorded as for Windows O1, until Apple's terms for serving others are settled. |
 | M5 | Lifetime | Ephemeral with a `clean` checkpoint, as Windows D1. |
-| M6 | First profile | macOS 26 + CLT (`macos26-dev`); an Xcode + Simulator profile after the first is proven (~60–90 GB each). |
+| M6 | First profile | macOS 26 + CLT + Xcode without simulators (`macos26-dev`; Xcode added 2026-12-26, since XCTest needs it); a Simulator profile after the first is proven (~60–90 GB each). |
 
 ## 7. Next steps once M1–M3 are decided
 
