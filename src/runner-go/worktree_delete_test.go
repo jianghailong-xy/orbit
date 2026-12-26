@@ -50,10 +50,22 @@ func awaitPath(t *testing.T, ch <-chan string, what string) string {
 	}
 }
 
+// inWorktreeList says whether git lists wtPath in out, `git worktree list --porcelain`. Git writes the long path with
+// forward slashes, where a temp directory can be named by an 8.3 short name (Windows CI's RUNNER~1). wtPath itself
+// may be gone, so its parent is what is resolved.
+func inWorktreeList(t *testing.T, out, wtPath string) bool {
+	t.Helper()
+	parent, err := filepath.EvalSymlinks(filepath.Dir(wtPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return containsLine(out, "worktree "+filepath.ToSlash(filepath.Join(parent, filepath.Base(wtPath))))
+}
+
 func assertPathNotInWorktreeList(t *testing.T, repo, wtPath string) {
 	t.Helper()
 	out := mustGit(t, repo, "worktree", "list", "--porcelain")
-	if strings.Contains(out, wtPath) {
+	if inWorktreeList(t, out, wtPath) {
 		t.Fatalf("expected %s to be pruned from git worktree list, got:\n%s", wtPath, out)
 	}
 }
@@ -301,7 +313,7 @@ func TestReadOnly0555SubdirsCleanedByRemoveAllForceAndMoveAsideFailurePreservesB
 		if _, err := git(f.repo, "rev-parse", "--verify", baseRefName("sess-fail-rm")); err != nil {
 			t.Fatalf("move-aside failure dropped baseRef: %v", err)
 		}
-		if out := mustGit(t, f.repo, "worktree", "list", "--porcelain"); !strings.Contains(out, filepath.ToSlash(rmPath)) {
+		if out := mustGit(t, f.repo, "worktree", "list", "--porcelain"); !inWorktreeList(t, out, rmPath) {
 			t.Fatalf("move-aside failure pruned worktree registration:\n%s", out)
 		}
 		if got := measureWorktreePressure(0, storage).freeBytes; got != before {
