@@ -67,8 +67,8 @@ export class ServiceAdminController {
   @HttpCode(HttpStatus.OK)
   async revokeRoute(@Param('id', PublicIdPipe) id: string) {
     const { count } = await this.prisma.managedSandboxRoute.updateMany({
-      where: { id, serviceId: { not: null } },
-      data: { revokedAt: new Date(), pendingPublicApproval: false },
+      where: { id, serviceId: { not: null }, revokedAt: null },
+      data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
     });
     if (count !== 1) throw new NotFoundException('service route not found');
     return { id, revoked: true };
