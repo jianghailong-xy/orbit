@@ -310,6 +310,8 @@ export interface TaskEvidenceRevision {
     decidedAt: string;
     decidedByType: 'USER' | 'AGENT' | string;
   } | null;
+  /** What each of `checks` cites, index for index; `label` is that row in words. */
+  citations?: Array<{ label?: string | null }> | null;
 }
 
 /** The evidence card's chip: its decision, or that none has been made yet. */
@@ -330,13 +332,37 @@ export function evidenceMeta(row: TaskEvidenceRevision, when: (iso?: string | nu
   return t(key, { revision: row.revision, time: when(decision.decidedAt) });
 }
 
-/** One cited check, in words: the command a tool call ran, or the kind and its reference. */
-export function evidenceCheckText(check: { kind: string; ref: string; command?: string }, t: TranslateFn = englishT): string {
-  if (check.kind === 'TOOL_CALL') return check.command?.trim() || t('projects.taskEvidenceToolCall', { ref: check.ref });
+/** One cited check, in words: the command a tool call ran, else the server's label for the row it cites, else the
+ *  kind and its reference. */
+export function evidenceCheckText(
+  check: { kind: string; ref: string; command?: string }, t: TranslateFn = englishT, label?: string | null,
+): string {
+  if (check.kind === 'TOOL_CALL' && check.command?.trim()) return check.command.trim();
+  if (label?.trim()) return label.trim();
+  if (check.kind === 'TOOL_CALL') return t('projects.taskEvidenceToolCall', { ref: check.ref });
   if (check.kind === 'COMMIT') return t('projects.taskEvidenceCommit', { ref: check.ref.slice(0, 9) });
   if (check.kind === 'ARTIFACT') return t('projects.taskEvidenceArtifact', { ref: check.ref });
   if (check.kind === 'FILE') return t('projects.taskEvidenceFile', { ref: check.ref });
   return `${check.kind} ${check.ref}`;
+}
+
+/** How much of the evidence card is drawn before Show more. */
+const EVIDENCE_FOLD = { checks: 5, gaps: 2, claimChars: 200, claimLines: 4, gapChars: 130 };
+
+/** Whether the evidence card folds. Decided from the text, as the native clients do. */
+export function evidenceFolds(row: TaskEvidenceRevision): boolean {
+  const claim = row.evidence?.claim?.trim() ?? '';
+  const gaps = row.evidence?.gaps ?? [];
+  return claim.length > EVIDENCE_FOLD.claimChars
+    || claim.split('\n').length > EVIDENCE_FOLD.claimLines
+    || (row.evidence?.checks ?? []).some((check, i) => !evidenceCheckShown(check, i, false))
+    || gaps.length > EVIDENCE_FOLD.gaps
+    || gaps.some((gap) => gap.length > EVIDENCE_FOLD.gapChars);
+}
+
+/** Folded, the first checks are drawn, and every failed one. */
+export function evidenceCheckShown(check: { succeeded?: boolean }, index: number, open: boolean): boolean {
+  return open || index < EVIDENCE_FOLD.checks || check.succeeded === false;
 }
 
 /** The signed-in address of a task — what Copy link hands its owner, never the public one. */
@@ -916,6 +942,8 @@ export function TaskDetailPanel({
   // graph, ⋯ → Add a prerequisite, ⋯ → Delete task, ⋯ → Follow task, and whom the composer writes to.
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
+  /** The evidence version drawn whole: another task, or a newer version, starts folded. */
+  const [evidenceOpenKey, setEvidenceOpenKey] = useState<string | null>(null);
   const [briefOverflows, setBriefOverflows] = useState(false);
   const briefRef = useRef<HTMLDivElement>(null);
   const [planOpen, setPlanOpen] = useState(false);
@@ -981,6 +1009,8 @@ export function TaskDetailPanel({
   });
   const evidenceRows = evidenceQ.data ?? [];
   const latestEvidence = evidenceRows.length > 0 ? evidenceRows[evidenceRows.length - 1] : null;
+  const evidenceKey = `${taskId}#${latestEvidence?.revision}`;
+  const evidenceOpen = evidenceOpenKey === evidenceKey;
 
   // A task detail only carries adjacent dependency edges. The dedicated graph snapshot follows
   // the DAG in both directions so opening a root prerequisite or a middle task still shows the
@@ -2555,7 +2585,7 @@ export function TaskDetailPanel({
             {(latestEvidence?.evidence?.checks ?? []).map((check, i) => (
               <li key={`${check.kind}-${check.ref}-${i}`} className={check.succeeded === false ? 'is-failed' : 'is-passed'}>
                 <span className="tdp-check-mark">{check.succeeded === false ? '✕' : '✓'}</span>
-                <span>{evidenceCheckText(check, t)}</span>
+                <span>{evidenceCheckText(check, t, latestEvidence?.citations?.[i]?.label)}</span>
               </li>
             ))}
           </ul>
@@ -2940,24 +2970,35 @@ export function TaskDetailPanel({
                   <span className="tdp-evidence-meta">{evidenceMeta(latestEvidence, when, t)}</span>
                 </div>
                 {latestEvidence.evidence?.claim?.trim() ? (
-                  <div className="tdp-evidence-claim">{latestEvidence.evidence.claim.trim()}</div>
+                  <div className={`tdp-evidence-claim${evidenceOpen ? '' : ' is-folded'}`}>{latestEvidence.evidence.claim.trim()}</div>
                 ) : null}
                 {(latestEvidence.evidence?.checks ?? []).length > 0 && (
                   <ul className="tdp-evidence-checks">
-                    {(latestEvidence.evidence?.checks ?? []).map((check, i) => (
+                    {(latestEvidence.evidence?.checks ?? []).map((check, i) => evidenceCheckShown(check, i, evidenceOpen) && (
                       <li key={`${check.kind}-${check.ref}-${i}`}>
                         <span className={`tdp-evidence-mark${check.succeeded === false ? ' is-failed' : ''}`}>
                           {check.succeeded === false ? '✕' : check.succeeded === true ? '✓' : '•'}
                         </span>
-                        <span>{evidenceCheckText(check, t)}</span>
+                        <span>{evidenceCheckText(check, t, latestEvidence.citations?.[i]?.label)}</span>
                       </li>
                     ))}
                   </ul>
                 )}
                 {(latestEvidence.evidence?.gaps ?? []).length > 0 && (
                   <div className="tdp-evidence-gaps">
-                    {t('projects.taskNotCovered', { gaps: (latestEvidence.evidence?.gaps ?? []).join('; ') })}
+                    <div className="tdp-evidence-gaps-title">{t('projects.taskNotCovered')}</div>
+                    <ul>
+                      {(latestEvidence.evidence?.gaps ?? []).slice(0, evidenceOpen ? undefined : EVIDENCE_FOLD.gaps).map((gap, i) => (
+                        <li key={i}><span className={evidenceOpen ? undefined : 'is-folded'}>{gap}</span></li>
+                      ))}
+                    </ul>
                   </div>
+                )}
+                {evidenceFolds(latestEvidence) && (
+                  <button type="button" className="tdp-link-button tdp-evidence-more" aria-expanded={evidenceOpen}
+                    onClick={() => setEvidenceOpenKey(evidenceOpen ? null : evidenceKey)}>
+                    {evidenceOpen ? t('common.showLess') : t('sessions.messageShowMore')}
+                  </button>
                 )}
                 {latestEvidence.decision?.decision === 'SEND_BACK' && latestEvidence.decision.note ? (
                   <div className="tdp-evidence-note">{latestEvidence.decision.note}</div>

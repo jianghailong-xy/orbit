@@ -71,7 +71,21 @@ class TaskDetailAgentFirstTest {
         assertEquals("Evidence r1 · sent back by a reviewing agent · Nov 12, 10:31 AM", TaskDetailLogic.evidenceMeta(rows[0], at))
         assertEquals("Evidence r3 · submitted Nov 12, 10:31 AM", TaskDetailLogic.evidenceMeta(rows[2], at))
         assertEquals(listOf("python3 -m unittest", "Commit 7c41e9a01", "File report.json", "Tool call toolu_2"),
-            rows[1].obj("evidence")!!.objects("checks").map { TaskDetailLogic.evidenceCheckText(it) })
+            TaskDetailLogic.evidenceChecks(rows[1], open = true).map { TaskDetailLogic.evidenceCheckText(rows[1], it.index) })
+        assertEquals("short evidence is drawn whole", false, TaskDetailLogic.evidenceFolds(rows[1]))
+    }
+
+    @Test fun longEvidenceNamesWhatItCitesAndFolds() {
+        val row = json("""{"revision":"3","evidence":{"claim":"c","gaps":["a","b","c"],"checks":[
+            {"kind":"TOOL_CALL","ref":"bgj_1"},{"kind":"FILE","ref":"1dlNF8"},{"kind":"COMMIT","ref":"cffa5f8fd1"},
+            {"kind":"TOOL_CALL","ref":"bgj_4"},{"kind":"TOOL_CALL","ref":"bgj_5"},{"kind":"TOOL_CALL","ref":"bgj_6"},
+            {"kind":"TOOL_CALL","ref":"bgj_7","succeeded":false}]},
+          "citations":[{"label":"Bash · swift test"},{"label":"shot.png · 412 KB"},{"label":null}]}""")
+        assertEquals(listOf("Bash · swift test", "shot.png · 412 KB", "Commit cffa5f8fd", "Tool call bgj_4"),
+            (0..3).map { TaskDetailLogic.evidenceCheckText(row, it) })
+        assertEquals(true, TaskDetailLogic.evidenceFolds(row))
+        assertEquals("a failed check is never folded away", listOf(0, 1, 2, 3, 4, 6), TaskDetailLogic.evidenceChecks(row, open = false).map { it.index })
+        assertEquals(7, TaskDetailLogic.evidenceChecks(row, open = true).size)
     }
 
     @Test fun thePlanIsOneSentence() {

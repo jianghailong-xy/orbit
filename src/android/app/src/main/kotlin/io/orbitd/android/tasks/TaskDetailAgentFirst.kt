@@ -109,11 +109,37 @@ fun TaskDetailLogic.evidenceMeta(row: JsonObject, `when`: (String?) -> String, l
     return l10n.t(key, mapOf("revision" to revision, "time" to `when`(decision.text("decidedAt"))))
 }
 
-/** One cited check, in words: the command a tool call ran, or the kind and its reference. */
-fun TaskDetailLogic.evidenceCheckText(check: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+/** How much of the evidence card is drawn before Show more. */
+const val EVIDENCE_FOLDED_CHECKS = 5
+const val EVIDENCE_FOLDED_GAPS = 2
+
+fun evidenceGaps(row: JsonObject): List<String> =
+    (row.obj("evidence")?.get("gaps") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
+/** Whether the evidence card folds. Decided from the text, as `folds` is. */
+fun TaskDetailLogic.evidenceFolds(row: JsonObject): Boolean {
+    val claim = row.obj("evidence")?.text("claim")?.trim().orEmpty()
+    val gaps = evidenceGaps(row)
+    return claim.length > 200 || claim.lines().size > 4 ||
+        evidenceChecks(row, open = false).size < evidenceChecks(row, open = true).size ||
+        gaps.size > EVIDENCE_FOLDED_GAPS || gaps.any { it.length > 130 }
+}
+
+/** The checks drawn, each with its place in the envelope: folded, the first ones and every failed one. */
+fun TaskDetailLogic.evidenceChecks(row: JsonObject, open: Boolean): List<IndexedValue<JsonObject>> =
+    row.obj("evidence")?.objects("checks").orEmpty().withIndex().filter { (index, check) ->
+        open || index < EVIDENCE_FOLDED_CHECKS || (check["succeeded"] as? JsonPrimitive)?.booleanOrNull == false
+    }
+
+/** The check at [index] of a version, in words: the command a tool call ran, else the server's label for the row it
+ * cites (`citations`, index for index with the checks), else the kind and its reference. */
+fun TaskDetailLogic.evidenceCheckText(row: JsonObject, index: Int, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+    val check = row.obj("evidence")?.objects("checks").orEmpty().getOrNull(index) ?: return ""
+    if (check.text("kind") == "TOOL_CALL") check.text("command")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    row.objects("citations").getOrNull(index)?.text("label")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     val ref = check.text("ref").orEmpty()
     return when (val kind = check.text("kind").orEmpty()) {
-        "TOOL_CALL" -> check.text("command")?.trim()?.takeIf { it.isNotEmpty() } ?: l10n.t(Projects.taskEvidenceToolCall, mapOf("ref" to ref))
+        "TOOL_CALL" -> l10n.t(Projects.taskEvidenceToolCall, mapOf("ref" to ref))
         "COMMIT" -> l10n.t(Projects.taskEvidenceCommit, mapOf("ref" to ref.take(9)))
         "ARTIFACT" -> l10n.t(Projects.taskEvidenceArtifact, mapOf("ref" to ref))
         "FILE" -> l10n.t(Projects.taskEvidenceFile, mapOf("ref" to ref))

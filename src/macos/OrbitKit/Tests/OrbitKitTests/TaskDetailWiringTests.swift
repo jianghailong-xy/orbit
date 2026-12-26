@@ -359,7 +359,8 @@ final class TaskDetailWiringTests: XCTestCase {
         }
         let evidence = try section(view, from: "private func evidenceSection(", to: "// MARK: verification task")
         for read in ["TaskDetailLogic.evidenceOutcome(row, l10n: l10n)", "TaskDetailLogic.evidenceMeta(row,",
-                     "TaskDetailLogic.evidenceCheckText(check, l10n: l10n)", "l10n.taskDetail.notCovered"] {
+                     "TaskDetailLogic.evidenceCheckText(row, at: index, l10n: l10n)", "l10n.taskDetail.notCovered",
+                     "TaskDetailLogic.evidenceFolds(row)"] {
             XCTAssertTrue(evidence.contains(read), "Delivered does not read \(read)")
         }
         XCTAssertTrue(view.contains("TaskStatusPill(pill: TaskDetailLogic.headPill(task, l10n: l10n))"), "one status, with its time")

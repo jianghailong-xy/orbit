@@ -150,7 +150,7 @@ final class TaskDetailCopyParityTests: XCTestCase {
         XCTAssertEqual(TaskDetailCopy.isWorking("orbit"), "orbit is working")
         XCTAssertEqual(TaskDetailCopy.isWorking(nil), "The agent is working")
         let en = OrbitL10n(.en).taskDetail
-        XCTAssertEqual(en.notCovered("tests"), "Not covered: tests")
+        XCTAssertEqual(en.notCovered, "Not covered")
         XCTAssertEqual(en.startedAt("Dec 9, 5:10 AM"), "Started Dec 9, 5:10 AM")
         XCTAssertEqual(en.lastProgress("Dec 9, 5:10 AM"), "Last progress Dec 9, 5:10 AM")
         let filed = en.filed(by: "orbit", from: "Plan")

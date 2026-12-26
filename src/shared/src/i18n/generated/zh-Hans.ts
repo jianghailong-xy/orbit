@@ -8218,7 +8218,7 @@ export const messages: Messages = {
   "projects.taskDetailsResize": [["text","调整任务详情宽度"]],
   "projects.taskLoadFailed": [["text","无法加载任务详情。"]],
   "projects.taskEvidenceTitle": [["text","证据"]],
-  "projects.taskNotCovered": [["text","未覆盖："],["arg","gaps"]],
+  "projects.taskNotCovered": [["text","未覆盖"]],
   "projects.taskLandingLabel": [["text","任务合入"]],
   "projects.taskInPlan": [["text","在计划中"]],
   "projects.taskHideGraph": [["text","隐藏图"]],

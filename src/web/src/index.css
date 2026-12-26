@@ -20930,6 +20930,9 @@ a.evidence-decision-receipt-title:hover {
   font-size: 13px;
   line-height: 1.55;
   color: var(--text-1);
+  white-space: pre-line;
+}
+.tdp-evidence-claim.is-folded {
   display: -webkit-box;
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
@@ -20963,6 +20966,28 @@ a.evidence-decision-receipt-title:hover {
   margin-top: 6px;
   font-size: 12.5px;
   color: var(--warning);
+}
+.tdp-evidence-gaps-title {
+  font-weight: 600;
+}
+.tdp-evidence-gaps ul {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.tdp-evidence-gaps li + li {
+  margin-top: 4px;
+}
+.tdp-evidence-gaps .is-folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tdp-evidence-more {
+  margin-top: 8px;
 }
 .tdp-brief {
   margin-top: 14px;

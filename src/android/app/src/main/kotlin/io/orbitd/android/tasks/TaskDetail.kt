@@ -976,7 +976,8 @@ private fun EvidenceSection(task: JsonObject, row: JsonObject) {
     val (label, accepted) = TaskDetailLogic.evidenceOutcome(row, l10n)
     val tint = when (accepted) { true -> LocalOrbitColors.current.success; false -> LocalOrbitColors.current.needsYou; null -> MaterialTheme.colorScheme.onSurfaceVariant }
     val envelope = row.obj("evidence")
-    val gaps = (envelope?.get("gaps") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+    val gaps = evidenceGaps(row)
+    var open by rememberSaveable(task.text("id"), evidenceRevision(row)) { mutableStateOf(false) }
     TaskSectionHeader(if (task.text("status") == "DONE") detailWords.deliveredHeading else detailWords.evidenceHeading)
     Column(Modifier.fillMaxWidth().testTag("task-evidence"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -988,20 +989,31 @@ private fun EvidenceSection(task: JsonObject, row: JsonObject) {
         envelope?.text("claim")?.trim()?.takeIf { it.isNotEmpty() }?.let { claim ->
             Row(Modifier.height(IntrinsicSize.Min)) {
                 Box(Modifier.width(3.dp).fillMaxHeight().background(tint.copy(alpha = 0.4f)))
-                Text(claim, Modifier.padding(start = 9.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                Text(claim, Modifier.padding(start = 9.dp), style = MaterialTheme.typography.bodyMedium, maxLines = if (open) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis)
             }
         }
-        envelope?.objects("checks").orEmpty().forEach { check ->
+        TaskDetailLogic.evidenceChecks(row, open).forEach { (index, check) ->
             val succeeded = (check["succeeded"] as? JsonPrimitive)?.booleanOrNull
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(when (succeeded) { false -> "✕"; true -> "✓"; null -> "•" }, Modifier.width(14.dp), fontWeight = FontWeight.Bold,
                     color = if (succeeded == false) MaterialTheme.colorScheme.error else LocalOrbitColors.current.success)
-                SelectionContainer { Text(TaskDetailLogic.evidenceCheckText(check, l10n), style = MaterialTheme.typography.bodySmall,
+                SelectionContainer { Text(TaskDetailLogic.evidenceCheckText(row, index, l10n), style = MaterialTheme.typography.bodySmall,
                     fontFamily = if (check.text("kind") == "TOOL_CALL") FontFamily.Monospace else null) }
             }
         }
-        if (gaps.isNotEmpty()) Text(detailWords.notCovered(gaps.joinToString("; ")), style = MaterialTheme.typography.labelMedium,
-            color = LocalOrbitColors.current.needsYou)
+        if (gaps.isNotEmpty()) {
+            Text(detailWords.notCovered, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                color = LocalOrbitColors.current.needsYou)
+            gaps.take(if (open) gaps.size else EVIDENCE_FOLDED_GAPS).forEach { gap ->
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("•", Modifier.width(14.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(gap, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (open) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        if (TaskDetailLogic.evidenceFolds(row)) TextButton(onClick = { open = !open }) {
+            Text(if (open) detailWords.showLess else detailWords.showMore, fontWeight = FontWeight.SemiBold) }
         row.obj("decision")?.takeIf { it.text("decision") == "SEND_BACK" }?.text("note")?.takeIf { it.isNotEmpty() }?.let {
             Text(it, style = MaterialTheme.typography.labelMedium, color = LocalOrbitColors.current.needsYou) }
     }

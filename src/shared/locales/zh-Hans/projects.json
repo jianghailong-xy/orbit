@@ -1989,7 +1989,7 @@
   "taskDetailsResize": "调整任务详情宽度",
   "taskLoadFailed": "无法加载任务详情。",
   "taskEvidenceTitle": "证据",
-  "taskNotCovered": "未覆盖：{gaps}",
+  "taskNotCovered": "未覆盖",
   "taskLandingLabel": "任务合入",
   "taskInPlan": "在计划中",
   "taskHideGraph": "隐藏图",

@@ -431,8 +431,7 @@ open class TaskDetailWords(val l10n: OrbitL10n = ENGLISH_TASK_WORDS) {
     val evidenceAccepted get() = t(Projects.taskEvidenceAccepted)
     val evidenceSentBack get() = t(Projects.taskEvidenceSentBack)
     val evidenceAwaiting get() = t(Projects.taskEvidenceAwaiting)
-    /** "Not covered: a; b". */
-    fun notCovered(gaps: String) = t(Projects.taskNotCovered, "gaps" to gaps)
+    val notCovered get() = t(Projects.taskNotCovered)
     /** "Filed", "Filed by Ada": the word in tag 0 is drawn bold. */
     fun filedSegments(creator: String?) = if (creator == null) l10n.segments(Projects.taskFiled) else l10n.segments(Projects.taskFiledBy, mapOf("name" to creator))
     /** "from Brainstorm", the conversation that filed it. */

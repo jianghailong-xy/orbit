@@ -52,7 +52,7 @@ extension TaskDetailCopy.Words {
     public var evidenceAccepted: String { l10n.t(OrbitL10n.Projects.taskEvidenceAccepted) }
     public var evidenceSentBack: String { l10n.t(OrbitL10n.Projects.taskEvidenceSentBack) }
     public var evidenceAwaiting: String { l10n.t(OrbitL10n.Projects.taskEvidenceAwaiting) }
-    public func notCovered(_ gaps: String) -> String { l10n.t(OrbitL10n.Projects.taskNotCovered, ["gaps": .text(gaps)]) }
+    public var notCovered: String { l10n.t(OrbitL10n.Projects.taskNotCovered) }
 
     // MARK: activity
 
@@ -218,12 +218,38 @@ extension TaskDetailLogic {
         return l10n.t(key, ["revision": .text(row.revision), "time": .text(when(decision.decidedAt))])
     }
 
-    /// One cited check, in words: the command a tool call ran, or the kind and its reference.
-    public static func evidenceCheckText(_ check: TaskEvidenceRevision.Check, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+    /// How much of the evidence card is drawn before Show more.
+    public static let evidenceFoldedChecks = 5
+    public static let evidenceFoldedGaps = 2
+
+    /// Whether the evidence card folds. Decided from the text, as `folds` is.
+    public static func evidenceFolds(_ row: TaskEvidenceRevision) -> Bool {
+        let claim = row.evidence?.claim?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let gaps = row.evidence?.gaps ?? []
+        return folds(claim, lines: 4, characters: 200)
+            || evidenceChecks(row, open: false).count < (row.evidence?.checks.count ?? 0)
+            || gaps.count > evidenceFoldedGaps
+            || gaps.contains { $0.count > 130 }
+    }
+
+    /// The checks drawn, each with its place in the envelope: folded, the first ones and every failed one.
+    public static func evidenceChecks(_ row: TaskEvidenceRevision, open: Bool) -> [(index: Int, check: TaskEvidenceRevision.Check)] {
+        (row.evidence?.checks ?? []).enumerated()
+            .filter { open || $0.offset < evidenceFoldedChecks || $0.element.succeeded == false }
+            .map { (index: $0.offset, check: $0.element) }
+    }
+
+    /// The check at `index` of a version, in words: the command a tool call ran, else the server's
+    /// label for the row it cites, else the kind and its reference.
+    public static func evidenceCheckText(_ row: TaskEvidenceRevision, at index: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let checks = row.evidence?.checks, checks.indices.contains(index) else { return "" }
+        let check = checks[index]
+        let command = check.command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if check.kind == "TOOL_CALL", !command.isEmpty { return command }
+        if row.citations.indices.contains(index),
+           let label = row.citations[index].label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty { return label }
         switch check.kind {
-        case "TOOL_CALL":
-            let command = check.command?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return command.isEmpty ? l10n.t(OrbitL10n.Projects.taskEvidenceToolCall, ["ref": .text(check.ref)]) : command
+        case "TOOL_CALL": return l10n.t(OrbitL10n.Projects.taskEvidenceToolCall, ["ref": .text(check.ref)])
         case "COMMIT": return l10n.t(OrbitL10n.Projects.taskEvidenceCommit, ["ref": .text(String(check.ref.prefix(9)))])
         case "ARTIFACT": return l10n.t(OrbitL10n.Projects.taskEvidenceArtifact, ["ref": .text(check.ref)])
         case "FILE": return l10n.t(OrbitL10n.Projects.taskEvidenceFile, ["ref": .text(check.ref)])

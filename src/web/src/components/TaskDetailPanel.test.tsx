@@ -1208,6 +1208,27 @@ describe('the task page led by the run', () => {
     expect(html).toContain('Evidence r2 accepted');
   });
 
+  it('names what long evidence cites, lists its gaps and folds the rest', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnMount: false, retryOnMount: false } } });
+    const checks = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ kind: 'TOOL_CALL', ref: `bgj_${n}`, ...(n === 7 ? { succeeded: false } : {}) }));
+    qc.setQueryData(['task', TASK_ID, 'evidence'], [{
+      revision: '3',
+      submittedAt: STARTED,
+      evidence: { claim: 'Short.', checks, gaps: ['Gap one', 'Gap two', 'Gap three'] },
+      citations: checks.map((check) => ({ label: `Bash · run ${check.ref}` })),
+    }]);
+    const html = renderPanel(task({ status: 'DONE' }), false, qc);
+    expect(html).toContain('Bash · run bgj_1<');
+    expect(html).not.toContain('Tool call bgj_');
+    expect(html).not.toContain('bgj_6');
+    // A failed check is never folded away.
+    expect(html).toContain('Bash · run bgj_7<');
+    expect(html).toContain('>Not covered<');
+    expect(html).toContain('>Gap two<');
+    expect(html).not.toContain('Gap three');
+    expect(html).toContain('>Show more<');
+  });
+
   it('puts the contract before the brief, the plan in a sentence, then the envelope and the timeline', () => {
     const html = renderPanel(task({
       description: 'Do the thing.',
@@ -1366,5 +1387,6 @@ describe('the task page’s words', () => {
     expect(evidenceMeta(decided, when)).toBe('Evidence r2 · accepted by you · Nov 12, 10:31 AM');
     expect(evidenceCheckText({ kind: 'TOOL_CALL', ref: 'toolu_1' })).toBe('Tool call toolu_1');
     expect(evidenceCheckText({ kind: 'FILE', ref: 'report.json' })).toBe('File report.json');
+    expect(evidenceCheckText({ kind: 'FILE', ref: '1dlNF8' }, undefined, 'shot.png · 412 KB')).toBe('shot.png · 412 KB');
   });
 });

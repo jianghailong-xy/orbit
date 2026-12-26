@@ -118,11 +118,11 @@ internal fun TaskRunCardList(
                         TaskRunCardState.RUNNING -> TaskDetailLogic.liveRun(task)?.let { now(it) }
                         TaskRunCardState.NEEDS_YOU -> Tinted(LocalOrbitColors.current.needsYou, "task-card-review") {
                             Text(cardWords.REVIEW_THE_EVIDENCE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            val evidence = data.evidence.lastOrNull()?.obj("evidence")
-                            evidence?.text("claim")?.trim()?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                            evidence?.objects("checks").orEmpty().forEach { check ->
+                            val latest = data.evidence.lastOrNull()
+                            latest?.obj("evidence")?.text("claim")?.trim()?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                            latest?.let { TaskDetailLogic.evidenceChecks(it, open = true) }.orEmpty().forEach { (index, check) ->
                                 val failed = (check["succeeded"] as? JsonPrimitive)?.booleanOrNull == false
-                                CheckLine(if (failed) "✕" else "✓", if (failed) false else true, AnnotatedString(TaskDetailLogic.evidenceCheckText(check, l10n)))
+                                CheckLine(if (failed) "✕" else "✓", if (failed) false else true, AnnotatedString(TaskDetailLogic.evidenceCheckText(latest!!, index, l10n)))
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(onClick = actions.accept, enabled = enabled) { Text(cardWords.ACCEPT) }

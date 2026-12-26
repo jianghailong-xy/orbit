@@ -8219,7 +8219,7 @@ export interface MessageParams {
   "projects.taskDetailsResize": undefined;
   "projects.taskLoadFailed": undefined;
   "projects.taskEvidenceTitle": undefined;
-  "projects.taskNotCovered": { gaps: string };
+  "projects.taskNotCovered": undefined;
   "projects.taskLandingLabel": undefined;
   "projects.taskInPlan": undefined;
   "projects.taskHideGraph": undefined;

@@ -8218,7 +8218,7 @@ export const messages: Messages = {
   "projects.taskDetailsResize": [["text","Resize task details"]],
   "projects.taskLoadFailed": [["text","Failed to load task details."]],
   "projects.taskEvidenceTitle": [["text","Evidence"]],
-  "projects.taskNotCovered": [["text","Not covered: "],["arg","gaps"]],
+  "projects.taskNotCovered": [["text","Not covered"]],
   "projects.taskLandingLabel": [["text","Task landing"]],
   "projects.taskInPlan": [["text","In the plan"]],
   "projects.taskHideGraph": [["text","Hide graph"]],

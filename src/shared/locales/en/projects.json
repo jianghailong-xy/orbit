@@ -1989,7 +1989,7 @@
   "taskDetailsResize": "Resize task details",
   "taskLoadFailed": "Failed to load task details.",
   "taskEvidenceTitle": "Evidence",
-  "taskNotCovered": "Not covered: {gaps}",
+  "taskNotCovered": "Not covered",
   "taskLandingLabel": "Task landing",
   "taskInPlan": "In the plan",
   "taskHideGraph": "Hide graph",
