@@ -39,6 +39,10 @@ class WindowsSandboxShotsTests: XCTestCase {
     fileprivate var kinds: [String] { ["LINUX", "WINDOWS", "ANDROID"] }
 
     private func capture() throws -> (Capture, Date) {
+        try capture(fixture) { (capture: Capture) in capture.runningAndQueued.usage.asOf }
+    }
+
+    fileprivate func capture<T: Decodable>(_ fixture: String, asOf: (T) -> String) throws -> (T, Date) {
         #if os(iOS)
         let file = try XCTUnwrap(Bundle(for: WindowsSandboxShotsTests.self).url(forResource: fixture, withExtension: "json"))
         #else
@@ -47,7 +51,7 @@ class WindowsSandboxShotsTests: XCTestCase {
         let file = root.appendingPathComponent("web/src/test/\(fixture).json")
         #endif
         var text = try String(contentsOf: file, encoding: .utf8)
-        let asOf = try XCTUnwrap(JSONDecoder().decode(Capture.self, from: Data(text.utf8)).runningAndQueued.usage.asOf)
+        let asOf = asOf(try JSONDecoder().decode(T.self, from: Data(text.utf8)))
         let now = Date()
         let shift = now.timeIntervalSince(try XCTUnwrap(RelativeTime.parse(asOf)))
         // Every instant in the capture moves by the same amount, so what is left and what has passed stay as captured.
@@ -59,7 +63,7 @@ class WindowsSandboxShotsTests: XCTestCase {
             guard let at = RelativeTime.parse(String(text[range])) else { continue }
             text.replaceSubrange(range, with: format.string(from: at.addingTimeInterval(shift)))
         }
-        return (try JSONDecoder().decode(Capture.self, from: Data(text.utf8)), now)
+        return (try JSONDecoder().decode(T.self, from: Data(text.utf8)), now)
     }
 
     fileprivate var width: CGFloat {
@@ -99,12 +103,6 @@ class WindowsSandboxShotsTests: XCTestCase {
     // MARK: - Settings → Sandboxes
 
     private func app(_ scene: Scene) throws -> AppModel {
-        let app = AppModel()
-        app.user = try JSONDecoder().decode(User.self, from: Data("""
-        {"id":"u1","email":"owner@orbit.test","name":"Owner","role":"ADMIN","sandboxesAvailable":true,
-         "preferences":{"sandboxesEnabled":true}}
-        """.utf8))
-        app.selectedSection = .settings
         let store = SandboxesModel(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore())
         var history = scene.all.items
         #if os(iOS)
@@ -115,6 +113,16 @@ class WindowsSandboxShotsTests: XCTestCase {
                            usage: SandboxUsage(asOf: scene.usage.asOf, months: scene.usage.months,
                                                sandboxes: scene.usage.sandboxes, days: scene.usage.days,
                                                kinds: kinds))
+        return try app(store)
+    }
+
+    fileprivate func app(_ store: SandboxesModel) throws -> AppModel {
+        let app = AppModel()
+        app.user = try JSONDecoder().decode(User.self, from: Data("""
+        {"id":"u1","email":"owner@orbit.test","name":"Owner","role":"ADMIN","sandboxesAvailable":true,
+         "preferences":{"sandboxesEnabled":true}}
+        """.utf8))
+        app.selectedSection = .settings
         app.installSandboxesForTests(store)
         return app
     }
@@ -134,11 +142,11 @@ class WindowsSandboxShotsTests: XCTestCase {
     }
 
     @ViewBuilder
-    private func settings(_ app: AppModel, now: Date, asking: AccountSandbox? = nil) -> some View {
+    fileprivate func settings(_ app: AppModel, now: Date, asking: AccountSandbox? = nil, historyOpen: Bool = true, kind: SandboxOS? = nil) -> some View {
         #if os(iOS)
-        NavigationStack { SandboxesSettingsPage(historyOpen: true, now: now, asking: asking) }.environment(app)
+        NavigationStack { SandboxesSettingsPage(historyOpen: historyOpen, now: now, asking: asking, kind: kind) }.environment(app)
         #else
-        SettingsMacSandboxesPage(initialHistoryOpen: true, initialNow: now, asking: asking)
+        SettingsMacSandboxesPage(initialHistoryOpen: historyOpen, initialNow: now, asking: asking, kind: kind)
             .frame(width: 860).background(OrbitTokens.Palette.bgBase).environment(app)
         #endif
     }
@@ -269,6 +277,26 @@ final class MacosSandboxShotsTests: WindowsSandboxShotsTests {
     override fileprivate var prefix: String { "macos-" }
     override fileprivate var sessionRows: Int { 5 }
     override fileprivate var kinds: [String] { ["LINUX", "MACOS"] }
+
+    /// Settings on every type, on macOS alone and on a type with none (docs/mocks/sandbox-type-filter).
+    func testSettingsByType() throws {
+        struct Pages: Decodable { let active: AccountSandboxPage; let all: AccountSandboxPage }
+        struct Answers: Decodable {
+            let account: [AccountSandbox]; let active: AccountSandboxPage; let all: AccountSandboxPage
+            let usage: SandboxUsage; let byKind: [String: Pages]
+        }
+        let (answers, now): (Answers, Date) = try capture("sandboxTypeFilterPayloads") { $0.usage.asOf }
+        for (name, kind) in [("all", nil), ("macos", .macos), ("android-empty", .android)] as [(String, SandboxOS?)] {
+            let history = try kind.map { try XCTUnwrap(answers.byKind[$0.rawValue]).all } ?? answers.all
+            for scheme in [ColorScheme.light, .dark] {
+                let store = SandboxesModel(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore())
+                store.seedForTests(active: answers.active.items, total: history.total, history: history.items,
+                                   usage: answers.usage, kind: kind, all: answers.account)
+                try shoot("type-\(name)-\(scheme == .dark ? "dark" : "light")", scheme: scheme, fits: false, tall: true,
+                          settings(try app(store), now: now, historyOpen: kind == .macos, kind: kind))
+            }
+        }
+    }
 
     func testRefusedCreate() throws {
         // The server's refusal as the runner prints it to the agent.

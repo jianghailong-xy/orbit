@@ -92,8 +92,11 @@ public struct AccountSandboxPage: Decodable, Equatable, Sendable {
     public let items: [AccountSandbox]
     public let nextCursor: String?
     public let total: Int
+    /// The type a read with `kind` was narrowed to; nil without one, and from an older apiserver, which ignores it.
+    public let kind: String?
 
-    public init(items: [AccountSandbox], nextCursor: String? = nil, total: Int) {
+    public init(items: [AccountSandbox], nextCursor: String? = nil, total: Int, kind: String? = nil) {
+        self.kind = kind
         self.items = items
         self.nextCursor = nextCursor
         self.total = total
@@ -174,14 +177,41 @@ public struct SandboxUsage: Decodable, Equatable, Sendable {
     public let days: [SandboxDayUsage]?
     /// The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`, `MACOS`); nil from an older apiserver.
     public let kinds: [String]?
+    /// Each type's own months and days (docs/sandbox-design.md S39); nil from an older apiserver, whose account page
+    /// cannot be narrowed to a type either.
+    public let byKind: [String: [SandboxKindMonth]]?
 
     public init(asOf: String, months: [SandboxMonthUsage], sandboxes: [SandboxShare] = [], days: [SandboxDayUsage]? = nil,
-                kinds: [String]? = nil) {
+                kinds: [String]? = nil, byKind: [String: [SandboxKindMonth]]? = nil) {
         self.asOf = asOf
         self.months = months
         self.sandboxes = sandboxes
         self.days = days
         self.kinds = kinds
+        self.byKind = byKind
+    }
+
+    /// The types this build can name, in the order the server gave them.
+    public var types: [SandboxOS] { (kinds ?? []).compactMap(SandboxOS.init(rawValue:)) }
+
+    /// The same usage, of one type alone; nil when the server does not tell it apart. It carries no sandbox's share.
+    public func narrowed(to os: SandboxOS) -> SandboxUsage? {
+        guard let months = byKind?[os.rawValue] else { return nil }
+        return SandboxUsage(asOf: asOf, months: months.map { SandboxMonthUsage(month: $0.month, coreHours: $0.coreHours, days: $0.days) },
+                            kinds: kinds)
+    }
+}
+
+/// One type of sandbox's core-hours in a month, and that month's days with any.
+public struct SandboxKindMonth: Decodable, Equatable, Sendable {
+    public let month: String
+    public let coreHours: Double
+    public let days: [SandboxDayUsage]
+
+    public init(month: String, coreHours: Double, days: [SandboxDayUsage] = []) {
+        self.month = month
+        self.coreHours = coreHours
+        self.days = days
     }
 }
 
@@ -216,6 +246,21 @@ public enum SandboxOS: String, CaseIterable, Sendable {
 
     public func title(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(titleKey) }
     public func use(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(useKey) }
+
+    /// Whether a row is of this type. A payload from before kinds is Linux.
+    public func matches(_ row: AccountSandbox) -> Bool { SandboxOS(kind: row.kind) == self }
+
+    /// "All macOS sandboxes", "No Android sandbox is running or starting.", "No Android sandbox yet.": the lists' words
+    /// while the page is narrowed to this type (web `SandboxesPage.tsx`).
+    public func allLabel(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.sandboxesTypeAll, ["type": .text(title(l10n))])
+    }
+    public func emptyRunning(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.sandboxesTypeEmptyRunning, ["type": .text(title(l10n))])
+    }
+    public func emptyHistory(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.sandboxesTypeEmptyHistory, ["type": .text(title(l10n))])
+    }
 
     /// "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone", "macOS · macos26-dev" (web `machineLabel`).
     static func label(kind: String?, detail: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {

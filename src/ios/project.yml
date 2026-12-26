@@ -126,6 +126,7 @@ targets:
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/LandedItemCardShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/SandboxesDailyChartShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/WindowsSandboxShotsTests.swift
+      - path: ../macos/OrbitApp/Tests/OrbitAppTests/SandboxTypeFilterTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/BetaUpdatesShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/WorktreeChangesColumnsShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/iOSTypographyShotsTests.swift
@@ -138,6 +139,8 @@ targets:
       - path: ../web/src/test/sandboxWindowsPayloads.json
         buildPhase: resources
       - path: ../web/src/test/sandboxMacosPayloads.json
+        buildPhase: resources
+      - path: ../web/src/test/sandboxTypeFilterPayloads.json
         buildPhase: resources
     dependencies:
       - target: Orbit
