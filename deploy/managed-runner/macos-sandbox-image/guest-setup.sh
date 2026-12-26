@@ -22,8 +22,8 @@ echo /usr/local/node/bin > /etc/paths.d/orbit-node # npm's global commands; the 
 
 log Xcode
 mkdir xcode
-mount_virtiofs orbit-xcode xcode # the Mac's own, read-only
-ditto --hfsCompression xcode /Applications/Xcode.app
+mount_virtiofs orbit-xcode xcode # bake.sh's archive of the Mac's own
+aa extract -i xcode/Xcode.aar -d /Applications -afsc lzfse
 umount xcode
 chown -R root:wheel /Applications/Xcode.app
 cdhash=$(awk '$1 == "xcode" {print $3}' image.lock)

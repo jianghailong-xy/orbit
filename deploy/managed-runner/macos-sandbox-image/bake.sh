@@ -43,7 +43,7 @@ cleanup() {
   kill "$guard" 2>/dev/null || true
   stop_running
   if [[ $running == "$vm-check" && ! -e $TART_HOME/vms/$running/state.vzvmsave ]]; then tart delete "$running" || true; fi
-  rm -rf "$dir/payload"
+  rm -rf "$dir/payload" "$dir/xcode"
 }
 ( set +e; while sleep 2; do (( $(free_gib) >= floor )) || { stop_all; exit; }; done ) &
 guard=$!
@@ -104,9 +104,13 @@ case $1 in
     rm -rf "$dir/payload"; mkdir -p "$dir/payload/orbit-image"
     cp "$recipe"/{image.lock,guest-setup.sh,guest-finish.sh,guest-session.sh} "$recipe/../../../src/vm-init/cmd/orbit-mac-agent/org.orbit.mac-agent.plist" "$dir/payload/orbit-image/"
     cp "$3" "$dir/payload/orbit-image/orbit-mac-agent"
+    log "archiving $xcode" # virtiofs does not carry the symlinks of the app itself
+    rm -rf "$dir/xcode"; mkdir "$dir/xcode"
+    aa archive -D "$xcode" -o "$dir/xcode/Xcode.aar"
     running=$vm
-    packer build -color=false -var "base=$(locked base | cut -d' ' -f2)" -var "vm=$vm" -var "payload=$dir/payload" -var "xcode=$xcode" \
+    packer build -color=false -var "base=$(locked base | cut -d' ' -f2)" -var "vm=$vm" -var "payload=$dir/payload" -var "xcode=$dir/xcode" \
       -var "brew_remove=$(locked brew-remove | cut -d' ' -f2-)" "$recipe/macos26-dev.pkr.hcl" >&2
+    rm -rf "$dir/xcode"
     log "first login of orbit"
     boot "$vm"
     for _ in $(seq 120); do tart exec "$vm" /bin/sh -c 'ls /var/db/orbit-image' | grep -qE 'finished|failed' && break; sleep 1; done
