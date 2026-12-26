@@ -107,7 +107,8 @@ struct SandboxesSettingsPage: View {
                 Section {
                     SandboxTypeTiles(types: types, card: Self.card, border: .clear, showsUse: hSize != .compact, selected: kind,
                                      select: usage?.byKind == nil ? nil : { os in pick(os == kind ? nil : os) })
-                        .listRowInsets(EdgeInsets())
+                        // Clear of the section's own corners, rounder than a tile's: they cut the picked tile's border.
+                        .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
                         .listRowBackground(Color.clear)
                 } header: {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
