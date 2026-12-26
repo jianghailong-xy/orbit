@@ -40,8 +40,10 @@ class JobCardCopyParityTest {
         has(lib, "bgJobCard.ts", "export const BG_RUN_TOOL = '${BgJob.TOOL}';")
         shares(card, "JobCard.tsx", "transcriptJobShowFull", "transcriptJobShowAll", "transcriptJobWoke", "transcriptWhatAgentRead",
             "transcriptJobStopTitle", "transcriptStop", "transcriptJobQuiet", "transcriptJobExit", "transcriptJobKilled",
-            "transcriptJobNewOutput", "transcriptJobStarted", "transcriptJobRan", "transcriptOnPlace", "subagentReadAt", "subagentDone",
+            "transcriptJobNewOutput", "transcriptJobStarted", "transcriptOnPlace", "subagentReadAt", "subagentDone",
             "subagentFailed")
+        // How long it ran is said under the output, by the line the Background list shares.
+        shares(read("src/web/src/lib/jobOutput.ts"), "jobOutput.ts", "transcriptJobRan")
         // The Background tray asks the card's own question before it stops a job.
         assertTrue("BackgroundShellsTray.tsx asks something else",
             listOf("title=\"Stop this job?\"", "title={t('sessions.transcriptJobStopTitle')}").any(tray::contains))

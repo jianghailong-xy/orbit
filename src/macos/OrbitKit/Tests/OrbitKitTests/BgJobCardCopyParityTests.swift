@@ -8,6 +8,7 @@ import XCTest
 final class BgJobCardCopyParityTests: XCTestCase {
     private static let webLib = "src/web/src/lib/bgJobCard.ts"
     private static let webCard = "src/web/src/components/JobCard.tsx"
+    private static let webOutput = "src/web/src/lib/jobOutput.ts"
     private static let webTray = "src/web/src/components/BackgroundShellsTray.tsx"
     private static let webTranscript = "src/web/src/components/Transcript.tsx"
     private static let webWorkspace = "src/web/src/components/WorkspaceView.tsx"
@@ -81,12 +82,15 @@ final class BgJobCardCopyParityTests: XCTestCase {
 
     func testTheCardsWordsAreTheWebCardsKeys() throws {
         let card = try source(Self.webCard)
+        let output = try source(Self.webOutput)
         let swift = try source(Self.swiftCopy) + source(Self.swiftCard)
         for key in ["transcriptJobShowFull", "transcriptJobShowAll", "transcriptJobWoke", "transcriptWhatAgentRead",
                     "transcriptJobStopTitle", "transcriptStop", "transcriptJobQuiet", "transcriptJobExit",
                     "transcriptJobKilled", "transcriptJobNewOutput", "transcriptJobStarted", "transcriptJobRan",
                     "transcriptOnPlace", "subagentReadAt"] {
-            assertHas(card, "'sessions.\(key)'", Self.webCard)
+            // How long it ran is said under the output, by the line the Background list shares.
+            let ran = key == "transcriptJobRan"
+            assertHas(ran ? output : card, "'sessions.\(key)'", ran ? Self.webOutput : Self.webCard)
             XCTAssertTrue(swift.contains("OrbitL10n.Sessions.\(key)"), "the native card no longer says sessions.\(key)")
         }
         // Each wake's row: when, what, and when the agent read it.
@@ -123,11 +127,11 @@ final class BgJobCardCopyParityTests: XCTestCase {
     }
 
     /// Only the folded card's last lines turn red on a failure; the opened output keeps output's own
-    /// colour, and the killed line is the card's second-level size and grey (web `.chat-job-output`,
+    /// colour, and the killed line is the card's second-level size and grey (web `.job-out-lines`,
     /// `.chat-job-ending`).
     func testTheOpenedOutputIsNeverRedAndTheKilledLineIsSecondLevel() throws {
         let css = try source("src/web/src/index.css")
-        let output = try section(css, from: ".chat-job-output .chat-pre {", to: "}")
+        let output = try section(css, from: "\n.job-out-lines {", to: "}")
         XCTAssertFalse(output.contains("--error"), "web's opened output turned red")
         let ending = try section(css, from: ".chat-job-ending {", to: "}")
         assertHas(ending, "font-size: 12px;", "src/web/src/index.css")
@@ -146,7 +150,9 @@ final class BgJobCardCopyParityTests: XCTestCase {
         assertHas(card, "export const TAIL_PACE_MS = \(Int(BgJobCard.tailPaceSeconds))_000;", Self.webCard)
         assertHas(card, "export const TAIL_RETRY_MS = \(Int(BgJobCard.tailRetrySeconds))_000;", Self.webCard)
         assertHas(card, "const OPEN_LINES = \(BgJobCard.openLines);", Self.webCard)
-        assertHas(card, "err.status === 404 || err.status === 409", Self.webCard)
+        assertHas(card, "if (err.status === 404) return 'gone';", Self.webCard)
+        assertHas(card, "if (err.status === 409) return 'old';", Self.webCard)
+        assertHas(card, "if (why === 'gone' || why === 'old') return;", Self.webCard)
         assertHas(card, "lastLines(output, running ? 1 : 2)", Self.webCard)
         let lib = try source(Self.webLib)
         let elapsed = try section(lib, from: "export function elapsedText(", to: "\n}")
