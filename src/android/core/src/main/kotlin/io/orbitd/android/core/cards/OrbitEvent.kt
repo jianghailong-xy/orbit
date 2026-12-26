@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import java.time.Instant
 import java.time.ZoneId
 
@@ -43,18 +45,8 @@ data class OrbitWrittenNotice(
  * Held to OrbitKit's `OrbitEvent.swift` and the web's `OrbitEventLine.tsx` (`OrbitEventCopyParityTest`).
  */
 object OrbitEvent {
-    const val title = "From Orbit"
     /** Neutral, Orbit's own: neither a success nor a failure. */
     const val mark = "⊕"
-    const val details = "Details"
-    const val rawSummary = "What the agent read"
-    /** The name the line gives a note `describeNote` names nothing in. */
-    const val unnamed = "context"
-    /** A sandbox fact's copy button, and what it says once it has copied (web `OrbitEventLine.tsx`). */
-    const val copySandboxId = "Copy sandbox ID"
-    const val copied = "Copied"
-    /** A sandbox fact's way to the session's Sandboxes. */
-    const val openInSandboxes = "Open in Sandboxes ›"
 
     private val isoRegex = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$""")
     private val sandboxHeadRegex = Regex("""^Sandbox\s+([A-Za-z0-9-]+)\s+([\s\S]+)$""")
@@ -73,7 +65,7 @@ object OrbitEvent {
     private val backtickRegex = Regex("""`([^`]+)`""")
 
     /** What the line names after its title: [described] (the note as `describeNote` names it), `context` when that names nothing. */
-    fun name(described: String): String = described.ifEmpty { unnamed }
+    fun name(described: String, l10n: OrbitL10n = englishWords): String = described.ifEmpty { l10n.t(Sessions.transcriptEventContext) }
 
     /** Whether a delivered `user` turn is Orbit's alone: nothing typed, nothing attached, and a recorded note. The dedicated lines are
      *  asked first; this is what is left of a turn that would otherwise draw as the reader's row. */
@@ -89,7 +81,7 @@ object OrbitEvent {
         authoredByOrbit && !hasAttachments && !text.isNullOrBlank()
 
     /** What the line names for such a turn: its first line, less the frame Orbit's words open with — `[…]`, `From Orbit · `, `[Orbit] `. */
-    fun writtenName(text: String): String {
+    fun writtenName(text: String, l10n: OrbitL10n = englishWords): String {
         var name = text.trim().lineSequence().first().trim()
         name = name.removePrefix("[Orbit]").trim()
         name = name.removePrefix("From Orbit · ")
@@ -98,7 +90,7 @@ object OrbitEvent {
             if (name.startsWith("Orbit:")) name = name.removePrefix("Orbit:").trim()
             name = name.removeSuffix("]")
         }
-        return name.trim().ifEmpty { unnamed }
+        return name.trim().ifEmpty { l10n.t(Sessions.transcriptEventContext) }
     }
 
     /** Visual tone for an unparsed Orbit-written line whose heading signals an attention item. */

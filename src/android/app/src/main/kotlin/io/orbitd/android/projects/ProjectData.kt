@@ -5,6 +5,10 @@ import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.ProtocolException
@@ -12,6 +16,7 @@ import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.taskprojects.FeatureWriteRefused
 import io.orbitd.android.reader.LandingEvidencePicture
 import io.orbitd.android.taskprojects.FeatureWrites
+import io.orbitd.android.tasks.deviceRefusal
 import java.io.ByteArrayInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -221,6 +226,8 @@ class ProjectApi(private val auth: AuthSession, private val handle: SessionHandl
     suspend fun cancelPromotion(id: String, promotionId: String) = send("promotion:cancel:$promotionId",
         listOf("projects", id, "promotions", promotionId, "cancel")) as? JsonObject
     suspend fun delete(id: String) = send("delete", listOf("projects", id), HttpMethod.DELETE)
+    /** The owner's Accept of work that landed without their confirmation (contract §10.8). */
+    suspend fun acceptOpenItem(id: String, itemId: String) = send("accept:$itemId", listOf("projects", id, "open-items", itemId, "accept"))
     suspend fun resumeFuse(id: String, episode: String) = send(episode, listOf("projects", id, "fuse", episode, "resume"))
     suspend fun resolveBlocker(id: String, blocker: String, reason: String) = send(blocker, listOf("projects", id, "blockers", blocker, "resolve"),
         body = buildJsonObject { put("reason", reason) })
@@ -281,13 +288,14 @@ object ProjectLine {
 }
 
 /** `APIClient.failureReason`: the server's own sentence when it wrote one (`ComposerLogic.serverMessage`). */
-fun failureReason(error: Throwable): String = when (error) {
+fun failureReason(error: Throwable, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = when (error) {
     is ApiError -> when {
-        error.status == 401 -> "you're signed out"
+        error.status == 401 -> l10n.t(Projects.worktreeFileSignedOut)
         error.messages.isNotEmpty() -> error.messages.joinToString("\n")
-        else -> (error.body as? JsonObject)?.text("error")?.takeIf { it.isNotEmpty() } ?: "the server returned ${error.status}"
+        else -> (error.body as? JsonObject)?.text("error")?.takeIf { it.isNotEmpty() } ?: l10n.t(Sessions.approvalPressServerReturned, mapOf("status" to error.status))
     }
     // Android's own fences (FeatureWrites) and other refusals made on this device say so in their own words.
-    is IllegalStateException -> error.message?.takeIf { it.isNotBlank() }?.trimEnd('.') ?: "the connection dropped"
-    else -> "the connection dropped"
+    is IllegalStateException -> error.message?.takeIf { it.isNotBlank() }?.let { deviceRefusal(it, l10n) }?.trimEnd('.', '。')
+        ?: l10n.t(Sessions.composerConnectionDropped)
+    else -> l10n.t(Sessions.composerConnectionDropped)
 }

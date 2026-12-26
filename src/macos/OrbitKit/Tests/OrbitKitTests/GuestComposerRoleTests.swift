@@ -454,7 +454,7 @@ final class GuestComposerRoleTests: XCTestCase {
         let view = code(try appSource("Views/GuestSessionView.swift"))
         for control in [
             "modeMenu", "modelMenu", "ModeCapsule", "MacComposerModeMenuView", "PlanUsageIndicator",
-            "ContextWindowIndicator", "interrupt(", "Stop the current turn", "slashMenu", "parseShell",
+            "ContextWindowIndicator", "interrupt(", "Stop the current turn", "composerStopTurn", "slashMenu", "parseShell",
             "addMenu", "showDrivePicker", "fileImporter", "ComposerView(",
         ] {
             XCTAssertFalse(view.contains(control), "the guest role has no \(control)")

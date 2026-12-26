@@ -37,14 +37,14 @@ struct ScheduleFactRow<Value: View>: View {
 }
 
 /// "Check only · reads and reports, edits nothing", the label in bold.
-func scheduleMayText(_ level: String) -> Text {
-    let access = ScheduleDisplay.accessCopy(level)
+func scheduleMayText(_ level: String, l10n: OrbitL10n) -> Text {
+    let access = ScheduleDisplay.accessCopy(level, l10n: l10n)
     return Text(access.label).bold() + Text("\(SC.separator)\(access.detail)")
 }
 
 /// "Up to 7 runs a week", the runs in bold.
-func scheduleCostsText(runsPerWeek: Int) -> Text {
-    let parts = ScheduleDisplay.costsParts(runsPerWeek: runsPerWeek)
+func scheduleCostsText(runsPerWeek: Int, l10n: OrbitL10n) -> Text {
+    let parts = ScheduleDisplay.costsParts(runsPerWeek: runsPerWeek, l10n: l10n)
     return Text(parts.before) + Text(parts.emphasis).bold() + Text(parts.after)
 }
 
@@ -108,6 +108,7 @@ private struct ScheduleCardBox: ViewModifier {
 /// Create. Create on a card that names no zone sends this device's. `panel` puts the first run under the rule and
 /// leaves the title to the panel, as the draft panel does (board 01 ⑧).
 struct ScheduleCreateCardView: View {
+    @Environment(\.l10n) private var l10n
     let card: ScheduleCard
     var panel = false
     /// Whether Return creates (`ScheduleCardFoot.returnAllows`).
@@ -119,10 +120,10 @@ struct ScheduleCreateCardView: View {
     @State private var pressed = false
 
     var body: some View {
-        let when = card.when.map { ScheduleDisplay.createWhen($0, now: Date(), viewerTimezone: TimeZone.current.identifier) }
+        let when = card.when.map { ScheduleDisplay.createWhen($0, now: Date(), viewerTimezone: TimeZone.current.identifier, l10n: l10n) }
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                Label { Text(SC.CreateCard.title).font(.orbitControl.weight(.semibold)) } icon: {
+                Label { Text(l10n.t(SC.CreateCard.title)).font(.orbitControl.weight(.semibold)) } icon: {
                     // A WHEN rule's card carries the gauge (condition-triggers board ③).
                     Image(systemName: conditionLines == nil ? "calendar" : "gauge.with.dots.needle.33percent")
                         .foregroundStyle(Color.scheduleAccent)
@@ -138,7 +139,7 @@ struct ScheduleCreateCardView: View {
                         // When, for a WHEN rule (board ③): the condition in bold with its hold, the re-arm and how it
                         // is checked, the repeat, and the command verbatim — what Create approves.
                         let parts = ConditionDisplay.whenTextParts(lines, condition: card.when?.rule.condition)
-                        ScheduleFactRow(label: SC.CreateCard.when) {
+                        ScheduleFactRow(label: l10n.t(SC.CreateCard.when)) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(parts.bold).fontWeight(.semibold) + Text(parts.rest)
                                 if let again = lines.repeat { Text(again).foregroundStyle(.secondary) }
@@ -159,7 +160,7 @@ struct ScheduleCreateCardView: View {
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("schedule-create-when-condition")
                     } else if let when {
-                        ScheduleFactRow(label: SC.CreateCard.when) {
+                        ScheduleFactRow(label: l10n.t(SC.CreateCard.when)) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text([when.rule, when.zone].joined(separator: SC.separator))
                                 if let first = when.firstRun {
@@ -169,26 +170,27 @@ struct ScheduleCreateCardView: View {
                         }
                     }
                     if let runsIn = card.runsIn {
-                        ScheduleFactRow(label: SC.CreateCard.runsIn) {
+                        ScheduleFactRow(label: l10n.t(SC.CreateCard.runsIn)) {
                             Text(ScheduleDisplay.runsInText(workspaceName: runsIn.workspaceName ?? runsIn.workspaceId,
-                                                            engine: runsIn.engine))
+                                                            engine: runsIn.engine, l10n: l10n))
                         }
                     }
                     if let may = card.may {
-                        ScheduleFactRow(label: SC.CreateCard.may) { scheduleMayText(may.accessLevel) }
+                        ScheduleFactRow(label: l10n.t(SC.CreateCard.may)) { scheduleMayText(may.accessLevel, l10n: l10n) }
                     }
                     if let costs = card.costs {
-                        ScheduleFactRow(label: SC.CreateCard.costs) {
-                            scheduleCostsText(runsPerWeek: costs.runsPerWeek)
+                        ScheduleFactRow(label: l10n.t(SC.CreateCard.costs)) {
+                            scheduleCostsText(runsPerWeek: costs.runsPerWeek, l10n: l10n)
                         }
                     }
                     if let today = card.today {
-                        ScheduleFactRow(label: SC.CreateCard.today) { Text(today.summary ?? today.key) }
+                        ScheduleFactRow(label: l10n.t(SC.CreateCard.today)) { Text(today.summary ?? today.key) }
                     }
                 }
                 .padding(.top, 2)
                 // The server words it from what the task finds (S5 `scheduleCreateNotice`); else the plain notice.
-                Text(card.notice ?? ScheduleDisplay.createNotice(findings: nil))
+                Text(card.notice.map { ScheduleDisplay.noticeWords($0, l10n: l10n) }
+                     ?? ScheduleDisplay.createNotice(findings: nil, l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                 if let said {
                     Text(said).font(.orbitLabel).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
@@ -196,7 +198,7 @@ struct ScheduleCreateCardView: View {
             }
             .padding(14)
             if card.isPending && !pressed {
-                ScheduleCardFoot(decline: SC.Actions.notNow, allow: SC.Actions.create, busy: busy,
+                ScheduleCardFoot(decline: l10n.t(SC.Actions.notNow), allow: l10n.t(SC.Actions.create), busy: busy,
                                  onDecline: { press(false) }, onAllow: { press(true) },
                                  idPrefix: "schedule-create-\(card.id)", returnAllows: returnAllows)
             }
@@ -209,11 +211,11 @@ struct ScheduleCreateCardView: View {
     /// A WHEN rule's When lines: the server's, else worked out from the rule.
     private var conditionLines: ScheduleWhenLines? {
         guard let when = card.when, let condition = when.rule.condition else { return nil }
-        if let lines = when.condition { return lines }
+        if let lines = when.condition { return ConditionDisplay.whenLinesWords(lines, condition: condition, l10n: l10n) }
         if case .when(_, _, _, let diagnosticCommands) = when.rule {
-            return ConditionDisplay.whenLines(condition, runner: nil, diagnosticCommands: diagnosticCommands)
+            return ConditionDisplay.whenLines(condition, runner: nil, diagnosticCommands: diagnosticCommands, l10n: l10n)
         }
-        return ConditionDisplay.whenLines(condition, runner: nil)
+        return ConditionDisplay.whenLines(condition, runner: nil, l10n: l10n)
     }
 
     private func press(_ allow: Bool) {
@@ -231,6 +233,7 @@ struct ScheduleCreateCardView: View {
 /// The envelope card (board 02 ②, 01 ⑤): a change that grows what the schedule may do waits on the owner. Allow
 /// applies it; Keep … declines.
 struct ScheduleEnvelopeCardView: View {
+    @Environment(\.l10n) private var l10n
     let card: ScheduleCard
     let scheduleTitle: String?
     let ruleNow: ScheduleRule?
@@ -240,7 +243,7 @@ struct ScheduleEnvelopeCardView: View {
     @State private var pressed = false
 
     var body: some View {
-        if let text = ScheduleDisplay.envelopeCard(card, scheduleTitle: scheduleTitle, ruleNow: ruleNow) {
+        if let text = ScheduleDisplay.envelopeCard(card, scheduleTitle: scheduleTitle, ruleNow: ruleNow, l10n: l10n) {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 10) {
                     Label {
@@ -253,20 +256,20 @@ struct ScheduleEnvelopeCardView: View {
                             // A new probe command (condition-triggers board ⑥ ③): both commands verbatim, since
                             // changing the command is changing what was approved.
                             if let now = text.now {
-                                ScheduleFactRow(label: SC.EnvelopeCard.now) { ConditionCommandBox(command: now.text) }
+                                ScheduleFactRow(label: l10n.t(SC.EnvelopeCard.now)) { ConditionCommandBox(command: now.text) }
                             }
-                            ScheduleFactRow(label: SC.EnvelopeCard.asked) { ConditionCommandBox(command: text.asked.text) }
+                            ScheduleFactRow(label: l10n.t(SC.EnvelopeCard.asked)) { ConditionCommandBox(command: text.asked.text) }
                         } else if card.envelope?.widens.contains("DIAGNOSTIC_COMMANDS") == true {
                             // New diagnostic commands: each side lists its commands verbatim, one box a line.
                             if let now = text.now {
-                                ScheduleFactRow(label: SC.EnvelopeCard.now) { diagnosticCommandBoxes(now.text) }
+                                ScheduleFactRow(label: l10n.t(SC.EnvelopeCard.now)) { diagnosticCommandBoxes(now.text) }
                             }
-                            ScheduleFactRow(label: SC.EnvelopeCard.asked) { diagnosticCommandBoxes(text.asked.text) }
+                            ScheduleFactRow(label: l10n.t(SC.EnvelopeCard.asked)) { diagnosticCommandBoxes(text.asked.text) }
                         } else {
                             if let now = text.now {
-                                ScheduleFactRow(label: SC.EnvelopeCard.now) { Text(now.text) }
+                                ScheduleFactRow(label: l10n.t(SC.EnvelopeCard.now)) { Text(now.text) }
                             }
-                            ScheduleFactRow(label: SC.EnvelopeCard.asked) { askedText(text.asked) }
+                            ScheduleFactRow(label: l10n.t(SC.EnvelopeCard.asked)) { askedText(text.asked) }
                         }
                     }
                     Text(text.note).font(.orbitLabel).foregroundStyle(.secondary)
@@ -276,7 +279,7 @@ struct ScheduleEnvelopeCardView: View {
                 }
                 .padding(14)
                 if card.isPending && !pressed {
-                    ScheduleCardFoot(decline: text.keep, allow: SC.Actions.allow, busy: busy,
+                    ScheduleCardFoot(decline: text.keep, allow: l10n.t(SC.Actions.allow), busy: busy,
                                      onDecline: { press(false) }, onAllow: { press(true) },
                                      idPrefix: "schedule-envelope-\(card.id)")
                 }
@@ -290,7 +293,7 @@ struct ScheduleEnvelopeCardView: View {
     /// A side of the diagnostic-commands card: each command verbatim in its own box ("; " is how the side joins them).
     private func diagnosticCommandBoxes(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if text == ScheduleConditionCopy.diagnosticsNone {
+            if text == l10n.t(ScheduleConditionCopy.diagnosticsNone) {
                 Text(text)
             } else {
                 ForEach(text.components(separatedBy: "; "), id: \.self) { ConditionCommandBox(command: $0) }
@@ -318,6 +321,7 @@ struct ScheduleEnvelopeCardView: View {
 /// "📅 Changed **Codex stable check**: time 10:00 → 09:00 · Undo" (board 01 ⑤ ①, 02 ② ①): the line a change leaves
 /// where it was made. Undo goes through the door the record names; one already undone keeps its line.
 struct ScheduleRecordLineView: View {
+    @Environment(\.l10n) private var l10n
     let record: ScheduleChangeRecord
     let undo: (() async -> String?)?
     let open: (() -> Void)?
@@ -328,7 +332,7 @@ struct ScheduleRecordLineView: View {
     @State private var said: String?
 
     var body: some View {
-        let parts = ScheduleDisplay.changeLineParts(record)
+        let parts = ScheduleDisplay.changeLineParts(record, l10n: l10n)
         let undoable = ScheduleDisplay.recordUndoable(record) && !undone
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -349,7 +353,7 @@ struct ScheduleRecordLineView: View {
                 }
                 Spacer(minLength: 8)
                 if record.undo != nil, let undo {
-                    Button(SC.Actions.undo) {
+                    Button(l10n.t(SC.Actions.undo)) {
                         busy = true
                         Task { @MainActor in
                             said = await undo()
@@ -363,7 +367,7 @@ struct ScheduleRecordLineView: View {
                     .accessibilityIdentifier("schedule-record-undo-\(record.revision)")
                 }
                 if let open {
-                    Button(SC.Actions.open, action: open)
+                    Button(l10n.t(SC.Actions.open), action: open)
                         .buttonStyle(.plain)
                         .foregroundStyle(Color.scheduleAccent)
                 }
@@ -382,6 +386,7 @@ struct ScheduleRecordLineView: View {
 
 /// The run's timing and access, shown in the conversation.
 struct ScheduleRunStripView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel
     let schedule: ScheduleView
     let run: ScheduleRunView
@@ -395,7 +400,7 @@ struct ScheduleRunStripView: View {
                 // A run its condition started names the firing, not a planned time (condition-triggers board ⑤ ②).
                 Label {
                     Text(ConditionDisplay.runFiredText(run: run, condition: appModel.scheduled?.condition(conditionID),
-                                                       accessLevel: schedule.accessLevel, timezone: zone))
+                                                       accessLevel: schedule.accessLevel, timezone: zone, l10n: l10n))
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: "gauge.with.dots.needle.33percent").foregroundStyle(Color.scheduleAccent)
@@ -406,9 +411,9 @@ struct ScheduleRunStripView: View {
             } else {
                 Label {
                     Text(notStarted
-                         ? ScheduleRunStatus.stripText(plannedAt: run.plannedAt, accessLevel: schedule.accessLevel, timezone: zone)
+                         ? ScheduleRunStatus.stripText(plannedAt: run.plannedAt, accessLevel: schedule.accessLevel, timezone: zone, l10n: l10n)
                          : ScheduleDisplay.runStripText(plannedAt: run.plannedAt, startedAt: run.startedAt,
-                                                        accessLevel: schedule.accessLevel, timezone: zone))
+                                                        accessLevel: schedule.accessLevel, timezone: zone, l10n: l10n))
                         .fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: "calendar").foregroundStyle(Color.scheduleAccent)
@@ -416,7 +421,7 @@ struct ScheduleRunStripView: View {
                 .font(.orbitSubtext)
                 .foregroundStyle(.secondary)
             }
-            if let refused = ConditionDisplay.refusedText(run) {
+            if let refused = ConditionDisplay.refusedText(run, l10n: l10n) {
                 // §7: what the run asked to run that its door refused, with no card.
                 Text(refused).font(.orbitSubtext).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -442,6 +447,7 @@ struct ScheduleRunStripView: View {
 ///   * ③ Queued · runner full: the queue's sentence, the wait and when it gives up; Cancel run and Open schedule.
 ///   * ④ Started on try N: why this try stopped; Open the run, to the session the run went on in.
 struct ScheduleRunStatusCardView: View {
+    @Environment(\.l10n) private var l10n
     /// The four doors the card offers; the owner of the card says what each does (and answers a refusal's sentence).
     enum Door { case runNow, openSchedule, cancelRun, openRun }
 
@@ -462,7 +468,7 @@ struct ScheduleRunStatusCardView: View {
         VStack(alignment: .leading, spacing: 10) {
             switch kind {
             case .didntRun:
-                let text = ScheduleRunStatus.didntRunText(run: run, status: status, runner: runner ?? "", now: Date(), timezone: zone)
+                let text = ScheduleRunStatus.didntRunText(run: run, status: status, runner: runner ?? "", now: Date(), timezone: zone, l10n: l10n)
                 title(text.title, tone: .secondary)
                 body(text.reason)
                 HStack(spacing: 6) {
@@ -475,27 +481,27 @@ struct ScheduleRunStatusCardView: View {
                 if let gaveUp = text.gaveUp { meta(gaveUp) }
                 if let next = text.next { meta(next) }
                 doors {
-                    door(A.runNow, primary: true) { await perform(.runNow) }
-                    door(A.openSchedule) { await perform(.openSchedule) }
+                    door(l10n.t(A.runNow), primary: true) { await perform(.runNow) }
+                    door(l10n.t(A.openSchedule)) { await perform(.openSchedule) }
                 }
             case .queuedFull:
                 if let gate = status.queue {
-                    let text = ScheduleRunStatus.queuedText(gate: gate, machine: runner, now: Date(), timezone: zone)
+                    let text = ScheduleRunStatus.queuedText(gate: gate, machine: runner, now: Date(), timezone: zone, l10n: l10n)
                     title(text.title, tone: .scheduleWarn)
                     body(text.body)
                     meta(text.waited)
                     doors {
-                        door(A.cancelRun) { await perform(.cancelRun) }
-                        door(A.openSchedule) { await perform(.openSchedule) }
+                        door(l10n.t(A.cancelRun)) { await perform(.cancelRun) }
+                        door(l10n.t(A.openSchedule)) { await perform(.openSchedule) }
                     }
                 }
             case .startedOn:
                 if let text = ScheduleRunStatus.startedOnText(run: run, status: status, engine: engine, runner: runner ?? "",
-                                                               timezone: zone), run.sessionId != nil {
+                                                               timezone: zone, l10n: l10n), run.sessionId != nil {
                     title(text.title, tone: .green)
                     body(text.body)
                     doors {
-                        door(A.openRun, primary: true) { await perform(.openRun) }
+                        door(l10n.t(A.openRun), primary: true) { await perform(.openRun) }
                     }
                 }
             }
@@ -555,6 +561,7 @@ struct ScheduleRunStatusCardView: View {
 /// What the run reported (board 02 ④, 01 ⑦ ②): "Reported: Changed · codex@0.49.0", its summary and its links; a run
 /// that failed says why instead.
 struct ScheduleRunReportView: View {
+    @Environment(\.l10n) private var l10n
     let run: ScheduleRunView
     let findings: [ScheduleFindingView]
 
@@ -563,8 +570,8 @@ struct ScheduleRunReportView: View {
         let facts = ScheduleDisplay.runFindingFacts(run, findings: findings)
         let head = failed
             ? ScheduleDisplay.runLine(state: run.state, summary: run.summary, failureReason: run.failureReason,
-                                      reasonText: run.reasonText)
-            : ScheduleDisplay.reportedText(state: run.state, key: run.key, notified: facts.notified)
+                                      reasonText: run.reasonText, l10n: l10n)
+            : ScheduleDisplay.reportedText(state: run.state, key: run.key, notified: facts.notified, l10n: l10n)
         let tint: Color = failed ? .red : .green
         VStack(alignment: .leading, spacing: 4) {
             Label { Text(head).font(.orbitSubtext.weight(.semibold)) } icon: {
@@ -653,6 +660,7 @@ struct ScheduleRunStripRowView: View {
 /// A scheduled task's row in a conversation (`DeliveredDecisionCard`): drawn from the console's read on every
 /// render; every press goes through `ScheduledModel` and reads the conversation's cards back.
 struct ScheduleConsoleCard: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel
     /// Set in the Scheduled page's chat: the schedule opens on the page (beside the column, or in place of the sheet).
     @Environment(\.scheduledChatOpenSchedule) private var chatOpenSchedule
@@ -698,7 +706,7 @@ struct ScheduleConsoleCard: View {
     }
 
     private func decide(_ card: ScheduleCard, _ allow: Bool) async -> ScheduledModel.PressResult {
-        guard let scheduled = appModel.scheduled else { return .refused(ScheduledModel.unreachable) }
+        guard let scheduled = appModel.scheduled else { return .refused(l10n.t(ScheduleDisplay.PressFailure.Keys.unreachable)) }
         let said = allow ? await scheduled.allow(card) : await scheduled.decline(card)
         await console.refreshScheduleCards(force: true)
         return said
@@ -710,6 +718,7 @@ struct ScheduleConsoleCard: View {
 /// One of the four kinds no session can file: a failed schedule, a held one, a run waiting on an approval, a run
 /// asking for a wider envelope. The amber head names the kind and when; each answers at its own door.
 struct ScheduleWaitingCardView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var appModel
     let item: ScheduleWaitingItem
     @State private var busy = false
@@ -725,7 +734,7 @@ struct ScheduleWaitingCardView: View {
                 Text(content.kind).font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.scheduleWarn)
                 Spacer(minLength: 8)
                 Text(ScheduleDisplay.parse(item.createdAt).map {
-                    ScheduleDisplay.whenText($0, now: Date(), timezone: zone)
+                    ScheduleDisplay.whenText($0, now: Date(), timezone: zone, l10n: l10n)
                 } ?? "")
                 .font(.orbitLabel).foregroundStyle(Color.scheduleWarn.opacity(0.8))
             }
@@ -774,13 +783,13 @@ struct ScheduleWaitingCardView: View {
             let t = ScheduleDisplay.failedWaiting(title: title, consecutiveFailures: max(schedule?.consecutiveFailures ?? 1, 1),
                                                   failureReason: run?.failureReason, reasonText: run?.reasonText,
                                                   summary: run?.summary,
-                                                  plannedAt: run?.plannedAt ?? item.createdAt, timezone: zone)
+                                                  plannedAt: run?.plannedAt ?? item.createdAt, timezone: zone, l10n: l10n)
             return WaitingContent(kind: t.kind, title: t.title, body: t.body)
         case "SCHEDULE_HELD":
             let t = ScheduleDisplay.heldWaiting(title: title, heldReason: schedule?.heldReason,
                                                 plannedAt: schedule?.nextDueAt ?? schedule?.lastRun?.plannedAt ?? item.createdAt,
                                                 agentName: schedule?.agentName,
-                                                workspaceName: schedule?.workspaceName, now: Date(), timezone: zone)
+                                                workspaceName: schedule?.workspaceName, now: Date(), timezone: zone, l10n: l10n)
             return WaitingContent(kind: t.kind, title: t.title, body: t.body)
         case "SCHEDULE_APPROVAL":
             let approval = item.approvalId.flatMap { scheduled?.approvals[$0] }
@@ -791,7 +800,7 @@ struct ScheduleWaitingCardView: View {
             let t = ScheduleDisplay.approvalWaiting(title: title, deadline: deadline, nextAt: schedule?.nextDueAt,
                                                     pattern: Approvals.ruleNames(rules).joined(separator: ", "),
                                                     workspaceName: schedule?.workspaceName ?? "", now: Date(),
-                                                    timezone: zone)
+                                                    timezone: zone, l10n: l10n)
             return WaitingContent(kind: t.kind, title: t.title, body: t.body,
                            command: approval?.input?["command"]?.stringValue,
                            note: rules.isEmpty ? nil : t.alwaysAllow)
@@ -800,7 +809,7 @@ struct ScheduleWaitingCardView: View {
             var body = item.why
             var heading = item.title
             if let card, let envelope = card.envelope,
-               let text = ScheduleDisplay.envelopeCard(card, scheduleTitle: schedule?.title, ruleNow: schedule?.rule) {
+               let text = ScheduleDisplay.envelopeCard(card, scheduleTitle: schedule?.title, ruleNow: schedule?.rule, l10n: l10n) {
                 heading = text.title
                 var names: [String: String] = [:]
                 for lines in [envelope.now, envelope.asked].compactMap({ $0 }) {
@@ -810,9 +819,9 @@ struct ScheduleWaitingCardView: View {
                                                         now: envelope.now?.envelope, asked: envelope.asked.envelope,
                                                         ruleNow: schedule?.rule,
                                                         ruleAsked: ScheduleRule(json: card.proposed?["rule"]),
-                                                        workspaceNames: names)
+                                                        workspaceNames: names, l10n: l10n)
             }
-            return WaitingContent(kind: SC.Waiting.kindsSchedule, title: heading, body: body)
+            return WaitingContent(kind: l10n.t(SC.Waiting.kindsSchedule), title: heading, body: body)
         }
     }
 
@@ -821,7 +830,7 @@ struct ScheduleWaitingCardView: View {
         HStack(spacing: 10) {
             switch item.kind {
             case "SCHEDULE_FAILED":
-                primary(SC.Actions.openRun) {
+                primary(l10n.t(SC.Actions.openRun)) {
                     if let session = schedule?.lastRun?.sessionId {
                         appModel.openScheduleRun(sessionID: session)
                     } else {
@@ -829,25 +838,25 @@ struct ScheduleWaitingCardView: View {
                     }
                     return nil
                 }
-                secondary(SC.Actions.pauseSchedule) { await appModel.scheduled?.pause(item.scheduleId) }
+                secondary(l10n.t(SC.Actions.pauseSchedule)) { await appModel.scheduled?.pause(item.scheduleId) }
             case "SCHEDULE_HELD":
                 let agent = schedule?.heldReason == "AGENT_DISABLED" || schedule?.heldReason == "AGENT_MISSING"
-                primary(agent ? SC.Actions.openAgentSettings : SC.Actions.openSchedule) {
+                primary(agent ? l10n.t(SC.Actions.openAgentSettings) : l10n.t(SC.Actions.openSchedule)) {
                     appModel.openSchedule(item.scheduleId)
                     return nil
                 }
-                secondary(SC.Actions.resume) { await appModel.scheduled?.resume(item.scheduleId) }
+                secondary(l10n.t(SC.Actions.resume)) { await appModel.scheduled?.resume(item.scheduleId) }
             case "SCHEDULE_APPROVAL":
-                secondary(SC.Actions.deny) { await approval(allow: false, always: false) }
-                secondary(SC.Actions.allowOnce) { await approval(allow: true, always: false) }
-                primary(SC.Actions.alwaysAllow) { await approval(allow: true, always: true) }
+                secondary(l10n.t(SC.Actions.deny)) { await approval(allow: false, always: false) }
+                secondary(l10n.t(SC.Actions.allowOnce)) { await approval(allow: true, always: false) }
+                primary(l10n.t(SC.Actions.alwaysAllow)) { await approval(allow: true, always: true) }
             default:
                 let card = item.scheduleChangeRequestId.flatMap { appModel.scheduled?.cards[$0] }
                 let keep = card.flatMap {
-                    ScheduleDisplay.envelopeCard($0, scheduleTitle: schedule?.title, ruleNow: schedule?.rule)?.keep
-                } ?? SC.keep["other"]!
+                    ScheduleDisplay.envelopeCard($0, scheduleTitle: schedule?.title, ruleNow: schedule?.rule, l10n: l10n)?.keep
+                } ?? l10n.t(SC.keep["other"]!)
                 secondary(keep) { await widen(card, allow: false) }
-                primary(SC.Actions.allow) { await widen(card, allow: true) }
+                primary(l10n.t(SC.Actions.allow)) { await widen(card, allow: true) }
             }
         }
     }

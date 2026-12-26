@@ -193,10 +193,15 @@ final class WikiServerExecutionCopyParityTests: XCTestCase {
             XCTAssertEqual(said?.reason, one.reason, "\(one.name): reason")
         }
         XCTAssertEqual(Set(shared.runs.tiers.compactMap(\.repo?.tier)), Set(WikiRepoTier.contractOrder), "every tier is a case")
-        // The tier words are the web's map entries (`WIKI_RUN_TIER_WORDS`).
+        // The tier words are the web's shared catalog keys (`WIKI_RUN_TIER_WORDS`).
         let lib = try web(Self.runsLib)
-        for tier in WikiRepoTier.contractOrder {
-            XCTAssertTrue(lib.contains("\(tier.rawValue): '\(WikiRunsCopy.tier(tier))',"), "the tier \(tier.rawValue) drifted in \(Self.runsLib)")
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        for (tier, key) in [(WikiRepoTier.git, OrbitL10n.Wiki.runTierGit), (.folder, OrbitL10n.Wiki.runTierFolder),
+                            (.sessions, OrbitL10n.Wiki.runTierSessions)] {
+            XCTAssertTrue(lib.contains("\(tier.rawValue): enT('\(key)'),"), "the tier \(tier.rawValue) drifted in \(Self.runsLib)")
+            XCTAssertEqual(WikiRunsCopy.tier(tier, l10n: en), en.t(key))
+            XCTAssertEqual(WikiRunsCopy.tier(tier, l10n: zh), zh.t(key))
         }
         XCTAssertTrue(lib.contains("export const WIKI_RUN_TIER_WORDS: Record<WikiRepoTier, string> = {"))
         // A job read with no repo key — an older control plane — has no tag.
@@ -272,33 +277,43 @@ final class WikiServerExecutionCopyParityTests: XCTestCase {
         let card = try XCTUnwrap(WikiPlanLogic.jobCard(drafting, now: Date(), runnerOnline: true,
                                                        failed: nil, inForce: false, directory: nil))
         XCTAssertTrue(card.text.hasPrefix("\(shared.plan.drafter) · "), "the drafting card names the System model: \(card.text)")
-        // The web says the same words, from the same fixture: the constants and every reader of the drafter.
+        // The web says the same words via shared catalog keys in both en and zh-Hans.
         let lib = try web(Self.planLib)
-        assertDeclared(lib, Self.planLib, [("WIKI_PLAN_DRAFTER_SERVER", WikiPlanCopy.drafterServer),
-                                           ("WIKI_PLAN_NOTE_SERVER", WikiPlanCopy.noteServer),
-                                           ("WIKI_PLAN_EMPTY_NOTE_SERVER", WikiPlanCopy.emptyNoteServer)])
-        XCTAssertTrue(lib.contains("note: WIKI_PLAN_NOTE_SERVER,"), "the web's Plan card no longer says the System model's line")
-        XCTAssertTrue(lib.contains("and where each section’s material comes from. The ${WIKI_PLAN_DRAFTER_SERVER} drafts it; nothing is written until you confirm it."),
-                      "the web's empty plan body no longer names the System model as the drafter")
-        XCTAssertTrue(lib.contains("`${WIKI_PLAN_DRAFTER_SERVER} · attempt ${draft.attempt ?? 1} of ${draft.attemptsMax}"),
-                      "the web's job card no longer names the System model as the drafter")
-        XCTAssertTrue(lib.contains("`The ${WIKI_PLAN_DRAFTER_SERVER} drafts it again${base} with what you write here.`;"),
-                      "the web's Redraft… dialog no longer names the System model as the drafter")
+        try assertDeclared(lib, Self.planLib, [("WIKI_PLAN_DRAFTER_SERVER", WikiPlanCopy.drafterServer),
+                                               ("WIKI_PLAN_NOTE_SERVER", WikiPlanCopy.noteServer),
+                                               ("WIKI_PLAN_EMPTY_NOTE_SERVER", WikiPlanCopy.emptyNoteServer),
+                                               ("WIKI_PLAN_EMPTY_TEXT", WikiPlanCopy.emptyText)])
+        for key in [OrbitL10n.Wiki.planNoteServer, OrbitL10n.Wiki.planEmptyText, OrbitL10n.Wiki.planDraftingAttempt,
+                    OrbitL10n.Wiki.planRedraftNote, OrbitL10n.Wiki.planRedraftNoteInForce, OrbitL10n.Wiki.planRedraftNoteDraft] {
+            XCTAssertTrue(lib.contains("'\(key)'"), "\(Self.planLib) no longer references \(key)")
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "zh-Hans missing for \(key)")
+        }
     }
 
     // MARK: the web's declarations
 
-    private func assertDeclared(_ source: String, _ file: String, _ constants: [(String, String)], line: UInt = #line) {
-        for (name, value) in constants {
-            XCTAssertTrue(source.contains("export const \(name) = '\(value)';"),
-                          "\(name) drifted: \(file) no longer declares it as \(value.debugDescription)", line: line)
+    private func assertDeclared(_ source: String, _ file: String, _ constants: [(String, (OrbitL10n) -> String)], line: UInt = #line) throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let re = try NSRegularExpression(pattern: #"export const (\w+) = enT\('([a-zA-Z0-9_.]+)'\);"#)
+        var keys: [String: String] = [:]
+        for m in re.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+            keys[String(source[Range(m.range(at: 1), in: source)!])] = String(source[Range(m.range(at: 2), in: source)!])
+        }
+        for (name, fn) in constants {
+            let key = try XCTUnwrap(keys[name], "\(name) is not declared via enT(...) in \(file)", line: line)
+            XCTAssertEqual(fn(en), en.t(key), "\(name) en mismatch for \(key)", line: line)
+            XCTAssertEqual(fn(zh), zh.t(key), "\(name) zh-Hans mismatch for \(key)", line: line)
+            XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans for \(key)", line: line)
         }
     }
 
-    /// Every word the Runs band and a run's page say is the web's own declaration, in `lib/wikiRuns.ts`.
+    /// Every word the Runs band and a run's page say is backed by the same shared catalog key in en and zh-Hans.
     func testEveryRunsWordIsTheWebsDeclaration() throws {
         let lib = try web(Self.runsLib)
-        assertDeclared(lib, Self.runsLib, [
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        try assertDeclared(lib, Self.runsLib, [
             ("WIKI_RUNS", WikiRunsCopy.runs),
             ("WIKI_RUN_QUEUED", WikiRunsCopy.queued),
             ("WIKI_RUN_RUNNING", WikiRunsCopy.running),
@@ -316,43 +331,53 @@ final class WikiServerExecutionCopyParityTests: XCTestCase {
             ("WIKI_CALL_WAITED", WikiRunsCopy.callWaited),
             ("WIKI_CALL_RAN", WikiRunsCopy.callRan),
             ("WIKI_CALL_TOKENS", WikiRunsCopy.callTokens),
-            ("WIKI_CALL_QUEUED", WikiRunsCopy.callQueued),
-            ("WIKI_CALL_RUNNING", WikiRunsCopy.callRunning),
-            ("WIKI_CALL_DONE", WikiRunsCopy.callDone),
-            ("WIKI_CALL_FAILED", WikiRunsCopy.callFailed),
-            ("WIKI_CALL_CANCELLED", WikiRunsCopy.callCancelled),
-            ("WIKI_NO_VALUE", WikiRunsCopy.noValue),
             ("WIKI_RUN_SO_FAR", WikiRunsCopy.soFar),
             ("WIKI_RUNS_NONE", WikiRunsCopy.none),
             ("WIKI_SYSTEM_MODEL", WikiRunsCopy.systemModel),
         ])
-        // The kinds and the model's states, each the web's map entry.
-        for kind in WikiJobKind.contractOrder {
-            XCTAssertTrue(lib.contains("\(kind.rawValue): '\(WikiRunsCopy.kind(kind))',"), "the kind \(kind.rawValue) drifted in \(Self.runsLib)")
-        }
-        for state in WikiSystemModelState.contractOrder {
-            XCTAssertTrue(lib.contains("\(state.rawValue): '\(WikiRunsCopy.modelState(state))',"), "the state \(state.rawValue) drifted in \(Self.runsLib)")
-        }
-        // The templates, each the web's arrow with its argument where Swift interpolates it.
-        let templates: [(String, String)] = [
-            ("wikiRunsAhead", "(count: number): string => (count === 1 ? '1 run ahead' : `${count} runs ahead`)"),
-            ("wikiWaited", "(duration: string): string => `waited ${duration}`"),
-            ("wikiRetryingIn", "(duration: string): string => `retrying in ${duration}`"),
-            ("wikiCallsEnded", "(ended: number, total: number): string => `${ended} of ${total} calls ended`"),
-            ("wikiNextCall", "(ahead: number, duration: string): string => ahead === 0 ? `next call first in line, waited ${duration}` : `next call ${ahead} ahead, waited ${duration}`"),
-            ("wikiCalls", "(count: number): string => (count === 1 ? '1 call' : `${wikiCount(count)} calls`)"),
-            ("wikiTokens", "(count: number): string => `${wikiCount(count)} tokens`"),
-            ("wikiTook", "(duration: string): string => `took ${duration}`"),
-            ("wikiStarted", "(ago: string): string => `started ${ago}`"),
-            ("wikiCallAhead", "(ahead: number): string => (ahead === 0 ? 'Queued · next' : `Queued · ${ahead} ahead`)"),
-            ("wikiRetries", "(count: number): string => (count === 1 ? '1 retry' : `${count} retries`)"),
-            ("wikiCallTokens", "(input: number, output: number): string => `${wikiCount(input)} → ${wikiCount(output)}`"),
-            ("wikiRan", "(duration: string): string => `ran ${duration}`"),
-            ("wikiRunFoot", "(calls: number, input: number, output: number): string => `${wikiCalls(calls)} · ${wikiCount(input)} tokens in, ${wikiCount(output)} out`"),
-            ("wikiShowingLast", "(shown: number): string => `showing the last ${shown}`"),
+        XCTAssertTrue(lib.contains("export const WIKI_NO_VALUE = '\(WikiRunsCopy.noValue)';"))
+        let callStatePairs: [(String, (OrbitL10n) -> String)] = [
+            ("WIKI_CALL_QUEUED", { WikiRunsCopy.callQueued($0) }),
+            ("WIKI_CALL_RUNNING", { WikiRunsCopy.callRunning($0) }),
+            ("WIKI_CALL_DONE", { WikiRunsCopy.callDone($0) }),
+            ("WIKI_CALL_FAILED", { WikiRunsCopy.callFailed($0) }),
+            ("WIKI_CALL_CANCELLED", { WikiRunsCopy.callCancelled($0) }),
         ]
-        for (name, arrow) in templates {
-            XCTAssertTrue(lib.contains("export const \(name) = \(arrow);"), "\(name) drifted in \(Self.runsLib)")
+        for (name, fn) in callStatePairs {
+            XCTAssertTrue(lib.contains("export const \(name) = "), "\(name) missing in \(Self.runsLib)")
+            XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans")
+        }
+        let kindKeys: [(WikiJobKind, String)] = [
+            (.maintain, OrbitL10n.Wiki.runKindMaintain), (.planDraft, OrbitL10n.Wiki.runKindPlanDraft),
+            (.planRevise, OrbitL10n.Wiki.runKindPlanRevise), (.docsBuild, OrbitL10n.Wiki.runKindDocsBuild),
+            (.docsFollow, OrbitL10n.Wiki.runKindDocsFollow), (.articles, OrbitL10n.Wiki.runKindArticles),
+            (.verify, OrbitL10n.Wiki.runKindVerify), (.import, OrbitL10n.Wiki.runKindImport),
+            (.smoke, OrbitL10n.Wiki.runKindSmoke),
+        ]
+        for (kind, key) in kindKeys {
+            XCTAssertTrue(lib.contains("\(kind.rawValue): enT('\(key)'),"), "the kind \(kind.rawValue) drifted in \(Self.runsLib)")
+            XCTAssertEqual(WikiRunsCopy.kind(kind, l10n: en), en.t(key))
+            XCTAssertEqual(WikiRunsCopy.kind(kind, l10n: zh), zh.t(key))
+        }
+        let stateKeys: [(WikiSystemModelState, String)] = [
+            (.up, OrbitL10n.Wiki.modelStateUp), (.workerNotRunning, OrbitL10n.Wiki.modelStateWorkerNotRunning),
+            (.unconfigured, OrbitL10n.Wiki.modelStateUnconfigured), (.authFailed, OrbitL10n.Wiki.modelStateAuthFailed),
+            (.down, OrbitL10n.Wiki.modelStateDown),
+        ]
+        for (state, key) in stateKeys {
+            XCTAssertTrue(lib.contains("\(state.rawValue): enT('\(key)'),"), "the state \(state.rawValue) drifted in \(Self.runsLib)")
+            XCTAssertEqual(WikiRunsCopy.modelState(state, l10n: en), en.t(key))
+            XCTAssertEqual(WikiRunsCopy.modelState(state, l10n: zh), zh.t(key))
+        }
+        for key in [
+            OrbitL10n.Wiki.runsAhead, OrbitL10n.Wiki.runWaited, OrbitL10n.Wiki.runRetryingIn,
+            OrbitL10n.Wiki.runCallsEnded, OrbitL10n.Wiki.runNextCallFirst, OrbitL10n.Wiki.runNextCallAhead,
+            OrbitL10n.Wiki.runCalls, OrbitL10n.Wiki.runTokens, OrbitL10n.Wiki.runTook, OrbitL10n.Wiki.runStartedAgo,
+            OrbitL10n.Wiki.callAheadNext, OrbitL10n.Wiki.callAheadCount, OrbitL10n.Wiki.callRetries,
+            OrbitL10n.Wiki.callRan, OrbitL10n.Wiki.runFoot, OrbitL10n.Wiki.runShowingLast,
+        ] {
+            XCTAssertTrue(lib.contains("'\(key)'"), "\(Self.runsLib) no longer references \(key)")
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "zh-Hans missing for \(key)")
         }
         XCTAssertEqual(WikiRunsCopy.runsAhead(1), "1 run ahead")
         XCTAssertEqual(WikiRunsCopy.runsAhead(3), "3 runs ahead")
@@ -374,25 +399,25 @@ final class WikiServerExecutionCopyParityTests: XCTestCase {
         XCTAssertEqual(WikiRunsCopy.ran("{}"), "ran {}")
         XCTAssertEqual(WikiRunsCopy.foot(7, input: 2_592, output: 607), "7 calls · 2,592 tokens in, 607 out")
         XCTAssertEqual(WikiRunsCopy.showingLast(40), "showing the last 40")
-        XCTAssertTrue(lib.contains("model ? `${WIKI_SYSTEM_MODEL} · ${model}` : WIKI_SYSTEM_MODEL"), "the model's label drifted")
+        XCTAssertNotEqual(WikiRunsCopy.foot(7, input: 2_592, output: 607, l10n: zh),
+                          WikiRunsCopy.foot(7, input: 2_592, output: 607))
+        XCTAssertTrue(lib.contains("model ? `${t('wiki.systemModel')} · ${model}` : t('wiki.systemModel')"), "the model's label drifted")
     }
 
     /// The settings page's server words are the web's, in `lib/wikiReviewMode.ts`; the status line's reasons are the
     /// web's, in `lib/wikiHealth.ts`.
     func testTheSettingsWordsAndTheReasonsAreTheWebsDeclarations() throws {
         let mode = try web(Self.modeLib)
-        assertDeclared(mode, Self.modeLib, [
+        try assertDeclared(mode, Self.modeLib, [
             ("WIKI_REPO_FROM", WikiModeCopy.repoFrom),
             ("WIKI_REPO_FROM_NOTE", WikiModeCopy.repoFromNote),
             ("WIKI_MODEL", WikiModeCopy.model),
             ("WIKI_MODEL_NOTE", WikiModeCopy.modelNote),
+            ("WIKI_MAINTENANCE_NOTE_SERVER", WikiModeCopy.maintenanceNoteServer),
+            ("WIKI_PRIVACY_NOTE", WikiModeCopy.privacyNote),
         ])
-        for (name, value) in [("WIKI_MAINTENANCE_NOTE_SERVER", WikiModeCopy.maintenanceNoteServer),
-                              ("WIKI_PRIVACY_NOTE", WikiModeCopy.privacyNote)] {
-            XCTAssertTrue(mode.contains("export const \(name) = '\(value)';"), "\(name) drifted in \(Self.modeLib)")
-        }
         let health = try web(Self.healthLib)
-        assertDeclared(health, Self.healthLib, [
+        try assertDeclared(health, Self.healthLib, [
             ("WIKI_REASON_WORKER", WikiHealthCopy.reasonWorker),
             ("WIKI_REASON_UNCONFIGURED", WikiHealthCopy.reasonUnconfigured),
             ("WIKI_REASON_KEY_REFUSED", WikiHealthCopy.reasonKeyRefused),
@@ -403,8 +428,9 @@ final class WikiServerExecutionCopyParityTests: XCTestCase {
         // The order the reasons win in is the web's too.
         let reasons = try XCTUnwrap(health.range(of: "export function wikiServerReason(")).lowerBound
         let body = String(health[reasons...].prefix(1_600))
-        let order = ["WIKI_REASON_WORKER", "WIKI_REASON_UNCONFIGURED", "WIKI_REASON_KEY_REFUSED", "WIKI_REASON_UNREACHABLE",
-                     "WIKI_REASON_RUNNER_OFFLINE", "WIKI_REASON_RUNNER_UPGRADE"].map { body.range(of: "reason(\($0)")?.lowerBound }
+        let order = [OrbitL10n.Wiki.reasonWorker, OrbitL10n.Wiki.reasonUnconfigured, OrbitL10n.Wiki.reasonKeyRefused,
+                     OrbitL10n.Wiki.reasonUnreachable, OrbitL10n.Wiki.reasonRunnerOffline, OrbitL10n.Wiki.reasonRunnerUpgrade]
+            .map { body.range(of: "reason(t('\($0)')")?.lowerBound }
         XCTAssertFalse(order.contains(nil), "wikiServerReason lost one of its reasons")
         let found = order.compactMap { $0 }
         XCTAssertEqual(found, found.sorted(), "wikiServerReason no longer says the reasons in their order")

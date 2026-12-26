@@ -104,8 +104,8 @@ final class SettingsHomeTests: XCTestCase {
                         "GitHub", "Providers"])
     }
 
-    /// The rows that open a page open their own, titled as the row is; Appearance's menu opens nothing,
-    /// Change password is Profile's page, not the list's, and Model routing is Providers', as on the web.
+    /// The rows that open a page open their own, titled as the row is; Change password is Profile's
+    /// page, not the list's, and Model routing is Providers', as on the web.
     func testTheRowsThatOpenAPageOpenTheirOwn() {
         let opening = SettingsHome.Row.allCases.compactMap(SettingsHome.page)
         XCTAssertEqual(Set(opening), Set(SettingsPage.allCases).subtracting([.changePassword, .modelRouting]),
@@ -116,7 +116,8 @@ final class SettingsHomeTests: XCTestCase {
                 XCTAssertEqual(page.title, SettingsHome.title(row), "the page is called what its row is")
             }
         }
-        XCTAssertNil(SettingsHome.page(.appearance))
+        XCTAssertEqual(SettingsHome.page(.appearance), .appearance)
+        XCTAssertEqual(SettingsPage.appearance.title, "Appearance")
         XCTAssertEqual(SettingsPage.changePassword.title, "Change password")
         XCTAssertEqual(SettingsPage.modelRouting.title, "Model routing")
     }

@@ -1,0 +1,104 @@
+{
+  "about": [
+    "Which lines of a background job's output fold: three or more in a row that differ only in their numbers,",
+    "to the newest. The runner folds before it cuts the output to 40 lines (`ownerTailText`,",
+    "src/runner-go/background_owner_tail.go) and the web folds what it is sent (`foldRuns`,",
+    "src/web/src/lib/jobOutput.ts); background_owner_tail_test.go and jobOutput.test.ts both walk this file, so a",
+    "rule change starts here and lands at both ends or neither.",
+    "",
+    "Each case: `lines` (the output) and `folded` (what is left of it: each line, and how many of the output's lines",
+    "it stands for, itself included)."
+  ],
+  "cases": [
+    {
+      "name": "a progress count under its context",
+      "lines": ["pushing config...", "pushing disk... this will take a while...", "0%", "3%", "42%"],
+      "folded": [["pushing config...", 1], ["pushing disk... this will take a while...", 1], ["42%", 3]]
+    },
+    {
+      "name": "a run between other lines",
+      "lines": ["a", "1%", "2%", "10%", "b"],
+      "folded": [["a", 1], ["10%", 3], ["b", 1]]
+    },
+    {
+      "name": "two alike stay",
+      "lines": ["1%", "2%", "x"],
+      "folded": [["1%", 1], ["2%", 1], ["x", 1]]
+    },
+    {
+      "name": "a run cut in two by another line stays when neither part is long enough",
+      "lines": ["1%", "2%", "retrying", "3%", "4%"],
+      "folded": [["1%", 1], ["2%", 1], ["retrying", 1], ["3%", 1], ["4%", 1]]
+    },
+    {
+      "name": "two runs side by side",
+      "lines": ["1%", "2%", "3%", "layer 1", "layer 2", "layer 3", "layer 4"],
+      "folded": [["3%", 3], ["layer 4", 4]]
+    },
+    {
+      "name": "identical lines",
+      "lines": ["waiting", "waiting", "waiting"],
+      "folded": [["waiting", 3]]
+    },
+    {
+      "name": "lines that differ in a word",
+      "lines": ["config.json: OK", "disk.img: OK", "nvram.bin: OK"],
+      "folded": [["config.json: OK", 1], ["disk.img: OK", 1], ["nvram.bin: OK", 1]]
+    },
+    {
+      "name": "blank lines",
+      "lines": ["", "", "", "  ", "\t"],
+      "folded": [["", 1], ["", 1], ["", 1], ["  ", 1], ["\t", 1]]
+    },
+    {
+      "name": "decimals, thousands, times and versions are one number each",
+      "lines": ["layer 1/3 1.5 MB at 12:04:59", "layer 2/3 12 MB at 12:05", "layer 3/3 1,024 MB at 1.2.3"],
+      "folded": [["layer 3/3 1,024 MB at 1.2.3", 3]]
+    },
+    {
+      "name": "a separator with no digit after it is not part of the number",
+      "lines": ["step 1.", "step 2", "step 3."],
+      "folded": [["step 1.", 1], ["step 2", 1], ["step 3.", 1]]
+    },
+    {
+      "name": "numbers inside words",
+      "lines": ["a1b22", "a333b4", "a5b6"],
+      "folded": [["a5b6", 3]]
+    },
+    {
+      "name": "a sign is not part of the number",
+      "lines": ["-1", "2", "3"],
+      "folded": [["-1", 1], ["2", 1], ["3", 1]]
+    },
+    {
+      "name": "spacing that shifts as the numbers grow",
+      "lines": ["  5%  done", " 50%\tdone", "100% done "],
+      "folded": [["100% done ", 3]]
+    },
+    {
+      "name": "spacing that comes or goes between words",
+      "lines": ["5 %", "6%", "7 %"],
+      "folded": [["5 %", 1], ["6%", 1], ["7 %", 1]]
+    },
+    {
+      "name": "a no-break space, an ideographic space, a vertical tab and a byte order mark are spacing",
+      "lines": ["\ufeff1 of\u00a03", "2 of\u30003", "3 of\u000b3"],
+      "folded": [["3 of\u000b3", 3]]
+    },
+    {
+      "name": "a next-line character is not spacing",
+      "lines": ["1 of\u00853", "2 of 3", "3 of 3"],
+      "folded": [["1 of\u00853", 1], ["2 of 3", 1], ["3 of 3", 1]]
+    },
+    {
+      "name": "digits of other scripts are not numbers",
+      "lines": ["\u0661%", "\u0662%", "\u0663%"],
+      "folded": [["\u0661%", 1], ["\u0662%", 1], ["\u0663%", 1]]
+    },
+    {
+      "name": "a line with a check mark",
+      "lines": ["\u2713 a.test.ts (12 tests) 9.8s", "\u2713 a.test.ts (3 tests) 10s", "\u2713 a.test.ts (4 tests) 1.25s", "1 failed"],
+      "folded": [["\u2713 a.test.ts (4 tests) 1.25s", 3], ["1 failed", 1]]
+    }
+  ]
+}

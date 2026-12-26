@@ -22,27 +22,31 @@ public enum SubagentCardEnd {
     }
 
     /// The word chip on the row: every end but DONE (`failed`, `interrupted`, `stopped`).
-    public static func chip(_ status: String) -> String? {
-        status == "DONE" ? nil : status.lowercased()
+    public static func chip(_ status: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        switch status {
+        case "DONE": return nil
+        case "FAILED": return l10n.t(OrbitL10n.Sessions.subagentFailed)
+        case "INTERRUPTED": return l10n.t(OrbitL10n.Sessions.subagentInterrupted)
+        case "STOPPED": return l10n.t(OrbitL10n.Sessions.subagentStopped)
+        default: return status.lowercased()
+        }
     }
 
     /// Why a run ended, said to the reader: the control plane says it to the agent in one fixed sentence
     /// per end (apiserver `ENDED_BECAUSE`), so the run's status is all the card needs. Nil for DONE.
-    public static func because(_ status: String) -> String? {
+    public static func because(_ status: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch status {
-        case "INTERRUPTED": return "The runner hosting it stopped (a restart, an update or a crash) before it finished."
-        case "FAILED": return "It did not finish its work."
-        case "STOPPED": return "Stopped by the agent."
+        case "INTERRUPTED": return l10n.t(OrbitL10n.Sessions.subagentBecauseInterrupted)
+        case "FAILED": return l10n.t(OrbitL10n.Sessions.subagentBecauseFailed)
+        case "STOPPED": return l10n.t(OrbitL10n.Sessions.subagentBecauseStopped)
         default: return nil
         }
     }
 
     /// `9 files left uncommitted`.
-    public static func fileCount(_ n: Int) -> String {
-        "\(n) \(n == 1 ? "file" : "files") left uncommitted"
+    public static func fileCount(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.subagentFilesLeft, ["count": .number(n)])
     }
-
-    public static let showFiles = "Show files"
 
     /// `model-routing.ts · task-route-decision.ts · +7`: the first two by name, then how many more.
     public static func fileNames(_ files: [String]) -> String {
@@ -54,37 +58,43 @@ public enum SubagentCardEnd {
     /// The folded card's two lines of what a run that finished handed back.
     public static let resultLines = 2
 
-    /// While the end turn waits on the queue: the agent has not read it yet, and it can still be kept back.
-    public static let waiting = "Waiting for the agent to read it"
-    public static let dontSend = "Don't send"
-
     /// How many of the files an opened end lists before the reader asks for the rest.
     public static let filesShown = 3
 
     /// The opened card's end head: `Interrupted 10m ago: the runner hosting it stopped …`, `Stopped 2m ago
     /// by the agent.`; nil for DONE. `when` is the run's end, relative (`RelativeTime.format`).
-    public static func endHead(_ status: String, when: String?) -> String? {
-        let at = when.map { " \($0)" } ?? ""
+    public static func endHead(_ status: String, when: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let when = when.map { OrbitL10n.Argument.text(l10n.agoWords($0)) }
         switch tone(status) {
         case .ok: return nil
-        case .stopped: return "Stopped\(at) by the agent."
+        case .stopped:
+            guard let when else { return because("STOPPED", l10n: l10n) }
+            return l10n.t(OrbitL10n.Sessions.subagentStoppedWhen, ["when": when])
         case .failed:
-            let reason = because(status) ?? ""
-            return "\(status == "FAILED" ? "Failed" : "Interrupted")\(at): \(lowerFirst(reason))"
+            let reason = OrbitL10n.Argument.text(lowerFirst(because(status, l10n: l10n) ?? ""))
+            if status == "FAILED" {
+                guard let when else { return l10n.t(OrbitL10n.Sessions.subagentFailedHead, ["reason": reason]) }
+                return l10n.t(OrbitL10n.Sessions.subagentFailedWhen, ["when": when, "reason": reason])
+            }
+            guard let when else { return l10n.t(OrbitL10n.Sessions.subagentInterruptedHead, ["reason": reason]) }
+            return l10n.t(OrbitL10n.Sessions.subagentInterruptedWhen, ["when": when, "reason": reason])
         }
     }
 
     /// `9 files left uncommitted in the working tree:`.
-    public static func filesHead(_ n: Int) -> String { "\(fileCount(n)) in the working tree:" }
+    public static func filesHead(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.subagentFilesLeftInTree, ["count": .number(n)])
+    }
 
     /// `… 6 more`.
-    public static func moreFiles(_ n: Int) -> String { "… \(n) more" }
-
-    public static let rawSummary = "What the agent read"
+    public static func moreFiles(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.subagentMoreFiles, ["count": .text("\(n)")])
+    }
 
     /// `Run 350QRI… · read by the agent at 14:02`; the time only once the agent read it.
-    public static func runLine(_ runId: String, readAt: String?) -> String {
-        "Run \(runId)" + (readAt.map { " · read by the agent at \($0)" } ?? "")
+    public static func runLine(_ runId: String, readAt: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.subagentRun, ["id": .text(runId)])
+            + (readAt.map { " · " + l10n.t(OrbitL10n.Sessions.subagentReadAt, ["time": .text($0)]) } ?? "")
     }
 
     /// When the agent read the block, as the end's run line says it: the local 24-hour clock.

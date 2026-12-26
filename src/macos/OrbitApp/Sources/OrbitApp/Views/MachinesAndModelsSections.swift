@@ -37,10 +37,12 @@ struct MachinesAndModelsLists {
         settled = states.allSatisfy { state in state.map { $0.hasLoaded || $0.lastLoadFailed } ?? false }
     }
 
-    var attention: [MachinesAndModels.Attention] {
+    func attention(l10n: OrbitL10n = OrbitL10n(.en)) -> [MachinesAndModels.Attention] {
         MachinesAndModels.attention(runners: runners, workspaces: workspaces,
-                                 memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools)
+                                 memberPools: memberPools.map(SharedPools.asProviderPool), ownPools: ownPools, l10n: l10n)
     }
+
+    var attention: [MachinesAndModels.Attention] { attention(l10n: OrbitL10n(.en)) }
 
     /// What Settings' row counts: the machines and pools that need a person.
     var needsYouCount: Int {
@@ -62,6 +64,7 @@ struct MachinesAndModelsNeedsYouSection: View {
     /// Whether a pool's line opens its page — the Mac has no pool pages, so there the line only says why.
     var opensPools = true
     let open: (MachinesAndModels.Attention) -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         Section {
@@ -69,7 +72,7 @@ struct MachinesAndModelsNeedsYouSection: View {
                 MachinesAndModelsAttentionRow(item: item, open: opens(item) ? open : nil)
             }
         } header: {
-            RunnerSectionHeader(MachinesAndModels.needsYou)
+            RunnerSectionHeader(MachinesAndModels.needsYou(l10n))
         }
     }
 
@@ -83,6 +86,7 @@ struct MachinesAndModelsNeedsYouSection: View {
 private struct MachinesAndModelsAttentionRow: View {
     let item: MachinesAndModels.Attention
     let open: ((MachinesAndModels.Attention) -> Void)?
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(spacing: 12) {
@@ -114,10 +118,10 @@ private struct MachinesAndModelsAttentionRow: View {
     @ViewBuilder private func press(_ action: @escaping () -> Void) -> some View {
         switch item.kind {
         case .offline, .noCliSignedIn, .updating:
-            Button(MachinesAndModels.details, action: action)
+            Button(MachinesAndModels.details(l10n), action: action)
                 .buttonStyle(.bordered)
         case .poolUnavailable:
-            Button(MachinesAndModels.manage, action: action)
+            Button(MachinesAndModels.manage(l10n), action: action)
                 .buttonStyle(.bordered)
         }
     }
@@ -143,6 +147,7 @@ struct MachinesAndModelsPoolsSection: View {
     let memberPools: [SharedPool]
     let ownPools: [ProviderPool]
     let open: ((NavNode) -> Void)?
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         if !memberPools.isEmpty || !ownPools.isEmpty {
@@ -158,14 +163,14 @@ struct MachinesAndModelsPoolsSection: View {
                             CodexPoolRowLabel(pool: pool)
                         } else {
                             PoolRowLabel(engine: "claude", title: pool.label, line: nil,
-                                         value: ProvidersOverview.poolSummary(pool))
+                                         value: ProvidersOverview.poolSummary(pool, l10n: l10n))
                         }
                     }
                 }
             } header: {
-                RunnerSectionHeader(ProvidersOverview.accountPools)
+                RunnerSectionHeader(ProvidersOverview.accountPools(l10n))
             } footer: {
-                Text(ProvidersOverview.accountPoolsDetail)
+                Text(ProvidersOverview.accountPoolsDetail(l10n))
             }
         }
     }
@@ -193,11 +198,12 @@ struct MachinesAndModelsPoolsSection: View {
 /// of its accounts can run, and at its end the head's gauge, where the reader has one.
 struct CodexPoolRowLabel: View {
     let pool: ProviderPool
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
-        let value = ProvidersOverview.codexPoolValue(pool)
+        let value = ProvidersOverview.codexPoolValue(pool, l10n: l10n)
         PoolRowLabel(engine: "codex", title: pool.label, shared: ProvidersOverview.isShared(pool),
-                     line: ProvidersOverview.codexPoolLine(pool), value: value?.label, valueTone: value?.tone)
+                     line: ProvidersOverview.codexPoolLine(pool, l10n: l10n), value: value?.label, valueTone: value?.tone)
     }
 }
 
@@ -211,6 +217,7 @@ struct PoolRowLabel: View {
     let line: String?
     let value: String?
     var valueTone: PoolStatus.Tone? = nil
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         LabeledContent {
@@ -230,7 +237,7 @@ struct PoolRowLabel: View {
                         Text(title)
                             .lineLimit(1)
                         if shared {
-                            PoolChip(text: CodexPoolPage.sharedChip, brand: true)
+                            PoolChip(text: CodexPoolPage.sharedChip(l10n), brand: true)
                         }
                     }
                     if let line {
@@ -284,11 +291,12 @@ struct MachinesAndModelsKeysSection: View {
     var open: ((NavNode) -> Void)? = nil
     /// A key an account refused runs on: the provider's words, the next trial and Check again (contract §4).
     var health = AccountHealthRows()
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         Section {
             if keys.isEmpty {
-                Text(ProvidersOverview.noKeys).foregroundStyle(.secondary)
+                Text(ProvidersOverview.noKeys(l10n)).foregroundStyle(.secondary)
             }
             ForEach(ProvidersOverview.byVendor(keys)) { key in
                 if let id = key.providerID {
@@ -311,9 +319,9 @@ struct MachinesAndModelsKeysSection: View {
                 healthRow(key)
             }
         } header: {
-            RunnerSectionHeader(ProvidersOverview.apiKeys)
+            RunnerSectionHeader(ProvidersOverview.apiKeys(l10n))
         } footer: {
-            Text(ProvidersOverview.apiKeysDetail + " " + ProvidersOverview.editOnWeb)
+            Text(ProvidersOverview.apiKeysDetail(l10n) + " " + ProvidersOverview.editOnWeb(l10n))
         }
     }
 
@@ -345,18 +353,18 @@ struct MachinesAndModelsKeysSection: View {
                 }
                 // "Claude Code · OpenCode · DeepSeek Harness" — or a Claude subscription token's
                 // "Claude Code · subscription token" (`ProvidersOverview.keyLine`).
-                Text(ProvidersOverview.keyLine(key))
+                Text(ProvidersOverview.keyLine(key, l10n: l10n))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if key.enabled == false {
-                Text(MachinesAndModels.disabled)
+                Text(MachinesAndModels.disabled(l10n))
                     .foregroundStyle(.secondary)
             } else if CursorRuntime.keyCheck(key) == .rejected {
                 Text(CursorRuntime.keyRejectedTag)
                     .foregroundStyle(Color.orange)
-            } else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance)) {
+            } else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance, l10n: l10n), l10n: l10n) {
                 Text(value.label)
                     .foregroundStyle(PoolTone.color(value.tone))
                     .monospacedDigit()

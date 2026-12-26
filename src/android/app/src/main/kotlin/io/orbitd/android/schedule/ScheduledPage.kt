@@ -59,6 +59,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.schedule.ConditionWaitingItem
 import io.orbitd.android.core.schedule.ConditionCopy
 import io.orbitd.android.core.schedule.ConditionDisplay
@@ -191,14 +196,16 @@ fun ScheduledPage(store: ScheduledStore, workspaces: List<Pair<String, String>>,
     chat: ScheduledChatHost? = null) {
     val state by store.state.collectAsState()
     val chats = chat?.let { ScheduledChats.of(LocalContext.current.applicationContext as OrbitApplication, store.handle, store) }
-    val chatRows = remember(chat?.data?.sessions) { chat?.let { ScheduledChats.rows(it.data.sessions.values) }.orEmpty() }
     val zone = store.timezone
+    val l10n = LocalOrbitL10n.current
+    val chatRows = remember(chat?.data?.sessions, l10n) { chat?.let { ScheduledChats.rows(it.data.sessions.values, l10n) }.orEmpty() }
+    SideEffect { store.l10n = l10n }
     LaunchedEffect(store) { store.loadNow() }
     LaunchedEffect(focused) { focused?.let { store.inspect(it); store.loadDetail(it) } }
     // No event names schedules: a page left open reads them again now and then, as the iPhone's floor does.
     LaunchedEffect(store) { while (true) { delay(60_000); store.loadNow() } }
     val now = Instant.now()
-    val groups = remember(state, now.epochSecond / 60) { state.timeline(now, zone) }
+    val groups = remember(state, now.epochSecond / 60, l10n) { state.timeline(now, zone, l10n) }
     val empty = state.loaded && state.shownSchedules.isEmpty() && state.drafts.isEmpty() && state.shownWaitingTasks.isEmpty() &&
         state.workspaceFilter == null
     var typed by rememberSaveable { mutableStateOf("") }
@@ -234,18 +241,19 @@ fun ScheduledPage(store: ScheduledStore, workspaces: List<Pair<String, String>>,
         }
         if (empty) {
             item(key = "lead") {
-                Text(SC.Empty.lead, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
+                Text(l10n.t(SC.Empty.lead), Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item(key = "quick-add") { QuickAddLine(store, typed, { typed = it }, workspaces, preferredWorkspace) }
-            items(SC.Empty.examples, key = { "example-$it" }) { example ->
+            items(SC.Empty.examples, key = { "example-$it" }) { exampleKey ->
+                val example = l10n.t(exampleKey)
                 Text(example, Modifier.fillMaxWidth().clickable { typed = example }.padding(vertical = 8.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             }
         } else {
             groups.forEach { group ->
                 item(key = "group-${group.id}") { GroupHeader(group) }
-                val rows = rows(group, state, store, zone, now, openRun, openTask, state.pageRuns)
+                val rows = rows(group, state, store, zone, now, openRun, openTask, state.pageRuns, l10n)
                 items(rows, key = { it.id }) { row -> ScheduleRow(row, menu) }
             }
             item(key = "quick-add") { QuickAddLine(store, typed, { typed = it }, workspaces, preferredWorkspace) }
@@ -279,8 +287,8 @@ private class ScheduleMenu(val runNow: (ScheduleView) -> Unit, val toggle: (Sche
     val change: (ScheduleView) -> Unit, val openLastRun: (String) -> Unit, val delete: (ScheduleView) -> Unit)
 
 @Composable
-private fun MenuItem(title: String, icon: Int, tag: String, danger: Boolean = false, press: () -> Unit) {
-    OrbitMenuItem(label = title, icon = icon, danger = danger, modifier = Modifier.testTag(tag), onClick = press)
+private fun MenuItem(titleKey: String, icon: Int, tag: String, danger: Boolean = false, press: () -> Unit) {
+    OrbitMenuItem(label = LocalOrbitL10n.current.t(titleKey), icon = icon, danger = danger, modifier = Modifier.testTag(tag), onClick = press)
 }
 
 /** A schedule row's long-press menu, as the iPhone's (`ScheduleRowActions`): Run now (not while held), Pause or Resume,
@@ -310,6 +318,7 @@ private fun ScheduleRenameDialog(store: ScheduledStore, renaming: Renaming, dism
         mutableStateOf(TextFieldValue(renaming.title, TextRange(0, renaming.title.length)))
     }
     val focus = remember { FocusRequester() }
+    val l10n = LocalOrbitL10n.current
     val savable = ScheduleDisplay.renameTitle(draft.text, renaming.title) != null
     fun save() {
         if (!savable) return
@@ -319,36 +328,38 @@ private fun ScheduleRenameDialog(store: ScheduledStore, renaming: Renaming, dism
         store.renameNow(renaming.id, text, renaming.title)
     }
     AlertDialog(onDismissRequest = dismiss, modifier = Modifier.testTag("schedule-rename-dialog"),
-        title = { Text(SC.RenameAlert.title) },
+        title = { Text(l10n.t(SC.RenameAlert.title)) },
         text = {
             // Scrolls, so a keyboard that squeezes the dialog can't set the field relaying out every frame (API 30).
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(SC.RenameAlert.body)
+                Text(l10n.t(SC.RenameAlert.body))
                 OutlinedTextField(draft, { draft = it }, Modifier.fillMaxWidth().focusRequester(focus).testTag("schedule-rename-field"),
-                    placeholder = { Text(SC.History.fields.getValue("title")) }, singleLine = true,
+                    placeholder = { Text(l10n.t(SC.History.fields.getValue("title"))) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { save() }))
                 LaunchedEffect(Unit) { focus.requestFocus() }
             }
         },
-        confirmButton = { TextButton(::save, Modifier.testTag("schedule-rename-save"), enabled = savable) { Text(SC.RenameAlert.save) } },
-        dismissButton = { TextButton(dismiss, Modifier.testTag("schedule-rename-cancel")) { Text(SC.RenameAlert.cancel) } })
+        confirmButton = { TextButton(::save, Modifier.testTag("schedule-rename-save"), enabled = savable) { Text(l10n.t(SC.RenameAlert.save)) } },
+        dismissButton = { TextButton(dismiss, Modifier.testTag("schedule-rename-cancel")) { Text(l10n.t(SC.RenameAlert.cancel)) } })
 }
 
 @Composable
 private fun ScheduleDeleteDialog(store: ScheduledStore, s: ScheduleView, dismiss: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     AlertDialog(onDismissRequest = dismiss,
-        title = { Text(ScheduleDisplay.deleteTitle(s.title)) }, text = { Text(SC.DeleteConfirm.body) },
-        confirmButton = { TextButton(onClick = { dismiss(); store.deleteNow(s.id) }) { Text(SC.DeleteConfirm.confirm, color = scheduleRed()) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(SC.DeleteConfirm.cancel) } })
+        title = { Text(ScheduleDisplay.deleteTitle(s.title, l10n)) }, text = { Text(l10n.t(SC.DeleteConfirm.body)) },
+        confirmButton = { TextButton(onClick = { dismiss(); store.deleteNow(s.id) }) { Text(l10n.t(SC.DeleteConfirm.confirm), color = scheduleRed()) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(l10n.t(SC.DeleteConfirm.cancel)) } })
 }
 
 /** "Scheduled 6" in the boards' blue, and the workspace filter under it (board 01 ②). */
 @Composable
 private fun ScheduledHeader(store: ScheduledStore, state: ScheduledStore.State, chatButton: (@Composable () -> Unit)? = null) {
     var filterOpen by remember { mutableStateOf(false) }
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(SC.Page.title, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, lineHeight = 38.sp),
+            Text(l10n.t(SC.Page.title), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge.copy(fontSize = 32.sp, lineHeight = 38.sp),
                 color = MaterialTheme.colorScheme.primary)
             Text("${state.shownSchedules.size + state.shownWaitingTasks.size}", Modifier.testTag("scheduled-count"), style = MaterialTheme.typography.headlineLarge.copy(
                 fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -356,7 +367,7 @@ private fun ScheduledHeader(store: ScheduledStore, state: ScheduledStore.State, 
         }
         Box {
             val name = state.workspaceFilter?.let { id -> state.workspaces.firstOrNull { io.orbitd.android.navigation.ObjectId.same(it.first, id) }?.second }
-                ?: SC.Page.allWorkspaces
+                ?: l10n.t(SC.Page.allWorkspaces)
             Row(Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(50)).clickable { filterOpen = true }
                 .padding(horizontal = 10.dp, vertical = 5.dp).testTag("scheduled-filter"), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -364,7 +375,7 @@ private fun ScheduledHeader(store: ScheduledStore, state: ScheduledStore.State, 
                 Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(12.dp))
             }
             OrbitDropdownMenu(filterOpen, { filterOpen = false }) {
-                DropdownMenuItem(text = { Text(SC.Page.allWorkspaces) }, onClick = { store.filter(null); filterOpen = false })
+                DropdownMenuItem(text = { Text(l10n.t(SC.Page.allWorkspaces)) }, onClick = { store.filter(null); filterOpen = false })
                 state.workspaces.forEach { (id, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { store.filter(id); filterOpen = false }) }
             }
         }
@@ -388,20 +399,20 @@ private fun GroupHeader(group: ScheduleDisplay.TimelineGroup) {
 }
 
 private fun rows(group: ScheduleDisplay.TimelineGroup, state: ScheduledStore.State, store: ScheduledStore, zone: String,
-    now: Instant, openRun: (String) -> Unit, openTask: (String) -> Unit, runs: List<ScheduleRunView>): List<ScheduleRowModel> = group.items.map { item ->
+    now: Instant, openRun: (String) -> Unit, openTask: (String) -> Unit, runs: List<ScheduleRunView>, l10n: OrbitL10n): List<ScheduleRowModel> = group.items.map { item ->
     when (item) {
         // A task that starts when its condition holds (board ④ ①): "Task · once, when 3 or more OSDs are in · HPC".
         is ScheduleDisplay.TimelineItem.Task -> {
             val t = item.task
-            ScheduleRowModel("${group.id}-${item.id}", ConditionDisplay.circle(t.condition.cantRead), t.title, ConditionDisplay.taskRowLine(t),
+            ScheduleRowModel("${group.id}-${item.id}", ConditionDisplay.circle(t.condition.cantRead, l10n), t.title, ConditionDisplay.taskRowLine(t, l10n),
                 repeats = false, time = "", draft = false, paused = false,
-                reading = if (t.condition.cantRead) null else ConditionDisplay.rowReading(t.condition, now)) { openTask(t.id) }
+                reading = if (t.condition.cantRead) null else ConditionDisplay.rowReading(t.condition, now, l10n)) { openTask(t.id) }
         }
         is ScheduleDisplay.TimelineItem.Draft -> {
             val card = item.card
             val rule = card.`when`?.rule ?: ScheduleRule.Daily("")
-            ScheduleRowModel("${group.id}-${item.id}", ScheduleDisplay.scheduleCircle("ACTIVE", 0, draft = true), card.title.orEmpty(),
-                ScheduleDisplay.phoneRowLine(rule, card.runsIn?.workspaceName, card.may?.accessLevel ?: "CHECK_ONLY", "ACTIVE", null, draft = true),
+            ScheduleRowModel("${group.id}-${item.id}", ScheduleDisplay.scheduleCircle("ACTIVE", 0, draft = true, l10n = l10n), card.title.orEmpty(),
+                ScheduleDisplay.phoneRowLine(rule, card.runsIn?.workspaceName, card.may?.accessLevel ?: "CHECK_ONLY", "ACTIVE", null, draft = true, l10n = l10n),
                 ScheduleDisplay.ruleRepeats(rule), scheduleClock(item.at, zone), draft = true, paused = false) {
                 store.openDraftPanel(card.askedBySessionId ?: card.id, card.intent.orEmpty())
             }
@@ -412,9 +423,9 @@ private fun rows(group: ScheduleDisplay.TimelineGroup, state: ScheduledStore.Sta
             val facts = ScheduleDisplay.runFindingFacts(run, state.detail(s.id)?.findings.orEmpty())
             val minutes = if (run.state == "RUNNING") run.startedAt?.let(ScheduleDisplay::parse)
                 ?.let { maxOf(0L, (now.epochSecond - it.epochSecond) / 60).toInt() } else null
-            ScheduleRowModel("${group.id}-${item.id}", ScheduleDisplay.runCircle(run.state, facts.newFinding, behind = item.ahead != null),
+            ScheduleRowModel("${group.id}-${item.id}", ScheduleDisplay.runCircle(run.state, facts.newFinding, behind = item.ahead != null, l10n = l10n),
                 s.title,
-                ScheduleDisplay.runRowLine(s, run, zone, runningMinutes = minutes, ahead = item.ahead, notified = facts.notified, phone = true),
+                ScheduleDisplay.runRowLine(s, run, zone, runningMinutes = minutes, ahead = item.ahead, notified = facts.notified, phone = true, l10n = l10n),
                 underWay && run.trigger != "MANUAL" && ScheduleDisplay.ruleRepeats(s.rule), scheduleClock(run.plannedAt, zone),
                 draft = false, paused = false) {
                 val session = run.sessionId
@@ -425,8 +436,8 @@ private fun rows(group: ScheduleDisplay.TimelineGroup, state: ScheduledStore.Sta
         // A streak of missed slots as one row: "16 slots missed, 01:00–08:30".
         is ScheduleDisplay.TimelineItem.Missed -> {
             val s = item.schedule
-            ScheduleRowModel("${group.id}-${item.id}", ScheduleDisplay.runCircle("MISSED"), s.title,
-                ScheduleDisplay.missedText(item.runs, zone), repeats = false, time = scheduleClock(item.at, zone), draft = false, paused = false) {
+            ScheduleRowModel("${group.id}-${item.id}", ScheduleDisplay.runCircle("MISSED", l10n = l10n), s.title,
+                ScheduleDisplay.missedText(item.runs, zone, l10n), repeats = false, time = scheduleClock(item.at, zone), draft = false, paused = false) {
                 store.inspect(s.id); store.loadDetail(s.id)
             }
         }
@@ -434,27 +445,27 @@ private fun rows(group: ScheduleDisplay.TimelineGroup, state: ScheduledStore.Sta
             val s = item.schedule
             val inPaused = group.key == ScheduleDisplay.GroupKey.paused
             // Tagged on its own row (owner 2026-11-19): Failed, unless a run of it is under way; held, in Paused.
-            val circle = ScheduleDisplay.rowCircle(s, runs)
+            val circle = ScheduleDisplay.rowCircle(s, runs, l10n)
             val time = if (inPaused) "" else scheduleClock(item.at, zone)
             val pausedAt = s.pausedAt?.let(ScheduleDisplay::parse) ?: pausedAt(state.detail(s.id))
             if (s.rule is ScheduleRule.When) {
                 // A WHEN rule (board ④): "↻ When raw used above 90% · HPC", a gauge, and the newest reading with its age where a
                 // timed row has its time; "Can't read" at the head of Waiting for a condition.
-                val parts = mutableListOf(ScheduleDisplay.ruleText(s.rule, ScheduleDisplay.RuleForm.long))
+                val parts = mutableListOf(ScheduleDisplay.ruleText(s.rule, ScheduleDisplay.RuleForm.long, l10n))
                 s.workspaceName?.takeIf { it.isNotEmpty() }?.let { parts += it }
-                if (s.accessLevel != "CHECK_ONLY") parts += ScheduleDisplay.accessCopy(s.accessLevel).label
+                if (s.accessLevel != "CHECK_ONLY") parts += ScheduleDisplay.accessCopy(s.accessLevel, l10n).label
                 val cantRead = s.condition?.cantRead == true
                 return@map ScheduleRowModel("${group.id}-${item.id}", circle, s.title,
                     parts.joinToString(SC.separator), repeats = true, time = "", draft = false, paused = inPaused,
-                    reading = if (cantRead || inPaused) null else s.condition?.let { ConditionDisplay.rowReading(it, now) },
-                    last = ScheduleDisplay.lastRunLine(s, now, zone, phone = true), schedule = s, lastSession = lastSession(state, s)) {
+                    reading = if (cantRead || inPaused) null else s.condition?.let { ConditionDisplay.rowReading(it, now, l10n) },
+                    last = ScheduleDisplay.lastRunLine(s, now, zone, phone = true, l10n = l10n), schedule = s, lastSession = lastSession(state, s)) {
                     store.inspect(s.id); store.loadDetail(s.id)
                 }
             }
-            val line = ScheduleDisplay.phoneRowLine(s.rule, s.workspaceName, s.accessLevel, s.state, s.heldReason, pausedAt, zone)
+            val line = ScheduleDisplay.phoneRowLine(s.rule, s.workspaceName, s.accessLevel, s.state, s.heldReason, pausedAt, zone, l10n = l10n)
             ScheduleRowModel("${group.id}-${item.id}", circle, s.title, line,
-                ScheduleDisplay.ruleRepeats(s.rule), time, draft = false, paused = inPaused, end = ScheduleDisplay.endText(s, now, zone),
-                last = ScheduleDisplay.lastRunLine(s, now, zone, phone = true), schedule = s, lastSession = lastSession(state, s)) {
+                ScheduleDisplay.ruleRepeats(s.rule), time, draft = false, paused = inPaused, end = ScheduleDisplay.endText(s, now, zone, l10n),
+                last = ScheduleDisplay.lastRunLine(s, now, zone, phone = true, l10n = l10n), schedule = s, lastSession = lastSession(state, s)) {
                 store.inspect(s.id); store.loadDetail(s.id)
             }
         }
@@ -473,7 +484,7 @@ private fun ScheduleRow(row: ScheduleRowModel, menu: ScheduleMenu) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     var menuOpen by remember { mutableStateOf(false) }
     val press = if (row.schedule == null) Modifier.clickable(onClick = row.open) else Modifier.combinedClickable(
-        onLongClickLabel = "Options for ${row.title}", onLongClick = { menuOpen = true }, onClick = row.open)
+        onLongClickLabel = LocalOrbitL10n.current.t(Sessions.listOptionsFor, mapOf("name" to row.title)), onLongClick = { menuOpen = true }, onClick = row.open)
     Column(Modifier.fillMaxWidth().then(press).padding(vertical = 8.dp).testTag("schedule-row")) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.padding(top = 1.dp)) { ScheduleCircleGlyph(row.circle) }
@@ -541,7 +552,7 @@ private fun QuickAddLine(store: ScheduledStore, typed: String, type: (String) ->
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(painterResource(R.drawable.ic_add_circle), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
         TextField(typed, type, Modifier.weight(1f).testTag("schedule-quick-add"), enabled = !asking, singleLine = true,
-            placeholder = { Text(SC.QuickAdd.placeholder) }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            placeholder = { Text(LocalOrbitL10n.current.t(SC.QuickAdd.placeholder)) }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { send() }),
             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                 disabledContainerColor = Color.Transparent))
@@ -570,6 +581,7 @@ private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> 
     var busy by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var renaming by rememberSaveable(id, stateSaver = RenamingSaver) { mutableStateOf<Renaming?>(null) }
+    val l10n = LocalOrbitL10n.current
     LaunchedEffect(id) { store.loadDetail(id) }
     val s = state.schedule(id)
     ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -580,11 +592,11 @@ private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (backToChat != null) TextButton(onClick = backToChat, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("schedule-detail-back-to-chat")) {
                     Icon(painterResource(R.drawable.ic_back), null, Modifier.size(18.dp))
-                    Text(ScheduledChatCopy.BACK)
-                } else TextButton(onClick = close, contentPadding = PaddingValues(0.dp)) { Text("Close") }
+                    Text(l10n.t(ScheduledChatCopy.BACK))
+                } else TextButton(onClick = close, contentPadding = PaddingValues(0.dp)) { Text(l10n.t(Common.close)) }
                 Spacer(Modifier.weight(1f))
                 Box {
-                    IconButton(onClick = { more = true }, Modifier.testTag("schedule-detail-more")) { Icon(painterResource(R.drawable.ic_more), "More") }
+                    IconButton(onClick = { more = true }, Modifier.testTag("schedule-detail-more")) { Icon(painterResource(R.drawable.ic_more), l10n.t(Projects.checkoutMore)) }
                     OrbitDropdownMenu(more, { more = false }) {
                         MenuItem(SC.Actions.rename, R.drawable.ic_edit, "schedule-detail-rename") {
                             more = false
@@ -607,13 +619,13 @@ private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> 
             val condition = state.condition(conditionId)
             LaunchedEffect(conditionId) { conditionId?.let(store::loadCondition) }
             // A WHEN rule has no time, so its zone says nothing.
-            val meta = listOfNotNull(ScheduleDisplay.ruleText(s.rule, ScheduleDisplay.RuleForm.short), s.timezone.takeIf { conditionId == null },
-                s.workspaceName, ScheduleDisplay.accessCopy(s.accessLevel).label, ScheduleDisplay.endText(s, now, zone)).joinToString(SC.separator)
-            val next = s.nextDueAt?.let(ScheduleDisplay::parse)?.let { ScheduleDisplay.whenText(it, now, zone) } ?: "—"
+            val meta = listOfNotNull(ScheduleDisplay.ruleText(s.rule, ScheduleDisplay.RuleForm.short, l10n), s.timezone.takeIf { conditionId == null },
+                s.workspaceName, ScheduleDisplay.accessCopy(s.accessLevel, l10n).label, ScheduleDisplay.endText(s, now, zone, l10n)).joinToString(SC.separator)
+            val next = s.nextDueAt?.let(ScheduleDisplay::parse)?.let { ScheduleDisplay.whenText(it, now, zone, l10n) } ?: "—"
             val lastLine = lastRun?.let { run ->
-                val at = ScheduleDisplay.parse(run.startedAt ?: run.plannedAt)?.let { ScheduleDisplay.whenText(it, now, zone) }.orEmpty()
-                val what = ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, lastFacts?.notified ?: false)
-                listOf(SC.Inspector.last, at, what).joinToString(SC.separator)
+                val at = ScheduleDisplay.parse(run.startedAt ?: run.plannedAt)?.let { ScheduleDisplay.whenText(it, now, zone, l10n) }.orEmpty()
+                val what = ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, lastFacts?.notified ?: false, l10n)
+                listOf(l10n.t(SC.Inspector.last), at, what).joinToString(SC.separator)
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(s.title, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
@@ -626,31 +638,31 @@ private fun ScheduleDetailSheet(store: ScheduledStore, id: String, close: () -> 
                 else CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
                 lastLine?.let { Text(it, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             } else Block {
-                Text(SC.Inspector.nextRun, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(l10n.t(SC.Inspector.nextRun), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(next, style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold))
                 lastLine?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             fun door(press: suspend () -> Unit) { busy = true; scope.launch { press(); busy = false } }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DoorButton(SC.Actions.runNow, Modifier.weight(1f), prominent = true, enabled = !busy) { door { store.runNow(s.id) } }
-                if (s.state == "PAUSED" || s.state == "HELD") DoorButton(SC.Actions.resume, Modifier.weight(1f), enabled = !busy) { door { store.resume(s.id) } }
-                else DoorButton(SC.Actions.pause, Modifier.weight(1f), enabled = !busy) { door { store.pause(s.id) } }
-                DoorButton(SC.Actions.change, Modifier.weight(1f), enabled = !busy) { change(s) }
+                DoorButton(l10n.t(SC.Actions.runNow), Modifier.weight(1f), prominent = true, enabled = !busy) { door { store.runNow(s.id) } }
+                if (s.state == "PAUSED" || s.state == "HELD") DoorButton(l10n.t(SC.Actions.resume), Modifier.weight(1f), enabled = !busy) { door { store.resume(s.id) } }
+                else DoorButton(l10n.t(SC.Actions.pause), Modifier.weight(1f), enabled = !busy) { door { store.pause(s.id) } }
+                DoorButton(l10n.t(SC.Actions.change), Modifier.weight(1f), enabled = !busy) { change(s) }
             }
             state.errorText?.let { Text(it, color = scheduleRed(), style = MaterialTheme.typography.bodySmall) }
-            Section(SC.Inspector.whatWasAsked) { Text(s.intent, style = MaterialTheme.typography.bodyMedium) }
+            Section(l10n.t(SC.Inspector.whatWasAsked)) { Text(s.intent, style = MaterialTheme.typography.bodyMedium) }
             s.note?.takeIf { it.isNotEmpty() }?.let { note ->
-                Section(SC.Inspector.notesForNextRun) {
+                Section(l10n.t(SC.Inspector.notesForNextRun)) {
                     Text(note, style = MaterialTheme.typography.bodyMedium)
                     lastRun?.let { ScheduleDisplay.parse(it.plannedAt) }?.let { at ->
-                        Text(ScheduleDisplay.fill(SC.Inspector.leftByRunOf, mapOf("date" to ScheduleDisplay.dateText(at, zone))),
+                        Text(l10n.t(SC.Inspector.leftByRunOf, mapOf("date" to ScheduleDisplay.dateText(at, zone, l10n))),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-            Section(SC.Inspector.thisMonth) {
-                detail?.usage?.let { Text(ScheduleDisplay.usageText(it.runs, it.minutes), style = MaterialTheme.typography.bodyMedium) }
-                Text(ScheduleDisplay.allowedText(s.envelope.runsPerWeek), style = MaterialTheme.typography.bodySmall,
+            Section(l10n.t(SC.Inspector.thisMonth)) {
+                detail?.usage?.let { Text(ScheduleDisplay.usageText(it.runs, it.minutes, l10n), style = MaterialTheme.typography.bodyMedium) }
+                Text(ScheduleDisplay.allowedText(s.envelope.runsPerWeek, l10n), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             HistorySection(store, s, detail, condition, now, zone, openSession)
@@ -697,36 +709,37 @@ private sealed class HistoryEntry {
 private fun HistorySection(store: ScheduledStore, s: ScheduleView, detail: ScheduleDetailResponse?, condition: ConditionView?, now: Instant,
     zone: String, openSession: (String) -> Unit) {
     val scope = rememberCoroutineScope()
+    val l10n = LocalOrbitL10n.current
     val events = condition?.events.orEmpty().mapIndexedNotNull { index, e ->
-        ConditionDisplay.historyLine(e, condition!!)?.let { HistoryEntry.Event(e, it, index) }
+        ConditionDisplay.historyLine(e, condition!!, l10n)?.let { HistoryEntry.Event(e, it, index) }
     }
     val firedRuns = condition?.events.orEmpty().mapNotNull { it.runId?.let(ScheduledStore::key) }.toSet()
     val runs = detail?.recentRuns.orEmpty().filter { ScheduledStore.key(it.id) !in firedRuns }
     val entries = (runs.map { HistoryEntry.Run(it) } + events + detail?.history.orEmpty().map { HistoryEntry.Record(it) })
         .sortedByDescending { ScheduleDisplay.parse(it.at) ?: Instant.MIN }
     if (entries.isEmpty()) return
-    Section(SC.Inspector.history) {
+    Section(l10n.t(SC.Inspector.history)) {
         entries.forEachIndexed { index, entry ->
             if (index > 0) HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-            val whenText = ScheduleDisplay.parse(entry.at)?.let { ScheduleDisplay.whenText(it, now, zone) }.orEmpty()
+            val whenText = ScheduleDisplay.parse(entry.at)?.let { ScheduleDisplay.whenText(it, now, zone, l10n) }.orEmpty()
             when (entry) {
                 is HistoryEntry.Run -> {
                     val run = entry.run
                     val facts = ScheduleDisplay.runFindingFacts(run, detail?.findings.orEmpty())
-                    val view = ScheduleDisplay.runCircle(run.state, facts.newFinding)
+                    val view = ScheduleDisplay.runCircle(run.state, facts.newFinding, l10n = l10n)
                     val late = run.startedAt?.let(ScheduleDisplay::parse)?.let { started ->
                         ScheduleDisplay.parse(run.plannedAt)?.let { started.epochSecond - it.epochSecond > 15 * 60 } } ?: false
                     Row(Modifier.fillMaxWidth().clickable(enabled = run.sessionId != null) { run.sessionId?.let(openSession) }.testTag("schedule-history-run"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text(whenText + if (late) "${SC.separator}${SC.Inspector.late}" else "", style = MaterialTheme.typography.bodyMedium)
+                            Text(whenText + if (late) "${SC.separator}${l10n.t(SC.Inspector.late)}" else "", style = MaterialTheme.typography.bodyMedium)
                             // A slot run early (§8.4) says so beside its Skipped chip.
                             val reason = run.reasonText
-                            val line = if (run.state == "SKIPPED" && !reason.isNullOrEmpty()) reason
-                            else ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, facts.notified)
+                            val line = if (run.state == "SKIPPED" && !reason.isNullOrEmpty()) ScheduleDisplay.reasonWords(reason, l10n)
+                            else ScheduleDisplay.runLine(run.state, run.summary, run.failureReason, run.reasonText, facts.notified, l10n)
                             Text(line,
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-                            ConditionDisplay.refusedText(run)?.let {
+                            ConditionDisplay.refusedText(run, l10n)?.let {
                                 Text(it, Modifier.testTag("schedule-history-refused"), style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3)
                             }
@@ -739,8 +752,8 @@ private fun HistorySection(store: ScheduledStore, s: ScheduleView, detail: Sched
                 is HistoryEntry.Event -> {
                     val line = entry.line
                     val run = line.runId?.let { id -> detail?.recentRuns?.firstOrNull { ScheduledStore.key(it.id) == ScheduledStore.key(id) } }
-                    val at = ScheduleDisplay.parse(entry.event.at)?.let { "${ScheduleDisplay.dateText(it, zone)} ${ScheduleDisplay.localParts(it, zone).time}" }.orEmpty()
-                    val sub = listOfNotNull(at, run?.let { ScheduleDisplay.capitalizedRunOf(it.plannedAt, zone) }).joinToString(SC.separator)
+                    val at = ScheduleDisplay.parse(entry.event.at)?.let { l10n.t(SC.Dates.dateAt, mapOf("date" to ScheduleDisplay.dateText(it, zone, l10n), "time" to ScheduleDisplay.localParts(it, zone).time)) }.orEmpty()
+                    val sub = listOfNotNull(at, run?.let { ScheduleDisplay.capitalizedRunOf(it.plannedAt, zone, l10n) }).joinToString(SC.separator)
                     Row(Modifier.fillMaxWidth().clickable(enabled = run?.sessionId != null) { run?.sessionId?.let(openSession) }
                         .testTag("schedule-history-event"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
@@ -756,22 +769,22 @@ private fun HistorySection(store: ScheduledStore, s: ScheduleView, detail: Sched
                 }
                 is HistoryEntry.Record -> {
                     val record = entry.record
-                    val who = ScheduleDisplay.historyWho(record.changedBy, record.before, record.after)
+                    val who = ScheduleDisplay.historyWho(record.changedBy, record.before, record.after, l10n)
                     Row(Modifier.fillMaxWidth().testTag("schedule-history-record"), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text(ScheduleDisplay.renamedText(record) ?: ScheduleDisplay.recordText(record), style = MaterialTheme.typography.bodyMedium)
+                            Text(ScheduleDisplay.renamedText(record, l10n) ?: ScheduleDisplay.recordText(record, l10n = l10n), style = MaterialTheme.typography.bodyMedium)
                             Text(whenText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             // Asked for in the schedule's change conversation (§8.2): the person's words, opening it.
                             record.askedText?.takeIf { record.sessionId != null }?.let { asked ->
-                                Text("“$asked”${SC.separator}${SC.ChangeConversation.conversation}",
+                                Text("“$asked”${SC.separator}${l10n.t(SC.ChangeConversation.conversation)}",
                                     Modifier.clickable { record.sessionId?.let(openSession) }.testTag("schedule-history-asked"),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                         Chip(who.text, if (who.who == "USER" || who.who == "ALLOWED") ScheduleDisplay.TagTone.new else ScheduleDisplay.TagTone.mute)
                         if (ScheduleDisplay.recordUndoable(record)) TextButton(onClick = { scope.launch { store.undo(s.id, record.revision) } },
-                            contentPadding = PaddingValues(horizontal = 4.dp)) { Text(SC.Actions.undo) }
+                            contentPadding = PaddingValues(horizontal = 4.dp)) { Text(l10n.t(SC.Actions.undo)) }
                     }
                 }
             }
@@ -801,7 +814,7 @@ private fun ScheduleDraftSheet(store: ScheduledStore, panel: ScheduledStore.Draf
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (card != null) {
-                card.runsIn?.workspaceName?.let { Text(ScheduleDisplay.fill(SC.Inspector.draftMeta, mapOf("workspace" to it)),
+                card.runsIn?.workspaceName?.let { Text(LocalOrbitL10n.current.t(SC.Inspector.draftMeta, mapOf("workspace" to it)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text("“${card.intent ?: panel.typed}”", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ScheduleCreateCard(card, panel = true) { allow ->
@@ -813,7 +826,7 @@ private fun ScheduleDraftSheet(store: ScheduledStore, panel: ScheduledStore.Draf
                 Text("“${panel.typed}”", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
             }
-            TextButton(onClick = openConversation, Modifier.align(Alignment.CenterHorizontally)) { Text(SC.Actions.openConversation) }
+            TextButton(onClick = openConversation, Modifier.align(Alignment.CenterHorizontally)) { Text(LocalOrbitL10n.current.t(SC.Actions.openConversation)) }
         }
     }
 }
@@ -822,7 +835,8 @@ private fun ScheduleDraftSheet(store: ScheduledStore, panel: ScheduledStore.Draf
  * or a condition that cannot be read — in the orange the Projects row writes its own in, and nothing at zero. */
 @Composable
 fun ScheduledDrawerCount(count: Int) {
-    if (count > 0) Text("$count", Modifier.testTag("scheduled-drawer-count").semantics { contentDescription = "$count need you" },
+    val label = LocalOrbitL10n.current.t(Projects.projectNeedYou, mapOf("count" to count))
+    if (count > 0) Text("$count", Modifier.testTag("scheduled-drawer-count").semantics { contentDescription = label },
         color = Color(0xFFFF9500), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
 }
 
@@ -830,8 +844,9 @@ fun ScheduledDrawerCount(count: Int) {
  * beside any count. */
 @Composable
 fun BoxScope.ScheduledRunningDot() {
+    val label = LocalOrbitL10n.current.t(Common.scheduledRunRunning)
     Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape)
-        .testTag("scheduled-drawer-running").semantics { contentDescription = "A scheduled run is running" },
+        .testTag("scheduled-drawer-running").semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {
         Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
     }

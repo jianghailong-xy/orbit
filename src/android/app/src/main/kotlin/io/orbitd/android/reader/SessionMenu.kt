@@ -17,11 +17,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.generated.Macos
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.SessionAction
 import io.orbitd.android.directory.DirectoryDialog
 import io.orbitd.android.directory.DirectorySession
 import io.orbitd.android.directory.SessionActions
 import io.orbitd.android.directory.SessionView
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.Origin
 import io.orbitd.android.navigation.OrbitRoute
@@ -58,11 +61,12 @@ internal fun SessionMenu(session: DirectorySession?, detail: JsonObject?, link: 
     var expanded by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val enabled = session != null
+    val l10n = LocalOrbitL10n.current
     Box(
         modifier = Modifier
             .size(SESSION_HEADER_PILL_HEIGHT)
             .clickable(enabled = enabled, role = Role.Button, onClick = { expanded = true })
-            .semantics { contentDescription = "Session actions" },
+            .semantics { contentDescription = l10n.t(Sessions.transcriptSessionActions) },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -82,47 +86,47 @@ internal fun SessionMenu(session: DirectorySession?, detail: JsonObject?, link: 
             val restorable = writable && session.capabilities?.allows(SessionAction.RESTORE) != false
             val restore = press { actions.restore(session.id, session.title) }
             if (view == SessionView.TRASH) {
-                SessionMenuItem("Settings", R.drawable.ic_settings, onClick = press(settings))
+                SessionMenuItem(l10n.t(Sessions.listSettings), R.drawable.ic_settings, onClick = press(settings))
                 SessionMenuDivider()
-                SessionMenuItem("Move to Open", R.drawable.ic_tray_arrow_up, restorable, onClick = restore)
+                SessionMenuItem(l10n.t(Sessions.listMoveToOpen), R.drawable.ic_tray_arrow_up, restorable, onClick = restore)
                 SessionMenuDivider()
-                SessionMenuItem("Delete Permanently", R.drawable.ic_trash_slash, writable, danger = true,
+                SessionMenuItem(l10n.t(Sessions.listDeletePermanently), R.drawable.ic_trash_slash, writable, danger = true,
                     onClick = press { dialog(DirectoryDialog.Purge(session)) })
             } else {
-                val stops = if (detail?.let(::resolvedRunState) in LIVE) "Stops the current run" else null
-                SessionMenuItem(SharePanelCopy.share, R.drawable.ic_share, onClick = press { dialog(DirectoryDialog.Share(session)) })
-                SessionMenuItem(SharePanelCopy.copyLink, R.drawable.ic_link,
-                    onClick = press { clipboard.setText(AnnotatedString(link)); OrbitToasts.show(SharePanelCopy.linkCopied) })
+                val stops = if (detail?.let(::resolvedRunState) in LIVE) l10n.t(Sessions.transcriptStopsRun) else null
+                SessionMenuItem(SharePanelCopy.share(l10n), R.drawable.ic_share, onClick = press { dialog(DirectoryDialog.Share(session)) })
+                SessionMenuItem(SharePanelCopy.copyLink(l10n), R.drawable.ic_link,
+                    onClick = press { clipboard.setText(AnnotatedString(link)); OrbitToasts.show(SharePanelCopy.linkCopied(l10n)) })
                 if (find != null) {
                     SessionMenuDivider()
-                    SessionMenuItem("Find in session", R.drawable.ic_search, onClick = press(find))
+                    SessionMenuItem(l10n.t(Sessions.consoleFindInSession), R.drawable.ic_search, onClick = press(find))
                 }
                 SessionMenuDivider()
-                SessionMenuItem("Rename…", R.drawable.ic_edit, writable, onClick = press { dialog(DirectoryDialog.Rename(session)) })
+                SessionMenuItem(l10n.t(Sessions.listRename), R.drawable.ic_edit, writable, onClick = press { dialog(DirectoryDialog.Rename(session)) })
                 SessionMenuItem(
-                    title = if (session.pinnedAt == null) "Pin" else "Unpin",
+                    title = l10n.t(if (session.pinnedAt == null) Sessions.listPin else Sessions.listUnpin),
                     icon = if (session.pinnedAt == null) R.drawable.ic_pin else R.drawable.ic_pin_slash,
                     enabled = writable,
                     onClick = press { actions.pin(session.id, session.pinnedAt == null) },
                 )
-                SessionMenuItem("Move…", R.drawable.ic_folder, writable && session.workspace != null,
+                SessionMenuItem(l10n.t(Sessions.folderMoveEllipsis), R.drawable.ic_folder, writable && session.workspace != null,
                     onClick = press { dialog(DirectoryDialog.Move(session)) })
-                SessionMenuItem("Tags…", R.drawable.ic_tag, writable, onClick = press { dialog(DirectoryDialog.Tags(session)) })
-                SessionMenuItem("Settings", R.drawable.ic_settings, onClick = press(settings))
+                SessionMenuItem(l10n.t(Sessions.tagTagsEllipsis), R.drawable.ic_tag, writable, onClick = press { dialog(DirectoryDialog.Tags(session)) })
+                SessionMenuItem(l10n.t(Sessions.listSettings), R.drawable.ic_settings, onClick = press(settings))
                 val task = detail?.string("taskId")
                 val project = detail?.string("projectId")
                 if (task != null || project != null) SessionMenuDivider()
-                if (task != null) SessionMenuItem("Open Task", R.drawable.ic_arrow_up_right,
+                if (task != null) SessionMenuItem(l10n.t(Sessions.transcriptOpenTask), R.drawable.ic_arrow_up_right,
                     onClick = press { open(OrbitRoute(Destination.TASK, task, origin = Origin.LINK)) })
-                else if (project != null) SessionMenuItem("Open Project", R.drawable.ic_arrow_up_right,
+                else if (project != null) SessionMenuItem(l10n.t(Sessions.projectOpenProject), R.drawable.ic_arrow_up_right,
                     onClick = press { open(OrbitRoute(Destination.PROJECT, project, origin = Origin.LINK)) })
                 SessionMenuDivider()
-                if (view == SessionView.COMPLETED) SessionMenuItem("Move to Open", R.drawable.ic_tray_arrow_up, restorable, onClick = restore)
-                else SessionMenuItem("Complete Session", R.drawable.ic_check_circle,
+                if (view == SessionView.COMPLETED) SessionMenuItem(l10n.t(Sessions.listMoveToOpen), R.drawable.ic_tray_arrow_up, restorable, onClick = restore)
+                else SessionMenuItem(l10n.t(Macos.completeSession), R.drawable.ic_check_circle,
                     writable && session.capabilities?.allows(SessionAction.COMPLETE) != false, stops,
                     onClick = press { actions.complete(session.id, session.title, left) })
                 SessionMenuDivider()
-                SessionMenuItem("Move to Trash", R.drawable.ic_trash, writable, stops, danger = true,
+                SessionMenuItem(l10n.t(Sessions.listMoveToTrash), R.drawable.ic_trash, writable, stops, danger = true,
                     onClick = press { actions.trash(session.id, session.title, left) })
             }
         }

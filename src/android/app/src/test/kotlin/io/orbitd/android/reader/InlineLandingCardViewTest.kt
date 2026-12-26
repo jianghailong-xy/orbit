@@ -13,7 +13,14 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.cards.LandingApprovalRevealCard
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.landing.*
+import io.orbitd.android.i18n.LocalOrbitL10n
+import androidx.compose.runtime.CompositionLocalProvider
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
@@ -829,5 +836,94 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:stages:verify").assertTextEquals("✓ Verify 1/1")
         compose.onNodeWithTag("$tag:stages:land").assertTextEquals("○ Land")
         compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+    }
+
+    // ── The reader's language ──────────────────────────────────────────────────────────────────────────────────────────
+
+    private fun render(l10n: OrbitL10n, candidate: ProjectLandingCandidate) {
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                CompositionLocalProvider(LocalOrbitL10n provides l10n) {
+                    OrbitTheme(darkTheme = false) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            InlineLandingCandidateCard(candidate = candidate, onApprove = { null }, onDecline = { _, _, _ -> null },
+                                onCancel = { null }, now = now)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    /** The card in Chinese: every word is the catalog's (`projects.landingCard…`, `landingReview…`), names and shas as they are. */
+    @Test fun theCardReadsInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val tag = "inline-landing:cand-ui-1"
+
+        render(zh, sampleCandidate(LandingCandidateStates.VERIFYING))
+        compose.onNodeWithTag("$tag:title").assertTextEquals("↻ " + zh.t(Projects.landingCardLandingIntoBranch, mapOf("branch" to "main")))
+        compose.onNodeWithTag("$tag:stages:prepare").assertTextEquals("✓ " + zh.t(Projects.landingCardPrepare))
+        compose.onNodeWithTag("$tag:stages:verify").assertTextEquals("↻ " + zh.t(Projects.landingCardVerify) + " 2/3")
+        compose.onNodeWithTag("$tag:steps:s1:kind").assertTextEquals(zh.t(Projects.landingCardShellBadge))
+        compose.onNodeWithTag("$tag:steps:s3:action").assertTextEquals(zh.t(Projects.landingCardWatch) + " ›")
+        compose.onNodeWithTag("$tag:cancel").assertTextEquals(zh.t(Common.cancel))
+
+        render(zh, sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true, verdict = "PASS", gateSummary = "All good."))
+        compose.onNodeWithTag("$tag:stages:land").assertTextEquals("↻ " + zh.t(Projects.landingCardApprove))
+        compose.onNodeWithTag("$tag:policy-agent:verdict").assertTextEquals(zh.t(Projects.landingCardVerdictLabel, mapOf("verdict" to "PASS")))
+        compose.onNodeWithTag("$tag:verified-tree").assertTextEquals("✓ " + zh.t(Projects.landingCardVerifiedTree, mapOf("sha" to "5e5bfca")))
+        compose.onNodeWithTag("$tag:decline").assertTextEquals(zh.t(Projects.landingReviewDeclineEllipsis))
+        compose.onNodeWithTag("$tag:approve").assertTextEquals(zh.t(Projects.landingCardMergeInto, mapOf("branch" to "main")))
+        assertNotEquals("Merge into main", zh.t(Projects.landingCardMergeInto, mapOf("branch" to "main")))
+
+        val fastStep = sampleSteps(allPassed = true)[0].copy(
+            id = "fc1",
+            status = LandingPlanStepStatuses.FAST_CARRIED,
+            originalReceiptBaseSha = "1111111222222233333333444444445555555566",
+        )
+        val baseQueued = sampleCandidate(LandingCandidateStates.QUEUED_TO_LAND, allPassed = true, verdict = "PASS")
+        render(zh, baseQueued.copy(
+            queuePosition = 2,
+            queuedBy = "OWNER",
+            fastCarried = true,
+            fastCarryFromBaseSha = "1111111222222233333333444444445555555566",
+            baseSha = "aaaaaaabbbbbbbcccccccddddddddeeeeeeeffff",
+            candidatePatchDigest = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+            approvalCarried = true,
+            plan = baseQueued.plan!!.copy(steps = listOf(fastStep)),
+        ))
+        compose.onNodeWithTag("$tag:status").assertTextEquals(zh.t(Projects.landingCardApprovedQueuedPos, mapOf("position" to "2")))
+        compose.onNodeWithTag("$tag:queued-banner").assertTextEquals(zh.t(Projects.landingCardApprovedQueuedSubtitle, mapOf("branch" to "main")))
+        compose.onNodeWithTag("$tag:approval-carried").assertTextEquals(zh.t(Projects.landingCardApprovalCarriedDigest, mapOf("digest" to "abcdef01")))
+
+        render(zh, sampleCandidate(LandingCandidateStates.LANDED, allPassed = true, verdict = "PASS", gateSummary = "All receipts verified."))
+        compose.onNodeWithTag("$tag:title").assertTextEquals("✓ " + zh.t(Projects.landingCardLandedIntoBranchSha, mapOf("branch" to "main", "sha" to "3f1c2a9")))
+        compose.onNodeWithTag("$tag:summary").assertTextContains(zh.t(Projects.mergeTaskCount, mapOf("count" to 4)), substring = true)
+        compose.onNodeWithTag("$tag:expand").assertTextEquals(zh.t(Projects.landingCardExpand) + " ⌄")
+    }
+
+    /** The calls the card draws from, in Chinese: the stage chips, the tally, the spans and the seal. */
+    @Test fun theCardsLinesReadInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val landed = sampleCandidate(LandingCandidateStates.LANDED, allPassed = true, verdict = "PASS")
+        assertEquals(listOf("✓ " + zh.t(Projects.landingCardShellCount, mapOf("count" to "2")),
+            "✓ " + zh.t(Projects.landingCardAgentCountScreenshots, mapOf("agents" to "1", "count" to 2)),
+            zh.t(Projects.landingCardSkippedChecks, mapOf("checks" to "Postgres suite"))).joinToString(" · "),
+            InlineLandingCalls.compactReceiptSummary(landed, zh))
+        assertEquals("✓ 2 Shell · ✓ 1 Agent (2 screenshots) · Skipped: Postgres suite", InlineLandingCalls.compactReceiptSummary(landed))
+        val signed = landed.copy(plan = landed.plan!!.copy(explicitlySkipped = emptyList()))
+        assertEquals("✓ 2 Shell · ✓ 1 Agent (2 screenshots) · Policy Agent signed PASS", InlineLandingCalls.compactReceiptSummary(signed))
+        assertTrue(InlineLandingCalls.compactReceiptSummary(signed, zh).endsWith(zh.t(Projects.landingCardPolicySigned, mapOf("verdict" to "PASS"))))
+        assertEquals(zh.t(Sessions.transcriptSpanMinutesSeconds, mapOf("minutes" to "2", "seconds" to "14")),
+            InlineLandingCalls.durationLabel("2026-12-07T14:00:00Z", "2026-12-07T14:02:14Z", now, zh))
+        assertEquals("2m 14s", InlineLandingCalls.durationLabel("2026-12-07T14:00:00Z", "2026-12-07T14:02:14Z", now))
+        assertEquals("1h 2m", InlineLandingCalls.durationLabel("2026-12-07T13:00:00Z", "2026-12-07T14:02:14Z", now))
+        assertEquals("34s", InlineLandingCalls.durationLabel("2026-12-07T14:00:00Z", "2026-12-07T14:00:34Z", now))
+        val stages = InlineLandingCalls.stages(sampleCandidate(LandingCandidateStates.AWAITING_OWNER, verdict = "PASS"), zh)
+        assertEquals(listOf(Projects.landingCardPrepare, Projects.landingCardPlan).map { zh.t(it) }, stages.take(2).map { it.label })
+        assertEquals(zh.t(Projects.landingCardApprove), stages.last().label)
+        assertEquals("◆ " + zh.t(Projects.mergeRecoveryReadyToMerge, mapOf("branch" to "main")),
+            InlineLandingCalls.compactTitle(sampleCandidate(LandingCandidateStates.AWAITING_OWNER), zh))
     }
 }

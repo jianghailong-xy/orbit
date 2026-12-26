@@ -1,5 +1,8 @@
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { routeId } from './idCodec';
 import type { ProjectDependencyGraphResponse } from './projectDependencyGraph';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A turn Orbit opened in a conversation — a fact told to a coordinator, a watch or a background job
@@ -65,26 +68,26 @@ export function replyGist(text: string): string {
     .trim();
 }
 
-const CATEGORY_WORDS: ReadonlyArray<[ExchangeCategory, string, string]> = [
-  ['evidence', 'evidence', 'evidence'],
-  ['ready', 'can start', 'can start'],
-  ['project', 'project update', 'project updates'],
-  ['watch', 'watch', 'watches'],
-  ['job', 'background job', 'background jobs'],
-  ['notice', 'run notice', 'run notices'],
-  ['message', 'message', 'messages'],
-  ['reply', 'reply', 'replies'],
-];
+const CATEGORY_KEYS = [
+  ['evidence', 'sessions.exchangeKindEvidence'],
+  ['ready', 'sessions.exchangeKindReady'],
+  ['project', 'sessions.exchangeKindProject'],
+  ['watch', 'sessions.exchangeKindWatch'],
+  ['job', 'sessions.exchangeKindJob'],
+  ['notice', 'sessions.exchangeKindNotice'],
+  ['message', 'sessions.exchangeKindMessage'],
+  ['reply', 'sessions.exchangeKindReply'],
+] as const satisfies ReadonlyArray<readonly [ExchangeCategory, string]>;
 
 /** What a group holds, counted by kind: `3 evidence, 1 can start, 2 watches`. */
-export function exchangeKinds(exs: readonly Pick<OrbitExchangeSummary, 'category'>[]): string {
-  return CATEGORY_WORDS.flatMap(([category, one, many]) => {
-    const n = exs.filter((e) => e.category === category).length;
-    return n ? [`${n} ${n === 1 ? one : many}`] : [];
-  }).join(', ');
+export function exchangeKinds(exs: readonly Pick<OrbitExchangeSummary, 'category'>[], t: TranslateFn = englishT): string {
+  return CATEGORY_KEYS.flatMap(([category, key]) => {
+    const count = exs.filter((e) => e.category === category).length;
+    return count ? [t(key, { count })] : [];
+  }).join(t('sessions.transcriptListSeparator'));
 }
 
-export const OTHER_BRANCH_TITLE = 'Not about a task';
+export const OTHER_BRANCH_TITLE = englishT('sessions.exchangeNotAboutTask');
 
 /**
  * What the console knows that places an exchange in the tree: which task a session runs, which
@@ -124,6 +127,7 @@ export interface ExchangeBranch<E> {
 export function buildExchangeTree<E extends Pick<OrbitExchangeSummary, 'target'>>(
   exchanges: readonly E[],
   lookup: ExchangeTreeLookup,
+  t: TranslateFn = englishT,
 ): ExchangeBranch<E>[] | null {
   const branches = new Map<string, ExchangeBranch<E>>();
   const order: string[] = [];
@@ -150,7 +154,7 @@ export function buildExchangeTree<E extends Pick<OrbitExchangeSummary, 'target'>
   const roots: ExchangeBranch<E>[] = [];
   for (const key of order) {
     const branch = branches.get(key)!;
-    if (!branch.title) branch.title = `Task ${(routeId(branch.taskId!) ?? branch.taskId!).slice(-8)}`;
+    if (!branch.title) branch.title = t('sessions.exchangeTaskShort', { id: (routeId(branch.taskId!) ?? branch.taskId!).slice(-8) });
     // The prerequisite that came first in the group, never the task itself or one placed under it.
     const prerequisites = lookup.upstreamOf(branch.taskId!).map(idKey);
     const up = order
@@ -159,7 +163,7 @@ export function buildExchangeTree<E extends Pick<OrbitExchangeSummary, 'target'>
     if (up) branches.get(up)!.children.push(branch);
     else roots.push(branch);
   }
-  if (other.length) roots.push({ key: 'other', taskId: null, title: OTHER_BRANCH_TITLE, exchanges: other, children: [] });
+  if (other.length) roots.push({ key: 'other', taskId: null, title: t('sessions.exchangeNotAboutTask'), exchanges: other, children: [] });
   return roots;
 }
 

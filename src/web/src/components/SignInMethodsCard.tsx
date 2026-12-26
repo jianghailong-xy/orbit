@@ -9,6 +9,7 @@ import {
   googleReturnError,
   startGoogleLink,
 } from '../lib/googleLink';
+import { englishTranslator, renderSegments, useLocale } from '../lib/locale';
 import { meQuery, type Me, type SignInMethods } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
@@ -17,14 +18,14 @@ import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { useConfirm } from './ui/ConfirmDialog';
 
-export const SIGN_IN_METHODS_TITLE = 'Sign-in methods';
-export const CONNECT_GOOGLE = 'Connect Google';
-export const DISCONNECT_GOOGLE = 'Disconnect';
+export const SIGN_IN_METHODS_TITLE = englishTranslator.t('settings.signInMethods');
+export const CONNECT_GOOGLE = englishTranslator.t('settings.connectGoogle');
+export const DISCONNECT_GOOGLE = englishTranslator.t('settings.disconnect');
 /** The Password row's button; it opens the Change password dialog. */
-export const CHANGE_PASSWORD_BUTTON = 'Change';
+export const CHANGE_PASSWORD_BUTTON = englishTranslator.t('settings.changeAction');
 /** Why Disconnect is off for an account without a password (GOOGLE_UNLINK_WOULD_LOCK_OUT). */
-export const GOOGLE_ONLY_WAY_IN = 'Google is the only way you sign in. Ask an administrator to set a password before disconnecting it.';
-export const GOOGLE_OFF = 'Google sign-in is turned off on this server.';
+export const GOOGLE_ONLY_WAY_IN = englishTranslator.t('settings.googleOnlyWayIn');
+export const GOOGLE_OFF = englishTranslator.t('settings.googleOff');
 
 /**
  * The profile page's Sign-in methods (docs/google-sign-in-design.md §5.3, §5.4, §8.1): whether the
@@ -37,6 +38,7 @@ export const GOOGLE_OFF = 'Google sign-in is turned off on this server.';
  * Password row alone.
  */
 export function SignInMethodsCard({ me }: { me: Me | undefined }) {
+  const { t, segments } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const methods = useQuery(authMethodsQuery());
@@ -53,21 +55,21 @@ export function SignInMethodsCard({ me }: { me: Me | undefined }) {
 
   const connect = useMutation({
     mutationFn: () => startGoogleLink(),
-    onError: (e: Error) => message.error("Couldn't connect Google", e.message),
+    onError: (e: Error) => message.error(t('settings.googleConnectFailed'), e.message),
   });
   const finish = useMutation({
     mutationFn: (ticket: string) => confirmGoogleLink(ticket),
     onSuccess: ({ signInMethods }) => {
       adopt(signInMethods);
-      message.success('Google connected', signInMethods.google?.email);
+      message.success(t('settings.googleConnected'), signInMethods.google?.email);
     },
-    onError: (e: Error) => message.error("Couldn't connect Google", e.message),
+    onError: (e: Error) => message.error(t('settings.googleConnectFailed'), e.message),
   });
   const disconnect = useMutation({
     mutationFn: () => api<{ signInMethods: SignInMethods }>('/auth/google/link', { method: 'DELETE' }),
     onSuccess: ({ signInMethods }) => {
       adopt(signInMethods);
-      message.success('Google disconnected');
+      message.success(t('settings.googleDisconnected'));
     },
   });
 
@@ -86,9 +88,9 @@ export function SignInMethodsCard({ me }: { me: Me | undefined }) {
       finish.mutate(ticket);
     } else {
       sessionStorage.removeItem(GOOGLE_LINK_VERIFIER_KEY);
-      message.error("Couldn't connect Google", googleReturnError(failed!));
+      message.error(t('settings.googleConnectFailed'), googleReturnError(failed!));
     }
-  }, [ticket, failed, params, setParams, finish, message]);
+  }, [ticket, failed, params, setParams, finish, message, t]);
 
   if (!me) return null;
   // A server that predates Google sign-in says nothing: the account has a password and nothing else.
@@ -99,9 +101,9 @@ export function SignInMethodsCard({ me }: { me: Me | undefined }) {
 
   const askDisconnect = () =>
     void confirm({
-      title: 'Disconnect Google?',
-      description: `You won't be able to sign in with ${google?.email} any more. You can connect it again later.`,
-      confirmText: DISCONNECT_GOOGLE,
+      title: t('settings.disconnectGoogleTitle'),
+      description: t('settings.disconnectGoogleDetail', { email: google?.email ?? '' }),
+      confirmText: t('settings.disconnect'),
       danger: true,
       onConfirm: () => disconnect.mutateAsync(),
       returnFocus: disconnectButton,
@@ -112,38 +114,38 @@ export function SignInMethodsCard({ me }: { me: Me | undefined }) {
   if (methods.isPending) {
     // Whether Google sign-in is on is not known yet: nothing is offered, and it is not called off.
   } else if (!googleOn) {
-    note = GOOGLE_OFF;
+    note = t('settings.googleOff');
   } else if (google) {
-    if (!signIn.password) note = GOOGLE_ONLY_WAY_IN;
+    if (!signIn.password) note = t('settings.googleOnlyWayIn');
     action = (
       <Button ref={disconnectButton} disabled={!signIn.password} onClick={askDisconnect}>
-        {DISCONNECT_GOOGLE}
+        {t('settings.disconnect')}
       </Button>
     );
   } else {
     action = (
       <Button loading={connect.isPending || finish.isPending} onClick={() => connect.mutate()}>
-        {CONNECT_GOOGLE}
+        {t('settings.connectGoogle')}
       </Button>
     );
   }
 
   return (
-    <Card title={SIGN_IN_METHODS_TITLE} className="profile-signin">
+    <Card title={t('settings.signInMethods')} className="profile-signin">
       <div className="signin-method" data-method="password">
         <div className="signin-method-text">
-          <div className="signin-method-name">Password</div>
+          <div className="signin-method-name">{t('settings.passwordLabel')}</div>
           <div className="signin-method-detail">
-            {signIn.password
-              ? 'You can sign in with your email and password.'
-              : 'No password is set: you sign in with Google. An administrator can set one for you.'}
+            {signIn.password ? t('settings.passwordSetDetail') : t('settings.passwordNotSetDetail')}
           </div>
         </div>
         <div className="signin-method-actions">
-          <Badge tone={signIn.password ? 'success' : 'default'}>{signIn.password ? 'Set' : 'Not set'}</Badge>
+          <Badge tone={signIn.password ? 'success' : 'default'}>
+            {signIn.password ? t('settings.statusSet') : t('settings.statusNotSet')}
+          </Badge>
           {signIn.password && (
             <Button ref={changeButton} onClick={() => setChanging(true)}>
-              {CHANGE_PASSWORD_BUTTON}
+              {t('settings.changeAction')}
             </Button>
           )}
         </div>
@@ -153,13 +155,11 @@ export function SignInMethodsCard({ me }: { me: Me | undefined }) {
           <div className="signin-method-text">
             <div className="signin-method-name">Google</div>
             <div className="signin-method-detail">
-              {google ? (
-                <>
-                  Connected as <strong>{google.email}</strong>
-                </>
-              ) : (
-                'Not connected'
-              )}
+              {google
+                ? renderSegments(segments('settings.googleConnectedAs', { email: google.email }), {
+                    0: (c) => <strong>{c}</strong>,
+                  })
+                : t('settings.notConnected')}
             </div>
             {note && <div className="signin-method-note">{note}</div>}
           </div>

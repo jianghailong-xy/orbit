@@ -1,5 +1,7 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.JsonArray
@@ -304,15 +306,15 @@ object MachineSetup {
         return "$dir$separator$name"
     }
 
-    fun folderVerdict(probe: DirProbe, machine: String): FolderVerdict {
+    fun folderVerdict(probe: DirProbe, machine: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): FolderVerdict {
         fun refused(text: String) = FolderVerdict(FolderVerdict.Tone.BAD, text, text, usable = false)
-        if (!probe.error.isNullOrEmpty()) return refused(MachineSetupCopy.setupCouldNotCheck(machine, probe.error))
-        if (!probe.exists) return refused(MachineSetupCopy.setupNoSuchDirectory(machine))
-        if (!probe.isDir) return refused(MachineSetupCopy.setupNotADirectory(machine))
-        val short = if (probe.isGit) MachineSetupCopy.setupGit(probe.branch) else MachineSetupCopy.SETUP_NOT_GIT
+        if (!probe.error.isNullOrEmpty()) return refused(MachineSetupCopy.setupCouldNotCheck(machine, probe.error, l10n))
+        if (!probe.exists) return refused(MachineSetupCopy.setupNoSuchDirectory(machine, l10n))
+        if (!probe.isDir) return refused(MachineSetupCopy.setupNotADirectory(machine, l10n))
+        val short = if (probe.isGit) MachineSetupCopy.setupGit(probe.branch, l10n) else MachineSetupCopy.notGit(l10n = l10n)
         return FolderVerdict(
             tone = if (probe.isGit) FolderVerdict.Tone.OK else FolderVerdict.Tone.WARN,
-            text = MachineSetupCopy.SETUP_FOUND_PREFIX + short,
+            text = MachineSetupCopy.foundPrefix(l10n = l10n) + short,
             short = short,
             usable = true,
         )
@@ -322,19 +324,19 @@ object MachineSetup {
      * What the folder step's name finds at `<root>/<name>`, asked before anything is sent. Nothing there is a new folder, made as the
      * session starts; a directory is used as it stands, read as any folder is; a file can't become one.
      */
-    fun newFolderVerdict(probe: DirProbe, machine: String): FolderVerdict {
+    fun newFolderVerdict(probe: DirProbe, machine: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): FolderVerdict {
         fun refused(text: String) = FolderVerdict(FolderVerdict.Tone.BAD, text, text, usable = false)
-        if (!probe.error.isNullOrEmpty()) return refused(MachineSetupCopy.setupCouldNotCheck(machine, probe.error))
+        if (!probe.error.isNullOrEmpty()) return refused(MachineSetupCopy.setupCouldNotCheck(machine, probe.error, l10n))
         if (!probe.exists) {
             return FolderVerdict(
                 FolderVerdict.Tone.OK,
-                MachineSetupCopy.SETUP_NEW_FOLDER_META,
-                MachineSetupCopy.SETUP_NEW_FOLDER_DONE,
+                MachineSetupCopy.newFolderMeta(l10n = l10n),
+                MachineSetupCopy.newFolderDone(l10n = l10n),
                 usable = true,
             )
         }
-        if (!probe.isDir) return refused(MachineSetupCopy.setupNewFolderIsFile(machine))
-        return folderVerdict(probe, machine)
+        if (!probe.isDir) return refused(MachineSetupCopy.setupNewFolderIsFile(machine, l10n))
+        return folderVerdict(probe, machine, l10n)
     }
 
     /** What Create workspace makes the workspace in on that answer: a new folder while nothing is there, else the directory that is, sent by its path. */
@@ -413,24 +415,25 @@ object MachineSetup {
         machine: String,
         managedSetup: String? = null,
         pathHintRoot: String? = null,
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN),
     ): FolderLine {
         // Why the last Create workspace was refused stands in for the rest until the next try.
-        if (createError != null) return FolderLine.Verdict(MachineSetupCopy.setupCreateFailed(createError), FolderVerdict.Tone.BAD)
+        if (createError != null) return FolderLine.Verdict(MachineSetupCopy.setupCreateFailed(createError, l10n), FolderVerdict.Tone.BAD)
         if (folder.isEmpty()) {
-            return FolderLine.Meta(pathHintRoot?.let { MachineSetupCopy.setupFolderOrPathHint(it.trimEnd('/', '\\')) } ?: MachineSetupCopy.SETUP_FOLDER_HINT)
+            return FolderLine.Meta(pathHintRoot?.let { MachineSetupCopy.setupFolderOrPathHint(it.trimEnd('/', '\\'), l10n) } ?: MachineSetupCopy.folderHint(l10n = l10n))
         }
         val fullPath = isFolderPath(folder)
-        if (!fullPath && !isValidNewFolder(folder)) return FolderLine.Verdict(MachineSetupCopy.SETUP_NEW_FOLDER_INVALID, FolderVerdict.Tone.BAD)
+        if (!fullPath && !isValidNewFolder(folder)) return FolderLine.Verdict(MachineSetupCopy.newFolderInvalid(l10n = l10n), FolderVerdict.Tone.BAD)
         if (managedSetup != null) {
-            return FolderLine.Meta(if (fullPath) MachineSetupCopy.setupPathUnchecked(machine) else ManagedRunner.Setup.FOLDER_UNCHECKED.getValue(managedSetup))
+            return FolderLine.Meta(if (fullPath) MachineSetupCopy.setupPathUnchecked(machine, l10n) else ManagedRunner.Setup.folderUnchecked(managedSetup, l10n))
         }
         if (found != null) {
             // A full path must already be there: it says what it found, or that nothing is.
-            if (fullPath) return folderVerdict(found, machine).let { FolderLine.Verdict(it.text, it.tone) }
-            val verdict = newFolderVerdict(found, machine)
+            if (fullPath) return folderVerdict(found, machine, l10n).let { FolderLine.Verdict(it.text, it.tone) }
+            val verdict = newFolderVerdict(found, machine, l10n)
             // Nothing there yet reads as a note; anything there, or a check that failed, says what it is.
             return if (found.exists || !verdict.usable) FolderLine.Verdict(verdict.text, verdict.tone)
-            else FolderLine.Meta(MachineSetupCopy.SETUP_NEW_FOLDER_WITH_WORKSPACE)
+            else FolderLine.Meta(MachineSetupCopy.newFolderWithWorkspace(l10n = l10n))
         }
         return if (unanswered) FolderLine.NoAnswer else FolderLine.Checking
     }
@@ -466,10 +469,10 @@ object MachineSetup {
     fun shownName(edited: String?, folder: String): String = edited ?: folder
 
     /** The line under the Name field, and whether it is a refusal. */
-    fun nameLine(edited: String?): Pair<String, Boolean> = when {
-        edited != null && edited.trim().isEmpty() -> MachineSetupCopy.SETUP_NAME_EMPTY to true
-        edited != null -> MachineSetupCopy.SETUP_NAME_EDITED to false
-        else -> MachineSetupCopy.SETUP_NAME_HINT to false
+    fun nameLine(edited: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): Pair<String, Boolean> = when {
+        edited != null && edited.trim().isEmpty() -> MachineSetupCopy.nameEmpty(l10n = l10n) to true
+        edited != null -> MachineSetupCopy.nameEdited(l10n = l10n) to false
+        else -> MachineSetupCopy.nameHint(l10n = l10n) to false
     }
 
     /** Whether Create workspace can be pressed: a folder found usable, a name, a machine that can check and make folders, nothing out. */

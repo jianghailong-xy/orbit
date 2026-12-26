@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DINGTALK_APP_PERMISSIONS, DINGTALK_CONSOLE_URL, type DingTalkAppChange, type DingTalkAppConnect, type DingTalkAppSettings, type DingTalkIntegration,
+  DINGTALK_APP_PERMISSIONS, DINGTALK_CONSOLE_URL, formatUiDate, type DingTalkAppChange, type DingTalkAppConnect, type DingTalkAppSettings, type DingTalkIntegration,
 } from '@orbit/shared';
 import { ApiError } from '../api';
 
@@ -153,7 +153,7 @@ describe('Settings → Integrations → DingTalk', () => {
     await open();
     expect(badge()).toBe('Not connected');
     expect(alerts()).toHaveLength(1);
-    expect(alerts()[0]).toContain(`DingTalk error x: no such pair. Orbit tries again at ${new Date('2099-01-01T00:00:00.000Z').toLocaleString()}.`);
+    expect(alerts()[0]).toContain(`DingTalk error x: no such pair. Orbit tries again at ${formatUiDate(new Date('2099-01-01T00:00:00.000Z'), 'en', { dateStyle: 'medium', timeStyle: 'short' })}.`);
     expect(card('Your app')!.textContent).toContain('None received yet');
   });
 

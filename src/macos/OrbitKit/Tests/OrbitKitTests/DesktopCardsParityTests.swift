@@ -30,22 +30,21 @@ final class DesktopCardsParityTests: XCTestCase {
 
     func testHeadingsAndButtonsAreWebs() throws {
         let web = try source("src/web/src/components/ApprovalPanel.tsx")
-        for template in ["`🧩 Confirm: create ${batch.taskCount ?? 0} task${batch.taskCount === 1 ? '' : 's'}?`",
-                         "`🔗 Confirm: restructure dependencies in ${dag.preview.listTitle ?? 'this list'}?`",
-                         "`📁 Confirm: create project “${create.title}”?`",
-                         "`🚧 Confirm: this no longer blocks ${blocker.projectTitle || 'the project'}?`",
-                         "`⏭ Confirm: land ${skipCheck.taskTitle || 'this task'} without the merge check?`",
-                         "`🗑 Confirm: delete ${deleting.noun} “${deleting.name || `this ${deleting.noun}`}”?`",
-                         "`⚙️ Confirm: ${writing.creating ? 'create' : 'change'} workspace “${writing.name || 'this workspace'}”?`",
-                         "`🔌 Confirm: ${provider.verb} provider${provider.name ? ` “${provider.name}”` : ''}?`",
-                         "'\(DesktopCards.plan)'", "'\(DesktopCards.createTask)'", "'\(DesktopCards.approve)'",
-                         "'\(DesktopCards.chat)'", "'\(DesktopCards.reject)'", ">\(DesktopCards.alwaysAllowRemembers)<",
-                         "\n            \(DesktopCards.alwaysAllow)\n",
-                         "const MAX_SHOWN_RULES = \(DesktopCards.maxShownRules);",
-                         ">\(DesktopCards.edgesWritten)<", ">\(DesktopCards.alreadySo)<", ">\(DesktopCards.changesState)<"] {
-            XCTAssertTrue(web.contains(template), "ApprovalPanel.tsx no longer says \(template)")
+        let swift = try source("src/macos/OrbitKit/Sources/OrbitKit/App/DesktopCards.swift")
+        let keys = ["approvalBatchConfirm", "approvalDagConfirm", "approvalCreateProjectConfirm",
+                    "approvalBlockerConfirm", "approvalSkipConfirm", "approvalDeleteRunnerConfirm",
+                    "approvalDeleteWorkspaceConfirm", "approvalWorkspaceCreateConfirm", "approvalWorkspaceChangeConfirm",
+                    "approvalProviderAddConfirm", "approvalProviderAddNamedConfirm", "approvalProviderChangeConfirm",
+                    "approvalProviderChangeNamedConfirm", "approvalProviderDeleteConfirm", "approvalProviderDeleteNamedConfirm",
+                    "approvalPlanConfirm", "approvalCreateTaskConfirm", "approvalApprove", "approvalChatEmoji", "approvalReject",
+                    "approvalAlwaysAllowRemembers", "approvalAlwaysAllow", "approvalDagEdgesWritten", "approvalDagAlreadySo", "approvalDagChanges"]
+        for key in keys {
+            XCTAssertTrue(web.contains("'sessions.\(key)'"), "Web must use \(key)")
+            XCTAssertTrue(swift.contains("S.\(key)"), "Swift must use \(key)")
         }
-        XCTAssertTrue(try source("src/web/src/lib/conditions.ts").contains("'\(DesktopCards.createConditionTask)'"))
+        XCTAssertTrue(web.contains("const MAX_SHOWN_RULES = \(DesktopCards.maxShownRules);"))
+        XCTAssertTrue(try source("src/web/src/lib/conditions.ts").contains("'projects.conditionCreateTaskHeading'"))
+        XCTAssertTrue(swift.contains("OrbitL10n.Projects.conditionCreateTaskHeading"))
 
         XCTAssertEqual(DesktopCards.batch(6), "🧩 Confirm: create 6 tasks?")
         XCTAssertEqual(DesktopCards.batch(1), "🧩 Confirm: create 1 task?")
@@ -97,7 +96,7 @@ final class DesktopCardsParityTests: XCTestCase {
                                      DagStateChange(title: "t2", from: "READY", to: "BLOCKED")])
         XCTAssertEqual(DesktopCards.impact(dag).map(\.tone), [.run, .block])
         XCTAssertEqual(DesktopCards.impact(dag).map(\.text),
-                       ["1 task become runnable — these start on the next sweep", "2 tasks stop being runnable"])
+                       ["1 task becomes runnable — these start on the next sweep", "2 tasks stop being runnable"])
     }
 
     func testANewProjectSaysWhoCoordinatesItAndCarriesItsBrief() throws {
@@ -119,11 +118,11 @@ final class DesktopCardsParityTests: XCTestCase {
         XCTAssertEqual([task.brief, task.coordinatorLine], ["", ""])
 
         let web = try source("src/web/src/components/ApprovalPanel.tsx")
-        for words in ["\"\(bound)\"", "`This session coordinates ${projectTitle} and stays with it. `",
-                      "Approving creates this project and opens a new coordinator session${workspaceName ? ` in ${workspaceName}` : ''}.`",
-                      "createFoldLabel('brief', ", "{subagent ? `Agent · ${subagent}` : 'Agent'}"] {
-            XCTAssertTrue(web.contains(words), "ApprovalPanel.tsx no longer says \(words)")
+        for key in ["approvalCreateCoordinatorBind", "approvalCreateCoordinatorStays", "approvalCreateCoordinatorNewIn",
+                    "approvalCreateCoordinatorNew", "approvalAgentNamed", "approvalAgent"] {
+            XCTAssertTrue(web.contains("'sessions.\(key)'"), "Web must use \(key)")
         }
+        XCTAssertTrue(web.contains("createFoldLabel('brief', "))
     }
 
     /// The Mac draws these cards whole; only the ones web's desktop previews keep a sheet.

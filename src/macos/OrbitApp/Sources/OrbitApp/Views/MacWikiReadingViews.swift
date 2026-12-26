@@ -12,6 +12,7 @@ import OrbitKit
 // MARK: - Document page
 
 struct MacWikiDocPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     let doc: WikiDoc
@@ -69,7 +70,7 @@ struct MacWikiDocPage: View {
                         .padding(.top, 10)
                         .accessibilityAddTraits(.isHeader)
                     WikiTagFlow(tags: [WikiTag(text: doc.category?.title ?? doc.category?.key ?? "", category: true)]
-                        + WikiDocLogic.tags(doc).map { WikiTag(text: $0, category: false) })
+                        + WikiDocLogic.tags(doc, l10n: l10n).map { WikiTag(text: $0, category: false) })
                         .padding(.top, 12)
                     updatedLine
                         .padding(.top, 10)
@@ -138,7 +139,7 @@ struct MacWikiDocPage: View {
     }
 
     private var crumbItems: [MacWikiCrumb.Item] {
-        var items = [MacWikiCrumb.Item(WikiCopy.title) { model.nav.popToRoot() }]
+        var items = [MacWikiCrumb.Item(WikiCopy.title(l10n)) { model.nav.popToRoot() }]
         if let cat = doc.category?.title, !cat.isEmpty {
             items.append(MacWikiCrumb.Item(cat) { actions.openBrowse() })
         }
@@ -161,9 +162,9 @@ struct MacWikiDocPage: View {
     private var updatedLine: some View {
         if doc.written {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(WikiDocLogic.updatedParts(doc).joined(separator: " · "))
+                Text(WikiDocLogic.updatedParts(doc, l10n: l10n).joined(separator: " · "))
                     .foregroundStyle(OrbitTokens.Palette.text3)
-                if let warn = WikiDocLogic.updatedWarn(doc) {
+                if let warn = WikiDocLogic.updatedWarn(doc, l10n: l10n) {
                     Text("· \(warn)").foregroundStyle(OrbitTokens.Palette.warningSolid)
                 }
             }
@@ -174,8 +175,8 @@ struct MacWikiDocPage: View {
                 Image(systemName: "clock")
                     .font(.orbitSubtext)
                     .foregroundStyle(OrbitTokens.Palette.text2)
-                (Text(WikiDocCopy.notWritten).bold() + Text(" ")
-                    + Text(WikiDocLogic.notWrittenNote(written: written?.written, total: written?.total)))
+                (Text(WikiDocCopy.notWritten(l10n)).bold() + Text(" ")
+                    + Text(WikiDocLogic.notWrittenNote(written: written?.written, total: written?.total, l10n: l10n)))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .fixedSize(horizontal: false, vertical: true)
@@ -196,24 +197,24 @@ struct MacWikiDocPage: View {
                 .foregroundStyle(OrbitTokens.Palette.warningSolid)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 8) {
-                (Text(WikiDocCopy.needsReview).bold().foregroundColor(OrbitTokens.Palette.warningSolid)
-                    + Text(" · ") + Text(WikiDocLogic.needsReviewText(doc)))
+                (Text(WikiDocCopy.needsReview(l10n)).bold().foregroundColor(OrbitTokens.Palette.warningSolid)
+                    + Text(" · ") + Text(WikiDocLogic.needsReviewText(doc, l10n: l10n)))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
                     WikiFlowLayout(spacing: 8) {
-                        ForEach(WikiDocLogic.legend(doc), id: \.mark) { item in
+                        ForEach(WikiDocLogic.legend(doc, l10n: l10n), id: \.mark) { item in
                             HStack(spacing: 4) {
                                 WikiDocMarkLabel(mark: item.mark)
-                                Text(WikiArticleCopy.count(item.count))
+                                Text(WikiArticleCopy.count(item.count, l10n: l10n))
                                     .font(.orbitNote)
                                     .foregroundStyle(OrbitTokens.Palette.text2)
                             }
                         }
                     }
                     Spacer(minLength: 8)
-                    Button(WikiDocCopy.nextMarked) {
+                    Button(WikiDocCopy.nextMarked(l10n)) {
                         let rows = markedRows
                         guard !rows.isEmpty else { return }
                         let row = rows[nextMark % rows.count]
@@ -236,20 +237,20 @@ struct MacWikiDocPage: View {
     /// Desktop `.wk-dc-scope`: 2-column key-value card (`104pt` label + flexible value), expanded like web desktop.
     private var scopeCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            scopeRow(WikiDocCopy.question) {
+            scopeRow(WikiDocCopy.question(l10n)) {
                 Text(doc.question ?? "")
                     .font(.orbitListSubtitle.weight(.semibold))
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let audience = doc.audience, !audience.isEmpty {
-                scopeRow(WikiDocCopy.writtenFor) { scopeBullets(audience) }
+                scopeRow(WikiDocCopy.writtenFor(l10n)) { scopeBullets(audience) }
             }
             if let covers = doc.scopeIn, !covers.isEmpty {
-                scopeRow(WikiDocCopy.covers) { scopeBullets(covers) }
+                scopeRow(WikiDocCopy.covers(l10n)) { scopeBullets(covers) }
             }
             if let out = doc.scopeOut, !out.isEmpty {
-                scopeRow(WikiDocCopy.notCovered) {
+                scopeRow(WikiDocCopy.notCovered(l10n)) {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(Array(out.enumerated()), id: \.offset) { _, line in
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -317,7 +318,7 @@ struct MacWikiDocPage: View {
                             Button {
                                 actions.seeChanges?(sec)
                             } label: {
-                                Text(WikiChatCopy.sectionUpdated)
+                                Text(WikiChatCopy.sectionUpdated(l10n))
                                     .font(.orbitBadge.weight(.semibold))
                                     .foregroundStyle(OrbitTokens.Palette.brand)
                                     .padding(.horizontal, 7)
@@ -327,7 +328,7 @@ struct MacWikiDocPage: View {
                             .buttonStyle(.plain)
                         }
                         if sec.stale == true {
-                            Label(WikiDocCopy.rewritePending, systemImage: "arrow.triangle.2.circlepath")
+                            Label(WikiDocCopy.rewritePending(l10n), systemImage: "arrow.triangle.2.circlepath")
                                 .font(.orbitBadge.weight(.medium))
                                 .foregroundStyle(OrbitTokens.Palette.text2)
                                 .padding(.horizontal, 8)
@@ -349,14 +350,14 @@ struct MacWikiDocPage: View {
                     .accessibilityAddTraits(.isHeader)
 
                     if would.contains(WikiChatLogic.sectionID(doc: doc.slug, key: sec.key)) {
-                        Label(WikiChatCopy.cardWouldRewrite, systemImage: "pencil.line")
+                        Label(WikiChatCopy.cardWouldRewrite(l10n), systemImage: "pencil.line")
                             .font(.orbitBadge.weight(.semibold))
                             .foregroundStyle(OrbitTokens.Palette.brand)
                             .padding(.top, 4)
                     }
 
                     if sec.written == false {
-                        Text(WikiDocCopy.sectionNotWritten)
+                        Text(WikiDocCopy.sectionNotWritten(l10n))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                             .padding(.top, 6)
@@ -421,7 +422,8 @@ struct MacWikiDocPage: View {
                 notes: notes,
                 openNote: openNote?.n,
                 quoted: quoted,
-                added: added[section.key] ?? []
+                added: added[section.key] ?? [],
+                l10n: l10n
             )
             let renderKey = docProseKey(items: items, sectionKey: section.key)
             let ask = actions.ask
@@ -434,7 +436,7 @@ struct MacWikiDocPage: View {
                     { charIndex in
                         guard let request = Self.askRequest(at: charIndex, in: built.askRanges) else { return nil }
                         return MacWikiContextMenuTarget.makeItem(
-                            title: WikiChatCopy.ask,
+                            title: WikiChatCopy.ask(l10n),
                             systemImage: "ellipsis.bubble"
                         ) { askAction(request) }
                     }
@@ -477,6 +479,7 @@ struct MacWikiDocPage: View {
         hasher.combine("wiki-code")
         hasher.combine(text)
         hasher.combine(colorScheme)
+        hasher.combine(l10n.language)
         hasher.combine(OrbitTextScale.shared.factor)
         return hasher.finalize()
     }
@@ -499,6 +502,7 @@ struct MacWikiDocPage: View {
         hasher.combine(quoted)
         hasher.combine(added[sectionKey])
         hasher.combine(colorScheme)
+        hasher.combine(l10n.language)
         hasher.combine(OrbitTextScale.shared.factor)
         for item in items {
             hasher.combine(item.index)
@@ -535,7 +539,8 @@ struct MacWikiDocPage: View {
         notes: [Int: WikiDocFootnote],
         openNote: Int?,
         quoted: Set<String>,
-        added: Set<String>
+        added: Set<String>,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> (attributed: NSAttributedString, askRanges: [(range: NSRange, request: WikiChatAskRequest)]) {
         let out = NSMutableAttributedString()
         var askRanges: [(NSRange, WikiChatAskRequest)] = []
@@ -583,6 +588,7 @@ struct MacWikiDocPage: View {
                     openNote: openNote,
                     quoted: quoted,
                     added: added,
+                    l10n: l10n,
                     into: out
                 )
                 let blockEnd = out.length
@@ -617,6 +623,7 @@ struct MacWikiDocPage: View {
         openNote: Int?,
         quoted: Set<String>,
         added: Set<String>,
+        l10n: OrbitL10n,
         into out: NSMutableAttributedString
     ) {
         let sentences = block.sentences ?? []
@@ -698,7 +705,7 @@ struct MacWikiDocPage: View {
                 if let url = Self.url(mark: WikiDocOpenMark(section: sectionKey, block: blockIndex, sentence: s)) {
                     attrs[.link] = url
                 }
-                out.append(NSAttributedString(string: " \(mark.label) ", attributes: attrs))
+                out.append(NSAttributedString(string: " \(mark.label(l10n)) ", attributes: attrs))
             }
             if s < sentences.count - 1 {
                 out.append(NSAttributedString(string: " ", attributes: [
@@ -721,7 +728,7 @@ struct MacWikiDocPage: View {
         guard let sec = doc.sections?.first(where: { $0.key == mark.section }),
               let blocks = sec.blocks, mark.block < blocks.count,
               let sentences = blocks[mark.block].sentences, mark.sentence < sentences.count else { return nil }
-        return WikiDocLogic.markNote(sentences[mark.sentence], section: sec, doc: doc)
+        return WikiDocLogic.markNote(sentences[mark.sentence], section: sec, doc: doc, l10n: l10n)
     }
 
     private static func url(n: Int) -> URL? { URL(string: "orbit-footnote://note?n=\(n)") }
@@ -758,10 +765,10 @@ struct MacWikiDocPage: View {
         if let footnotes = doc.footnotes, !footnotes.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(WikiDocCopy.footnotes)
+                    Text(WikiDocCopy.footnotes(l10n))
                         .font(.orbitCardTitle)
                         .foregroundStyle(OrbitTokens.Palette.text1)
-                    Text(WikiDocLogic.footnotesSummary(footnotes))
+                    Text(WikiDocLogic.footnotesSummary(footnotes, l10n: l10n))
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                     Spacer(minLength: 0)
@@ -773,7 +780,7 @@ struct MacWikiDocPage: View {
                     footnoteRow(footnote)
                 }
                 if footnotes.count > shown.count {
-                    Button(WikiArticleCopy.showMore(footnotes.count - shown.count)) { allFootnotes = true }
+                    Button(WikiArticleCopy.showMore(footnotes.count - shown.count, l10n: l10n)) { allFootnotes = true }
                         .buttonStyle(MacWebButtonStyle(kind: .link, small: true))
                         .padding(.top, 4)
                 }
@@ -794,29 +801,29 @@ struct MacWikiDocPage: View {
                     .frame(width: 26, alignment: .trailing)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(WikiDocCopy.footnoteKind(footnote.kind))
+                        Text(WikiDocCopy.footnoteKind(footnote.kind, l10n: l10n))
                             .font(.orbitBadge.weight(.medium))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
                             .foregroundStyle(footnote.kind.opensAtASessionRecord ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
                             .background((footnote.kind.opensAtASessionRecord ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.fillMuted),
                                         in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        Text(WikiDocLogic.footnoteWhere(footnote))
+                        Text(WikiDocLogic.footnoteWhere(footnote, l10n: l10n))
                             .font(WikiDocLogic.isRepo(footnote) ? .orbitMono : .orbitListSubtitle)
                             .foregroundStyle(OrbitTokens.Palette.text1)
                             .lineLimit(1)
                         Spacer(minLength: 6)
-                        Text(WikiDocCopy.verdictList(footnote.verdict))
+                        Text(WikiDocCopy.verdictList(footnote.verdict, l10n: l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(checked ? OrbitTokens.Palette.successSolid : OrbitTokens.Palette.errorSolid)
                     }
-                    Text(footnote.quote.map(WikiDocLogic.quoted) ?? WikiDocCopy.noQuoteGiven)
+                    Text(footnote.quote.map(WikiDocLogic.quoted) ?? WikiDocCopy.noQuoteGiven(l10n))
                         .font(.orbitNote)
                         .strikethrough(footnote.verdict == .notFound)
                         .foregroundStyle(OrbitTokens.Palette.text2)
                         .lineLimit(1)
                     if let entry {
-                        Text("via \(entry.title)\(WikiDocLogic.viaEntryStatus(entry).map { " · \($0)" } ?? "")")
+                        Text("via \(entry.title)\(WikiDocLogic.viaEntryStatus(entry, l10n: l10n).map { " · \($0)" } ?? "")")
                             .font(.orbitFine)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                             .lineLimit(1)
@@ -832,16 +839,16 @@ struct MacWikiDocPage: View {
         if let entries = doc.entries, !entries.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(WikiDocCopy.entries)
+                    Text(WikiDocCopy.entries(l10n))
                         .font(.orbitCardTitle)
                         .foregroundStyle(OrbitTokens.Palette.text1)
-                    Text(WikiDocCopy.entriesHint(entries.count))
+                    Text(WikiDocCopy.entriesHint(entries.count, l10n: l10n))
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                     Spacer(minLength: 0)
                 }
                 .padding(.top, 34)
-                ForEach(WikiDocLogic.entryGroups(entries)) { group in
+                ForEach(WikiDocLogic.entryGroups(entries, l10n: l10n)) { group in
                     entryGroupView(group)
                 }
             }
@@ -872,7 +879,7 @@ struct MacWikiDocPage: View {
                 docEntryRow(entry)
             }
             if group.entries.count > cap && !all {
-                Button(WikiArticleCopy.showMore(group.entries.count - cap)) { expanded.insert(group.title) }
+                Button(WikiArticleCopy.showMore(group.entries.count - cap, l10n: l10n)) { expanded.insert(group.title) }
                     .buttonStyle(MacWebButtonStyle(kind: .link, small: true))
                     .padding(.top, 2)
             }
@@ -881,7 +888,7 @@ struct MacWikiDocPage: View {
 
     private func docEntryRow(_ entry: WikiDocViaEntry) -> some View {
         let gone = entry.status == .rejected || entry.status == .retired || entry.status == .superseded
-        let line = gone ? WikiDocLogic.viaEntryNote(entry, doc: doc) : summaries[PublicID.storageKey(entry.id)]
+        let line = gone ? WikiDocLogic.viaEntryNote(entry, doc: doc, l10n: l10n) : summaries[PublicID.storageKey(entry.id)]
         return MacWikiHoverRow(verticalPadding: 7, horizontalPadding: 6) {
             actions.openEntry(entry.id)
         } label: {
@@ -897,9 +904,9 @@ struct MacWikiDocPage: View {
                         .foregroundStyle(OrbitTokens.Palette.brand)
                     Spacer(minLength: 8)
                     if gone, let status = entry.status {
-                        WikiBadge(text: WikiCopy.statusLabel(status), tone: .muted)
+                        WikiBadge(text: WikiCopy.statusLabel(status, l10n: l10n), tone: .muted)
                     } else if let trust = entry.trust, trust != .unknown {
-                        WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                        WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                     }
                 }
                 if let line, !line.isEmpty {
@@ -944,6 +951,7 @@ private final class MacWikiContextMenuTarget: NSObject {
 // MARK: - Topic article page (before a plan is confirmed)
 
 struct MacWikiArticlePage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     let article: WikiArticle
@@ -972,7 +980,7 @@ struct MacWikiArticlePage: View {
                 WikiTagFlow(tags: tags)
                     .padding(.top, 12)
                 Text(WikiArticleCopy.updated(generatedAt: article.generatedAt, ref: article.ref,
-                                             entryCount: article.entryCount ?? 0))
+                                             entryCount: article.entryCount ?? 0, l10n: l10n))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .padding(.top, 10)
@@ -989,8 +997,8 @@ struct MacWikiArticlePage: View {
 
                 if !article.footnotes.isEmpty {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(WikiArticleCopy.footnotes).font(.orbitCardTitle).foregroundStyle(OrbitTokens.Palette.text1)
-                        Text(WikiArticleCopy.entriesCited(article.footnotes.count)).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
+                        Text(WikiArticleCopy.footnotes(l10n)).font(.orbitCardTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                        Text(WikiArticleCopy.entriesCited(article.footnotes.count, l10n: l10n)).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
                     }
                     .padding(.top, 30)
                     Divider().overlay(OrbitTokens.Palette.borderSubtle).padding(.vertical, 6)
@@ -1009,14 +1017,14 @@ struct MacWikiArticlePage: View {
                                         .foregroundStyle(OrbitTokens.Palette.text1)
                                         .lineLimit(1)
                                     Spacer(minLength: 8)
-                                    Text(WikiCopy.kindLabel(entry.kind ?? .unknown))
+                                    Text(WikiCopy.kindLabel(entry.kind ?? .unknown, l10n: l10n))
                                         .font(.orbitLabel)
                                         .foregroundStyle(OrbitTokens.Palette.text3)
                                     if let trust = entry.trust, trust != .unknown {
-                                        WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                                        WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                                     }
                                 } else {
-                                    Text(WikiArticleCopy.footnoteGone)
+                                    Text(WikiArticleCopy.footnoteGone(l10n))
                                         .font(.orbitListSubtitle)
                                         .foregroundStyle(OrbitTokens.Palette.text3)
                                 }
@@ -1029,19 +1037,19 @@ struct MacWikiArticlePage: View {
 
                 let held = entries ?? []
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(WikiArticleCopy.entries).font(.orbitCardTitle).foregroundStyle(OrbitTokens.Palette.text1)
-                    Text(WikiArticleCopy.entriesHint(article.entryIds?.count ?? held.count))
+                    Text(WikiArticleCopy.entries(l10n)).font(.orbitCardTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                    Text(WikiArticleCopy.entriesHint(article.entryIds?.count ?? held.count, l10n: l10n))
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                 }
                 .padding(.top, 32)
                 if entries != nil && held.isEmpty {
-                    Text(WikiArticleCopy.noTopicEntries)
+                    Text(WikiArticleCopy.noTopicEntries(l10n))
                         .font(.orbitListSubtitle)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         .padding(.top, 8)
                 }
-                ForEach(WikiArticleLogic.entryGroups(held, cited: article.footnotes.map(\.entryId))) { group in
+                ForEach(WikiArticleLogic.entryGroups(held, cited: article.footnotes.map(\.entryId), l10n: l10n)) { group in
                     articleEntryGroup(group)
                 }
             }
@@ -1069,7 +1077,7 @@ struct MacWikiArticlePage: View {
     }
 
     private var crumbItems: [MacWikiCrumb.Item] {
-        var items = [MacWikiCrumb.Item(WikiCopy.title) { model.nav.popToRoot() }]
+        var items = [MacWikiCrumb.Item(WikiCopy.title(l10n)) { model.nav.popToRoot() }]
         if let cat = article.topic.categoryTitle {
             items.append(MacWikiCrumb.Item(cat) { actions.openBrowse() })
         }
@@ -1086,7 +1094,7 @@ struct MacWikiArticlePage: View {
         var out: [WikiTag] = []
         if let category = article.topic.categoryTitle { out.append(WikiTag(text: category, category: true)) }
         out.append(WikiTag(text: article.topic.title ?? article.topic.slug, category: false))
-        for tag in WikiArticleLogic.kindTags((entries ?? []).map(\.kind)) {
+        for tag in WikiArticleLogic.kindTags((entries ?? []).map(\.kind), l10n: l10n) {
             out.append(WikiTag(text: tag, category: false))
         }
         return out
@@ -1100,6 +1108,7 @@ struct MacWikiArticlePage: View {
         hasher.combine(open?.sentence)
         hasher.combine(open?.n)
         hasher.combine(colorScheme)
+        hasher.combine(l10n.language)
         hasher.combine(OrbitTextScale.shared.factor)
         for block in article.blocks {
             hasher.combine(block.heading)
@@ -1217,7 +1226,7 @@ struct MacWikiArticlePage: View {
                                 .lineLimit(1)
                             Spacer(minLength: 8)
                             if let trust = entry.trust, trust != .unknown, !entry.isEnded {
-                                WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                                WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                             }
                         }
                         if let summary = entry.summary, !summary.isEmpty {
@@ -1228,7 +1237,7 @@ struct MacWikiArticlePage: View {
                 .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
             }
             if group.entries.count > Self.shownPerGroup {
-                Button(all ? WikiArticleCopy.showLess : WikiArticleCopy.showMore(group.entries.count - Self.shownPerGroup)) {
+                Button(all ? WikiArticleCopy.showLess(l10n) : WikiArticleCopy.showMore(group.entries.count - Self.shownPerGroup, l10n: l10n)) {
                     if all { expanded.remove(group.title) } else { expanded.insert(group.title) }
                 }
                 .buttonStyle(MacWebButtonStyle(kind: .link, small: true))
@@ -1250,6 +1259,7 @@ struct MacWikiArticlePage: View {
 }
 
 struct MacWikiTopicEntriesPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let title: String
     let entries: [WikiEntry]
@@ -1259,16 +1269,16 @@ struct MacWikiTopicEntriesPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.popToRoot() },
+                    .init(WikiCopy.title(l10n)) { model.nav.popToRoot() },
                     .init(title),
                 ])
                 Text(title)
                     .font(.orbitWikiDocTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
-                Text(WikiArticleCopy.noArticleYet)
+                Text(WikiArticleCopy.noArticleYet(l10n))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(OrbitTokens.Palette.text2)
-                ForEach(WikiArticleLogic.entryGroups(entries, cited: [])) { group in
+                ForEach(WikiArticleLogic.entryGroups(entries, cited: [], l10n: l10n)) { group in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(group.title)
                             .font(.orbitCardTitle)
@@ -1286,7 +1296,7 @@ struct MacWikiTopicEntriesPage: View {
                                         .lineLimit(1)
                                     Spacer(minLength: 8)
                                     if let trust = entry.trust, trust != .unknown {
-                                        WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                                        WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                                     }
                                 }
                             }
@@ -1307,6 +1317,7 @@ struct MacWikiTopicEntriesPage: View {
 // MARK: - Browse by category (documents & articles)
 
 struct MacWikiDocsBrowsePage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let directory: WikiDocsDirectory
     var actions = WikiDocActions()
@@ -1321,15 +1332,15 @@ struct MacWikiDocsBrowsePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.popToRoot() },
-                    .init(WikiArticleCopy.browse),
+                    .init(WikiCopy.title(l10n)) { model.nav.popToRoot() },
+                    .init(WikiArticleCopy.browse(l10n)),
                 ])
-                Text(WikiArticleCopy.browse)
+                Text(WikiArticleCopy.browse(l10n))
                     .font(.orbitWikiDocTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .padding(.top, 10)
                     .accessibilityAddTraits(.isHeader)
-                Text(WikiDocLogic.browseSummary(directory).joined(separator: " · "))
+                Text(WikiDocLogic.browseSummary(directory, l10n: l10n).joined(separator: " · "))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .padding(.top, 6)
@@ -1343,7 +1354,7 @@ struct MacWikiDocsBrowsePage: View {
                             Text(category.title)
                                 .font(.orbitWikiGroupHeading)
                                 .foregroundStyle(OrbitTokens.Palette.text1)
-                            Text(WikiDocLogic.categoryLine(category))
+                            Text(WikiDocLogic.categoryLine(category, l10n: l10n))
                                 .font(.orbitNote)
                                 .foregroundStyle(OrbitTokens.Palette.text3)
                             Spacer(minLength: 0)
@@ -1372,7 +1383,7 @@ struct MacWikiDocsBrowsePage: View {
     }
 
     private func docBlock(_ doc: WikiDocsDirectory.Doc) -> some View {
-        let line = WikiDocLogic.docLine(doc)
+        let line = WikiDocLogic.docLine(doc, l10n: l10n)
         let sections = doc.sections ?? []
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1405,7 +1416,7 @@ struct MacWikiDocsBrowsePage: View {
                         MacWikiBrowseLinkRow(
                             number: "\(section.number ?? 0)",
                             title: WikiArticleLogic.plainWords(section.title),
-                            trailing: WikiDocCopy.sectionKind(section.kind),
+                            trailing: WikiDocCopy.sectionKind(section.kind, l10n: l10n),
                             muted: section.written == false
                         ) {
                             openSection(doc.slug, section.key)
@@ -1421,6 +1432,7 @@ struct MacWikiDocsBrowsePage: View {
 }
 
 struct MacWikiArticlesBrowsePage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let categories: [WikiArticleLogic.BrowseCategory]
     var actions = WikiArticleActions()
@@ -1435,19 +1447,19 @@ struct MacWikiArticlesBrowsePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.popToRoot() },
-                    .init(WikiArticleCopy.browse),
+                    .init(WikiCopy.title(l10n)) { model.nav.popToRoot() },
+                    .init(WikiArticleCopy.browse(l10n)),
                 ])
-                Text(WikiArticleCopy.browse)
+                Text(WikiArticleCopy.browse(l10n))
                     .font(.orbitWikiDocTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .padding(.top, 10)
-                Text(WikiArticleCopy.browseSummary(articles: totals.articles, topics: totals.topics, entries: totals.entries))
+                Text(WikiArticleCopy.browseSummary(articles: totals.articles, topics: totals.topics, entries: totals.entries, l10n: l10n))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .padding(.top, 6)
                 if totals.articles == 0 {
-                    Text(WikiArticleCopy.noArticles)
+                    Text(WikiArticleCopy.noArticles(l10n))
                         .font(.orbitListSubtitle)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         .padding(.top, 20)
@@ -1458,7 +1470,7 @@ struct MacWikiArticlesBrowsePage: View {
                             Text(category.title)
                                 .font(.orbitWikiGroupHeading)
                                 .foregroundStyle(OrbitTokens.Palette.text1)
-                            Text(WikiArticleCopy.categorySummary(topics: category.topics, articles: category.articles, entries: category.entries))
+                            Text(WikiArticleCopy.categorySummary(topics: category.topics, articles: category.articles, entries: category.entries, l10n: l10n))
                                 .font(.orbitNote)
                                 .foregroundStyle(OrbitTokens.Palette.text3)
                             Spacer(minLength: 0)
@@ -1474,7 +1486,7 @@ struct MacWikiArticlesBrowsePage: View {
                                                         defaultColor: OrbitTokens.Palette.brand) {
                                             actions.openArticle(row.slug, 0)
                                         }
-                                        Text(WikiArticleCopy.browseTopicLine(entries: row.entries, articles: row.articles))
+                                        Text(WikiArticleCopy.browseTopicLine(entries: row.entries, articles: row.articles, l10n: l10n))
                                             .font(.orbitLabel)
                                             .foregroundStyle(OrbitTokens.Palette.text3)
                                     } else {
@@ -1491,7 +1503,7 @@ struct MacWikiArticlesBrowsePage: View {
                                     LazyVGrid(columns: twoColumns, alignment: .leading, spacing: 2) {
                                         ForEach(row.parts, id: \.part) { part in
                                             MacWikiBrowseLinkRow(number: nil, title: part.title ?? "",
-                                                                 trailing: WikiArticleCopy.count(part.entryCount ?? 0), muted: false) {
+                                                                 trailing: WikiArticleCopy.count(part.entryCount ?? 0, l10n: l10n), muted: false) {
                                                 actions.openArticle(row.slug, part.part)
                                             }
                                         }
@@ -1586,6 +1598,7 @@ private struct MacWikiLinkText: View {
 // MARK: - A–Z Index (documents & articles)
 
 struct MacWikiDocsIndexPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let items: [WikiDocsIndex.Item]
     var actions = WikiDocActions()
@@ -1603,15 +1616,15 @@ struct MacWikiDocsIndexPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     MacWikiCrumb(items: [
-                        .init(WikiCopy.title) { model.nav.popToRoot() },
-                        .init(WikiArticleCopy.azIndex),
+                        .init(WikiCopy.title(l10n)) { model.nav.popToRoot() },
+                        .init(WikiArticleCopy.azIndex(l10n)),
                     ])
-                    Text(WikiArticleCopy.azIndex)
+                    Text(WikiArticleCopy.azIndex(l10n))
                         .font(.orbitWikiDocTitle)
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .padding(.top, 10)
                         .accessibilityAddTraits(.isHeader)
-                    Text(WikiDocLogic.indexSummary(items))
+                    Text(WikiDocLogic.indexSummary(items, l10n: l10n))
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         .padding(.top, 6)
@@ -1637,7 +1650,7 @@ struct MacWikiDocsIndexPage: View {
                             Divider().overlay(OrbitTokens.Palette.borderSubtle)
                             LazyVGrid(columns: twoColumns, alignment: .leading, spacing: 0) {
                                 ForEach(group.items) { item in
-                                    MacWikiAZRow(title: item.title, meta: WikiDocLogic.indexMeta(item), bold: item.kind == "doc") {
+                                    MacWikiAZRow(title: item.title, meta: WikiDocLogic.indexMeta(item, l10n: l10n), bold: item.kind == "doc") {
                                         if let key = item.sectionKey, item.kind == "section" {
                                             openSection(item.docSlug, key)
                                         } else {
@@ -1660,6 +1673,7 @@ struct MacWikiDocsIndexPage: View {
 }
 
 struct MacWikiArticlesIndexPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let groups: [WikiArticleLogic.IndexGroup]
     let count: Int
@@ -1676,14 +1690,14 @@ struct MacWikiArticlesIndexPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     MacWikiCrumb(items: [
-                        .init(WikiCopy.title) { model.nav.popToRoot() },
-                        .init(WikiArticleCopy.azIndex),
+                        .init(WikiCopy.title(l10n)) { model.nav.popToRoot() },
+                        .init(WikiArticleCopy.azIndex(l10n)),
                     ])
-                    Text(WikiArticleCopy.azIndex)
+                    Text(WikiArticleCopy.azIndex(l10n))
                         .font(.orbitWikiDocTitle)
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .padding(.top, 10)
-                    Text(WikiArticleCopy.indexSummary(count))
+                    Text(WikiArticleCopy.indexSummary(count, l10n: l10n))
                         .font(.orbitNote)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         .padding(.top, 6)
@@ -1692,7 +1706,7 @@ struct MacWikiArticlesIndexPage: View {
                     }
                     .padding(.top, 16)
                     if count == 0 {
-                        Text(WikiArticleCopy.noArticles)
+                        Text(WikiArticleCopy.noArticles(l10n))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                             .padding(.top, 20)
@@ -1714,7 +1728,7 @@ struct MacWikiArticlesIndexPage: View {
                             Divider().overlay(OrbitTokens.Palette.borderSubtle)
                             LazyVGrid(columns: twoColumns, alignment: .leading, spacing: 0) {
                                 ForEach(Array(group.items.enumerated()), id: \.offset) { _, item in
-                                    MacWikiAZRow(title: item.title ?? "", meta: WikiArticleLogic.indexMeta(item), bold: item.part == 0) {
+                                    MacWikiAZRow(title: item.title ?? "", meta: WikiArticleLogic.indexMeta(item, l10n: l10n), bold: item.part == 0) {
                                         actions.openArticle(item.topic.slug, item.part)
                                     }
                                 }
@@ -1810,6 +1824,7 @@ private struct MacWikiAZRow: View {
 // MARK: - Plan pages
 
 struct MacWikiPlanPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let state: WikiPlanState
     let shown: WikiPlanLogic.Shown?
@@ -1830,21 +1845,21 @@ struct MacWikiPlanPage: View {
         if let shown {
             return WikiPlanLogic.meta(shown, job: open ?? state.job, docs: inForce ? written : nil).joined(separator: " · ")
         }
-        if let job = open ?? failed { return WikiPlanLogic.jobHead(job) }
-        return WikiPlanCopy.none
+        if let job = open ?? failed { return WikiPlanLogic.jobHead(job, l10n: l10n) }
+        return WikiPlanCopy.none(l10n)
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.popToRoot() },
-                    .init(WikiPlanCopy.title),
+                    .init(WikiCopy.title(l10n)) { model.nav.popToRoot() },
+                    .init(WikiPlanCopy.title(l10n)),
                 ])
                 // Desktop `.wk-pl-head`: title + version on left, actions on right, meta below.
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(alignment: .center, spacing: 10) {
-                        Text(WikiPlanCopy.title)
+                        Text(WikiPlanCopy.title(l10n))
                             .font(.orbitWikiDocTitle)
                             .foregroundStyle(OrbitTokens.Palette.text1)
                             .accessibilityAddTraits(.isHeader)
@@ -1854,19 +1869,19 @@ struct MacWikiPlanPage: View {
                             HStack(spacing: 8) {
                                 if shown?.status != .superseded {
                                     Button(action: actions.redraft) {
-                                        Label(WikiPlanCopy.redraft, systemImage: "arrow.clockwise")
+                                        Label(WikiPlanCopy.redraft(l10n), systemImage: "arrow.clockwise")
                                     }
                                     .buttonStyle(MacWebButtonStyle(kind: .bordered))
                                     .disabled(open != nil || busy)
                                 }
                                 if let shown, shown.status == .draft {
-                                    Button(WikiPlanCopy.confirm) { actions.confirm(shown.version) }
+                                    Button(WikiPlanCopy.confirm(l10n)) { actions.confirm(shown.version) }
                                         .buttonStyle(MacWebButtonStyle(kind: .primary))
                                         .disabled(busy)
                                 }
                                 if let version = WikiPlanLogic.startOver(state) {
                                     Menu {
-                                        Button(WikiPlanCopy.startOver) { actions.startOver(version) }
+                                        Button(WikiPlanCopy.startOver(l10n)) { actions.startOver(version) }
                                     } label: {
                                         Image(systemName: "ellipsis")
                                             .font(.orbitListTitle)
@@ -1880,7 +1895,7 @@ struct MacWikiPlanPage: View {
                                     .buttonStyle(.plain)
                                     .menuIndicator(.hidden)
                                     .disabled(busy)
-                                    .accessibilityLabel(WikiPlanCopy.more)
+                                    .accessibilityLabel(WikiPlanCopy.more(l10n))
                                 }
                             }
                         }
@@ -1902,7 +1917,7 @@ struct MacWikiPlanPage: View {
                 if let shown, shown.status == .draft {
                     MacWikiCard {
                         VStack(alignment: .leading, spacing: 8) {
-                            WikiPlanGateView(gate: WikiPlanLogic.gate(shown, base: base, job: state.job))
+                            WikiPlanGateView(gate: WikiPlanLogic.gate(shown, base: base, job: state.job, l10n: l10n))
                         }
                         .padding(16)
                     }
@@ -1911,7 +1926,7 @@ struct MacWikiPlanPage: View {
                 if let shown, shown.status != .superseded, !proposals.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 6) {
-                            Text(WikiPlanCopy.changes)
+                            Text(WikiPlanCopy.changes(l10n))
                                 .font(.orbitProjectCardTitle)
                                 .foregroundStyle(OrbitTokens.Palette.text1)
                             Text("\(proposals.count)")
@@ -1921,8 +1936,8 @@ struct MacWikiPlanPage: View {
                         ForEach(proposals, id: \.id) { proposal in
                             MacWikiCard {
                                 WikiPlanChangeCard(proposal: proposal,
-                                                   change: WikiPlanLogic.change(proposal, base: changesBase),
-                                                   acceptNote: WikiPlanLogic.acceptNote(state, op: WikiPlanLogic.change(proposal, base: changesBase).op),
+                                                   change: WikiPlanLogic.change(proposal, base: changesBase, l10n: l10n),
+                                                   acceptNote: WikiPlanLogic.acceptNote(state, op: WikiPlanLogic.change(proposal, base: changesBase, l10n: l10n).op, l10n: l10n),
                                                    refused: refused[proposal.id], busy: busy, actions: actions)
                                     .padding(16)
                             }
@@ -1940,7 +1955,7 @@ struct MacWikiPlanPage: View {
                                     .font(.orbitProjectCardTitle)
                                     .foregroundStyle(OrbitTokens.Palette.text1)
                                 Spacer(minLength: 8)
-                                Text(WikiPlanLogic.categoryLine(category))
+                                Text(WikiPlanLogic.categoryLine(category, l10n: l10n))
                                     .font(.orbitLabel)
                                     .foregroundStyle(OrbitTokens.Palette.text3)
                             }
@@ -1979,11 +1994,11 @@ struct MacWikiPlanPage: View {
                                         Spacer(minLength: 10)
                                         HStack(spacing: 8) {
                                             if missing > 0 {
-                                                Text(WikiPlanCopy.notFoundCount(missing))
+                                                Text(WikiPlanCopy.notFoundCount(missing, l10n: l10n))
                                                     .font(.orbitLabel.weight(.semibold))
                                                     .foregroundStyle(OrbitTokens.Palette.warningSolid)
                                             }
-                                            Text(WikiPlanLogic.docLine(doc))
+                                            Text(WikiPlanLogic.docLine(doc, l10n: l10n))
                                                 .font(.orbitLabel)
                                                 .foregroundStyle(OrbitTokens.Palette.text3)
                                             Image(systemName: "chevron.right")
@@ -2010,7 +2025,7 @@ struct MacWikiPlanPage: View {
         Menu {
             ForEach(versions) { row in
                 Toggle(isOn: Binding(get: { row.version == shown.version }, set: { if $0 { actions.pickVersion(row.version) } })) {
-                    Text("\(WikiPlanCopy.versionLabel(row.version)) · \(row.status.label)")
+                    Text("\(WikiPlanCopy.versionLabel(row.version)) · \(row.status.label(l10n))")
                     Text(row.note)
                 }
             }
@@ -2019,7 +2034,7 @@ struct MacWikiPlanPage: View {
                 Text(WikiPlanCopy.versionLabel(shown.version))
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(OrbitTokens.Palette.text1)
-                Text("· \(shown.status.label)")
+                Text("· \(shown.status.label(l10n))")
                     .font(.orbitLabel)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                 Image(systemName: "chevron.down")
@@ -2042,19 +2057,19 @@ struct MacWikiPlanPage: View {
                 Image(systemName: "list.bullet.rectangle")
                     .font(.orbitFigure)
                     .foregroundStyle(OrbitTokens.Palette.text3)
-                Text(WikiPlanCopy.emptyTitle)
+                Text(WikiPlanCopy.emptyTitle(l10n))
                     .font(.orbitHeader)
                     .foregroundStyle(OrbitTokens.Palette.text1)
-                Text(WikiPlanCopy.emptyText)
+                Text(WikiPlanCopy.emptyText(l10n))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(OrbitTokens.Palette.text2)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 520)
-                Button(WikiPlanCopy.draft, action: actions.draft)
+                Button(WikiPlanCopy.draft(l10n), action: actions.draft)
                     .buttonStyle(MacWebButtonStyle(kind: .primary))
                     .disabled(busy)
                     .padding(.top, 4)
-                Text(WikiPlanCopy.emptyNoteServer)
+                Text(WikiPlanCopy.emptyNoteServer(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .multilineTextAlignment(.center)
@@ -2067,6 +2082,7 @@ struct MacWikiPlanPage: View {
 }
 
 struct MacWikiPlanDocPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let shown: WikiPlanLogic.Shown
     let doc: WikiPlanLogic.ShownDoc
@@ -2079,8 +2095,8 @@ struct MacWikiPlanDocPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.popToRoot() },
-                    .init(WikiPlanCopy.title) { model.nav.pop() },
+                    .init(WikiCopy.title(l10n)) { model.nav.popToRoot() },
+                    .init(WikiPlanCopy.title(l10n)) { model.nav.pop() },
                     .init("\(doc.number) \(doc.title)"),
                 ])
                 HStack(alignment: .center, spacing: 10) {
@@ -2095,36 +2111,36 @@ struct MacWikiPlanDocPage: View {
                     }
                     Spacer(minLength: 12)
                     if canEdit {
-                        Button(WikiPlanCopy.edit) { actions.editDoc(doc.slug) }
+                        Button(WikiPlanCopy.edit(l10n)) { actions.editDoc(doc.slug) }
                             .buttonStyle(MacWebButtonStyle(kind: .bordered))
                     }
                 }
                 let missing = WikiPlanLogic.docMissing(shown, doc: doc).count
-                (Text("\(WikiPlanCopy.versionLabel(shown.version)) · \(shown.status.label) · ")
-                    + (missing > 0 ? Text(WikiPlanCopy.notFoundCount(missing)).foregroundColor(OrbitTokens.Palette.warningSolid).bold() + Text(" · ") : Text(""))
-                    + Text(WikiPlanLogic.docLine(doc)))
+                (Text("\(WikiPlanCopy.versionLabel(shown.version)) · \(shown.status.label(l10n)) · ")
+                    + (missing > 0 ? Text(WikiPlanCopy.notFoundCount(missing, l10n: l10n)).foregroundColor(OrbitTokens.Palette.warningSolid).bold() + Text(" · ") : Text(""))
+                    + Text(WikiPlanLogic.docLine(doc, l10n: l10n)))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
 
                 MacWikiCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        kvRow(WikiPlanCopy.question) {
+                        kvRow(WikiPlanCopy.question(l10n)) {
                             Text(doc.question).font(.orbitListSubtitle.weight(.semibold)).foregroundStyle(OrbitTokens.Palette.text1)
                         }
-                        kvRow(WikiPlanCopy.writtenFor) { bullets(doc.audience) }
-                        kvRow(WikiPlanCopy.covers) {
+                        kvRow(WikiPlanCopy.writtenFor(l10n)) { bullets(doc.audience) }
+                        kvRow(WikiPlanCopy.covers(l10n)) {
                             let shownCovers = allCovers ? doc.scopeIn : Array(doc.scopeIn.prefix(4))
                             VStack(alignment: .leading, spacing: 3) {
                                 bullets(shownCovers)
                                 if doc.scopeIn.count > shownCovers.count {
-                                    Button(WikiArticleCopy.moreArticles(doc.scopeIn.count - shownCovers.count)) { allCovers = true }
+                                    Button(WikiArticleCopy.moreArticles(doc.scopeIn.count - shownCovers.count, l10n: l10n)) { allCovers = true }
                                         .buttonStyle(MacWebButtonStyle(kind: .link, small: true))
                                 }
                             }
                         }
                         if !doc.scopeOut.isEmpty {
                             let numbers = Dictionary(shown.docs.map { ($0.slug, $0.number) }, uniquingKeysWith: { first, _ in first })
-                            kvRow(WikiPlanCopy.notCovered) {
+                            kvRow(WikiPlanCopy.notCovered(l10n)) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     ForEach(Array(doc.scopeOut.enumerated()), id: \.offset) { _, out in
                                         (Text("• \(out.text)") + Text(out.docs.map { " → \(numbers[$0] ?? $0)" }.joined()).foregroundColor(OrbitTokens.Palette.brand))
@@ -2134,22 +2150,22 @@ struct MacWikiPlanDocPage: View {
                                 }
                             }
                         }
-                        kvRow(WikiPlanCopy.length) { Text(WikiPlanCopy.chars(doc.length)).font(.orbitListSubtitle) }
-                        kvRow(WikiPlanCopy.protected) {
+                        kvRow(WikiPlanCopy.length(l10n)) { Text(WikiPlanCopy.chars(doc.length, l10n: l10n)).font(.orbitListSubtitle) }
+                        kvRow(WikiPlanCopy.protected(l10n)) {
                             if doc.protected {
-                                Label(WikiPlanCopy.protectedNote, systemImage: "lock.fill").font(.orbitListSubtitle)
+                                Label(WikiPlanCopy.protectedNote(l10n), systemImage: "lock.fill").font(.orbitListSubtitle)
                             } else {
-                                Text(WikiPlanCopy.notProtectedNote).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text3)
+                                Text(WikiPlanCopy.notProtectedNote(l10n)).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text3)
                             }
                         }
-                        kvRow(WikiPlanCopy.drawsOn) { Text(WikiPlanLogic.drawsOn(doc)).font(.orbitListSubtitle) }
+                        kvRow(WikiPlanCopy.drawsOn(l10n)) { Text(WikiPlanLogic.drawsOn(doc, l10n: l10n)).font(.orbitListSubtitle) }
                     }
                     .padding(18)
                 }
 
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 6) {
-                        Text(WikiPlanCopy.sections)
+                        Text(WikiPlanCopy.sections(l10n))
                             .font(.orbitProjectCardTitle)
                             .foregroundStyle(OrbitTokens.Palette.text1)
                         Text("\(doc.sections.count)")
@@ -2172,7 +2188,7 @@ struct MacWikiPlanDocPage: View {
                                     Text(section.title)
                                         .font(.orbitListTitle.weight(.medium))
                                         .foregroundStyle(OrbitTokens.Palette.text1)
-                                    Text(WikiPlanLogic.sectionLine(section))
+                                    Text(WikiPlanLogic.sectionLine(section, l10n: l10n))
                                         .font(.orbitNote)
                                         .foregroundStyle(OrbitTokens.Palette.text3)
                                 }
@@ -2218,6 +2234,7 @@ struct MacWikiPlanDocPage: View {
 }
 
 struct MacWikiPlanSectionPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let shown: WikiPlanLogic.Shown
     let doc: WikiPlanLogic.ShownDoc
@@ -2231,8 +2248,8 @@ struct MacWikiPlanSectionPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.popToRoot() },
-                    .init(WikiPlanCopy.title) {
+                    .init(WikiCopy.title(l10n)) { model.nav.popToRoot() },
+                    .init(WikiPlanCopy.title(l10n)) {
                         model.nav.pop()
                         model.nav.pop()
                     },
@@ -2246,17 +2263,17 @@ struct MacWikiPlanSectionPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 12)
                     if canEdit {
-                        Button(WikiPlanCopy.edit) { actions.editSection(doc.slug, index) }
+                        Button(WikiPlanCopy.edit(l10n)) { actions.editSection(doc.slug, index) }
                             .buttonStyle(MacWebButtonStyle(kind: .bordered))
                     }
                 }
-                Text(WikiPlanLogic.sectionMeta(shown, section: section))
+                Text(WikiPlanLogic.sectionMeta(shown, section: section, l10n: l10n))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
 
                 MacWikiCard {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(WikiPlanCopy.covers)
+                        Text(WikiPlanCopy.covers(l10n))
                             .font(.orbitLabel.weight(.semibold))
                             .foregroundStyle(OrbitTokens.Palette.text3)
                         Text(section.covers)
@@ -2269,7 +2286,7 @@ struct MacWikiPlanSectionPage: View {
 
                 let sources = section.sources
                 if !sources.docs.isEmpty {
-                    sourceGroupCard(WikiPlanCopy.sourceDocs) {
+                    sourceGroupCard(WikiPlanCopy.sourceDocs(l10n)) {
                         ForEach(Array(sources.docs.enumerated()), id: \.offset) { k, source in
                             sourceRow(source.path, detail: source.section.map { "§ \($0)" },
                                       found: WikiPlanLogic.sourceFound(shown, doc: doc, section: index, kind: "docs", at: k))
@@ -2277,7 +2294,7 @@ struct MacWikiPlanSectionPage: View {
                     }
                 }
                 if !sources.code.isEmpty {
-                    sourceGroupCard(WikiPlanCopy.sourceCode) {
+                    sourceGroupCard(WikiPlanCopy.sourceCode(l10n)) {
                         ForEach(Array(sources.code.enumerated()), id: \.offset) { k, source in
                             sourceRow(source.path, detail: source.symbols.isEmpty ? nil : source.symbols.joined(separator: " · "),
                                       found: WikiPlanLogic.sourceFound(shown, doc: doc, section: index, kind: "code", at: k))
@@ -2285,7 +2302,7 @@ struct MacWikiPlanSectionPage: View {
                     }
                 }
                 if !sources.contracts.isEmpty {
-                    sourceGroupCard(WikiPlanCopy.sourceContracts) {
+                    sourceGroupCard(WikiPlanCopy.sourceContracts(l10n)) {
                         ForEach(Array(sources.contracts.enumerated()), id: \.offset) { k, path in
                             sourceRow(path, detail: nil,
                                       found: WikiPlanLogic.sourceFound(shown, doc: doc, section: index, kind: "contracts", at: k))
@@ -2293,26 +2310,26 @@ struct MacWikiPlanSectionPage: View {
                     }
                 }
                 if let sessions = sources.sessions {
-                    sourceGroupCard(WikiPlanCopy.sourceSessions) {
+                    sourceGroupCard(WikiPlanCopy.sourceSessions(l10n)) {
                         VStack(alignment: .leading, spacing: 8) {
                             if !sessions.projects.isEmpty {
-                                condRow(WikiPlanCopy.sessionProjects) { chips(sessions.projects.map(\.title)) }
+                                condRow(WikiPlanCopy.sessionProjects(l10n)) { chips(sessions.projects.map(\.title)) }
                             }
-                            condRow(WikiPlanCopy.sessionTime) { Text(WikiPlanCopy.time(since: sessions.since, until: sessions.until)) }
-                            if !sessions.keywords.isEmpty { condRow(WikiPlanCopy.sessionKeywords) { chips(sessions.keywords) } }
+                            condRow(WikiPlanCopy.sessionTime(l10n)) { Text(WikiPlanCopy.time(since: sessions.since, until: sessions.until, l10n: l10n)) }
+                            if !sessions.keywords.isEmpty { condRow(WikiPlanCopy.sessionKeywords(l10n)) { chips(sessions.keywords) } }
                             if !sessions.anchorPaths.isEmpty {
-                                condRow(WikiPlanCopy.sessionAnchors) {
+                                condRow(WikiPlanCopy.sessionAnchors(l10n)) {
                                     Text(sessions.anchorPaths.joined(separator: "\n")).font(.orbitMono)
                                 }
                             }
                             if !sessions.entryKinds.isEmpty {
-                                condRow(WikiPlanCopy.sessionKinds) { Text(sessions.entryKinds.joined(separator: " · ")) }
+                                condRow(WikiPlanCopy.sessionKinds(l10n)) { Text(sessions.entryKinds.joined(separator: " · ")) }
                             }
                             if !sessions.topics.isEmpty {
-                                condRow(WikiPlanCopy.sessionTopics) { Text(sessions.topics.joined(separator: " · ")) }
+                                condRow(WikiPlanCopy.sessionTopics(l10n)) { Text(sessions.topics.joined(separator: " · ")) }
                             }
                             if !sessions.evidence.isEmpty {
-                                condRow(WikiPlanCopy.sessionEvidence) {
+                                condRow(WikiPlanCopy.sessionEvidence(l10n)) {
                                     Text(sessions.evidence).fixedSize(horizontal: false, vertical: true)
                                 }
                             }
@@ -2347,7 +2364,7 @@ struct MacWikiPlanSectionPage: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if let found {
-                Text(found ? WikiPlanCopy.found : WikiPlanCopy.notFound)
+                Text(found ? WikiPlanCopy.found(l10n) : WikiPlanCopy.notFound(l10n))
                     .font(.orbitFine.weight(.semibold))
                     .foregroundStyle(found ? OrbitTokens.Palette.successSolid : OrbitTokens.Palette.warningSolid)
             }

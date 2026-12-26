@@ -1,11 +1,17 @@
 import {
+  SESSION_FAILURE_MARK_KEYS,
   SESSION_FAILURE_MARKS,
   SESSION_PHASES,
   sessionFailureMark,
+  t as englishT,
+  type createTranslator,
+  type PlainMessageKey,
   type SessionFailureMark,
   type SessionPhase,
 } from '@orbit/shared';
 import type { SessionStateSource } from './sessionState';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * What every web surface draws for a session's state (the approved board, docs/mocks/session-display-three-states,
@@ -28,11 +34,11 @@ export interface SessionDisplayState {
   icon: SessionStateIcon;
 }
 
-const STATES: Record<SessionPhase, { word: string; icon: SessionStateIcon }> = {
-  PENDING: { word: 'Queued', icon: 'clock' },
-  RUNNING: { word: 'Running', icon: 'spinner' },
-  IDLE: { word: 'Idle', icon: 'message' },
-};
+const STATES = {
+  PENDING: { key: 'sessions.displayQueued', icon: 'clock' },
+  RUNNING: { key: 'sessions.displayRunning', icon: 'spinner' },
+  IDLE: { key: 'sessions.displayIdle', icon: 'message' },
+} as const satisfies Record<SessionPhase, { key: string; icon: SessionStateIcon }>;
 
 // Read here rather than through sessionState's readers, which import this module: the same rule (a value this client
 // does not know reads as absent, since the contract's lists can grow).
@@ -46,10 +52,12 @@ const hasFacts = (session: SessionStateSource): boolean =>
 
 /** What a session whose runner stopped cleanly says in place of a running turn: its row's line, and the foot of its
  *  open turn in the conversation. */
-export const RUNNER_STOPPED_LINE = 'Runner stopped — resumes when it restarts';
+export const runnerStoppedLine = (t: TranslateFn = englishT): string => t('sessions.displayRunnerStoppedLine');
+export const RUNNER_STOPPED_LINE = runnerStoppedLine();
 
 /** The state word of such a session: nothing runs, so neither Running nor its spinner. */
-export const RUNNER_STOPPED_WORD = 'Runner stopped';
+export const runnerStoppedWord = (t: TranslateFn = englishT): string => t('sessions.displayRunnerStopped');
+export const RUNNER_STOPPED_WORD = runnerStoppedWord();
 
 /** Whether the session's runner stopped cleanly while it was running (the server's `runnerAway`, STOPPED): its process
  *  is gone, and the runner resumes the session when it starts again. Read only beside a RUNNING phase. */
@@ -58,7 +66,8 @@ export const sessionRunnerStopped = (session: SessionStateSource): boolean =>
 
 /** What a parked session whose sandboxes are all waiting for room says, as its row's line and its state word: the
  *  Sandboxes strip's clock, not the idle bubble (docs/mocks/sandbox-strip-queued-clock, option A). */
-export const SANDBOX_QUEUED_LINE = 'Sandbox waiting for room';
+export const sandboxQueuedLine = (t: TranslateFn = englishT): string => t('sessions.displaySandboxQueued');
+export const SANDBOX_QUEUED_LINE = sandboxQueuedLine();
 
 /** Whether the session is parked and its sandboxes are all waiting for room (the server's `sandboxQueued`). Read only
  *  beside an IDLE phase: a session that runs or is queued itself says so instead. */
@@ -68,12 +77,12 @@ export const sessionSandboxQueued = (session: SessionStateSource): boolean =>
 /** The state: `phase` alone, except a RUNNING session whose runner stopped cleanly, which is not running and reads
  *  "Runner stopped" with the waiting clock, and an IDLE one whose sandboxes are all waiting for room, which reads
  *  "Sandbox waiting for room" with the same clock. Null from an older control plane. */
-export function sessionDisplayState(session: SessionStateSource): SessionDisplayState | null {
+export function sessionDisplayState(session: SessionStateSource, t: TranslateFn = englishT): SessionDisplayState | null {
   const phase = phaseOf(session);
   if (!phase || !hasFacts(session)) return null;
-  if (sessionRunnerStopped(session)) return { phase, word: RUNNER_STOPPED_WORD, icon: 'clock' };
-  if (sessionSandboxQueued(session)) return { phase, word: SANDBOX_QUEUED_LINE, icon: 'clock' };
-  return { phase, ...STATES[phase] };
+  if (sessionRunnerStopped(session)) return { phase, word: runnerStoppedWord(t), icon: 'clock' };
+  if (sessionSandboxQueued(session)) return { phase, word: sandboxQueuedLine(t), icon: 'clock' };
+  return { phase, word: t(STATES[phase].key), icon: STATES[phase].icon };
 }
 
 export type SessionMark =
@@ -89,20 +98,31 @@ export type SessionMark =
  *  else. */
 export type SessionMarkTone = 'amber' | 'red' | 'grey';
 
-export const SESSION_MARKS: Record<SessionMark, { word: string; tone: SessionMarkTone }> = {
-  NEEDS_YOU: { word: 'Needs you', tone: 'amber' },
-  FAILED: { word: 'Failed', tone: 'red' },
-  RETRYING: { word: 'Retrying', tone: 'grey' },
-  ON_HOLD: { word: 'On hold', tone: 'grey' },
+const MARKS = {
+  NEEDS_YOU: { key: 'common.needsYou', tone: 'amber' },
+  FAILED: { key: 'sessions.displayFailed', tone: 'red' },
+  RETRYING: { key: 'sessions.displayRetrying', tone: 'grey' },
+  ON_HOLD: { key: 'sessions.displayOnHold', tone: 'grey' },
   // Held by the account it runs on, paused by hand: amber, because only the person can move it or resume the account.
-  ACCOUNT_PAUSED: { word: 'Account paused', tone: 'amber' },
-  RUNNER_UNREACHABLE: { word: 'Runner unreachable', tone: 'grey' },
+  ACCOUNT_PAUSED: { key: 'sessions.displayAccountPaused', tone: 'amber' },
+  RUNNER_UNREACHABLE: { key: 'sessions.displayRunnerUnreachable', tone: 'grey' },
   // A failure's class, in place of Failed (the shared copy table, sessionFailureCopy.ts).
-  ...SESSION_FAILURE_MARKS,
-};
+  ORBIT_ERROR: { key: SESSION_FAILURE_MARK_KEYS.ORBIT_ERROR, tone: SESSION_FAILURE_MARKS.ORBIT_ERROR.tone },
+  LIMIT_REACHED: { key: SESSION_FAILURE_MARK_KEYS.LIMIT_REACHED, tone: SESSION_FAILURE_MARKS.LIMIT_REACHED.tone },
+  PROVIDER_UNAVAILABLE: { key: SESSION_FAILURE_MARK_KEYS.PROVIDER_UNAVAILABLE, tone: SESSION_FAILURE_MARKS.PROVIDER_UNAVAILABLE.tone },
+  SIGN_IN_NEEDED: { key: SESSION_FAILURE_MARK_KEYS.SIGN_IN_NEEDED, tone: SESSION_FAILURE_MARKS.SIGN_IN_NEEDED.tone },
+  SETUP_NEEDED: { key: SESSION_FAILURE_MARK_KEYS.SETUP_NEEDED, tone: SESSION_FAILURE_MARKS.SETUP_NEEDED.tone },
+  MESSAGE_REFUSED: { key: SESSION_FAILURE_MARK_KEYS.MESSAGE_REFUSED, tone: SESSION_FAILURE_MARKS.MESSAGE_REFUSED.tone },
+  CHECK_FAILED: { key: SESSION_FAILURE_MARK_KEYS.CHECK_FAILED, tone: SESSION_FAILURE_MARKS.CHECK_FAILED.tone },
+  WAITING_FOR_PREREQUISITE: { key: SESSION_FAILURE_MARK_KEYS.WAITING_FOR_PREREQUISITE, tone: SESSION_FAILURE_MARKS.WAITING_FOR_PREREQUISITE.tone },
+} as const satisfies Record<SessionMark, { key: PlainMessageKey; tone: SessionMarkTone }>;
 
-/** The word a session held by its paused account says where a held one says On hold. */
-export const ACCOUNT_PAUSED_WORD = SESSION_MARKS.ACCOUNT_PAUSED.word;
+/** A mark's word in the UI language of `t`. */
+export const sessionMarkWord = (mark: SessionMark, t: TranslateFn = englishT): string => t(MARKS[mark].key);
+
+export const SESSION_MARKS = Object.fromEntries(
+  (Object.keys(MARKS) as SessionMark[]).map((mark) => [mark, { word: sessionMarkWord(mark), tone: MARKS[mark].tone }]),
+) as Record<SessionMark, { word: string; tone: SessionMarkTone }>;
 
 /** The fields beside the six facts that a mark reads: the approvals count, and the background work the server counts
  *  (read by sessionRowIcons). */
@@ -149,13 +169,19 @@ export function sessionMarks(session: SessionMarkSource): SessionMark[] | null {
  *  Retrying are a project row's alone: a session row says a failure as a chip (docs/mocks/session-failure-cards). */
 export type SessionRowIcon = 'FAILED' | 'RETRYING' | 'ON_HOLD' | 'BACKGROUND' | 'WILL_RESUME';
 
-export const SESSION_ROW_ICON_TIPS: Record<SessionRowIcon, string> = {
-  FAILED: 'Failed',
-  RETRYING: 'Retrying',
-  ON_HOLD: 'On hold',
-  BACKGROUND: 'Background work running',
-  WILL_RESUME: 'Will resume',
-};
+const ROW_ICON_TIPS = {
+  FAILED: 'sessions.displayFailed',
+  RETRYING: 'sessions.displayRetrying',
+  ON_HOLD: 'sessions.displayOnHold',
+  BACKGROUND: 'sessions.displayBackground',
+  WILL_RESUME: 'sessions.displayWillResume',
+} as const satisfies Record<SessionRowIcon, string>;
+
+/** What a row icon's tip says in the UI language of `t`. */
+export const sessionRowIconTip = (icon: SessionRowIcon, t: TranslateFn = englishT): string => t(ROW_ICON_TIPS[icon]);
+export const SESSION_ROW_ICON_TIPS = Object.fromEntries(
+  (Object.keys(ROW_ICON_TIPS) as SessionRowIcon[]).map((icon) => [icon, sessionRowIconTip(icon)]),
+) as Record<SessionRowIcon, string>;
 
 /** The tasks a session created that are running or queued now, as its list row carries them (`createdTasksActive`). */
 export interface SessionCreatedTasksActive {
@@ -179,10 +205,12 @@ export function sessionCreatedTasksCount(active: SessionCreatedTasksActive | nul
 }
 
 /** The count's tip: `2 tasks running · 1 queued`, `1 task queued`, leaving out what is none. */
-export function sessionCreatedTasksTip(active: SessionCreatedTasksActive): string {
-  const running = active.running > 0 ? `${active.running} ${active.running === 1 ? 'task' : 'tasks'} running` : '';
+export function sessionCreatedTasksTip(active: SessionCreatedTasksActive, t: TranslateFn = englishT): string {
+  const running = active.running > 0 ? t('sessions.displayTasksRunning', { count: active.running }) : '';
   if (!active.queued) return running;
-  return running ? `${running} · ${active.queued} queued` : `${active.queued} ${active.queued === 1 ? 'task' : 'tasks'} queued`;
+  return running
+    ? `${running} · ${t('sessions.displayCountQueued', { count: String(active.queued) })}`
+    : t('sessions.displayTasksQueued', { count: active.queued });
 }
 
 /** What the badge draws as progress (docs/mocks/session-row-task-progress, the owner's choices 2026-11-29):
@@ -212,13 +240,17 @@ export function sessionCreatedTasksProgress(
 
 /** The progress tip: `1 of 2 tasks done · 1 running`, then `N queued`, `N open` (not started, or started and not
  *  running now) and `N failed`, leaving out what is none. */
-export function sessionCreatedTasksProgressTip(active: SessionCreatedTasksActive, progress: SessionCreatedTasksProgress): string {
-  const parts = [`${progress.done} of ${progress.total} ${progress.total === 1 ? 'task' : 'tasks'} done`];
-  if (active.running > 0) parts.push(`${active.running} running`);
-  if (active.queued > 0) parts.push(`${active.queued} queued`);
+export function sessionCreatedTasksProgressTip(
+  active: SessionCreatedTasksActive,
+  progress: SessionCreatedTasksProgress,
+  t: TranslateFn = englishT,
+): string {
+  const parts = [t('sessions.displayTasksDone', { done: String(progress.done), count: progress.total })];
+  if (active.running > 0) parts.push(t('sessions.displayCountRunning', { count: String(active.running) }));
+  if (active.queued > 0) parts.push(t('sessions.displayCountQueued', { count: String(active.queued) }));
   const open = progress.total - progress.done - progress.failed - progress.inFlight;
-  if (open > 0) parts.push(`${open} open`);
-  if (progress.failed > 0) parts.push(`${progress.failed} failed`);
+  if (open > 0) parts.push(t('sessions.displayCountOpen', { count: String(open) }));
+  if (progress.failed > 0) parts.push(t('sessions.displayCountFailed', { count: String(progress.failed) }));
   return parts.join(' · ');
 }
 
@@ -244,9 +276,9 @@ export function sessionRowIcons(session: SessionMarkSource): SessionRowIcon[] {
 
 /** The state word and the marks as one line of text, separated by " · " (the board's Markdown form: `Idle · Needs you`).
  *  Null from an older control plane. */
-export function sessionDisplayText(session: SessionMarkSource): string | null {
-  const state = sessionDisplayState(session);
+export function sessionDisplayText(session: SessionMarkSource, t: TranslateFn = englishT): string | null {
+  const state = sessionDisplayState(session, t);
   const marks = sessionMarks(session);
   if (!state || !marks) return null;
-  return [state.word, ...marks.map((m) => SESSION_MARKS[m].word)].join(' · ');
+  return [state.word, ...marks.map((m) => sessionMarkWord(m, t))].join(' · ');
 }

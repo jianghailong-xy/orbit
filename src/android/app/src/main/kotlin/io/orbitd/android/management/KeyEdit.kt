@@ -15,6 +15,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.KeyNoModels
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
@@ -26,20 +31,36 @@ import io.orbitd.android.ui.OrbitDropdownMenu
  * blank key keeps the stored one (web's ProviderConnectPage does the same).
  */
 internal object KeyEdit {
-    const val EDIT = "Edit key"
-    const val TITLE = "Edit key"
-    const val NAME = "Name"
-    const val API_KEY = "API key"
-    const val API_KEY_PLACEHOLDER = "Leave blank to keep the current key"
-    const val ENDPOINT = "Endpoint"
-    const val DEFAULT_MODEL = "Default model"
-    const val ON = "On"
-    const val SAVE = "Save"
-    const val CANCEL = "Cancel"
-    const val DELETE = "Delete key"
-    const val DELETE_DETAIL = "Sessions can no longer use it. This can't be undone."
+    private val en = OrbitL10n(UiLanguage.EN)
 
-    fun deleteTitle(label: String) = "Delete “$label”?"
+    fun edit(l10n: OrbitL10n = en) = l10n.t(Settings.providersEditKey)
+    fun title(l10n: OrbitL10n = en) = l10n.t(Settings.providersEditKey)
+    fun name(l10n: OrbitL10n = en) = l10n.t(Settings.name)
+    fun apiKey(l10n: OrbitL10n = en) = l10n.t(Settings.providersApiKey)
+    fun apiKeyPlaceholder(l10n: OrbitL10n = en) = l10n.t(Settings.providersKeepCurrentKeyPlaceholder)
+    fun endpoint(l10n: OrbitL10n = en) = l10n.t(Settings.providersEndpoint)
+    fun defaultModel(l10n: OrbitL10n = en) = l10n.t(Settings.providersDefaultModel)
+    fun on(l10n: OrbitL10n = en) = l10n.t(Common.on)
+    fun save(l10n: OrbitL10n = en) = l10n.t(Common.save)
+    fun cancel(l10n: OrbitL10n = en) = l10n.t(Common.cancel)
+    fun delete(l10n: OrbitL10n = en) = l10n.t(Settings.providersDeleteKey)
+    fun deleteDetail(l10n: OrbitL10n = en) = l10n.t(Settings.providersDeleteSimpleDetail)
+
+    val EDIT = edit()
+    val TITLE = title()
+    val NAME = name()
+    val API_KEY = apiKey()
+    val API_KEY_PLACEHOLDER = apiKeyPlaceholder()
+    val ENDPOINT = endpoint()
+    val DEFAULT_MODEL = defaultModel()
+    val ON = on()
+    val SAVE = save()
+    val CANCEL = cancel()
+    val DELETE = delete()
+    val DELETE_DETAIL = deleteDetail()
+
+    fun deleteTitle(label: String, l10n: OrbitL10n = en) =
+        l10n.t(Settings.providersDeleteSimpleTitle, mapOf("label" to label))
 
     /** What the edit sends, or null when nothing changed. Name and endpoint are trimmed; the key is sent only when one was typed. */
     fun changes(key: JsonObject, name: String, apiKey: String, endpoint: String, defaultModel: String?, enabled: Boolean): JsonObject? {
@@ -89,6 +110,7 @@ internal suspend fun keyTest(ask: suspend () -> JsonElement): KeyTestAnswer = tr
  * says what saving it means (docs/mocks/provider-key-no-models ⑤). */
 @Composable
 internal fun KeyEditDialog(key: JsonObject, turnOffNote: String?, actions: KeyEditActions, onDismiss: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var name by remember { mutableStateOf(key.str("label").orEmpty()) }
     var apiKey by remember { mutableStateOf("") }
     var endpoint by remember { mutableStateOf(key.str("baseUrl").orEmpty()) }
@@ -156,18 +178,18 @@ internal fun KeyEditDialog(key: JsonObject, turnOffNote: String?, actions: KeyEd
         }
     }
 
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(KeyEdit.TITLE) }, text = {
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text(KeyEdit.title(l10n)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(name, { name = it; testFailure = null }, label = { Text(KeyEdit.NAME) }, singleLine = true, enabled = !busy)
-            OutlinedTextField(apiKey, { apiKey = it; testFailure = null }, Modifier.testTag("key-edit-api-key"), label = { Text(KeyEdit.API_KEY) },
-                supportingText = { Text(KeyEdit.API_KEY_PLACEHOLDER) },
+            OutlinedTextField(name, { name = it; testFailure = null }, label = { Text(KeyEdit.name(l10n)) }, singleLine = true, enabled = !busy)
+            OutlinedTextField(apiKey, { apiKey = it; testFailure = null }, Modifier.testTag("key-edit-api-key"), label = { Text(KeyEdit.apiKey(l10n)) },
+                supportingText = { Text(KeyEdit.apiKeyPlaceholder(l10n)) },
                 singleLine = true, enabled = !busy, visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
-            OutlinedTextField(endpoint, { endpoint = it; testFailure = null }, label = { Text(KeyEdit.ENDPOINT) }, singleLine = true,
+            OutlinedTextField(endpoint, { endpoint = it; testFailure = null }, label = { Text(KeyEdit.endpoint(l10n)) }, singleLine = true,
                 enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false))
             if (models.size > 1) Box {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(KeyEdit.DEFAULT_MODEL, Modifier.weight(1f))
+                    Text(KeyEdit.defaultModel(l10n), Modifier.weight(1f))
                     TextButton(onClick = { picking = true }, enabled = !busy) {
                         Text("${models.firstOrNull { it.first == defaultModel }?.second ?: defaultModel.orEmpty()} ▾")
                     }
@@ -179,43 +201,43 @@ internal fun KeyEditDialog(key: JsonObject, turnOffNote: String?, actions: KeyEd
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(KeyEdit.ON, Modifier.weight(1f))
+                Text(KeyEdit.on(l10n), Modifier.weight(1f))
                 Switch(checked = enabled, onCheckedChange = { enabled = it }, enabled = !busy)
             }
             // A key that is off goes back on only once the key it holds passes a test (board ⑤).
             if (key.bool("enabled") == false && !enabled) OutlinedButton(onClick = ::testAndEnable, enabled = !busy,
-                modifier = Modifier.fillMaxWidth().testTag("key-test-and-enable")) { Text(KeyFix.TEST_AND_ENABLE) }
+                modifier = Modifier.fillMaxWidth().testTag("key-test-and-enable")) { Text(l10n.t(Settings.providersTestAndEnable)) }
             turnOffNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted) }
             // Saving is allowed; starting a session on it is not.
-            if (KeyNoModels.applies(key)) Text("⚠ " + KeyNoModels.EDIT_WARNING, Modifier.testTag("key-no-models-warning"),
+            if (KeyNoModels.applies(key)) Text("⚠ " + l10n.t(Settings.providersNoModelsWarning), Modifier.testTag("key-no-models-warning"),
                 style = MaterialTheme.typography.bodySmall, color = Ink.amber)
             if (testing) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(KeyFix.TESTING, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                Text(l10n.t(Settings.providersTestingConnection), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             }
-            testFailure?.let { failed -> KeyTestFailedPanel(failed.message, enabled = !saving, fix = { fixWithAgent(failed) }, saveAnyway = ::saveAnyway) }
+            testFailure?.let { failed -> KeyTestFailedPanel(failed.message, enabled = !saving, l10n = l10n, fix = { fixWithAgent(failed) }, saveAnyway = ::saveAnyway) }
             failure?.let { Text(it, color = Ink.red, style = MaterialTheme.typography.labelMedium) }
         }
     }, confirmButton = {
         Button(enabled = !busy && KeyEdit.canSave(key, name, apiKey, endpoint, defaultModel, enabled), onClick = ::submit) {
-            Text(if (saving) "Saving…" else KeyEdit.SAVE)
+            Text(if (saving) "${l10n.t(Settings.providersActionSaving)}…" else KeyEdit.save(l10n))
         }
-    }, dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(KeyEdit.CANCEL) } })
+    }, dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(KeyEdit.cancel(l10n)) } })
 }
 
 /** A failed connection test (board ②⑥): what failed, then one way forward across the row — Fix with an agent — and Save anyway as a
  * link under it, with what the button does. The dialog's own Cancel and Save stay where they are. */
 @Composable
-private fun KeyTestFailedPanel(message: String, enabled: Boolean, fix: () -> Unit, saveAnyway: () -> Unit) {
+private fun KeyTestFailedPanel(message: String, enabled: Boolean, l10n: OrbitL10n, fix: () -> Unit, saveAnyway: () -> Unit) {
     Column(Modifier.fillMaxWidth().testTag("key-test-failed"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(KeyFix.TEST_FAILED, color = Ink.red, fontWeight = FontWeight.SemiBold)
+        Text(l10n.t(Settings.providersTestFailed), color = Ink.red, fontWeight = FontWeight.SemiBold)
         SelectionContainer { Text(message, style = MaterialTheme.typography.bodySmall) }
         Button(onClick = fix, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("key-fix-with-agent")) {
-            Text(KeyFix.FIX_WITH_AGENT, fontWeight = FontWeight.SemiBold)
+            Text(l10n.t(Settings.providersFixWithAgent), fontWeight = FontWeight.SemiBold)
         }
         TextButton(onClick = saveAnyway, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("key-save-anyway")) {
-            Text(KeyFix.SAVE_ANYWAY)
+            Text(l10n.t(Settings.providersSaveAnyway))
         }
-        Text(KeyFix.HELP, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+        Text(l10n.t(Settings.providersFixWithAgentHelp), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
     }
 }

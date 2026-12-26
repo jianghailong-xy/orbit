@@ -225,6 +225,7 @@ private enum MacSessionRowHoverPalette {
 /// selected or hovered session only re-evaluates this row's chrome instead of the row's content or
 /// eagerly building menus for unhovered rows.
 private struct MacSessionRowHighlight: ViewModifier {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     @Environment(\.sessionPick) private var pick
     @Environment(\.macSessionRowHoverProbeID) private var hoverProbeID
@@ -351,7 +352,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                         )
                         .contentShape(Rectangle())
                 }
-                .accessibilityLabel("More actions")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listMoreActions))
                 .padding(.trailing, OrbitTextScale.points(8))
             } else {
                 Menu {
@@ -368,7 +369,7 @@ private struct MacSessionRowHighlight: ViewModifier {
                         .contentShape(Rectangle())
                 }
                 .macPlainMenu()
-                .accessibilityLabel("More actions")
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.listMoreActions))
                 .padding(.trailing, OrbitTextScale.points(8))
             }
         }
@@ -380,6 +381,7 @@ private struct MacSessionRowHighlight: ViewModifier {
 /// both through `SessionListRow`. The workspace list and a folder's page draw every entry through
 /// this one builder, so the two shells cannot drift apart.
 struct SessionListEntryRow: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     /// The session the list's grouping produced. For a project entry this is the synthetic session
     /// keyed by the project's id (`SessionProjectEntry.timeGroupingSession`), which is how the
@@ -427,7 +429,7 @@ struct SessionListEntryRow: View {
             onOpen: project.map { row in { openProjectRow(row) } },
             draggable: rowDraggable,
             drag: drag,
-            dragTitle: project?.title ?? session.title ?? "Untitled session",
+            dragTitle: project?.title ?? session.title ?? l10n.t(OrbitL10n.Sessions.listUntitled),
             hoverMenuItems: { pick in
                 if let project {
                     return SessionProjectListRow.menuNodes(

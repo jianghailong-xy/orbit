@@ -6,11 +6,15 @@
 // the same words, and wikiChatContract.spec.ts holds all of it to the contract JSON and to the vectors of
 // src/shared/src/wiki-chat.fixture.json, which OrbitKit reads too.
 
+import { t as wikiChatEnglishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
 import type { WikiRefusal, WikiSimilar } from './wiki';
 import type { WikiJobKind } from './wikiJobs';
 import type { WikiPlanCategory, WikiPlanDocInput } from './wikiPlan';
 import type { WikiRepoLook } from './wikiRepoOps';
 import type { WikiSystemModelReadState } from './wikiSystemModel';
+
+type WikiChatTranslate = ReturnType<typeof createTranslator>['t'];
 
 /** The chat's numbers (contract `chat.rules`). */
 export const WIKI_CHAT_RULES = {
@@ -364,14 +368,101 @@ export interface WikiChatDraftOp {
   kind?: string;
 }
 
+const WIKI_CHAT_ACTION_KEYS = {
+  apply: 'wiki.chatActionApply',
+  edit: 'wiki.chatActionEdit',
+  discard: 'wiki.chatActionDiscard',
+  rewrite: 'wiki.chatActionRewrite',
+  apply_rebuild: 'wiki.chatActionApplyRebuild',
+  open_in_plan: 'wiki.chatActionOpenInPlan',
+  redo: 'wiki.chatActionRedo',
+  undo: 'wiki.chatActionUndo',
+  open_entry: 'wiki.chatActionOpenEntry',
+  try_again: 'wiki.chatActionTryAgain',
+  see_changes: 'wiki.chatActionSeeChanges',
+  settings: 'wiki.chatActionSettings',
+} as const satisfies Record<WikiChatAction, Parameters<WikiChatTranslate>[0]>;
+
+const WIKI_CHAT_WAITING_KEYS = {
+  maintenance_running: 'wiki.chatWaitingMaintenanceRunning',
+  build_running: 'wiki.chatWaitingBuildRunning',
+  plan_running: 'wiki.chatWaitingPlanRunning',
+  rewrite_running: 'wiki.chatWaitingRewriteRunning',
+  worker_not_running: 'wiki.chatWaitingWorkerNotRunning',
+  model_unconfigured: 'wiki.chatWaitingModelUnconfigured',
+  model_auth_failed: 'wiki.chatWaitingModelAuthFailed',
+  model_down: 'wiki.chatWaitingModelDown',
+  no_workspace: 'wiki.chatWaitingNoWorkspace',
+  runner_missing: 'wiki.chatWaitingRunnerMissing',
+  runner_offline: 'wiki.chatWaitingRunnerOffline',
+  runner_upgrade: 'wiki.chatWaitingRunnerUpgrade',
+} as const satisfies Record<WikiDocsFollowWaiting, Parameters<WikiChatTranslate>[0]>;
+
+const WIKI_CHAT_PLAN_FIELD_KEYS = {
+  category: 'wiki.chatPlanFieldCategory',
+  title: 'wiki.chatPlanFieldTitle',
+  question: 'wiki.chatPlanFieldQuestion',
+  audience: 'wiki.chatPlanFieldAudience',
+  scopeIn: 'wiki.chatPlanFieldScopeIn',
+  scopeOut: 'wiki.chatPlanFieldScopeOut',
+  length: 'wiki.chatPlanFieldLength',
+  kind: 'wiki.chatPlanFieldKind',
+  covers: 'wiki.chatPlanFieldCovers',
+  sources: 'wiki.chatPlanFieldSources',
+} as const satisfies Record<keyof typeof WIKI_CHAT_COPY.planFields, Parameters<WikiChatTranslate>[0]>;
+
+const WIKI_CHAT_KIND_KEYS = {
+  principle: 'wiki.kindPrinciple',
+  convention: 'wiki.kindConvention',
+  decision: 'wiki.kindDecision',
+  pitfall: 'wiki.kindPitfall',
+  recipe: 'wiki.kindRecipe',
+  concept: 'wiki.kindConcept',
+  assumption: 'wiki.kindAssumption',
+} as const;
+
+export function wikiChatActionText(action: WikiChatAction, t: WikiChatTranslate = wikiChatEnglishT): string {
+  return t(WIKI_CHAT_ACTION_KEYS[action]);
+}
+
+export function wikiChatWaitingReasonText(reason: WikiDocsFollowWaiting, t: WikiChatTranslate = wikiChatEnglishT): string {
+  return t(WIKI_CHAT_WAITING_KEYS[reason]);
+}
+
+export function wikiChatPlanFieldText(field: keyof typeof WIKI_CHAT_COPY.planFields, t: WikiChatTranslate = wikiChatEnglishT): string {
+  return t(WIKI_CHAT_PLAN_FIELD_KEYS[field]);
+}
+
 /** The card's name after `Draft · ` (design §6, board 42 ②④). */
-export function wikiChatDraftLabel(kind: WikiChatDraftKind, ops: readonly WikiChatDraftOp[] = []): string {
-  if (kind === 'rewrite') return WIKI_CHAT_COPY.card.rewrite;
-  if (kind === 'plan') return WIKI_CHAT_COPY.card.plan;
-  if (ops.length !== 1) return fill(WIKI_CHAT_COPY.card.changes, { n: ops.length });
+export function wikiChatDraftLabel(
+  kind: WikiChatDraftKind,
+  ops: readonly WikiChatDraftOp[] = [],
+  t: WikiChatTranslate = wikiChatEnglishT,
+): string {
+  if (kind === 'rewrite') return t('wiki.chatCardRewrite');
+  if (kind === 'plan') return t('wiki.chatCardPlan');
+  if (ops.length !== 1) return t('wiki.chatCardChanges', { n: String(ops.length) });
   const [only] = ops;
-  if (only!.op === 'add') return fill(WIKI_CHAT_COPY.card.addKind, { kind: only!.kind ?? 'entry' });
-  return WIKI_CHAT_COPY.card[only!.op];
+  if (only!.op === 'add') {
+    const rawKind = only!.kind;
+    const kindWord =
+      rawKind && rawKind in WIKI_CHAT_KIND_KEYS
+        ? (t === wikiChatEnglishT ? rawKind : t(WIKI_CHAT_KIND_KEYS[rawKind as keyof typeof WIKI_CHAT_KIND_KEYS]))
+        : (rawKind ?? t('wiki.entryWord'));
+    return t('wiki.chatCardAddKind', { kind: kindWord });
+  }
+  switch (only!.op) {
+    case 'amend':
+      return t('wiki.chatCardAmend');
+    case 'supersede':
+      return t('wiki.chatCardSupersede');
+    case 'retire':
+      return t('wiki.chatCardRetire');
+    case 'reinforce':
+      return t('wiki.chatCardReinforce');
+    case 'challenge':
+      return t('wiki.chatCardChallenge');
+  }
 }
 
 /** One op of a card as its title reads it: what it does, and — once pressed — its decision in the changeset the press recorded. */
@@ -393,25 +484,29 @@ export function wikiChatAppliedInReview(state: WikiChatDraftState, ops: readonly
  * The card's status line (design §7.3's first column): `Draft · <label>` while it is open, its state after — an applied
  * card still waiting in Review (`wikiChatAppliedInReview`) says so rather than that it is confirmed.
  */
-export function wikiChatCardTitle(state: WikiChatDraftState, label: string, inReview = false): string {
-  const { card } = WIKI_CHAT_COPY;
+export function wikiChatCardTitle(
+  state: WikiChatDraftState,
+  label: string,
+  inReview = false,
+  t: WikiChatTranslate = wikiChatEnglishT,
+): string {
   switch (state) {
     case 'draft':
-      return fill(card.draft, { label });
+      return t('wiki.chatCardDraft', { label });
     case 'replaced':
-      return card.replaced;
+      return t('wiki.chatCardReplaced');
     case 'changed':
-      return card.changed;
+      return t('wiki.chatCardChanged');
     case 'applied':
-      return inReview ? card.appliedInReview : card.applied;
+      return inReview ? t('wiki.chatCardAppliedInReview') : t('wiki.chatCardApplied');
     case 'rewritten':
-      return card.rewritten;
+      return t('wiki.chatCardRewritten');
     case 'discarded':
-      return card.discarded;
+      return t('wiki.chatCardDiscarded');
     case 'not_applied':
-      return card.notApplied;
+      return t('wiki.chatCardNotApplied');
     case 'undone':
-      return card.undone;
+      return t('wiki.chatCardUndone');
   }
 }
 
@@ -519,8 +614,11 @@ export function wikiChatDraftUndoable(
  * C17): the plan moved on since its press, so Undo is off and Open in Plan is where the plan changes again. Null for any
  * other card: an applied plan card is undoable exactly while the plan stands where its press left it.
  */
-export function wikiChatPlanMovedNote(card: Pick<WikiChatCard, 'kind' | 'state' | 'undoable'>): string | null {
-  return card.kind === 'plan' && card.state === 'applied' && !card.undoable ? WIKI_CHAT_COPY.card.planMovedNote : null;
+export function wikiChatPlanMovedNote(
+  card: Pick<WikiChatCard, 'kind' | 'state' | 'undoable'>,
+  t: WikiChatTranslate = wikiChatEnglishT,
+): string | null {
+  return card.kind === 'plan' && card.state === 'applied' && !card.undoable ? t('wiki.chatCardPlanMovedNote') : null;
 }
 
 /**
@@ -528,11 +626,10 @@ export function wikiChatPlanMovedNote(card: Pick<WikiChatCard, 'kind' | 'state' 
  * chat that read web content or a day's automatic rewrites used up; the wait for the other draft that rewrites the same
  * section. Null for a card that is not held.
  */
-export function wikiChatHeldLine(held: WikiChatRewriteHeld | null): string | null {
-  const { card } = WIKI_CHAT_COPY;
-  if (held === 'web') return card.heldWeb;
-  if (held === 'budget') return card.heldBudget;
-  if (held === 'draft') return card.heldDraft;
+export function wikiChatHeldLine(held: WikiChatRewriteHeld | null, t: WikiChatTranslate = wikiChatEnglishT): string | null {
+  if (held === 'web') return t('wiki.chatCardHeldWeb');
+  if (held === 'budget') return t('wiki.chatCardHeldBudget');
+  if (held === 'draft') return t('wiki.chatCardHeldDraft');
   return null;
 }
 
@@ -706,19 +803,23 @@ export interface WikiChatFaceRow {
  * (design §6, third row). On a card of one document a section is `§2 Turn delivery`, as the heading names the document;
  * on a card of several it is `3.1 §2 Turn delivery`, and a document's row starts with its number.
  */
-export function wikiChatPlanFace(change: WikiChatPlanChangeView): { heading: string; rows: WikiChatFaceRow[] } {
-  const { card, planFields } = WIKI_CHAT_COPY;
-  const fields = (names: readonly WikiChatPlanField[]) => listed(names.map((name) => planFields[name]));
+export function wikiChatPlanFace(
+  change: WikiChatPlanChangeView,
+  t: WikiChatTranslate = wikiChatEnglishT,
+): { heading: string; rows: WikiChatFaceRow[] } {
+  const fields = (names: readonly WikiChatPlanField[]) => listed(names.map((name) => wikiChatPlanFieldText(name, t)), t);
   const several = change.docs.length > 1;
   const named = (doc: string, n: number, title: string) => `${several ? `${doc} ` : ''}§${n} ${title}`;
   const rows: WikiChatFaceRow[] = [];
   if (change.moves.length > 0) {
     rows.push({
-      label: card.planMoves,
+      label: t('wiki.chatCardPlanMoves'),
       value: change.moves.map((move) => {
-        const into = change.docs.find((doc) => doc.slug === move.to.doc)?.added ? fill(card.planNewDocRef, { doc: move.to.number }) : move.to.number;
-        const moved = fill(card.planMove, { section: `${move.from.number} §${move.from.section} ${move.title}`, doc: into });
-        return move.fields.length > 0 ? fill(card.planSectionFields, { section: moved, fields: fields(move.fields) }) : moved;
+        const into = change.docs.find((doc) => doc.slug === move.to.doc)?.added
+          ? t('wiki.chatCardPlanNewDocRef', { doc: move.to.number })
+          : move.to.number;
+        const moved = t('wiki.chatCardPlanMove', { section: `${move.from.number} §${move.from.section} ${move.title}`, doc: into });
+        return move.fields.length > 0 ? t('wiki.chatCardPlanSectionFields', { section: moved, fields: fields(move.fields) }) : moved;
       }).join(' · '),
     });
   }
@@ -727,30 +828,30 @@ export function wikiChatPlanFace(change: WikiChatPlanChangeView): { heading: str
     const section = (one: WikiChatPlanSectionChange) => named(doc.number, one.number, one.title);
     if (doc.added) {
       rows.push({
-        label: card.planDocument,
-        value: lead + fill(doc.category.opens ? card.planNewCategory : card.planNewDoc, { category: doc.category.title }),
+        label: t('wiki.chatCardPlanDocument'),
+        value: lead + t(doc.category.opens ? 'wiki.chatCardPlanNewCategory' : 'wiki.chatCardPlanNewDoc', { category: doc.category.title }),
       });
     } else if (doc.fields.length > 0) {
-      rows.push({ label: card.planDocument, value: lead + fill(card.planDocFields, { fields: fields(doc.fields) }) });
+      rows.push({ label: t('wiki.chatCardPlanDocument'), value: lead + t('wiki.chatCardPlanDocFields', { fields: fields(doc.fields) }) });
     }
     const of = (edit: WikiChatPlanSectionChange['edit']) => doc.sections.filter((one) => one.edit === edit);
-    if (of('added').length > 0) rows.push({ label: card.planAdds, value: of('added').map(section).join(' · ') });
+    if (of('added').length > 0) rows.push({ label: t('wiki.chatCardPlanAdds'), value: of('added').map(section).join(' · ') });
     if (of('changed').length > 0) {
       rows.push({
-        label: card.planChanges,
-        value: of('changed').map((one) => fill(card.planSectionFields, { section: section(one), fields: fields(one.fields) })).join(' · '),
+        label: t('wiki.chatCardPlanChanges'),
+        value: of('changed').map((one) => t('wiki.chatCardPlanSectionFields', { section: section(one), fields: fields(one.fields) })).join(' · '),
       });
     }
-    if (of('removed').length > 0) rows.push({ label: card.planRemoves, value: of('removed').map(section).join(' · ') });
+    if (of('removed').length > 0) rows.push({ label: t('wiki.chatCardPlanRemoves'), value: of('removed').map(section).join(' · ') });
     for (const one of doc.sections) {
       if (one.covers !== null && one.edit !== 'removed') {
-        rows.push({ label: card.planCovers, value: fill(card.planSectionCovers, { section: section(one), covers: one.covers }) });
+        rows.push({ label: t('wiki.chatCardPlanCovers'), value: t('wiki.chatCardPlanSectionCovers', { section: section(one), covers: one.covers }) });
       }
     }
     // A section moved into this document whose covers the move changes: where a requirement for it goes now.
     for (const move of change.moves) {
       if (move.to.doc === doc.slug && move.covers !== null) {
-        rows.push({ label: card.planCovers, value: fill(card.planSectionCovers, { section: named(doc.number, move.to.section, move.title), covers: move.covers }) });
+        rows.push({ label: t('wiki.chatCardPlanCovers'), value: t('wiki.chatCardPlanSectionCovers', { section: named(doc.number, move.to.section, move.title), covers: move.covers }) });
       }
     }
   }
@@ -861,20 +962,22 @@ export function wikiChatFabCounts(chats: readonly WikiChatFabChat[]): WikiChatFa
 }
 
 /** The button's look and its hover text (design §3): needs you, then working, then updated, then idle. */
-export function wikiChatFabState(counts: WikiChatFabCounts): { state: WikiChatFabState; label: string } {
-  const { fab } = WIKI_CHAT_COPY;
+export function wikiChatFabState(
+  counts: WikiChatFabCounts,
+  t: WikiChatTranslate = wikiChatEnglishT,
+): { state: WikiChatFabState; label: string } {
   if (counts.needsYou > 0) {
-    return { state: 'needs_you', label: counts.needsYou === 1 ? fab.needsYouOne : fill(fab.needsYouMany, { n: counts.needsYou }) };
+    return { state: 'needs_you', label: t('wiki.chatFabNeedsYou', { count: counts.needsYou }) };
   }
-  if (counts.working) return { state: 'working', label: fab.working };
-  if (counts.updated > 0) return { state: 'updated', label: fab.updated };
-  return { state: 'idle', label: fab.idle };
+  if (counts.working) return { state: 'working', label: t('wiki.chatFabWorking') };
+  if (counts.updated > 0) return { state: 'updated', label: t('wiki.chatFabUpdated') };
+  return { state: 'idle', label: t('wiki.chatFabIdle') };
 }
 
 /** The Activity banner for W's chat part, one line however many (contract `chat.waiting.banner`). */
-export function wikiChatWaitingBanner(n: number): string | null {
+export function wikiChatWaitingBanner(n: number, t: WikiChatTranslate = wikiChatEnglishT): string | null {
   if (n <= 0) return null;
-  return n === 1 ? WIKI_CHAT_COPY.waitingBanner.one : fill(WIKI_CHAT_COPY.waitingBanner.many, { n });
+  return t('wiki.chatWaitingBanner', { count: n });
 }
 
 // ── Where, and the result line ───────────────────────────────────────────────────────────────────
@@ -885,32 +988,32 @@ export function wikiChatWhere(doc: string, section: number | string): string {
 }
 
 /** "A", "A and B", "A, B and C". */
-function listed(items: readonly string[]): string {
+function listed(items: readonly string[], t: WikiChatTranslate = wikiChatEnglishT): string {
   if (items.length <= 1) return items.join('');
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+  return t('wiki.listJoinAnd', { head: items.slice(0, -1).join(', '), tail: items[items.length - 1]! });
 }
 
 /** The line under an applied card (design §8.3, board 42 ③④). */
-export function wikiChatResultLine(rewrite: WikiChatCardRewrite): string {
-  const { result: copy } = WIKI_CHAT_COPY;
-  const where = listed(rewrite.sections.map((s) => s.where));
+export function wikiChatResultLine(rewrite: WikiChatCardRewrite, t: WikiChatTranslate = wikiChatEnglishT): string {
+  const where = listed(rewrite.sections.map((s) => s.where), t);
   switch (rewrite.result) {
     case 'rewriting':
-      return rewrite.sha ? fill(copy.rewritingFrom, { where, sha: rewrite.sha.slice(0, 7) }) : fill(copy.rewriting, { where });
+      return rewrite.sha
+        ? t('wiki.chatResultRewritingFrom', { where, sha: rewrite.sha.slice(0, 7) })
+        : t('wiki.chatResultRewriting', { where });
     case 'waiting':
-      return fill(copy.waiting, { reason: rewrite.reason ? WIKI_CHAT_COPY.waiting[rewrite.reason] : '' });
+      return t('wiki.chatResultWaiting', { reason: rewrite.reason ? wikiChatWaitingReasonText(rewrite.reason, t) : '' });
     case 'failed':
-      return copy.failed;
+      return t('wiki.chatResultFailed');
     default: {
       const parts = rewrite.sections.map((s) => {
         if (s.result === 'updated') {
-          const n = s.changed ?? 0;
-          return n === 1 ? fill(copy.sentenceOne, { where: s.where }) : fill(copy.sentenceMany, { where: s.where, n });
+          return t('wiki.chatResultSentences', { where: s.where, count: s.changed ?? 0 });
         }
-        if (s.result === 'gone') return fill(copy.gone, { where: s.where });
-        return fill(copy.same, { where: s.where });
+        if (s.result === 'gone') return t('wiki.chatResultGone', { where: s.where });
+        return t('wiki.chatResultSame', { where: s.where });
       });
-      const lead = rewrite.sections.some((s) => s.result === 'updated') ? [copy.updatedLead] : [];
+      const lead = rewrite.sections.some((s) => s.result === 'updated') ? [t('wiki.chatResultUpdatedLead')] : [];
       return [...lead, ...parts].join(' · ');
     }
   }
@@ -1171,22 +1274,34 @@ export interface WikiDocVersionReason {
 }
 
 /** "after maintenance", "after <title> merged" … : the reason as a phrase (lower case, as a row reads it). */
-export function wikiDocVersionReason(reason: WikiDocVersionReason): string {
-  return fill(WIKI_CHAT_COPY.reasons[reason.kind], { title: reason.title ?? '', version: reason.planVersion ?? '' });
+export function wikiDocVersionReason(reason: WikiDocVersionReason, t: WikiChatTranslate = wikiChatEnglishT): string {
+  switch (reason.kind) {
+    case 'maintenance':
+      return t('wiki.chatReasonMaintenance');
+    case 'build':
+      return t('wiki.chatReasonBuild', { version: String(reason.planVersion ?? '') });
+    case 'merge':
+      return t('wiki.chatReasonMerge', { title: reason.title ?? '' });
+    case 'landing':
+      return t('wiki.chatReasonLanding', { title: reason.title ?? '' });
+    case 'chat':
+      return t('wiki.chatReasonChat', { title: reason.title ?? '' });
+    case 'restore':
+      return t('wiki.chatReasonRestore');
+  }
 }
 
 /** See changes' heading: the reason with a capital, and the commit when there is one. */
-export function wikiDocVersionHeading(reason: WikiDocVersionReason): string {
-  const phrase = wikiDocVersionReason(reason);
+export function wikiDocVersionHeading(reason: WikiDocVersionReason, t: WikiChatTranslate = wikiChatEnglishT): string {
+  const phrase = wikiDocVersionReason(reason, t);
   const head = phrase.charAt(0).toUpperCase() + phrase.slice(1);
   return reason.sha ? `${head} · ${reason.sha.slice(0, 7)}` : head;
 }
 
 /** "1 sentence changed", "3 sentences changed", "reads the same". */
-export function wikiDocChanged(changed: number): string {
-  const { changes } = WIKI_CHAT_COPY;
-  if (changed === 0) return changes.same;
-  return changed === 1 ? changes.changedOne : fill(changes.changedMany, { n: changed });
+export function wikiDocChanged(changed: number, t: WikiChatTranslate = wikiChatEnglishT): string {
+  if (changed === 0) return t('wiki.chatChangesSame');
+  return t('wiki.chatChangesSentences', { count: changed });
 }
 
 /** One Docs row of Activity's Recently changed (contract `docs.versions.reads.changes`). */
@@ -1194,11 +1309,16 @@ export type WikiDocChange =
   | { kind: 'section'; where: string; reason: WikiDocVersionReason; changed: number }
   | { kind: 'left'; left: number };
 
-export function wikiDocChangeLine(change: WikiDocChange): string {
-  const { changes } = WIKI_CHAT_COPY;
-  if (change.kind === 'left') return change.left === 1 ? changes.leftOne : fill(changes.leftMany, { n: change.left });
-  if (change.reason.kind === 'restore') return fill(changes.restored, { where: change.where, changed: wikiDocChanged(change.changed) });
-  return fill(changes.rewritten, { where: change.where, reason: wikiDocVersionReason(change.reason), changed: wikiDocChanged(change.changed) });
+export function wikiDocChangeLine(change: WikiDocChange, t: WikiChatTranslate = wikiChatEnglishT): string {
+  if (change.kind === 'left') return t('wiki.chatChangesLeft', { count: change.left });
+  if (change.reason.kind === 'restore') {
+    return t('wiki.chatChangesRestored', { where: change.where, changed: wikiDocChanged(change.changed, t) });
+  }
+  return t('wiki.chatChangesRewritten', {
+    where: change.where,
+    reason: wikiDocVersionReason(change.reason, t),
+    changed: wikiDocChanged(change.changed, t),
+  });
 }
 
 // ── Notes ────────────────────────────────────────────────────────────────────────────────────────
@@ -1220,33 +1340,39 @@ export type WikiChatNote =
 export const WIKI_CHAT_DRAFTS_NOTE_COUNTS = ['applied', 'edited', 'discarded', 'undone', 'rewritten', 'settled'] as const;
 
 /** What the "Orbit attached:" line names a chat note (board 42 ②: "Wiki selection · 3.1 §3 · 1 sentence · 2 sources"). */
-export function wikiChatNoteLabel(note: WikiChatNote): string {
-  const { notes } = WIKI_CHAT_COPY;
-  const count = (n: number, one: string, many: string) => (n === 1 ? one : fill(many, { n }));
+export function wikiChatNoteLabel(note: WikiChatNote, t: WikiChatTranslate = wikiChatEnglishT): string {
   switch (note.kind) {
     case 'chat':
-      return notes.chat;
+      return t('wiki.chatNoteChat');
     case 'contents':
-      return notes.contents;
+      return t('wiki.chatNoteContents');
     case 'page':
-      if (note.of === 'doc') return fill(notes.pageDoc, { where: wikiChatWhere(note.doc, note.section) });
-      if (note.of === 'entry') return fill(notes.pageEntry, { title: note.title });
-      return fill(notes.pagePlan, { doc: note.section !== undefined ? wikiChatWhere(note.doc, note.section) : note.doc });
+      if (note.of === 'doc') return t('wiki.chatNotePageDoc', { where: wikiChatWhere(note.doc, note.section) });
+      if (note.of === 'entry') return t('wiki.chatNotePageEntry', { title: note.title });
+      return t('wiki.chatNotePagePlan', { doc: note.section !== undefined ? wikiChatWhere(note.doc, note.section) : note.doc });
     case 'selection': {
       const where = note.toSection !== undefined && String(note.toSection) !== String(note.section)
         ? `${wikiChatWhere(note.doc, note.section)}–§${note.toSection}`
         : wikiChatWhere(note.doc, note.section);
-      return fill(notes.selection, {
+      return t('wiki.chatNoteSelection', {
         where,
-        sentences: count(note.sentences, notes.sentenceOne, notes.sentenceMany),
-        sources: count(note.sources, notes.sourceOne, notes.sourceMany),
+        sentences: t('wiki.chatNoteSentences', { count: note.sentences }),
+        sources: t('wiki.chatNoteSources', { count: note.sources }),
       });
     }
     case 'drafts': {
+      const noteKeys = {
+        applied: 'wiki.chatNoteApplied',
+        edited: 'wiki.chatNoteEdited',
+        discarded: 'wiki.chatNoteDiscarded',
+        undone: 'wiki.chatNoteUndone',
+        rewritten: 'wiki.chatNoteRewritten',
+        settled: 'wiki.chatNoteSettled',
+      } as const;
       const counts = WIKI_CHAT_DRAFTS_NOTE_COUNTS
         .filter((key) => note[key] > 0)
-        .map((key) => fill(notes[key], { n: note[key] }));
-      return fill(notes.drafts, { counts: counts.join(', ') });
+        .map((key) => t(noteKeys[key], { n: String(note[key]) }));
+      return t('wiki.chatNoteDrafts', { counts: counts.join(', ') });
     }
   }
 }

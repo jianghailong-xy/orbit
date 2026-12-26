@@ -1,3 +1,5 @@
+import type { UiLanguage } from '@orbit/shared';
+import { serverTranslator } from '../common/server-locale';
 import { UNCLASSIFIED_ADMISSION } from './account-health';
 
 /**
@@ -8,12 +10,18 @@ import { UNCLASSIFIED_ADMISSION } from './account-health';
  * A classified refusal quotes the provider; the breaker's guess counts the runs: the first trip took two strikes, each
  * later one a refused trial, so `trips + 1` runs failed to start.
  */
-export function accountNeedsActionBody(input: { product: string; kind: string; said: string | null; trips: number }): string {
+export function accountNeedsActionBody(
+  input: { product: string; kind: string; said: string | null; trips: number },
+  locale: UiLanguage = 'en',
+): string {
+  const { t } = serverTranslator(locale);
   if (input.kind === UNCLASSIFIED_ADMISSION) {
-    return `${input.product} failed to start ${input.trips + 1} runs on this account. Orbit is using your other accounts.`;
+    return t('server.pushAccountHealthUnclassified', { product: input.product, count: String(input.trips + 1) });
   }
-  const quoted = input.said ? `: "${input.said}"` : '';
-  return `${input.product} can't run on this account${quoted}. Orbit is using your other accounts and tries this one again from time to time.`;
+  if (input.said) {
+    return t('server.pushAccountHealthClassifiedWithSaid', { product: input.product, said: input.said });
+  }
+  return t('server.pushAccountHealthClassified', { product: input.product });
 }
 
 /** The account row's line (§8, item 2) for a live BLOCKED row; `blockedUntil` is when the next trial is due. */

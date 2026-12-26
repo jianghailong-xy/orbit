@@ -15,6 +15,7 @@ import OrbitKit
 /// the agent read folded at the bottom), with every word from OrbitKit's `ScheduledRunCardCopy`,
 /// which `ScheduledRunCopyParityTests` holds to the web's (`ScheduledRunCard.tsx`).
 struct ScheduledRunCardView: View {
+    @Environment(\.l10n) private var l10n
     let card: ScheduledRunCard
     /// The turn the agent was handed, verbatim — the record this card is drawn from.
     let text: String
@@ -57,8 +58,7 @@ struct ScheduledRunCardView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !card.intent.isEmpty {
-                (Text(ScheduledRunCardCopy.asked + ": ").foregroundStyle(.secondary)
-                    + Text("“\(card.intent)”"))
+                Text(ScheduledRunCardCopy.asked(card.intent, l10n: l10n))
                     .font(.orbitSubtext)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -66,19 +66,19 @@ struct ScheduledRunCardView: View {
             facts
             if !card.prompt.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ScheduledRunCardCopy.prompt)
+                    Text(l10n.t(ScheduledRunCardCopy.prompt))
                         .font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
                     promptView
                 }
                 .padding(.top, 4)
             }
             links
-            Text(ScheduledRunCardCopy.meta(card, ts: ts))
+            Text(ScheduledRunCardCopy.meta(card, ts: ts, l10n: l10n))
                 .font(.orbitMeta).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if undelivered {
                 // Amber, not red: the turn was handed to a session that has not confirmed it.
-                Text(ScheduledRunCardCopy.undelivered)
+                Text(l10n.t(ScheduledRunCardCopy.undelivered))
                     .font(.orbitMeta).foregroundStyle(.orange)
             }
             raw
@@ -102,11 +102,11 @@ struct ScheduledRunCardView: View {
         HStack(spacing: 6) {
             Image(systemName: "calendar")
                 .font(.orbitMeta).foregroundStyle(.tint)
-            Text(ScheduledRunCardCopy.heading(card))
+            Text(ScheduledRunCardCopy.heading(card, l10n: l10n))
                 .font(.orbitLabel.weight(.semibold)).foregroundStyle(.tint)
                 .lineLimit(1)
             Spacer(minLength: 6)
-            Text(ScheduledRunCardCopy.run(card.runNumber))
+            Text(ScheduledRunCardCopy.run(card.runNumber, l10n: l10n))
                 .font(.orbitMeta).foregroundStyle(.secondary)
                 .lineLimit(1)
                 .padding(.horizontal, 7).padding(.vertical, 2)
@@ -126,21 +126,21 @@ struct ScheduledRunCardView: View {
     private var facts: some View {
         VStack(alignment: .leading, spacing: 5) {
             if let firing = card.firing {
-                row(ScheduledRunCardCopy.firedBecause) {
-                    Text(ScheduledRunCardCopy.firingLine(firing))
+                row(l10n.t(ScheduledRunCardCopy.firedBecause)) {
+                    Text(ScheduledRunCardCopy.firingLine(firing, l10n: l10n))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            row(ScheduledRunCardCopy.lastRun) {
-                Text(ScheduledRunCardCopy.lastRunLine(card))
+            row(l10n.t(ScheduledRunCardCopy.lastRun)) {
+                Text(ScheduledRunCardCopy.lastRunLine(card, l10n: l10n))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            row(ScheduledRunCardCopy.reported) {
+            row(l10n.t(ScheduledRunCardCopy.reported)) {
                 keysValue
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let note = card.note, !note.isEmpty {
-                row(ScheduledRunCardCopy.note) {
+                row(l10n.t(ScheduledRunCardCopy.note)) {
                     Text(note)
                         .lineLimit(open ? nil : 3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -175,7 +175,7 @@ struct ScheduledRunCardView: View {
     private var keysValue: some View {
         let keys = ScheduledRunCardCopy.keys(card, open: open)
         if keys.shown.isEmpty && card.reportedMore == 0 {
-            Text(ScheduledRunCardCopy.nothingReported)
+            Text(l10n.t(ScheduledRunCardCopy.nothingReported))
                 .foregroundStyle(.secondary)
         } else if open {
             VStack(alignment: .leading, spacing: 4) {
@@ -183,14 +183,14 @@ struct ScheduledRunCardView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         chipText(key.key)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(key.firstReported.map { ScheduledRunCardCopy.day($0) }
-                                ?? ScheduledRunCardCopy.baseline)
+                        Text(key.firstReported.map { ScheduledRunCardCopy.day($0, l10n: l10n) }
+                                ?? l10n.t(ScheduledRunCardCopy.baseline))
                             .font(.orbitMeta)
                             .foregroundStyle(.secondary)
                     }
                 }
                 if keys.hidden > 0 {
-                    Text(ScheduledRunCardCopy.more(keys.hidden))
+                    Text(ScheduledRunCardCopy.more(keys.hidden, l10n: l10n))
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
                 }
@@ -219,7 +219,7 @@ struct ScheduledRunCardView: View {
         }
         if hidden > 0 {
             text = text + Text("  ")
-                + Text(ScheduledRunCardCopy.more(hidden))
+                + Text(ScheduledRunCardCopy.more(hidden, l10n: l10n))
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
         }
@@ -256,7 +256,7 @@ struct ScheduledRunCardView: View {
                 showingDetails.toggle()
             } label: {
                 HStack(spacing: 4) {
-                    Text(showingDetails ? ScheduledRunCardCopy.hideDetails : ScheduledRunCardCopy.showDetails)
+                    Text(showingDetails ? l10n.t(ScheduledRunCardCopy.hideDetails) : l10n.t(ScheduledRunCardCopy.showDetails))
                     Image(systemName: showingDetails ? "chevron.up" : "chevron.down")
                         .font(.orbitMeta)
                 }
@@ -265,7 +265,7 @@ struct ScheduledRunCardView: View {
             .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
             Spacer(minLength: 0)
             if let scheduleId = card.scheduleId {
-                Button(ScheduledRunCardCopy.openSchedule) { app?.openSchedule(scheduleId) }
+                Button(l10n.t(ScheduledRunCardCopy.openSchedule)) { app?.openSchedule(scheduleId) }
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
             }
         }
@@ -282,7 +282,7 @@ struct ScheduledRunCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 4)
         } label: {
-            Text(ScheduledRunCardCopy.raw)
+            Text(l10n.t(ScheduledRunCardCopy.raw))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
         }
@@ -292,7 +292,7 @@ struct ScheduledRunCardView: View {
     private func queuedFoot(_ cancel: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             QueuedWord()
-            Button("Cancel") { cancel() }
+            Button(l10n.t(OrbitL10n.Common.cancel)) { cancel() }
                 .buttonStyle(.plain)
                 .font(.orbitMeta)
                 .foregroundStyle(.tint)

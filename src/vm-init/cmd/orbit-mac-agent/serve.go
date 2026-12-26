@@ -21,10 +21,13 @@ import (
 
 const checkLimit = time.Minute
 
-type server struct{ a *agent.Agent }
+type server struct {
+	a         *agent.Agent
+	redrawing string // desktop.go's file
+}
 
 // serve answers ctl calls on the unix socket at path until the process ends.
-func serve(a *agent.Agent, path string) error {
+func serve(a *agent.Agent, path, redrawing string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -36,7 +39,7 @@ func serve(a *agent.Agent, path string) error {
 		return fmt.Errorf("starting: %w", err)
 	}
 	a.Log.Printf("orbit-mac-agent %s for %s on %s", a.Version, a.Profile, path)
-	return (&server{a}).accept(l)
+	return (&server{a, redrawing}).accept(l)
 }
 
 // listen takes the place of a socket whose serve is gone, never of one that still answers.
@@ -96,7 +99,20 @@ func (s *server) handle(c net.Conn) {
 			_ = send(c, wire.Control{Error: "Setting the clock failed: " + err.Error()})
 			return
 		}
-		answer(wire.SetTime{UTC: time.Now().UTC().Format(time.RFC3339Nano)})
+		start := time.Now()
+		now := start.UTC().Format(time.RFC3339Nano)
+		if err := os.WriteFile(s.redrawing, []byte(now), 0o600); err != nil {
+			s.a.Log.Printf("a screenshot will not wait for the desktop: %v", err)
+		} else {
+			go func() {
+				if err := watchDesktop(s.redrawing); err != nil {
+					s.a.Log.Printf("watching the desktop: %v", err)
+					return
+				}
+				s.a.Log.Printf("the desktop is whole %.1f s after the clock was set", time.Since(start).Seconds())
+			}()
+		}
+		answer(wire.SetTime{UTC: now})
 	case "check-network":
 		ctx, cancel := context.WithTimeout(context.Background(), checkLimit)
 		defer cancel()
@@ -134,9 +150,8 @@ func (s *server) relay(c net.Conn, buf []byte, req wire.Request) {
 			}
 			switch p[0] {
 			case wire.KindStdin:
-				if st.Write(ctx, wire.KindStdin, p[1:]) != nil {
-					return
-				}
+				// It fails when the call has ended, whose exit record is still to go out: only the client's going cancels.
+				_ = st.Write(ctx, wire.KindStdin, p[1:])
 			case wire.KindControl:
 				var m wire.Control
 				if json.Unmarshal(p[1:], &m) == nil && m.Resize != nil {

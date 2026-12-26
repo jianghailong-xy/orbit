@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.landing.LandingDeclineKind
 import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.core.landing.ProjectLandingPolicy
@@ -43,21 +46,22 @@ object ProjectMergeCard {
     }
 
     /** The merge job's live line, for the merge card — null when the job in flight is not one. */
-    fun mergeLandingLine(view: JsonObject, now: Instant, updatedAt: Instant?, refreshFailed: Boolean): LandingLine? =
-        if (isMergeJob(view.obj("inFlight"))) ProjectPage.landingLine(view, now, updatedAt, refreshFailed) else null
+    fun mergeLandingLine(view: JsonObject, now: Instant, updatedAt: Instant?, refreshFailed: Boolean, l10n: OrbitL10n = MERGE_ENGLISH): LandingLine? =
+        if (isMergeJob(view.obj("inFlight"))) ProjectPage.landingLine(view, now, updatedAt, refreshFailed, l10n) else null
 
     /** The merge job in flight, if one is — the round's job, for the timed-out card's doors and its detail. */
     fun mergeJob(view: JsonObject?): JsonObject? = view?.let { ProjectPage.inFlightJobs(it) }.orEmpty().firstOrNull { it.text("kind") in mergeJobKinds }
 
     /** The word the blocked card and the review print before [blockedByLine]'s sentence (OrbitKit `PromotionCards.blockedByLabel`). */
-    const val blockedByLabel = "Blocked by"
+    val blockedByLabel get() = blockedByLabel(MERGE_ENGLISH)
+    fun blockedByLabel(l10n: OrbitL10n) = l10n.t(Projects.mergeBlockedBy)
 
     /** Who is in front of a blocked merge, when the project's own line is busy (OrbitKit `PromotionCards.blockedByLine`, web's
      * `promotionBlockedBy`): the landing among the project's current ones (`integration.landTasks`) that is queued or running on the
      * branch the candidate merges from or into, and the server's own sentence about what holds THAT one — "“<task>” is landing on the
      * project line · queued · <blockingReason.summary>". Null when the line is doing nothing on those branches, or the read has no
      * landings to name: a card with nothing to name says nothing rather than inventing a step. */
-    fun blockedByLine(view: JsonObject, integration: JsonObject?): String? {
+    fun blockedByLine(view: JsonObject, integration: JsonObject?, l10n: OrbitL10n = MERGE_ENGLISH): String? {
         val same = { a: String?, b: String? -> a != null && b != null && PromotionCards.shortRef(a) == PromotionCards.shortRef(b) }
         val (holding, job) = integration?.objects("landTasks").orEmpty().firstNotNullOfOrNull { landing ->
             landing.obj("integration")?.obj("landTask")?.takeIf { job ->
@@ -66,8 +70,9 @@ object ProjectMergeCard {
             }?.let { landing to it }
         } ?: return null
         // The step in the same words as the landing line, a sync named by the branch the candidate merges into.
-        val state = if (job.text("state") == "RUNNING") ProjectPage.phaseWords(PromotionCards.mainBranch(view))[job.text("phase")] ?: "running" else "queued"
-        return listOfNotNull("“${holding.text("taskTitle").orEmpty()}” is landing on the project line", state,
+        val state = if (job.text("state") == "RUNNING") ProjectPage.phaseWords(PromotionCards.mainBranch(view), l10n)[job.text("phase")]
+            ?: l10n.t(Projects.mergeInFrontRunning) else l10n.t(Projects.mergeInFrontQueued)
+        return listOfNotNull(l10n.t(Projects.mergeInFrontLanding, mapOf("task" to holding.text("taskTitle").orEmpty())), state,
             job.obj("blockingReason")?.text("summary")?.takeIf { it.isNotEmpty() }).joinToString(" · ")
     }
 }
@@ -90,6 +95,8 @@ object ProjectTimeline {
         return buckets.mapIndexedNotNull { i, rows -> if (rows.isEmpty()) null else ProjectTimelineSection("time:$i", recencyTitles[i], rows) }
     }
 }
+
+private val MERGE_ENGLISH = OrbitL10n(UiLanguage.EN)
 
 /** Refresh the facts shown alongside the current merge candidate. */
 object ProjectMergePolls {
@@ -148,6 +155,8 @@ object ProjectMergeTakeover {
 
 @Stable
 class ProjectMergeModel(private val api: ProjectApi, val projectId: String, private val clock: () -> Instant = Instant::now) {
+    /** The reader's language, which a refused press is said in; the views keep it current. */
+    var l10n: OrbitL10n = MERGE_ENGLISH
     /** The active (non-terminal) Agent-First Landing candidate, or null when settled. */
     var activeCandidate by mutableStateOf<ProjectLandingCandidate?>(null); private set
     /** The project's landing policy summary returned by `GET /projects/:id/landings?state=active`. */
@@ -229,28 +238,28 @@ class ProjectMergeModel(private val api: ProjectApi, val projectId: String, priv
             val updated = door()
             if (updated != null) activeCandidate = updated.takeUnless { it.isTerminal }
         } catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { refused = failureReason(error) }
+        catch (error: Exception) { refused = failureReason(error, l10n) }
         load(force = true)
         return refused
     }
 
     /** M-T4: merge it, with the candidate's own source SHA. */
-    suspend fun confirm(view: JsonObject): String? = press("That merge was not confirmed") {
+    suspend fun confirm(view: JsonObject): String? = press(Projects.mergeNotConfirmedWhy) {
         api.confirmPromotion(projectId, view.text("promotionId").orEmpty(), checkNotNull(view.text("sourceSha")) { "The card is incomplete. Refresh it" })
     }
     /** M-T5: not now. */
-    suspend fun decline(view: JsonObject): String? = press("That was not recorded") { api.declinePromotion(projectId, view.text("promotionId").orEmpty()) }
+    suspend fun decline(view: JsonObject): String? = press(Projects.mergeNotRecordedWhy) { api.declinePromotion(projectId, view.text("promotionId").orEmpty()) }
     /** M-T10: call it back, while its job has not reached the push. */
-    suspend fun cancel(view: JsonObject): String? = press("That merge was not called back") { api.cancelPromotion(projectId, view.text("promotionId").orEmpty()) }
+    suspend fun cancel(view: JsonObject): String? = press(Projects.mergeNotCalledBackWhy) { api.cancelPromotion(projectId, view.text("promotionId").orEmpty()) }
 
     /** The door's answer is the candidate's new state, drawn at once; then everything the card is drawn from is read again. The failure
      * is returned for the card or the review to show where the press was made. */
-    private suspend fun press(failure: String, door: suspend () -> JsonObject?): String? {
+    private suspend fun press(failureKey: String, door: suspend () -> JsonObject?): String? {
         generation++
         var refused: String? = null
         try { door()?.let { current = it } }
         catch (cancel: CancellationException) { throw cancel }
-        catch (error: Exception) { refused = "$failure — ${failureReason(error).trimEnd('.')}." }
+        catch (error: Exception) { refused = l10n.t(failureKey, mapOf("reason" to failureReason(error, l10n).trimEnd('.'))) }
         load(force = true)
         return refused
     }

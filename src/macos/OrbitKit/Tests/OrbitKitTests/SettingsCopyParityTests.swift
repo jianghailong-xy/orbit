@@ -81,10 +81,16 @@ final class SettingsCopyParityTests: XCTestCase {
     /// looked up on its own page or in the nav. Session orchestration is iOS's own: the web's General
     /// page calls its section just "Orchestration", so iOS's value is pinned here instead.
     func testTheRowsCarryTheWebPagesNames() throws {
-        assertSays(try web(Self.notifications), "<SettingsHeader title=\"\(SettingsHome.title(.notifications))\"",
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        assertSays(try web(Self.notifications), "<SettingsHeader title={t('settings.pageNotifications')} />",
                    in: Self.notifications)
-        assertSays(try web(Self.appearance), "<SettingsHeader title=\"\(SettingsHome.title(.appearance))\"",
+        assertSays(try web(Self.appearance), "<SettingsHeader title={t('settings.appearance')} />",
                    in: Self.appearance)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.pageNotifications), SettingsHome.title(.notifications))
+        XCTAssertEqual(en.t(OrbitL10n.Settings.appearance), SettingsHome.title(.appearance))
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.pageNotifications).isEmpty)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.appearance).isEmpty)
         XCTAssertEqual(SessionSettings.title(.orchestration), "Session orchestration")
         // The nav draws the Personal rows from PERSONAL_PAGES, which names them. A filter may sit in
         // front of the map (Storage shows only with Drive), so pin the source and the map, not the filter.
@@ -92,124 +98,183 @@ final class SettingsCopyParityTests: XCTestCase {
         assertSays(nav, "{PERSONAL_PAGES", in: Self.settingsNav)
         assertSays(nav, ".map((page) => (", in: Self.settingsNav)
         let index = try web(Self.settingsIndex)
-        assertSays(index, "{ path: '/settings/shared-links', label: '\(SettingsHome.title(.sharedLinks))' },",
+        assertSays(index, "{ path: '/settings/shared-links', label: '\(SettingsHome.title(.sharedLinks))', labelKey: 'settings.pageSharedLinks' },",
                    in: Self.settingsIndex)
-        assertSays(index, "{ path: '/settings/access-tokens', label: '\(SettingsHome.title(.accessTokens))' },",
+        assertSays(index, "{ path: '/settings/access-tokens', label: '\(SettingsHome.title(.accessTokens))', labelKey: 'settings.pageAccessTokens' },",
                    in: Self.settingsIndex)
-        for row in [SettingsHome.Row.general, .storage, .sandboxes] {
-            assertSays(index, "label: '\(SettingsHome.title(row))' },", in: Self.settingsIndex)
+        for (row, key) in [(SettingsHome.Row.general, "settings.pageGeneral"), (.storage, "settings.pageStorage"), (.sandboxes, "settings.pageSandboxes")] {
+            assertSays(index, "label: '\(SettingsHome.title(row))', labelKey: '\(key)' },", in: Self.settingsIndex)
         }
-        assertSays(index, "PROFILE_PAGE = { path: '/settings/profile', label: '\(SettingsHome.title(.profile))' }",
+        assertSays(index, "PROFILE_PAGE = { path: '/settings/profile', label: '\(SettingsHome.title(.profile))', labelKey: 'settings.groupProfile' }",
                    in: Self.settingsIndex)
         // Profile's Change password opens a dialog whose title is the page's name.
-        assertSays(try web(Self.passwordDialog), "export const CHANGE_PASSWORD = '\(SettingsPage.changePassword.title)';",
+        assertSays(try web(Self.passwordDialog), "export const CHANGE_PASSWORD = englishTranslator.t('settings.changePassword');",
                    in: Self.passwordDialog)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.changePassword), SettingsPage.changePassword.title)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.changePassword).isEmpty)
     }
 
     /// The account's two alert switches, with the web Notifications page's titles and its
     /// descriptions as their footers.
     func testTheAlertSwitchesSayWhatTheWebPageSays() throws {
-        // The page draws both rows from settingsIndex.ts, which says their words.
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.notifications)
-        for anchor in ["notifySessionFinished", "notifyAgentMessage"] {
-            assertSays(page, "title={S.\(anchor).title} description={S.\(anchor).description}", in: Self.notifications)
+        for (anchor, titleKey, descKey, swiftTitle, swiftDesc) in [
+            ("notifySessionFinished", "settings.notifySessionFinished", "settings.notifySessionFinishedDescription",
+             SettingsCopy.sessionFinished, SettingsCopy.sessionFinishedHint),
+            ("notifyAgentMessage", "settings.notifyAgentMessage", "settings.notifyAgentMessageDescription",
+             SettingsCopy.agentMessage, SettingsCopy.agentMessageHint),
+        ] {
+            assertSays(page, "anchor={S.\(anchor).anchor} title={t('\(titleKey)')} description={t('\(descKey)')}",
+                       in: Self.notifications)
+            XCTAssertEqual(en.t(titleKey), swiftTitle)
+            XCTAssertEqual(en.t(descKey), swiftDesc)
+            XCTAssertFalse(zh.t(titleKey).isEmpty)
+            XCTAssertFalse(zh.t(descKey).isEmpty)
         }
-        let index = try web(Self.settingsRows)
-        assertSays(index, "'notifySessionFinished', '/settings/notifications', '\(SettingsCopy.sessionFinished)', '\(SettingsCopy.sessionFinishedHint)',",
-                   in: Self.settingsRows)
-        assertSays(index, "'notifyAgentMessage', '/settings/notifications', '\(SettingsCopy.agentMessage)', '\(SettingsCopy.agentMessageHint)',",
-                   in: Self.settingsRows)
     }
 
     /// Default permission: the web General page's mode, whose full hint (the row's tooltip there; the
     /// row shows a shortened one) is its row's footer on the Sessions page.
     func testDefaultPermissionSaysWhatTheWebPageSays() throws {
-        assertSays(try web(Self.general), "full: '\(SettingsCopy.defaultPermissionHint)',", in: Self.general)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        assertSays(try web(Self.general), "tooltip={t('settings.defaultPermissionModeFull')}", in: Self.general)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.defaultPermissionModeFull), SettingsCopy.defaultPermissionHint)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.defaultPermissionModeFull).isEmpty)
     }
 
     /// Session orchestration: the web General page's Orchestration switch, with its title and full hint.
     func testOrchestrationSaysWhatTheWebPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.general)
-        // The title is settingsIndex.ts's, which the page draws; the full hint stays on the page.
-        assertSays(page, "title={S.enableOrchestration.title}", in: Self.general)
-        assertSays(try web(Self.settingsRows), "'enableOrchestration', '/settings/general', '\(SettingsCopy.letSessionsOrchestrate)',", in: Self.settingsRows)
-        assertSays(page, "full: '\(SettingsCopy.letSessionsOrchestrateHint)',", in: Self.general)
+        assertSays(page, "title={t('settings.letSessionsOrchestrate')}", in: Self.general)
+        assertSays(page, "tooltip={t('settings.letSessionsOrchestrateFull')}", in: Self.general)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.letSessionsOrchestrate), SettingsCopy.letSessionsOrchestrate)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.letSessionsOrchestrateFull), SettingsCopy.letSessionsOrchestrateHint)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.letSessionsOrchestrate).isEmpty)
     }
 
     /// Route by tier: the web Model routing page's switch, with its title and full hint.
     func testSmartModelSelectionSaysWhatTheWebPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.modelRouting)
-        // The title is settingsIndex.ts's, which the page draws; the full hint stays on the page.
-        assertSays(page, "title={S.modelRouting.title}", in: Self.modelRouting)
+        assertSays(page, "title={t('settings.routeByTier')}", in: Self.modelRouting)
+        assertSays(page, "tooltip={t('settings.routeByTierFull')}", in: Self.modelRouting)
         assertSays(try web(Self.settingsRows), "'modelRouting', '/settings/providers/routing', '\(SettingsCopy.smartModelSelection)',", in: Self.settingsRows)
-        assertSays(page, "full: \"\(SettingsCopy.smartModelSelectionHint)\",", in: Self.modelRouting)
         assertSays(page, "checked={prefs.modelRouting !== false}", in: Self.modelRouting)
         assertSays(page, "save.mutate({ modelRouting: v })", in: Self.modelRouting)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.routeByTier), SettingsCopy.smartModelSelection)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.routeByTierFull), SettingsCopy.smartModelSelectionHint)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.routeByTier).isEmpty)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.routeByTierFull).isEmpty)
     }
 
     /// Session recaps (0418): the web General page's switch, with its title and full hint — the same
     /// three words on the web page, the phone and (via `SettingsCopyParityTest`) the Android list.
     func testSessionRecapsSaysWhatTheWebPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.general)
-        // The title is settingsIndex.ts's, which the page draws; the full hint stays on the page.
-        assertSays(page, "title={S.recaps.title}", in: Self.general)
-        assertSays(try web(Self.settingsRows), "'recaps', '/settings/general', '\(SettingsCopy.sessionRecaps)',", in: Self.settingsRows)
-        assertSays(page, "full: '\(SettingsCopy.sessionRecapsHint)',", in: Self.general)
+        assertSays(page, "title={t('settings.sessionRecaps')}", in: Self.general)
+        assertSays(page, "tooltip={t('settings.sessionRecapsFull')}", in: Self.general)
         assertSays(page, "checked={prefs.recaps ?? true}", in: Self.general)
         assertSays(page, "save.mutate({ recaps: v })", in: Self.general)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sessionRecaps), SettingsCopy.sessionRecaps)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sessionRecapsFull), SettingsCopy.sessionRecapsHint)
         XCTAssertEqual(SessionSettings.title(.recaps), SettingsCopy.sessionRecaps)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.sessionRecaps).isEmpty)
     }
 
     /// The edit-profile card's field is called what the web Profile page calls the same value.
     func testTheNameFieldSaysWhatTheProfilePageSays() throws {
-        // The row's title is settingsIndex.ts's; its caption stays NAME_CAPTION on the Profile page.
-        assertSays(try web(Self.profile), "title={S.name.title} description={NAME_CAPTION}", in: Self.profile)
-        assertSays(try web(Self.settingsRows), "name: setting('name', '/settings/profile', '\(SettingsCopy.nameLabel)'),",
-                   in: Self.settingsRows)
+        let en = OrbitL10n(.en)
+        assertSays(try web(Self.profile), "title={t('settings.name')} description={t('settings.nameCaption')}", in: Self.profile)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.name), SettingsCopy.nameLabel)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.nameCaption), SettingsCopy.nameCaption)
     }
 
     /// The photo's two actions and the line under the name read the same on the web Profile page.
     func testThePhotoAndTheCaptionSayWhatTheProfilePageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.profile)
-        assertSays(page, "export const CHOOSE_PHOTO = '\(SettingsCopy.choosePhoto)';", in: Self.profile)
-        assertSays(page, "export const REMOVE_PHOTO = '\(SettingsCopy.removePhoto)';", in: Self.profile)
-        assertSays(page, "export const NAME_CAPTION = '\(SettingsCopy.nameCaption)';", in: Self.profile)
+        for (key, swiftValue) in [
+            ("settings.choosePhoto", SettingsCopy.choosePhoto),
+            ("settings.removePhoto", SettingsCopy.removePhoto),
+            ("settings.nameCaption", SettingsCopy.nameCaption),
+        ] {
+            assertSays(page, "t('\(key)')", in: Self.profile)
+            XCTAssertEqual(en.t(key), swiftValue)
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
     }
 
     /// Change password: the web's dialog, opened from Profile → Sign-in methods → Password.
     func testThePasswordFormSaysWhatTheProfilePageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let dialog = try web(Self.passwordDialog)
-        for label in [SettingsCopy.currentPassword, SettingsCopy.newPassword, SettingsCopy.confirmPassword] {
-            assertSays(dialog, "label=\"\(label)\"", in: Self.passwordDialog)
+        for (key, swiftValue) in [
+            ("settings.currentPassword", SettingsCopy.currentPassword),
+            ("settings.newPassword", SettingsCopy.newPassword),
+            ("settings.confirmNewPassword", SettingsCopy.confirmPassword),
+            ("settings.passwordRule", SettingsCopy.passwordRule),
+            ("settings.passwordsDoNotMatch", SettingsCopy.passwordsDoNotMatch),
+            ("settings.passwordChanged", SettingsCopy.passwordChanged),
+            ("settings.changePassword", SettingsCopy.changePassword),
+        ] {
+            assertSays(dialog, "t('\(key)')", in: Self.passwordDialog)
+            XCTAssertEqual(en.t(key), swiftValue)
+            XCTAssertFalse(zh.t(key).isEmpty)
         }
-        // The rule is the dialog's own constant, drawn as the field's hint while it has no error.
-        assertSays(dialog, "export const NEW_PASSWORD_RULE = '\(SettingsCopy.passwordRule)';", in: Self.passwordDialog)
-        assertSays(dialog, "extra={form.errors.newPassword?.length ? undefined : NEW_PASSWORD_RULE}",
-                   in: Self.passwordDialog)
-        assertSays(dialog, "? null : '\(SettingsCopy.passwordsDoNotMatch)'", in: Self.passwordDialog)
-        assertSays(dialog, "message.success('\(SettingsCopy.passwordChanged)')", in: Self.passwordDialog)
-        assertSays(dialog, "export const CHANGE_PASSWORD = '\(SettingsCopy.changePassword)';", in: Self.passwordDialog)
-        assertSays(dialog, "> {CHANGE_PASSWORD} </Button>", in: Self.passwordDialog)
     }
 
-    /// Shared links: the web page's tabs, lines and words.
+    /// Shared links: web and native share the same `OrbitL10n.Settings` catalog keys (en + zh-Hans).
     func testSharedLinksSayWhatTheWebPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.sharedLinks)
-        for tab in SharedLinksList.Tab.allCases {
-            assertSays(page, "label: '\(tab.label)'", in: Self.sharedLinks)
-            assertSays(page, "empty: '\(tab.empty)'", in: Self.sharedLinks)
+        for (tab, labelKey, emptyKey) in [
+            (SharedLinksList.Tab.active, OrbitL10n.Settings.sharedLinksTabActive, OrbitL10n.Settings.sharedLinksEmptyActive),
+            (.paused, OrbitL10n.Settings.sharedLinksTabPaused, OrbitL10n.Settings.sharedLinksEmptyPaused),
+            (.ended, OrbitL10n.Settings.sharedLinksTabEnded, OrbitL10n.Settings.sharedLinksEmptyEnded),
+        ] {
+            assertSays(page, "labelKey: '\(labelKey)'", in: Self.sharedLinks)
+            assertSays(page, "emptyKey: '\(emptyKey)'", in: Self.sharedLinks)
+            XCTAssertEqual(en.t(labelKey), tab.label)
+            XCTAssertEqual(en.t(emptyKey), tab.empty)
+            XCTAssertFalse(zh.t(labelKey).isEmpty)
+            XCTAssertFalse(zh.t(emptyKey).isEmpty)
         }
-        assertSays(page, "<SettingsHeader title=\"\(SharedLinksList.title)\" description=\"\(SharedLinksList.subtitle)\"",
+        assertSays(page, "<SettingsHeader title={t('settings.pageSharedLinks')} description={t('settings.sharedLinksSubtitle')}",
                    in: Self.sharedLinks)
-        assertSays(page, "\(SharedLinksList.couldNotLoad) {linksQ.error.message}", in: Self.sharedLinks)
-        assertSays(page, "{ SESSION: '\(SharedLinksList.kindWord(.session))', TASK: '\(SharedLinksList.kindWord(.task))', PROJECT: '\(SharedLinksList.kindWord(.project))', WIKI: '\(SharedLinksList.kindWord(.wiki))', PREVIEW: '\(SharedLinksList.kindWord(.preview))', }",
-                   in: Self.sharedLinks)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.pageSharedLinks), SharedLinksList.title)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sharedLinksSubtitle), SharedLinksList.subtitle)
+        assertSays(page, "{t('settings.sharedLinksCouldNotLoad')} {linksQ.error.message}", in: Self.sharedLinks)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sharedLinksCouldNotLoad), SharedLinksList.couldNotLoad)
+        for (kind, key) in [
+            (ShareLinkKind.session, OrbitL10n.Settings.sharedLinksKindSession),
+            (.task, OrbitL10n.Settings.sharedLinksKindTask),
+            (.project, OrbitL10n.Settings.sharedLinksKindProject),
+            (.wiki, OrbitL10n.Settings.sharedLinksKindWiki),
+            (.preview, OrbitL10n.Settings.sharedLinksKindPreview),
+        ] {
+            assertSays(page, "'\(key)'", in: Self.sharedLinks)
+            XCTAssertEqual(en.t(key), SharedLinksList.kindWord(kind))
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
         // A preview's line names its port when present: "Preview · Port 3000", else "Preview".
-        assertSays(page, "if (link.kind === 'PREVIEW') return link.root.port ? `${kind} · Port ${link.root.port}` : kind;",
-                   in: Self.sharedLinks)
+        assertSays(page, "t('settings.shareLayerPreviewPort', { port: String(link.root.port) })", in: Self.sharedLinks)
         XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .preview, token: "t",
                                                            root: ShareRootSummary(id: "sb", title: "Dev", port: 3000))),
                        "Preview · Port 3000")
+        XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .preview, token: "t",
+                                                           root: ShareRootSummary(id: "sb", title: "Dev", port: 3000)), l10n: zh),
+                       "\(zh.t(OrbitL10n.Settings.sharedLinksKindPreview)) · \(zh.t(OrbitL10n.Settings.shareLayerPreviewPort, ["port": "3000"]))")
         XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .preview, token: "t",
                                                            root: ShareRootSummary(id: "sb", title: "Dev"))),
                        SharedLinksList.kindWord(.preview))
@@ -218,76 +283,94 @@ final class SettingsCopyParityTests: XCTestCase {
         XCTAssertEqual(SharedLinksList.whereLine(ShareLink(id: "l", kind: .wiki, token: "t",
                                                            root: ShareRootSummary(id: "w", title: "orbit", slug: "orbit"))),
                        SharedLinksList.kindWord(.wiki))
-        // The paused line is one sentence on the phone; the web sets its first words apart in a span.
+        assertSays(page, "segments('settings.sharedLinksPausedDetail')", in: Self.sharedLinks)
         let paused = SharedLinksList.whereLine(ShareLink(id: "l", kind: .session, token: "t", state: .paused,
                                                          root: ShareRootSummary(id: "r")))
-        assertSays(page, paused.replacingOccurrences(of: "Paused · in Trash", with: "Paused · in Trash</span>"),
-                   in: Self.sharedLinks)
-        assertSays(page, "'EXPIRED' ? 'Expired' : 'Turned off'", in: Self.sharedLinks)
-        assertSays(page, "count === 1 ? '\(SharedLinksList.turnedOff(1))' : `${count} links turned off`",
-                   in: Self.sharedLinks)
+        XCTAssertEqual(paused, en.t(OrbitL10n.Settings.sharedLinksPausedDetail))
+        assertSays(page, "t('settings.sharedLinksExpiredWord')", in: Self.sharedLinks)
+        assertSays(page, "t('settings.sharedLinksTurnedOffWord')", in: Self.sharedLinks)
+        assertSays(page, "t('settings.sharedLinksTurnedOffCount', { count })", in: Self.sharedLinks)
+        XCTAssertEqual(SharedLinksList.turnedOff(1), "Link turned off")
         XCTAssertEqual(SharedLinksList.turnedOff(7), "7 links turned off")
-        // The row's ⋯ (board 13): the web's words for its two items, and its name.
-        assertSays(page, "label: '\(SharedLinksList.settings)'", in: Self.sharedLinks)
-        assertSays(page, "label: '\(SharedLinksList.turnOffMenu)'", in: Self.sharedLinks)
-        assertSays(page, "aria-label={`More for ${link.root.title}`}", in: Self.sharedLinks)
+        assertSays(page, "label: t('settings.sharedLinksSettingsMenu')", in: Self.sharedLinks)
+        assertSays(page, "label: t('settings.sharedLinksTurnOffMenu')", in: Self.sharedLinks)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sharedLinksSettingsMenu), SharedLinksList.settings)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.sharedLinksTurnOffMenu), SharedLinksList.turnOffMenu)
+        assertSays(page, "aria-label={t('settings.moreForItem',", in: Self.sharedLinks)
     }
 
-    /// Access tokens: the web page's tabs and words, the table's lines, and how `lib/accessTokens.ts`
-    /// sums a token's scopes and says when it stops. The apps' one sentence of their own is where to
-    /// issue a token, since only the web does (docs/personal-access-token-design.md §9).
+    /// Access tokens: web and native share the same `OrbitL10n.Settings` catalog keys (en + zh-Hans).
     func testAccessTokensSayWhatTheWebPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.accessTokens)
-        assertSays(page, "<SettingsHeader title=\"\(AccessTokensList.title)\" description=\"\(AccessTokensList.subtitle)\"",
+        assertSays(page, "<SettingsHeader title={t('settings.pageAccessTokens')} description={t('settings.subtitleAccessTokens')}",
                    in: Self.accessTokens)
-        assertSays(page, "['active', '\(AccessTokensList.Tab.active.label)', active.length]", in: Self.accessTokens)
-        assertSays(page, "['ended', '\(AccessTokensList.Tab.ended.label)', ended.length]", in: Self.accessTokens)
-        assertSays(page, "? '\(AccessTokensList.Tab.active.empty)'", in: Self.accessTokens)
-        assertSays(page, ": '\(AccessTokensList.Tab.ended.empty)'", in: Self.accessTokens)
-        assertSays(page, "\(AccessTokensList.couldNotLoad) {tokensQ.error.message}", in: Self.accessTokens)
-        assertSays(page, "message.success('\(AccessTokensList.revoked)'", in: Self.accessTokens)
-        assertSays(page, "message.error(\"\(AccessTokensList.couldNotRevoke)\", e.message)", in: Self.accessTokens)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.pageAccessTokens), AccessTokensList.title)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.subtitleAccessTokens), AccessTokensList.subtitle)
+        for (key, value) in [
+            (OrbitL10n.Settings.accessTokensTabActive, AccessTokensList.Tab.active.label),
+            (OrbitL10n.Settings.accessTokensTabEnded, AccessTokensList.Tab.ended.label),
+            (OrbitL10n.Settings.accessTokensEmptyActive, AccessTokensList.Tab.active.empty),
+            (OrbitL10n.Settings.accessTokensEmptyEnded, AccessTokensList.Tab.ended.empty),
+            (OrbitL10n.Settings.accessTokensCouldNotLoad, AccessTokensList.couldNotLoad),
+            (OrbitL10n.Settings.accessTokensRevoked, AccessTokensList.revoked),
+            (OrbitL10n.Settings.accessTokensRevokeFailed, AccessTokensList.couldNotRevoke),
+        ] {
+            assertSays(page, "t('\(key)'", in: Self.accessTokens)
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
 
         let table = try web(Self.accessTokenTable)
         let token = AccessToken(id: "t", name: "NAME", tokenHint: "HINT")
-        assertSays(table, "title={`\(AccessTokensList.revokeTitle(token).replacingOccurrences(of: "NAME", with: "${token.name}"))`}",
-                   in: Self.accessTokenTable)
-        assertSays(table, "description=\"\(AccessTokensList.revokeDetail)\"", in: Self.accessTokenTable)
-        assertSays(table, "confirmText=\"\(AccessTokensList.revoke)\"", in: Self.accessTokenTable)
+        for (key, args) in [
+            (OrbitL10n.Settings.accessTokensRevokeTitle, ["name": OrbitL10n.Argument.text("NAME")]),
+            (OrbitL10n.Settings.accessTokensRevokeDetail, [:]),
+            (OrbitL10n.Settings.accessTokensRevoke, [:]),
+            (OrbitL10n.Settings.accessTokensAllWorkspaces, [:]),
+            (OrbitL10n.Settings.accessTokensDeletedWorkspaces, ["count": .number(2)]),
+            (OrbitL10n.Settings.accessTokensNeverUsed, [:]),
+            (OrbitL10n.Settings.accessTokensAddressUnknown, [:]),
+            (OrbitL10n.Settings.accessTokensColLastUsed, [:]),
+        ] as [(String, [String: OrbitL10n.Argument])] {
+            assertSays(table, "t('\(key)'", in: Self.accessTokenTable)
+            XCTAssertFalse(zh.t(key, args).isEmpty)
+        }
         assertSays(table, AccessTokensList.hint(token).replacingOccurrences(of: "HINT", with: "{token.tokenHint}"),
                    in: Self.accessTokenTable)
-        assertSays(table, "return '\(AccessTokensList.workspacesLine(token))'", in: Self.accessTokenTable)
-        assertSays(table, "gone === 1 ? 'a deleted workspace' : `${gone} deleted workspaces`", in: Self.accessTokenTable)
-        assertSays(table, ">\(AccessTokensList.neverUsed)</span>", in: Self.accessTokenTable)
-        assertSays(table, "?? '\(AccessTokensList.addressUnknown)'", in: Self.accessTokenTable)
-        assertSays(table, "title: 'Last used'", in: Self.accessTokenTable)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accessTokensAllWorkspaces), AccessTokensList.workspacesLine(token))
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accessTokensNeverUsed), AccessTokensList.neverUsed)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accessTokensAddressUnknown), AccessTokensList.addressUnknown)
 
         let words = try web(Self.accessTokenWords)
         for group in AccessTokensList.scopeGroups {
-            let write = group.write.map { ", write: '\($0)'" } ?? ""
-            assertSays(words, "{ resource: '\(group.resource)', read: '\(group.read)'\(write) }", in: Self.accessTokenWords)
+            assertSays(words, "resourceKey: '\(group.resourceKey)'", in: Self.accessTokenWords)
+            assertSays(words, "read: '\(group.read)'", in: Self.accessTokenWords)
+            if let write = group.write { assertSays(words, "write: '\(write)'", in: Self.accessTokenWords) }
+            XCTAssertFalse(zh.t(group.resourceKey).isEmpty)
         }
-        assertSays(words, "return '\(AccessTokensList.scopeSummary(AccessTokensList.allScopes))';", in: Self.accessTokenWords)
-        assertSays(words, "return '\(AccessTokensList.scopeSummary(AccessTokensList.readScopes))';", in: Self.accessTokenWords)
-        assertSays(words, "[`${group.resource}: read & write`]", in: Self.accessTokenWords)
-        // Files and Notifications (b2cd7e7ee5, 50efbb7f28) are held to the web's words too: the Files group, the
-        // Notifications part after the resources, and both inside Read & write.
+        for (key, args) in [
+            (OrbitL10n.Settings.accessTokensScopeAll, [:]),
+            (OrbitL10n.Settings.accessTokensScopeReadAll, [:]),
+            (OrbitL10n.Settings.accessTokensScopeReadWrite, ["resource": .text("Tasks")]),
+            (OrbitL10n.Settings.accessTokensScopeNotify, [:]),
+            (OrbitL10n.Settings.accessTokensNeverExpires, [:]),
+            (OrbitL10n.Settings.accessTokensInLessThanHour, [:]),
+            (OrbitL10n.Settings.accessTokensInHours, ["count": .number(3)]),
+            (OrbitL10n.Settings.accessTokensInDays, ["count": .number(5)]),
+            (OrbitL10n.Settings.accessTokensExpiredAt, ["date": .text("Oct 6, 2026")]),
+            (OrbitL10n.Settings.accessTokensRevokedAdminAt, ["date": .text("Oct 6, 2026")]),
+            (OrbitL10n.Settings.accessTokensRevokedPwdAt, ["date": .text("Oct 6, 2026")]),
+        ] as [(String, [String: OrbitL10n.Argument])] {
+            assertSays(words, "'\(key)'", in: Self.accessTokenWords)
+            XCTAssertFalse(zh.t(key, args).isEmpty)
+        }
         assertSays(words, "export const FILES_SCOPE = '\(AccessTokensList.filesScope)';", in: Self.accessTokenWords)
         assertSays(words, "export const NOTIFY_SCOPE = '\(AccessTokensList.notifyScope)';", in: Self.accessTokenWords)
-        assertSays(words, "const FILES_GROUP = { resource: '\(AccessTokensList.filesGroup.resource)', read: FILES_SCOPE, write: FILES_SCOPE };",
-                   in: Self.accessTokenWords)
-        assertSays(words, "}).concat(scopes.includes(NOTIFY_SCOPE) ? ['\(AccessTokensList.scopeSummary([AccessTokensList.notifyScope]))'] : []).join(' · ');",
-                   in: Self.accessTokenWords)
+        assertSays(words, "formatUiDate(", in: Self.accessTokenWords)
         XCTAssertEqual(AccessTokensList.scopeSummary(["tasks:read", "drive", "notify"]), "Tasks: read · Drive: read & write · Notifications: send")
-        assertSays(words, "export const NEVER_EXPIRES = '\(AccessTokensList.neverExpires)';", in: Self.accessTokenWords)
-        assertSays(words, "return 'in less than an hour';", in: Self.accessTokenWords)
-        assertSays(words, "hours === 1 ? 'in 1 hour' : `in ${hours} hours`", in: Self.accessTokenWords)
-        assertSays(words, "days === 1 ? 'in 1 day' : `in ${days} days`", in: Self.accessTokenWords)
-        assertSays(words, "at ? `Expired ${fullDate(at)}` : 'Expired'", in: Self.accessTokenWords)
-        assertSays(words, "return `Revoked by an administrator${at}`;", in: Self.accessTokenWords)
-        assertSays(words, "return `Revoked with a password change${at}`;", in: Self.accessTokenWords)
-        assertSays(words, "toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })",
-                   in: Self.accessTokenWords)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.accessTokensNeverExpires), AccessTokensList.neverExpires)
     }
 
     /// Machines & models: what the web's Infrastructure page said — Machines & models' footer here — its
@@ -301,10 +384,12 @@ final class SettingsCopyParityTests: XCTestCase {
     /// line went with the page.
     func testMachinesAndModelssSectionsSayWhatTheWebPageSays() throws {
         XCTAssertEqual(MachinesAndModels.subtitle, "Where your agents run, and whose model quota they spend.")
-        assertSays(try web(Self.settingsNav), "<NavGroup title=\"\(MachinesAndModels.machines)\"", in: Self.settingsNav)
+        assertSays(try web(Self.settingsNav), "<NavGroup title={t('settings.groupMachines')}", in: Self.settingsNav)
         // iOS Settings' Machines group and Providers row are the web nav's two groups, by name.
+        XCTAssertEqual(SettingsHome.header(.machines), OrbitL10n(.en).t(OrbitL10n.Settings.groupMachines))
         XCTAssertEqual(SettingsHome.header(.machines), MachinesAndModels.machines)
-        assertSays(try web(Self.settingsNav), "<NavGroup title=\"\(SettingsHome.title(.providers))\"", in: Self.settingsNav)
+        assertSays(try web(Self.settingsNav), "<NavGroup title={t('settings.groupProviders')}", in: Self.settingsNav)
+        XCTAssertEqual(SettingsHome.title(.providers), OrbitL10n(.en).t(OrbitL10n.Settings.groupProviders))
         XCTAssertEqual(MachinesAndModels.machinesDetail,
                        "Subscriptions signed in here are spent only by sessions on that machine.")
         XCTAssertEqual(ProvidersOverview.apiKeys, "API keys")
@@ -312,11 +397,16 @@ final class SettingsCopyParityTests: XCTestCase {
                        "On your account and usable from every machine — billed per token.")
         XCTAssertEqual(ProvidersOverview.noKeys, "No keys yet")
         // A key's row is on its vendor's page, a switched-off one badged, since the Settings redesign.
-        assertSays(try web(Self.keyCards), "<Badge>\(MachinesAndModels.disabled)</Badge>", in: Self.keyCards)
+        assertSays(try web(Self.keyCards), "<Badge>{t('settings.providersDisabled')}</Badge>", in: Self.keyCards)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.providersDisabled), MachinesAndModels.disabled)
+        XCTAssertFalse(OrbitL10n(.zhHans).t(OrbitL10n.Settings.providersDisabled).isEmpty)
 
         let pools = try web(Self.pools)
-        assertSays(pools, "<h3>\(ProvidersOverview.accountPools)</h3>", in: Self.pools)
-        assertSays(pools, "re-sec-sub\"> \(ProvidersOverview.accountPoolsDetail)", in: Self.pools)
+        assertSays(pools, "<h3>{t('settings.providersAccountPools')}</h3>", in: Self.pools)
+        assertSays(pools, "re-sec-sub\"> {t('settings.providersAccountPoolsDetail')}", in: Self.pools)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.providersAccountPools), ProvidersOverview.accountPools)
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.providersAccountPoolsDetail), ProvidersOverview.accountPoolsDetail)
+        XCTAssertFalse(OrbitL10n(.zhHans).t(OrbitL10n.Settings.providersAccountPools).isEmpty)
     }
 
     /// A machine's line: the slots and the summary the web's machine card gave on its head (`summaryOf`),

@@ -476,9 +476,9 @@ final class CursorRuntimeTests: XCTestCase {
         XCTAssertTrue(shared.contains(#"const PAIR = /^([^\s=,[\]]+)=([^\s=,[\]]+)$/;"#))
         XCTAssertTrue(shared.contains(".sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));"))
         let web = try source("src/web/src/lib/cursorRuntime.ts")
-        XCTAssertTrue(web.contains("{ id: 'context', title: 'Context' },"))
-        XCTAssertTrue(web.contains("{ id: 'fast', title: 'Speed' },"))
-        XCTAssertTrue(web.contains("option.value !== 'true' ? { ...option, label: 'Standard' } : option"))
+        XCTAssertTrue(web.contains("{ id: 'context', title: t('sessions.composerContext') },"))
+        XCTAssertTrue(web.contains("{ id: 'fast', title: t('sessions.pickerSpeed') },"))
+        XCTAssertTrue(web.contains("option.value !== 'true' ? t('sessions.pickerStandard')"))
     }
 
     /// D6 A: no Default on Cursor CLI — shown, greyed, with why — and a session lands on Accept Edits.
@@ -599,25 +599,54 @@ final class CursorRuntimeTests: XCTestCase {
         says("export const CURSOR_ACCOUNT_MOVE_CAPABILITY = '\(CursorRuntime.accountMoveCapability)';")
         says("export const CURSOR_PINNED_VERSION = '\(CursorRuntime.pinnedVersion)';")
         says("export const CURSOR_KEY_PRESET = '\(CursorRuntime.keyPreset)';")
-        for state in [CursorRuntime.RunnerState.updateRunner, .unsupportedPlatform, .unsupportedVersion, .notInstalled] {
-            says("  \(state.rawValue): '\(state.label!)',")
+        // Each word is one catalog key at both ends, which the web names and this client says in the reader's language.
+        let l10n = OrbitL10n(.zhHans), zh = CursorRuntime.Words(l10n)
+        let cli: [String: OrbitL10n.Argument] = ["cli": .text(CursorRuntime.name)]
+        let states: [(CursorRuntime.RunnerState, String, String)] = [
+            (.updateRunner, OrbitL10n.Settings.runnerResourcesUpdate, "Update runner"),
+            (.unsupportedPlatform, OrbitL10n.Sessions.pickerCursorNotSupported, "Not supported here"),
+            (.unsupportedVersion, OrbitL10n.Sessions.pickerCursorUnsupportedVersion, "Unsupported version"),
+            (.notInstalled, OrbitL10n.Settings.runnerEngineNotInstalled, "Not installed"),
+        ]
+        for (state, key, english) in states {
+            says("  \(state.rawValue): '\(key)',")
+            XCTAssertEqual(state.label, english)
+            XCTAssertEqual(state.words(l10n), l10n.t(key))
         }
-        // The web writes Cursor CLI's name and the pinned build as `${…}`: read them back as text.
-        let rendered = web.replacingOccurrences(of: "${CURSOR_CLI}", with: CursorRuntime.name)
-            .replacingOccurrences(of: "${CURSOR_PINNED_VERSION}", with: CursorRuntime.pinnedVersion)
-        for sentence in [CursorRuntime.moveBlockedNote, CursorRuntime.queueNote,
-                         CursorRuntime.runningPlaceholder, CursorRuntime.contextUnavailable,
-                         CursorRuntime.stateHint(.updateRunner)!, CursorRuntime.stateHint(.unsupportedPlatform)!] {
-            XCTAssertTrue(rendered.contains(sentence), "cursorRuntime.ts no longer says “\(sentence)”")
+        let sentences: [(web: String, key: String, english: String, chinese: String?)] = [
+            ("t('sessions.pickerCursorMoveBlocked', { cli: CURSOR_CLI })", OrbitL10n.Sessions.pickerCursorMoveBlocked,
+             "Cursor CLI can’t carry a conversation to another account or key yet. Start a new session to use one of these.",
+             zh.moveBlockedNote),
+            ("t('sessions.trayCursorNote', { cli: CURSOR_CLI })", OrbitL10n.Sessions.trayCursorNote,
+             "Cursor CLI can’t take a message mid-turn — sending one would stop the turn. These go in order once it ends.",
+             zh.queueNote),
+            ("t('sessions.composerCursorPlaceholder', { cli: CURSOR_CLI })", OrbitL10n.Sessions.composerCursorPlaceholder,
+             "Reply — it goes to Cursor CLI when this turn ends…", zh.runningPlaceholder),
+            ("t('sessions.composerCursorContext', { cli: CURSOR_CLI })", OrbitL10n.Sessions.composerCursorContext,
+             "Cursor CLI doesn’t report how much of the window a session has used, so there is no reading to show.",
+             zh.contextUnavailable),
+            ("t('sessions.pickerCursorAutoNote')", OrbitL10n.Sessions.pickerCursorAutoNote,
+             "Auto picks a model for each request. Cursor doesn’t report which one it used, and Auto has no effort or context to set.",
+             zh.autoNote),
+            ("t('sessions.pickerCursorPredates', { cli: CURSOR_CLI })", OrbitL10n.Sessions.pickerCursorPredates,
+             "This runner predates Cursor CLI. It updates itself when no session is running on it.",
+             CursorRuntime.stateHint(.updateRunner, l10n: l10n)),
+            ("t('sessions.pickerCursorPlatform', { cli: CURSOR_CLI })", OrbitL10n.Sessions.pickerCursorPlatform,
+             "Orbit doesn’t run Cursor CLI on this runner’s platform yet.",
+             CursorRuntime.stateHint(.unsupportedPlatform, l10n: l10n)),
+        ]
+        for sentence in sentences {
+            says(sentence.web)
+            XCTAssertEqual(OrbitL10n(.en).t(sentence.key, cli), sentence.english)
+            XCTAssertEqual(sentence.chinese, l10n.t(sentence.key, cli))
         }
-        // Auto's note, but for context, which the web — with no Context row in its menu yet — leaves out
-        // (Android's CursorCopyParityTest reads it the same way).
-        let auto = CursorRuntime.autoNote
-        XCTAssertTrue(rendered.contains(auto) || rendered.contains(auto.replacingOccurrences(of: " or context", with: "")),
-                      "cursorRuntime.ts no longer says “\(auto)”")
-        // The version hint is two literals on the web.
-        let version = CursorRuntime.stateHint(.unsupportedVersion)!
-        XCTAssertTrue(rendered.contains(String(version.prefix(version.count - 1))), version)
+        says("t('sessions.pickerCursorReinstall', { cli: CURSOR_CLI, version: CURSOR_PINNED_VERSION })")
+        let said: [String?] = [
+            CursorRuntime.moveBlockedNote, CursorRuntime.queueNote, CursorRuntime.runningPlaceholder,
+            CursorRuntime.contextUnavailable, CursorRuntime.autoNote, CursorRuntime.stateHint(.updateRunner),
+            CursorRuntime.stateHint(.unsupportedPlatform),
+        ]
+        XCTAssertEqual(said, sentences.map { Optional($0.english) })
         let names = try source("src/shared/src/providerEngines.ts")
         XCTAssertTrue(names.contains("[AgentProvider.CURSOR]: '\(CursorRuntime.name)',"))
     }
@@ -642,20 +671,59 @@ final class CursorRuntimeTests: XCTestCase {
         let planUsage = try source("src/web/src/lib/planUsage.ts")
         XCTAssertTrue(planUsage.contains("const label = included.period === 'weekly' ? 'Weekly limit' : 'Monthly limit';"))
         let engines = try source("src/web/src/components/RunnerEngines.tsx")
-        XCTAssertTrue(engines.contains("label: spent.resetsAt ? `Spent · resets ${formatResetTime(spent.resetsAt, now)}` : 'Spent' }"))
+        XCTAssertTrue(engines.contains("if (spent) return { color: 'orange', label: spent.resetsAt ? t('settings.poolStatusSpentResets', { when: formatResetTime(spent.resetsAt, now, locale, t) }) : t('settings.poolStatusSpent') };"))
+        XCTAssertEqual(CursorRuntime.spentStatus(CursorRuntime.UsageLimit(resetsAt: nil), now: Date()), "Spent")
+        XCTAssertEqual(CursorRuntime.spentStatus(CursorRuntime.UsageLimit(resetsAt: nil), now: Date(), l10n: OrbitL10n(.zhHans)), "已用尽")
         XCTAssertTrue(engines.contains("Usage unavailable"))
         let runnerEngines = try source("src/web/src/lib/runnerEngines.ts")
-        XCTAssertTrue(runnerEngines.contains("text: `${pinned ? 'pinned · ' : ''}${update.status === 'checked' ? 'checked' : 'updated'} ${ago(update.at, now)}`,"))
+        XCTAssertTrue(runnerEngines.contains("? pinned ? 'projects.runnerEnginePinnedCheckedAgo' : 'projects.runnerEngineCheckedAgo'"))
+        XCTAssertTrue(runnerEngines.contains(": pinned ? 'projects.runnerEnginePinnedUpdatedAgo' : 'projects.runnerEngineUpdatedAgo',"))
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Projects.runnerEnginePinnedCheckedAgo, ["ago": "5m ago"]), "pinned · checked 5m ago")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(OrbitL10n.Projects.runnerEnginePinnedCheckedAgo, ["ago": "5 分钟前"]), "已固定版本 · 5 分钟前检查")
         let transcript = try source("src/web/src/components/Transcript.tsx")
-        XCTAssertTrue(transcript.contains("Cursor answered “{cursorSaid}”"))
-        XCTAssertTrue(transcript.contains("cursor.plan === 'Free' ? 'requests' : 'included usage'"))
-        XCTAssertTrue(transcript.contains("This conversation can’t move to {cursor.elsewhere.label} yet —{' '}"))
-        XCTAssertTrue(transcript.contains("start a new session on {cursor.elsewhere.label}"))
-        let signIn = try source("src/web/src/components/RunnerSignIn.tsx")
-        for words in ["Open cursor.com", "Waiting for you to sign in…", "link expires in ${left} min", "'Get a new link'",
-                      "with the account you are adding:", "with this account again:"] {
-            XCTAssertTrue(signIn.contains(words), "RunnerSignIn.tsx no longer says \(words)")
+        for key in [OrbitL10n.Sessions.transcriptCursorAnswered, OrbitL10n.Sessions.transcriptCursorNoRequests,
+                    OrbitL10n.Sessions.transcriptCursorNoRequestsUntil, OrbitL10n.Sessions.transcriptCursorNoUsage,
+                    OrbitL10n.Sessions.transcriptCursorNoUsageUntil, OrbitL10n.Sessions.transcriptCursorElsewhere] {
+            XCTAssertTrue(transcript.contains("'\(key)'"), "Transcript.tsx no longer says \(key)")
         }
+        // The native card's words are the catalog's English.
+        let en = OrbitL10n(.en)
+        XCTAssertEqual(AutoRetryLogic.cursorElsewhereLead("Cursor 2") + AutoRetryLogic.cursorElsewhereLink("Cursor 2") + ".",
+                       en.t(OrbitL10n.Sessions.transcriptCursorElsewhere, ["account": .text("Cursor 2")]))
+        func quota(_ plan: String?, resetsAt: String?) -> AutoRetryLogic.CursorQuota {
+            AutoRetryLogic.CursorQuota(account: "Cursor 1", plan: plan, resetsAt: resetsAt, elsewhere: nil)
+        }
+        let said = #"Cursor said: "Upgrade your plan to continue.""#
+        let args: [String: OrbitL10n.Argument] = ["answer": .text("Upgrade your plan to continue"), "account": .text("Cursor 1")]
+        XCTAssertEqual(AutoRetryLogic.cursorAnswer(quota("Free", resetsAt: nil), message: said, timeZone: .gmt),
+                       en.t(OrbitL10n.Sessions.transcriptCursorNoRequests, args.merging(["plan": .text("Free plan")]) { $1 }))
+        XCTAssertEqual(AutoRetryLogic.cursorAnswer(quota("Pro", resetsAt: "2026-10-03T00:00:00Z"), message: said, timeZone: .gmt),
+                       en.t(OrbitL10n.Sessions.transcriptCursorNoUsageUntil,
+                            args.merging(["plan": .text("Pro plan"), "date": .text("Oct 3")]) { $1 }))
+        // Cursor's sign-in card: the same catalog keys on the web and the native card.
+        let signIn = try source("src/web/src/components/RunnerSignIn.tsx")
+        let nativeSignIn = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/RunnerSignInView.swift")
+        for key in ["runnerSignInOpenCursor", "runnerSignInWaitingYou", "runnerSignInLinkExpires", "runnerSignInLinkExpired",
+                    "runnerSignInCursorAdding", "runnerSignInCursorAgain", "runnerSignInCursorThis"] {
+            XCTAssertTrue(signIn.contains("'projects.\(key)'"), "RunnerSignIn.tsx no longer draws projects.\(key)")
+            XCTAssertTrue(nativeSignIn.contains("OrbitL10n.Projects.\(key)"), "RunnerSignInView.swift no longer draws \(key)")
+        }
+        XCTAssertTrue(signIn.contains("t('projects.runnerSignInNewLink')"), "RunnerSignIn.tsx no longer says Get a new link")
+        XCTAssertTrue(nativeSignIn.contains("engine == .cursor ? l10n.t(OrbitL10n.Projects.runnerSignInNewLinkButton)"))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInOpenCursor), "Open cursor.com")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInOpenCursor), "打开 cursor.com")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInWaitingYou), "Waiting for you to sign in…")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInWaitingYou), "正在等待你登录…")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInLinkExpires, ["minutes": "26"]), "link expires in 26 min")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInLinkExpires, ["minutes": "26"]), "链接将在 26 分钟后过期")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInNewLink), "Get a new link")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInNewLink), "获取新链接")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInCursorAdding),
+                       "Sign in on cursor.com with the account you are adding:")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInCursorAdding), "使用你要添加的账号登录 cursor.com：")
+        XCTAssertEqual(en.t(OrbitL10n.Projects.runnerSignInCursorAgain), "Sign in on cursor.com with this account again:")
+        XCTAssertEqual(zh.t(OrbitL10n.Projects.runnerSignInCursorAgain), "使用此账号重新登录 cursor.com：")
     }
 
     private func source(_ relative: String) throws -> String {

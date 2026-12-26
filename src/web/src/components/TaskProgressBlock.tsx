@@ -9,6 +9,7 @@ import {
   type TaskProgress,
   type TaskProgressAgent,
 } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
@@ -26,8 +27,9 @@ export function TaskProgressBlock({
   renderAgent?: (agent: TaskProgressAgent) => ReactNode;
   defaultOpen?: boolean;
 }) {
+  const { t } = useLocale();
   const groups = progressPhaseGroups(progress);
-  const footer = progressFooter(progress);
+  const footer = progressFooter(progress, t);
   if (groups.length === 0 && !footer) return null;
   return (
     <div className="agent-progress">
@@ -60,10 +62,11 @@ function AgentRow({
   transcript?: ReactNode;
   defaultOpen: boolean;
 }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(defaultOpen);
   const lane = agentLane(agent);
   const now = agentNow(agent);
-  const detail = agentDetail(agent);
+  const detail = agentDetail(agent, t);
   const row = (
     <>
       {transcript && <span className="agent-progress-caret">{open ? <DownOutlined /> : <RightOutlined />}</span>}
@@ -80,7 +83,7 @@ function AgentRow({
           <button
             type="button"
             className={`agent-progress-agent is-${lane}`}
-            aria-label={`${agent.label} transcript`}
+            aria-label={t('projects.taskProgressTranscript', { label: agent.label })}
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
           >
@@ -98,8 +101,9 @@ function AgentRow({
 }
 
 function AgentLaneIcon({ lane }: { lane: ReturnType<typeof agentLane> }) {
+  const { t } = useLocale();
   if (lane === 'done') return <CheckCircleFilled className="chat-tool-status ok" />;
   if (lane === 'failed') return <CloseCircleFilled className="chat-tool-status err" />;
   if (lane === 'running') return <LoadingOutlined spin className="chat-tool-status running" />;
-  return <span className="agent-progress-queued" aria-label="queued" />;
+  return <span className="agent-progress-queued" aria-label={t('projects.taskProgressQueued')} />;
 }

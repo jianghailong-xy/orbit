@@ -1,65 +1,67 @@
 import { useState } from 'react';
 import { ExclamationCircleFilled, PauseCircleFilled } from '@ant-design/icons';
-import type { CoordinatorHandoffSuccessor, ProjectOpenItemRow } from '@orbit/shared';
+import {
+  t as englishT,
+  type CoordinatorHandoffSuccessor,
+  type createTranslator,
+  type MessageKey,
+  type ProjectOpenItemRow,
+} from '@orbit/shared';
 import type { EngineChoice } from '../lib/sessionProviderChoices';
 import { AppLink } from './AppLink';
 import { type FailedSuccessorModel, SuccessorPicker } from './CoordinatorHandoff';
 import type { PendingDecisionRow } from './DecisionRail';
 import { routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { elapsedLabel } from '../lib/projectAttention';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
+/** What each kind of waiting item is called. An item of any other kind is an exception. */
+const KIND_LABELS = {
+  TASK_FAILED: 'projects.projectItemTaskFailed',
+  CHECK_UNAVAILABLE: 'projects.projectItemCheckUnavailable',
+  INTEGRATION_CONFLICT: 'projects.projectBlockerMergeConflict',
+  INTEGRATION_CHECK_FAILED: 'projects.landingFixCheckFailed',
+  INTEGRATION_ERROR: 'projects.landingTaskError',
+  DELIVERY_REVIEW: 'projects.projectKindDeliveryReview',
+  LANDING_UNOBSERVED: 'projects.landingCheckLabel',
+  EVIDENCE_UNDECIDED: 'projects.coordWaitEvidence',
+  EVIDENCE: 'projects.coordWaitEvidence',
+} as const satisfies Record<string, MessageKey>;
 
 /**
  * Copy for the coordinator recovery & waiting-items strip rendered above the composer when a
  * project's coordinator is unavailable (`failed` with no auto-retry armed, or paused for
- * `COORDINATOR_ENDED`). Kept as exported constants so OrbitKit / Android copy-parity tests can
- * hold every client to the same words.
+ * `COORDINATOR_ENDED`). The OrbitKit / Android copy-parity tests hold every client to these keys.
  */
-export const COORDINATOR_WAITING_COPY = {
+export const coordinatorWaitingCopy = (t: TranslateFn) => ({
   failedTitle: (count: number, hasEvidence: boolean): string => {
-    if (count <= 0) return 'Coordinator failed';
-    const noun = hasEvidence ? (count === 1 ? 'item' : 'items') : (count === 1 ? 'exception' : 'exceptions');
-    return `${count} ${noun} waiting for this coordinator`;
+    if (count <= 0) return t('sessions.projectCoordinatorFailed');
+    return hasEvidence ? t('projects.coordWaitItems', { count }) : t('projects.coordWaitExceptions', { count });
   },
   failedHint: (count: number): string =>
-    count <= 0
-      ? 'Resume this coordinator to continue the project, or start a fresh coordinator.'
-      : count === 1
-        ? 'Held until this coordinator runs again — resuming delivers it automatically, or start a fresh coordinator.'
-        : 'Held until this coordinator runs again — resuming delivers them automatically, or start a fresh coordinator.',
+    count <= 0 ? t('projects.coordWaitResumeHint') : t('projects.coordWaitHeldHint', { count }),
   endedTitle: (count: number): string =>
-    count <= 0
-      ? 'Project paused — coordinator ended'
-      : `Project paused — coordinator ended · ${count} ${count === 1 ? 'item' : 'items'} waiting`,
+    count <= 0 ? t('projects.coordWaitPaused') : t('projects.coordWaitPausedItems', { count }),
   endedHint: (count: number): string =>
-    count <= 0
-      ? 'Resume this coordinator to continue the project, or start a fresh coordinator.'
-      : count === 1
-        ? 'Resume this coordinator to deliver it, or start a fresh coordinator.'
-        : 'Resume this coordinator to deliver them, or start a fresh coordinator.',
-  resumeCoordinator: 'Resume coordinator',
-  resumingCoordinator: 'Resuming…',
-  startNewCoordinator: 'Start a new coordinator',
-  startingCoordinator: 'Starting…',
-  replaceConfirmText: "Complete this failed conversation and open a fresh coordinator with the project's state digest?",
-  replaceConfirmAction: 'Complete and start new',
-  cancel: 'Cancel',
-  show: 'Show',
-  hide: 'Hide',
-  taskLink: 'Task ↗',
-  evidenceTitle: (title: string, revision: string): string => `${title} (rev ${revision})`,
-  kindLabels: {
-    TASK_FAILED: 'Task failed',
-    CHECK_UNAVAILABLE: 'The check could not run',
-    INTEGRATION_CONFLICT: 'Merge conflict',
-    INTEGRATION_CHECK_FAILED: 'Check failed',
-    INTEGRATION_ERROR: 'Landing error',
-    DELIVERY_REVIEW: 'Delivery review',
-    LANDING_UNOBSERVED: 'Landing check',
-    EVIDENCE_UNDECIDED: 'Evidence waiting',
-    EVIDENCE: 'Evidence waiting',
-    DEFAULT: 'Exception',
-  } as const,
-} as const;
+    count <= 0 ? t('projects.coordWaitResumeHint') : t('projects.coordWaitDeliverHint', { count }),
+  resumeCoordinator: t('projects.coordWaitResume'),
+  resumingCoordinator: t('sessions.consoleMergeResuming'),
+  startNewCoordinator: t('sessions.composerNewCoordinator'),
+  startingCoordinator: t('projects.projectChangeStarting'),
+  replaceConfirmText: t('projects.coordWaitReplaceConfirm'),
+  replaceConfirmAction: t('projects.coordWaitReplaceGo'),
+  cancel: t('common.cancel'),
+  show: t('projects.landingReviewShow'),
+  hide: t('projects.landingReviewHide'),
+  taskLink: t('projects.coordWaitTask'),
+  evidenceTitle: (title: string, revision: string): string => t('projects.coordWaitEvidenceTitle', { title, revision }),
+  kindLabel: (kind: string): string => t(KIND_LABELS[kind as keyof typeof KIND_LABELS] ?? 'projects.coordWaitException'),
+});
+
+/** {@link coordinatorWaitingCopy} in English. */
+export const COORDINATOR_WAITING_COPY = coordinatorWaitingCopy(englishT);
 
 export type CoordinatorWaitingMode = 'failed' | 'ended';
 
@@ -72,21 +74,19 @@ export interface CoordinatorWaitingEntry {
   isEvidence: boolean;
 }
 
-const kindLabelFor = (kind: string): string =>
-  (COORDINATOR_WAITING_COPY.kindLabels as Record<string, string>)[kind]
-    ?? COORDINATOR_WAITING_COPY.kindLabels.DEFAULT;
-
 /** Combine coordinator-held exception items and waiting evidence revisions, oldest first. */
 export function buildCoordinatorWaitingEntries(
   openItems: readonly ProjectOpenItemRow[] | null | undefined,
   waitingEvidence: readonly PendingDecisionRow[] | null | undefined,
   now = Date.now(),
+  t: TranslateFn = englishT,
 ): CoordinatorWaitingEntry[] {
+  const copy = coordinatorWaitingCopy(t);
   const entries: CoordinatorWaitingEntry[] = [];
   for (const row of openItems ?? []) {
     entries.push({
       key: `item:${row.itemId}`,
-      kindLabel: kindLabelFor(row.kind),
+      kindLabel: copy.kindLabel(row.kind),
       title: row.title,
       waitingSince: row.waitingSince ?? null,
       taskId: row.taskId ?? null,
@@ -98,8 +98,8 @@ export function buildCoordinatorWaitingEntries(
       ?? (Number.isFinite(row.ageSeconds) ? new Date(now - Math.max(0, row.ageSeconds) * 1000).toISOString() : null);
     entries.push({
       key: `evidence:${row.taskId}:${row.evidenceRevision}`,
-      kindLabel: COORDINATOR_WAITING_COPY.kindLabels.EVIDENCE,
-      title: COORDINATOR_WAITING_COPY.evidenceTitle(row.title, row.evidenceRevision),
+      kindLabel: copy.kindLabel('EVIDENCE'),
+      title: copy.evidenceTitle(row.title, row.evidenceRevision),
       waitingSince: since,
       taskId: row.taskId,
       isEvidence: true,
@@ -149,6 +149,8 @@ export function CoordinatorWaitingStrip({
   /** Ask in the strip before replacing; off where the press only opens the New Session page, which ends nothing. */
   confirmReplace?: boolean;
 }) {
+  const { t } = useLocale();
+  const copy = coordinatorWaitingCopy(t);
   const [expanded, setExpanded] = useState(true);
   const [confirmingReplace, setConfirmingReplace] = useState(false);
   // A failed coordinator is often failing on its model (a quota, a signed-out provider): the
@@ -158,11 +160,11 @@ export function CoordinatorWaitingStrip({
   const hasEntries = entries.length > 0;
   const hasEvidence = entries.some((entry) => entry.isEvidence);
   const title = mode === 'ended'
-    ? COORDINATOR_WAITING_COPY.endedTitle(entries.length)
-    : COORDINATOR_WAITING_COPY.failedTitle(entries.length, hasEvidence);
+    ? copy.endedTitle(entries.length)
+    : copy.failedTitle(entries.length, hasEvidence);
   const hint = mode === 'ended'
-    ? COORDINATOR_WAITING_COPY.endedHint(entries.length)
-    : COORDINATOR_WAITING_COPY.failedHint(entries.length);
+    ? copy.endedHint(entries.length)
+    : copy.failedHint(entries.length);
   const busy = resumingCoordinator || startingCoordinator;
 
   const headContent = (
@@ -175,7 +177,7 @@ export function CoordinatorWaitingStrip({
       <span className="coord-wait-title">{title}</span>
       {hasEntries && (
         <span className="coord-wait-toggle" aria-hidden="true">
-          {expanded ? `${COORDINATOR_WAITING_COPY.hide} ▴` : `${COORDINATOR_WAITING_COPY.show} ▾`}
+          {expanded ? `${copy.hide} ▴` : `${copy.show} ▾`}
         </span>
       )}
     </>
@@ -208,7 +210,7 @@ export function CoordinatorWaitingStrip({
           {hasEntries && (
             <ul className="coord-wait-list">
               {entries.map((entry) => {
-                const age = elapsedLabel(entry.waitingSince, now);
+                const age = elapsedLabel(entry.waitingSince, now, t);
                 const taskPublic = entry.taskId ? routeId(entry.taskId) : null;
                 return (
                   <li className="coord-wait-item" key={entry.key}>
@@ -220,7 +222,7 @@ export function CoordinatorWaitingStrip({
                         className="coord-wait-link"
                         to={`/tasks/${encodeURIComponent(taskPublic)}`}
                       >
-                        {COORDINATOR_WAITING_COPY.taskLink}
+                        {copy.taskLink}
                       </AppLink>
                     )}
                   </li>
@@ -231,7 +233,7 @@ export function CoordinatorWaitingStrip({
 
           {confirmingReplace && mode === 'failed' && onStartNewCoordinator ? (
             <div className="coord-wait-confirm">
-              <div className="coord-wait-confirm-text">{COORDINATOR_WAITING_COPY.replaceConfirmText}</div>
+              <div className="coord-wait-confirm-text">{copy.replaceConfirmText}</div>
               {engines && engines.length > 0 && (
                 <SuccessorPicker engines={engines} successor={successor} failed={failedModel} onChange={setSuccessor} disabled={busy} />
               )}
@@ -247,8 +249,8 @@ export function CoordinatorWaitingStrip({
                   }}
                 >
                   {startingCoordinator
-                    ? COORDINATOR_WAITING_COPY.startingCoordinator
-                    : COORDINATOR_WAITING_COPY.replaceConfirmAction}
+                    ? copy.startingCoordinator
+                    : copy.replaceConfirmAction}
                 </button>
                 <button
                   type="button"
@@ -259,7 +261,7 @@ export function CoordinatorWaitingStrip({
                     setSuccessor(undefined);
                   }}
                 >
-                  {COORDINATOR_WAITING_COPY.cancel}
+                  {copy.cancel}
                 </button>
               </div>
             </div>
@@ -273,8 +275,8 @@ export function CoordinatorWaitingStrip({
                   onClick={onResumeCoordinator}
                 >
                   {resumingCoordinator
-                    ? COORDINATOR_WAITING_COPY.resumingCoordinator
-                    : COORDINATOR_WAITING_COPY.resumeCoordinator}
+                    ? copy.resumingCoordinator
+                    : copy.resumeCoordinator}
                 </button>
               )}
               {onStartNewCoordinator && (
@@ -288,8 +290,8 @@ export function CoordinatorWaitingStrip({
                   }}
                 >
                   {startingCoordinator
-                    ? COORDINATOR_WAITING_COPY.startingCoordinator
-                    : COORDINATOR_WAITING_COPY.startNewCoordinator}
+                    ? copy.startingCoordinator
+                    : copy.startNewCoordinator}
                 </button>
               )}
             </div>

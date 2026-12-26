@@ -1,19 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { EvidenceTranslation, ProjectOpenItemRow } from '@orbit/shared';
-import { ACCEPTANCE_CONFIRMATION_TITLE } from './AcceptanceConfirmationCard';
-import {
-  CRITERIA_CHANGE_TITLE,
-  READY_TO_START,
-  type SettlementQuestion,
-} from '../lib/projectStart';
-import {
-  CRITERIA_DECISION_HEADING,
-  type PendingCriteriaDecisionQueue,
-  type PendingCriteriaDecisionRow,
-} from './CriteriaDecisionCard';
+import { t as englishT, type createTranslator, type EvidenceTranslation, type ProjectOpenItemRow } from '@orbit/shared';
+import type { SettlementQuestion } from '../lib/projectStart';
+import type { PendingCriteriaDecisionQueue, PendingCriteriaDecisionRow } from './CriteriaDecisionCard';
 import type { EvidenceTestReport } from '../lib/evidenceFiles';
+import { useLocale } from '../lib/locale';
 import { pendingCriteriaDecisionsQuery, pendingDecisionsQuery } from '../lib/queries';
+import { spanWords } from '../lib/timeWords';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import './ui/Typography.css';
 import { streamPoll } from '../lib/listBudget';
@@ -22,6 +15,8 @@ import { canonicalTimelineMarkerId } from '../lib/decisionReceipt';
 import { EvidenceRestartAction, RESTART_TASK_OWNER_ACTION } from './EvidenceRestartAction';
 import { NeedsYouWord } from './SessionStateDisplay';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * What is TRUE right now about this session's open questions, pinned under the header.
@@ -260,9 +255,9 @@ export interface RecordedDecisionRow {
 }
 
 /** The strip's own name, for the reader of a screen reader and for a test asking "is it there". */
-export const STRIP_LABEL = 'Open questions';
+export const STRIP_LABEL = englishT('sessions.decisionRailOpenQuestions');
 /** The group this reader is the one to clear, by submitting another revision. */
-export const WAITING_ON_YOU_LABEL = 'WAITING ON YOU';
+export const WAITING_ON_YOU_LABEL = englishT('sessions.decisionRailWaitingOnYou');
 
 /**
  * Take the reader to the settlement card: the third kind of question the line counts.
@@ -299,10 +294,10 @@ function findSettlementCard(scope: ParentNode = document): HTMLElement | null {
  * their card's own heading. `true` is a card that said only that it was there, which is the older
  * confirmation card's question.
  */
-export function settlementPointer(question: true | SettlementQuestion): string {
-  if (question === 'START') return READY_TO_START;
-  if (question === 'CRITERIA_CHANGE') return CRITERIA_CHANGE_TITLE;
-  return ACCEPTANCE_CONFIRMATION_TITLE;
+export function settlementPointer(question: true | SettlementQuestion, t: TranslateFn = englishT): string {
+  if (question === 'START') return t('sessions.decisionRailReadyToStart');
+  if (question === 'CRITERIA_CHANGE') return t('sessions.approvalCriteriaConfirmNew');
+  return t('sessions.approvalCriteriaDoneWhen');
 }
 
 /** Take the reader to a held weakening's card, which carries its intent in its id. Returns whether
@@ -315,8 +310,8 @@ export function revealCriteriaCard(intentId: string, scope: Document = document)
  * What the line says for an OWNER_CONFIRMED task whose run is waiting on its owner: the card's own
  * words and the task it is about, never a number first.
  */
-export function ownerConfirmationPointer(title: string): string {
-  return `Confirm done: ${title}`;
+export function ownerConfirmationPointer(title: string, t: TranslateFn = englishT): string {
+  return t('sessions.decisionRailConfirmDone', { title });
 }
 
 /**
@@ -356,8 +351,6 @@ export interface ExceptionCardPointer {
  * word its session row and the header use for it (`OWNER_ITEM_ESCALATED`), then which item it is;
  * one the owner had from the start — the pause — says its own title, which is its card's heading.
  */
-export const ESCALATED_TO_YOU_LABEL = 'Escalated to you';
-
 export function exceptionPointer(
   row: Pick<ProjectOpenItemRow, 'title' | 'assigneeReason'> & {
     kind?: string;
@@ -366,12 +359,13 @@ export function exceptionPointer(
     requiredAction?: string;
   },
   need?: string | null,
+  t: TranslateFn = englishT,
 ): string {
   const isAwaitingCandidate = row.kind === 'PROMOTION_APPROVAL' && Boolean(row.landingCandidateId);
   const label = isAwaitingCandidate
     ? (need ?? row.need ?? row.title ?? row.requiredAction ?? '')
     : (need ?? row.need ?? row.requiredAction ?? row.title);
-  return row.assigneeReason === 'DEFAULT' ? label : `${ESCALATED_TO_YOU_LABEL} · ${label}`;
+  return row.assigneeReason === 'DEFAULT' ? label : `${t('sessions.lineEscalated')} · ${label}`;
 }
 
 /**
@@ -409,10 +403,10 @@ export interface QuestionCardPointer {
 
 /** The word the header and the session row say for it (`OWNER_ITEM_COORDINATOR_QUESTION`), then
  *  which question it is — the shape `Escalated to you · …` has. */
-export const COORDINATOR_QUESTION_POINTER = 'Question from coordinator';
+export const COORDINATOR_QUESTION_POINTER = englishT('sessions.lineCoordinatorQuestion');
 
-export function questionPointer(question: string): string {
-  return `${COORDINATOR_QUESTION_POINTER} · ${question}`;
+export function questionPointer(question: string, t: TranslateFn = englishT): string {
+  return `${t('sessions.lineCoordinatorQuestion')} · ${question}`;
 }
 
 /** Take the reader to a question's card, which `ReviewCard` draws under `question-<itemId>`. */
@@ -547,24 +541,24 @@ function markReached(card: HTMLElement, block: ScrollLogicalPosition = 'center')
 
 /** What the line says: how many questions a press can reach, and how many submissions wait on the
  *  reader's own revision. */
-export function needsDecisionCount(rows: number): string {
-  return `${rows} needs your decision`;
+export function needsDecisionCount(rows: number, t: TranslateFn = englishT): string {
+  return t('sessions.decisionRailNeedsDecision', { count: String(rows) });
 }
-export function waitingOnYouCount(rows: number): string {
-  return `${rows} waiting on you`;
+export function waitingOnYouCount(rows: number, t: TranslateFn = englishT): string {
+  return t('sessions.decisionRailWaitingCount', { count: String(rows) });
 }
 /** Which of several cards the last press went to, in the order the conversation draws them. */
-export function wayPosition(at: number, of: number): string {
-  return `${at} of ${of}`;
+export function wayPosition(at: number, of: number, t: TranslateFn = englishT): string {
+  return t('sessions.transcriptFindCountOf', { shown: String(at), total: String(of) });
 }
 /** What pressing the line does, said as the destination rather than as the act. */
 /** One half of the strip, for a page that draws them apart (`DecisionStrip`'s `part`). */
 export type StripPart = 'line' | 'fold';
 
-export const GO_TO_CARD_HINT = 'Go to its card';
-export const GO_TO_NEXT_CARD_HINT = 'Go to the next card';
+export const GO_TO_CARD_HINT = englishT('sessions.decisionRailGoToCard');
+export const GO_TO_NEXT_CARD_HINT = englishT('sessions.decisionRailGoToNext');
 /** The capsule's press, in words, so it says where it goes (owner 2026-12-03, needs-you-capsule-stronger board). */
-export const GO_TO_CARD = 'Go to card';
+export const GO_TO_CARD = englishT('sessions.transcriptGoToCard');
 
 /**
  * How a row here and a card over there name the same thing.
@@ -586,10 +580,7 @@ export function decisionRowKey(row: Pick<PendingDecisionRow, 'taskId' | 'evidenc
  * asked for, so a send-back is refused here exactly as a confirmation is. Saying "send it back"
  * would be a fourth version of the bug this card was fixed for.
  */
-export const WAITING_ON_YOU_ACTION =
-  'This is your own submission, and you are the one who can clear it: submit another evidence '
-  + 'revision quoting the project criterion this work serves. Until you do, no decision can be '
-  + 'recorded here — not by this session and not by any other.';
+export const WAITING_ON_YOU_ACTION = englishT('sessions.decisionRailWaitingAction');
 
 /**
  * Take the reader to the card this row is about.
@@ -676,16 +667,21 @@ export function formatAge(seconds: number): string {
   return hours % 24 === 0 ? `${days}d` : `${days}d ${hours % 24}h`;
 }
 
+/** `formatAge` in the interface's language. */
+const ageWords = (seconds: number, t: TranslateFn): string =>
+  seconds < 60 ? t('sessions.ownerRequestJustNow') : spanWords(formatAge(seconds), t);
+
 /** The four facts a row leads with. */
 function RowFacts({ row }: { row: PendingDecisionRow }) {
+  const { t } = useLocale();
   return (
     <>
       <span className="decision-rail-task">{row.title}</span>
       <span className="decision-rail-criterion">
-        {row.criterion ? row.criterion.key : 'no stated criterion'}
+        {row.criterion ? row.criterion.key : t('sessions.decisionRailNoCriterion')}
       </span>
-      <span className="decision-rail-rev">{`rev ${row.evidenceRevision}`}</span>
-      <span className="decision-rail-age">{formatAge(row.ageSeconds)}</span>
+      <span className="decision-rail-rev">{t('sessions.decisionRailRevision', { revision: row.evidenceRevision })}</span>
+      <span className="decision-rail-age">{ageWords(row.ageSeconds, t)}</span>
     </>
   );
 }
@@ -712,6 +708,7 @@ function pointsAtCard(
  * reader can do is Restart the task, which is a Run press and not a decision.
  */
 function DecisionRows({ group, sessionId }: { group: PendingDecisionRow[]; sessionId: string }) {
+  const { t } = useLocale();
   return (
     <ul className="decision-rail-list">
       {group.map((row) => (
@@ -722,13 +719,13 @@ function DecisionRows({ group, sessionId }: { group: PendingDecisionRow[]; sessi
           <div className="decision-rail-why">
             <span className="orbit-typography orbit-typography-warning">
               {row.decidability.refusal
-                ?? 'no decision can be recorded about this evidence'}
+                ?? t('sessions.decisionRailNoDecision')}
             </span>
             {row.ownerAction === RESTART_TASK_OWNER_ACTION ? (
               <EvidenceRestartAction key={decisionRowKey(row)} row={row} sessionId={sessionId} />
             ) : (
               <div>
-                <span className="orbit-typography">{WAITING_ON_YOU_ACTION}</span>
+                <span className="orbit-typography">{t('sessions.decisionRailWaitingAction')}</span>
               </div>
             )}
           </div>
@@ -895,6 +892,7 @@ export function DecisionStrip({
   /** Told whether the line has anything to go to, as that changes, and false once it is gone. */
   onWaiting?: (waiting: boolean) => void;
 }) {
+  const { t } = useLocale();
   const [at, setAt] = useState<string | null>(null);
   const hasNeedsYou = needsYou !== undefined;
   const ownerExceptions = orderedOwnerExceptions(
@@ -925,7 +923,7 @@ export function DecisionStrip({
   }> = [
     ...ownerExceptions.map(({ row, need, ageSeconds, above }) => ({
       key: `exception:${row.itemId}`,
-      label: exceptionPointer(row, need),
+      label: exceptionPointer(row, need, t),
       ageSeconds: exceptionAge({ row, ageSeconds, above }, hasNeedsYou),
       above,
       go: () => onRevealException(row),
@@ -965,7 +963,7 @@ export function DecisionStrip({
       .sort((a, b) => (b.ageSeconds ?? -1) - (a.ageSeconds ?? -1))
       .map((question) => ({
         key: `question:${question.itemId}`,
-        label: questionPointer(question.question),
+        label: questionPointer(question.question, t),
         ageSeconds: question.ageSeconds,
         go: () => onRevealQuestion(question.itemId),
         locate: () => document.getElementById(`question-${question.itemId}`),
@@ -973,7 +971,7 @@ export function DecisionStrip({
     ...(onOpenCriteria
       ? oldestFirst(decidableCriteriaRows(criteria)).map((row) => ({
         key: `weakening:${row.intentId}`,
-        label: CRITERIA_DECISION_HEADING,
+        label: t('sessions.decisionRailWeakening'),
         ageSeconds: row.ageSeconds,
         go: () => onOpenCriteria(row),
         locate: () => document.getElementById(`criteria-decision-${row.intentId}`),
@@ -1003,7 +1001,7 @@ export function DecisionStrip({
     ...(ownerConfirmation
       ? [{
         key: 'owner-confirmation',
-        label: ownerConfirmationPointer(ownerConfirmation.title),
+        label: ownerConfirmationPointer(ownerConfirmation.title, t),
         ageSeconds: ownerConfirmation.ageSeconds,
         go: onRevealOwnerConfirmation,
         locate: () => findOwnerConfirmationCard(),
@@ -1012,7 +1010,7 @@ export function DecisionStrip({
     ...(confirmation
       ? [{
         key: 'settlement',
-        label: settlementPointer(confirmation),
+        label: settlementPointer(confirmation, t),
         ageSeconds: null,
         go: onRevealConfirmation,
         locate: () => findSettlementCard(),
@@ -1041,6 +1039,7 @@ export function DecisionStrip({
   if (ways.length === 0 && yours.length === 0) return null;
   if (part === 'line' && shown === undefined) return null;
   if (part === 'fold' && yours.length === 0) return null;
+  const asked = ownerExceptions.length + ownerRequests.length + scheduleCards.length + questions.length;
   const Wrap = part === 'line' ? 'span' : 'div';
   const step = () => {
     if (!next) return;
@@ -1049,16 +1048,19 @@ export function DecisionStrip({
   };
 
   return (
-    <Wrap className="decision-strip" aria-label={STRIP_LABEL}>
+    <Wrap className="decision-strip" aria-label={t('sessions.decisionRailOpenQuestions')}>
       {/* The whole of what the questions get: the one the line is on, how long it has waited, where
           it stands among the rest, and the way to its card — with no control that answers anything.
           The count is said to a screen reader, which cannot glance down at the cards. */}
       {shown === undefined || part === 'fold' ? null : (
-        <Tooltip content={here < 0 || ways.length < 2 ? GO_TO_CARD_HINT : GO_TO_NEXT_CARD_HINT}>
+        <Tooltip content={here < 0 || ways.length < 2 ? t('sessions.decisionRailGoToCard') : t('sessions.decisionRailGoToNext')}>
           <button
             className="decision-strip-line"
             type="button"
-            aria-label={`${ownerExceptions.length + ownerRequests.length + scheduleCards.length + questions.length > 0 ? `${ownerExceptions.length + ownerRequests.length + scheduleCards.length + questions.length} waiting` : needsDecisionCount(ways.length)}: ${shown.label}`}
+            aria-label={t('sessions.lineSaid', {
+              sender: asked > 0 ? t('sessions.lineWaitingCount', { count: String(asked) }) : needsDecisionCount(ways.length, t),
+              text: shown.label,
+            })}
             onClick={step}
           >
             {/* The list row's own amber "Needs you", so the capsule and the row say the same fact in the same
@@ -1066,16 +1068,16 @@ export function DecisionStrip({
             <NeedsYouWord className="decision-strip-needs" />
             <span className="decision-strip-title">{shown.label}</span>
             {shown.ageSeconds === null ? null : (
-              <span className="decision-strip-quiet">{formatAge(shown.ageSeconds)}</span>
+              <span className="decision-strip-quiet">{ageWords(shown.ageSeconds, t)}</span>
             )}
             {ways.length < 2 ? null : (
-              <span className="decision-strip-pos">{wayPosition(Math.max(here, 0) + 1, ways.length)}</span>
+              <span className="decision-strip-pos">{wayPosition(Math.max(here, 0) + 1, ways.length, t)}</span>
             )}
             {/* Where the press goes, as a button inside the capsule: in words where there is room, the arrow
                 alone on a phone, and the words alone once the card is on screen. */}
             {phone && caret === null ? null : (
               <span className="decision-strip-go" aria-hidden="true">
-                {phone ? null : GO_TO_CARD}
+                {phone ? null : t('sessions.transcriptGoToCard')}
                 {caret === null ? null : <span className="decision-strip-caret" aria-hidden="true">{caret}</span>}
               </span>
             )}
@@ -1095,17 +1097,17 @@ export function DecisionStrip({
           onClick={() => onToggle(!open)}
         >
           <span className="decision-strip-count decision-strip-quiet">
-            {waitingOnYouCount(yours.length)}
+            {waitingOnYouCount(yours.length, t)}
           </span>
           <span className="decision-strip-caret" aria-hidden="true">{open ? '▴' : '▾'}</span>
         </button>
       )}
       {yours.length === 0 || !open || part === 'line' ? null : (
         <div className="decision-strip-body">
-          <section className="decision-rail-group decision-rail-mine" aria-label={WAITING_ON_YOU_LABEL}>
+          <section className="decision-rail-group decision-rail-mine" aria-label={t('sessions.decisionRailWaitingOnYou')}>
             <div className="decision-rail-head">
-              <span className="decision-rail-label">{WAITING_ON_YOU_LABEL}</span>
-              <span className="decision-rail-count">{`${yours.length} to resubmit`}</span>
+              <span className="decision-rail-label">{t('sessions.decisionRailWaitingOnYou')}</span>
+              <span className="decision-rail-count">{t('sessions.decisionRailResubmit', { count: String(yours.length) })}</span>
             </div>
             <DecisionRows group={yours} sessionId={queue.decidingSessionId} />
           </section>
@@ -1173,6 +1175,7 @@ export function SessionDecisionStrip({
   /** As `DecisionStrip` takes it; a queue that could not be read counts as something to say. */
   onWaiting?: (waiting: boolean) => void;
 }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const phone = useMediaQuery(PHONE_QUERY);
   const pending = useQuery({
@@ -1199,7 +1202,7 @@ export function SessionDecisionStrip({
       ? <UnreadSegment onWaiting={onWaiting} />
       : (
         <div className="decision-strip decision-strip-unread" role="status">
-          {`${STRIP_LABEL}: this queue could not be read.`}
+          {t('sessions.decisionRailUnread')}
         </div>
       );
   }
@@ -1256,6 +1259,7 @@ export function SessionDecisionStrip({
 /** The read that failed, as a grey segment of the capsule: there is something to say, so the
  *  capsule shows while it is there. */
 function UnreadSegment({ onWaiting }: { onWaiting?: (waiting: boolean) => void }) {
+  const { t } = useLocale();
   useEffect(() => {
     onWaiting?.(true);
     return () => onWaiting?.(false);
@@ -1263,7 +1267,7 @@ function UnreadSegment({ onWaiting }: { onWaiting?: (waiting: boolean) => void }
   }, []);
   return (
     <span className="decision-strip decision-strip-unread" role="status">
-      {`${STRIP_LABEL}: this queue could not be read.`}
+      {t('sessions.decisionRailUnread')}
     </span>
   );
 }

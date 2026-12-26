@@ -42,6 +42,7 @@ struct LandingEvidenceThumbnailGrid: View {
 
     let items: [Item]
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @State private var pictures: [String: Picture] = [:]
     @State private var resolvedFileIds: Set<String> = []
     @State private var selected: Item?
@@ -89,7 +90,7 @@ struct LandingEvidenceThumbnailGrid: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                     .imageTap({ openPreview(fileId, in: item) }, sourceID: fileId, ns: previewNS)
                                     .accessibilityAddTraits(.isButton)
-                                    .accessibilityLabel(item.title ?? picture.name ?? InlineLandingCopy.screenshotLink)
+                                    .accessibilityLabel(item.title ?? picture.name ?? InlineLandingCopy.Words(l10n).screenshotLink)
                                     .accessibilityIdentifier("landing-evidence-image-\(fileId)")
                                 if let name = item.title ?? picture.name {
                                     Text(name).font(.orbitSubtext.weight(.semibold))
@@ -102,10 +103,10 @@ struct LandingEvidenceThumbnailGrid: View {
                     }
                     .padding(16)
                 }
-                .navigationTitle(item.title ?? InlineLandingCopy.screenshotLink)
+                .navigationTitle(item.title ?? InlineLandingCopy.Words(l10n).screenshotLink)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { selected = nil }
+                        Button(l10n.t(OrbitL10n.Common.done)) { selected = nil }
                     }
                 }
             }
@@ -130,7 +131,7 @@ struct LandingEvidenceThumbnailGrid: View {
 
     private func thumbnailCard(_ item: Item, cover: Picture, count: Int) -> some View {
         let name = item.title ?? cover.name
-        let label = count > 1 ? "\(name ?? InlineLandingCopy.screenshotLink) +\(count - 1)" : name
+        let label = count > 1 ? "\(name ?? InlineLandingCopy.Words(l10n).screenshotLink) +\(count - 1)" : name
         return VStack(alignment: .leading, spacing: 6) {
             Color.clear
                 .frame(height: 84)

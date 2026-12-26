@@ -18,6 +18,7 @@ import OrbitKit
 /// tail until then. The words are OrbitKit's `WatchWakeCard`, which `WatchWakeCopyParityTests` holds
 /// to the web's.
 struct WatchWakeCardView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     /// In a phone's conversation, a target this wake names is pushed over it (see
     /// `opensPagesOverConsole`), so the back swipe returns to the conversation; on a wide shell a
@@ -55,7 +56,7 @@ struct WatchWakeCardView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(failures.shown.indices, id: \.self) { changedRow(failures.shown[$0]) }
                     if failures.more > 0 {
-                        Text(WatchProjection.moreTargets(failures.more))
+                        Text(WatchProjection.moreTargets(failures.more, l10n: l10n))
                             .font(.orbitMeta).foregroundStyle(.secondary)
                     }
                 }
@@ -63,7 +64,7 @@ struct WatchWakeCardView: View {
             }
             if undelivered {
                 // Amber, not red: the wake was queued and the session simply hasn't confirmed it.
-                Text(WatchWakeCard.undelivered)
+                Text(l10n.t(WatchWakeCard.undelivered))
                     .font(.orbitMeta).foregroundStyle(.orange)
                     .padding(.leading, 20)
             }
@@ -122,7 +123,7 @@ struct WatchWakeCardView: View {
     }
 
     private var title: some View {
-        Text(WatchWakeCard.title(wake.kind))
+        Text(WatchWakeCard.title(wake.kind, l10n: l10n))
             .foregroundStyle(failed ? Color.red : Color.secondary)
             .lineLimit(1)
             .fixedSize()
@@ -135,17 +136,17 @@ struct WatchWakeCardView: View {
     /// How it came out, when, and the chevron that opens the rest — never squeezed.
     @ViewBuilder
     private var closing: some View {
-        if let status = WatchWakeCard.lineStatus(wake) {
+        if let status = WatchWakeCard.lineStatus(wake, l10n: l10n) {
             Text(status)
                 .font(.orbitMonoFine).foregroundStyle(Color.secondary)
                 .fixedSize()
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .background(Color.gray.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
         }
-        if let ts, let when = RelativeTime.format(ts) {
+        if let ts, let when = RelativeTime.format(ts).map(l10n.agoWords) {
             Text(when).font(.orbitMeta).foregroundStyle(Color.secondary).fixedSize()
         }
-        Text(WatchWakeCard.details)
+        Text(l10n.t(WatchWakeCard.details))
             .font(.orbitMeta).foregroundStyle(Color.secondary).fixedSize()
         // One glyph turned, never two swapped (`ToolCardView`'s chevron, for the same reason).
         Image(systemName: "chevron.right")
@@ -158,19 +159,19 @@ struct WatchWakeCardView: View {
     private var fold: some View {
         let changes = WatchWakeCard.changes(wake)
         return VStack(alignment: .leading, spacing: 6) {
-            Text(WatchWakeCard.why(wake))
+            Text(WatchWakeCard.why(wake, l10n: l10n))
                 .font(.orbitLabel).foregroundStyle(Color.primary.opacity(0.75))
                 .fixedSize(horizontal: false, vertical: true)
             if !changes.shown.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(changes.shown.indices, id: \.self) { changedRow(changes.shown[$0]) }
                     if changes.more > 0 {
-                        Text(WatchProjection.moreTargets(changes.more))
+                        Text(WatchProjection.moreTargets(changes.more, l10n: l10n))
                             .font(.orbitMeta).foregroundStyle(.secondary)
                     }
                 }
             }
-            Text(WatchWakeCard.meta(wake))
+            Text(WatchWakeCard.meta(wake, l10n: l10n))
                 .font(.orbitMeta).foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             raw
@@ -192,7 +193,7 @@ struct WatchWakeCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 4)
         } label: {
-            Text(WatchWakeCard.rawSummary)
+            Text(l10n.t(WatchWakeCard.rawSummary))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
         }
@@ -202,7 +203,7 @@ struct WatchWakeCardView: View {
     /// one keeps the line's error tone.
     @ViewBuilder
     private func changedRow(_ target: WatchWakeTarget) -> some View {
-        let line = WatchWakeCard.changedLine(target, name: name(of: target))
+        let line = WatchWakeCard.changedLine(target, name: name(of: target), l10n: l10n)
         let tone = WatchWakeCard.isFailed(target) ? AnyShapeStyle(.red) : AnyShapeStyle(.tint)
         if let destination = route(for: target) {
             Button {
@@ -222,25 +223,25 @@ struct WatchWakeCardView: View {
     /// typed these words, so nothing folds back into the composer and nothing sends them again.
     private func queuedFoot(_ withdraw: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
-            QueuedWord(label: WatchWakeQueue.status)
-            Button(WatchWakeQueue.withdraw) { confirmingWithdraw = true }
+            QueuedWord(label: l10n.t(WatchWakeQueue.status))
+            Button(l10n.t(WatchWakeQueue.withdraw)) { confirmingWithdraw = true }
                 .buttonStyle(.plain)
                 .font(.orbitMeta)
                 .foregroundStyle(.tint)
                 .contentShape(Rectangle())
         }
-        .orbitConfirmation(WatchWakeQueue.confirmTitle, isPresented: $confirmingWithdraw) {
-            Button(WatchWakeQueue.withdraw, role: .destructive) { withdraw() }
-            Button(WatchWakeQueue.keep, role: .cancel) {}
+        .orbitConfirmation(l10n.t(WatchWakeQueue.confirmTitle), isPresented: $confirmingWithdraw) {
+            Button(l10n.t(WatchWakeQueue.withdraw), role: .destructive) { withdraw() }
+            Button(l10n.t(WatchWakeQueue.keep), role: .cancel) {}
         } message: {
-            Text(WatchWakeQueue.consequence)
+            Text(l10n.t(WatchWakeQueue.consequence))
         }
     }
 
     /// What the line names: the one target by the name this client holds for it, or how many moved.
     private var lineName: String? {
         let only = wake.changedTargets.count == 1 ? wake.changedTargets.first : nil
-        return WatchWakeCard.lineName(wake, name: only.flatMap(name(of:)))
+        return WatchWakeCard.lineName(wake, name: only.flatMap(name(of:)), l10n: l10n)
     }
 
     /// A target's title, by either spelling of its id — the wake names it by its UUID, the lists this

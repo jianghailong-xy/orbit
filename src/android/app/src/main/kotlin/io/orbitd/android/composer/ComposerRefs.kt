@@ -1,5 +1,9 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitLinks
@@ -163,32 +167,33 @@ object ComposerRefs {
         val state: String?, val time: String?)
 
     /** Up to here a query with nothing found still says so; past it the person is writing prose and the menu closes. */
-    const val NOTHING_MATCHES = "Nothing matches. Keep typing, or press Esc to write it as text."
     fun showsEmpty(query: String): Boolean = query.trim().split(Regex("""\s+""")).count { it.isNotEmpty() } < 3
 
     /** `GET /sessions/search` hits as the `@` menu lists them: not this conversation, not a task run (the agents' work, reached by
      * pasting its link), nothing untitled; eight at most. */
-    fun sessionRows(hits: List<JsonObject>, currentSessionId: String, now: Long): List<Row> = hits
+    fun sessionRows(hits: List<JsonObject>, currentSessionId: String, now: Long, l10n: OrbitL10n = ENGLISH): List<Row> = hits
         .filter { hit -> hit.text("title")?.isNotBlank() == true && hit.text("taskId").isNullOrEmpty() && !ObjectId.same(hit.text("id"), currentSessionId) }
         .take(8)
         .mapNotNull { hit ->
             val id = hit.text("id") ?: return@mapNotNull null
             val (tone, state) = when {
-                hit.text("waitingOn") == "PERSON" -> Tone.WAIT to "Waiting on you"
-                hit.text("lastTurnOutcome") == "FAILED" -> Tone.FAIL to "Failed"
-                hit.text("phase") == "RUNNING" -> Tone.RUN to "Running"
+                hit.text("waitingOn") == "PERSON" -> Tone.WAIT to l10n.t(Sessions.ownerRequestWaitingOnYou)
+                hit.text("lastTurnOutcome") == "FAILED" -> Tone.FAIL to l10n.t(Common.statusFailed)
+                hit.text("phase") == "RUNNING" -> Tone.RUN to l10n.t(Common.running)
                 else -> Tone.IDLE to null
             }
             // A match on the branch says so, or nothing on the row explains why it is here.
             val snippet = hit.text("snippet")
-            val sub = if (hit.text("matchField") == "branch" && snippet != null) "branch $snippet" else (hit["agent"] as? JsonObject)?.text("name").orEmpty()
+            val sub = if (hit.text("matchField") == "branch" && snippet != null) l10n.t(Sessions.composerRefBranch, mapOf("branch" to snippet))
+                else (hit["agent"] as? JsonObject)?.text("name").orEmpty()
             Row(PickedReference(ReferenceKind.SESSION, id), hit.text("title")!!, round = true, tone, sub, state,
-                rowTime(hit.text("lastTurnAt") ?: hit.text("listedAt") ?: hit.text("createdAt"), now))
+                rowTime(hit.text("lastTurnAt") ?: hit.text("listedAt") ?: hit.text("createdAt"), now, l10n))
         }
 
     /** The `#` menu: the conversation's own project first, then open projects (`GET /projects/sidebar`) by latest activity, those whose
      * title holds the query, six at most; once something is typed, up to four tasks from `GET /tasks/page` after them. */
-    fun projectRows(projects: List<JsonObject>, ownProjectId: String?, query: String, tasks: List<JsonObject>, now: Long): List<Row> {
+    fun projectRows(projects: List<JsonObject>, ownProjectId: String?, query: String, tasks: List<JsonObject>, now: Long,
+        l10n: OrbitL10n = ENGLISH): List<Row> {
         val q = query.trim().lowercase()
         val own = { p: JsonObject -> ownProjectId != null && ObjectId.same(p.text("id"), ownProjectId) }
         // The sidebar read also lists a closed project whose landing is still running; `#` offers open ones.
@@ -201,30 +206,30 @@ object ComposerRefs {
                 val counts = p["taskCounts"] as? JsonObject
                 val done = (counts?.get("done") as? JsonPrimitive)?.intOrNull
                 val total = (counts?.get("total") as? JsonPrimitive)?.intOrNull
-                val sub = listOfNotNull(if (own(p)) "This conversation's project" else "Project",
-                    if (done != null && total != null) "$done of $total tasks done" else null).joinToString(" · ")
+                val sub = listOfNotNull(l10n.t(if (own(p)) Sessions.composerRefOwnProject else Common.project),
+                    if (done != null && total != null) l10n.t(Sessions.composerRefTasksDone, mapOf("done" to done, "total" to total)) else null).joinToString(" · ")
                 Row(PickedReference(ReferenceKind.PROJECT, p.text("id")!!), p.text("title")!!, round = false,
-                    if (running) Tone.RUN else Tone.IDLE, sub, if (running) "Running" else null,
-                    rowTime(p.text("lastActivityAt") ?: p.text("createdAt"), now))
+                    if (running) Tone.RUN else Tone.IDLE, sub, if (running) l10n.t(Common.running) else null,
+                    rowTime(p.text("lastActivityAt") ?: p.text("createdAt"), now, l10n))
             }
         val found = if (q.isEmpty()) emptyList() else tasks.filter { it.text("id") != null && it.text("title") != null }.take(4).map { t ->
-            Row(PickedReference(ReferenceKind.TASK, t.text("id")!!), t.text("title")!!, round = false, Tone.IDLE, "Task", null, null)
+            Row(PickedReference(ReferenceKind.TASK, t.text("id")!!), t.text("title")!!, round = false, Tone.IDLE, l10n.t(Sessions.composerRefTask), null, null)
         }
         return listed + found
     }
 
     /** "now", "12m", "3h", "Yesterday", "5d", or the date: short enough for the row's right edge. */
-    fun rowTime(iso: String?, now: Long): String? {
+    fun rowTime(iso: String?, now: Long, l10n: OrbitL10n = ENGLISH): String? {
         val at = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return null
         val minutes = (now - at) / 60_000
-        if (minutes < 1) return "now"
-        if (minutes < 60) return "${minutes}m"
+        if (minutes < 1) return l10n.t(Sessions.composerRefNow)
+        if (minutes < 60) return l10n.t(Sessions.ownerRequestSpanMinutes, mapOf("count" to minutes))
         val hours = minutes / 60
-        if (hours < 24) return "${hours}h"
+        if (hours < 24) return l10n.t(Sessions.ownerRequestSpanHours, mapOf("count" to hours))
         val days = hours / 24
-        if (days == 1L) return "Yesterday"
-        if (days < 7) return "${days}d"
-        return DateTimeFormatter.ofPattern("MMM d").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(at))
+        if (days == 1L) return l10n.t(Sessions.listYesterday)
+        if (days < 7) return l10n.t(Sessions.ownerRequestSpanDays, mapOf("count" to days))
+        return DateTimeFormatter.ofPattern(l10n.t(Settings.machineSetupDateSameYearPattern)).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(at))
     }
 
     /** Where the query's letters sit in a row's title, case-insensitively, to draw them bold in the brand colour. */

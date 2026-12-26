@@ -72,6 +72,12 @@ final class SessionProjectGroupingTests: XCTestCase {
                                        contentSessions: content, watching: watching, line: line)
     }
 
+    func testAProjectRowsOwnLineSpeaksTheReadersLanguage() {
+        let out = SessionProjectGrouping.listing([session("worker")], folders: [], projects: [project()],
+                                                 view: .open, byTag: false, now: now, l10n: OrbitL10n(.zhHans))
+        XCTAssertEqual(out.projects.first?.line, SessionLine(text: "没有协调者", tone: .preview))
+    }
+
     /// A landing is no session: the folder its project is filed in runs with it, while the row's landing
     /// line says it is at work.
     func testAFolderRunsWhileAProjectFiledInItIsLanding() {

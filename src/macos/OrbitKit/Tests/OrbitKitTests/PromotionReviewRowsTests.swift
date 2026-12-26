@@ -42,6 +42,11 @@ final class PromotionReviewRowsTests: XCTestCase {
         XCTAssertEqual(value(rows, "Lands"), "exactly the tested tree 5c323c8 · as a merge commit · 12 files",
                        "the tree the checks ran on, not the branch's own commit")
         XCTAssertEqual(rows[1].bullets, ["Fix it"])
+
+        let zhRows = PromotionReviewRows.rows(view(.ready, checks: [passed], upstream: .init(syncedAt: ago(7_200))),
+                                              criteriaMet: (3, 5), blockers: [mine, other], now: now, l10n: OrbitL10n(.zhHans))
+        XCTAssertNotEqual(zhRows.map(\.label), rows.map(\.label))
+        XCTAssertNotEqual(zhRows.map(\.value), rows.map(\.value))
     }
 
     func testWhatIsNotKnownIsNotClaimed() {
@@ -72,19 +77,21 @@ final class PromotionReviewRowsTests: XCTestCase {
                        "Checks failed on the combined tree · npm test · 1m 24s")
     }
 
-    /// The browser's own source carries every sentence the rows are built from.
+    /// The browser's own source uses the same catalog keys the rows are built from.
     func testTheWordsAreTheBrowsers() throws {
         var root = URL(fileURLWithPath: #filePath)
         while root.lastPathComponent != "src" { root.deleteLastPathComponent() }
         let web = try String(contentsOf: root.appendingPathComponent("web/src/components/ProjectPromotionCard.tsx"),
                              encoding: .utf8)
-        for words in ["No check is configured — nothing ran on the combined tree", "✓ Passed on the combined tree",
-                      "open on the tasks this brings in", "merging decides them too", "exactly the tested tree ",
-                      "as a merge commit", "by fast-forward", " since the check — ", "re-checking the combined tree",
-                      "The merge stopped on an error — no check failed", "Checks failed on the combined tree",
-                      "The combined tree could not be built on ", "checks re-run and this card comes back as “Merge ",
-                      "keeps going"] {
-            XCTAssertTrue(web.contains(words), "web no longer says “\(words)”")
+        let zh = OrbitL10n(.zhHans)
+        typealias P = OrbitL10n.Projects
+        for key in [P.promoteNoCheck, P.promoteChecksPassed, P.promoteBlockersOpen, P.promoteBlockersDecidedToo,
+                    P.promoteTestedTree, P.promoteAsMergeCommit, P.promoteFastForward, P.promoteStatusMovedBy,
+                    P.mergeStatusRechecking, P.promoteStoppedOnError, P.promoteChecksFailed, P.promoteTreeNotBuilt,
+                    P.promoteThen, P.promoteKeepsGoing] {
+            XCTAssertTrue(web.contains("'\(key)'"), "web no longer references \(key)")
+            XCTAssertFalse(zh.t(key, ["count": .number(1), "sha": .text("abc"), "branch": .text("main"),
+                                      "source": .text("b"), "span": .text("1m")]).isEmpty, "missing zh-Hans for \(key)")
         }
     }
 
@@ -95,6 +102,7 @@ final class PromotionReviewRowsTests: XCTestCase {
              "nothingLanded":true,"review":{"reason":"OUTSIDE_DECLARED_SCOPE","declaredPaths":[],"argument":null}}}
             """#.utf8))
         XCTAssertEqual(ExceptionCards.settledHeading(row), "Changed files it didn’t declare")
+        XCTAssertNotEqual(ExceptionCards.settledHeading(row, l10n: OrbitL10n(.zhHans)), "Changed files it didn’t declare")
         guard case .rows(let block) = ExceptionCards.facts(row, review: true) else { return XCTFail("no rows") }
         XCTAssertEqual(block.rows.first { $0.label == "Declared" }?.value, "no paths")
         XCTAssertFalse(block.rows.contains { $0.label == "After a fix" })

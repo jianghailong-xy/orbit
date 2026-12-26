@@ -99,7 +99,7 @@ test('the owner\'s typed answers reach the agent in the agent language', { skip,
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     if (!String(input).startsWith('https://api.deepseek.com/')) return realFetch(input, init);
     const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
-    const text = body.messages.find((m) => m.role === 'user')!.content;
+    const text = body.messages.find((m) => m.role === 'user')!.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1');
     asked.push(text);
     const answer = (choice: unknown) => ({ ok: true, json: async () => ({ choices: [choice] }) }) as Response;
     if (failing) {

@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { messages } from './i18n/generated/zh-Hans';
 import {
+  createTranslator,
   BACKGROUND_ROW_A11Y_PREFIX,
   BACKGROUND_ROW_LABEL,
   BACKGROUND_ROW_ROTATE_CHANGE_MS,
@@ -68,5 +70,18 @@ describe('background-row.fixture.json', () => {
     expect(backgroundRowClearedAt('2026-11-16T02:40:00.000Z', null)).toBe('2026-11-16T02:40:00.000Z');
     expect(backgroundRowClearedAt(null, '2026-11-16T02:41:00.000Z')).toBe('2026-11-16T02:41:00.000Z');
     expect(backgroundRowClearedAt('2026-11-16T02:42:00.000Z', '2026-11-16T02:41:00.000Z')).toBe('2026-11-16T02:42:00.000Z');
+  });
+});
+
+describe('in Chinese', () => {
+  const zh = createTranslator('zh-Hans', messages).t;
+  it.each(fixture.cases.map((c) => [c.case, c] as const))('%s', (_name, c) => {
+    const row = backgroundRow(c.list, backgroundRowClearedAt(c.lastUserMessageAt, c.lastAgentTurnStartedAt ?? null), c.sessionLive, zh);
+    expect(row.hidden).toBe(c.expect.hidden);
+    if (row.hidden) return;
+    // The rule is the same; only the words are the catalog's.
+    expect(row.label).toBe(zh('sessions.transcriptToolBackground'));
+    expect(row.name).toEqual((c.expect as typeof row).name);
+    expect(row.accessibilityLabel).not.toBe((c.expect as typeof row).accessibilityLabel);
   });
 });

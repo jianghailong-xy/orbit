@@ -3,17 +3,6 @@ import { MACHINE_RESOURCES_CAPABILITY, type RunnerResourceSample, type RunnerRes
 import { api } from '../../api';
 import { formatDiskGb, type RunnerDisk } from '../../lib/runnerAttention';
 import {
-  RUNNER_CPU_ONE_CORE,
-  RUNNER_DISK,
-  RUNNER_RESOURCES,
-  RUNNER_RESOURCES_CPU,
-  RUNNER_RESOURCES_DISK_ONLY,
-  RUNNER_RESOURCES_LIVE,
-  RUNNER_RESOURCES_MEMORY,
-  RUNNER_RESOURCES_MEMORY_FULL,
-  RUNNER_RESOURCES_NO_READING,
-  RUNNER_RESOURCES_OFFLINE,
-  RUNNER_RESOURCES_UPDATE,
   runnerCpuCores,
   runnerCpuLoad,
   runnerDiskFree,
@@ -24,6 +13,10 @@ import {
 import { ago } from '../../lib/runnerEngines';
 import { Badge } from '../ui/Badge';
 import { SettingsSection } from './SettingsBlocks';
+import { useLocale } from '../../lib/locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 const HOUR = 60 * 60_000;
 /** Samples further apart than this are drawn as a break: the machine was not heard in between. */
@@ -37,18 +30,20 @@ const DISK_PRESSURE_WARN_PERCENT = 60;
 const MIB = 1024 * 1024;
 
 /** `I/O pressure 22% full · 27% some`, omitting either absent average. */
-function ioPressureDetail(full: number | null, some: number | null): string {
+function ioPressureDetail(full: number | null, some: number | null, t: TranslateFn = englishT): string {
   if (full === null && some === null) return '';
-  if (full !== null && some !== null) return `I/O pressure ${Math.round(full)}% full · ${Math.round(some)}% some`;
-  if (full !== null) return `I/O pressure ${Math.round(full)}% full`;
-  return `I/O pressure ${Math.round(some!)}% some`;
+  if (full !== null && some !== null) {
+    return t('settings.runnerResourcesIoPressureBoth', { full: String(Math.round(full)), some: String(Math.round(some)) });
+  }
+  if (full !== null) return t('settings.runnerResourcesIoPressureFull', { full: String(Math.round(full)) });
+  return t('settings.runnerResourcesIoPressureSome', { some: String(Math.round(some!)) });
 }
 
 /** `8 cores · load 3.0`, either part left out when the machine gave none. */
-function cpuDetail(cores: number | null, load1: number | null): string {
+function cpuDetail(cores: number | null, load1: number | null, t: TranslateFn = englishT): string {
   return [
-    ...(cores ? [cores === 1 ? RUNNER_CPU_ONE_CORE : runnerCpuCores(String(cores))] : []),
-    ...(load1 !== null ? [runnerCpuLoad(load1.toFixed(1))] : []),
+    ...(cores ? [cores === 1 ? t('settings.runnerCpuOneCore') : runnerCpuCores(String(cores), t)] : []),
+    ...(load1 !== null ? [runnerCpuLoad(load1.toFixed(1), t)] : []),
   ].join(' · ');
 }
 
@@ -130,6 +125,7 @@ export function MachineResources({
   reserveMb: number | null;
   nowMs: number;
 }) {
+  const { t } = useLocale();
   const reports = !!capabilities?.includes(MACHINE_RESOURCES_CAPABILITY);
   const answer = useQuery({
     queryKey: ['runner-resources', runnerId],
@@ -159,56 +155,56 @@ export function MachineResources({
   const diskWarn = !!disk && (disk.usedPercent >= FULL_PERCENT || (reserveMb !== null && disk.freeBytes < reserveMb * MIB));
   const ioFull = latest?.ioPressureFullAvg60 ?? null;
   const ioSome = latest?.ioPressureSomeAvg60 ?? null;
-  const ioText = ioPressureDetail(ioFull, ioSome);
+  const ioText = ioPressureDetail(ioFull, ioSome, t);
   const ioWarn = ioFull !== null && ioFull > DISK_PRESSURE_WARN_PERCENT;
   const diskBaseDetail = disk
-    ? `${runnerDiskUsed(formatDiskGb(disk.totalBytes - disk.freeBytes), formatDiskGb(disk.totalBytes))} · ${runnerDiskFree(formatDiskGb(disk.freeBytes))}`
+    ? `${runnerDiskUsed(formatDiskGb(disk.totalBytes - disk.freeBytes), formatDiskGb(disk.totalBytes), t)} · ${runnerDiskFree(formatDiskGb(disk.freeBytes), t)}`
     : '';
 
-  const noReading = reports ? RUNNER_RESOURCES_NO_READING : '';
+  const noReading = reports ? t('settings.runnerResourcesNoReading') : '';
   const tiles: Tile[] = [
     {
       key: 'cpu',
-      label: RUNNER_RESOURCES_CPU,
+      label: t('settings.runnerResourcesCpu'),
       percent: cpu === null ? null : Math.round(cpu),
-      detail: latest ? cpuDetail(latest.cpuCores ?? null, latest.load1 ?? null) || noReading : noReading,
+      detail: latest ? cpuDetail(latest.cpuCores ?? null, latest.load1 ?? null, t) || noReading : noReading,
       warn: false,
-      update: reports ? undefined : runnerResourcesPredates('CPU'),
+      update: reports ? undefined : runnerResourcesPredates('CPU', t),
       pick: (s) => s.cpu,
     },
     {
       key: 'mem',
-      label: RUNNER_RESOURCES_MEMORY,
+      label: t('settings.runnerResourcesMemory'),
       percent: mem,
       detail:
-        memTotal && memAvail !== null ? runnerDiskUsed(formatDiskGb(memTotal - memAvail), formatDiskGb(memTotal)) : noReading,
+        memTotal && memAvail !== null ? runnerDiskUsed(formatDiskGb(memTotal - memAvail), formatDiskGb(memTotal), t) : noReading,
       warn: mem !== null && mem >= FULL_PERCENT,
-      note: mem !== null && mem >= FULL_PERCENT && online ? RUNNER_RESOURCES_MEMORY_FULL : undefined,
-      update: reports ? undefined : runnerResourcesPredates('memory'),
+      note: mem !== null && mem >= FULL_PERCENT && online ? t('settings.runnerResourcesMemoryFull') : undefined,
+      update: reports ? undefined : runnerResourcesPredates('memory', t),
       pick: (s) => s.mem,
     },
     {
       key: 'disk',
-      label: RUNNER_DISK,
+      label: t('settings.runnerDisk'),
       percent: disk?.usedPercent ?? null,
       detail: [diskBaseDetail, ioText].filter(Boolean).join(' · ') || noReading,
       warn: diskWarn || ioWarn,
-      note: ioWarn && online ? 'Disk I/O is heavily loaded — starts may be slow.' : undefined,
+      note: ioWarn && online ? t('settings.runnerResourcesDiskIoHeavy') : undefined,
       pick: (s) => s.disk,
     },
   ];
 
   const head = !online
     ? at
-      ? runnerResourcesLastReading(ago(at, nowMs))
-      : (offlineLabel ?? RUNNER_RESOURCES_OFFLINE)
+      ? runnerResourcesLastReading(ago(at, nowMs, t), t)
+      : (offlineLabel ?? t('settings.runnerResourcesOffline'))
     : reports
-      ? RUNNER_RESOURCES_LIVE
-      : RUNNER_RESOURCES_DISK_ONLY;
+      ? t('settings.runnerResourcesLive')
+      : t('settings.runnerResourcesDiskOnly');
 
   return (
     <SettingsSection
-      title={RUNNER_RESOURCES}
+      title={t('settings.runnerResources')}
       className="machine-section-resources"
       action={
         <span className="machine-section-note">
@@ -228,7 +224,7 @@ export function MachineResources({
             {tile.update ? (
               <>
                 <div className="machine-res-update">
-                  <Badge tone="orange">{RUNNER_RESOURCES_UPDATE}</Badge>
+                  <Badge tone="orange">{t('settings.runnerResourcesUpdate')}</Badge>
                 </div>
                 <div className="machine-res-detail">{tile.update}</div>
               </>

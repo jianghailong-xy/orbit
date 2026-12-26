@@ -1,196 +1,407 @@
 import Foundation
 
-/// The words of Settings → Integrations → Feishu, hand-copied from the web's `FeishuIntegrationPage.tsx`,
-/// `FeishuAgentSetup.tsx` and `FeishuConnectGroupPage.tsx`; `FeishuCopyParityTests` reads those files and fails when a
-/// sentence here is no longer the web's.
+/// The words of Settings → Integrations → Feishu, read from the shared `OrbitL10n.Settings` / `Common` catalog
+/// keys used by the web's `FeishuIntegrationPage.tsx`, `FeishuAgentSetup.tsx`, and `FeishuConnectGroupPage.tsx`;
+/// `FeishuCopyParityTests` verifies catalog-key parity against those web files.
 public enum FeishuCopy {
-    public static let title = "Feishu"
-    public static let description = "Connect a Feishu or Lark app of your own to Orbit as its bot. Orbit reaches Feishu over a long connection it opens itself, so this server needs no public address."
-    public static let loadFailed = "Couldn't load your Feishu settings"
+    private typealias S = OrbitL10n.Settings
+    private typealias C = OrbitL10n.Common
+
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var title: String { l10n.t(S.pageFeishu) }
+        public var description: String { l10n.t(S.feishuPageDescription) }
+        public var loadFailed: String { l10n.t(S.feishuLoadFailed) }
+
+        // MARK: The administrators' switch
+        public var notAllowed: String { l10n.t(S.feishuNotAllowedNotice) }
+        public var notAllowedWithApp: String { l10n.t(S.feishuNotAllowedWithApp) }
+        public var notAllowedNoApp: String { l10n.t(S.feishuNotAllowedNoApp) }
+
+        // MARK: Your app
+        public var yourApp: String { l10n.t(S.feishuYourApp) }
+        public var needsSecret: String { l10n.t(S.feishuBadgeNeedsSecret) }
+        public var secretUnreadable: String { l10n.t(S.feishuSecretUnreadableNotice) }
+        public var problem: String { l10n.t(S.feishuAppProblemTitle) }
+        public var secretSaved: String { l10n.t(S.feishuSecretSavedState) }
+        public var secretSavedUnreadable: String { l10n.t(S.feishuSecretUnreadableState) }
+        public var noEvent: String { l10n.t(S.feishuNoEventsYet) }
+        public var useApp: String { l10n.t(S.feishuUseThisApp) }
+        public var useAppHint: String { l10n.t(S.feishuUseThisAppHint) }
+        public var alerts: String { l10n.t(S.feishuSendAlerts) }
+        public var alertsHint: String { l10n.t(S.feishuAlertsHint) }
+        public var detail: String { l10n.t(S.feishuIncludeDetails) }
+        public var detailHint: String { l10n.t(S.feishuMessageDetailHint) }
+        public var approvals: String { l10n.t(S.feishuAnswerApprovals) }
+        public var approvalsHint: String { l10n.t(S.feishuApprovalsHint) }
+        public var showOrbit: String { l10n.t(S.feishuShowOrbit) }
+        public var showOrbitHint: String { l10n.t(S.feishuShowOrbitHint) }
+        public var defaultWorkspace: String { l10n.t(S.feishuDefaultWorkspace) }
+        public var defaultWorkspaceHint: String { l10n.t(S.feishuDefaultWorkspaceHint) }
+        public var noDefaultWorkspace: String { l10n.t(S.feishuNoDefaultWorkspace) }
+        public var changeFailed: String { l10n.t(S.feishuChangeAppFailed) }
+        public var replaceCredentials: String { l10n.t(S.feishuReplaceCredentials) }
+        public var removeApp: String { l10n.t(S.feishuRemoveApp) }
+        public var removeTitle: String { l10n.t(S.feishuRemoveAppTitle) }
+        public var removeDetail: String { l10n.t(S.feishuRemoveAppDescription) }
+        public var removed: String { l10n.t(S.feishuAppRemoved) }
+        public var removeFailed: String { l10n.t(S.feishuRemoveAppFailed) }
+
+        // MARK: Your Feishu account
+        public var account: String { l10n.t(S.feishuYourFeishuAccount) }
+        public var unnamedOwner: String { l10n.t(S.feishuUnknownOwnerName) }
+        public var noOwner: String { l10n.t(S.feishuNoOwnerYet) }
+        public var nameUnread: String { l10n.t(S.feishuOwnerNameMissingTitle) }
+        public var nameUnreadDetail: String { l10n.t(S.feishuOwnerNameMissingDesc) }
+        public var copyFixPrompt: String { l10n.t(S.feishuCopyFixPrompt) }
+        public var ownerHint: String { l10n.t(S.feishuOwnerHint) }
+        public var openBot: String { l10n.t(S.feishuOpenBot) }
+        public var connectAccount: String { l10n.t(S.feishuConnectAccount) }
+        public var anotherCode: String { l10n.t(S.feishuGenerateAnotherCode) }
+        public var differentAccount: String { l10n.t(S.feishuConnectDifferentAccount) }
+        public var codeFailed: String { l10n.t(S.feishuGenerateCodeFailed) }
+        public var disconnect: String { l10n.t(S.githubDisconnect) }
+        public var disconnectTitle: String { l10n.t(S.feishuDisconnectOwnerTitle) }
+        public var disconnectDetail: String { l10n.t(S.feishuDisconnectOwnerDesc) }
+        public var disconnected: String { l10n.t(S.feishuOwnerDisconnected) }
+        public var disconnectedDetail: String { l10n.t(S.feishuOwnerDisconnectedDetail) }
+        public var disconnectFailed: String { l10n.t(S.feishuDisconnectFailed) }
+        public var sendTest: String { l10n.t(S.feishuSendTest) }
+        public var sendTestNeedsOwner: String { l10n.t(S.feishuConnectAccountFirst) }
+        public var testSent: String { l10n.t(S.feishuTestSent) }
+        public var testSentDetail: String { l10n.t(S.feishuTestSentDetail) }
+        public var testFailed: String { l10n.t(S.feishuTestFailed) }
+
+        // MARK: Who can use the bot
+        public var access: String { l10n.t(S.feishuWhoCanUseBot) }
+        public var openToOthers: String { l10n.t(S.feishuOpenToOthers) }
+        public var onlyYou: String { l10n.t(S.feishuAccessOwnerOnly) }
+        public var onlyYouHint: String { l10n.t(S.feishuAccessOwnerOnlyHint) }
+        public var everyone: String { l10n.t(S.feishuAccessAvailability) }
+        public var everyoneHint: String { l10n.t(S.feishuAccessAvailabilityHint) }
+        public var othersSessions: String { l10n.t(S.feishuSessionsOthersStart) }
+        public var workspaceHint: String { l10n.t(S.feishuWorkspaceSafeHint) }
+        public var chooseWorkspace: String { l10n.t(S.feishuChooseWorkspace) }
+        public var limitsHint: String { l10n.t(S.feishuLimitsHint) }
+        public var eachPerson: String { l10n.t(S.feishuEachPerson) }
+        public var everyoneTogether: String { l10n.t(S.feishuEveryoneTogether) }
+        public var openConsequence: String { l10n.t(S.feishuOpenAccessConsequence) }
+        public var openAvailability: String { l10n.t(S.feishuOpenAccessAvailability) }
+        public var openConsole: String { l10n.t(S.feishuOpenDevConsole) }
+        public var ownerChannelNote: String { l10n.t(S.feishuAccessOwnerChannelNote) }
+        public var accessOpened: String { l10n.t(S.feishuBotOpenToast) }
+        public var accessClosed: String { l10n.t(S.feishuBotOwnerOnlyToast) }
+        public var accessFailed: String { l10n.t(S.feishuSaveAccessFailed) }
+
+        // MARK: Groups
+        public var groups: String { l10n.t(S.feishuGroupsTitle) }
+        public var groupsHint: String { l10n.t(S.feishuGroupsHintOwnerOnly) }
+        public var groupsHintOpen: String { l10n.t(S.feishuGroupsHintOpen) }
+        public var groupsLoadFailed: String { l10n.t(S.feishuLoadGroupsFailed) }
+        public var noGroups: String { l10n.t(S.feishuNoGroupsConnected) }
+        public var noGroupsOpen: String { l10n.t(S.feishuNoGroupUsedYet) }
+        public var unnamedGroup: String { l10n.t(S.feishuUnnamedGroup) }
+        public var ownSettings: String { l10n.t(S.feishuOwnSettings) }
+        public var usesSettingsAbove: String { l10n.t(S.feishuUsesSettingsAbove) }
+        public var botRemoved: String { l10n.t(S.feishuOffReasonBotRemoved) }
+        public var groupOff: String { l10n.t(S.feishuOffReasonOwner) }
+        public var openGroupOff: String { l10n.t(S.feishuOpenGroupOff) }
+        public var openGroupIdle: String { l10n.t(S.feishuOpenGroupIdle) }
+        public var groupChangeFailed: String { l10n.t(S.feishuChangeGroupFailed) }
+        public var removeGroup: String { l10n.t(S.feishuRemoveGroup) }
+        public var removeGroupDetail: String { l10n.t(S.feishuRemoveGroupDesc) }
+        public var groupRemoved: String { l10n.t(S.feishuGroupRemoved) }
+        public var groupRemoveFailed: String { l10n.t(S.feishuRemoveGroupFailed) }
+
+        // MARK: Credentials
+        public var connectApp: String { l10n.t(S.feishuConnectYourApp) }
+        public var secretPlaceholder: String { l10n.t(S.feishuSecretPastePlaceholder) }
+        public var secretAgainPlaceholder: String { l10n.t(S.feishuSecretReenterPlaceholder) }
+        public var credentialsHint: String { l10n.t(S.feishuSecretVerifyHint) }
+        public var saveFailed: String { l10n.t(S.feishuSaveAppFailed) }
+        public var saved: String { l10n.t(S.feishuAppSaved) }
+        public var savedDetail: String { l10n.t(S.feishuAppSavedDetail) }
+
+        // MARK: An agent's setup
+        public var agentTitle: String { l10n.t(S.feishuSetUpWithAgent) }
+        public var agentHelp: String { l10n.t(S.feishuSetUpWithAgentHelp) }
+        public var agentLaunch: String { l10n.t(S.feishuSetUpWithOrbitAgent) }
+        public var manageTitle: String { l10n.t(S.feishuConfigureWithAgentTitle) }
+        public var manageHelp: String { l10n.t(S.feishuConfigureWithAgentHelp) }
+        public var manageLaunch: String { l10n.t(S.feishuConfigureWithOrbitAgent) }
+        public var launchHint: String { l10n.t(S.feishuOpensCloudBrowser) }
+        public var launchFailed: String { l10n.t(S.feishuStartAgentFailed) }
+        public var haveCode: String { l10n.t(S.feishuHaveSetupCodeLink) }
+        public var checkCode: String { l10n.t(S.feishuCheckCode) }
+        public var approveTitle: String { l10n.t(S.feishuApproveAppTitle) }
+        public var codeNotFound: String { l10n.t(S.feishuSetupCodeNotFound) }
+        public var codeUnavailable: String { l10n.t(S.feishuSetupCodeUnavailable) }
+        public var requestOver: String { l10n.t(S.feishuSetupRetryDesc) }
+        public var willReplace: String { l10n.t(S.feishuReplaceAppWarningTitle) }
+        public var approveSecretPlaceholder: String { l10n.t(S.feishuApproveSecretPlaceholder) }
+        public var approveSecretHint: String { l10n.t(S.feishuApproveSecretHint) }
+        public var confirmReplace: String { l10n.t(S.feishuReplaceConfirmCheck) }
+        public var approve: String { l10n.t(S.feishuApproveAndConnect) }
+        public var approved: String { l10n.t(S.feishuAppApprovedToast) }
+        public var approvedDetail: String { l10n.t(S.feishuAppApprovedDetail) }
+        public var approveFailed: String { l10n.t(S.feishuApproveFailed) }
+        public var declined: String { l10n.t(S.feishuSetupDeclinedToast) }
+        public var declineFailed: String { l10n.t(S.feishuDeclineFailed) }
+
+        // MARK: In the developer console
+        public var steps: String { l10n.t(S.feishuSetupStepsTitle) }
+        public var stepCreate: String { l10n.t(S.feishuStep1Title) }
+        public var stepPermissions: String { l10n.t(S.feishuStep2Title) }
+        public var stepPermissionsNote: String { l10n.t(S.feishuStep2Note) }
+        public var stepCredentials: String { l10n.t(S.feishuStep3Title) }
+        public var stepCredentialsDetail: String { l10n.t(S.feishuStep3Body) }
+        public var stepConnection: String { l10n.t(S.feishuStep4Title) }
+        public var stepConnectionDetail: String { l10n.t(S.feishuStep4Body) }
+        public var stepCallback: String { l10n.t(S.feishuStep4CallbackIntro) }
+        public var stepConnectionNote: String { l10n.t(S.feishuStep4Note) }
+        public var stepPublish: String { l10n.t(S.feishuStep5Title) }
+        public var stepPublishDetail: String { l10n.t(S.feishuStep5Body) }
+        public var oneConsumer: String { l10n.t(S.feishuOneConsumerNote) }
+
+        public var modes: [(value: String, label: String, hint: String)] {
+            [
+                ("default", l10n.t(S.feishuGroupModeDefault), l10n.t(S.feishuGroupModeDefaultHint)),
+                ("plan", l10n.t(S.feishuGroupModePlan), l10n.t(S.feishuGroupModePlanHint)),
+                ("acceptEdits", l10n.t(S.feishuGroupModeAcceptEdits), l10n.t(S.feishuGroupModeAcceptEditsHint)),
+                ("auto", l10n.t(S.feishuGroupModeAuto), l10n.t(S.feishuGroupModeAutoHint)),
+                ("dontAsk", l10n.t(S.feishuGroupModeDontAsk), l10n.t(S.feishuGroupModeDontAskHint)),
+                ("bypassPermissions", l10n.t(S.feishuGroupModeBypass), l10n.t(S.feishuGroupModeBypassHint)),
+            ]
+        }
+
+        public var scopes: [(name: String, purpose: String)] {
+            [
+                ("im:message:send_as_bot", l10n.t(S.feishuScopeSendAsBot)),
+                ("im:message.p2p_msg:readonly", l10n.t(S.feishuScopeP2pMsg)),
+                ("im:message.group_at_msg:readonly", l10n.t(S.feishuScopeGroupAtMsg)),
+                ("im:message:readonly", l10n.t(S.feishuScopeMessageRead)),
+                ("im:chat:readonly", l10n.t(S.feishuScopeChatRead)),
+                ("contact:user.base:readonly", l10n.t(S.feishuScopeUserBase)),
+                ("application:application:self_manage", l10n.t(S.feishuScopeAppSelfManage)),
+            ]
+        }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
+
+    public static func title(_ l10n: OrbitL10n) -> String { Words(l10n).title }
+    public static func description(_ l10n: OrbitL10n) -> String { Words(l10n).description }
+
+    public static var title: String { en.title }
+    public static var description: String { en.description }
+    public static var loadFailed: String { en.loadFailed }
 
     // MARK: The administrators' switch
-    public static let notAllowed = "An administrator has turned off Feishu bots on this Orbit server."
-    public static let notAllowedWithApp = "Your app stays saved, but Orbit does not connect it."
-    public static let notAllowedNoApp = "You can connect an app once it is turned back on."
+    public static var notAllowed: String { en.notAllowed }
+    public static var notAllowedWithApp: String { en.notAllowedWithApp }
+    public static var notAllowedNoApp: String { en.notAllowedNoApp }
 
     // MARK: Your app
-    public static let yourApp = "Your app"
-    public static let needsSecret = "Needs its App Secret"
-    public static let secretUnreadable = "The saved App Secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed on this server. Orbit cannot reach Feishu as this app until you enter the App Secret again."
-    public static let problem = "Feishu reported a problem with this app"
-    public static let secretSaved = "Saved. It is never shown again."
-    public static let secretSavedUnreadable = "Saved, but no longer readable"
-    public static let noEvent = "None received yet"
-    public static let useApp = "Use this app"
-    public static let useAppHint = "Off, Orbit keeps the app but neither connects it nor sends anything through it."
-    public static let alerts = "Send alerts to Feishu"
-    public static let alertsHint = "Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you as cards in Feishu. Off, Orbit sends no alert cards there; you can still chat with the bot."
-    public static let detail = "Include details in alerts"
-    public static let detailHint = "On by default: alerts carry tool inputs, recaps, failure reasons, the agent's messages and questions, and owner item text, and all of it is stored on Feishu's servers. Off, they carry only the session or project title, the kind of event and a tool's name."
-    public static let approvals = "Answer approvals in Feishu"
-    public static let approvalsHint = "On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit."
-    public static let showOrbit = "Show Orbit in Feishu"
-    public static let showOrbitHint = "Off, cards have no Open in Orbit button and the bot sends nobody a link to Orbit. Alert cards, when sent, can still be answered there; open Orbit yourself for anything else."
-    public static let defaultWorkspace = "Default workspace"
-    public static let defaultWorkspaceHint = "A new direct message to the bot starts a session here. With none chosen, the bot asks you to choose one in Feishu."
-    public static let noDefaultWorkspace = "No default workspace"
-    public static let changeFailed = "Couldn't change the app"
-    public static let replaceCredentials = "Replace credentials"
-    public static let removeApp = "Remove app"
-    public static let removeTitle = "Remove this Feishu app from Orbit?"
-    public static let removeDetail = "Orbit forgets its App ID and App Secret. The app itself stays in your Feishu developer console."
-    public static let removed = "Feishu app removed"
-    public static let removeFailed = "Couldn't remove the app"
+    public static var yourApp: String { en.yourApp }
+    public static var needsSecret: String { en.needsSecret }
+    public static var secretUnreadable: String { en.secretUnreadable }
+    public static var problem: String { en.problem }
+    public static var secretSaved: String { en.secretSaved }
+    public static var secretSavedUnreadable: String { en.secretSavedUnreadable }
+    public static var noEvent: String { en.noEvent }
+    public static var useApp: String { en.useApp }
+    public static var useAppHint: String { en.useAppHint }
+    public static var alerts: String { en.alerts }
+    public static var alertsHint: String { en.alertsHint }
+    public static var detail: String { en.detail }
+    public static var detailHint: String { en.detailHint }
+    public static var approvals: String { en.approvals }
+    public static var approvalsHint: String { en.approvalsHint }
+    public static var showOrbit: String { en.showOrbit }
+    public static var showOrbitHint: String { en.showOrbitHint }
+    public static var defaultWorkspace: String { en.defaultWorkspace }
+    public static var defaultWorkspaceHint: String { en.defaultWorkspaceHint }
+    public static var noDefaultWorkspace: String { en.noDefaultWorkspace }
+    public static var changeFailed: String { en.changeFailed }
+    public static var replaceCredentials: String { en.replaceCredentials }
+    public static var removeApp: String { en.removeApp }
+    public static var removeTitle: String { en.removeTitle }
+    public static var removeDetail: String { en.removeDetail }
+    public static var removed: String { en.removed }
+    public static var removeFailed: String { en.removeFailed }
 
     // MARK: Your Feishu account
-    public static let account = "Your Feishu account"
-    public static let unnamedOwner = "a Feishu user whose name Orbit could not read"
-    public static let noOwner = "No Feishu account is connected yet, so Orbit has nobody to send alerts to."
-    public static let nameUnread = "Orbit could not read your name from Feishu"
-    public static let nameUnreadDetail = "Grant contact:user.base:readonly in your app's Permissions & Scopes and publish a new version, then reconnect your account."
-    public static let copyFixPrompt = "Copy fix prompt"
-    public static let ownerHint = "Orbit sends your alerts to this Feishu account, and only takes direct messages and card answers from it. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself."
-    public static let codeHint = "Send this code to the bot in a direct message, not in a group. It works once, until"
-    public static let openBot = "Open the bot in Feishu"
-    public static let connectAccount = "Connect your Feishu account"
-    public static let anotherCode = "Generate another code"
-    public static let differentAccount = "Connect a different account"
-    public static let codeFailed = "Couldn't generate a code"
-    public static let disconnect = "Disconnect"
-    public static let disconnectTitle = "Disconnect your Feishu account?"
-    public static let disconnectDetail = "Orbit stops sending alerts to Feishu. The app stays connected, and you can connect an account again with a new code."
-    public static let disconnected = "Feishu account disconnected"
-    public static let disconnectedDetail = "Orbit stops sending alerts to Feishu until you connect an account again."
-    public static let disconnectFailed = "Couldn't disconnect"
-    public static let sendTest = "Send me a test message"
-    public static let sendTestNeedsOwner = "Connect your Feishu account first"
-    public static let testSent = "Test message sent"
-    public static let testSentDetail = "Look for it in your direct messages with the bot."
-    public static let testFailed = "Couldn't send the test message"
+    public static var account: String { en.account }
+    public static var unnamedOwner: String { en.unnamedOwner }
+    public static var noOwner: String { en.noOwner }
+    public static var nameUnread: String { en.nameUnread }
+    public static var nameUnreadDetail: String { en.nameUnreadDetail }
+    public static var copyFixPrompt: String { en.copyFixPrompt }
+    public static var ownerHint: String { en.ownerHint }
+    public static var openBot: String { en.openBot }
+    public static var connectAccount: String { en.connectAccount }
+    public static var anotherCode: String { en.anotherCode }
+    public static var differentAccount: String { en.differentAccount }
+    public static var codeFailed: String { en.codeFailed }
+    public static var disconnect: String { en.disconnect }
+    public static var disconnectTitle: String { en.disconnectTitle }
+    public static var disconnectDetail: String { en.disconnectDetail }
+    public static var disconnected: String { en.disconnected }
+    public static var disconnectedDetail: String { en.disconnectedDetail }
+    public static var disconnectFailed: String { en.disconnectFailed }
+    public static var sendTest: String { en.sendTest }
+    public static var sendTestNeedsOwner: String { en.sendTestNeedsOwner }
+    public static var testSent: String { en.testSent }
+    public static var testSentDetail: String { en.testSentDetail }
+    public static var testFailed: String { en.testFailed }
+
+    public static func sendCodeHint(until time: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(S.feishuSendCodeHint, ["time": .text(time)])
+    }
 
     // MARK: Who can use the bot
-    public static let access = "Who can use the bot"
-    public static let openToOthers = "Open to others"
-    public static let onlyYou = "Only you"
-    public static let onlyYouHint = "Direct messages from anyone else are refused, and a group works only once you connect it."
-    public static let everyone = "Everyone the app is available to in Feishu"
-    public static let everyoneHint = "Feishu's availability decides who. They can message the bot directly, or @mention it in any group inside your organization that it is in. No group needs connecting."
-    public static let othersSessions = "Sessions other people start"
-    public static let workspaceHint = "A workspace of its own, with nothing sensitive in its folder, is safest."
-    public static let chooseWorkspace = "Choose a workspace"
-    public static let limitsHint = "A message past a limit starts nothing; the bot says why."
-    public static let eachPerson = "Each person"
-    public static let everyoneTogether = "Everyone together"
-    public static let openConsequence = "Approvals and agents' questions come to you in Feishu, never to the person who asked. They get each turn's final reply only: no tool output, files or Orbit links."
-    public static let openAvailability = "Who can use the app is set in Feishu's developer console, under the app's availability."
-    public static let openConsole = "Open the developer console"
-    public static let ownerChannelNote = "Only you, signed in to Orbit, can change this. An access token cannot."
-    public static let accessOpened = "The bot is open to others"
-    public static let accessClosed = "Only you can use the bot now"
-    public static let accessFailed = "Couldn't save who can use the bot"
+    public static var access: String { en.access }
+    public static var openToOthers: String { en.openToOthers }
+    public static var onlyYou: String { en.onlyYou }
+    public static var onlyYouHint: String { en.onlyYouHint }
+    public static var everyone: String { en.everyone }
+    public static var everyoneHint: String { en.everyoneHint }
+    public static var othersSessions: String { en.othersSessions }
+    public static var workspaceHint: String { en.workspaceHint }
+    public static var chooseWorkspace: String { en.chooseWorkspace }
+    public static var limitsHint: String { en.limitsHint }
+    public static var eachPerson: String { en.eachPerson }
+    public static var everyoneTogether: String { en.everyoneTogether }
+    public static var openConsequence: String { en.openConsequence }
+    public static var openAvailability: String { en.openAvailability }
+    public static var openConsole: String { en.openConsole }
+    public static var ownerChannelNote: String { en.ownerChannelNote }
+    public static var accessOpened: String { en.accessOpened }
+    public static var accessClosed: String { en.accessClosed }
+    public static var accessFailed: String { en.accessFailed }
     /// The server's bounds (`FEISHU_CHAT_MAX_CONCURRENT_LIMIT`, `FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT`).
     public static let maxAtATime = 100
     public static let maxPerDay = 10_000
 
-    public static let modes: [(value: String, label: String, hint: String)] = [
-        ("default", "Default", "Agents ask you before editing files or running commands."),
-        ("plan", "Plan", "Agents only read and plan; they change nothing."),
-        ("acceptEdits", "Accept Edits", "Agents edit files without asking, and ask before running commands."),
-        ("auto", "Auto", "Agents decide for themselves what is safe to run."),
-        ("dontAsk", "Don't Ask", "Anything not already allowed is refused without asking you."),
-        ("bypassPermissions", "Bypass", "Agents run everything without any check. Only for a workspace with nothing to lose."),
-    ]
+    public static var modes: [(value: String, label: String, hint: String)] { en.modes }
 
-    public static func modeLabel(_ mode: String) -> String { modes.first { $0.value == mode }?.label ?? mode }
+    public static func modeLabel(_ mode: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).modes.first { $0.value == mode }?.label ?? mode
+    }
 
-    public static func openConsequenceTitle(runner: String, mode: String) -> String {
-        "Anyone the app is available to in Feishu can make agents act on \(runner) in \(modeLabel(mode)) mode."
+    public static func openConsequenceTitle(runner: String, mode: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(S.feishuOpenAccessConsequenceTitle, ["runner": .text(runner), "mode": .text(modeLabel(mode, l10n: l10n))])
     }
 
     // MARK: Groups
-    public static let groups = "Groups"
-    public static let groupsHint = "To connect a group, add the bot to it and send \"@bot connect\" there. The bot answers with a link to choose the workspace, the permission mode and who can start sessions. Only groups inside your organization can be connected."
-    public static let groupsHintOpen = "Everyone the app is available to can use the bot in any group inside your organization that it is in, with the settings above. To give a group its own workspace, mode or people, send \"@bot connect\" there. Groups with people from other organizations are never served."
-    public static let groupsLoadFailed = "Couldn't load the groups"
-    public static let noGroups = "No groups are connected."
-    public static let noGroupsOpen = "No group has used the bot yet."
-    public static let unnamedGroup = "Unnamed group"
-    public static let ownSettings = "Own settings"
-    public static let usesSettingsAbove = "Uses the settings above"
-    public static let botRemoved = "The bot was removed from the group. Add it back and send \"@bot connect\" there to connect it again."
-    public static let groupOff = "Switched off: mentions in the group start nothing."
-    public static let openGroupOff = "Switched off: a mention here starts nothing, and the bot says so."
-    public static let openGroupIdle = "Not in use while only you can use the bot."
-    public static let groupChangeFailed = "Couldn't change the group"
-    public static let removeGroup = "Remove group"
-    public static let removeGroupDetail = "Mentions in the group start nothing until it is connected again. Sessions it already started stay."
-    public static let groupRemoved = "Group removed"
-    public static let groupRemoveFailed = "Couldn't remove the group"
+    public static var groups: String { en.groups }
+    public static var groupsHint: String { en.groupsHint }
+    public static var groupsHintOpen: String { en.groupsHintOpen }
+    public static var groupsLoadFailed: String { en.groupsLoadFailed }
+    public static var noGroups: String { en.noGroups }
+    public static var noGroupsOpen: String { en.noGroupsOpen }
+    public static var unnamedGroup: String { en.unnamedGroup }
+    public static var ownSettings: String { en.ownSettings }
+    public static var usesSettingsAbove: String { en.usesSettingsAbove }
+    public static var botRemoved: String { en.botRemoved }
+    public static var groupOff: String { en.groupOff }
+    public static var openGroupOff: String { en.openGroupOff }
+    public static var openGroupIdle: String { en.openGroupIdle }
+    public static var groupChangeFailed: String { en.groupChangeFailed }
+    public static var removeGroup: String { en.removeGroup }
+    public static var removeGroupDetail: String { en.removeGroupDetail }
+    public static var groupRemoved: String { en.groupRemoved }
+    public static var groupRemoveFailed: String { en.groupRemoveFailed }
 
     /// A connected group's line: where its sessions open, how, who may start them, and its limits.
-    public static func groupLine(_ route: FeishuChatRoute, workspace: String) -> String {
+    public static func groupLine(_ route: FeishuChatRoute, workspace: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let count = route.allowedOpenIds.count
-        let who = count == 0 ? "Everyone in the group" : "\(count) \(count == 1 ? "person" : "people") and you"
-        return "\(workspace) · \(modeLabel(route.permissionMode)) mode · \(who) · up to \(route.maxConcurrentSessions) at a time, \(route.sessionsPerDay) a day"
+        let who = count == 0
+            ? l10n.t(S.feishuEveryoneInGroup)
+            : l10n.t(S.feishuPeopleAndYou, ["count": .number(count)])
+        return l10n.t(S.feishuGroupSummary, [
+            "workspace": .text(workspace),
+            "mode": .text(modeLabel(route.permissionMode, l10n: l10n)),
+            "who": .text(who),
+            "concurrent": .number(route.maxConcurrentSessions),
+            "perDay": .number(route.sessionsPerDay),
+        ])
     }
 
     /// Who first used a group that uses the settings above, when, and today's sessions.
-    public static func firstUse(_ route: FeishuChatRoute, now: Date = Date(), calendar: Calendar = .current) -> String {
+    public static func firstUse(_ route: FeishuChatRoute, now: Date = Date(), calendar: Calendar = .current,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var when = ""
         if let at = route.firstUsedAt.flatMap(RelativeTime.parse) {
-            when = calendar.isDate(at, inSameDayAs: now) ? " today at \(time(at))"
-                : " on \(at.formatted(date: .numeric, time: .omitted)) at \(time(at))"
+            let clock = time(at, l10n: l10n)
+            when = calendar.isDate(at, inSameDayAs: now)
+                ? l10n.t(S.feishuFirstUseTodayAt, ["time": .text(clock)])
+                : l10n.t(S.feishuFirstUseOnDateAt, [
+                    "date": .text(l10n.formatDate(at, template: "yMd")),
+                    "time": .text(clock),
+                ])
         }
-        let today = route.sessionsToday == 1 ? "1 session today" : "\(route.sessionsToday) sessions today"
-        return "First used by \(route.firstUsedByName ?? "someone Feishu did not name")\(when) · \(today)"
+        let today = l10n.t(S.feishuSessionsToday, ["count": .number(route.sessionsToday)])
+        let who = route.firstUsedByName ?? l10n.t(S.feishuFirstUseUnknown)
+        return l10n.t(S.feishuFirstUsedBy, ["who": .text(who), "when": .text(when), "today": .text(today)])
     }
 
-    public static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+    public static func time(_ date: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.formatDate(date, template: "jm")
+    }
 
     // MARK: Credentials
-    public static let connectApp = "Connect your app"
+    public static var connectApp: String { en.connectApp }
     public static let appIDPlaceholder = "cli_a1b2c3d4e5f6g7h8"
-    public static let secretPlaceholder = "Paste the App Secret"
-    public static let secretAgainPlaceholder = "Enter the App Secret again"
-    public static let credentialsHint = "Orbit asks Feishu whether these credentials work before saving them, keeps the secret encrypted, and never shows it again."
-    public static let saveFailed = "Couldn't save the app"
-    public static let saved = "Feishu app saved"
-    public static let savedDetail = "Feishu accepted the App ID and App Secret."
+    public static var secretPlaceholder: String { en.secretPlaceholder }
+    public static var secretAgainPlaceholder: String { en.secretAgainPlaceholder }
+    public static var credentialsHint: String { en.credentialsHint }
+    public static var saveFailed: String { en.saveFailed }
+    public static var saved: String { en.saved }
+    public static var savedDetail: String { en.savedDetail }
 
     // MARK: An agent's setup
-    public static let agentTitle = "Set up with an agent"
-    public static let agentHelp = "Paste this into Claude Code, Codex, or Kimi — it walks through or configures the Feishu or Lark Developer Console, stages your App ID here, and pauses only when it needs your approval and App Secret."
-    public static let agentLaunch = "Set up with Orbit agent"
-    public static let manageTitle = "Configure or troubleshoot with an agent"
-    public static let manageHelp = "Paste this into Claude Code, Codex, or Kimi to fix permissions, troubleshoot connections, or replace this app — Orbit pauses whenever it needs your approval or App Secret."
-    public static let manageLaunch = "Configure with Orbit agent"
-    public static let launchHint = "Opens a session with Orbit Cloud Browser"
-    public static let launchFailed = "Couldn't start Orbit setup agent"
-    public static let haveCode = "Have a setup code from an agent? Enter it here"
-    public static let checkCode = "Check code"
-    public static let approveTitle = "Approve Feishu app?"
-    public static let codeNotFound = "This setup code was not found. Ask your agent to start a new setup request."
-    public static let codeUnavailable = "Setup code unavailable"
-    public static let requestOver = "Ask your agent to start a new setup request if you still want to connect this app."
-    public static let willReplace = "This will replace your current Feishu app"
-    public static let approveSecretPlaceholder = "Paste the App Secret from the Feishu or Lark console"
-    public static let approveSecretHint = "Orbit verifies this App Secret with Feishu, stores it encrypted, and never shows it to the agent or again here."
-    public static let confirmReplace = "I understand this replaces my current Feishu app and deletes its connected group settings."
-    public static let approve = "Approve & connect"
-    public static let approved = "Feishu app approved"
-    public static let approvedDetail = "Orbit saved your app and started connecting to Feishu."
-    public static let approveFailed = "Couldn't approve the app"
-    public static let declined = "Setup request declined"
-    public static let declineFailed = "Couldn't decline the request"
+    public static var agentTitle: String { en.agentTitle }
+    public static var agentHelp: String { en.agentHelp }
+    public static var agentLaunch: String { en.agentLaunch }
+    public static var manageTitle: String { en.manageTitle }
+    public static var manageHelp: String { en.manageHelp }
+    public static var manageLaunch: String { en.manageLaunch }
+    public static var launchHint: String { en.launchHint }
+    public static var launchFailed: String { en.launchFailed }
+    public static var haveCode: String { en.haveCode }
+    public static var checkCode: String { en.checkCode }
+    public static var approveTitle: String { en.approveTitle }
+    public static var codeNotFound: String { en.codeNotFound }
+    public static var codeUnavailable: String { en.codeUnavailable }
+    public static var requestOver: String { en.requestOver }
+    public static var willReplace: String { en.willReplace }
+    public static var approveSecretPlaceholder: String { en.approveSecretPlaceholder }
+    public static var approveSecretHint: String { en.approveSecretHint }
+    public static var confirmReplace: String { en.confirmReplace }
+    public static var approve: String { en.approve }
+    public static var approved: String { en.approved }
+    public static var approvedDetail: String { en.approvedDetail }
+    public static var approveFailed: String { en.approveFailed }
+    public static var declined: String { en.declined }
+    public static var declineFailed: String { en.declineFailed }
 
-    public static func requestOverTitle(_ status: String) -> String {
-        status == "EXPIRED" ? "This setup request has expired" : "This setup request is \(status.lowercased())"
+    public static func requestOverTitle(_ status: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        status == "EXPIRED"
+            ? l10n.t(S.feishuSetupExpiredTitle)
+            : l10n.t(S.feishuSetupStatusTitle, ["status": .text(status.lowercased())])
     }
 
-    public static func replaceWarning(_ app: FeishuSetupRequest.ExistingApp) -> String {
-        let groups = app.connectedGroupCount == 0 ? "its connected group settings"
-            : "all \(app.connectedGroupCount) connected group route(s)"
-        return "Replacing \(app.botName ?? app.appId) (\(app.appId)) permanently deletes \(groups), allowed-sender lists, and Feishu thread mappings. Your Feishu account will need to be linked again, and \"Who can use the bot\" resets to Only you."
+    public static func replaceWarning(_ app: FeishuSetupRequest.ExistingApp, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let name = app.botName ?? app.appId
+        if app.connectedGroupCount == 0 {
+            return l10n.t(S.feishuReplaceAppWarningNoGroups, ["name": .text(name), "appId": .text(app.appId)])
+        }
+        return l10n.t(S.feishuReplaceAppWarningWithGroups, [
+            "name": .text(name), "appId": .text(app.appId), "count": .number(app.connectedGroupCount),
+        ])
     }
 
     public static func agentPrompt(origin: String) -> String {
@@ -231,35 +442,28 @@ public enum FeishuCopy {
     }
 
     // MARK: In the developer console
-    public static let steps = "Set up the app in Feishu"
-    public static let stepCreate = "Create a custom app"
-    public static let stepCreateDetail = "create a custom app for your organization and add the Bot feature to it. In a company workspace, publishing an app usually needs an administrator's approval."
-    public static let stepPermissions = "Grant it these permissions"
-    public static let stepPermissionsNote = "Don't grant reading every message in a group: only messages that @mention the bot reach Orbit."
-    public static let stepCredentials = "Enter its App ID and App Secret in Orbit first"
-    public static let stepCredentialsDetail = "Copy them from the app's credentials page into the form on this page and save, then wait until Orbit shows the app as connected."
-    public static let stepConnection = "Switch to the long connection"
-    public static let stepConnectionDetail = "Back in the console, set both events and callbacks to be received through the long connection (persistent connection), then subscribe to these events:"
-    public static let stepCallback = "and to this callback:"
-    public static let stepConnectionNote = "The console only saves the long connection once Orbit is connected to the app, which is why the credentials go into Orbit first."
-    public static let stepPublish = "Publish it"
-    public static let stepPublishDetail = "Set who can use the app (at least you, and the members of any group you will use it in) and publish a version."
-    public static let oneConsumer = "Use this app for Orbit alone. Feishu hands each of an app's events to one of its long connections at random, so another tool or another Orbit server connected to the same app would take some of them."
+    public static var steps: String { en.steps }
+    public static var stepCreate: String { en.stepCreate }
+    public static var stepPermissions: String { en.stepPermissions }
+    public static var stepPermissionsNote: String { en.stepPermissionsNote }
+    public static var stepCredentials: String { en.stepCredentials }
+    public static var stepCredentialsDetail: String { en.stepCredentialsDetail }
+    public static var stepConnection: String { en.stepConnection }
+    public static var stepConnectionDetail: String { en.stepConnectionDetail }
+    public static var stepCallback: String { en.stepCallback }
+    public static var stepConnectionNote: String { en.stepConnectionNote }
+    public static var stepPublish: String { en.stepPublish }
+    public static var stepPublishDetail: String { en.stepPublishDetail }
+    public static var oneConsumer: String { en.oneConsumer }
 
-    public static let scopes: [(name: String, purpose: String)] = [
-        ("im:message:send_as_bot", "Send messages as the app"),
-        ("im:message.p2p_msg:readonly", "Read the direct messages people send the bot"),
-        ("im:message.group_at_msg:readonly", "Read group messages that @mention the bot"),
-        ("im:message:readonly", "Download the images and files people send the bot"),
-        ("im:chat:readonly", "Read group information"),
-        ("contact:user.base:readonly", "Read people's basic information, to show their names"),
-        ("application:application:self_manage", "Check that a person is in the app's availability before the bot answers them"),
-    ]
+    public static var scopes: [(name: String, purpose: String)] { en.scopes }
     public static let events = ["im.message.receive_v1", "im.chat.member.bot.deleted_v1"]
     public static let callbacks = ["card.action.trigger"]
 
     // MARK: The platform
-    public static func platformName(_ platform: String) -> String { platform == FeishuPlatform.lark.rawValue ? "Lark" : "Feishu" }
+    public static func platformName(_ platform: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(platform == FeishuPlatform.lark.rawValue ? S.feishuPlatformLark : S.feishuPlatformFeishu)
+    }
 
     public static func host(_ platform: String) -> String {
         platform == FeishuPlatform.lark.rawValue ? "open.larksuite.com" : "open.feishu.cn"
@@ -272,9 +476,9 @@ public enum FeishuCopy {
     }
 
     /// How many Orbit servers hold the app's long connection now.
-    public static func connection(_ app: FeishuApp) -> String {
-        if !app.enabled { return "Off" }
-        if app.connectedReplicas == 0 { return "Not connected" }
-        return app.connectedReplicas == 1 ? "Connected on 1 Orbit server" : "Connected on \(app.connectedReplicas) Orbit servers"
+    public static func connection(_ app: FeishuApp, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if !app.enabled { return l10n.t(C.off) }
+        if app.connectedReplicas == 0 { return l10n.t(S.feishuConnNotConnected) }
+        return l10n.t(S.feishuConnReplicas, ["count": .number(app.connectedReplicas)])
     }
 }

@@ -86,6 +86,8 @@ final class SessionListingPagesTests: XCTestCase {
         XCTAssertEqual(listing?.entries.map(\.id), ["a", "p1"])
         XCTAssertEqual(listing?.projects.map(\.sessionCount), [9])
         XCTAssertEqual(listing?.folders.map(\.sessionCount), [70])
+        inputs.placements = []
+        XCTAssertEqual(inputs.pagedListing(line: line, l10n: OrbitL10n(.zhHans))?.projects.map(\.line.text), ["没有协调者"])
         inputs.folderID = "f"
         XCTAssertEqual(inputs.pagedListing(line: line)?.folders, [])
     }

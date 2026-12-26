@@ -15,10 +15,10 @@ struct MacCardFace {
         var brand = false
         var help: String? = nil
 
-        static let orbit = Chip(text: CriteriaDecisions.provenanceLabel.uppercased(),
-                                help: OwnerConfirmations.authorshipTitle)
-        static let orbitBrand = Chip(text: CriteriaDecisions.provenanceLabel.uppercased(), brand: true,
-                                     help: OwnerConfirmations.authorshipTitle)
+        static func orbit(_ l10n: OrbitL10n, brand: Bool = false) -> Chip {
+            Chip(text: CriteriaDecisions.Words(l10n).provenanceLabel.uppercased(), brand: brand,
+                 help: OwnerConfirmations.Words(l10n).authorshipTitle)
+        }
     }
     /// Where the matter stands, straight after the title (web's `.exception-tag`).
     struct Tag {
@@ -465,15 +465,16 @@ private struct MacCardFoot: View {
 
 /// What a batch would create: web's `BatchCreateBody`.
 struct MacBatchBody: View {
+    @Environment(\.l10n) private var l10n
     let batch: BatchApprovalPreview
 
     var body: some View {
-        MacImpactPills(pills: DesktopCards.impact(batch, withZeroStarting: true))
-        if let lands = DesktopCards.batchLands(batch) { MacCardFoot(text: lands) }
+        MacImpactPills(pills: DesktopCards.impact(batch, withZeroStarting: true, l10n: l10n))
+        if let lands = DesktopCards.batchLands(batch, l10n: l10n) { MacCardFoot(text: lands) }
         VStack(alignment: .leading, spacing: 4) {
-            CardCaption(DesktopCards.batchCaption(batch))
+            CardCaption(DesktopCards.batchCaption(batch, l10n: l10n))
             MacBatchPicture(tasks: batch.tasks)
-            if batch.titlesTruncated > 0 { MacCardFoot(text: Approvals.batchMore(batch.titlesTruncated)) }
+            if batch.titlesTruncated > 0 { MacCardFoot(text: ApprovalWords(l10n).more(batch.titlesTruncated)) }
         }
     }
 }
@@ -481,6 +482,7 @@ struct MacBatchBody: View {
 /// The batch's shape on the project page's own canvas while that fits legibly, else its titles.
 /// Nothing on it opens: no task here exists yet.
 private struct MacBatchPicture: View {
+    @Environment(\.l10n) private var l10n
     let tasks: [BatchPreviewTask]
     /// The card's inner width at its full 720; a narrower window has the titles.
     private static let width: CGFloat = 690
@@ -490,7 +492,7 @@ private struct MacBatchPicture: View {
             ViewThatFits(in: .horizontal) {
                 VStack(alignment: .leading, spacing: 6) {
                     canvas(drawing)
-                    if let outside = DesktopCards.waitsOutside(tasks) { MacCardFoot(text: outside) }
+                    if let outside = DesktopCards.waitsOutside(tasks, l10n: l10n) { MacCardFoot(text: outside) }
                 }
                 titles
             }
@@ -522,7 +524,7 @@ private struct MacBatchPicture: View {
     private var titles: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(tasks.enumerated()), id: \.offset) { _, task in
-                MacOpRow(mark: "+", text: task.title, aside: DesktopCards.waitsOn(task))
+                MacOpRow(mark: "+", text: task.title, aside: DesktopCards.waitsOn(task, l10n: l10n))
             }
         }
     }
@@ -530,26 +532,27 @@ private struct MacBatchPicture: View {
 
 /// What a restructure would do: web's `DagChangeBody`.
 struct MacDagBody: View {
+    @Environment(\.l10n) private var l10n
     let dag: DagApprovalPreview
 
     var body: some View {
         if !dag.note.isEmpty {
             Text(dag.note).font(.orbitProse).frame(maxWidth: .infinity, alignment: .leading)
         }
-        MacImpactPills(pills: DesktopCards.impact(dag))
+        MacImpactPills(pills: DesktopCards.impact(dag, l10n: l10n))
         if !dag.ops.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                CardCaption(DesktopCards.edgesWritten)
+                CardCaption(l10n.t(OrbitL10n.Sessions.approvalDagEdgesWritten))
                 ForEach(Array(dag.ops.enumerated()), id: \.offset) { _, op in
-                    MacOpRow(mark: op.op == "add" ? "+" : "−", brand: op.op == "add", text: op.sentence,
-                             aside: op.noop ? DesktopCards.alreadySo : nil)
+                    MacOpRow(mark: op.op == "add" ? "+" : "−", brand: op.op == "add", text: ApprovalWords(l10n).sentence(op),
+                             aside: op.noop ? l10n.t(OrbitL10n.Sessions.approvalDagAlreadySo) : nil)
                         .opacity(op.noop ? 0.55 : 1)
                 }
             }
         }
         if !dag.changes.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                CardCaption(DesktopCards.changesState)
+                CardCaption(l10n.t(OrbitL10n.Sessions.approvalDagChanges))
                 ForEach(Array(dag.changes.enumerated()), id: \.offset) { _, change in
                     Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -561,19 +564,20 @@ struct MacDagBody: View {
                 }
             }
         }
-        MacCardFoot(text: "\(dag.edgesBefore) → \(dag.edgesAfter) edges")
+        MacCardFoot(text: ApprovalWords(l10n).edges(dag))
     }
 }
 
 /// What a blocker asked for, and why the agent says it no longer applies: web's `BlockerResolveBody`.
 struct MacBlockerBody: View {
+    @Environment(\.l10n) private var l10n
     let blocker: BlockerResolvePreview
 
     var body: some View {
-        if !blocker.about.isEmpty { CardCaption(blocker.about) }
+        if !blocker.about.isEmpty { CardCaption(ApprovalWords(l10n).about(blocker)) }
         MarkdownView(source: blocker.requiredAction).font(.orbitProse)
             .frame(maxWidth: .infinity, alignment: .leading)
-        CardCaption("The agent says it no longer blocks")
+        CardCaption(l10n.t(OrbitL10n.Sessions.approvalBlockerReason))
         MarkdownView(source: blocker.reason).font(.orbitProse)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -581,17 +585,18 @@ struct MacBlockerBody: View {
 
 /// What "Always allow" remembers, under the answers (web's `.approval-remember-scope`).
 struct MacRememberScope: View {
+    @Environment(\.l10n) private var l10n
     let names: [String]
 
     var body: some View {
         let hidden = names.dropFirst(DesktopCards.maxShownRules)
         FlowLayout(spacing: 6, lineSpacing: 4) {
-            Text(DesktopCards.alwaysAllowRemembers).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+            Text(l10n.t(OrbitL10n.Sessions.approvalAlwaysAllowRemembers)).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
             ForEach(Array(names.prefix(DesktopCards.maxShownRules).enumerated()), id: \.offset) { _, name in
                 chip(name).font(.orbitMonoFine)
             }
             if !hidden.isEmpty {
-                chip("+\(hidden.count) more").font(.orbitCardFoot)
+                chip(ApprovalWords(l10n).more(hidden.count)).font(.orbitCardFoot)
                     .help(hidden.joined(separator: ", "))
             }
         }

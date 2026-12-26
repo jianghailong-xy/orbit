@@ -5,7 +5,7 @@ import { parseAst } from 'vite';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Orbit's copy is English: every word a client draws, and every word the server or a runner writes
+ * Orbit's canonical copy is English: every word a client draws, and every word the server or a runner writes
  * for a person or an agent to read. The owner made the web's copy English on 2026-06-21 (7a5215cf6),
  * and nothing held it there — Chinese came back with work built from Chinese design boards (the wake
  * line's 任务详情 ›, 2026-10-04) and was then pinned on every client by the parity tests.
@@ -34,6 +34,11 @@ const SKIP_DIRS = new Set([
   'node_modules', 'build', 'dist', 'testdata', 'test', 'tests', 'Tests', '__tests__', '__fixtures__',
   'test-support', 'androidTest', 'scripts',
 ]);
+const GENERATED_I18N = new Set([
+  'src/shared/src/i18n/generated',
+  'src/macos/OrbitKit/Sources/OrbitKit/I18n/Generated',
+  'src/android/core/src/main/kotlin/io/orbitd/android/core/i18n/generated',
+]);
 const SOURCE = /\.(tsx?|swift|kt|go)$/;
 const NOT_PRODUCT = /(\.(test|spec)\.tsx?|\.fixtures?\.tsx?|_test\.go)$/;
 
@@ -49,7 +54,9 @@ const ALLOWED: Record<string, [count: number, why: string]> = {
   'src/android/core/src/main/kotlin/io/orbitd/android/core/cards/WakeCards.kt': [9, OLD_NOTES],
   'src/apiserver/src/tasks/task-criterion-shape-advice.ts': [10, OWNER_WORDS],
   'src/web/src/lib/wikiArticles.ts': [1, 'sorts Chinese titles by their pinyin initials'],
-  'src/shared/src/help.ts': [1, 'the help language picker names each language in its own words: 中文 is Chinese'],
+  'src/shared/src/help.ts': [1, 'the help language picker names each language in its own words'],
+
+  'src/shared/src/i18n/locales.ts': [1, 'the UI language picker names each language in its own words'],
 
   // The coordinator's judgment turn.
 
@@ -65,7 +72,7 @@ function sources(dir: string, found: string[] = []): string[] {
   for (const entry of readdirSync(path.join(REPO, dir), { withFileTypes: true })) {
     const relative = `${dir}/${entry.name}`;
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.')) sources(relative, found);
+      if (!GENERATED_I18N.has(relative) && !SKIP_DIRS.has(entry.name) && !entry.name.startsWith('.')) sources(relative, found);
     } else if (entry.isFile() && SOURCE.test(entry.name) && !NOT_PRODUCT.test(entry.name)) {
       found.push(relative);
     }
@@ -227,7 +234,7 @@ describe('copy language', () => {
     }
     expect(
       drift,
-      'All copy is English, in every client and in what the server and runner write (AGENTS.md). Write '
+      'Hand-written copy is English (AGENTS.md). Add translated copy to the catalog. Write '
         + 'the new words in English. A count that went down is a file that got more English: lower its '
         + 'entry, or drop it at zero. Only a parser of old Chinese notes, code that recognizes what the '
         + 'owner writes, or a language picker naming a language in its own words, takes a new entry.',

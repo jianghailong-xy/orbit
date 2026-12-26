@@ -26,13 +26,8 @@ import { Drawer } from './ui/Drawer';
 import { Popover } from './ui/Popover';
 import { Tooltip } from './ui/Tooltip';
 import { wikiDocQuery, wikiDocVersionsQuery, wikiDocsQuery, wikiEntriesQuery, wikiSpaceQuery } from '../lib/queries';
-import { WIKI_CHAT_SECTION_UPDATED, WIKI_CHAT_WOULD_REWRITE } from '../lib/wikiChat';
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import {
-  WIKI_COL_ANCHOR,
-  WIKI_COL_CONFIRMED_BY,
-  WIKI_COL_THIS_WEEK,
-  WIKI_TITLE,
   wikiAnchorMark,
   wikiEntryPath,
   readWikiSeen,
@@ -46,31 +41,16 @@ import {
 import { wikiChatWhere, type WikiDocSectionChange } from '@orbit/shared';
 import { wikiBrowsePath, wikiSentenceGap } from '../lib/wikiArticles';
 import {
-  WIKI_DOC_COVERS,
-  WIKI_DOC_ENTRIES,
-  WIKI_DOC_FOOTNOTES,
   WIKI_DOC_GROUP_SHOWN,
   WIKI_DOC_GROUP_SHOWN_PHONE,
-  WIKI_DOC_NEEDS_REVIEW,
-  WIKI_DOC_NOT_COVERED,
-  WIKI_DOC_NOT_WRITTEN,
-  WIKI_DOC_QUESTION,
-  WIKI_DOC_SCOPE_FOLDED,
-  WIKI_DOC_SECTION_NOT_WRITTEN,
-  WIKI_DOC_WRITTEN_FOR,
   WIKI_EXCERPT_LINES,
   WIKI_EXCERPT_LINES_PHONE,
   WIKI_FOOTNOTES_SHOWN,
-  WIKI_FOOTNOTE_KIND_LABELS,
-  WIKI_MARK_LABELS,
-  WIKI_NEXT_MARKED,
-  WIKI_NO_QUOTE_GIVEN,
-  WIKI_OPEN_THE_ENTRY,
-  WIKI_OWNER_COMMENT,
-  WIKI_REWRITE_PENDING,
-  WIKI_VERDICT_CARD,
-  WIKI_VERDICT_LIST,
-  WIKI_VIA_ENTRY,
+  wikiDocScopeFolded,
+  wikiFootnoteKindLabel,
+  wikiMarkLabel,
+  wikiVerdictCard,
+  wikiVerdictList,
   wikiDocEntriesHint,
   wikiDocEntryGroups,
   wikiDocLegend,
@@ -109,6 +89,8 @@ import {
   type WikiDocViaEntry,
   type WikiFootnoteOpen,
 } from '../lib/wikiDocs';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * A document's page (criterion 10 revised 2026-09-28, mocks 23–24): the crumb, the title, the tags, when
@@ -128,12 +110,13 @@ import {
  * a desktop, tapping it on a phone, says what the mark means and what happens next.
  */
 export function WikiDocRoute({ spaceId, spaceSlug, slug }: { spaceId: string; spaceSlug: string; slug: string }) {
+  useLocale();
   const doc = useQuery(wikiDocQuery(spaceId, slug));
   const directory = useQuery(wikiDocsQuery(spaceId));
   const space = useQuery(wikiSpaceQuery(spaceId));
   const entries = useQuery(wikiEntriesQuery(spaceId));
-  if (doc.data === null) return <WikiEmpty>That document is not in this space’s plan.</WikiEmpty>;
-  if (doc.isError) return <WikiEmpty>The document couldn’t be loaded. Check the connection, then try again.</WikiEmpty>;
+  if (doc.data === null) return <WikiEmpty>{currentTranslator().t('wiki.docNotInPlan')}</WikiEmpty>;
+  if (doc.isError) return <WikiEmpty>{currentTranslator().t('wiki.docLoadFailed')}</WikiEmpty>;
   if (!doc.data) return <div className="wk-art-page" aria-busy={doc.isPending} />;
   return (
     <WikiDocPage
@@ -169,6 +152,7 @@ export function WikiDocPage({
   docs: { written: number; total: number } | null;
   entries?: readonly WikiEntry[];
 }) {
+  useLocale();
   const phone = useMediaQuery(MOBILE_QUERY);
   const location = useLocation();
   const [open, setOpen] = useState<OpenNote | null>(null);
@@ -240,7 +224,7 @@ export function WikiDocPage({
     <article className="wk-art-page wk-dc-page" ref={articleRef}>
       <div className="wk-art-crumbrow">
         <div className="wk-crumb">
-          <Link to={wikiSpacePath(spaceSlug)}>{WIKI_TITLE}</Link>
+          <Link to={wikiSpacePath(spaceSlug)}>{currentTranslator().t('wiki.title')}</Link>
           <RightOutlined className="ic" />
           <Link to={`${wikiBrowsePath(spaceSlug)}#wk-cat-${doc.category.key}`}>{doc.category.title}</Link>
         </div>
@@ -265,7 +249,7 @@ export function WikiDocPage({
         <div className="wk-dc-notwritten">
           <ClockCircleOutlined className="ic" />
           <span>
-            <b>{WIKI_DOC_NOT_WRITTEN}</b> {wikiDocNotWrittenNote(docs)}
+            <b>{currentTranslator().t('wiki.docNotWritten')}</b> {wikiDocNotWrittenNote(docs)}
           </span>
         </div>
       )}
@@ -320,6 +304,7 @@ export function WikiDocPage({
 
 /** The banner over a document past the threshold (mock 23 ③): how many, why, the legend, and Next marked. */
 function WikiDocReviewBanner({ doc }: { doc: WikiDocView }) {
+  useLocale();
   const legend = wikiDocLegend(doc);
   const rewrite = wikiDocRewriteNote(doc.sections);
   const next = () => {
@@ -331,7 +316,7 @@ function WikiDocReviewBanner({ doc }: { doc: WikiDocView }) {
     <div className="wk-dc-banner" role="status">
       <ExclamationCircleFilled className="ic" />
       <div>
-        <b className="h">{WIKI_DOC_NEEDS_REVIEW}</b> · {wikiDocNeedsReviewText(doc)}
+        <b className="h">{currentTranslator().t('wiki.docNeedsReview')}</b> · {wikiDocNeedsReviewText(doc)}
         <div className="lg">
           {legend.map((item) => (
             <span key={item.mark}>
@@ -340,7 +325,7 @@ function WikiDocReviewBanner({ doc }: { doc: WikiDocView }) {
             </span>
           ))}
           <button type="button" className="go" onClick={next}>
-            {WIKI_NEXT_MARKED}
+            {currentTranslator().t('wiki.nextMarked')}
           </button>
         </div>
       </div>
@@ -350,10 +335,11 @@ function WikiDocReviewBanner({ doc }: { doc: WikiDocView }) {
 
 /** The reader and scope (mock 23 ④): the plan document's question, readers, what it covers and leaves out. */
 function WikiDocScope({ doc, spaceSlug, phone }: { doc: WikiDocView; spaceSlug: string; phone: boolean }) {
+  useLocale();
   const [unfolded, setUnfolded] = useState(false);
   const rest = (
     <>
-      <div className="k">{WIKI_DOC_WRITTEN_FOR}</div>
+      <div className="k">{currentTranslator().t('wiki.docWrittenFor')}</div>
       <div className="v">
         <ul>
           {doc.audience.map((line) => (
@@ -361,7 +347,7 @@ function WikiDocScope({ doc, spaceSlug, phone }: { doc: WikiDocView; spaceSlug: 
           ))}
         </ul>
       </div>
-      <div className="k">{WIKI_DOC_COVERS}</div>
+      <div className="k">{currentTranslator().t('wiki.docCovers')}</div>
       <div className="v">
         <ul>
           {doc.scopeIn.map((line) => (
@@ -371,7 +357,7 @@ function WikiDocScope({ doc, spaceSlug, phone }: { doc: WikiDocView; spaceSlug: 
       </div>
       {doc.scopeOut.length > 0 && (
         <>
-          <div className="k">{WIKI_DOC_NOT_COVERED}</div>
+          <div className="k">{currentTranslator().t('wiki.docNotCovered')}</div>
           <div className="v">
             <ul>
               {doc.scopeOut.map((out) => (
@@ -393,11 +379,11 @@ function WikiDocScope({ doc, spaceSlug, phone }: { doc: WikiDocView; spaceSlug: 
   );
   return (
     <div className={`wk-dc-scope${phone ? ' phone' : ''}`}>
-      <div className="k">{WIKI_DOC_QUESTION}</div>
+      <div className="k">{currentTranslator().t('wiki.docQuestion')}</div>
       <div className="v q">{doc.question}</div>
       {phone && !unfolded ? (
         <button type="button" className="wk-dc-fold" aria-expanded={false} onClick={() => setUnfolded(true)}>
-          <span>{WIKI_DOC_SCOPE_FOLDED}</span>
+          <span>{wikiDocScopeFolded()}</span>
           <span className="n">{wikiDocScopeCounts(doc)}</span>
           <DownOutlined className="ic" />
         </button>
@@ -469,6 +455,7 @@ function WikiDocSectionText({
   spaceSlug: string;
   via: Map<string, WikiDocViaEntry>;
 }) {
+  useLocale();
   const [seeing, setSeeing] = useState(false);
   const added = useAddedSentences(spaceId, doc.slug, section.key, updated);
   const sentences = (b: number) =>
@@ -497,13 +484,13 @@ function WikiDocSectionText({
         {section.stale && (
           <span className="wk-dc-tag">
             <SyncOutlined className="ic" />
-            {WIKI_REWRITE_PENDING}
+            {currentTranslator().t('wiki.rewritePending')}
           </span>
         )}
         {updated && (
           <button type="button" className="wk-dc-upd" aria-expanded={seeing} onClick={() => setSeeing((shown) => !shown)}>
             <span className="bd" />
-            {WIKI_CHAT_SECTION_UPDATED}
+            {currentTranslator().t('wiki.chatCardSectionUpdated')}
           </button>
         )}
       </h2>
@@ -520,7 +507,7 @@ function WikiDocSectionText({
       )}
       {would ? (
         <div className="wk-dc-would">
-          <span className="wk-dc-would-tag">{WIKI_CHAT_WOULD_REWRITE}</span>
+          <span className="wk-dc-would-tag">{currentTranslator().t('wiki.chatCardWouldRewrite')}</span>
           <WikiDocSectionBody section={section} sentences={sentences} />
         </div>
       ) : (
@@ -532,10 +519,11 @@ function WikiDocSectionText({
 
 /** A section's text: its runs of paragraphs, list items, headings, code and diagrams, or the line of one not written. */
 function WikiDocSectionBody({ section, sentences }: { section: WikiDocSectionView; sentences: (b: number) => ReactNode }) {
+  useLocale();
   return (
     <>
       {!section.written ? (
-        <p className="wk-dc-unwritten">{WIKI_DOC_SECTION_NOT_WRITTEN}</p>
+        <p className="wk-dc-unwritten">{currentTranslator().t('wiki.docSectionNotWritten')}</p>
       ) : (
         blockRuns(section).map((run) =>
           run.kind === 'items' ? (
@@ -617,7 +605,7 @@ function WikiDocSentence({
       {phone && note.entryId && (
         <div>
           <button type="button" className="lk" onClick={() => navigate(wikiEntryPath(spaceSlug, note.entryId!))}>
-            {WIKI_OPEN_THE_ENTRY}
+            {currentTranslator().t('wiki.openTheEntry')}
           </button>
         </div>
       )}
@@ -674,7 +662,7 @@ function WikiDocSentence({
           })}
         </sup>
       )}
-      {mark && <span className={`wk-s-lab ${LAB_CLASS[mark]}`}>{WIKI_MARK_LABELS[mark]}</span>}
+      {mark && <span className={`wk-s-lab ${LAB_CLASS[mark]}`}>{wikiMarkLabel(mark)}</span>}
       {wikiSentenceGap(sentence.text)}
     </>
   );
@@ -701,6 +689,7 @@ function footnoteIcon(note: Pick<WikiDocFootnoteView, 'kind'>): ReactNode {
 
 /** A footnote's link, internal or out to the repository's host. */
 function OpenLink({ open, className, children }: { open: WikiFootnoteOpen; className?: string; children: ReactNode }) {
+  useLocale();
   return open.external ? (
     <a className={className} href={open.href} target="_blank" rel="noreferrer">
       {children}
@@ -741,7 +730,7 @@ export function WikiDocFootnoteCard({
   visitor?: boolean;
 }) {
   const navigate = useNavigate();
-  const sub = visitor && note.kind === 'task_comment' && note.label === 'USER' ? WIKI_OWNER_COMMENT : wikiFootnoteSubLabel(note);
+  const sub = visitor && note.kind === 'task_comment' && note.label === 'USER' ? currentTranslator().t('wiki.ownerComment') : wikiFootnoteSubLabel(note);
   const open = wikiFootnoteOpen(note, github);
   const problem = visitor ? null : wikiFootnoteProblem(note);
   const entry = note.viaEntryId ? (via.get(note.viaEntryId) ?? null) : null;
@@ -753,9 +742,9 @@ export function WikiDocFootnoteCard({
       <div className="k">
         <span className="num">[{note.n}]</span>
         <span className="ic">{footnoteIcon(note)}</span>
-        <span>{WIKI_FOOTNOTE_KIND_LABELS[note.kind]}</span>
+        <span>{wikiFootnoteKindLabel(note.kind)}</span>
         {sub && <span className="dim">· {sub}</span>}
-        <span className={`ver${ok ? '' : ' x'}`}>{WIKI_VERDICT_CARD[note.verdict]}</span>
+        <span className={`ver${ok ? '' : ' x'}`}>{wikiVerdictCard(note.verdict)}</span>
       </div>
       {code ? (
         <div className="code">
@@ -792,7 +781,7 @@ export function WikiDocFootnoteCard({
       </div>
       {entry && (
         <div className="via">
-          <span className="lb">{WIKI_VIA_ENTRY}</span>
+          <span className="lb">{currentTranslator().t('wiki.viaEntry')}</span>
           <WikiKindMark kind={entry.kind} className="wk-kind sm" />
           <Link className="t" to={wikiEntryPath(spaceSlug, entry.id)} state={{ wikiBack: { doc: docSlug } }}>
             {entry.title}
@@ -825,13 +814,14 @@ export function WikiDocFootnoteList({
   lit: number | null;
   onOpen: (n: number) => void;
 }) {
+  useLocale();
   const [all, setAll] = useState(false);
   const shown = all ? doc.footnotes : doc.footnotes.slice(0, WIKI_FOOTNOTES_SHOWN);
   const hidden = doc.footnotes.length - shown.length;
   return (
     <section className="wk-fn2-list">
       <h3>
-        {WIKI_DOC_FOOTNOTES} <small>{wikiFootnotesSummary(doc.footnotes)}</small>
+        {currentTranslator().t('wiki.footnotes')} <small>{wikiFootnotesSummary(doc.footnotes)}</small>
       </h3>
       {shown.map((note) => {
         const entry = note.viaEntryId ? via.get(note.viaEntryId) : undefined;
@@ -844,14 +834,14 @@ export function WikiDocFootnoteList({
               <div className="l1">
                 <span className={`kd${session ? ' s' : ''}`}>
                   {footnoteIcon(note)}
-                  {WIKI_FOOTNOTE_KIND_LABELS[note.kind]}
+                  {wikiFootnoteKindLabel(note.kind)}
                 </span>
                 <button type="button" className={`loc${wikiFootnoteIsRepo(note) ? ' mono' : ''}`} onClick={() => onOpen(note.n)}>
                   {wikiFootnoteWhere(note)}
                 </button>
-                <span className={`ver${note.verdict === 'verified' ? '' : ' x'}`}>{WIKI_VERDICT_LIST[note.verdict]}</span>
+                <span className={`ver${note.verdict === 'verified' ? '' : ' x'}`}>{wikiVerdictList(note.verdict)}</span>
               </div>
-              <div className={`q${note.verdict === 'not_found' ? ' x' : ''}`}>{note.quote ? wikiQuoted(note.quote) : WIKI_NO_QUOTE_GIVEN}</div>
+              <div className={`q${note.verdict === 'not_found' ? ' x' : ''}`}>{note.quote ? wikiQuoted(note.quote) : currentTranslator().t('wiki.noQuoteGiven')}</div>
               {entry && (
                 <div className="via">
                   via <b>{entry.title}</b>
@@ -883,12 +873,13 @@ function WikiDocEntries({
   byId: Map<string, WikiEntry>;
   phone: boolean;
 }) {
+  useLocale();
   const groups = useMemo(() => wikiDocEntryGroups(doc.entries), [doc.entries]);
   const summaries = useMemo(() => wikiEntrySummaries([...byId.values()]), [byId]);
   return (
     <section className="wk-art-entries wk-dc-entries">
       <h3 className="wk-art-entries-h">
-        {WIKI_DOC_ENTRIES} <small>{wikiDocEntriesHint(doc.entries.length)}</small>
+        {currentTranslator().t('wiki.entriesLabel')} <small>{wikiDocEntriesHint(doc.entries.length)}</small>
       </h3>
       {groups.map((group) => (
         <WikiDocEntryGroup
@@ -920,6 +911,7 @@ function WikiDocEntryGroup({
   summaries: Map<string, string>;
   shownFirst: number;
 }) {
+  useLocale();
   const [all, setAll] = useState(false);
   const shown = all ? group.entries : group.entries.slice(0, shownFirst);
   const hidden = group.entries.length - shown.length;
@@ -930,9 +922,9 @@ function WikiDocEntryGroup({
         <span className="n">{group.entries.length}</span>
         <span className="note">{group.note}</span>
         <span className="cols">
-          <span className="col">{WIKI_COL_CONFIRMED_BY}</span>
-          <span className="col">{WIKI_COL_ANCHOR}</span>
-          <span className="col">{WIKI_COL_THIS_WEEK}</span>
+          <span className="col">{currentTranslator().t('wiki.colConfirmedBy')}</span>
+          <span className="col">{currentTranslator().t('wiki.colAnchor')}</span>
+          <span className="col">{currentTranslator().t('wiki.colThisWeek')}</span>
         </span>
       </div>
       {shown.map((entry) => {

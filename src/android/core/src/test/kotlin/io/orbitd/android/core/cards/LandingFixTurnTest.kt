@@ -1,9 +1,13 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -92,5 +96,31 @@ class LandingFixTurnTest {
         assertEquals(1, cards.size)
         assertTrue(cards[0].key.endsWith(":landingFix"))
         assertEquals(conflict, cards[0].source.text("text"))
+    }
+
+    /** The words the card adds around the turn read in Chinese; the turn's own lines stay as the server wrote them. */
+    @Test fun theCardsOwnWordsReadInChinese() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val turn = LandingFixTurns.parse(conflict)!!
+        val words = LandingFixWords(zh)
+        assertEquals(zh.t(Projects.landingFixTheProjectBranch), turn.targetWords(zh))
+        assertEquals(zh.t(Projects.landingFixConflictRebasing, mapOf("branch" to turn.targetWords(zh))), LandingFixTurns.sentence(turn, zh))
+        assertEquals("1. Merge project/34ZZnCsCFp and main into your branch and resolve what conflicts.".removePrefix("1. ")
+            .replace("project/34ZZnCsCFp", zh.t(Projects.landingFixTheProjectBranch)), LandingFixTurns.step(turn, turn.steps[0], zh))
+        assertEquals(zh.t(Projects.landingFixFoot, mapOf("branch" to "main")), words.footer("main"))
+        assertEquals(zh.t(Projects.landingFixLandingShaAgain, mapOf("sha" to "4be19c2")), words.landingAgain("4be19c2"))
+        val synced = LandingFixTurns.parse(conflict.replace("Conflict while rebasing onto project/34ZZnCsCFp at 41ac9e0:",
+            "Conflict while syncing main into project/34ZZnCsCFp:"))!!
+        assertEquals(zh.t(Projects.landingFixConflictSyncing, mapOf("source" to "main", "branch" to synced.targetWords(zh))),
+            LandingFixTurns.sentence(synced, zh))
+        listOf(words.FROM_ORBIT_LANDING to LandingFixCopy.FROM_ORBIT_LANDING, words.CHECK_FAILED to LandingFixCopy.CHECK_FAILED,
+            words.CONFLICT to LandingFixCopy.CONFLICT, words.couldNotLand("main") to LandingFixCopy.couldNotLand("main"),
+            words.footer("main") to LandingFixCopy.footer("main"), LandingFixTurns.sentence(turn, zh) to LandingFixTurns.sentence(turn),
+        ).forEach { (zhText, en) -> assertNotEquals(en, zhText) }
+        assertEquals("Landing 4be19c2 again", LandingFixCopy.landingAgain("4be19c2"))
+        assertEquals("Orbit could not land your work on main", LandingFixCopy.couldNotLand("main"))
+        // A check's failure is the turn's own sentence, in any language.
+        val check = LandingFixTurns.parse(checkFailed)!!
+        assertEquals(LandingFixTurns.sentence(check), LandingFixTurns.sentence(check, zh))
     }
 }

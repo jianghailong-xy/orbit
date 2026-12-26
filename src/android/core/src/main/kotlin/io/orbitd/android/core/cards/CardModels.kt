@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.SessionSnapshot
 import io.orbitd.android.core.translation.Translation
@@ -79,6 +81,19 @@ enum class CardVerb(val label: String) {
     RESTART_TASK(EvidenceRestart.action),
 }
 
+/** A press's words where a card is drawn: [ApprovalWords.verb]'s, and the ones Orbit's own cards add (evidence, an owner's
+ * confirmation, criteria). The presses only a project's, the Wiki's or a watch's card carries stay as the model has them. */
+fun CardVerb.labelIn(l10n: OrbitL10n): String = when (this) {
+    CardVerb.CONFIRM_EVIDENCE, CardVerb.CONFIRM_OWNER -> l10n.t(Sessions.cardsBusinessConfirmDone)
+    CardVerb.SEND_BACK -> l10n.t(Sessions.cardsBusinessSendBack)
+    CardVerb.APPROVE_CRITERIA -> l10n.t(Sessions.cardsBusinessApproveCriteria)
+    CardVerb.REJECT_CRITERIA -> l10n.t(Sessions.cardsBusinessKeepCriteria)
+    CardVerb.CONFIRM_CRITERIA -> l10n.t(Sessions.cardsBusinessConfirmCriteria)
+    CardVerb.REOPEN_TASK -> l10n.t(Sessions.ownerRequestReopen)
+    CardVerb.RESTART_TASK -> l10n.t(Sessions.cardsBusinessRestartTask)
+    else -> ApprovalWords.verb(this, l10n)
+}
+
 /** The server address and the exact version drawn. No action is inferred from an event's prose. */
 data class InteractionCard(
     val key: String, val family: CardFamily, val title: String, val source: JsonObject,
@@ -86,6 +101,33 @@ data class InteractionCard(
     val binding: String, val actions: List<CardVerb> = emptyList(), val status: String? = null,
     val context: JsonObject = emptyObject,
 )
+
+/** A card's heading where it is drawn: [ApprovalWords.title]'s, and the ones of Orbit's own cards. A title somebody wrote — a project
+ * item's — stays as it is. */
+fun InteractionCard.titleIn(l10n: OrbitL10n): String = when (family) {
+    CardFamily.TOOL -> when (source.text("toolName")) {
+        ApprovalRules.mergeCheckChange -> l10n.t(Sessions.cardsBusinessMergeCheckTitle)
+        SkipMergeCheckCards.tool -> l10n.t(Sessions.approvalSkipTitle)
+        else -> ApprovalWords.title(this, l10n)
+    }
+    CardFamily.EVIDENCE -> if (key.startsWith("receipt:")) title else l10n.t(Sessions.cardsBusinessEvidenceTitle)
+    CardFamily.OWNER_CONFIRMATION -> l10n.t(when (title) {
+        OwnerReview.confirmedHeading -> Sessions.approvalConfirmedDone
+        OwnerReview.sentBackHeading -> Sessions.cardsBusinessAskedForMore
+        else -> Sessions.cardsBusinessConfirmTaskTitle
+    })
+    CardFamily.CRITERIA_CHANGE -> if (key.startsWith("receipt:")) title else l10n.t(Sessions.cardsBusinessCriteriaTitle)
+    CardFamily.ACCEPTANCE -> if (key.startsWith("receipt:")) title else l10n.t(Sessions.cardsBusinessProjectCriteria)
+    else -> ApprovalWords.title(this, l10n)
+}
+
+/** A card's status line where it is drawn. A state the server names stays the server's word. */
+fun InteractionCard.statusIn(l10n: OrbitL10n): String? = when (status) {
+    null -> null
+    "Recorded" -> l10n.t(Sessions.cardsBusinessRecorded)
+    "Expired" -> l10n.t(Sessions.transcriptExpired)
+    else -> ApprovalWords.status(status, l10n)
+}
 
 data class CardInput(val text: String = "", val selections: Map<String, List<String>> = emptyMap(),
     val custom: Map<String, String> = emptyMap(), val ownerAnswers: List<OwnerAnswer> = emptyList(),
@@ -355,7 +397,8 @@ object CardCatalog {
 
 /** Delivery receipts for evidence held by the coordinator. */
 object CoordinatorQueue {
-    const val sent = "Sent to the coordinator"
-    fun sentLine(time: String?): String = listOfNotNull(sent, time).joinToString(" · ")
+    val sent: String = englishWords.t(Sessions.ownerAnswerSentNoTime)
+    fun sentLine(time: String?, l10n: OrbitL10n = englishWords): String =
+        if (time == null) l10n.t(Sessions.ownerAnswerSentNoTime) else l10n.t(Sessions.ownerAnswerSent, mapOf("time" to time))
     fun isSent(card: InteractionCard) = card.family == CardFamily.COORDINATOR_QUEUE && card.context.text("coordinatorQueue") == "sent"
 }

@@ -195,13 +195,13 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             ("Tasks", "MacTasksTable.swift", "private var header: some View {", "/// The web's small `Segmented`",
              ["scopeMenu", ".frame(height: MacChromeLayout.panelHeaderHeight)", ".padding(.top, 25 + 5)"]),
             ("Projects", "MacProjectsPage.swift", "private var toolbar: some View {", "@ViewBuilder private var filter",
-             ["Text(AppSection.projects.title)", "MacSearchField", ".padding(.top, 25 + 5)"]),
+             ["Text(AppSection.projects.title(l10n: l10n))", "MacSearchField", ".padding(.top, 25 + 5)"]),
             ("Project detail", "ProjectsView.swift", "private func macHeader(", "private func macPresses(",
-             ["Label(\"Back\", systemImage: \"arrow.left\")", "Text(document.title)", ".padding(.top, 25 + 5)"]),
+             ["Label(l10n.t(OrbitL10n.Common.back), systemImage: \"arrow.left\")", "Text(document.title)", ".padding(.top, 25 + 5)"]),
             ("Drive", "DriveViews.swift", "private var header: some View {", "/// The title's path",
              [".frame(height: MacChromeLayout.panelHeaderHeight)", ".padding(.top, 25 + 5)"]),
             ("Scheduled", "ScheduledMacPage.swift", "private func header(_ scheduled: ScheduledModel) -> some View {",
-             "/// The workspace filter", ["Text(SC.Page.title)", ".padding(.top, 25 + 8)"]),
+             "/// The workspace filter", ["Text(l10n.t(SC.Page.title))", ".padding(.top, 25 + 8)"]),
             ("Wiki directory", "WikiContentsColumn.swift", "columnHead(wiki)", "ScrollView {",
              [".frame(height: MacChromeLayout.panelHeaderHeight)", ".padding(.top, 25 + 5)"]),
             ("Settings", "SettingsMacShell.swift", "struct SettingsMacHead<Action: View>: View {",
@@ -223,10 +223,10 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
 
         XCTAssertTrue(project.contains(".safeAreaInset(edge: .top, spacing: 0) {\n            macColumnHeader")
                           && project.contains("Text(titleText)")
-                          && project.contains("SessionProjectCopy.pageSubtitle(sessions: $0)"),
+                          && project.contains("SessionProjectCopy.pageSubtitle(sessions: $0, l10n: l10n)"),
                       "the right-hand card keeps its title and Project · N sessions head inside its panel")
         for (file, required) in [
-            ("SessionSettingsSheet.swift", "Text(SessionSettingsPanel.columnTitle)"),
+            ("SessionSettingsSheet.swift", "Text(words.columnTitle)"),
             ("TasksView.swift", "private func dockedTopBar("),
             ("FilePreviewPanel.swift", "private var header: some View {"),
         ] {

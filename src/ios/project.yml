@@ -130,6 +130,7 @@ targets:
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/WorktreeChangesColumnsShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/iOSTypographyShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/GuestQueuedMessagesShotsTests.swift
+      - path: ../macos/OrbitApp/Tests/OrbitAppTests/ProjectsBriefShotsTests.swift
       - path: ../web/src/test/sandboxPayloads.json
         buildPhase: resources
       - path: ../web/src/test/sandboxQueuePayloads.json

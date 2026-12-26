@@ -130,7 +130,10 @@ class DoneFollowUpsTest {
         val stale = DoneFollowUps.confirmationWork(item("STALE", view("OWNER")), now, utc)
         assertEquals("Not met · confirmed for an earlier wording", stale.sentence)
         assertEquals("You confirmed revision 1 on Nov 10. The wording has changed since.", stale.note); assertNotNull(stale.stale)
-        assertEquals(DoneCopy.CRITERION_WAITS_CONFIRMATION, DoneFollowUps.confirmationWork(item("UNCONFIRMED"), now, utc).sentence)
+        // The copy constant is the catalog key now; the row draws its English.
+        assertEquals(io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN).t(DoneCopy.CRITERION_WAITS_CONFIRMATION),
+            DoneFollowUps.confirmationWork(item("UNCONFIRMED"), now, utc).sentence)
+        assertEquals("Waits for confirmation", DoneFollowUps.confirmationWork(item("UNCONFIRMED"), now, utc).sentence)
     }
 
     @Test fun theDoneCardRowSaysWhoConfirmed() {

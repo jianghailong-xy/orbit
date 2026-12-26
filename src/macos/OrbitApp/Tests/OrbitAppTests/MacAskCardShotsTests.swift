@@ -37,18 +37,19 @@ final class MacAskCardShotsTests: XCTestCase {
                       frame("Create task?", MacCardFace())
                         .environment(\.askingSubagent, "Agent · Port the retry to the Go runner"), dark: dark)
         }
+        let en = OrbitL10n(.en)
         // The frames the delivered cards wear, whose rows come from the server's reads.
         for dark in [false, true] {
             try shoot("frames-\(dark ? "dark" : "light")", VStack(spacing: 14) {
-                frame("A weakening change to this project’s ruler needs your decision", MacCardFace(tone: .warning, chip: .orbit))
+                frame("A weakening change to this project’s ruler needs your decision", MacCardFace(tone: .warning, chip: .orbit(en)))
                 frame("The coordinator has a question",
                       MacCardFace(tone: .question, chip: .init(text: "FROM COORDINATOR", brand: true)))
                 frame("Does this evidence settle the task?",
-                      MacCardFace(chip: .orbit, note: "submitted 7:59 PM", stackedActions: true))
+                      MacCardFace(chip: .orbit(en), note: "submitted 7:59 PM", stackedActions: true))
                 frame("Merge conflict on the project branch",
-                      MacCardFace(tone: .warning, chip: .orbit, tag: .init(text: "With you", tint: .brand),
+                      MacCardFace(tone: .warning, chip: .orbit(en), tag: .init(text: "With you", tint: .brand),
                                   footer: "Yours since 7:59 PM"))
-                frame("You answered the coordinator", MacCardFace(tone: .record, chip: .orbit, hasActions: false))
+                frame("You answered the coordinator", MacCardFace(tone: .record, chip: .orbit(en), hasActions: false))
             }, dark: dark)
             try shoot("requests-\(dark ? "dark" : "light")", requests(), dark: dark)
         }

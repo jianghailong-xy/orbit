@@ -69,9 +69,9 @@ export async function directChat(t: TestContext, url: string, scale: number) {
   const jwt = new JwtService({ secret: jwtSecret, signOptions: { expiresIn: '1h' } });
   await sql.query('INSERT INTO dingtalk_deployment_setting (id, allowed) VALUES (1, true) ON CONFLICT (id) DO NOTHING');
 
-  const start = async () => {
+  const start = async (env: NodeJS.ProcessEnv = {}) => {
     const server = await startApiserver(url, jwtSecret, {
-      [DINGTALK_TEST_API_ENV]: fakeUrl, [DINGTALK_TEST_TIME_SCALE_ENV]: String(scale), NODE_ENV: 'test',
+      [DINGTALK_TEST_API_ENV]: fakeUrl, [DINGTALK_TEST_TIME_SCALE_ENV]: String(scale), NODE_ENV: 'test', ...env,
     });
     servers.push(server);
     return server;

@@ -13,6 +13,7 @@ import QuartzCore
 struct DriveSyncCardView: View {
     let syncID: String
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @Environment(\.opensPagesOverConsole) private var overConsole
     @State private var open = true
     @State private var allFailed = false
@@ -29,7 +30,7 @@ struct DriveSyncCardView: View {
                     card(sync)
                 }
             } else {
-                Text(DriveSyncCard.pending).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(DriveSyncCard.pending(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
             }
         }
         .task(id: syncID) { await drive?.watchSync(syncID) }
@@ -39,7 +40,7 @@ struct DriveSyncCardView: View {
     // MARK: folded
 
     private func folded(_ sync: DriveSync) -> some View {
-        let line = DriveSyncCard.foldLine(sync)
+        let line = DriveSyncCard.foldLine(sync, l10n: l10n)
         return HStack(spacing: 6) {
             Image(systemName: "checkmark").font(.orbitMeta.weight(.bold)).foregroundStyle(.green)
             Button(line.lead) { open = true }.buttonStyle(.plain).font(.orbitLabel)
@@ -71,7 +72,7 @@ struct DriveSyncCardView: View {
     private func head(_ sync: DriveSync) -> some View {
         HStack(spacing: 8) {
             icon(DriveSyncCard.icon(sync))
-            Text(DriveSyncCard.title(sync)).font(.orbitLabel.weight(.semibold)).lineLimit(1)
+            Text(DriveSyncCard.title(sync, l10n: l10n)).font(.orbitLabel.weight(.semibold)).lineLimit(1)
             Button { openFolder(sync) } label: {
                 Text(sync.destPath)
                     .font(.system(.caption, design: .monospaced)).foregroundStyle(Color.accentColor)
@@ -81,17 +82,17 @@ struct DriveSyncCardView: View {
             .buttonStyle(.plain)
             .allowsHitTesting(sync.destEntryId != nil)
             if sync.running {
-                Text(DriveSyncCard.background)
+                Text(DriveSyncCard.background(l10n))
                     .font(.orbitMeta.weight(.semibold)).foregroundStyle(Color.accentColor)
                     .padding(.horizontal, 6).padding(.vertical, 1)
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
             }
             Spacer(minLength: 8)
             if sync.destEntryId != nil {
-                Button(DriveSyncCard.openFolder) { openFolder(sync) }.linkButtonStyle().font(.orbitMeta)
+                Button(DriveSyncCard.openFolder(l10n)) { openFolder(sync) }.linkButtonStyle().font(.orbitMeta)
             }
             if DriveSyncCard.folds(sync) {
-                Button(DriveSyncCard.hide) { open = false }.linkButtonStyle().font(.orbitMeta)
+                Button(DriveSyncCard.hide(l10n)) { open = false }.linkButtonStyle().font(.orbitMeta)
             }
         }
     }
@@ -110,7 +111,7 @@ struct DriveSyncCardView: View {
     }
 
     private func summary(_ sync: DriveSync) -> some View {
-        let stats = DriveSyncCard.stats(sync, rate: drive?.syncRates[sync.id])
+        let stats = DriveSyncCard.stats(sync, rate: drive?.syncRates[sync.id], l10n: l10n)
         return VStack(alignment: .leading, spacing: 5) {
             if sync.status == "CHECKING" {
                 SyncBar(fraction: nil, tint: .accentColor)
@@ -130,7 +131,7 @@ struct DriveSyncCardView: View {
                     .font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
             }
-            let meta = DriveSyncCard.meta(sync)
+            let meta = DriveSyncCard.meta(sync, l10n: l10n)
             if !meta.isEmpty {
                 Text(meta.joined(separator: "   ")).font(.orbitMeta).foregroundStyle(.tertiary)
             }
@@ -156,8 +157,8 @@ struct DriveSyncCardView: View {
                 .font(.orbitMeta)
             }
             if !allFailed && sync.failed.count > shown.count {
-                Button(DriveSyncCard.showAll(sync)) { allFailed = true }.linkButtonStyle().font(.orbitMeta)
-            } else if let more = DriveLogic.syncMoreFailures(sync) {
+                Button(DriveSyncCard.showAll(sync, l10n: l10n)) { allFailed = true }.linkButtonStyle().font(.orbitMeta)
+            } else if let more = DriveLogic.syncMoreFailures(sync, l10n: l10n) {
                 Text(more).font(.orbitMeta).foregroundStyle(.secondary)
             }
         }
@@ -187,6 +188,7 @@ private struct SyncBar: View {
     #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.liveRowCues) private var liveRowCues
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         GeometryReader { geometry in
@@ -215,8 +217,8 @@ private struct SyncBar: View {
         }
         .frame(height: 5)
         .accessibilityElement()
-        .accessibilityLabel(fraction == nil ? "Checking files" : "Synced")
-        .accessibilityValue(fraction.map { "\(Int(($0 * 100).rounded())) percent" } ?? "")
+        .accessibilityLabel(fraction == nil ? l10n.t(OrbitL10n.Drive.syncCheckingLabel) : l10n.t(OrbitL10n.Drive.syncSyncedLabel))
+        .accessibilityValue(fraction.map { l10n.t(OrbitL10n.Drive.percentAria, ["percent": .number(Int(($0 * 100).rounded()))]) } ?? "")
     }
 }
 

@@ -17,6 +17,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
 import { AppBoundary, BootGate } from './components/BootGate';
+import { LocaleProvider } from './lib/locale';
 import { ThemeProvider } from './lib/theme';
 import { scheduleProactiveRefresh } from './api';
 import { installPaneSlideOnPopState } from './lib/paneTransition';
@@ -54,18 +55,20 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        {/* The text and links every page inherits (components/ui/root.css). The theme is <html data-theme>. */}
-        <AppRoot>
-          <BrowserRouter>
-            <AnalyticsPageViews />
-            <AppBoundary>
-              <BootGate>
-                <App />
-              </BootGate>
-            </AppBoundary>
-            <ToastViewport />
-          </BrowserRouter>
-        </AppRoot>
+        <LocaleProvider>
+          {/* The text and links every page inherits (components/ui/root.css). The theme is <html data-theme>. */}
+          <AppRoot>
+            <BrowserRouter>
+              <AnalyticsPageViews />
+              <AppBoundary>
+                <BootGate>
+                  <App />
+                </BootGate>
+              </AppBoundary>
+              <ToastViewport />
+            </BrowserRouter>
+          </AppRoot>
+        </LocaleProvider>
       </ThemeProvider>
     </QueryClientProvider>
   </React.StrictMode>,

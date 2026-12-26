@@ -5,10 +5,22 @@ import Foundation
 /// Show" — which opens in place. Nothing settled is drawn at full card size above an item that still
 /// needs the reader. iOS first (D3 = A), so the words are this client's own.
 public enum SettledExceptionFold {
-    public static let show = "Show"
-    public static let hide = "Hide"
-    public static let settledWord = "settled"
-    public static let noLongerOpenWord = "no longer open"
+    /// The fold row's words in one UI language; the statics below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var show: String { l10n.t(OrbitL10n.Projects.projectNativeLaneShow) }
+        public var hide: String { l10n.t(OrbitL10n.Projects.projectNativeLaneHide) }
+        public var settledWord: String { l10n.t(OrbitL10n.Projects.criteriaDecisionBadgeSettled) }
+        public var noLongerOpenWord: String { l10n.t(OrbitL10n.Projects.projectExceptionFoldNoLongerOpen) }
+    }
+    static let en = Words(OrbitL10n(.en))
+
+    public static let show = en.show
+    public static let hide = en.hide
+    public static let settledWord = en.settledWord
+    public static let noLongerOpenWord = en.noLongerOpenWord
 
     /// Where one exception card stands, as the transcript asks it.
     public enum Standing: Equatable, Sendable {
@@ -44,7 +56,7 @@ public enum SettledExceptionFold {
 
     /// The runs to fold: settled exception cards one after another, with an open one directly
     /// under the last of them. Settled cards with nothing open under them stay as they are.
-    public static func runs(_ rows: [TranscriptRow],
+    public static func runs(_ rows: [TranscriptRow], l10n: OrbitL10n = OrbitL10n(.en),
                             standing: (String) -> Standing) -> [Run] {
         var runs: [Run] = []
         var pending: [(id: String, receipt: String?)] = []
@@ -56,7 +68,7 @@ public enum SettledExceptionFold {
             case .open:
                 if !pending.isEmpty {
                     runs.append(Run(headID: pending[0].id, memberIDs: pending.map(\.id),
-                                    line: line(receipts: pending.map(\.receipt))))
+                                    line: line(receipts: pending.map(\.receipt), l10n: l10n)))
                 }
                 pending = []
             case .other:
@@ -68,10 +80,16 @@ public enum SettledExceptionFold {
 
     /// "2 marked as handled" when every card ended the same way here; "1 no longer
     /// open" for cards that ended elsewhere; "3 settled" for a mix.
-    public static func line(receipts: [String?]) -> String {
-        let words = Set(receipts.map { $0.map(lowercasedFirst) ?? noLongerOpenWord })
-        let word = words.count == 1 ? words.first! : settledWord
-        return "\(receipts.count) \(word)"
+    public static func line(receipts: [String?], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
+        // `lowercasedFirst` is ENGLISH grammar and deliberately only that: "Sent back to the
+        // coordinator" reads as a sentence and has to read as a clause here. Chinese has no case,
+        // so the receipt goes in as it stands — do not "fix" this into a general rule.
+        let words = Set(receipts.map { $0.map { l10n.language == .en ? lowercasedFirst($0) : $0 }
+            ?? w.noLongerOpenWord })
+        let word = words.count == 1 ? words.first! : w.settledWord
+        return l10n.t(OrbitL10n.Projects.projectExceptionFoldLine,
+                      ["count": .text(String(receipts.count)), "word": .text(word)])
     }
 
     /// The rows drawn: a folded run keeps its first card's row (which draws the fold row) and

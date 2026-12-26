@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.SandboxFixView
@@ -24,7 +26,8 @@ import io.orbitd.android.management.SandboxFixView
  */
 @Composable
 internal fun SandboxFixCard(console: SessionConsole) {
-    val view = RunnerPage.sandboxFixView(console.runner) ?: return
+    val l10n = LocalOrbitL10n.current
+    val view = RunnerPage.sandboxFixView(console.runner, l10n) ?: return
     Column(
         Modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .45f), RoundedCornerShape(10.dp))
@@ -35,7 +38,7 @@ internal fun SandboxFixCard(console: SessionConsole) {
         when (view) {
             is SandboxFixView.Ready -> {
                 Button(onClick = console::fixSandbox, enabled = !console.sandboxFixStarting,
-                    modifier = Modifier.testTag("chat-sandbox-fix:button")) { Text(RunnerCopy.FIX_WITH_AGENT) }
+                    modifier = Modifier.testTag("chat-sandbox-fix:button")) { Text(l10n.t(Settings.agentFixButton)) }
                 view.line?.let { HintLine(it) }
                 console.sandboxFixError?.let {
                     Text(it, Modifier.testTag("chat-sandbox-fix:error"), style = MaterialTheme.typography.bodySmall,
@@ -44,12 +47,12 @@ internal fun SandboxFixCard(console: SessionConsole) {
             }
             is SandboxFixView.Blocked -> {
                 Button(onClick = {}, enabled = false,
-                    modifier = Modifier.testTag("chat-sandbox-fix:button")) { Text(RunnerCopy.FIX_WITH_AGENT) }
+                    modifier = Modifier.testTag("chat-sandbox-fix:button")) { Text(l10n.t(Settings.agentFixButton)) }
                 HintLine(view.line)
             }
-            is SandboxFixView.Fixing -> FixLine(RunnerCopy.agentFixing(view.fixing.workspaceName),
+            is SandboxFixView.Fixing -> FixLine(RunnerCopy.agentFixing(view.fixing.workspaceName, l10n),
                 open = { console.openSession(view.fixing.sessionId) }, dot = true)
-            is SandboxFixView.Handled -> FixLine(RunnerCopy.agentFixFixed(view.workspaceName),
+            is SandboxFixView.Handled -> FixLine(RunnerCopy.agentFixFixed(view.workspaceName, l10n),
                 open = { console.openSession(view.sessionId) })
         }
     }
@@ -70,7 +73,7 @@ private fun FixLine(text: String, open: () -> Unit, dot: Boolean = false) {
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick = open, contentPadding = PaddingValues(horizontal = 4.dp),
             modifier = Modifier.testTag("chat-sandbox-fix:open")) {
-            Text(RunnerCopy.OPEN_SESSION, style = MaterialTheme.typography.labelMedium)
+            Text(LocalOrbitL10n.current.t(Settings.agentFixOpenSession), style = MaterialTheme.typography.labelMedium)
         }
     }
 }

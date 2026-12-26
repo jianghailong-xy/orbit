@@ -114,10 +114,12 @@ final class EngineFixLinkWiringTests: XCTestCase {
                       "installable: MachinesAndModels.installable(runner, login), offline: offline)",
                       "} else if engine == \"opencode\" {",
                       "installable: MachinesAndModels.installsOpenCode(runner), offline: offline)",
-                      "Button(kind == .installFailed ? \"Retry\" : \"Install \\(RunnerPageFormat.engineName(engine))\") { install() }",
+                      "Button(kind == .installFailed ? l10n.t(OrbitL10n.Common.retry) : l10n.t(OrbitL10n.Settings.machinesInstallEngine, [\"engine\": .text(RunnerPageFormat.engineName(engine))])) { install() }",
                       "if let failure = await runners.installEngine(id, engine: slug) { show(failure) }"] {
             XCTAssertTrue(page.contains(piece), "the engine page lost `\(piece)`")
         }
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Settings.machinesInstallEngine, ["engine": "Codex"]), "Install Codex")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(OrbitL10n.Settings.machinesInstallEngine, ["engine": "Codex"]), "安装 Codex")
         for engine in ["claude", "codex", "kimi", "antigravity"] {
             XCTAssertNotNil(RunnerPageFormat.loginEngine(engine), "\(engine)'s page has no install section")
         }

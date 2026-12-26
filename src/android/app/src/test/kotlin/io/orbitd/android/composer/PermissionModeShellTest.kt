@@ -6,6 +6,7 @@ import android.view.View
 import android.view.WindowManager
 import androidx.compose.ui.test.*
 import io.orbitd.android.core.cards.PermissionModeDisplay
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.ModeChangeHistory
 import io.orbitd.android.core.protocol.PermissionModes
 import java.io.File
@@ -312,7 +313,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         item("plan").assertIsNotSelected()
         // Not a root runner: Bypass is a pick like any other.
         item("bypassPermissions").assertIsEnabled()
-        assertFalse(has(hasText(ROOT_RUNNER_NOTE, substring = true)))
+        assertFalse(has(hasText(ENGLISH.t(Sessions.pickerRootRunner), substring = true)))
         val menuLeft = item("default").fetchSemanticsNode().boundsInRoot.left
         val menuBottom = item("bypassPermissions").fetchSemanticsNode().boundsInRoot.bottom
         assertTrue("the menu opens at or left of the capsule", menuLeft <= pill.left)
@@ -327,7 +328,7 @@ class PermissionModeShellTest : ComposerShellTest() {
         await { has(hasTestTag("composer-mode") and hasText("Auto")) }
         openModeMenu()
         item("bypassPermissions").assertIsNotEnabled().assertTextContains("Bypass", substring = true)
-            .assertTextContains(ROOT_RUNNER_NOTE, substring = true)
+            .assertTextContains(ENGLISH.t(Sessions.pickerRootRunner), substring = true)
         assertTrue(top("composer-toolbar-mode:dontAsk") < top("composer-toolbar-mode:bypassPermissions"))
         item("auto").assertIsEnabled()
         shot("09-root-runner-menu")

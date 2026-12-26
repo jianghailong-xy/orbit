@@ -1,5 +1,5 @@
 import { ExclamationCircleFilled } from '@ant-design/icons';
-import { ACCOUNT_PAUSED_WORD } from '../lib/sessionDisplay';
+import { englishTranslator, useLocale, type Translator } from '../lib/locale';
 import { AccountPauseActions } from './AccountPause';
 import { Button } from './ui/Button';
 
@@ -11,9 +11,8 @@ export interface AccountPausedResume {
 }
 
 /** What the card says under its title. Names the account where the session runs on one of its runner's. */
-export function accountPausedText(account: string | null): string {
-  const who = account ?? 'The account this session runs on';
-  return `${who} is paused, so this session is waiting. Switch it to another account to continue, or resume ${account ?? 'the account'}.`;
+export function accountPausedText(account: string | null, t: Translator['t'] = englishTranslator.t): string {
+  return account ? t('projects.runnerAccountPausedText', { account }) : t('projects.runnerAccountPausedTextUnnamed');
 }
 
 /**
@@ -33,13 +32,14 @@ export function AccountPausedCard({ account, others, onSwitch, switching, resume
   resume: AccountPausedResume | null;
   onOpenSettings?: () => void;
 }) {
+  const { t } = useLocale();
   const switches = onSwitch ? others : [];
   return (
     <div className="chat-note chat-slot-wait chat-disk-low chat-account-paused" data-account-paused="">
       <ExclamationCircleFilled className="chat-disk-low-icon" aria-hidden="true" />
       <div className="chat-disk-low-text">
-        <span>{ACCOUNT_PAUSED_WORD}</span>
-        <span>{accountPausedText(account)}</span>
+        <span>{t('sessions.displayAccountPaused')}</span>
+        <span>{accountPausedText(account, t)}</span>
       </div>
       <div className="queued-start-anyway chat-account-paused-actions">
         {switches.map((other) => (
@@ -51,21 +51,21 @@ export function AccountPausedCard({ account, others, onSwitch, switching, resume
             disabled={!!switching}
             onClick={() => onSwitch!(other.id)}
           >
-            {`Switch to ${other.label}`}
+            {t('sessions.composerSwitchTo', { account: other.label })}
           </Button>
         ))}
         {resume ? (
           <AccountPauseActions name={resume.name} until={resume.until} endpoint={resume.endpoint}>
             {({ pending, resume: resumeNow }) => (
               <Button size="small" loading={pending} disabled={!!switching} onClick={resumeNow}>
-                Resume account
+                {t('projects.runnerAccountResume')}
               </Button>
             )}
           </AccountPauseActions>
         ) : null}
         {switches.length === 0 && !resume && onOpenSettings ? (
           <Button size="small" onClick={onOpenSettings}>
-            Account settings
+            {t('projects.runnerAccountSettings')}
           </Button>
         ) : null}
       </div>

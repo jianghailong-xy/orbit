@@ -27,25 +27,37 @@ public enum CodexSignIn {
     /// How often the sheet asks whether the code has been approved (web's `POLL_MS`).
     public static let pollInterval: Duration = .seconds(2)
 
-    public static let title = "Sign in with ChatGPT"
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInTitle) }
+    public static func start(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInGetCode) }
+    public static func cancel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.cancel) }
+    public static func close(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.close) }
+    public static func done(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.done) }
+    public static func tryAgain(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInTryAgain) }
+    public static func newCode(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInNewCode) }
+
+    public static let title = title(OrbitL10n(.en))
     /// The notice's press: what it gets is the one-time code to enter on OpenAI's page, which is what
     /// comes next — the sign-in itself finishes there.
-    public static let start = "Get a code"
-    public static let cancel = "Cancel"
-    public static let close = "Close"
-    public static let done = "Done"
-    public static let tryAgain = "Try again"
-    public static let newCode = "Get a new code"
+    public static let start = start(OrbitL10n(.en))
+    public static let cancel = cancel(OrbitL10n(.en))
+    public static let close = close(OrbitL10n(.en))
+    public static let done = done(OrbitL10n(.en))
+    public static let tryAgain = tryAgain(OrbitL10n(.en))
+    public static let newCode = newCode(OrbitL10n(.en))
 
     // MARK: what signing in means
 
     /// The lead, as runs around the pool's name, which is set in bold: signing in its first account…
-    public static let leadPrefix = "Sign in with your own ChatGPT account to run "
-    public static let leadSuffix = " on it."
+    public static func leadPrefix(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInLeadFirstPrefix) }
+    public static func leadSuffix(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInLeadFirstSuffix) }
+    public static let leadPrefix = leadPrefix(OrbitL10n(.en))
+    public static let leadSuffix = leadSuffix(OrbitL10n(.en))
 
     /// …or again, as the account OpenAI signed out.
-    public static func againLeadPrefix(_ login: CodexLogin?) -> String {
-        "OpenAI signed \(login?.email ?? "this account") out. Sign in with it again to put it back in "
+    public static func againLeadPrefix(_ login: CodexLogin?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.codexSignInLeadAgainPrefix, [
+            "account": .text(login?.email ?? l10n.t(OrbitL10n.Settings.codexSignInThisAccount)),
+        ])
     }
     public static let againLeadSuffix = "."
 
@@ -57,26 +69,26 @@ public enum CodexSignIn {
 
     /// `mine` is the reader: the pool's owner, or one of the people it is shared with, who signs an
     /// account of their own in (migration 0371) — everyone here runs on it from the moment it is in.
-    public static func facts(_ pool: ProviderPool, mine: Bool = true) -> [Fact] {
+    public static func facts(_ pool: ProviderPool, mine: Bool = true, l10n: OrbitL10n = OrbitL10n(.en)) -> [Fact] {
         [
             mine
-                ? Fact(lead: "Yours, and whoever you add.",
-                       rest: " A pool that is just yours runs your sessions alone; add people and their sessions start on this account too.")
-                : Fact(lead: "Everyone in this pool runs on it.",
-                       rest: " Add it, and everyone here — you included — runs their sessions on this account."),
-            Fact(lead: "The sign-in stays on the Orbit server.",
-                 rest: " It never goes to a runner — runners get a session token, not your login — and nobody sees its tokens."),
-            Fact(lead: "Sign out any time.",
-                 rest: " Its usage, and when it resets, show on this pool’s page."),
+                ? Fact(lead: l10n.t(OrbitL10n.Settings.codexSignInFactYoursLead),
+                       rest: l10n.t(OrbitL10n.Settings.codexSignInFactYoursRest))
+                : Fact(lead: l10n.t(OrbitL10n.Settings.codexSignInFactEveryoneThisLead),
+                       rest: l10n.t(OrbitL10n.Settings.codexSignInFactEveryoneThisRest)),
+            Fact(lead: l10n.t(OrbitL10n.Settings.codexSignInFactServerLead),
+                 rest: l10n.t(OrbitL10n.Settings.codexSignInFactServerRest)),
+            Fact(lead: l10n.t(OrbitL10n.Settings.codexSignInFactSignOutLead),
+                 rest: l10n.t(OrbitL10n.Settings.codexSignInFactSignOutRest)),
         ]
     }
 
     /// The warning that stays: the people in the pool run on the account, and OpenAI's terms treat that as
     /// sharing it — read by its owner, whose the adding is, or by one of the people there, whose account the
     /// whole pool runs on once it is in.
-    public static func risk(mine: Bool = true) -> Fact {
-        Fact(lead: mine ? "Adding people shares your account." : "Everyone here runs on your account.",
-             rest: " Their sessions run on it — OpenAI’s terms treat account sharing as a violation, and an account used that way can be suspended.")
+    public static func risk(mine: Bool = true, l10n: OrbitL10n = OrbitL10n(.en)) -> Fact {
+        Fact(lead: l10n.t(mine ? OrbitL10n.Settings.codexSignInRiskMineLead : OrbitL10n.Settings.codexSignInRiskMemberLead),
+             rest: l10n.t(OrbitL10n.Settings.codexSignInRiskRest))
     }
 
     // MARK: …and adding one more
@@ -90,74 +102,92 @@ public enum CodexSignIn {
     }
 
     /// Its lead, as runs around the pool's name, which is set in bold.
-    public static let anotherLeadPrefix = "Sign in with another ChatGPT account of yours to add it to "
-    public static func anotherLeadSuffix(_ pool: ProviderPool) -> String {
+    public static func anotherLeadPrefix(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInLeadAnotherPrefix) }
+    public static let anotherLeadPrefix = anotherLeadPrefix(OrbitL10n(.en))
+    public static func anotherLeadSuffix(_ pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let accounts = CodexLoginPool.logins(pool).count
-        return ". It runs on \(accounts) account\(accounts == 1 ? "" : "s") now."
+        return l10n.t(OrbitL10n.Settings.codexSignInLeadAnotherSuffix, ["count": .number(accounts)])
     }
 
-    public static func anotherFacts(_ pool: ProviderPool, mine: Bool = true) -> [Fact] {
+    public static func anotherFacts(_ pool: ProviderPool, mine: Bool = true, l10n: OrbitL10n = OrbitL10n(.en)) -> [Fact] {
         [
-            Fact(lead: "Everyone in the pool runs on it.",
+            Fact(lead: l10n.t(OrbitL10n.Settings.codexSignInAnotherEveryoneLead),
                  rest: mine
-                    ? " Once \(pool.label) is shared, the people you add run their sessions on this account too — and see it, with its usage, on the pool’s page."
-                    : " Everyone here runs their sessions on this account too — you included — and sees it, with its usage, on the pool’s page."),
-            Fact(lead: "The sign-in stays on the Orbit server.",
-                 rest: " It never goes to a runner. Runners get a session token, not your login."),
-            Fact(lead: "Sign out any time.",
-                 rest: " \(pool.label) keeps running on its other accounts."),
+                    ? l10n.t(OrbitL10n.Settings.codexSignInAnotherEveryoneMineRest, ["pool": .text(pool.label)])
+                    : l10n.t(OrbitL10n.Settings.codexSignInAnotherEveryoneMemberRest)),
+            Fact(lead: l10n.t(OrbitL10n.Settings.codexSignInFactServerLead),
+                 rest: l10n.t(OrbitL10n.Settings.codexSignInAnotherServerRest)),
+            Fact(lead: l10n.t(OrbitL10n.Settings.codexSignInFactSignOutLead),
+                 rest: l10n.t(OrbitL10n.Settings.codexSignInAnotherSignOutRest, ["pool": .text(pool.label)])),
         ]
     }
 
     /// Its warning: someone else's account signed in here is that account shared, and so is the owner's in
     /// a pool others run on.
-    public static let anotherRisk = Fact(
-        lead: "Only your own accounts.",
-        rest: " Signing in with someone else’s ChatGPT account is sharing it, and so is putting yours in a pool others run on: OpenAI’s terms treat both as a violation, and an account used that way can be suspended.")
+    public static func anotherRisk(_ l10n: OrbitL10n) -> Fact {
+        Fact(lead: l10n.t(OrbitL10n.Settings.codexSignInAnotherRiskLead),
+             rest: l10n.t(OrbitL10n.Settings.codexSignInAnotherRiskRest))
+    }
+    public static let anotherRisk = anotherRisk(OrbitL10n(.en))
 
     // MARK: the code
 
-    public static let openPage = "Open the sign-in page"
-    public static let enterCode = "Sign in there, then enter this one-time code:"
+    public static func openPage(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInOpenPage) }
+    public static func enterCode(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInEnterCode) }
+    public static func enterCodeAsPrefix(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInEnterCodeAsPrefix) }
+    public static func enterCodeAsSuffix(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInEnterCodeAsSuffix) }
+    public static func copyCode(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInCopyCode) }
+    public static func copied(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInCopied) }
+    public static func waiting(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInWaiting) }
+
+    public static let openPage = openPage(OrbitL10n(.en))
+    public static let enterCode = enterCode(OrbitL10n(.en))
     /// Signing in again: the account to sign in as, set in bold between the two runs.
-    public static let enterCodeAsPrefix = "Sign in there as "
-    public static let enterCodeAsSuffix = ", then enter this one-time code:"
-    public static let copyCode = "Copy code"
-    public static let copied = "Copied"
-    public static let waiting = "Waiting for you to approve it…"
+    public static let enterCodeAsPrefix = enterCodeAsPrefix(OrbitL10n(.en))
+    public static let enterCodeAsSuffix = enterCodeAsSuffix(OrbitL10n(.en))
+    public static let copyCode = copyCode(OrbitL10n(.en))
+    public static let copied = copied(OrbitL10n(.en))
+    public static let waiting = waiting(OrbitL10n(.en))
 
     /// "The code works until 19:50." — nil for a time this build cannot read.
-    public static func expiry(_ iso: String, now: Date = Date(), timeZone: TimeZone = .current) -> String? {
-        ProviderPools.formatResetTime(iso, now: now, timeZone: timeZone).map { "The code works until \($0)." }
+    public static func expiry(_ iso: String, now: Date = Date(), timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        ProviderPools.formatResetTime(iso, now: now, timeZone: timeZone, l10n: l10n).map {
+            l10n.t(OrbitL10n.Settings.codexSignInExpiry, ["time": .text($0)])
+        }
     }
 
     // MARK: how it ended
 
     /// "wikova@orbitd.io is in My Codex".
-    public static func doneTitle(_ account: CodexLogin?, pool: ProviderPool) -> String {
-        "\(account.map(CodexLoginPool.name) ?? "Your ChatGPT account") is in \(pool.label)"
+    public static func doneTitle(_ account: CodexLogin?, pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let who = account.map { CodexLoginPool.name($0, l10n: l10n) } ?? l10n.t(OrbitL10n.Settings.codexSignInYourChatGptAccount)
+        return l10n.t(OrbitL10n.Settings.codexSignInDoneTitle, ["account": .text(who), "pool": .text(pool.label)])
     }
     /// How many accounts the pool holds now, and what the one just in is for.
-    public static func doneDetail(_ pool: ProviderPool, logins: [CodexLogin]) -> String {
-        "\(pool.label) has \(logins.count) account\(logins.count == 1 ? "" : "s") now. "
-            + "A session moves to this one when the account it’s on runs out."
+    public static func doneDetail(_ pool: ProviderPool, logins: [CodexLogin], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.codexSignInDoneDetail, ["pool": .text(pool.label), "count": .number(logins.count)])
     }
     /// The account's card under it.
-    public static func doneRow(_ account: CodexLogin) -> String {
-        "\(CodexLoginPool.line(account)) · its sign-in stays on the Orbit server"
+    public static func doneRow(_ account: CodexLogin, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.codexSignInDoneRow, ["line": .text(CodexLoginPool.line(account))])
     }
 
-    public static let expiredTitle = "The code expired"
-    public static let expiredDetail = "It wasn’t approved in time. Get a new code to try again."
-    public static let failedTitle = "The sign-in didn’t finish"
-    public static func duplicateTitle(_ pool: ProviderPool) -> String { "This ChatGPT account is already in \(pool.label)" }
+    public static func expiredTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInExpiredTitle) }
+    public static func expiredDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInExpiredDetail) }
+    public static func failedTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.codexSignInFailedTitle) }
+    public static let expiredTitle = expiredTitle(OrbitL10n(.en))
+    public static let expiredDetail = expiredDetail(OrbitL10n(.en))
+    public static let failedTitle = failedTitle(OrbitL10n(.en))
+    public static func duplicateTitle(_ pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.codexSignInDupTitle, ["pool": .text(pool.label)])
+    }
     /// The account by its email when the server named it — an older one names only the pool, and the
     /// sentence then reads without the address.
-    public static func duplicateDetail(_ email: String?) -> String {
+    public static func duplicateDetail(_ email: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard let email else {
-            return "It’s one of its accounts, and signing it in twice adds no quota. Sign in with a different account."
+            return l10n.t(OrbitL10n.Settings.codexSignInDupDetailGeneric)
         }
-        return "\(email) is one of its accounts, and signing it in twice adds no quota. Sign in with a different account."
+        return l10n.t(OrbitL10n.Settings.codexSignInDupDetailEmail, ["email": .text(email)])
     }
 
     /// A reason in the server's words, as a sentence of its own (web's `sentence`).
@@ -175,7 +205,7 @@ public enum CodexSignIn {
 
     /// The step a poll's answer moves the sheet to, or nil while it is still waiting on the person
     /// (web's `pollStep`).
-    public static func step(after poll: CodexLoginPoll) -> Step? {
+    public static func step(after poll: CodexLoginPoll, l10n: OrbitL10n = OrbitL10n(.en)) -> Step? {
         switch poll.status {
         case "PENDING":
             return nil
@@ -184,25 +214,25 @@ public enum CodexSignIn {
         case "EXPIRED":
             return .expired
         case "CANCELLED":
-            return .failed("it was cancelled")
+            return .failed(l10n.t(OrbitL10n.Settings.codexSignInReasonCancelled))
         case "FAILED":
-            return .failed(poll.error ?? "the codex CLI stopped without a sign-in")
+            return .failed(poll.error ?? l10n.t(OrbitL10n.Settings.codexSignInReasonCliStopped))
         default:
             // Nothing in flight here any more (the server restarted, or another device finished it): an
             // account that is in and running is the sign-in done; anything else has to start again.
             if let account = poll.account, account.active { return .done(account, logins: poll.logins ?? [account]) }
-            return .failed("the Orbit server has no sign-in in progress for this pool")
+            return .failed(l10n.t(OrbitL10n.Settings.codexSignInReasonNoSignIn))
         }
     }
 
     /// A failed poll, read: the same account signed in twice has a step of its own, a pool that is gone
     /// ends the sign-in, and anything else — a dropped request — is no answer at all (nil: ask again).
-    public static func step(afterPollFailure error: Error) -> Step? {
+    public static func step(afterPollFailure error: Error, l10n: OrbitL10n = OrbitL10n(.en)) -> Step? {
         if APIClient.refusalCode(error) == duplicateCode {
             return .duplicate(email: APIClient.refusalString(error, "email"))
         }
         if case APIError.http(let status, _) = error, status == 404 {
-            return .failed("this pool no longer exists")
+            return .failed(l10n.t(OrbitL10n.Settings.codexSignInReasonPoolGone))
         }
         return nil
     }

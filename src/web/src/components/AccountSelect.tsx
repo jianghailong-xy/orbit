@@ -1,10 +1,14 @@
 import { withEnginePlanUsage, type LoginEngine, type RunnerEngineAccount } from '@orbit/shared';
 import { accountDir, accountNameOf, accountPlanUsage, runsOnEnvKey } from '../lib/engineAccounts';
-import { bindingPlanUsageRow, currentPlanUsageRows, cursorUsageLimit } from '../lib/planUsage';
-import { ACCOUNT_SELECT_DEFAULT_REMOVED, ACCOUNT_SELECT_GONE_AUTOMATIC } from '../lib/runnerAccountCopy';
+import { bindingPlanUsageRow, currentPlanUsageRows, cursorUsageLimit, planUsageGroupName } from '../lib/planUsage';
+import { useLocale } from '../lib/locale';
+import { windowName } from '../lib/modelPickerCopy';
 import { tildePath } from './RunnerEngines';
 import type { Runner } from './TasksSidePanel';
 import { Select } from './ui/Select';
+import { type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The account every runner has: the directory its own environment selects. */
 const DEFAULT = 'default';
@@ -40,13 +44,18 @@ function accountStatus(
   runner: Runner,
   engine: LoginEngine,
   account: Pick<RunnerEngineAccount, 'id' | 'auth'>,
+  t: TranslateFn,
 ): string {
   // Antigravity's Default on a machine that runs it on its Gemini key: no Google sign-in to speak of.
   if (runsOnEnvKey(runner.engines?.find((entry) => entry.engine === engine), account)) {
-    return 'env key · runs on your Gemini key';
+    return t('settings.accountCopyEnvKeyLine');
   }
   const signIn =
-    account.auth === 'yes' ? 'signed in' : account.auth === 'no' ? 'signed out' : 'sign-in unknown';
+    account.auth === 'yes'
+      ? t('projects.runnerAccountSignedIn')
+      : account.auth === 'no'
+        ? t('projects.runnerAccountSignedOut')
+        : t('projects.runnerAccountSignInUnknown');
   // Each account's quota is its own: the runner reads every account in that account's own
   // directory, and an account it has not read shows none rather than borrowing another's.
   const snapshot = accountPlanUsage(withEnginePlanUsage(runner.planUsage, runner.engines), engine, account.id);
@@ -55,14 +64,23 @@ function accountStatus(
   const quota = account.auth === 'yes' && snapshot ? bindingPlanUsageRow(currentPlanUsageRows(snapshot)) : undefined;
   // A Cursor CLI account is spent when a turn on it met Cursor's limit; its 0% is no reading (§11).
   if (engine === 'cursor' && account.auth === 'yes') {
-    if (cursorUsageLimit(snapshot)) return `spent · ${signIn}`;
-    if (!quota) return `${snapshot?.planName ? `${snapshot.planName} plan · ` : ''}usage unavailable · ${signIn}`;
+    if (cursorUsageLimit(snapshot)) return t('projects.runnerAccountSpent', { signIn });
+    if (!quota) {
+      return snapshot?.planName
+        ? t('projects.runnerAccountPlanUsageUnavailable', { plan: snapshot.planName, signIn })
+        : t('projects.runnerAccountUsageUnavailable', { signIn });
+    }
   }
   if (!quota) return signIn;
   // An Antigravity bucket goes by agy's own name for it (gemini-5h), which says the window too.
+  const named = (label: string | undefined) => (label ? planUsageGroupName(label, t) : windowName(quota.label, t));
   return quota.remaining
-    ? `${quota.groupLabel ?? quota.label} ${quota.percent}% left · ${signIn}`
-    : `${engine === 'antigravity' ? (quota.groupLabel ?? quota.label) : quota.label} ${quota.percent}% · ${signIn}`;
+    ? t('projects.runnerAccountQuotaLeft', { window: named(quota.groupLabel), percent: String(quota.percent), signIn })
+    : t('projects.runnerAccountQuotaUsed', {
+        window: engine === 'antigravity' ? named(quota.groupLabel) : windowName(quota.label, t),
+        percent: String(quota.percent),
+        signIn,
+      });
 }
 
 interface AccountOption {
@@ -72,15 +90,15 @@ interface AccountOption {
 }
 
 /** What one engine's account field calls itself and the variable it replaces. */
-const ENGINE_COPY: Record<string, { label: string; envVar: string; sessions: string; staysPut?: boolean }> = {
-  codex: { label: 'Codex account', envVar: 'CODEX_HOME', sessions: 'Codex' },
-  claude: { label: 'Claude account', envVar: 'CLAUDE_CONFIG_DIR', sessions: 'Claude' },
+const ENGINE_COPY: Record<string, { envVar: string; sessions: string; staysPut?: boolean }> = {
+  codex: { envVar: 'CODEX_HOME', sessions: 'Codex' },
+  claude: { envVar: 'CLAUDE_CONFIG_DIR', sessions: 'Claude' },
   // agy takes no variable for it: the runner's own, which picks the sign-in a session runs on.
-  antigravity: { label: 'Antigravity account', envVar: 'ORBIT_ANTIGRAVITY_GOOGLE_DIR', sessions: 'Antigravity' },
-  kimi: { label: 'Kimi account', envVar: 'KIMI_CODE_HOME', sessions: 'Kimi' },
+  antigravity: { envVar: 'ORBIT_ANTIGRAVITY_GOOGLE_DIR', sessions: 'Antigravity' },
+  kimi: { envVar: 'KIMI_CODE_HOME', sessions: 'Kimi' },
   // The runner's own dispatch variable: Cursor CLI reads no config-directory variable of its own here.
   // A Cursor conversation that has started stays on its account (D5): Automatic only picks where one starts.
-  cursor: { label: 'Cursor CLI account', envVar: 'ORBIT_CURSOR_ACCOUNT_DIR', sessions: 'Cursor CLI', staysPut: true },
+  cursor: { envVar: 'ORBIT_CURSOR_ACCOUNT_DIR', sessions: 'Cursor CLI', staysPut: true },
 };
 
 /**
@@ -114,7 +132,10 @@ export function AccountSelect({
   onChange: (next: string | null) => void;
   envDir?: string;
 }) {
-  const copy = ENGINE_COPY[engine] ?? { label: 'Account', envVar: '', sessions: engine };
+  const { t } = useLocale();
+  const known = ENGINE_COPY[engine];
+  const copy = known ?? { envVar: '', sessions: engine };
+  const label = known ? t('projects.runnerAccountField', { engine: known.sessions }) : t('common.account');
   const health = runner.engines?.find((entry) => entry.engine === engine);
   const accounts = accountsOf(runner, engine);
   const removed = health?.removedDefault;
@@ -124,38 +145,38 @@ export function AccountSelect({
     value: account.id,
     label:
       account.id === DEFAULT && !account.name
-        ? `Default (${tildePath(accountDir(account))})`
-        : accountNameOf(account),
+        ? t('projects.runnerAccountDefaultAt', { dir: tildePath(accountDir(account)) })
+        : accountNameOf(account, t),
     status:
       account.id === DEFAULT && account.name
-        ? `Default · ${tildePath(accountDir(account))} · ${accountStatus(runner, engine, account)}`
-        : accountStatus(runner, engine, account),
+        ? t('projects.runnerAccountDefaultStatus', { dir: tildePath(accountDir(account)), status: accountStatus(runner, engine, account, t) })
+        : accountStatus(runner, engine, account, t),
   }));
   // A runner that lists no accounts still has Default: the engine's own sign-in is its.
   if (!removed && !accounts.some((account) => account.id === DEFAULT)) {
     const auth = health?.installed ? health.auth : 'unknown';
     options.unshift({
       value: DEFAULT,
-      label: 'Default',
-      status: accountStatus(runner, engine, { id: DEFAULT, auth }),
+      label: t('projects.runnerAccountDefault'),
+      status: accountStatus(runner, engine, { id: DEFAULT, auth }, t),
     });
   }
   if (value !== null && !accounts.some((account) => account.id === value) && (value !== DEFAULT || removed)) {
     options.push(
       value === DEFAULT
-        ? { value, label: accountNameOf({ id: DEFAULT, name: removed?.name }), status: ACCOUNT_SELECT_DEFAULT_REMOVED }
+        ? { value, label: accountNameOf({ id: DEFAULT, name: removed?.name }, t), status: t('settings.accountSelectDefaultRemoved') }
         : {
             value,
-            label: `Account ${value}`,
-            status: removed ? ACCOUNT_SELECT_GONE_AUTOMATIC : 'not on this runner — sessions run on Default',
+            label: t('projects.runnerAccountNumbered', { id: value }),
+            status: removed ? t('settings.accountSelectGoneAutomatic') : t('projects.runnerAccountNotHere'),
           },
     );
   }
   if (automatic) {
     options.unshift({
       value: AUTOMATIC,
-      label: 'Automatic',
-      status: 'each new session starts on the account whose quota resets soonest',
+      label: t('sessions.pickerAutomatic'),
+      status: t('projects.runnerAccountAutomaticNote'),
     });
   }
   const typedDir = envDir?.trim();
@@ -164,7 +185,7 @@ export function AccountSelect({
   const replacesTyped = value !== null && value !== DEFAULT && accounts.some((account) => account.id === value);
   return (
     <div className="rd-form-field">
-      <div className="rd-form-label">{copy.label}</div>
+      <div className="rd-form-label">{label}</div>
       <Select
         className="rd-codex-account"
         value={value ?? (automatic ? AUTOMATIC : DEFAULT)}
@@ -180,22 +201,23 @@ export function AccountSelect({
         )}
       />
       <div className="rd-path-hint rd-path-muted">
-        {automatic
-          ? `Only applies to sessions that run ${copy.sessions} on this machine. Automatic starts each new ` +
-            (copy.staysPut
-              ? 'session on the account whose quota resets soonest, so none of it goes unused.'
-              : 'session on the account whose quota resets soonest, so none of it goes unused, and moves it ' +
-                'when that account hits its limit.')
-          : `Only applies to sessions that run ${copy.sessions} on this machine. Leave it on Default unless ` +
-            'this repo needs the other account.'}
+        {t(
+          automatic
+            ? copy.staysPut
+              ? 'projects.runnerAccountAutomaticHint'
+              : 'projects.runnerAccountAutomaticMovesHint'
+            : 'projects.runnerAccountDefaultHint',
+          { engine: copy.sessions },
+        )}
       </div>
       {typedDir && copy.envVar && (
         <div className="rd-path-hint rd-path-warn">
           {replacesTyped
-            ? `The account picked here replaces ${copy.envVar}=${tildePath(typedDir)} from ` +
-              'Environment variables.'
-            : `${copy.envVar} is set under Environment variables, so sessions run in ` +
-              `${tildePath(typedDir)}, not ${value === null && automatic ? 'on an automatic pick' : 'Default'}.`}
+            ? t('projects.runnerAccountReplacesEnv', { variable: copy.envVar, dir: tildePath(typedDir) })
+            : t(value === null && automatic ? 'projects.runnerAccountEnvAutomatic' : 'projects.runnerAccountEnvDefault', {
+                variable: copy.envVar,
+                dir: tildePath(typedDir),
+              })}
         </div>
       )}
     </div>

@@ -1,10 +1,11 @@
 import {
-  WORKTREE_ISOLATION_DIALOG_COPY as COPY,
+  worktreeIsolationDialogCopy,
   worktreeIsolationDirtyBody,
   worktreeIsolationOffBody,
   worktreeIsolationStuckBody,
   type MainCheckoutRepoHealth,
 } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 import { mainCheckoutFileCount } from './MainCheckout';
 import { isBlockingRepoState } from './SessionOutputs';
 import { Button } from './ui/Button';
@@ -64,14 +65,16 @@ export function WorktreeIsolationDialog({
   onReview?: () => void;
   onCleanUp?: () => void;
 }) {
+  const { t } = useLocale();
   if (!dialog) return null;
+  const COPY = worktreeIsolationDialogCopy(t);
   const turnOn = dialog.kind !== 'off';
   let body;
   switch (dialog.kind) {
     case 'on-dirty':
       body = (
         <>
-          <p>{withRoot(worktreeIsolationDirtyBody(dialog.root, dialog.fileCount, dialog.branch, dialog.head), dialog.root)}</p>
+          <p>{withRoot(worktreeIsolationDirtyBody(dialog.root, dialog.fileCount, dialog.branch, dialog.head, t), dialog.root)}</p>
           <p>{COPY.unchanged}</p>
         </>
       );
@@ -79,7 +82,7 @@ export function WorktreeIsolationDialog({
     case 'on-stuck':
       body = (
         <>
-          <p>{withRoot(worktreeIsolationStuckBody(dialog.root, dialog.state), dialog.root)}</p>
+          <p>{withRoot(worktreeIsolationStuckBody(dialog.root, dialog.state, t), dialog.root)}</p>
           <p>{COPY.unchanged}</p>
         </>
       );
@@ -93,7 +96,7 @@ export function WorktreeIsolationDialog({
       );
       break;
     case 'off':
-      body = <p>{withRoot(worktreeIsolationOffBody(dialog.root, dialog.unmerged), dialog.root)}</p>;
+      body = <p>{withRoot(worktreeIsolationOffBody(dialog.root, dialog.unmerged, t), dialog.root)}</p>;
       break;
   }
   return (

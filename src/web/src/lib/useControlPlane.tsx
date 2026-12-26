@@ -1090,8 +1090,10 @@ export function ControlPlaneProvider({ children }: { children: ReactNode }) {
           refetchProjectPages('', ['task'], change.resync ? null : idsOrNull((ev.data as { rowProjectIds?: unknown } | null | undefined)?.rowProjectIds));
         }
         // The translator was skipped or is in use again (MeTranslation.translationUnavailableUntil): the composer's
-        // tag reads /users/me.
-        if (ev.type === 'translation.status_changed') void qc.invalidateQueries({ queryKey: ['user', 'me'], exact: true });
+        // tag reads /users/me. Account preferences (uiLanguage, theme, etc.) sync across tabs/devices the same way.
+        if (ev.type === 'translation.status_changed' || ev.type === 'preferences.changed') {
+          void qc.invalidateQueries({ queryKey: ['user', 'me'], exact: true });
+        }
         // The session an event is about: the envelope's, or a session event's own id from a peer
         // that leaves the envelope's empty. An approval's id is the approval's.
         const subject = ev.sessionId || (ev.type.startsWith('session.') && typeof id === 'string' ? id : '');

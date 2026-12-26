@@ -6,24 +6,25 @@ import { describe, expect, it } from 'vitest';
 import { ProjectDoneCard } from './ProjectSettlementCard';
 import { AcceptanceCriteriaCard, type AcceptanceCriterionItem } from './ProjectAcceptanceCard';
 import {
-  ACCEPTANCE_STANDING_MIXED,
-  CRITERION_CHECK_FAILED,
-  CRITERION_CONFIRM,
-  CRITERION_CONFIRM_AGAIN,
-  CRITERION_CONFIRMED_BY_COORDINATOR,
-  CRITERION_RUN_CHECK_AGAIN,
-  CRITERION_STALE,
-  CRITERION_WAITS_CONFIRMATION,
-  CRITERION_WITHDRAW,
-  DONE_CARD_MOVE_TO_FOLLOW_UP,
-  DONE_CARD_OPEN,
-  LANDING_NO_CODE_TO_LAND,
-  LANDING_RAN_WITHOUT_BRANCH,
   doneFindingLine,
   projectDoneCardTally,
   type CriterionConfirmationStanding,
   type ProjectDoneDocument,
 } from '../lib/projectDone';
+
+/** The sentences as they read in English, spelled out so that a reworded catalog fails here. */
+const CRITERION_CHECK_FAILED = 'Not met · Agent check failed';
+const CRITERION_CONFIRM = 'Confirm…';
+const CRITERION_CONFIRM_AGAIN = 'Confirm again…';
+const CRITERION_CONFIRMED_BY_COORDINATOR = 'Met · confirmed by the coordinator';
+const CRITERION_RUN_CHECK_AGAIN = 'Run the check again';
+const CRITERION_STALE = 'Not met · confirmed for an earlier wording';
+const CRITERION_WAITS_CONFIRMATION = 'Waits for confirmation';
+const CRITERION_WITHDRAW = 'Withdraw';
+const DONE_CARD_MOVE_TO_FOLLOW_UP = 'Move to a follow-up…';
+const DONE_CARD_OPEN = 'Open';
+const LANDING_NO_CODE_TO_LAND = 'No code to land';
+const LANDING_RAN_WITHOUT_BRANCH = 'Ran without a branch';
 
 /**
  * The done card and the acceptance rows as the boards draw them: the decided board ③ (one blocker
@@ -205,7 +206,9 @@ describe('criteria met by confirmation, board 03', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(html).toContain(ACCEPTANCE_STANDING_MIXED.replace('{n}', '5').replace('{a}', '1').replace('{b}', '4'));
+    expect(html).toContain(
+      '5 criteria stated. 1 met by their tasks; 4 by a confirmation — from you, the coordinator, or an Agent check.',
+    );
     expect(html).toContain(CRITERION_CONFIRMED_BY_COORDINATOR);
     expect(html).toContain('“AppID shows Approved.”');
     expect(html).toContain(CRITERION_WITHDRAW);

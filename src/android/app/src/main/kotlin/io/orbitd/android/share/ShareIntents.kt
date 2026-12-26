@@ -6,6 +6,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
 import io.orbitd.android.MainActivity
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Notifications
+import io.orbitd.android.core.i18n.generated.Sessions
 
 /** What another app shared to Orbit (docs/share-to-orbit-design.md §3.2, §3.4): files and images as content URIs, and any text. */
 data class SharedItems(val uris: List<Uri>, val text: String?, val dropped: Int) {
@@ -20,22 +25,25 @@ sealed interface SharedText {
 }
 
 object ShareCopy {
-    const val TITLE = "Add to session"
-    const val CLOSE = "Close"
-    const val SEARCH = "Search sessions"
-    const val NEW_SESSION = "New session"
-    const val RECENT = "Recent"
-    const val NO_SESSIONS = "No open sessions"
-    const val NO_MATCHES = "No matching sessions"
-    const val NOTHING_SHARED = "Nothing to add: the app shared no files or text."
-    const val NO_WORKSPACE = "No workspace to start a session in"
-    const val CHOOSE_WORKSPACE = "Choose workspace"
-    const val TOO_LARGE = "Too large (max 25 MB)"
-    const val TEXT_ITEM = "Text"
-    const val LINK_ITEM = "Link"
-    const val SESSION_GONE = "That session has ended"
-    const val SESSION_GONE_DETAIL = "Your shared items are in a new session draft instead."
-    fun keptFirst(total: Int) = "Only the first ${ShareIntents.MAX_ITEMS} of $total items were added."
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    val TITLE: String get() = en.t(Common.shareAddToSession)
+    val CLOSE: String get() = en.t(Common.close)
+    val SEARCH: String get() = en.t(Common.shareSearchSessions)
+    val NEW_SESSION: String get() = en.t(Sessions.newSession)
+    val RECENT: String get() = en.t(Common.shareRecent)
+    val NO_SESSIONS: String get() = en.t(Common.shareNoOpenSessions)
+    val NO_MATCHES: String get() = en.t(Common.shareNoMatchingSessions)
+    val NOTHING_SHARED: String get() = en.t(Common.shareNothingShared)
+    val NO_WORKSPACE: String get() = en.t(Common.shareNoWorkspaceAndroid)
+    val CHOOSE_WORKSPACE: String get() = en.t(Common.shareChooseWorkspace)
+    val TOO_LARGE: String get() = en.t(Common.shareTooLarge, mapOf("mb" to 25))
+    val TEXT_ITEM: String get() = en.t(Common.shareTextItem)
+    val LINK_ITEM: String get() = en.t(Common.shareLinkItem)
+    val SESSION_GONE: String get() = en.t(Common.shareSessionGone)
+    val SESSION_GONE_DETAIL: String get() = en.t(Common.shareSessionGoneDetail)
+    fun keptFirst(total: Int, l10n: OrbitL10n = en) =
+        l10n.t(Notifications.shareKeptFirst, mapOf("max" to ShareIntents.MAX_ITEMS, "total" to total))
 }
 
 object ShareIntents {

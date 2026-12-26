@@ -13,7 +13,7 @@
  * Asserted:
  *   - the read is asked of the runner hosting the session, over its subject, naming the session, the job, the lines
  *     asked for (capped at 40) and the 8 KB cap; its answer comes back as lines, at most 40 and 8 KB, without colour
- *     codes, with the job's status and exit code;
+ *     codes, with the job's status and exit code; lines the runner folded are counted in lineCounts;
  *   - an ended job the runner no longer holds answers 404 BACKGROUND_JOB_OUTPUT_GONE;
  *   - an unknown id 404 BACKGROUND_JOB_NOT_FOUND, another owner's session 404, an old runner 409
  *     RUNNER_CANNOT_READ_JOB_OUTPUT, an offline one 503 RUNNER_OFFLINE — none of them asking the runner anything;
@@ -66,6 +66,7 @@ const unreachable = (name: string): unknown =>
 
 const RUNNING = 'bgj_7a0000000001';
 const DONE = 'bgj_7a0000000002';
+const PUSHING = 'bgj_7a000000000a';
 const NO_CONNECTION = 'bgj_7a0000000003';
 const UNSUPPORTED = 'bgj_7a0000000004';
 const TIMEOUT = 'bgj_7a0000000005';
@@ -77,6 +78,12 @@ const UNKNOWN = 'bgj_7a00000000ff';
 
 /** 60 lines in colour, as a test runner writes them, and one line far longer than the byte cap. */
 const RUNNING_OUTPUT = Array.from({ length: 60 }, (_, i) => `\x1b[1;32mok ${i + 1}\x1b[0m test ${i + 1}`).join('\n') + '\n';
+
+/** A job that wrote two lines and then 0% to 99%, one a line: the runner sends the last 38 percentages in the room the two
+ *  leave, the first of them standing for the 62 before it as well. */
+const PUSH_CONTEXT = ['pushing config...', 'pushing disk... this will take a while...'];
+const PUSH_SENT = Array.from({ length: 38 }, (_, i) => `${62 + i}%`);
+const PUSH_COUNTS = [1, 1, 63, ...Array.from({ length: 37 }, () => 1)];
 
 test('the owner reads a running job\'s newest lines from its runner; ended, unknown, old, offline and foreign are refused', {
   skip: !URL, concurrency: 1, timeout: 120_000,
@@ -112,6 +119,13 @@ test('the owner reads a running job\'s newest lines from its runner; ended, unkn
           ...base, outcome: 'BACKGROUND_JOB_TAIL_OUTCOME_OK', status: 'running', truncated: true, outputBytes: '4321',
           // A runner holds to the request's caps; this one sends more, which the route holds to them all the same.
           text: longLine ? RUNNING_OUTPUT + 'x'.repeat(10_000) + '\n' : RUNNING_OUTPUT,
+        };
+      case PUSHING:
+        // What background_owner_tail_test.go has the runner answer for this job, when the request asks it to fold.
+        assert.equal(req.foldRepeats, true, 'the runner is asked to fold');
+        return {
+          ...base, outcome: 'BACKGROUND_JOB_TAIL_OUTCOME_OK', status: 'running', outputBytes: '450',
+          text: [...PUSH_CONTEXT, ...PUSH_SENT].join('\n') + '\n', lineCounts: PUSH_COUNTS,
         };
       case NO_CONNECTION:
         return { ...base, outcome: 'BACKGROUND_JOB_TAIL_OUTCOME_NO_CONNECTION' };
@@ -209,7 +223,7 @@ test('the owner reads a running job\'s newest lines from its runner; ended, unkn
     );
     return id;
   }
-  const mine = await session(ownerId, newRunner, [RUNNING, NO_CONNECTION, UNSUPPORTED, TIMEOUT]);
+  const mine = await session(ownerId, newRunner, [RUNNING, PUSHING, NO_CONNECTION, UNSUPPORTED, TIMEOUT]);
   const onOld = await session(ownerId, oldRunner, [OLD]);
   const onOffline = await session(ownerId, offlineRunner, [OFFLINE]);
   const onUnheld = await session(ownerId, unheldRunner, [UNHELD]);
@@ -234,7 +248,7 @@ test('the owner reads a running job\'s newest lines from its runner; ended, unkn
       shellId: id, toolUseId: id, status: 'running', kind: 'job', command, outputPath: output(id), idleMs: 0,
     });
   }
-  for (const id of [RUNNING, DONE, NO_CONNECTION, UNSUPPORTED, TIMEOUT]) await launch(mine, id, 'npm test');
+  for (const id of [RUNNING, PUSHING, DONE, NO_CONNECTION, UNSUPPORTED, TIMEOUT]) await launch(mine, id, 'npm test');
   await event(mine, RunEventType.BACKGROUND_TASK, {
     shellId: DONE, toolUseId: DONE, status: 'completed', kind: 'job', command: 'npm test', output: 'ok', outputPath: output(DONE),
     exitCode: 0, summary: 'Background job completed (exit code 0)',
@@ -273,7 +287,7 @@ test('the owner reads a running job\'s newest lines from its runner; ended, unkn
   assert.equal(asked.length, 1, 'the read is asked of the runner hosting the session, once');
   assert.deepEqual(
     { ...asked[0], requestId: typeof asked[0].requestId },
-    { requestId: 'string', sessionId: mine, jobId: RUNNING, maxLines: 40, maxBytes: BG_JOB_TAIL_MAX_BYTES },
+    { requestId: 'string', sessionId: mine, jobId: RUNNING, maxLines: 40, maxBytes: BG_JOB_TAIL_MAX_BYTES, foldRepeats: true },
     'the runner is asked for at most 40 lines and 8 KB of the session\'s job',
   );
   const lines = read.body.lines as string[];
@@ -287,6 +301,8 @@ test('the owner reads a running job\'s newest lines from its runner; ended, unkn
   );
   assert.ok(!Number.isNaN(Date.parse(String(read.body.readAt))), 'readAt is a time');
 
+  assert.ok(!('lineCounts' in read.body), 'no counts from a runner that does not fold');
+
   const three = await tail(mine, RUNNING, '?lines=3');
   assert.equal(three.status, 200, JSON.stringify(three.body));
   assert.equal(asked[1].maxLines, 3, 'the lines asked for reach the runner');
@@ -299,6 +315,15 @@ test('the owner reads a running job\'s newest lines from its runner; ended, unkn
   assert.ok(Buffer.byteLength(cappedLines.join('\n'), 'utf8') <= BG_JOB_TAIL_MAX_BYTES, 'at most 8 KB in all');
   assert.deepEqual(cappedLines, ['x'.repeat(BG_JOB_TAIL_MAX_BYTES)], 'a line longer than the cap keeps its end');
 
+  const pushing = await tail(mine, PUSHING);
+  assert.equal(pushing.status, 200, JSON.stringify(pushing.body));
+  assert.deepEqual(pushing.body.lines, [...PUSH_CONTEXT, ...PUSH_SENT], 'the context and the newest percentages');
+  assert.deepEqual(pushing.body.lineCounts, PUSH_COUNTS, 'and how many lines each stands for');
+  assert.equal(pushing.body.truncated, false, 'no line is left out uncounted');
+  const newest = await tail(mine, PUSHING, '?lines=2');
+  assert.deepEqual([newest.body.lines, newest.body.lineCounts, newest.body.truncated], [['98%', '99%'], [1, 1], true],
+    'a runner that sends more than the lines asked for is held to them, with the counts of those kept');
+
   // ── what the runner and the gateway answer ──────────────────────────────────────────────────────
   await refused(mine, DONE, 404, 'BACKGROUND_JOB_OUTPUT_GONE');
   await refused(mine, NO_CONNECTION, 503, 'RUNNER_OFFLINE');
@@ -308,5 +333,5 @@ test('the owner reads a running job\'s newest lines from its runner; ended, unkn
   bus.up = false;
   await refused(mine, RUNNING, 503, 'RUNNER_LINK_UNAVAILABLE');
   bus.up = true;
-  assert.equal(asked.length, 7, 'every read that got past the refusals was asked once');
+  assert.equal(asked.length, 9, 'every read that got past the refusals was asked once');
 });

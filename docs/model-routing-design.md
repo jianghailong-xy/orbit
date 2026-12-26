@@ -578,6 +578,7 @@ interface TaskRunRoute {
 - **任务**：`modelHint` / `modelHintReason` 随任务一起返回。任务详情另带 `modelHintOptions`：按该任务 Assignee 的 runner 目录
   解析好的四档（档位、模型 label、effort），由路由器的同一份档位表算出 —— Suggested 下拉直接显示它（Codex 任务显示 Codex 的
   模型），客户端不自己维护档位表。
+  Each tier also names the `engine` its model runs on (2026-12-25): two engines can offer the same model.
 - **运行**：任务详情（`loadDetail`）的 `sessions[]` 与会话详情各带 `route`：
   `{ level, provider, model, effort, applied, escalated, reasons, policyVersion, decidedAt }`，按 `session_id` 从
   `task_route_decision` 取，没有就是 `null`。

@@ -18,7 +18,15 @@ import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.cards.OwnerRequest
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.core.cards.OwnerRequestsApi
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Server
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.landing.*
+import io.orbitd.android.i18n.LocalOrbitL10n
+import androidx.compose.runtime.CompositionLocalProvider
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.ui.OrbitTheme
@@ -313,5 +321,84 @@ class LandingPolicySettingsViewTest {
 
         assertEquals(listOf("req-lp"), appliedIds)
         compose.onNodeWithTag("owner-request:req-lp:outcome").assertTextEquals(LandingPolicyCopy.changeAppliedOutcome)
+    }
+
+    /** The section and the change card in Chinese: the catalog's `projects.landingSettings…` / `landingChange…` / `landingDiff…`. */
+    @Test fun theSectionAndTheChangeCardReadInTheReadersLanguage() = runTest {
+        val appliedIds = mutableListOf<String>()
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val transport = HttpTransport { request ->
+            val path = request.api.path.joinToString("/")
+            when {
+                request.api.path == listOf("auth", "login") ->
+                    ApiResponse(200, """{"accessToken":"a","refreshToken":"r","user":{"id":"u1","email":"a@b.c","name":"Owner"}}""".encodeToByteArray())
+                path == "owner-requests/req-lp/apply-landing-policy" -> {
+                    appliedIds += "req-lp"
+                    ApiResponse(200, """{"id":"req-lp","kind":"LANDING_POLICY_CHANGE","state":"DONE","title":"Add browser check to landing policy","createdAt":"2026-12-07T08:00:00Z"}""".encodeToByteArray())
+                }
+                else -> ApiResponse(200, "{}".encodeToByteArray())
+            }
+        }
+        val auth = AuthSession(
+            transport,
+            object : CredentialStore {
+                var saved: StoredSession? = null
+                override suspend fun load() = saved
+                override suspend fun save(session: StoredSession) { saved = session }
+                override suspend fun clear() { saved = null }
+            },
+            object : InstanceStore {
+                override suspend fun load(): String? = null
+                override suspend fun save(server: String) {}
+            },
+            object : SessionDataStore {
+                override suspend fun read(account: AccountKey, kind: DataKind, key: String): ByteArray? = null
+                override suspend fun write(account: AccountKey, kind: DataKind, key: String, bytes: ByteArray) {}
+                override suspend fun clearAll() {}
+            },
+            "test",
+        )
+        val handle = auth.login(ServerAddress.parse("https://orbit.example"), "a@b.c", "pw")
+        val store = OwnerRequestStore(auth, handle, this)
+        val req = OwnerRequest(id = "req-lp", kind = OwnerRequests.LANDING_POLICY_CHANGE, state = "PENDING",
+            title = "Update landing policy for “Billing”?", why = "UI regressions slipped past unit tests.", projectId = "p1",
+            payload = j("""{"projectId":"p1","basePolicyRevision":1,"previousPolicyText":"• Run unit tests.",
+                "proposedPolicyText":"• Run unit tests.\n• Run headless browser visual check.","proposedAuthority":"ASK_OWNER",
+                "reason":"UI regressions slipped past unit tests."}"""),
+            createdAt = "2026-12-07T08:00:00Z")
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                CompositionLocalProvider(LocalOrbitL10n provides zh) {
+                    OrbitTheme(darkTheme = false) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            LandingPolicySettingsSection(samplePolicy(), null, now, true) { null }
+                            LandingPolicyChangeCard(request = req, store = store)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("project-landing-heading").assertTextEquals(zh.t(Projects.landingSettingsSection))
+        compose.onNodeWithTag("project-landing-transport-chip", useUnmergedTree = true).assertTextEquals(zh.t(Projects.landingSettingsTransportDirectPr))
+        compose.onNodeWithTag("project-landing-policy-badge", useUnmergedTree = true).assertTextEquals(zh.t(Projects.landingSettingsYourPolicy))
+        compose.onNodeWithTag("project-landing-authority-hint").assertTextEquals(zh.t(Projects.landingSettingsAuthorityAutomaticHint))
+        compose.onNodeWithTag("project-landing-guardrails-summary", useUnmergedTree = true).assertTextEquals(zh.t(Common.none) + " ›")
+        compose.onNodeWithTag("project-landing-policy-edit").assertTextEquals(zh.t(Projects.landingSettingsEditPolicy))
+        assertTrue(confirmedStatusLine(samplePolicy(), now, zh).startsWith(zh.t(Projects.landingSettingsConfirmedAtStart)))
+        assertNotEquals(LandingPolicyCopy.sectionTitle, zh.t(Projects.landingSettingsSection))
+
+        compose.onNodeWithTag("owner-request:req-lp:kind").assertTextEquals(zh.t(Sessions.ownerRequestTagLandingPolicy))
+        compose.onNodeWithTag("owner-request:req-lp:title").assertTextEquals(zh.t(Server.ownerRequestTitleLandingPolicyChange, mapOf("project" to "Billing")))
+        compose.onNodeWithTag("owner-request:req-lp:summary").assertTextEquals(LandingPolicyDiff.let {
+            (it.of("• Run unit tests.", "• Run unit tests.\n• Run headless browser visual check.", zh) as LandingPolicyDiff.Changed).summary })
+        assertNotEquals("1 insertion in line 2", (LandingPolicyDiff.of("• Run unit tests.", "• Run unit tests.\n• Run headless browser visual check.", zh)
+            as LandingPolicyDiff.Changed).summary)
+        compose.onNodeWithTag("owner-request:req-lp:view:changes").assertTextContains(zh.t(Projects.landingChangeViewChanges))
+        compose.onNodeWithTag("owner-request:req-lp:why").assertTextEquals(zh.t(Projects.landingChangeReason, mapOf("text" to "UI regressions slipped past unit tests.")))
+        compose.onNodeWithTag("owner-request:req-lp:authority").assertTextEquals(zh.t(Projects.landingSettingsAuthorityAskOwner))
+        compose.onNodeWithTag("owner-request:req-lp:primary").assertTextEquals(zh.t(Projects.landingChangePrimary))
+        compose.onNodeWithText(zh.t(Projects.landingChangeProposedAuthorityLead)).assertExists()
     }
 }

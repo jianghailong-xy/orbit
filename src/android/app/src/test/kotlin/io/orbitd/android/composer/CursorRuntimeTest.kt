@@ -80,7 +80,7 @@ class CursorRuntimeTest {
         assertFalse(CursorRuntime.moveBlocked("cursor", talked, runner(), draft = true))
         assertFalse(CursorRuntime.moveBlocked("claude", talked, runner(), draft = false))
         assertEquals("Cursor CLI can’t carry a conversation to another account or key yet. Start a new session to use one of these.",
-            CursorRuntime.MOVE_BLOCKED_NOTE)
+            CursorRuntime.moveBlockedNote())
     }
 
     @Test fun autoIsItsCatalogueDefaultOrNoModelNamed() {
@@ -90,7 +90,7 @@ class CursorRuntimeTest {
         assertFalse(CursorRuntime.onAuto("cursor", "claude-opus-5-5"))
         assertFalse(CursorRuntime.onAuto("claude", ""))
         assertEquals("Auto picks a model for each request. Cursor doesn’t report which one it used, and Auto has no effort or context to set.",
-            CursorRuntime.AUTO_NOTE)
+            CursorRuntime.autoNote())
     }
 
     /** Default is refused and Don't Ask is enforced only in part: the shared permissionSemantics' shortNotes, as the board's subtitles
@@ -104,9 +104,9 @@ class CursorRuntimeTest {
     }
 
     @Test fun theTrayThePlaceholderAndTheContextSayWhyAsTheBoardDoes() {
-        assertEquals("Cursor CLI can’t take a message mid-turn — sending one would stop the turn. These go in order once it ends.", CursorRuntime.QUEUE_NOTE)
-        assertEquals("Reply — it goes to Cursor CLI when this turn ends…", CursorRuntime.RUNNING_PLACEHOLDER)
-        assertEquals("Cursor CLI doesn’t report how much of the window a session has used, so there is no reading to show.", CursorRuntime.CONTEXT_UNAVAILABLE)
+        assertEquals("Cursor CLI can’t take a message mid-turn — sending one would stop the turn. These go in order once it ends.", CursorRuntime.queueNote())
+        assertEquals("Reply — it goes to Cursor CLI when this turn ends…", CursorRuntime.runningPlaceholder())
+        assertEquals("Cursor CLI doesn’t report how much of the window a session has used, so there is no reading to show.", CursorRuntime.contextUnavailable())
         assertEquals("/providers/new/cursor-api", CursorRuntime.CONNECT_PATH)
     }
 }

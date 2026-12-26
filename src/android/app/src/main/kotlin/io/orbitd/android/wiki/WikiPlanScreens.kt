@@ -1,5 +1,9 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
+import io.orbitd.android.core.i18n.generated.Common
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
@@ -55,6 +59,7 @@ private val editTargetSaver = Saver<WikiPlanEditTarget?, String>(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiPlanScreen(store: WikiStore, route: OrbitRoute, data: DirectoryData, nav: WikiNav) {
+    val l10n = LocalOrbitL10n.current
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
     val now = rememberMinuteClock()
@@ -65,7 +70,7 @@ internal fun WikiPlanScreen(store: WikiStore, route: OrbitRoute, data: Directory
     var editing by rememberSaveable(stateSaver = editTargetSaver) { mutableStateOf<WikiPlanEditTarget?>(null) }
     var refused by remember { mutableStateOf<Map<String, List<WikiPlanGateError>>>(emptyMap()) }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
-    var noticeTitle by rememberSaveable { mutableStateOf(WikiCopy.planDraftFailed) }
+    var noticeTitle by rememberSaveable { mutableStateOf(WikiCopy.planDraftFailed(l10n)) }
     var refreshing by remember { mutableStateOf(false) }
     val slug = route.id.takeIf { route.destination != Destination.WIKI_PLAN }
     val index = route.wikiPart.takeIf { route.destination == Destination.WIKI_PLAN_SECTION }
@@ -80,21 +85,21 @@ internal fun WikiPlanScreen(store: WikiStore, route: OrbitRoute, data: Directory
     // MARK: the writes
 
     /** Draft plan, Start over…, or Redraft… with the owner's words. True once the server took it. */
-    suspend fun redraft(words: String?, failed: String = WikiCopy.planDraftFailed): Boolean {
+    suspend fun redraft(words: String?, failed: String = WikiCopy.planDraftFailed(l10n)): Boolean {
         val (created, refusal) = store.redraftPlan(words)
         if (refusal != null) { noticeTitle = failed; notice = refusal; return false }
-        OrbitToasts.show(if (created) WikiPlanCopy.redraftAsked else WikiPlanCopy.redraftAlready)
+        OrbitToasts.show(if (created) WikiPlanCopy.redraftAsked(l10n) else WikiPlanCopy.redraftAlready(l10n))
         return true
     }
     suspend fun confirm(version: Int) {
         when (val answer = store.confirmPlan(version)) {
             is WikiStore.PlanWrite.Done -> {
-                OrbitToasts.show(WikiPlanCopy.confirmed(answer.version))
+                OrbitToasts.show(WikiPlanCopy.confirmed(answer.version, l10n = l10n))
                 if (route.wikiVersion != null && slug == null) nav.replace(OrbitRoute(Destination.WIKI_PLAN))
             }
-            is WikiStore.PlanWrite.Refused -> { noticeTitle = WikiCopy.planConfirmFailed; notice = answer.errors.joinToString("\n") { "${it.path} ${it.message}" } }
-            is WikiStore.PlanWrite.Failed -> { noticeTitle = WikiCopy.planConfirmFailed; notice = answer.message }
-            is WikiStore.PlanWrite.AcceptedNotConfirmed -> { noticeTitle = WikiCopy.planConfirmFailed; notice = WikiPlanCopy.acceptedNotConfirmed(answer.version, answer.why) }
+            is WikiStore.PlanWrite.Refused -> { noticeTitle = WikiCopy.planConfirmFailed(l10n); notice = answer.errors.joinToString("\n") { "${it.path} ${it.message}" } }
+            is WikiStore.PlanWrite.Failed -> { noticeTitle = WikiCopy.planConfirmFailed(l10n); notice = answer.message }
+            is WikiStore.PlanWrite.AcceptedNotConfirmed -> { noticeTitle = WikiCopy.planConfirmFailed(l10n); notice = WikiPlanCopy.acceptedNotConfirmed(answer.version, answer.why, l10n = l10n) }
         }
     }
     /** Accept: with no other draft waiting, one press accepts and confirms — two requests, the second only once the gate
@@ -106,26 +111,26 @@ internal fun WikiPlanScreen(store: WikiStore, route: OrbitRoute, data: Directory
         val (accepted, confirmed) = store.acceptPlanProposal(proposal.id, WikiPlanLogic.acceptConfirms(plan) && !edit)
         when (accepted) {
             is WikiStore.PlanWrite.Done -> {
-                OrbitToasts.show(if (confirmed) WikiPlanCopy.confirmed(accepted.version) else WikiPlanCopy.changeAdded(accepted.version))
+                OrbitToasts.show(if (confirmed) WikiPlanCopy.confirmed(accepted.version, l10n = l10n) else WikiPlanCopy.changeAdded(accepted.version, l10n = l10n))
                 if (route.wikiVersion != null && slug == null) nav.replace(OrbitRoute(Destination.WIKI_PLAN))
                 if (edit) proposal.change?.doc?.slug?.let { editing = WikiPlanEditTarget(it, null) }
             }
             is WikiStore.PlanWrite.Refused -> refused = refused + (proposal.id to accepted.errors)
-            is WikiStore.PlanWrite.Failed -> { noticeTitle = if (edit) WikiCopy.changeEditFailed else WikiCopy.changeAcceptFailed; notice = accepted.message }
+            is WikiStore.PlanWrite.Failed -> { noticeTitle = if (edit) WikiCopy.changeEditFailed(l10n) else WikiCopy.changeAcceptFailed(l10n); notice = accepted.message }
             // The change is in a draft that is now waiting on the owner; the plan page shows it with its Confirm.
-            is WikiStore.PlanWrite.AcceptedNotConfirmed -> { noticeTitle = WikiCopy.planConfirmFailed; notice = WikiPlanCopy.acceptedNotConfirmed(accepted.version, accepted.why) }
+            is WikiStore.PlanWrite.AcceptedNotConfirmed -> { noticeTitle = WikiCopy.planConfirmFailed(l10n); notice = WikiPlanCopy.acceptedNotConfirmed(accepted.version, accepted.why, l10n = l10n) }
         }
     }
     suspend fun reject(proposal: WikiPlanProposal) {
         val message = store.rejectPlanProposal(proposal.id)
-        if (message != null) { noticeTitle = WikiCopy.changeRejectFailed; notice = message } else OrbitToasts.show(WikiPlanCopy.changeRejected)
+        if (message != null) { noticeTitle = WikiCopy.changeRejectFailed(l10n); notice = message } else OrbitToasts.show(WikiPlanCopy.changeRejected(l10n))
     }
     /** An edit, in the draft's shape. Null once the server took it, else what to show in the sheet. */
     suspend fun save(body: JsonObject): List<String>? = when (val answer = store.editPlan(body)) {
-        is WikiStore.PlanWrite.Done -> { OrbitToasts.show(WikiPlanCopy.draftSaved(answer.version)); null }
+        is WikiStore.PlanWrite.Done -> { OrbitToasts.show(WikiPlanCopy.draftSaved(answer.version, l10n = l10n)); null }
         is WikiStore.PlanWrite.Refused -> answer.errors.map { "${it.path} ${it.message}" }
         is WikiStore.PlanWrite.Failed -> listOf(answer.message)
-        is WikiStore.PlanWrite.AcceptedNotConfirmed -> listOf(WikiPlanCopy.acceptedNotConfirmed(answer.version, answer.why))
+        is WikiStore.PlanWrite.AcceptedNotConfirmed -> listOf(WikiPlanCopy.acceptedNotConfirmed(answer.version, answer.why, l10n = l10n))
     }
 
     val actions = WikiPlanActions(
@@ -162,28 +167,28 @@ internal fun WikiPlanScreen(store: WikiStore, route: OrbitRoute, data: Directory
                                 WikiPlanLogic.newest(plan)?.version == shown.version && doc.stored != null
                             if (index != null) {
                                 if (index in doc.sections.indices) WikiPlanSectionPage(route, shown, doc, index, canEdit, actions)
-                                else PlanPlaceholder(route, "wiki-plan-unavailable") { StatusMessage(WikiPlanCopy.title, "That section is not in this document.") }
+                                else PlanPlaceholder(route, "wiki-plan-unavailable") { StatusMessage(WikiPlanCopy.title(l10n), l10n.t(Wiki.sectionNotInDoc)) }
                             } else WikiPlanDocPage(route, shown, doc, canEdit, actions)
                         }
-                        shown == null -> PlanPlaceholder(route, "wiki-plan-loading") { LoadingMessage("Loading…") }
+                        shown == null -> PlanPlaceholder(route, "wiki-plan-loading") { LoadingMessage(l10n.t(Common.loading)) }
                         else -> PlanPlaceholder(route, "wiki-plan-unavailable") {
-                            StatusMessage(WikiPlanCopy.title, "That document is not in this version of the plan.")
+                            StatusMessage(WikiPlanCopy.title(l10n), l10n.t(Wiki.docNotInPlanVersion))
                         }
                     }
                 } else {
                     val inForce = shown?.status == WikiPlanLogic.ShownStatus.CONFIRMED && plan.confirmed?.version == shown.version
                     val card = WikiPlanLogic.jobCard(plan.job, now, runnerOnline,
-                        WikiPlanLogic.failedJob(plan)?.let { it to plan }, inForce, state.docsDirectory)
+                        WikiPlanLogic.failedJob(plan)?.let { it to plan }, inForce, state.docsDirectory, l10n = l10n)
                     val rows = WikiPlanLogic.versionRows(state.planVersions)
                     WikiPlanPage(route, plan, shown, shown?.let { WikiPlanLogic.base(it, plan) }, rows, card, planWritten(state),
                         now, state.busy, refused, actions)
                 }
             }
-            state.planMissing -> PlanPlaceholder(route, "wiki-plan-missing") { StatusMessage(WikiPlanCopy.title, WikiPlanCopy.none) }
+            state.planMissing -> PlanPlaceholder(route, "wiki-plan-missing") { StatusMessage(WikiPlanCopy.title(l10n), WikiPlanCopy.none(l10n)) }
             state.planState.lastLoadFailed -> PlanPlaceholder(route, "wiki-plan-failed") {
-                StatusMessage("The plan couldn't be loaded", "Check the connection, then try again.") { scope.launch { store.loadPlan() } }
+                StatusMessage(l10n.t(Wiki.planLoadFailedTitle), l10n.t(Wiki.checkConnection)) { scope.launch { store.loadPlan() } }
             }
-            else -> PlanPlaceholder(route, "wiki-plan-loading") { LoadingMessage("Loading…") }
+            else -> PlanPlaceholder(route, "wiki-plan-loading") { LoadingMessage(l10n.t(Common.loading)) }
         }
     }
 
@@ -193,17 +198,17 @@ internal fun WikiPlanScreen(store: WikiStore, route: OrbitRoute, data: Directory
     if (redrafting) state.plan?.let { plan ->
         val newest = WikiPlanLogic.newest(plan)
         val protectedDocs = newest?.let { version -> WikiPlanLogic.fromVersion(version).docs.filter { it.protected }.map { it.number } }.orEmpty()
-        WikiPlanRedraftSheet(plan, WikiPlanCopy.redraftNote(newest?.let { it.version to (it.status == "confirmed") }), protectedDocs, state.busy,
-            close = { redrafting = false }) { words -> redraft(words, WikiCopy.planRedraftFailed) }
+        WikiPlanRedraftSheet(plan, WikiPlanCopy.redraftNote(newest?.let { it.version to (it.status == "confirmed") }, l10n = l10n), protectedDocs, state.busy,
+            close = { redrafting = false }) { words -> redraft(words, WikiCopy.planRedraftFailed(l10n)) }
     }
     startingOver?.let { version ->
-        AlertDialog(onDismissRequest = { startingOver = null }, title = { Text(WikiPlanCopy.startOverTitle) },
-            text = { Text(WikiPlanCopy.startOverText(version)) },
-            dismissButton = { TextButton(onClick = { startingOver = null }, modifier = Modifier.testTag("wiki-plan-start-over-cancel")) { Text(WikiPlanCopy.cancel) } },
+        AlertDialog(onDismissRequest = { startingOver = null }, title = { Text(WikiPlanCopy.startOverTitle(l10n)) },
+            text = { Text(WikiPlanCopy.startOverText(version, l10n = l10n)) },
+            dismissButton = { TextButton(onClick = { startingOver = null }, modifier = Modifier.testTag("wiki-plan-start-over-cancel")) { Text(WikiPlanCopy.cancel(l10n)) } },
             confirmButton = { TextButton(onClick = {
                 startingOver = null
-                scope.launch { redraft(null, WikiCopy.planRedraftFailed) }
-            }, modifier = Modifier.testTag("wiki-plan-start-over-go")) { Text(WikiPlanCopy.startOverGo) } })
+                scope.launch { redraft(null, WikiCopy.planRedraftFailed(l10n)) }
+            }, modifier = Modifier.testTag("wiki-plan-start-over-go")) { Text(WikiPlanCopy.startOverGo(l10n)) } })
     }
     // Edit a document, or one of its sections, of the newest version — the draft waiting, else the one in force.
     editing?.let { target ->

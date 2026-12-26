@@ -5,6 +5,9 @@ import io.orbitd.android.core.cards.BgJob
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.OwnerChatReply
 import io.orbitd.android.core.cards.ToolReceiptLinks
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.navigation.ObjectId
@@ -438,6 +441,7 @@ internal class EngineReading(events: List<RunEvent>) {
  * A failure of the connection — Cloudflare's block page, a dropped socket — carries the same prefix but is not
  * one: the credentials are intact and it clears on its own, so it is excluded here and retried instead. */
 internal object EngineAuth {
+    private val en = OrbitL10n(UiLanguage.EN)
     const val PROBE_WAIT_MS = 45_000L
     private val NOT_SIGNED_IN = Regex("\\bnot signed in\\b", RegexOption.IGNORE_CASE)
 
@@ -459,15 +463,17 @@ internal object EngineAuth {
         return health.string("auth")
     }
 
-    fun signedInTitle(engineDisplayName: String, accountLabel: String? = null, runnerName: String? = null): String {
-        val acct = accountLabel?.takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
-        val machine = runnerName?.takeIf { it.isNotEmpty() }?.let { " on “$it”" }.orEmpty()
-        return "Signed in to $engineDisplayName$acct$machine"
+    fun signedInTitle(engineDisplayName: String, accountLabel: String? = null, runnerName: String? = null, l10n: OrbitL10n = en): String {
+        val key = when {
+            accountLabel.isNullOrEmpty() -> if (runnerName.isNullOrEmpty()) Sessions.transcriptSignedInTo else Sessions.transcriptSignedInToOn
+            runnerName.isNullOrEmpty() -> Sessions.transcriptSignedInToAccount
+            else -> Sessions.transcriptSignedInToAccountOn
+        }
+        return l10n.t(key, mapOf("engine" to engineDisplayName, "account" to accountLabel.orEmpty(), "machine" to runnerName.orEmpty()))
     }
 
-    fun signedInBody(continues: Boolean): String =
-        if (continues) "This runner is ready — nothing to re-send, so continue where it left off."
-        else "This runner is ready."
+    fun signedInBody(continues: Boolean, l10n: OrbitL10n = en): String =
+        l10n.t(if (continues) Sessions.transcriptRunnerReadyContinue else Sessions.transcriptRunnerReady)
 
     fun isReauthenticated(
         failedIsLoginEngine: Boolean,

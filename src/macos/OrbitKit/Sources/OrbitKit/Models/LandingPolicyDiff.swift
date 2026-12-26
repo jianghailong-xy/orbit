@@ -138,8 +138,11 @@ public enum LandingPolicyDiff: Equatable, Sendable {
     }
 
     /// `a`, `a and b`, `a, b and c`.
-    private static func listed(_ parts: [String]) -> String {
-        parts.count == 1 ? parts[0] : "\(parts.dropLast().joined(separator: ", ")) and \(parts[parts.count - 1])"
+    private static func listed(_ parts: [String], l10n: OrbitL10n) -> String {
+        parts.count == 1 ? parts[0] : l10n.t(OrbitL10n.Projects.landingDiffAnd, [
+            "first": .text(parts.dropLast().joined(separator: l10n.t(OrbitL10n.Projects.landingDiffComma))),
+            "last": .text(parts[parts.count - 1]),
+        ])
     }
 
     private static func unique<T: Hashable>(_ items: [T]) -> [T] {
@@ -147,30 +150,36 @@ public enum LandingPolicyDiff: Equatable, Sendable {
         return items.filter { seen.insert($0).inserted }
     }
 
-    private static func summary(_ hunks: [[Op]], labels: [String?], hasMarkers: Bool, places: [Place]) -> String {
+    private static func summary(_ hunks: [[Op]], labels: [String?], hasMarkers: Bool, places: [Place], l10n: OrbitL10n) -> String {
+        typealias PK = OrbitL10n.Projects
+        let comma = l10n.t(PK.landingDiffComma)
         let what: String
         if hunks.count == 1 {
             let ops = hunks[0]
-            what = ops.contains(.inserted) && ops.contains(.removed) ? "1 replacement"
-                : ops.contains(.inserted) ? "1 insertion" : "1 removal"
+            what = l10n.t(ops.contains(.inserted) && ops.contains(.removed) ? PK.landingDiffReplacement
+                : ops.contains(.inserted) ? PK.landingDiffInsertion : PK.landingDiffRemoval)
         } else {
-            what = "\(hunks.count) changes"
+            what = l10n.t(PK.landingDiffChanges, ["count": .number(hunks.count)])
         }
         guard hasMarkers else {
             if places.isEmpty { return what }
-            let headings = unique(places.compactMap { if case .heading(let h) = $0 { return "\u{201C}\(h)\u{201D}" } else { return nil } })
+            let headings = unique(places.compactMap { place -> String? in
+                if case .heading(let h) = place { return l10n.t(PK.landingDiffHeading, ["heading": .text(h)]) } else { return nil }
+            })
             let lines = unique(places.compactMap { if case .line(let n) = $0 { return n } else { return nil } })
             let parts = lines.isEmpty ? headings
-                : headings + ["\(lines.count == 1 ? "line" : "lines") \(lines.map(String.init).joined(separator: ", "))"]
-            return "\(what) in \(listed(parts))"
+                : headings + [l10n.t(lines.count == 1 ? PK.landingDiffLine : PK.landingDiffLines,
+                                     ["list": .text(lines.map(String.init).joined(separator: comma))])]
+            return l10n.t(PK.landingDiffIn, ["what": .text(what), "where": .text(listed(parts, l10n: l10n))])
         }
         var parts: [String] = []
-        if labels.contains(where: { $0 == nil }) { parts.append("the opening") }
+        if labels.contains(where: { $0 == nil }) { parts.append(l10n.t(PK.landingDiffOpening)) }
         let numbered = labels.compactMap { $0 }
         if !numbered.isEmpty {
-            parts.append("\(numbered.count == 1 ? "clause" : "clauses") \(numbered.joined(separator: ", "))")
+            parts.append(l10n.t(numbered.count == 1 ? PK.landingDiffClause : PK.landingDiffClauses,
+                                ["list": .text(numbered.joined(separator: comma))]))
         }
-        return "\(what) in \(parts.joined(separator: " and "))"
+        return l10n.t(PK.landingDiffIn, ["what": .text(what), "where": .text(listed(parts, l10n: l10n))])
     }
 
     /// A clause's steps with each long stretch of kept tokens cut down to the context beside its changes.
@@ -201,7 +210,7 @@ public enum LandingPolicyDiff: Equatable, Sendable {
         return out
     }
 
-    public static func of(previous: String, proposed: String) -> LandingPolicyDiff {
+    public static func of(previous: String, proposed: String, l10n: OrbitL10n = OrbitL10n(.en)) -> LandingPolicyDiff {
         if previous.utf16.allSatisfy(isBlank) { return .first }
         let steps = script(tokenize(previous), tokenize(proposed))
 
@@ -266,7 +275,7 @@ public enum LandingPolicyDiff: Equatable, Sendable {
             return Clause(label: clause.label,
                           runs: runs.map { Run(op: $0.op, text: String(decoding: $0.text, as: UTF16.self)) })
         }
-        return .changed(summary: summary(hunks, labels: changed.map(\.label), hasMarkers: hasMarkers, places: places),
+        return .changed(summary: summary(hunks, labels: changed.map(\.label), hasMarkers: hasMarkers, places: places, l10n: l10n),
                         clauses: shown)
     }
 }

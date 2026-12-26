@@ -67,7 +67,9 @@ final class ScheduledRunCardTests: XCTestCase {
                                                             reading: "v1.0.0", held: "2h"))
         XCTAssertEqual(card.lastRun, ScheduledRunCard.LastRun(state: .noChange, date: "2026-12-05"))
         XCTAssertNil(card.note)
-        XCTAssertEqual(ScheduledRunCardCopy.heading(card), ScheduledRunCardCopy.firedLabel)
+        XCTAssertEqual(ScheduledRunCardCopy.heading(card), OrbitL10n(.en).t(ScheduledRunCardCopy.firedLabel))
+        XCTAssertEqual(ScheduledRunCardCopy.heading(card), "Condition run started")
+        XCTAssertEqual(ScheduledRunCardCopy.heading(card, l10n: OrbitL10n(.zhHans)), "条件触发的运行已开始")
     }
 
     /// The web reader's three checks (`parseScheduledRunOpening`): a payload missing the run's
@@ -98,7 +100,9 @@ final class ScheduledRunCardTests: XCTestCase {
             """)))
         XCTAssertNil(card.scheduleId)
         XCTAssertNil(card.lastRun)
-        XCTAssertEqual(ScheduledRunCardCopy.lastRunLine(card), ScheduledRunCardCopy.firstRun)
+        XCTAssertEqual(ScheduledRunCardCopy.lastRunLine(card), OrbitL10n(.en).t(ScheduledRunCardCopy.firstRun))
+        XCTAssertEqual(ScheduledRunCardCopy.lastRunLine(card), "None, this is the first")
+        XCTAssertEqual(ScheduledRunCardCopy.lastRunLine(card, l10n: OrbitL10n(.zhHans)), "无，这是第一次")
     }
 
     // MARK: the words over the card

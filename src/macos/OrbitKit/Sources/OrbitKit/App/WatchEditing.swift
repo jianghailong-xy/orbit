@@ -31,12 +31,10 @@ public enum WatchEditing {
     /// "Expires in" choices, in seconds, counted from when the watch is made.
     public static let deadlineChoices: [Int] = [3_600, 21_600, 86_400, 259_200, 604_800, 2_592_000]
 
-    public static func deadlineTitle(_ seconds: Int) -> String {
+    public static func deadlineTitle(_ seconds: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if seconds % 86_400 == 0 {
-            let days = seconds / 86_400
-            return days == 1 ? "1 day" : "\(days) days"
+            return l10n.t(OrbitL10n.Projects.watchTtlDays, ["count": .number(seconds / 86_400)])
         }
-        let hours = seconds / 3_600
-        return hours == 1 ? "1 hour" : "\(hours) hours"
+        return l10n.t(OrbitL10n.Projects.watchTtlHours, ["count": .number(seconds / 3_600)])
     }
 }

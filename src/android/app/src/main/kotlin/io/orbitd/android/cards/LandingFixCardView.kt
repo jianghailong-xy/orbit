@@ -35,8 +35,9 @@ import io.orbitd.android.attachments.ImageViewer
 import io.orbitd.android.attachments.ImageViewerPage
 import io.orbitd.android.attachments.decodeAttachmentImage
 import io.orbitd.android.core.cards.*
-import io.orbitd.android.core.landing.LandingCandidateCopy
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.net.ApiRequest
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.reader.AgentTone
 import io.orbitd.android.reader.LandingFix
@@ -58,6 +59,8 @@ import kotlinx.serialization.json.JsonObject
 @Composable
 internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?) {
     val turn = remember(card.key) { LandingFixTurns.parse(card.source.text("text")) } ?: return
+    val l10n = LocalOrbitL10n.current
+    val words = remember(l10n.language) { LandingFixWords(l10n) }
     val key = card.key
     val tone = LocalOrbitColors.current.needsYou
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -68,27 +71,27 @@ internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?) {
             .padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(14.dp), tint = tone)
-                Text(LandingFixCopy.FROM_ORBIT_LANDING.uppercase(), Modifier.weight(1f).testTag("$key:head"),
+                Text(l10n.t(Projects.landingFixFromOrbitLanding), Modifier.weight(1f).testTag("$key:head"),
                     style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = tone, maxLines = 1)
                 Text(
                     when (turn.state) {
-                        "CONFLICT" -> LandingFixCopy.CONFLICT
-                        "AGENT_CHECK_FAILED" -> "Agent check failed"
-                        else -> LandingFixCopy.CHECK_FAILED
+                        "CONFLICT" -> words.CONFLICT
+                        "AGENT_CHECK_FAILED" -> words.AGENT_CHECK_FAILED
+                        else -> words.CHECK_FAILED
                     },
                     Modifier.testTag("$key:kind")
                         .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(50)).border(1.dp, tone.copy(alpha = 0.35f), RoundedCornerShape(50))
                         .padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = tone, maxLines = 1,
                 )
             }
-            Text(LandingFixCopy.couldNotLand(turn.target), Modifier.testTag("$key:title"), style = MaterialTheme.typography.titleSmall,
+            Text(words.couldNotLand(turn.target), Modifier.testTag("$key:title"), style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold)
             val code = SpanStyle(fontFamily = FontFamily.Monospace, background = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f))
             Text(buildAnnotatedString {
-                append(LandingFixTurns.sentence(turn))
-                turn.targetSha?.let { append(" at "); withStyle(code) { append(" $it ") } }
-                append(". ")
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(LandingFixCopy.NOTHING_WAS_PUSHED) }
+                append(LandingFixTurns.sentence(turn, l10n))
+                turn.targetSha?.let { append(l10n.t(Projects.landingFixAt)); withStyle(code) { append(" $it ") } }
+                append(l10n.t(Projects.landingFixSentenceEnd) + " ")
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(words.NOTHING_WAS_PUSHED) }
             }, Modifier.testTag("$key:sentence"), style = MaterialTheme.typography.bodyMedium)
             if (turn.agentChecks.isNotEmpty()) {
                 Column(
@@ -108,7 +111,7 @@ internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?) {
                         ) {
                             Text("✕", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.error)
                             Text(
-                                LandingCandidateCopy.badgeAgent,
+                                l10n.t(Projects.landingCardAgentBadge),
                                 Modifier
                                     .background(AgentTone.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
                                     .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -136,12 +139,12 @@ internal fun LandingFixCardView(card: InteractionCard, event: RunEvent?) {
                 turn.steps.forEachIndexed { index, step ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("${index + 1}.", style = MaterialTheme.typography.bodyMedium)
-                        Text(LandingFixTurns.step(turn, step), style = MaterialTheme.typography.bodyMedium)
+                        Text(LandingFixTurns.step(turn, step, l10n), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
             HorizontalDivider(color = tone.copy(alpha = 0.25f))
-            Text(LandingFixCopy.footer(turn.targetWords), Modifier.testTag("$key:foot"),
+            Text(words.footer(turn.targetWords(l10n)), Modifier.testTag("$key:foot"),
                 style = MaterialTheme.typography.bodySmall, color = secondary)
         }
         landing?.let { LandingAgainLine(it, event, key) }
@@ -166,6 +169,7 @@ private fun LandingAgainLine(landingId: String, event: RunEvent?, key: String) {
         catch (_: Exception) { }
     }
     val sha = LandingFix.fixLandingAgain(LandingSessionModel.view(detail), resources?.sessionId, event?.ts) ?: return
+    val line = LandingFixWords(LocalOrbitL10n.current).landingAgain(sha)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(Modifier.background(muted.copy(alpha = 0.1f), CircleShape)
@@ -173,9 +177,9 @@ private fun LandingAgainLine(landingId: String, event: RunEvent?, key: String) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
             Text(buildAnnotatedString {
-                append(LandingFixCopy.landingAgain(sha).substringBefore(sha))
+                append(line.substringBefore(sha))
                 withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface)) { append(sha) }
-                append(LandingFixCopy.landingAgain(sha).substringAfter(sha))
+                append(line.substringAfter(sha))
             }, style = MaterialTheme.typography.bodySmall, color = muted)
         }
     }
@@ -187,6 +191,7 @@ private fun LandingFixEvidenceStrip(files: List<LandingFixEvidenceFile>, key: St
     val resources = LocalReaderResources.current
     val danger = MaterialTheme.colorScheme.error
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
     Column(
         Modifier.fillMaxWidth().testTag("$key:evidence"),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -236,7 +241,7 @@ private fun LandingFixEvidenceStrip(files: List<LandingFixEvidenceFile>, key: St
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    listOfNotNull(file.label, "Attached to fix turn · ${file.stepName}").joinToString(" · "),
+                    listOfNotNull(file.label, l10n.t(Projects.landingFixAttachedToFixTurn, mapOf("step" to file.stepName))).joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = muted,
                     maxLines = 2,

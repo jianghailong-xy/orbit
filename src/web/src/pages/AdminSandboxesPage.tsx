@@ -7,6 +7,7 @@ import { Button } from '../components/ui/Button';
 import { NumberInput } from '../components/ui/NumberInput';
 import { Spinner } from '../components/ui/Spinner';
 import { Switch } from '../components/ui/Switch';
+import { englishTranslator, useLocale, type Translator } from '../lib/locale';
 import { formatPublicUntil } from '../lib/sandboxRows';
 import { useToast } from '../lib/toast';
 
@@ -23,19 +24,32 @@ export const adminPublicPreviewsQuery = () =>
     queryFn: () => listAdminPublicPreviews(),
   });
 
-export const LARGEST_SANDBOX_LABEL = 'Largest sandbox (CPU cores)';
+export const LARGEST_SANDBOX_LABEL = englishTranslator.t('admin.sandboxesLargestLabel');
 
 /** "16 cores", "1 core", "0.5 cores". */
-const cores = (cpu: number): string => (cpu === 1 ? '1 core' : `${cpu} cores`);
+const cores = (cpu: number, t: Translator['t'] = englishTranslator.t): string =>
+  Number.isInteger(cpu) ? t('admin.sandboxesCoresCount', { count: cpu }) : t('admin.sandboxesCoresDecimal', { cores: String(cpu) });
 
 /** What the limit in the field means: the memory and disk that come with it, or that nothing but the cluster bounds a sandbox. */
-export function largestSandboxText(largestCpu: number | null, memoryGiBPerCore: number, diskGiBPerCore: number): string {
-  const ratio = `Memory follows CPU at ${memoryGiBPerCore} GiB per core, and disk at ${diskGiBPerCore} GiB per core`;
+export function largestSandboxText(
+  largestCpu: number | null,
+  memoryGiBPerCore: number,
+  diskGiBPerCore: number,
+  t: Translator['t'] = englishTranslator.t,
+): string {
   if (largestCpu === null) {
-    return `No limit: a sandbox may ask for as much CPU as the cluster's quota has room for. ${ratio}.`;
+    return t('admin.sandboxesLargestUnlimitedDesc', {
+      memoryGiB: String(memoryGiBPerCore),
+      diskGiB: String(diskGiBPerCore),
+    });
   }
-  return `The most CPU one sandbox may ask for, in steps of 0.5. ${ratio}, so a sandbox of ${cores(largestCpu)} has `
-    + `${largestCpu * memoryGiBPerCore} GiB of memory and a ${Math.ceil(largestCpu * diskGiBPerCore)} GiB disk. Leave it empty for no limit.`;
+  return t('admin.sandboxesLargestLimitedDesc', {
+    memoryGiB: String(memoryGiBPerCore),
+    diskGiB: String(diskGiBPerCore),
+    cores: cores(largestCpu, t),
+    memoryTotal: String(largestCpu * memoryGiBPerCore),
+    diskTotal: String(Math.ceil(largestCpu * diskGiBPerCore)),
+  });
 }
 
 /**
@@ -43,6 +57,7 @@ export function largestSandboxText(largestCpu: number | null, memoryGiBPerCore: 
  * 16 until an administrator changes it; an empty field is no limit. It holds from the next create and the next wake.
  */
 export function AdminSandboxesPage() {
+  const { t, resolved: locale } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const settings = useQuery(sandboxAdminQuery());
@@ -59,33 +74,39 @@ export function AdminSandboxesPage() {
       setDraft(undefined);
       setPublicDraft(undefined);
       if (sent.largestCpu !== undefined && sent.publicPreviews === undefined) {
-        message.success(saved.largestCpu === null ? 'No limit on a sandbox’s size' : `Largest sandbox set to ${cores(saved.largestCpu)}`);
+        message.success(
+          saved.largestCpu === null
+            ? t('admin.sandboxesNoLimitSaved')
+            : t('admin.sandboxesLargestSaved', { cores: cores(saved.largestCpu, t) }),
+        );
       } else if (sent.publicPreviews !== undefined && sent.largestCpu === undefined) {
-        message.success(saved.publicPreviews ? 'Public previews turned on' : 'Public previews turned off');
+        message.success(
+          t(saved.publicPreviews ? 'admin.sandboxesPublicPreviewsSavedOn' : 'admin.sandboxesPublicPreviewsSavedOff'),
+        );
       } else {
-        message.success('Sandbox settings saved');
+        message.success(t('admin.sandboxesSettingsSaved'));
       }
     },
-    onError: (e: Error) => message.error("Couldn't change the setting", e.message),
+    onError: (e: Error) => message.error(t('admin.couldNotChangeSetting'), e.message),
   });
   const revoke = useMutation({
     mutationFn: (id: string) => revokeAdminPreview(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminPublicPreviewsQuery().queryKey });
-      message.success('Public preview revoked');
+      message.success(t('admin.sandboxesPreviewRevoked'));
     },
-    onError: (e: Error) => message.error("Couldn't revoke the preview", e.message),
+    onError: (e: Error) => message.error(t('admin.sandboxesPreviewRevokeError'), e.message),
   });
 
   if (settings.isPending || settings.isError) {
     return (
       <div className="settings-page">
-        <SettingsHeader title="Sandboxes" description="How large an Orbit Cloud sandbox may be on this server." />
+        <SettingsHeader title={t('admin.navSandboxes')} description={t('admin.sandboxesDesc')} />
         {settings.isPending ? (
           <Spinner />
         ) : (
           <p className="admin-signin-error" role="alert">
-            Couldn’t load the sandbox settings: {settings.error.message}
+            {t('admin.sandboxesLoadError', { error: settings.error.message })}
           </p>
         )}
       </div>
@@ -110,28 +131,28 @@ export function AdminSandboxesPage() {
   return (
     <div className="settings-page settings-page--wide">
       <form className="admin-form" onSubmit={submit}>
-        <SettingsHeader title="Sandboxes" description="How large an Orbit Cloud sandbox may be on this server." />
+        <SettingsHeader title={t('admin.navSandboxes')} description={t('admin.sandboxesDesc')} />
         <SettingsCard>
           <SettingsRow
-            title={<label htmlFor={fieldId}>{LARGEST_SANDBOX_LABEL}</label>}
-            description={largestSandboxText(largestCpu, settings.data.memoryGiBPerCore, settings.data.diskGiBPerCore)}
+            title={<label htmlFor={fieldId}>{t('admin.sandboxesLargestLabel')}</label>}
+            description={largestSandboxText(largestCpu, settings.data.memoryGiBPerCore, settings.data.diskGiBPerCore, t)}
             control={
               <NumberInput
                 id={fieldId}
                 value={largestCpu}
                 min={0.5}
-                placeholder="No limit"
+                placeholder={t('admin.sandboxesNoLimit')}
                 style={{ width: 120 }}
                 onValueChange={setDraft}
               />
             }
           />
           <SettingsRow
-            title="Public previews"
-            description="Allow account owners to approve public preview URLs for their sandboxes. Off by default; turning it off disables public access immediately."
+            title={t('admin.sandboxesPublicPreviewsLabel')}
+            description={t('admin.sandboxesPublicPreviewsDesc')}
             control={
               <Switch
-                aria-label="Public previews"
+                aria-label={t('admin.sandboxesPublicPreviewsLabel')}
                 checked={publicPreviews}
                 onCheckedChange={setPublicDraft}
               />
@@ -140,12 +161,12 @@ export function AdminSandboxesPage() {
         </SettingsCard>
         <div className="admin-form-actions">
           <Button variant="primary" type="submit" disabled={!changed} loading={save.isPending}>
-            Save
+            {t('common.save')}
           </Button>
         </div>
       </form>
 
-      <SettingsSection title="Active public routes">
+      <SettingsSection title={t('admin.sandboxesActivePublicRoutes')}>
         <SettingsCard>
           {previews.isPending ? (
             <div className="settings-row settings-empty">
@@ -153,18 +174,18 @@ export function AdminSandboxesPage() {
             </div>
           ) : previews.isError ? (
             <div className="settings-row settings-empty">
-              Couldn’t load active public routes: {previews.error.message}
+              {t('admin.sandboxesActivePublicRoutesLoadError', { error: previews.error.message })}
             </div>
           ) : routes.length === 0 ? (
-            <div className="settings-row settings-empty">No active public routes.</div>
+            <div className="settings-row settings-empty">{t('admin.sandboxesActivePublicRoutesEmpty')}</div>
           ) : (
             <table className="admin-previews-table">
               <thead>
                 <tr>
-                  <th>Host</th>
-                  <th>Port</th>
-                  <th>Owner</th>
-                  <th>Public until</th>
+                  <th>{t('admin.sandboxesColHost')}</th>
+                  <th>{t('admin.sandboxesColPort')}</th>
+                  <th>{t('admin.sandboxesColOwner')}</th>
+                  <th>{t('admin.sandboxesColPublicUntil')}</th>
                   <th />
                 </tr>
               </thead>
@@ -174,7 +195,7 @@ export function AdminSandboxesPage() {
                     <td>{route.host}</td>
                     <td>{route.port}</td>
                     <td>{route.ownerEmail}</td>
-                    <td>{formatPublicUntil(route.publicUntil)}</td>
+                    <td>{formatPublicUntil(route.publicUntil, locale)}</td>
                     <td>
                       <Button
                         size="small"
@@ -182,7 +203,7 @@ export function AdminSandboxesPage() {
                         loading={revoke.isPending && revoke.variables === route.id}
                         onClick={() => revoke.mutate(route.id)}
                       >
-                        Revoke
+                        {t('admin.sandboxesRevoke')}
                       </Button>
                     </td>
                   </tr>

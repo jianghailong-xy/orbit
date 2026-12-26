@@ -1,5 +1,8 @@
 package io.orbitd.android.watch
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -10,6 +13,8 @@ import java.time.Instant
  * cannot drift into different sentences about one wait. The OrbitKit parts that read the web's source files are
  * left to OrbitKit; this holds the same words through the shared fixture, and the strip's fixed words to theirs. */
 class WatchStripCopyParityTest {
+    private val en = OrbitL10n(UiLanguage.EN)
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
     private val fixture = WatchFixture.strip()
     private val now: Instant = WatchTime.parse(fixture["now"]!!.jsonPrimitive.content)!!
     private fun JsonObject.text(key: String) = this[key]!!.jsonPrimitive.content
@@ -17,15 +22,25 @@ class WatchStripCopyParityTest {
 
     /** The strip's fixed words: OrbitKit's declarations, which its parity test holds to the browser's `STRIP_*`. */
     @Test fun theStripsWordsAreOrbitKitsDeclarations() {
-        assertEquals("Watching", WatchProjection.STRIP_LABEL)
-        assertEquals("Open task ›", WatchProjection.STRIP_OPEN_TASK)
-        assertEquals("Open session ›", WatchProjection.STRIP_OPEN_SESSION)
-        assertEquals("Open coordinator ›", WatchProjection.STRIP_OPEN_COORDINATOR)
-        assertEquals("Resumes this session when", WatchProjection.STRIP_RESUMES)
-        assertEquals("Paused · resumes this session when", WatchProjection.STRIP_PAUSED)
-        assertEquals("its condition is met", WatchProjection.STRIP_UNREAD)
-        assertEquals("Not checked for", WatchProjection.STRIP_NOT_CHECKED)
-        assertEquals("the resume may be late.", WatchProjection.STRIP_MAY_BE_LATE)
+        val words = listOf("Watching" to WatchProjection.STRIP_LABEL, "Open task ›" to WatchProjection.STRIP_OPEN_TASK,
+            "Open session ›" to WatchProjection.STRIP_OPEN_SESSION, "Open coordinator ›" to WatchProjection.STRIP_OPEN_COORDINATOR,
+            "Resumes this session when {condition}." to Projects.watchStripResumes,
+            "Paused · resumes this session when {condition}." to Projects.watchStripPaused,
+            "its condition is met" to WatchProjection.STRIP_UNREAD,
+            "Not checked for {span} — the resume may be late." to WatchProjection.STRIP_NOT_CHECKED)
+        val same = mapOf("condition" to "{condition}", "span" to "{span}")
+        words.forEach { (english, key) ->
+            assertEquals(key, english, en.t(key, same))
+            assertNotEquals("$key reads the same in Simplified Chinese", english, zh.t(key, same))
+        }
+        // OrbitKit's strip draws those keys, and so does this end's projection.
+        val root = generateSequence(java.io.File(System.getProperty("user.dir")!!).absoluteFile) { it.parentFile }
+            .first { java.io.File(it, "src/macos/OrbitKit/Sources").isDirectory }
+        val swift = java.io.File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/WatchProjection.swift").readText()
+        words.forEach { (english, key) ->
+            val name = "OrbitL10n." + key.substringBefore('.').replaceFirstChar { it.uppercase() } + "." + key.substringAfter('.')
+            assertTrue("WatchProjection.swift no longer draws \"$english\" from $name", Regex(Regex.escape(name) + "\\b").containsMatchIn(swift))
+        }
         // The leaf verbs the sentence borrows from the browser's `LEAF_COPY`.
         assertEquals(listOf("finishes its turn", "ends", "is moved to Completed or Trash", "asks for an approval", "finishes", "fails", "is done"),
             WatchLeaf.entries.filter { it != WatchLeaf.UNKNOWN }.map { WatchProjection.stripVerb(it, false) })
@@ -125,6 +140,7 @@ class WatchStripCopyParityTest {
             assertEquals(case, c["taskStaleLines"]!!.jsonArray.map { it.jsonPrimitive.content }, summary.taskStaleLines(now))
             assertEquals(case, c.text("word"), summary.word)
             assertEquals(case, c.text("line"), summary.rowLine)
+            assertNotEquals("$case, in Simplified Chinese", summary.rowLine, summary.rowLine(zh))
         }
     }
 
@@ -165,9 +181,10 @@ class WatchStripCopyParityTest {
     @Test fun aLandingTargetsWordIsItsLandings() {
         val words = fixture["landingWords"]!!.jsonObject.mapValues { it.value.jsonPrimitive.content }
         val success = fixture["landingSuccess"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
-        assertEquals(words, WatchProjection.LANDING_WORDS)
+        assertEquals(words, WatchProjection.LANDING_WORDS.mapValues { en.t(it.value) })
+        WatchProjection.LANDING_WORDS.values.forEach { assertNotEquals("$it reads the same in Simplified Chinese", en.t(it), zh.t(it)) }
         assertEquals(success, WatchProjection.LANDING_SUCCESS)
-        assertEquals(fixture["openCoordinator"]!!.jsonPrimitive.content, WatchProjection.STRIP_OPEN_COORDINATOR)
+        assertEquals(fixture["openCoordinator"]!!.jsonPrimitive.content, en.t(WatchProjection.STRIP_OPEN_COORDINATOR))
         words.forEach { (settled, word) ->
             val json = buildJsonObject {
                 WatchFixture.target("S0", kind = "SESSION", status = WatchFixture.status("AWAITING_INPUT")).forEach { (k, v) -> put(k, v) }

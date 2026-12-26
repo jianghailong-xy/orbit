@@ -1,10 +1,11 @@
-import { sessionFailureAlert, type SessionFailureCopyInput } from '@orbit/shared';
+import { sessionFailureAlert, type SessionFailureCopyInput, type UiLanguage } from '@orbit/shared';
 import {
   isReleased,
   releaseFinishedTheWork,
   releaseWasFailure,
   type SessionReleaseFacts,
 } from '../common/session-release';
+import { serverTranslator } from '../common/server-locale';
 
 /** The session fields the decision below reads — nothing else is load-bearing. The release facts
  *  (common/session-release.ts, selected with RELEASE_FACTS_SELECT) say whether and how it was released. */
@@ -51,7 +52,7 @@ const MAX_BODY_CHARS = 200;
  * raw error: an engine may have filled that with the agent's own sentence. A project rule that stopped the run on
  * purpose (POLICY_GATE) is a wait rather than a failure, so it announces nothing.
  */
-export function settleAlert(s: SettleInput): SettleAlert | null {
+export function settleAlert(s: SettleInput, locale: UiLanguage = 'en'): SettleAlert | null {
   // A retry the server has already armed is a failure it intends to undo by itself
   // (AutoRetryService re-sends the same message once the quota/provider/runner is back).
   // Announcing it reports a failure the user never had.
@@ -77,7 +78,8 @@ export function settleAlert(s: SettleInput): SettleAlert | null {
           // stopped the run, or cancelled its task), or an engine that exited by itself.
           null;
   if (!kind) return null;
-  const line = kind === 'finished' ? 'Finished' : sessionFailureAlert(s.failure ?? { reason: null });
+  const { t } = serverTranslator(locale);
+  const line = kind === 'finished' ? t('server.pushSettleFinished') : sessionFailureAlert(s.failure ?? { reason: null }, t);
   return line === null ? null : { kind, body: recapBody(s.recapText) ?? line };
 }
 

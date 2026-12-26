@@ -23,7 +23,7 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(bubbles.contains("case .retryTurn: if let id = bubble.turnId { translationActions?.retryTurn(id) }"))
         XCTAssertTrue(bubbles.contains("case .sendAsWritten: if let id = bubble.turnId { translationActions?.sendAsWritten(id) }"))
         XCTAssertTrue(bubbles.contains("case .cancelTurn: translationActions?.cancelTurn(bubble)"))
-        XCTAssertTrue(bubbles.contains("cancellable: translationActions != nil && SessionTranslation.offersCancel(bubble))"),
+        XCTAssertTrue(bubbles.contains("cancellable: translationActions != nil && SessionTranslation.offersCancel(bubble),\n                                                l10n: l10n)"),
                       "no Cancel without a door, or under the opening prompt")
         XCTAssertTrue(bubbles.contains("case .retryReply: if let seq = bubble.seq { translationActions?.retryReply(seq) }"))
     }
@@ -50,15 +50,17 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(views.contains("Text(BilingualEnglishView.inline(original))"))
         XCTAssertTrue(views.contains("let collapsed = collapsible && !open && lines > BilingualEnglish.collapseLines"))
         XCTAssertTrue(views.contains(".lineLimit(collapsed ? 2 : nil)"))
-        XCTAssertTrue(views.contains("Text(TranslationCopy.showEnglishLabel(lines: lines, agentLanguage)).underline()"))
+        XCTAssertTrue(views.contains("Text(TranslationCopy.Words(l10n).showEnglishLabel(lines: lines, agentLanguage)).underline()"))
         // Inline code in the English is drawn as code, not as backticks.
         XCTAssertTrue(views.contains("Text(Self.inline(english))"))
         XCTAssertTrue(views.contains("interpretedSyntax: .inlineOnlyPreservingWhitespace"))
         // "Translated · Hide original" ends the reply's last line (docs/mocks/translation-bilingual-hover):
         // shown on hover (macOS) or after a tap (iOS), and always once the original is hidden.
         XCTAssertTrue(bubbles.contains("url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden,"))
-        XCTAssertTrue(bubbles.contains("extra: originalHidden ? nil : .init(action: TranslationCopy.hideTranslation, url: Self.flipURL))"))
-        XCTAssertTrue(bubbles.contains("return MarkdownTail(lead: TranslationCopy.original, action: TranslationCopy.showBoth,\n                                url: Self.flipURL, shown: true)"))
+        XCTAssertTrue(bubbles.contains("extra: originalHidden ? nil : .init(action: c.hideTranslation, url: Self.flipURL))"))
+        XCTAssertTrue(bubbles.contains("return MarkdownTail(lead: c.original, action: c.showBoth,\n                                url: Self.flipURL, shown: true)"))
+        // The tail's words are the UI language's (catalog `sessions.translation*`).
+        XCTAssertTrue(bubbles.contains("let c = TranslationCopy.Words(l10n)"))
         XCTAssertTrue(bubbles.contains(".simultaneousGesture(TapGesture().onEnded { if bilingual { revealed.toggle() } })"))
         XCTAssertTrue(bubbles.contains("} else if url == Self.hideOriginalURL {\n                originalHidden.toggle()"))
         XCTAssertTrue(views.contains("(Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text(\"\") : Text(\"\")))"))
@@ -107,7 +109,7 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         let read = try XCTUnwrap(cancel.range(of: "attachments.data(for: ref.id)"))
         let withdraw = try XCTUnwrap(cancel.range(of: "try await api.withdrawTurn(sessionID: sessionID, turnId: turnId)"))
         XCTAssertLessThan(read.lowerBound, withdraw.lowerBound)
-        XCTAssertTrue(cancel.contains("ToastRequest(message: \"Couldn't cancel the message\""))
+        XCTAssertTrue(cancel.contains("ToastRequest(message: l10n.t(OrbitL10n.Sessions.transcriptCancelFailed)"))
         XCTAssertTrue(cancel.contains("reducer.removeWithdrawnSteer(turnId: turnId)"))
         XCTAssertTrue(cancel.contains("composerText = HeldCancel.composer(composerText, restoring: words)"))
         XCTAssertTrue(cancel.contains("attach(filename: ref.name"))
@@ -125,7 +127,7 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(composer.contains("agentLanguage: SessionTranslation.agentLanguage(app.user?.preferences),"))
         XCTAssertTrue(composer.contains("focus: requestFocus,"))
         let tag = try appSource("Views/Console/TranslationViews.swift")
-        XCTAssertTrue(tag.contains("Text(language.tag(to: agentLanguage, unavailable: unavailable))"),
+        XCTAssertTrue(tag.contains("Text(language.tag(to: agentLanguage, unavailable: unavailable, l10n: l10n))"),
                       "the tag names the agent language, and says when messages will wait")
         XCTAssertTrue(tag.contains("LongPressGesture(minimumDuration: 0.45)"),
                       "long-press opens Translation settings while a regular tap focuses the box")
@@ -136,7 +138,7 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(tag.contains("TimelineView(.explicit([until])) { context in"))
         let appModel = try appSource("AppModel.swift")
         XCTAssertTrue(appModel.contains("case .account:\n            whenSeen(\"account\") { app in\n                Task { @MainActor [weak app] in\n"
-                                        + "                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\\.user, me) }"))
+                                        + "                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\\.user, me); app.rememberUiLanguage() }"))
         // A refused card answer draws the reason its 422 gave.
         XCTAssertTrue(cards.contains("if let refusedFoot = console.answersRefusedUntranslated[row.itemId] {"))
         XCTAssertTrue(tag.contains("TranslationFootView(parts: held.foot) { action in"))
@@ -149,35 +151,35 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(done.contains("if let refusedFoot = notYetRefused, let onNotYet {"))
         XCTAssertTrue(done.contains("TranslationFootView(parts: refusedFoot) { action in"))
         for file in ["ConsoleModel.swift", "ProjectsModel.swift"] {
-            XCTAssertTrue(try appSource(file).contains("? SessionTranslation.refusedAnswerFoot(after: error) : nil"), file)
+            XCTAssertTrue(try appSource(file).contains("? SessionTranslation.refusedAnswerFoot(after: error, l10n: l10n) : nil"), file)
         }
         XCTAssertTrue(composer.contains("app.nav.openSettings(at: .general)"))
     }
 
     func testSettingsHasTheRowsOnBothPlatforms() throws {
         let ios = try appSource("Views/SettingsSheet.swift")
-        XCTAssertTrue(ios.contains("Toggle(TranslationCopy.translateConversations, isOn: $translation)"))
+        XCTAssertTrue(ios.contains("Toggle(l10n.t(OrbitL10n.Settings.translateConversations), isOn: $translation)"))
         XCTAssertTrue(ios.contains("TranslationLanguagePicker(side: .owner)"), "Your language is a pushed list")
         XCTAssertTrue(ios.contains("TranslationLanguagePicker(side: .agent)"), "so is Agents work in")
-        XCTAssertTrue(ios.contains("LabeledContent(TranslationCopy.agentsWorkIn, value: SessionTranslation.agentLanguage(prefs).name)"))
+        XCTAssertTrue(ios.contains("LabeledContent(l10n.t(OrbitL10n.Settings.agentsWorkIn), value: SessionTranslation.agentLanguage(prefs).name)"))
         XCTAssertTrue(ios.contains("ForEach(TranslationLanguage.allCases, id: \\.self) { lang in"), "both over the full list")
         XCTAssertTrue(ios.contains("UpdatePreferencesRequest(translationAgentLanguage: lang.rawValue)"))
-        XCTAssertTrue(ios.contains("Text(TranslationCopy.translateConversationsHint(SessionTranslation.agentLanguage(prefs))"),
+        XCTAssertTrue(ios.contains("l10n.t(OrbitL10n.Settings.translateConversationsDescription, [\"language\": .text(SessionTranslation.agentLanguage(prefs).name)])"),
                       "the footer names the agent language")
-        XCTAssertTrue(ios.contains("Text(TranslationCopy.unavailable)"))
+        XCTAssertTrue(ios.contains("Text(l10n.t(OrbitL10n.Settings.translationUnavailable))"))
         XCTAssertTrue(ios.contains(".disabled(unavailable)"))
         let mac = try appSource("Views/SettingsMacCorePages.swift")
-        XCTAssertTrue(mac.contains("SettingsMacSection(title: TranslationCopy.title) {"))
-        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: TranslationCopy.translateConversations, isOn: $translation)"))
-        XCTAssertTrue(mac.contains("MacWebSelect(label: TranslationCopy.yourLanguage,"),
+        XCTAssertTrue(mac.contains("SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sectionTranslation)) {"))
+        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.translateConversations), isOn: $translation)"))
+        XCTAssertTrue(mac.contains("MacWebSelect(label: l10n.t(OrbitL10n.Settings.yourLanguage),"),
                       "Your language is the web's select (MacWebSelect), not a system Picker")
-        XCTAssertTrue(mac.contains("MacWebSelect(label: TranslationCopy.agentsWorkIn,"),
+        XCTAssertTrue(mac.contains("MacWebSelect(label: l10n.t(OrbitL10n.Settings.agentsWorkIn),"),
                       "Agents work in is the web's select (MacWebSelect) too")
         XCTAssertTrue(mac.contains("private static var translationLanguageOptions: [MacWebSelect<TranslationLanguage>.Option]"))
         XCTAssertTrue(mac.contains("TranslationLanguage.allCases.map { MacWebSelect<TranslationLanguage>.Option(value: $0, label: $0.name) }"),
                       "both selects are over the full list")
         XCTAssertTrue(mac.contains("UpdatePreferencesRequest(translationAgentLanguage: translationAgentLanguage.rawValue)"))
-        XCTAssertTrue(mac.contains("TranslationCopy.translateConversationsHint(translationAgentLanguage)"))
+        XCTAssertTrue(mac.contains("l10n.t(OrbitL10n.Settings.translateConversationsDescription, [\"language\": .text(translationAgentLanguage.name)])"))
         XCTAssertTrue(mac.contains("translationAgentLanguage = SessionTranslation.agentLanguage(p)"))
         XCTAssertFalse(mac.contains("TranslationCopy.english") || ios.contains("TranslationCopy.english"),
                        "no fixed English")
@@ -189,13 +191,13 @@ final class TranslationWiringTests: XCTestCase, WiringTestCase {
         XCTAssertTrue(ios.contains(".accessibilityIdentifier(TranslationCopy.toggleIdentifier)"))
         // Show both languages: only while translation is on, written the moment it flips, and the
         // footer's sentence on both.
-        XCTAssertTrue(ios.contains("Toggle(TranslationCopy.showBothLanguages, isOn: $bilingual)"))
-        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: TranslationCopy.showBothLanguages, isOn: $bilingual)"))
+        XCTAssertTrue(ios.contains("Toggle(l10n.t(OrbitL10n.Settings.showBothLanguages), isOn: $bilingual)"))
+        XCTAssertTrue(mac.contains("SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.showBothLanguages), isOn: $bilingual)"))
         for src in [ios, mac] {
             XCTAssertTrue(src.contains("if translation {"))
             XCTAssertTrue(src.contains(".accessibilityIdentifier(TranslationCopy.bilingualIdentifier)"))
             XCTAssertTrue(src.contains("UpdatePreferencesRequest(translationBilingual:"))
-            XCTAssertTrue(src.contains("TranslationCopy.bilingualFootnote"))
+            XCTAssertTrue(src.contains("l10n.t(OrbitL10n.Settings.translationBilingualFootnote)"))
             XCTAssertTrue(src.contains("bilingual = p?.translationBilingual == true"))
         }
     }

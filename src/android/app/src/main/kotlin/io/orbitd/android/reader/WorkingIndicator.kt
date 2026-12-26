@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 
 /**
  * Pure gating rule for the tail working indicator (`WorkingIndicator`), matching iOS `ConsoleModel.showWorkingIndicator`
@@ -89,11 +91,12 @@ internal fun TypingDots(modifier: Modifier = Modifier) {
 /** Tail working indicator at the assistant gutter, matching iOS `WorkingIndicatorView`. */
 @Composable
 internal fun WorkingIndicator() {
+    val l10n = LocalOrbitL10n.current
     Box(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "Working" }
+            .semantics(mergeDescendants = true) { contentDescription = l10n.t(Sessions.transcriptAgentWorking) }
             .testTag("working-indicator"),
     ) {
         TypingDots()

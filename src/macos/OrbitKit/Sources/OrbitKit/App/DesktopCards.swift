@@ -19,77 +19,86 @@ public enum DesktopCards {
 
     // MARK: headings (the card's own name in them, whole, so no row under them repeats it)
 
-    public static let plan = "📋 Confirm: exit plan mode and proceed with this plan?"
-    public static let createTask = "📝 Confirm: create 1 task?"
-    public static let createConditionTask = "📝 Confirm: create 1 task that starts on a condition?"
-    public static func batch(_ count: Int) -> String { "🧩 Confirm: create \(count) task\(count == 1 ? "" : "s")?" }
-    public static func dag(_ listTitle: String) -> String { "🔗 Confirm: restructure dependencies in \(listTitle)?" }
-    public static func createProject(_ title: String) -> String { "📁 Confirm: create project “\(title)”?" }
-    public static func blocker(_ projectTitle: String) -> String {
-        "🚧 Confirm: this no longer blocks \(projectTitle.isEmpty ? "the project" : projectTitle)?"
+    private static let en = OrbitL10n(.en)
+    private typealias S = OrbitL10n.Sessions
+    public static var plan: String { en.t(S.approvalPlanConfirm) }
+    public static var createTask: String { en.t(S.approvalCreateTaskConfirm) }
+    public static var createConditionTask: String { en.t(OrbitL10n.Projects.conditionCreateTaskHeading) }
+    public static func batch(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(S.approvalBatchConfirm, ["count": .number(count)])
     }
-    public static func skipCheck(_ taskTitle: String) -> String {
-        "⏭ Confirm: land \(taskTitle.isEmpty ? "this task" : taskTitle) without the merge check?"
+    public static func dag(_ listTitle: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(S.approvalDagConfirm, ["list": .text(listTitle)])
     }
-    public static func delete(_ noun: String, _ name: String) -> String {
-        "🗑 Confirm: delete \(noun) “\(name.isEmpty ? "this \(noun)" : name)”?"
+    public static func createProject(_ title: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(S.approvalCreateProjectConfirm, ["title": .text(title)])
     }
-    public static func workspace(isCreate: Bool, _ name: String) -> String {
-        "⚙️ Confirm: \(isCreate ? "create" : "change") workspace “\(name.isEmpty ? "this workspace" : name)”?"
+    public static func blocker(_ projectTitle: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(S.approvalBlockerConfirm, ["project": .text(projectTitle.isEmpty ? l10n.t(S.approvalBlockerTheProject) : projectTitle)])
     }
-    public static func provider(_ verb: ProviderWritePreview.Verb, _ name: String) -> String {
-        "🔌 Confirm: \(verb.desktopWord) provider\(name.isEmpty ? "" : " “\(name)”")?"
+    public static func skipCheck(_ taskTitle: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(S.approvalSkipConfirm, ["task": .text(taskTitle.isEmpty ? l10n.t(S.approvalSkipThisTask) : taskTitle)])
+    }
+    public static func delete(_ noun: String, _ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let runner = noun == "runner"
+        return l10n.t(runner ? S.approvalDeleteRunnerConfirm : S.approvalDeleteWorkspaceConfirm,
+                      ["name": .text(name.isEmpty ? l10n.t(runner ? S.approvalThisRunner : S.approvalThisWorkspace) : name)])
+    }
+    public static func workspace(isCreate: Bool, _ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(isCreate ? S.approvalWorkspaceCreateConfirm : S.approvalWorkspaceChangeConfirm,
+               ["name": .text(name.isEmpty ? l10n.t(S.approvalThisWorkspace) : name)])
+    }
+    public static func provider(_ verb: ProviderWritePreview.Verb, _ name: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let key: String
+        switch verb {
+        case .add: key = name.isEmpty ? S.approvalProviderAddConfirm : S.approvalProviderAddNamedConfirm
+        case .change: key = name.isEmpty ? S.approvalProviderChangeConfirm : S.approvalProviderChangeNamedConfirm
+        case .delete: key = name.isEmpty ? S.approvalProviderDeleteConfirm : S.approvalProviderDeleteNamedConfirm
+        }
+        return name.isEmpty ? l10n.t(key) : l10n.t(key, ["name": .text(name)])
     }
 
-    // MARK: buttons
-
-    public static let approve = "Approve"
-    public static let alwaysAllow = "Always allow"
-    public static let alwaysAllowRemembers = "Always allow remembers:"
-    public static let reject = "Reject"
-    public static let chat = "💬 Chat about this"
-
-    // MARK: captions
-
-    public static let edgesWritten = "Edges written"
-    public static let alreadySo = "already so"
-    public static let changesState = "Tasks that change state as a result"
+    public static var approve: String { en.t(S.approvalApprove) }
+    public static var alwaysAllow: String { en.t(S.approvalAlwaysAllow) }
+    public static var alwaysAllowRemembers: String { en.t(S.approvalAlwaysAllowRemembers) }
+    public static var reject: String { en.t(S.approvalReject) }
+    public static var chat: String { en.t(S.approvalChatEmoji) }
+    public static var edgesWritten: String { en.t(S.approvalDagEdgesWritten) }
+    public static var alreadySo: String { en.t(S.approvalDagAlreadySo) }
+    public static var changesState: String { en.t(S.approvalDagChanges) }
 
     // MARK: a batch
 
     /// A batch states how many start even when none do; a single create does not (`withZeroStarting`).
-    public static func impact(_ p: BatchApprovalPreview, withZeroStarting: Bool) -> [DesktopImpact] {
-        let rows = Approvals.batchImpactRows(p).map { row in
+    public static func impact(_ p: BatchApprovalPreview, withZeroStarting: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> [DesktopImpact] {
+        let rows = ApprovalWords(l10n).impactRows(p).map { row in
             DesktopImpact(tone: row.kind == .starting ? .run : row.kind == .cannotRun ? .block : .plain, text: row.text)
         }
         guard withZeroStarting, p.startingNow == 0 else { return rows }
-        return [DesktopImpact(tone: .plain, text: "0 start running within the minute")] + rows
+        return [DesktopImpact(tone: .plain, text: l10n.t(S.approvalImpactStarting, ["count": .number(0)]))] + rows
     }
 
     /// Where the batch lands. Nothing without a list, as on web.
-    public static func batchLands(_ p: BatchApprovalPreview) -> String? {
+    public static func batchLands(_ p: BatchApprovalPreview, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard !p.lists.isEmpty else { return nil }
-        let edges = p.edges > 0 ? " · \(p.edges) dependency edge\(p.edges == 1 ? "" : "s")" : ""
-        return "into \(p.lists.joined(separator: ", "))\(edges)"
+        let lists = l10n.t(S.approvalBatchInto, ["lists": .text(p.lists.joined(separator: ", "))])
+        let edges = p.edges > 0 ? " · " + l10n.t(S.approvalBatchEdges, ["count": .number(p.edges)]) : ""
+        return lists + edges
     }
 
-    /// The caption over the picture or the titles: the shape, in words.
-    public static func batchCaption(_ p: BatchApprovalPreview) -> String {
-        let shape = Approvals.describeBatchShape(p.tasks)
-        return shape.isEmpty ? "Tasks" : "Tasks — \(shape)"
+    public static func batchCaption(_ p: BatchApprovalPreview, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let shape = ApprovalWords(l10n).shape(p.tasks) else { return l10n.t(S.approvalBatchTasks) }
+        return l10n.t(S.approvalBatchTasksShape, ["shape": .text(shape)])
     }
 
-    /// "waits on 2" beside a title, or nil for a task that waits on nothing.
-    public static func waitsOn(_ task: BatchPreviewTask) -> String? {
+    public static func waitsOn(_ task: BatchPreviewTask, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let count = (task.dependsOnRefs?.count ?? 0) + (task.dependsOnTaskIds?.count ?? 0)
-        return count > 0 ? "waits on \(count)" : nil
+        return count > 0 ? l10n.t(S.approvalBatchWaitsOn, ["count": .number(count)]) : nil
     }
 
-    /// The tasks waiting on something no card can draw, said under the picture.
-    public static func waitsOutside(_ tasks: [BatchPreviewTask]) -> String? {
+    public static func waitsOutside(_ tasks: [BatchPreviewTask], l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let count = tasks.filter { !($0.dependsOnTaskIds ?? []).isEmpty }.count
-        guard count > 0 else { return nil }
-        return count == 1 ? "1 waits on a task outside this batch" : "\(count) wait on tasks outside this batch"
+        return count > 0 ? l10n.t(S.approvalBatchWaitsOutside, ["count": .number(count)]) : nil
     }
 
     /// The batch as the project page's canvas draws it (web's `batchPreviewGraph`), or nil with no
@@ -115,30 +124,16 @@ public enum DesktopCards {
 
     // MARK: a restructure
 
-    public static func impact(_ p: DagApprovalPreview) -> [DesktopImpact] {
-        if !p.cycle.isEmpty { return Approvals.dagImpactLines(p).map { DesktopImpact(tone: .block, text: $0) } }
-        var pills: [DesktopImpact] = []
-        if p.becomingRunnable > 0 {
-            pills.append(DesktopImpact(tone: .run, text: "\(p.becomingRunnable) task\(p.becomingRunnable == 1 ? "" : "s") become runnable — these start on the next sweep"))
+    public static func impact(_ p: DagApprovalPreview, l10n: OrbitL10n = OrbitL10n(.en)) -> [DesktopImpact] {
+        if !p.cycle.isEmpty { return ApprovalWords(l10n).impactLines(p).map { DesktopImpact(tone: .block, text: $0) } }
+        let counts: [(String, Int, DesktopImpact.Tone)] = [
+            (S.approvalDagRunnable, p.becomingRunnable, .run),
+            (S.approvalDagStops, p.becomingBlocked, .block),
+            (S.approvalDagManual, p.becomingManual, .plain),
+        ]
+        let pills = counts.filter { $0.1 > 0 }.map { key, count, tone in
+            DesktopImpact(tone: tone, text: l10n.t(key, ["count": .number(count)]))
         }
-        if p.becomingBlocked > 0 {
-            pills.append(DesktopImpact(tone: .block, text: "\(p.becomingBlocked) task\(p.becomingBlocked == 1 ? " stops" : "s stop") being runnable"))
-        }
-        if p.becomingManual > 0 {
-            let one = p.becomingManual == 1
-            pills.append(DesktopImpact(tone: .plain, text: "\(p.becomingManual) stop\(one ? "s" : "") waiting, but now need\(one ? "s" : "") a manual start"))
-        }
-        return pills.isEmpty
-            ? [DesktopImpact(tone: .plain, text: "No task changes state — this only rewrites edges")] : pills
-    }
-}
-
-private extension ProviderWritePreview.Verb {
-    var desktopWord: String {
-        switch self {
-        case .add: return "add"
-        case .change: return "change"
-        case .delete: return "delete"
-        }
+        return pills.isEmpty ? [DesktopImpact(tone: .plain, text: l10n.t(S.approvalDagNoChange))] : pills
     }
 }

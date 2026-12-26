@@ -49,6 +49,7 @@ extension View {
     /// outside a transcript presents its own.
     func textFilePreview(_ target: Binding<TextFilePreviewTarget?>, app: AppModel?) -> some View {
         let file = target.wrappedValue
+        let l10n = app?.l10n ?? OrbitL10n(.en)
         return monospaceOutputViewer(
             isPresented: Binding(
                 get: { target.wrappedValue != nil },
@@ -56,12 +57,12 @@ extension View {
             ),
             text: file?.preview.text ?? "",
             lineCount: file?.preview.lineCount ?? 0,
-            title: file?.title ?? "File",
+            title: file?.title ?? l10n.t(OrbitL10n.Common.shareFileItem),
             previewKind: file?.preview.kind ?? .plain,
             sessionPreview: file?.sessionPreview,
             onOpenFile: {
                 if let file, !FileHandoff.deliver(file.data, named: file.title, app: app) {
-                    app?.showToast("Couldn't open that file", detail: file.title, tone: .error)
+                    app?.showToast(l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), detail: file.title, tone: .error)
                 }
             }
         )
@@ -72,7 +73,7 @@ extension View {
         isPresented: Binding<Bool>,
         text: String,
         lineCount: Int,
-        title: String = "Tool output",
+        title: String,
         isMarkdown: Bool = false,
         previewKind: TextFilePreview.Kind? = nil,
         sessionPreview: SessionImagePreview? = nil,
@@ -104,6 +105,7 @@ private struct MonospaceOutputViewer: View {
     let onOpenFile: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.sessionImagePreview) private var envSessionPreview
+    @Environment(\.l10n) private var l10n
     @State private var copied = false
     @State private var copyResetTask: Task<Void, Never>?
     @State private var showingSource = false
@@ -145,11 +147,11 @@ private struct MonospaceOutputViewer: View {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     copyButton
                     if let onOpenFile {
-                        Button("Share…", systemImage: "square.and.arrow.up", action: onOpenFile)
+                        Button(l10n.t(OrbitL10n.Sessions.listShareEllipsis), systemImage: "square.and.arrow.up", action: onOpenFile)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                 }
                 #else
                 ToolbarItem(placement: .cancellationAction) {
@@ -157,11 +159,11 @@ private struct MonospaceOutputViewer: View {
                 }
                 if let onOpenFile {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Open file", systemImage: "arrow.up.forward.app", action: onOpenFile)
+                        Button(l10n.t(OrbitL10n.Sessions.transcriptFileOpen), systemImage: "arrow.up.forward.app", action: onOpenFile)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                 }
                 #endif
             }
@@ -191,7 +193,7 @@ private struct MonospaceOutputViewer: View {
                 copied = false
             }
         } label: {
-            Label(copied ? "Copied" : "Copy all",
+            Label(l10n.t(copied ? OrbitL10n.Sessions.transcriptCopied : OrbitL10n.Sessions.transcriptCopyAll),
                   systemImage: copied ? "checkmark" : "doc.on.doc")
         }
     }
@@ -202,20 +204,20 @@ private struct MonospaceOutputViewer: View {
             if showingTextSource {
                 SubheaderLineLabel(scroll: scroll, fallbackLineCount: lineCount)
             } else {
-                Text(MonospaceLineIndex.headerLabel(lineCount: lineCount, activeLine: nil, isScrolledOrScrubbing: false))
+                Text(MonospaceLineIndex.headerLabel(lineCount: lineCount, activeLine: nil, isScrolledOrScrubbing: false, l10n: l10n))
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
             }
             #else
-            Text(MonospaceLineIndex.headerLabel(lineCount: lineCount, activeLine: nil, isScrolledOrScrubbing: false))
+            Text(MonospaceLineIndex.headerLabel(lineCount: lineCount, activeLine: nil, isScrolledOrScrubbing: false, l10n: l10n))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
             #endif
             Spacer(minLength: 0)
             if supportsPreview {
-                Picker("File display", selection: $showingSource) {
-                    Text("Preview").tag(false)
-                    Text("Source").tag(true)
+                Picker(l10n.t(OrbitL10n.Sessions.transcriptFileDisplay), selection: $showingSource) {
+                    Text(l10n.t(OrbitL10n.Common.preview)).tag(false)
+                    Text(l10n.t(OrbitL10n.Sessions.transcriptFileSource)).tag(true)
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
@@ -241,7 +243,7 @@ private struct MonospaceOutputViewer: View {
             HStack(spacing: 4) {
                 Image(systemName: "arrow.turn.down.left")
                     .font(.orbitPillGlyph.weight(wrapLines ? .semibold : .medium))
-                Text("Wrap")
+                Text(l10n.t(OrbitL10n.Sessions.transcriptWrap))
                     .font(.orbitMeta.weight(wrapLines ? .semibold : .regular))
             }
             .foregroundStyle(wrapLines ? Color.accentColor : Color.secondary)
@@ -257,8 +259,8 @@ private struct MonospaceOutputViewer: View {
         }
         .buttonStyle(.plain)
         .contentShape(Capsule())
-        .accessibilityLabel("Wrap lines")
-        .accessibilityValue(wrapLines ? "On" : "Off")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptWrapLines))
+        .accessibilityValue(l10n.t(wrapLines ? OrbitL10n.Common.on : OrbitL10n.Common.off))
     }
 
     private var findButtonPill: some View {
@@ -278,9 +280,9 @@ private struct MonospaceOutputViewer: View {
         }
         .buttonStyle(.plain)
         .contentShape(Capsule())
-        .accessibilityLabel("Find in file")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptFileFind))
         #if os(macOS)
-        .help("Find in file")
+        .help(l10n.t(OrbitL10n.Sessions.transcriptFileFind))
         #endif
     }
 
@@ -334,6 +336,7 @@ private struct MonospaceOutputViewer: View {
 #if os(iOS)
 /// Isolated subheader reader so live line updates only invalidate this single label.
 private struct SubheaderLineLabel: View {
+    @Environment(\.l10n) private var l10n
     let scroll: OutputScroll
     let fallbackLineCount: Int
 
@@ -342,7 +345,8 @@ private struct SubheaderLineLabel: View {
         Text(MonospaceLineIndex.headerLabel(
             lineCount: total,
             activeLine: scroll.activeLine,
-            isScrolledOrScrubbing: scroll.isScrubbing || scroll.isScrolled
+            isScrolledOrScrubbing: scroll.isScrubbing || scroll.isScrolled,
+            l10n: l10n
         ))
         .font(.orbitMeta)
         .monospacedDigit()
@@ -710,6 +714,7 @@ private final class OutputScroll {
 /// Trailing-edge track-wide scrub rail, floating line HUD pill while dragging, and a transient
 /// jump-to-end / jump-to-top puck that stays out of the way while reading.
 private struct ScrubRail: View {
+    @Environment(\.l10n) private var l10n
     let scroll: OutputScroll
 
     private let restThumbHeight: CGFloat = 42
@@ -797,7 +802,7 @@ private struct ScrubRail: View {
     }
 
     private var scrubHUD: some View {
-        Text(MonospaceLineIndex.scrubHUDLabel(line: scroll.activeLine, lineCount: scroll.lineCount))
+        Text(MonospaceLineIndex.scrubHUDLabel(line: scroll.activeLine, lineCount: scroll.lineCount, l10n: l10n))
             .font(.orbitMeta.weight(.semibold))
             .monospacedDigit()
             .foregroundStyle(Color(.systemBackground))
@@ -827,7 +832,7 @@ private struct ScrubRail: View {
         }
         .buttonStyle(.plain)
         .contentShape(Circle())
-        .accessibilityLabel(nearBottom ? "Jump to top" : "Jump to end")
+        .accessibilityLabel(l10n.t(nearBottom ? OrbitL10n.Sessions.transcriptJumpToTop : OrbitL10n.Sessions.transcriptJumpToEnd))
         .padding(.trailing, outputRailWidth + 6)
         .padding(.bottom, 16)
     }

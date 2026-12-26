@@ -13,6 +13,7 @@ import OrbitKit
 /// the presses, and Show details.
 struct SessionFailureCardView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     /// Show details, opened from its action on a REQUEST card or by its own row on every other.
     @State private var detailsOpen: Bool
@@ -43,8 +44,8 @@ struct SessionFailureCardView: View {
 
     @ViewBuilder
     private func card(now: Date) -> some View {
-        let input = console.failureCardInput(now: now)
-        let copy = SessionFailureCopy.card(input)
+        let input = console.failureCardInput(now: now, l10n: l10n)
+        let copy = SessionFailureCopy.card(input, l10n: l10n)
         // The switch stands in place of the AUTO_RETRY action; every other action with no press
         // behind it is not drawn — a press that goes nowhere is worse than none (web parity).
         let actions = copy.actions.filter { $0 != .autoRetry && $0 != .showDetails && press(for: $0) != nil }
@@ -72,7 +73,7 @@ struct SessionFailureCardView: View {
             if copy.actions.contains(.showDetails) || detailsOpen {
                 details(input)
             } else {
-                Button(SessionFailureCopy.Details.summary) { detailsOpen = true }
+                Button(SessionFailureCopy.Details.summary(l10n)) { detailsOpen = true }
                     .buttonStyle(.plain)
                     .font(.orbitLabel)
                     .foregroundStyle(Color.accentColor)
@@ -106,13 +107,13 @@ struct SessionFailureCardView: View {
     private func autoRow(_ copy: SessionFailureCopy.Card) -> some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(SessionFailureCopy.Action.autoRetry.label).font(.orbitLabel)
+                Text(SessionFailureCopy.Action.autoRetry.label(l10n)).font(.orbitLabel)
                 if let note = copy.autoRetryNote {
                     Text(note).font(.orbitMeta).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 8)
-            Toggle("Auto-retry", isOn: Binding(
+            Toggle(SessionFailureCopy.Action.autoRetry.label(l10n), isOn: Binding(
                 get: { console.armedRetryAt != nil },
                 set: { on in
                     guard let at = console.armedRetryAt else { return }
@@ -135,15 +136,15 @@ struct SessionFailureCardView: View {
                     .textSelection(.enabled)
             }
             if let code = input.reason?.code {
-                Text("\(SessionFailureCopy.Details.code) \(code)")
+                Text("\(SessionFailureCopy.Details.code(l10n)) \(code)")
                     .font(.orbitMeta.monospaced())
                     .foregroundStyle(.secondary)
             }
-            Text("\(SessionFailureCopy.Details.sessionId) \(console.sessionID)")
+            Text("\(SessionFailureCopy.Details.sessionId(l10n)) \(console.sessionID)")
                 .font(.orbitMeta.monospaced())
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
-            Button(SessionFailureCopy.Details.copy) {
+            Button(SessionFailureCopy.Details.copy(l10n)) {
                 let lines = [input.error, input.reason?.code, console.sessionID].compactMap { $0 }
                 PlatformPasteboard.copyString(lines.joined(separator: "\n"))
             }
@@ -154,9 +155,9 @@ struct SessionFailureCardView: View {
 
     private func label(for action: SessionFailureCopy.Action) -> String {
         if action == .retryOnModel, let next = console.nextRetryModel {
-            return AutoRetryLogic.retryOnModelTitle(next.name, continues: false)
+            return AutoRetryLogic.retryOnModelTitle(next.name, continues: false, l10n: l10n)
         }
-        return action.label
+        return action.label(l10n)
     }
 
     private func press(for action: SessionFailureCopy.Action) -> (() -> Void)? {

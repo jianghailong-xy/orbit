@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,10 +37,11 @@ func TestTheNewestLinesOfAJobAreReadOverTheLink(t *testing.T) {
 		}
 		return st
 	}
+	fold := false
 	ask := func(id, sessionID, jobID string, maxLines uint32) *linkpb.BackgroundJobTailResponse {
 		t.Helper()
 		c.send(&linkpb.Frame{Body: &linkpb.Frame_BackgroundJobTailRequest{BackgroundJobTailRequest: &linkpb.BackgroundJobTailRequest{
-			RequestId: id, SessionId: sessionID, JobId: jobID, MaxLines: maxLines, MaxBytes: 8192,
+			RequestId: id, SessionId: sessionID, JobId: jobID, MaxLines: maxLines, MaxBytes: 8192, FoldRepeats: fold,
 		}}})
 		var got *linkpb.BackgroundJobTailResponse
 		linkWaitFor(t, 5*time.Second, "the answer to "+id, func() bool {
@@ -83,6 +86,37 @@ func TestTheNewestLinesOfAJobAreReadOverTheLink(t *testing.T) {
 		t.Errorf("three lines asked, got %q", got.GetText())
 	}
 
+	// A running job that wrote two lines of context and then 0% to 99%, one a line.
+	pushing := start(`echo 'pushing config...'; echo 'pushing disk... this will take a while...'
+for i in $(seq 0 99); do echo "$i%"; done; exec sleep 300`)
+	t.Cleanup(func() { _, _ = bg.killJob(pushing.JobID, bgKillTeardownGrace) })
+	awaitCondition(t, 10*time.Second, "the job never wrote its 100 percentages", func() bool {
+		data, _ := os.ReadFile(pushing.OutputPath)
+		return strings.Contains(string(data), "99%\n")
+	})
+	percentages := func(from int) string {
+		var b strings.Builder
+		for i := from; i <= 99; i++ {
+			fmt.Fprintf(&b, "%d%%\n", i)
+		}
+		return b.String()
+	}
+	const before = "pushing config...\npushing disk... this will take a while...\n"
+	// A server that does not ask for folding gets the last 40 lines as they are, and no counts.
+	if got := ask("tail-6", session, pushing.JobID, 40); got.GetText() != percentages(60) || got.GetLineCounts() != nil || !got.GetTruncated() {
+		t.Errorf("unfolded: got %q counts=%v truncated=%v", got.GetText(), got.GetLineCounts(), got.GetTruncated())
+	}
+	// One that does gets the context, and in the room it leaves the newest 38, the first standing for 0% to 62%.
+	fold = true
+	got = ask("tail-7", session, pushing.JobID, 40)
+	if got.GetStatus() != bgStatusRunning || got.GetText() != before+percentages(62) || got.GetTruncated() {
+		t.Errorf("folded: %s, got %q truncated=%v", got.GetStatus(), got.GetText(), got.GetTruncated())
+	}
+	if want := append([]uint32{1, 1, 63}, slices.Repeat([]uint32{1}, 37)...); !slices.Equal(got.GetLineCounts(), want) {
+		t.Errorf("folded: counts %v, want %v", got.GetLineCounts(), want)
+	}
+	fold = false
+
 	ended := start(`printf 'first\nsecond\nno newline yet'; exit 3`)
 	awaitCondition(t, 10*time.Second, "the short job never ended", func() bool {
 		st, _ := bg.jobStatus(ended.JobID)
@@ -110,19 +144,19 @@ func TestTheNewestLinesOfAJobAreReadOverTheLink(t *testing.T) {
 // through the file drops the piece of a line it began in.
 func TestTheOwnersTailIsHeldToItsCaps(t *testing.T) {
 	long := strings.Repeat("x", 100)
-	text, cut := ownerTailText(long+"\n"+long+"\nlast\n", false, 40, 120)
+	text, _, cut := ownerTailText(long+"\n"+long+"\nlast\n", false, false, 40, 120)
 	if text != long+"\nlast\n" || !cut {
 		t.Errorf("byte cap: got %q cut=%v", text, cut)
 	}
-	text, cut = ownerTailText("tial line\nwhole\n", true, 40, 8192)
+	text, _, cut = ownerTailText("tial line\nwhole\n", true, false, 40, 8192)
 	if text != "whole\n" || !cut {
 		t.Errorf("a read from partway through: got %q cut=%v", text, cut)
 	}
-	text, cut = ownerTailText("a\r\nb\x00c\r\n", false, 40, 8192)
+	text, _, cut = ownerTailText("a\r\nb\x00c\r\n", false, false, 40, 8192)
 	if text != "a\nbc\n" || cut {
 		t.Errorf("CRLF and NUL: got %q cut=%v", text, cut)
 	}
-	if text, cut := ownerTailText("", false, 40, 8192); text != "" || cut {
+	if text, _, cut := ownerTailText("", false, false, 40, 8192); text != "" || cut {
 		t.Errorf("empty output: got %q cut=%v", text, cut)
 	}
 	if clampTail(0, 40) != 40 || clampTail(100, 40) != 40 || clampTail(5, 40) != 5 {
@@ -138,6 +172,97 @@ func TestTheOwnersTailIsHeldToItsCaps(t *testing.T) {
 	}
 	if raw, size, older := readOutputEnd(filepath.Join(t.TempDir(), "missing"), 4); raw != "" || size != 0 || older {
 		t.Errorf("a missing file read %q %d %v", raw, size, older)
+	}
+}
+
+// One line longer than the byte cap keeps its end, on a character boundary.
+func TestAnOwnersTailLineLongerThanTheCapKeepsItsEnd(t *testing.T) {
+	for _, final := range []string{"", "\n"} {
+		text, counts, cut := ownerTailText("before\n"+strings.Repeat("é", 10)+final, false, true, 40, 6)
+		want := "ééé" // six bytes, or five beside the newline: a whole é fewer
+		if final != "" {
+			want = "éé\n"
+		}
+		if text != want || counts != nil || !cut {
+			t.Errorf("final %q: got %q counts=%v cut=%v", final, text, counts, cut)
+		}
+	}
+}
+
+// Which lines fold is held to the cases the web's foldRuns is held to (src/web/src/lib/jobOutput.test.ts): with room for
+// one line a run and no more, the runner sends each case's folded lines and their counts.
+func TestTheOwnersTailFoldsByTheSharedRule(t *testing.T) {
+	raw, err := os.ReadFile("../shared/src/job-output-fold.fixture.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Cases []struct {
+			Name   string
+			Lines  []string
+			Folded [][2]any
+		}
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Cases) == 0 {
+		t.Fatal("the fixture has no cases")
+	}
+	for _, c := range fixture.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			var lines []string
+			var counts []uint32
+			folded := false
+			for _, f := range c.Folded {
+				n := uint32(f[1].(float64))
+				lines, counts, folded = append(lines, f[0].(string)), append(counts, n), folded || n > 1
+			}
+			if !folded {
+				counts = nil
+			}
+			text, got, cut := ownerTailText(strings.Join(c.Lines, "\n")+"\n", false, true, len(lines), 8192)
+			if text != strings.Join(lines, "\n")+"\n" || !slices.Equal(got, counts) || cut {
+				t.Errorf("got %q counts=%v cut=%v, want %q counts=%v", text, got, cut, lines, counts)
+			}
+		})
+	}
+}
+
+// Folding makes room in the caps, never past them: every run's newest line first, then more of the newest run's lines.
+func TestTheOwnersFoldedTailIsHeldToItsCaps(t *testing.T) {
+	for name, c := range map[string]struct {
+		raw                string
+		older              bool
+		maxLines, maxBytes int
+		text               string
+		counts             []uint32
+		cut                bool
+	}{
+		"everything fits, so nothing is folded away": {"a\n1%\n2%\n3%\n", false, 40, 8192, "a\n1%\n2%\n3%\n", nil, false},
+		"room for some of a run":                     {"a\n1%\n2%\n3%\n", false, 3, 8192, "a\n2%\n3%\n", []uint32{1, 2, 1}, false},
+		"the newest run is given the room first":     {"1%\n2%\n3%\nx1\nx2\nx3\n", false, 4, 8192, "3%\nx1\nx2\nx3\n", []uint32{3, 1, 1, 1}, false},
+		"more runs than lines":                       {"a\nb\n1%\n2%\n3%\n", false, 2, 8192, "b\n3%\n", []uint32{1, 3}, true},
+		"the byte cap holds the room given to a run": {"aaaa\n1111\n2222\n3333\n", false, 40, 15, "aaaa\n2222\n3333\n", []uint32{1, 2, 1}, false},
+		"the byte cap holds the lines before a run":  {"aaaaaaaaaa\n1111\n2222\n3333\n", false, 40, 15, "1111\n2222\n3333\n", nil, true},
+		"a last line still being written":            {"a\n1%\n2%\n3%\n4", false, 3, 8192, "a\n3%\n4", []uint32{1, 3, 1}, false},
+		"a run the read began inside":                {"1%\n2%\n3%\n4%\n", true, 1, 8192, "4%\n", []uint32{3}, true},
+	} {
+		text, counts, cut := ownerTailText(c.raw, c.older, true, c.maxLines, c.maxBytes)
+		if text != c.text || !slices.Equal(counts, c.counts) || cut != c.cut {
+			t.Errorf("%s: got %q counts=%v cut=%v, want %q counts=%v cut=%v", name, text, counts, cut, c.text, c.counts, c.cut)
+		}
+	}
+	// A line that repeats for longer than the read reaches is counted as far back as the read goes.
+	path := filepath.Join(t.TempDir(), "out")
+	if err := os.WriteFile(path, []byte("start\n"+strings.Repeat("7%\n", bgOwnerTailReadBytes)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	raw, _, older := readOutputEnd(path, bgOwnerTailReadBytes)
+	text, counts, cut := ownerTailText(raw, older, true, bgOwnerTailMaxLines, bgOwnerTailMaxBytes)
+	if len(raw) != bgOwnerTailReadBytes || !cut || strings.Count(text, "\n") != bgOwnerTailMaxLines ||
+		int(counts[0]) != bgOwnerTailReadBytes/3-bgOwnerTailMaxLines+1 {
+		t.Errorf("a long run: read %d bytes, cut=%v, first count %d", len(raw), cut, counts[0])
 	}
 }
 

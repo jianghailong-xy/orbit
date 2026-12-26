@@ -1,10 +1,13 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import java.io.File
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -138,27 +141,52 @@ class QueuedCapacityTest {
         assertNull(RunningOverLimit.of(row(""""runSource":null""").runningOverLimit))
     }
 
-    /** Every word is web `queuedCapacity.ts`'s, and every sentence one its spec expects. A missing counterpart is a failure. */
+    /** Every word is web `queuedCapacity.ts`'s by the same catalog key, and every sentence one its spec expects. A missing counterpart is
+     *  a failure. */
     @Test fun theWordsAreTheWebs() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/web/src/lib/queuedCapacity.ts").isFile }
         val copy = File(root, "src/web/src/lib/queuedCapacity.ts").readText()
         val spec = File(root, "src/web/src/lib/queuedCapacity.test.ts").readText().replace(Regex("\\s+"), " ")
-        mapOf("RUNNER_FULL_TITLE" to QueuedCapacity.RUNNER_FULL_TITLE, "RUNNER_FULL_TAG" to QueuedCapacity.RUNNER_FULL_TAG,
-            "RUN_FULL_TITLE" to QueuedCapacity.RUN_FULL_TITLE, "RUN_FULL_TAG" to QueuedCapacity.RUN_FULL_TAG,
-            "BATCH_FULL_TITLE" to QueuedCapacity.BATCH_FULL_TITLE, "BATCH_FULL_TAG" to QueuedCapacity.BATCH_FULL_TAG,
-            "CAPACITY_HELD_LINE" to QueuedCapacity.CAPACITY_HELD_LINE, "RUN_NOW" to QueuedCapacity.RUN_NOW,
-        ).forEach { (name, words) -> assertTrue("$name", copy.contains("export const $name = '$words';")) }
+        val kotlin = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/directory/QueuedCapacity.kt").readText()
+        val reader = listOf("RunnerUpdatingViews.kt", "SessionReader.kt").joinToString("\n") {
+            File(root, "src/android/app/src/main/kotlin/io/orbitd/android/reader/$it").readText()
+        }
+        val shared = listOf("exchangeKindJob", "subagentWaitingForSlot", "transcriptOrdinalSt", "transcriptOrdinalNd", "transcriptOrdinalRd",
+            "transcriptOrdinalTh") + listOf("RunnerFull", "RunnerFullTag", "RunFull", "RunFullTag", "BatchFull", "BatchFullTag", "StartsNow",
+            "StartsAs", "StartsAsOn", "OverLimit", "StartedOver", "StartedOverOn", "TheRunner", "RunSlots", "BatchMax", "AllSlots", "AllSlotsOf",
+            "RunningOf", "Split", "WhenSessionFinishes", "WhenFrees", "WhenFinishes", "Sent", "MessageSent", "RunStarts", "Sentence",
+            "SentenceSplit", "RunningTurn", "AgentsAhead").map { "transcriptCapacity$it" }
+        shared.forEach { key ->
+            assertTrue("queuedCapacity.ts is missing sessions.$key", copy.contains("'sessions.$key'"))
+            assertTrue("QueuedCapacity.kt is missing Sessions.$key", Regex("""\bSessions\.$key\b""").containsMatchIn(kotlin))
+        }
+        listOf("LessThanMinute", "Minutes", "Hours", "HoursMinutes").map { "runnerUpdatingWaiting$it" }.forEach { key ->
+            assertTrue("queuedCapacity.ts is missing settings.$key", copy.contains("'settings.$key'"))
+            assertTrue("QueuedCapacity.kt is missing Settings.$key", Regex("""\bSettings\.$key\b""").containsMatchIn(kotlin))
+        }
+        listOf("RUN_NOW" to "transcriptCapacityRunNow", "RUN_NOW_FAILED" to "transcriptCapacityRunNowFailed").forEach { (name, key) ->
+            assertTrue(name, copy.contains("export const $name = englishT('sessions.$key');"))
+            assertTrue("the reader is missing Sessions.$key", Regex("""\bSessions\.$key\b""").containsMatchIn(reader))
+        }
+        assertEquals("Waiting for a free slot", QueuedCapacity.CAPACITY_HELD_LINE)
         QueuedCapacity.REASONS.forEach { assertTrue(it, copy.contains("reason === '$it'")) }
         sentences().forEach { assertTrue("queuedCapacity.test.ts no longer expects $it", spec.contains("'$it'")) }
         pops().flatMap { listOf(it.headline, it.whenSent) + it.legend }.toSet()
             .forEach { assertTrue("queuedCapacity.test.ts no longer expects $it", spec.contains("'$it'")) }
-        // Run now's other words, which queuedCapacity.ts builds from parts: each template as the web writes it.
-        listOf("export const RUN_NOW_FAILED = \"${QueuedCapacity.RUN_NOW_FAILED}\";",
-            "return 'Starts this turn now. The limit stays the same.';",
-            "return `Starts it as the \${next}\${suffix} session \${where}. This turn only; the limit stays \${limit}.`;",
-            "`on \${machine.trim()}` : 'on this runner'",
-            "return `over limit · \${active}/\${limit}`;",
-            "`Started over \${runner}'s limit by you` : \"Started over the runner's limit by you\"",
-        ).forEach { assertTrue("queuedCapacity.ts no longer says $it", copy.contains(it)) }
+    }
+
+    @Test fun theWordsRenderInSimplifiedChinese() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        QueuedCapacity.REASONS.map { gate(it) }.forEach { held ->
+            listOf<(OrbitL10n) -> Any?>({ QueuedCapacity.title(held, it) }, { QueuedCapacity.tag(held, it) }, { QueuedCapacity.messageText(held, "HPC", it) },
+                { QueuedCapacity.runText(held, "HPC", it) }, { QueuedCapacity.pop(held, "HPC", it) },
+                { QueuedCapacity.waited(held, Instant.parse("2026-11-14T17:29:54.436Z"), it) },
+                { QueuedCapacity.runNowNote(held.copy(runNowAvailable = true), "HPC", 16, 16, it) },
+            ).forEach { words -> assertNotEquals(words(OrbitL10n(UiLanguage.EN)), words(zh)) }
+        }
+        val over = RunningOverLimit(17, 16, "HPC")
+        assertEquals("over limit · 17/16", QueuedCapacity.overLimitTag(over, OrbitL10n(UiLanguage.EN)))
+        assertNotEquals(QueuedCapacity.overLimitTag(over), QueuedCapacity.overLimitTag(over, zh))
+        assertNotEquals(QueuedCapacity.overLimitHint(over), QueuedCapacity.overLimitHint(over, zh))
     }
 }

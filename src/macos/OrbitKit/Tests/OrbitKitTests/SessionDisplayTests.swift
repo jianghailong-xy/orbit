@@ -410,8 +410,12 @@ final class SessionDisplayTests: XCTestCase {
     /// declare the marks in the same order and join them the same way, so a shared Markdown line reads alike.
     func testTheWebsDisplayFunctionsSayTheSameWords() throws {
         let web = try String(contentsOf: Self.root.appendingPathComponent("src/web/src/lib/sessionDisplay.ts"), encoding: .utf8)
-        for (key, state) in [("PENDING", SessionDisplayState.queued), ("RUNNING", .running), ("IDLE", .idle)] {
-            XCTAssertTrue(web.contains("\(key): { word: '\(state.word)'"), "web says \(state.word) for \(key)")
+        let en = OrbitL10n(.en)
+        for (key, name, state) in [("PENDING", "sessions.displayQueued", SessionDisplayState.queued),
+                                   ("RUNNING", "sessions.displayRunning", .running), ("IDLE", "sessions.displayIdle", .idle)] {
+            XCTAssertTrue(web.contains("\(key): { key: '\(name)'"), "web says \(name) for \(key)")
+            XCTAssertEqual(en.t(name), state.word)
+            XCTAssertEqual(state.localizedWord(en), state.word)
         }
         // The six classic marks, as above; the failure marks spread into web's table from the
         // shared copy table, and the golden parity test holds Swift to that same table.
@@ -419,24 +423,33 @@ final class SessionDisplayTests: XCTestCase {
         let keys: [SessionMark: String] = [.needsYou: "NEEDS_YOU", .failed: "FAILED", .retrying: "RETRYING",
                                            .onHold: "ON_HOLD", .accountPaused: "ACCOUNT_PAUSED",
                                            .runnerUnreachable: "RUNNER_UNREACHABLE"]
+        let words: [SessionMark: String] = [.needsYou: "common.needsYou", .failed: "sessions.displayFailed",
+                                            .retrying: "sessions.displayRetrying", .onHold: "sessions.displayOnHold",
+                                            .accountPaused: "sessions.displayAccountPaused",
+                                            .runnerUnreachable: "sessions.displayRunnerUnreachable"]
         let tones: [SessionStatusGlyph.Tone: String] = [.warning: "amber", .error: "red", .neutral: "grey"]
         for mark in classics {
-            XCTAssertTrue(web.contains("\(keys[mark]!): { word: '\(mark.word)', tone: '\(tones[mark.tone]!)' }"),
+            XCTAssertTrue(web.contains("\(keys[mark]!): { key: '\(words[mark]!)', tone: '\(tones[mark.tone]!)' }"),
                           "web SESSION_MARKS.\(keys[mark]!)")
+            XCTAssertEqual(en.t(words[mark]!), mark.word)
+            XCTAssertEqual(mark.localizedWord(en), mark.word)
         }
-        XCTAssertTrue(web.contains("...SESSION_FAILURE_MARKS"), "web's failure classes spread into its marks")
-        let block = web.components(separatedBy: "export const SESSION_MARKS")[1].components(separatedBy: "};")[0]
+        XCTAssertTrue(web.contains("SESSION_FAILURE_MARK_KEYS"), "web's failure classes are in its marks")
+        let block = web.components(separatedBy: "const MARKS = {")[1].components(separatedBy: "} as const")[0]
         let declared = block.components(separatedBy: "\n").compactMap { line -> String? in
             let t = line.trimmingCharacters(in: .whitespaces)
-            guard let colon = t.firstIndex(of: ":"), t[colon...].hasPrefix(": { word:") else { return nil }
+            guard let colon = t.firstIndex(of: ":"), t[colon...].hasPrefix(": { key: '") else { return nil }
             return String(t[..<colon])
         }
         XCTAssertEqual(declared, classics.map { keys[$0]! })
-        XCTAssertTrue(web.contains("return [state.word, ...marks.map((m) => SESSION_MARKS[m].word)].join(' · ');"))
+        XCTAssertTrue(web.contains("return [state.word, ...marks.map((m) => sessionMarkWord(m, t))].join(' · ');"))
         XCTAssertEqual(SessionDisplay.written(.idle, [.needsYou]), "Idle · Needs you")
-        for (icon, key) in [(SessionRowIcon.failed, "FAILED"), (.retrying, "RETRYING"), (.onHold, "ON_HOLD"),
-                            (.background, "BACKGROUND"), (.willResume, "WILL_RESUME")] {
-            XCTAssertTrue(web.contains("  \(key): '\(icon.tip)',"), "web SESSION_ROW_ICON_TIPS.\(key)")
+        for (icon, key, name) in [(SessionRowIcon.failed, "FAILED", "sessions.displayFailed"),
+                                  (.retrying, "RETRYING", "sessions.displayRetrying"), (.onHold, "ON_HOLD", "sessions.displayOnHold"),
+                                  (.background, "BACKGROUND", "sessions.displayBackground"),
+                                  (.willResume, "WILL_RESUME", "sessions.displayWillResume")] {
+            XCTAssertTrue(web.contains("  \(key): '\(name)',"), "web SESSION_ROW_ICON_TIPS.\(key)")
+            XCTAssertEqual(en.t(name), icon.tip)
         }
     }
 }

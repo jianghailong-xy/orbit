@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { formatUiDate, type UiLanguage } from '@orbit/shared';
 import { approveCliLogin, denyCliLogin, getCliLoginRequest, type CliLoginRequest } from '../api';
+import { SignedOutLanguageSwitcher } from '../components/SignedOutLanguageSwitcher';
 import { Alert } from '../components/ui/Alert';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -7,28 +9,40 @@ import { Card } from '../components/ui/Card';
 import { Descriptions } from '../components/ui/Descriptions';
 import { Result } from '../components/ui/Result';
 import { Spinner } from '../components/ui/Spinner';
-import { NEVER_EXPIRES, NEVER_EXPIRES_WARNING, fullDate, scopeSummary } from '../lib/accessTokens';
+import { NEVER_EXPIRES, NEVER_EXPIRES_WARNING, scopeSummary } from '../lib/accessTokens';
+import { englishTranslator, renderSegments, useLocale, type Translator } from '../lib/locale';
 import { useToast } from '../lib/toast';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** How long the token would last, said where it is approved; `now` is when the page reads it. */
-export function lifetimeLine(expiresInDays: number | null, now: number): string {
+export function lifetimeLine(
+  expiresInDays: number | null,
+  now: number,
+  t: Translator['t'] = englishTranslator.t,
+  locale: UiLanguage = 'en',
+): string {
   if (expiresInDays === null) return NEVER_EXPIRES;
-  return `${expiresInDays} days, until about ${fullDate(new Date(now + expiresInDays * DAY_MS).toISOString())}`;
+  const date = formatUiDate(new Date(now + expiresInDays * DAY_MS), locale, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  return t('auth.cliLoginLifetime', { days: expiresInDays, date });
 }
 
 /** The token being asked for, and from where: everything a person approves it on. */
 export function CliLoginDetails({ request, now }: { request: CliLoginRequest; now: number }) {
+  const { t, resolved } = useLocale();
   return (
     <Descriptions
       labelWidth={136}
       style={{ marginBottom: 16 }}
       items={[
-        { key: 'name', label: 'Token name', children: request.name },
+        { key: 'name', label: t('auth.cliLoginTokenName'), children: request.name },
         {
           key: 'scopes',
-          label: 'Scopes',
+          label: t('auth.cliLoginScopes'),
           children: (
             <>
               <div>{scopeSummary(request.scopes)}</div>
@@ -44,12 +58,16 @@ export function CliLoginDetails({ request, now }: { request: CliLoginRequest; no
         },
         {
           key: 'expires',
-          label: 'Expires',
+          label: t('auth.cliLoginExpires'),
           children:
-            request.expiresInDays === null ? <Badge tone="warning">{NEVER_EXPIRES}</Badge> : lifetimeLine(request.expiresInDays, now),
+            request.expiresInDays === null ? (
+              <Badge tone="warning">{NEVER_EXPIRES}</Badge>
+            ) : (
+              lifetimeLine(request.expiresInDays, now, t, resolved)
+            ),
         },
-        { key: 'host', label: 'Requested from', children: request.hostname ?? 'Unknown host' },
-        { key: 'code', label: 'Code', children: request.userCode },
+        { key: 'host', label: t('auth.cliLoginRequestedFrom'), children: request.hostname ?? t('auth.cliLoginUnknownHost') },
+        { key: 'code', label: t('auth.cliLoginCode'), children: request.userCode },
       ]}
     />
   );
@@ -68,6 +86,7 @@ const decisionOf = (status: CliLoginRequest['status']): Decision | null =>
  * the next time it asks, and this page never sees it.
  */
 export function CliLoginPage() {
+  const { t, segments } = useLocale();
   const message = useToast();
   const code = new URLSearchParams(window.location.search).get('code') ?? '';
   const [request, setRequest] = useState<CliLoginRequest | null>(null);
@@ -79,7 +98,7 @@ export function CliLoginPage() {
 
   useEffect(() => {
     if (!code) {
-      setError('Missing login code. Open the link orbit login printed in your terminal.');
+      setError(t('auth.cliLoginMissingCode'));
       setLoading(false);
       return;
     }
@@ -98,39 +117,43 @@ export function CliLoginPage() {
       await (wanted === 'APPROVED' ? approveCliLogin(code) : denyCliLogin(code));
       setDecision(wanted);
     } catch (e) {
-      message.error(wanted === 'APPROVED' ? "Couldn't approve this login" : "Couldn't deny this login", (e as Error).message);
+      message.error(wanted === 'APPROVED' ? t('auth.cliLoginApproveFailed') : t('auth.cliLoginDenyFailed'), (e as Error).message);
     } finally {
       setSubmitting(null);
     }
   };
 
   return (
-    <div style={{ display: 'grid', placeItems: 'center', minHeight: '100vh', background: 'var(--bg-base)' }}>
-      <Card title="🔑 Approve orbit login" style={{ width: 500 }}>
+    <div style={{ display: 'grid', placeItems: 'center', minHeight: '100vh', background: 'var(--bg-base)', position: 'relative' }}>
+      <div style={{ position: 'absolute', top: 16, right: 20 }}>
+        <SignedOutLanguageSwitcher />
+      </div>
+      <Card title={t('auth.cliLoginTitle')} style={{ width: 500 }}>
         {loading ? (
           <div style={{ textAlign: 'center', padding: 24 }}>
             <Spinner />
           </div>
         ) : error ? (
-          <Result status="warning" title="Cannot approve this login" subTitle={error} />
+          <Result status="warning" title={t('auth.cliLoginCannotApprove')} subTitle={error} />
         ) : decision === 'APPROVED' ? (
           <Result
             status="success"
-            title="Login approved"
-            subTitle={`Return to your terminal — orbit login collects the token "${request?.name}" and finishes by itself.`}
+            title={t('auth.cliLoginApprovedTitle')}
+            subTitle={t('auth.cliLoginApprovedDetail', { name: request?.name ?? '' })}
           />
         ) : decision === 'DENIED' ? (
           <Result
             status="info"
-            title="Login denied"
-            subTitle="No token was issued. orbit login in that terminal stops and says the request was denied."
+            title={t('auth.cliLoginDeniedTitle')}
+            subTitle={t('auth.cliLoginDeniedDetail')}
           />
         ) : (
           request && (
             <>
               <p style={{ marginTop: 0 }}>
-                A terminal is asking for a personal access token that acts as you. Approve it only if you
-                just ran <code>orbit login</code> and the code below matches the one it shows.
+                {renderSegments(segments('auth.cliLoginPrompt'), {
+                  0: (c) => <code>{c}</code>,
+                })}
               </p>
               <CliLoginDetails request={request} now={now} />
               {request.expiresInDays === null && (
@@ -140,18 +163,15 @@ export function CliLoginPage() {
                 <Alert
                   type="error"
                   style={{ marginBottom: 16 }}
-                  title={`You already have an access token named "${request.name}".`}
-                  description={
-                    <>
-                      Revoke it under Settings → Access tokens, or run <code>orbit login --name</code> with
-                      another name.
-                    </>
-                  }
+                  title={t('auth.cliLoginNameInUseTitle', { name: request.name })}
+                  description={renderSegments(segments('auth.cliLoginNameInUseDetail'), {
+                    0: (c) => <code>{c}</code>,
+                  })}
                 />
               )}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
                 <Button disabled={submitting !== null} loading={submitting === 'DENIED'} onClick={() => decide('DENIED')}>
-                  Deny
+                  {t('auth.enrollDeny')}
                 </Button>
                 <Button
                   variant="primary"
@@ -159,7 +179,7 @@ export function CliLoginPage() {
                   loading={submitting === 'APPROVED'}
                   onClick={() => decide('APPROVED')}
                 >
-                  Approve
+                  {t('auth.enrollApprove')}
                 </Button>
               </div>
             </>

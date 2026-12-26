@@ -43,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -102,6 +104,7 @@ fun toastTitle(title: String?): String? = title?.lineSequence()?.firstOrNull()?.
 @Composable
 fun ToastHost(open: (ToastItem) -> Unit, undo: (ToastItem) -> Unit, resolve: (ToastItem) -> Unit, modifier: Modifier = Modifier,
     needsYou: @Composable () -> Unit = {}) {
+    val l10n = LocalOrbitL10n.current
     val feed by OrbitToasts.feed.collectAsState()
     val held by OrbitToasts.held.collectAsState()
     val transient = feed.transient
@@ -127,14 +130,14 @@ fun ToastHost(open: (ToastItem) -> Unit, undo: (ToastItem) -> Unit, resolve: (To
         AnimatedContent(front, contentKey = { it?.toast?.id }, transitionSpec = { arrival() }, label = "pinned toast") { shown ->
             if (shown != null) SwipeAway(shown.toast.id, hold = false) {
                 if (shown.open) AttentionCard(shown.toast, open, resolve)
-                else Pill(shown.toast, shown.behind, "Shows the whole message") { OrbitToasts.unfold(shown.toast.id) }
+                else Pill(shown.toast, shown.behind, l10n.t(Common.showsWholeMessage)) { OrbitToasts.unfold(shown.toast.id) }
             }
         }
         AnimatedContent(transient, contentKey = { it?.id }, transitionSpec = { arrival() }, label = "toast") { toast ->
             when {
                 toast == null -> Unit
                 toast.level == ToastLevel.RESULT -> SwipeAway(toast.id, hold = true) { ResultCard(toast, open, undo) }
-                toast.opens -> SwipeAway(toast.id, hold = true) { Pill(toast, 0, "Opens the session") { open(toast) } }
+                toast.opens -> SwipeAway(toast.id, hold = true) { Pill(toast, 0, l10n.t(Common.opensSession)) { open(toast) } }
                 // A pill that names nothing passes touches through to the page under it for its three seconds.
                 else -> Box(Modifier.testTag("toast").semantics { liveRegion = LiveRegionMode.Polite }) { Pill(toast, 0, null, null) }
             }
@@ -198,6 +201,7 @@ private fun Pill(toast: ToastItem, behind: Int, pressLabel: String?, press: (() 
 /** ② A card: the outcome, what it was about and its diagnostic, and the one thing to do about it (Undo). */
 @Composable
 private fun ResultCard(toast: ToastItem, open: (ToastItem) -> Unit, undo: (ToastItem) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().surface(RoundedCornerShape(22.dp), background(toast, card = true), MaterialTheme.colorScheme.onSurface)
         .padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -207,7 +211,7 @@ private fun ResultCard(toast: ToastItem, open: (ToastItem) -> Unit, undo: (Toast
         val own = toast.undo
         if (toast.canUndo) FilledTonalButton(onClick = { if (own != null) { OrbitToasts.dismiss(toast.id); own.perform() } else undo(toast) },
             modifier = if (own != null) Modifier.semantics { contentDescription = own.description } else Modifier,
-            contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Undo") }
+            contentPadding = PaddingValues(horizontal = 14.dp)) { Text(l10n.t(Common.undo)) }
     }
 }
 
@@ -216,6 +220,7 @@ private fun ResultCard(toast: ToastItem, open: (ToastItem) -> Unit, undo: (Toast
  * card's own words (Copy error). */
 @Composable
 private fun AttentionCard(toast: ToastItem, open: (ToastItem) -> Unit, resolve: (ToastItem) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val clipboard = LocalClipboardManager.current
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().surface(RoundedCornerShape(22.dp), background(toast, card = true), colors.onSurface).padding(14.dp),
@@ -224,7 +229,7 @@ private fun AttentionCard(toast: ToastItem, open: (ToastItem) -> Unit, resolve: 
             ToastIcon(toast, card = true)
             ToastCopy(toast, showsDetail = false, Modifier.weight(1f).padding(top = 2.dp), if (toast.opens) ({ open(toast) }) else null)
             IconButton(onClick = { OrbitToasts.dismiss(toast.id) }, modifier = Modifier.size(40.dp)) {
-                Icon(painterResource(R.drawable.ic_close), "Dismiss", Modifier.size(28.dp).background(colors.onSurface.copy(alpha = 0.08f), CircleShape)
+                Icon(painterResource(R.drawable.ic_close), l10n.t(Common.dismiss), Modifier.size(28.dp).background(colors.onSurface.copy(alpha = 0.08f), CircleShape)
                     .padding(7.dp), tint = colors.onSurfaceVariant)
             }
         }
@@ -237,9 +242,9 @@ private fun AttentionCard(toast: ToastItem, open: (ToastItem) -> Unit, resolve: 
             }
         }
         if (toast.mergeConflict != null || toast.detail != null) Row(Modifier.padding(start = 38.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (toast.mergeConflict != null) Button(onClick = { resolve(toast) }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Resolve in session") }
+            if (toast.mergeConflict != null) Button(onClick = { resolve(toast) }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(l10n.t(Common.resolveInSession)) }
             toast.detail?.let { detail ->
-                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(detail)) }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("Copy error") }
+                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(detail)) }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(l10n.t(Common.copyError)) }
             }
         }
     }
@@ -249,8 +254,9 @@ private fun AttentionCard(toast: ToastItem, open: (ToastItem) -> Unit, resolve: 
  * lands anywhere along the row. */
 @Composable
 private fun ToastCopy(toast: ToastItem, showsDetail: Boolean, modifier: Modifier, press: (() -> Unit)?) {
+    val l10n = LocalOrbitL10n.current
     val colors = MaterialTheme.colorScheme
-    Column(modifier.then(if (press != null) Modifier.clickable(onClickLabel = "Opens the session", role = Role.Button, onClick = press) else Modifier),
+    Column(modifier.then(if (press != null) Modifier.clickable(onClickLabel = l10n.t(Common.opensSession), role = Role.Button, onClick = press) else Modifier),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(toast.message, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         toast.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1,

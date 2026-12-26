@@ -8,17 +8,7 @@ import { WikiEntryRow } from './WikiEntryRow';
 import { wikiTopicQuery } from '../lib/queries';
 import type { WikiEntry } from '../lib/wiki';
 import {
-  WIKI_COL_ANCHOR,
-  WIKI_COL_CONFIRMED_BY,
-  WIKI_COL_THIS_WEEK,
-  WIKI_ENTRIES_LABEL,
-  WIKI_NO_ENTRIES,
-  WIKI_SHOW_LESS,
-  WIKI_TITLE,
-  WIKI_TOPIC_GROUPS,
-  WIKI_TOPIC_MISSING,
-  WIKI_TOPIC_TITLE_FALLBACK,
-  WIKI_WARN_ANCHOR_CHANGED,
+  wikiTopicGroups,
   readWikiSeen,
   wikiChangedSince,
   wikiChangedSinceLastVisit,
@@ -28,6 +18,8 @@ import {
   wikiSpacePath,
   writeWikiSeen,
 } from '../lib/wiki';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * A topic's page before it has an article: its entries, grouped the way the design groups them.
@@ -55,6 +47,7 @@ export function WikiTopicPage({
   /** A line under the head saying why there is no text over the entries. */
   note?: string;
 }) {
+  useLocale();
   const params = useParams();
   const topic = topicSlug ?? params.topic ?? '';
   // The ROOM's id on the wire and its slug in the URL: a slug is what a reader can read and what a
@@ -75,7 +68,7 @@ export function WikiTopicPage({
   const byId = useMemo(() => new Map(entries.map((entry) => [entry.id, entry])), [entries]);
   const groups = useMemo(
     () =>
-      WIKI_TOPIC_GROUPS.map((group) => ({ ...group, entries: wikiGroupEntries(entries, group.kinds) })).filter(
+      wikiTopicGroups().map((group) => ({ ...group, entries: wikiGroupEntries(entries, group.kinds) })).filter(
         (group) => group.entries.length > 0,
       ),
     [entries],
@@ -85,16 +78,16 @@ export function WikiTopicPage({
     <div className="wk-topic-page">
       <div className="wk-art-crumbrow">
         <div className="wk-crumb">
-          <Link to={wikiSpacePath(spaceSlug)}>{WIKI_TITLE}</Link>
+          <Link to={wikiSpacePath(spaceSlug)}>{currentTranslator().t('wiki.title')}</Link>
           <RightOutlined className="ic" />
-          <span>{topicView.data?.title ?? WIKI_TOPIC_TITLE_FALLBACK}</span>
+          <span>{topicView.data?.title ?? currentTranslator().t('wiki.topicTitleFallback')}</span>
         </div>
         <WikiContentsButton />
       </div>
       <h1 className="t-title">{topicView.data?.title ?? topic}</h1>
       <div className="t-meta">
         <span>
-          {entries.length} {WIKI_ENTRIES_LABEL.toLowerCase()}
+          {entries.length} {currentTranslator().t('wiki.entriesLabel').toLowerCase()}
         </span>
         {changed.size > 0 && (
           <>
@@ -109,9 +102,9 @@ export function WikiTopicPage({
       {note && <div className="wk-note-dim wk-topic-note">{note}</div>}
 
       {topicView.isError ? (
-        <WikiEmpty>{WIKI_TOPIC_MISSING}</WikiEmpty>
+        <WikiEmpty>{currentTranslator().t('wiki.topicMissing')}</WikiEmpty>
       ) : entries.length === 0 && topicView.isSuccess ? (
-        <WikiEmpty>{WIKI_NO_ENTRIES}</WikiEmpty>
+        <WikiEmpty>{currentTranslator().t('wiki.noEntries')}</WikiEmpty>
       ) : (
         groups.map((group) => (
           <WikiTopicGroup
@@ -146,6 +139,7 @@ export function WikiTopicGroup({
   byId: Map<string, WikiEntry>;
   changed: Set<string>;
 }) {
+  useLocale();
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? entries : entries.slice(0, 4);
   const hidden = entries.length - shown.length;
@@ -156,9 +150,9 @@ export function WikiTopicGroup({
         <span className="n">{entries.length}</span>
         <span className="note">{note}</span>
         <span className="cols">
-          <span className="col">{WIKI_COL_CONFIRMED_BY}</span>
-          <span className="col">{WIKI_COL_ANCHOR}</span>
-          <span className="col">{WIKI_COL_THIS_WEEK}</span>
+          <span className="col">{currentTranslator().t('wiki.colConfirmedBy')}</span>
+          <span className="col">{currentTranslator().t('wiki.colAnchor')}</span>
+          <span className="col">{currentTranslator().t('wiki.colThisWeek')}</span>
         </span>
       </div>
       {shown.map((entry) => (
@@ -167,7 +161,7 @@ export function WikiTopicGroup({
           entry={entry}
           spaceSlug={spaceSlug}
           changedSinceLastVisit={changed.has(entry.id)}
-          warnLine={entry.anchorState === 'changed' ? WIKI_WARN_ANCHOR_CHANGED : null}
+          warnLine={entry.anchorState === 'changed' ? currentTranslator().t('wiki.warnAnchorChanged') : null}
           successor={entry.supersededById ? (byId.get(entry.supersededById) ?? null) : null}
         />
       ))}
@@ -177,7 +171,7 @@ export function WikiTopicGroup({
         </button>
       ) : entries.length > 4 ? (
         <button type="button" className="wk-more" onClick={() => setExpanded(false)}>
-          {WIKI_SHOW_LESS}
+          {currentTranslator().t('wiki.showLess')}
         </button>
       ) : null}
     </section>

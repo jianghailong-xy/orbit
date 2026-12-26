@@ -32,7 +32,9 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.reader.personWords
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.ui.LocalOrbitColors
@@ -248,11 +250,11 @@ private fun StateText(line: OrbitTurnCards.StateLine) = Text(line.text, style = 
 
 @Composable
 private fun OpenTaskSession(run: String, open: (String) -> Unit) =
-    OutlinedButton(onClick = { open("orbit-session:$run") }, Modifier.heightIn(min = 48.dp)) { Text(OwnerReview.openTaskSession) }
+    OutlinedButton(onClick = { open("orbit-session:$run") }, Modifier.heightIn(min = 48.dp)) { Text(LocalOrbitL10n.current.t(Sessions.approvalOpenTaskSession)) }
 
 @Composable
 private fun Undelivered() =
-    Text(OwnerAnswerLine.undelivered, style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
+    Text(LocalOrbitL10n.current.t(Sessions.ownerAnswerUndelivered), style = MaterialTheme.typography.labelSmall, color = LocalOrbitColors.current.needsYou)
 
 /** The block the agent read: the turn's own words, or — for a turn whose words are written in at delivery — the control plane's note,
  * which is then the whole turn. Folded under [heading]. */
@@ -261,10 +263,11 @@ private fun RunEvent.block(): String = personWords().ifBlank { fields.text("cont
 @Composable
 private fun BlockFold(tag: String, event: RunEvent, heading: String) {
     val text = event.block().takeIf { it.isNotBlank() } ?: return
+    val l10n = LocalOrbitL10n.current
     var open by rememberSaveable(tag) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+        Row(Modifier.clickable(role = Role.Button) { open = !open }.semantics { stateDescription = l10n.t(if (open) Sessions.trayExpanded else Sessions.trayCollapsed) }
             .padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("▸", Modifier.rotate(if (open) 90f else 0f).clearAndSetSemantics { }, color = secondary, style = MaterialTheme.typography.labelMedium)
             Text(heading, color = secondary, style = MaterialTheme.typography.bodySmall)

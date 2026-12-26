@@ -132,7 +132,8 @@ extension SessionListingFolder {
 extension SessionListInputs {
     /// The list as its loaded pages draw it, or nil for one not read as pages (`SessionListScope.isPaged`),
     /// which is grouped from its sessions.
-    public func pagedListing(line: @escaping (Session) -> SessionLine) -> SessionProjectListing? {
+    public func pagedListing(line: @escaping (Session) -> SessionLine,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> SessionProjectListing? {
         guard let pages else { return nil }
         let watched = pages.rows + ProjectPlacement.sessions(placements)
         return SessionProjectGrouping.listing(
@@ -140,6 +141,6 @@ extension SessionListInputs {
             workspaceID: workspaceID, placements: placements, runnerOffline: runnerOffline,
             watching: Dictionary(watched.compactMap { session in watch(for: session.id).map { (session.id, $0) } },
                                  uniquingKeysWith: { _, latest in latest }),
-            line: line)
+            line: line, l10n: l10n)
     }
 }

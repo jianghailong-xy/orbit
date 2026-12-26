@@ -122,7 +122,8 @@ export function decodeTurnPrefixResponse(data: Uint8Array | string, requestId: s
 }
 
 /** A read of the newest lines of a bg_run job's output: a link `Frame` with only `background_job_tail_request` set, in
- *  protobuf's canonical JSON (contracts/runner-link/v1, BackgroundJobTailRequest). */
+ *  protobuf's canonical JSON (contracts/runner-link/v1, BackgroundJobTailRequest). It asks for lines alike to be folded,
+ *  which a runner or a gateway that predates that ignores: the answer then has no `lineCounts`. */
 export function backgroundJobTailRequestMessage(
   requestId: string,
   sessionId: string,
@@ -130,7 +131,7 @@ export function backgroundJobTailRequestMessage(
   maxLines: number,
   maxBytes: number,
 ): string {
-  return JSON.stringify({ backgroundJobTailRequest: { requestId, sessionId, jobId, maxLines, maxBytes } });
+  return JSON.stringify({ backgroundJobTailRequest: { requestId, sessionId, jobId, maxLines, maxBytes, foldRepeats: true } });
 }
 
 /** How a BackgroundJobTailRequest ended (proto `BackgroundJobTailOutcome`, without its prefix): the runner's OK or
@@ -143,6 +144,8 @@ export interface LinkBackgroundJobTail {
   status: string;
   exitCode: number | null;
   text: string;
+  /** How many of the output's lines each line of `text` stands for; empty when each stands for itself. */
+  lineCounts: number[];
   truncated: boolean;
   outputBytes: number;
 }
@@ -165,6 +168,7 @@ export function decodeBackgroundJobTailResponse(data: Uint8Array | string, reque
     status: typeof r.status === 'string' ? r.status : '',
     exitCode: r.exited === true && Number.isSafeInteger(exitCode) ? exitCode : null,
     text: typeof r.text === 'string' ? r.text : '',
+    lineCounts: Array.isArray(r.lineCounts) ? r.lineCounts : [],
     truncated: r.truncated === true,
     outputBytes: Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : 0,
   };

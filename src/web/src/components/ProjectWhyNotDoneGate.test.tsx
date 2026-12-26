@@ -14,11 +14,13 @@ import {
 } from './ProjectSettlementCard';
 import {
   PROJECT_DONE_COPY,
-  WHY_NOT_DONE_NOT_MET,
   projectWhyNotDoneTally,
   type ProjectDoneCriterion,
   type ProjectDoneDocument,
 } from '../lib/projectDone';
+
+/** The sentences as they read in English, spelled out so that a reworded catalog fails here. */
+const WHY_NOT_DONE_NOT_MET = 'not met';
 
 /**
  * What "looks finished" means, and the tally the old card counts in — neither of which a

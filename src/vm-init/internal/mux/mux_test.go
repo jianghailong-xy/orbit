@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -211,6 +212,43 @@ func TestCloseEndsTheAgentSide(t *testing.T) {
 	if pid1.Err() != nil {
 		t.Fatalf("the connection ended: %v", pid1.Err())
 	}
+}
+
+// The agent reads a call's stdin and sends its output and end on two goroutines. No credit for the stdin follows the
+// end, which PID 1 would take as a violation. Calls side by side make the two wait for their turn to write.
+func TestNoCreditAfterTheEnd(t *testing.T) {
+	pid1, agent := pair(t)
+	go func() {
+		for as := range agent.Accepted() {
+			go func() {
+				_, _ = as.Recv(context.Background())
+				go func() { _, _ = as.Recv(context.Background()) }() // grants the first record's credit
+				_ = as.Send(wire.Control{Exit: &wire.Ended{}})
+			}()
+		}
+	}()
+	var calls sync.WaitGroup
+	for range wire.MaxStreams / 2 {
+		calls.Add(1)
+		go func() {
+			defer calls.Done()
+			for range 1000 {
+				s, err := pid1.Open(wire.Request{Op: "run"})
+				if err == nil {
+					err = s.Write(ctx(t), wire.KindStdin, []byte("in"))
+				}
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if ev, err := s.Recv(ctx(t)); err != nil || ev.Control.Exit == nil {
+					t.Errorf("a call ended with %+v, %v", ev, err)
+					return
+				}
+			}
+		}()
+	}
+	calls.Wait()
 }
 
 func TestStreamZero(t *testing.T) {

@@ -25,6 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.CodeText
 
 /** The agent tone iOS draws the SubAgent's rail and ✦ in (`ToolTone.agent`). */
@@ -42,13 +44,14 @@ internal val AgentTone = Color(0xFFAF52DE)
 @Composable
 internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOpen: Boolean = false, child: @Composable (TranscriptRow) -> Unit) {
     val event = row.event
+    val l10n = LocalOrbitL10n.current
     val id = event.toolId()
     val run = id?.let { LocalSubagentRuns.current[it] }
     val resultText = row.result?.let { contentText(it.fields["content"]) ?: it.fields.string("result") }
     // How the run ended, read off the run itself: DONE ✓, failed and interrupted red, stopped grey (never ✓ for a run that did not finish).
     val endStatus = run?.status?.takeIf { it in SubagentEnd.ENDS }
     val callFailed = row.result?.fields?.string("isError") == "true" || row.result?.fields?.string("is_error") == "true"
-    val block = SubagentBlock.describe(event.fields["input"], run, callRunning = row.result == null)
+    val block = SubagentBlock.describe(event.fields["input"], run, callRunning = row.result == null, l10n = l10n)
     // A background SubAgent that has ended: its card draws the end, joined to its end turn by run id (web `SubagentCardEnd`).
     val ended = SubagentEnd.ended(run)
     val runId = remember(run?.runId, resultText) { run?.runId ?: SubagentEnd.runId(resultText) }
@@ -73,13 +76,13 @@ internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOp
             .padding(start = 11.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(Modifier.fillMaxWidth().testTag("subagent-row")
-                .then(if (canOpen) Modifier.clickable(onClickLabel = if (open) "Hide steps" else "Show steps", role = Role.Button) { open = !open }
-                    .semantics { stateDescription = if (open) "Expanded" else "Collapsed" } else Modifier),
+                .then(if (canOpen) Modifier.clickable(onClickLabel = l10n.t(if (open) Sessions.transcriptHideSteps else Sessions.transcriptShowSteps), role = Role.Button) { open = !open }
+                    .semantics { stateDescription = l10n.t(if (open) Sessions.trayExpanded else Sessions.trayCollapsed) } else Modifier),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("›", Modifier.rotate(if (open) 90f else 0f).clearAndSetSemantics { }, color = MaterialTheme.colorScheme.outline,
                     style = MaterialTheme.typography.titleMedium)
                 Text("✦", Modifier.clearAndSetSemantics { }, color = AgentTone, style = MaterialTheme.typography.labelLarge)
-                Text("Agent", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                Text(l10n.t(Sessions.approvalAgent), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
                 description?.let { Text(it, Modifier.weight(1f, fill = false), color = grey, fontWeight = FontWeight.Normal,
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -96,7 +99,7 @@ internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOp
             Text(block.detailLine, Modifier.padding(start = 30.dp).testTag("subagent-detail"), color = grey,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Where a cross-machine run went and what it synced (board `sync` frame): the target and checkpoint, then what came back.
-            run?.syncBadges?.takeIf { it.isNotEmpty() }?.let { badges ->
+            run?.syncBadges(l10n)?.takeIf { it.isNotEmpty() }?.let { badges ->
                 FlowRow(Modifier.padding(start = 30.dp).testTag("subagent-sync"), horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     badges.forEachIndexed { i, badge ->
@@ -110,7 +113,7 @@ internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOp
             if (!open && block.queued && block.slotWait != null) {
                 SubagentQueuedLine(block.slotWait, Modifier.padding(start = 30.dp))
             } else if (!open && block.running) {
-                SubagentLiveLine.of(nested)?.let {
+                SubagentLiveLine.of(nested, l10n)?.let {
                     Text(it, Modifier.padding(start = 30.dp).testTag("subagent-live-line"), color = grey, fontFamily = FontFamily.Monospace,
                         fontStyle = FontStyle.Italic, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -124,14 +127,14 @@ internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOp
                 // The router's reasons first, then the steps, then the result (board 03).
                 // The server's one-line Why in at most two lines; every reason and removed candidate behind Details (web `SubagentWhy`).
                 block.why?.let { why ->
-                    Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("Why") }; append(" · $why") },
+                    Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(l10n.t(Sessions.subagentWhy)) }; append(" · $why") },
                         Modifier.testTag("subagent-why"), color = grey, style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (block.details.isNotEmpty()) {
                         var details by rememberSaveable(row.key, "why") { mutableStateOf(false) }
-                        Text(if (details) "Hide" else "Details", Modifier.testTag("subagent-why-more")
+                        Text(l10n.t(if (details) Sessions.transcriptHide else Sessions.transcriptDetails), Modifier.testTag("subagent-why-more")
                             .clickable(role = Role.Button) { details = !details }
-                            .semantics { stateDescription = if (details) "Expanded" else "Collapsed" },
+                            .semantics { stateDescription = l10n.t(if (details) Sessions.trayExpanded else Sessions.trayCollapsed) },
                             color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                         if (details) Column(Modifier.testTag("subagent-why-list"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             block.details.forEach { Text(it, color = grey, style = MaterialTheme.typography.bodySmall) }
@@ -142,7 +145,7 @@ internal fun SubagentBlockView(row: TranscriptRow, highlighted: Boolean, startOp
                     .padding(start = 6.dp)) {
                     remember(nested) { Steps.group(nested) }.forEach { child(it) }
                 }
-                handedBack?.let { Text("Output", style = MaterialTheme.typography.labelMedium); CodeText(it) }
+                handedBack?.let { Text(l10n.t(Sessions.transcriptOutput), style = MaterialTheme.typography.labelMedium); CodeText(it) }
                 ended?.let { SubagentEndBlock(it, runId, endWake) }
             }
             // Its end turn still on the queue: the agent has not read it, and the reader can keep it back.

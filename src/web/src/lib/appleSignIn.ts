@@ -1,5 +1,7 @@
+import type { MessageKey } from '@orbit/shared';
 import { ApiError } from '../api';
 import { codeChallengeOf, createCodeVerifier } from './googleSignIn';
+import { englishTranslator, type Translator } from './locale';
 
 /**
  * Signing in to Orbit with Apple, the Web's half (mirroring googleSignIn.ts): the login page proves
@@ -43,60 +45,41 @@ export function takeAppleSignIn(): AppleSignInStart | null {
   }
 }
 
-const TOO_MANY = 'Too many Apple sign-ins from your network. Wait a minute, then continue with Apple again.';
-
-/**
- * What to tell someone a Sign in with Apple failed for, by the code it failed with — an `apple_error`
- * from /start or /callback, or a refusal from /exchange — aligned with iPhone's LoginFailure.swift
- * and googleSignIn.ts.
- */
-const FAILURES: Record<string, string> = {
-  APPLE_NOT_CONFIGURED:
-    'Sign in with Apple is turned off on this Orbit server. Sign in with your email and password, or ask an administrator to turn it on.',
-  APPLE_RATE_LIMITED: TOO_MANY,
-  APPLE_SIGN_IN_BUSY:
-    'Too many Apple sign-ins are in progress on this Orbit server. Wait a few minutes, then continue with Apple again, or sign in with your password.',
-  APPLE_BAD_REQUEST:
-    "Orbit couldn't start Sign in with Apple from this page. Reload the page, then continue with Apple again; if it keeps failing, sign in with your password.",
-  APPLE_FLOW_EXPIRED:
-    'That Sign in with Apple expired or was finished in a different browser. Continue with Apple again from this page.',
-  APPLE_CANCELLED: 'Sign in with Apple was cancelled. Continue with Apple to try again, or sign in with your password.',
-  APPLE_SIGN_IN_FAILED:
-    "Orbit couldn't confirm your sign-in with Apple. Try again in a moment, or sign in with your password.",
-  APPLE_FLOW_MISMATCH: 'This Sign in with Apple expired or was already used. Continue with Apple again from this page.',
-  SETUP_REQUIRED:
-    'This Orbit server has no accounts yet. Create its first administrator at /setup with an email and password.',
-  APPLE_EMAIL_MISSING:
-    "Apple didn't share an email address for this Apple ID. Sign in with your password or Google instead.",
-  APPLE_EMAIL_AMBIGUOUS:
-    "More than one Orbit account uses your Apple ID's email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.",
-  APPLE_ACCOUNT_MISMATCH:
-    'The Orbit account with this email address is connected to a different Apple ID. Sign in with that Apple ID, or with your password.',
-  APPLE_EMAIL_NOT_AUTHORITATIVE:
-    "Apple can't confirm that this email address is still yours. Sign in with your password or Google instead.",
-  APPLE_ACCOUNT_NOT_FOUND:
-    'No Orbit account uses this Apple ID yet. Ask an administrator to create one for your email address, or sign in another way.',
-  ACCOUNT_DISABLED: 'This Orbit account is disabled. Ask an administrator to enable it again.',
+const FAILURE_KEYS: Record<string, MessageKey> = {
+  APPLE_NOT_CONFIGURED: 'auth.errorAppleNotConfiguredWeb',
+  APPLE_RATE_LIMITED: 'auth.errorAppleRateLimitedWeb',
+  APPLE_SIGN_IN_BUSY: 'auth.errorAppleSignInBusyWeb',
+  APPLE_BAD_REQUEST: 'auth.errorAppleBadRequestWeb',
+  APPLE_FLOW_EXPIRED: 'auth.errorAppleFlowExpiredWeb',
+  APPLE_CANCELLED: 'auth.errorAppleCancelledWeb',
+  APPLE_SIGN_IN_FAILED: 'auth.errorAppleSignInFailedWeb',
+  APPLE_FLOW_MISMATCH: 'auth.errorAppleFlowMismatchWeb',
+  SETUP_REQUIRED: 'auth.errorSetupRequiredWeb',
+  APPLE_EMAIL_MISSING: 'auth.errorAppleEmailMissing',
+  APPLE_EMAIL_AMBIGUOUS: 'auth.errorAppleEmailAmbiguous',
+  APPLE_ACCOUNT_MISMATCH: 'auth.errorAppleAccountMismatch',
+  APPLE_EMAIL_NOT_AUTHORITATIVE: 'auth.errorAppleEmailNotAuthoritative',
+  APPLE_ACCOUNT_NOT_FOUND: 'auth.errorAppleAccountNotFound',
+  ACCOUNT_DISABLED: 'auth.errorAccountDisabled',
 };
 
-const UNKNOWN = "Couldn't sign in with Apple. Continue with Apple to try again, or sign in with your password.";
-
 /** Apple's answer came to a tab that holds no verifier for it: the ticket was spent unused. */
-export const APPLE_SIGN_IN_NOT_FROM_THIS_TAB =
-  "This Sign in with Apple didn't start in this browser tab, so it can't finish here. Continue with Apple again from this page.";
+export const APPLE_SIGN_IN_NOT_FROM_THIS_TAB = englishTranslator.t('auth.errorAppleNotFromThisTab');
 
 /** The page could not leave for Apple at all (see startAppleSignIn). */
-export const APPLE_SIGN_IN_UNSTARTABLE =
-  "Couldn't start Sign in with Apple in this browser. Make sure Orbit is open over HTTPS, then try again.";
+export const APPLE_SIGN_IN_UNSTARTABLE = englishTranslator.t('auth.errorAppleUnstartable');
 
 /** The sentence for an `apple_error` code — which arrives in the URL, so anything at all may be in it. */
-export function appleErrorMessage(code: string): string {
-  return Object.hasOwn(FAILURES, code) ? FAILURES[code] : UNKNOWN;
+export function appleErrorMessage(code: string, t: Translator['t'] = englishTranslator.t): string {
+  const key = Object.hasOwn(FAILURE_KEYS, code) ? FAILURE_KEYS[code] : 'auth.errorAppleFailedWeb';
+  return t(key as 'auth.errorAppleFailedWeb');
 }
 
 /** The sentence for an exchange that failed: by its code, by its status for the rate limit, else general. */
-export function appleExchangeFailure(error: unknown): string {
-  if (!(error instanceof ApiError)) return UNKNOWN;
-  if (error.code !== undefined && Object.hasOwn(FAILURES, error.code)) return FAILURES[error.code];
-  return error.status === 429 ? TOO_MANY : UNKNOWN;
+export function appleExchangeFailure(error: unknown, t: Translator['t'] = englishTranslator.t): string {
+  if (!(error instanceof ApiError)) return t('auth.errorAppleFailedWeb');
+  if (error.code !== undefined && Object.hasOwn(FAILURE_KEYS, error.code)) {
+    return t(FAILURE_KEYS[error.code] as 'auth.errorAppleFailedWeb');
+  }
+  return error.status === 429 ? t('auth.errorAppleRateLimitedWeb') : t('auth.errorAppleFailedWeb');
 }

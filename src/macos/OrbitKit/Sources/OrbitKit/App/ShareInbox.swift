@@ -302,17 +302,21 @@ public struct RecentSessionsSnapshot: Codable, Equatable, Sendable {
     /// in a snapshot an older build wrote: read `choices`, which falls back to the sessions' own.
     public var workspaces: [Workspace]
 
-    public init(sessions: [Row], workspaces: [Workspace] = []) {
+    public var uiLanguage: UiLanguage?
+
+    public init(sessions: [Row], workspaces: [Workspace] = [], uiLanguage: UiLanguage? = nil) {
         self.sessions = sessions
         self.workspaces = workspaces
+        self.uiLanguage = uiLanguage
     }
 
-    private enum CodingKeys: String, CodingKey { case sessions, workspaces }
+    private enum CodingKeys: String, CodingKey { case sessions, workspaces, uiLanguage }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         sessions = try c.decode([Row].self, forKey: .sessions)
         workspaces = try c.decodeIfPresent([Workspace].self, forKey: .workspaces) ?? []
+        uiLanguage = try? c.decodeIfPresent(UiLanguage.self, forKey: .uiLanguage)
     }
 
     /// Where New session goes unless the person picks another: the workspace they are using in the

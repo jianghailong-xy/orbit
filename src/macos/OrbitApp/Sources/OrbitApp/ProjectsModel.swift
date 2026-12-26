@@ -20,6 +20,20 @@ final class ProjectsModel {
     /// The slimmer open-project summaries, including the session list's stored task progress.
     private(set) var sidebarProjects: [ProjectSummary] = []
     private(set) var loadState = ListLoadState()
+    /// When `projects` was last read successfully: the Brief's "Checked … ago", and what its failed
+    /// state says the rows were true at.
+    private(set) var lastReadAt: Date?
+    /// The Brief's per-project reads (contract §13.8), by project storage key: open items for a
+    /// project with an owner item or a request, open blockers for one with a USER blocker. Read only
+    /// while the Brief is on screen.
+    private(set) var briefOpenItems: [String: ProjectOpenItemsView] = [:]
+    private(set) var briefBlockers: [String: [ProjectBlocker]] = [:]
+    /// Whether one of those reads failed the last time, which leaves the Brief as stale as a failed
+    /// list read does (§13.7), and when they had last all answered.
+    private(set) var briefReadFailed = false
+    @ObservationIgnored private(set) var briefAllReadAt: Date?
+    /// Whether a Brief is on screen, so each read of the list reads its rows' words too.
+    @ObservationIgnored var briefShown = false
 
     private let api: APIClient
     /// Handed out from inside view bodies, so reading and filling it must not invalidate them.
@@ -55,11 +69,67 @@ final class ProjectsModel {
         do {
             assignIfChanged(\.projects, try await api.projects())
             assignIfChanged(\.loadState, loadState.afterSuccess())
+            lastReadAt = Date()
         } catch {
             assignIfChanged(\.loadState, loadState.afterFailure())
         }
         if let list = try? await sidebarRead { assignIfChanged(\.sidebarProjects, list) }
+        if briefShown, !loadState.lastLoadFailed { await loadBriefReads() }
     }
+
+    /// The words and ids behind the Brief's rows: open items and blockers, read only for the OPEN
+    /// projects that have something waiting on the owner. A read that fails keeps its last answer, and
+    /// with none the row says its kind's own words (`ProjectsBrief.project`); the Brief says it could
+    /// not refresh either way.
+    func loadBriefReads() async {
+        let open = projects.filter { $0.status == .open }
+        let itemReads = open.filter(ProjectsBrief.needsOpenItems).map { project in
+            (PublicID.storageKey(project.id), Task { try await api.projectOpenItems(projectID: project.id) })
+        }
+        let blockerReads = open.filter(ProjectsBrief.needsBlockers).map { project in
+            (PublicID.storageKey(project.id), Task { try await api.project(project.id).blockers?.open ?? [] })
+        }
+        var failed = false
+        var items = briefOpenItems.filter { key, _ in itemReads.contains { $0.0 == key } }
+        for (key, read) in itemReads {
+            do { items[key] = try await read.value } catch { failed = true }
+        }
+        var blockers = briefBlockers.filter { key, _ in blockerReads.contains { $0.0 == key } }
+        for (key, read) in blockerReads {
+            do { blockers[key] = try await read.value } catch { failed = true }
+        }
+        assignIfChanged(\.briefOpenItems, items)
+        assignIfChanged(\.briefBlockers, blockers)
+        assignIfChanged(\.briefReadFailed, failed)
+        if !failed { briefAllReadAt = lastReadAt }
+    }
+
+    /// The Brief's input at `now`: every OPEN project with what its reads say waits on the owner.
+    func briefInput(now: Date, language: TranslationLanguage?) -> BriefInput {
+        let read = (briefReadFailed ? briefAllReadAt : nil) ?? lastReadAt ?? now
+        let projects = self.projects.filter { $0.status == .open }.map { project in
+            let key = PublicID.storageKey(project.id)
+            return ProjectsBrief.project(project, openItems: briefOpenItems[key], blockers: briefBlockers[key],
+                                         language: language)
+        }
+        return BriefInput(projects: projects, now: Self.iso(now), checkedAt: Self.iso(read),
+                          refreshFailed: loadState.hasLoaded && (loadState.lastLoadFailed || briefReadFailed),
+                          checkedClock: Self.clock.string(from: read))
+    }
+
+    private static func iso(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: date)
+    }
+
+    /// The short local clock the failed state names: "18:10".
+    private static let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 
     /// Called by the app's existing polling task, which stops on sign-out.
     func refreshIfDue(now: Date = Date(), live: Bool = false) async {
@@ -130,7 +200,9 @@ final class ProjectDetailModel {
     private(set) var tasks: [ProjectTaskRow] = []
     private(set) var nextTaskCursor: String?
     private(set) var loadingMoreTasks = false
-    @ObservationIgnored private var refreshing = false
+    /// A load is under way. Observed: the Mac's page waits for it to end before it lands on a Brief
+    /// row's anchor (`ProjectDetailView.landOnBriefAnchor`).
+    private(set) var refreshing = false
     private(set) var loadState = ListLoadState()
     /// The project is gone (deleted here or elsewhere); the page says so instead of spinning.
     private(set) var missing = false
@@ -148,6 +220,8 @@ final class ProjectDetailModel {
     @ObservationIgnored private var concurrencyWrite: Task<Void, Never>?
 
     private let api: APIClient
+    /// The reader's language, for the sentences a refused press shows.
+    private var l10n: OrbitL10n { OrbitL10n(UiLanguageCache.resolved(for: api.baseURL)) }
     /// Tell the list a write changed what its row says.
     private let onChanged: () -> Void
 
@@ -274,7 +348,7 @@ final class ProjectDetailModel {
     /// Record the project done or cancelled, or reopen it. Nil when it went through; otherwise the
     /// sentence to show.
     func setStatus(_ status: ProjectStatus) async -> String? {
-        await write("change the project's status") {
+        await write(OrbitL10n.Projects.projectNativeStatusChangeFailed) {
             self.document = try await self.api.updateProjectStatus(self.projectID, to: status)
         }
     }
@@ -285,7 +359,7 @@ final class ProjectDetailModel {
     /// page read. Every project is Automatic, so nothing else is written here.
     func updateAuthorization(maxConcurrentTasks: Int? = nil) async -> String? {
         guard let revision = document?.configRevision else {
-            return "\(RunSettings.notSaved) — reload the project and try again."
+            return l10n.t(OrbitL10n.Projects.projectNativeNotSavedReload, ["what": .text(RunSettings.notSaved)])
         }
         return await runWrite(RunSettings.notSaved) {
             self.document = try await self.api.updateProjectAuthorization(
@@ -407,8 +481,11 @@ final class ProjectDetailModel {
     /// Record the project done from the card over the page (`POST /projects/:id/done`) — the
     /// coordinator's request when it asked, the owner's own record when nobody did. The record, or
     /// what the card says when the door did not take it.
+    /// The done cards' words in the reader's language.
+    private var doneWords: ProjectDone.Words { ProjectDone.Words(OrbitL10n(UiLanguageCache.resolved(for: api.baseURL))) }
+
     func recordDone(_ body: ProjectDoneRequestBody) async -> Result<ProjectDoneRecord, ProjectActionError> {
-        guard !busy else { return .failure(ProjectActionError(message: ProjectDone.notRecorded)) }
+        guard !busy else { return .failure(ProjectActionError(message: doneWords.notRecorded)) }
         busy = true
         defer { busy = false }
         do {
@@ -426,14 +503,15 @@ final class ProjectDetailModel {
     /// to the coordinator, and the request/escalation ends. Nil when it went through; otherwise the
     /// sentence to show.
     func declineDone(itemID: String?, note: String, sendAsWritten: Bool = false) async -> String? {
+        let l10n = self.l10n
         var untranslated: [SessionTranslation.FootPart]? = nil
-        let refused = await runWrite(ProjectDone.notDeclined) {
+        let refused = await runWrite(doneWords.notDeclined) {
             do {
                 _ = try await self.api.declineProjectDone(projectID: self.projectID, requestID: itemID, note: note,
                                                           sendAsWritten: sendAsWritten)
             } catch {
                 untranslated = OwnerCardTranslations.refused(error)
-                    ? SessionTranslation.refusedAnswerFoot(after: error) : nil
+                    ? SessionTranslation.refusedAnswerFoot(after: error, l10n: l10n) : nil
                 throw error
             }
         }
@@ -515,7 +593,7 @@ final class ProjectDetailModel {
     /// Remove the project. Only an empty one can go; the server's refusal says how many tasks it
     /// still holds.
     func delete() async -> String? {
-        await write("delete the project") {
+        await write(OrbitL10n.Projects.projectNativeDeleteFailed) {
             try await self.api.deleteProject(self.projectID)
             self.missing = true
         }
@@ -525,21 +603,21 @@ final class ProjectDetailModel {
     /// project page's own card: the item ends ACCEPTED and the re-read drops it. A refusal is said
     /// in the conversation card's headline, over the server's words.
     func acceptOpenItem(_ row: ProjectOpenItemRow) async -> String? {
-        await runWrite(ExceptionCards.notAccepted) {
+        await runWrite(ExceptionCards.Words(l10n).notAccepted) {
             try await self.api.acceptOpenItem(projectID: self.projectID, itemID: row.itemId)
         }
     }
 
     /// Lift the coordinator's pause.
     func resumeFuse(episodeID: String) async -> String? {
-        await write("resume the coordinator") {
+        await write(OrbitL10n.Projects.projectNativeFuseResumeFailed) {
             _ = try await self.api.resumeProjectFuse(projectID: self.projectID, episodeID: episodeID)
         }
     }
 
     /// End a blocker, with the reason the server records beside who gave it.
     func resolveBlocker(_ blockerID: String, reason: String) async -> String? {
-        await write("resolve the blocker") {
+        await write(OrbitL10n.Projects.projectNativeBlockerResolveFailed) {
             try await self.api.resolveProjectBlocker(projectID: self.projectID, blockerID: blockerID,
                                                      reason: reason)
         }
@@ -569,14 +647,14 @@ final class ProjectDetailModel {
         let triggerId = PublicID.newToken()
         starting.insert(taskID)
         defer { starting.remove(taskID) }
-        return await write("start the task") {
+        return await write(OrbitL10n.Projects.projectNativeTaskStartFailed) {
             try await self.api.executeTask(taskID, triggerId: triggerId)
         }
     }
 
     /// Lift the pause on the list holding a ready task, so Run is offered for it.
     func resumeList(_ listID: String) async -> String? {
-        await write("resume the task list") {
+        await write(OrbitL10n.Projects.projectNativeListResumeFailed) {
             try await self.api.resumeTaskList(listID, note: ProjectPage.resumeListNote)
         }
     }
@@ -594,7 +672,8 @@ final class ProjectDetailModel {
         } catch {
             await load()
             return .failure(ProjectActionError(
-                message: "Couldn't start a new coordinator: \(APIClient.failureReason(error))."))
+                message: l10n.t(OrbitL10n.Projects.projectNativeCoordinatorReplaceFailed,
+                                ["reason": .text(APIClient.failureReason(error))])))
         }
     }
 
@@ -604,7 +683,8 @@ final class ProjectDetailModel {
             return .success(try await api.openProjectCoordinator(projectID))
         } catch {
             return .failure(ProjectActionError(
-                message: "Couldn't open the coordinator: \(APIClient.failureReason(error))."))
+                message: l10n.t(OrbitL10n.Projects.projectNativeCoordinatorOpenFailed,
+                                ["reason": .text(APIClient.failureReason(error))])))
         }
     }
 
@@ -621,11 +701,13 @@ final class ProjectDetailModel {
             return nil
         } catch {
             await load()
-            return "\(refused) — \(APIClient.failureReason(error))."
+            return l10n.t(OrbitL10n.Projects.projectNativeNotDone,
+                          ["what": .text(refused), "reason": .text(APIClient.failureReason(error))])
         }
     }
 
-    private func write(_ what: String, _ body: @escaping () async throws -> Void) async -> String? {
+    /// `key` is the catalog's "Couldn't …: {reason}." for the press.
+    private func write(_ key: String, _ body: @escaping () async throws -> Void) async -> String? {
         guard !busy else { return nil }
         busy = true
         defer { busy = false }
@@ -636,7 +718,7 @@ final class ProjectDetailModel {
             return nil
         } catch {
             await load()
-            return "Couldn't \(what): \(APIClient.failureReason(error))."
+            return l10n.t(key, ["reason": .text(APIClient.failureReason(error))])
         }
     }
 }

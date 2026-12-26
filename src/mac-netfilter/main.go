@@ -50,6 +50,10 @@ const (
 	gateway    = "192.168.64.1" // answers ARP, DHCP and DNS only
 	gatewayMAC = "5a:94:ef:e4:0c:dd"
 
+	// The cloud's metadata address is on a guest's own link. The gateway answers ARP for it too, so that a flow to it comes here and
+	// is refused and logged like any other, and the guest does not try until it times out.
+	metadata = "169.254.169.254"
+
 	exitFilter = 99   // helperExit in src/vm-init/internal/macvm/tart.go
 	maxLog     = 2000 // lines: the guest decides how many flows are refused
 	maxUDP     = 1024 // flows at once, each of which holds a descriptor until it has been idle for the proxy's timeout
@@ -146,7 +150,7 @@ func (c idleUDP) ReadFrom(b []byte) (int, net.Addr, error) {
 }
 
 func newNetwork() (*tap.Switch, error) {
-	link, err := tap.NewLinkEndpoint(false, mtu, gatewayMAC, gateway, nil)
+	link, err := tap.NewLinkEndpoint(false, mtu, gatewayMAC, gateway, []string{metadata})
 	if err != nil {
 		return nil, err
 	}

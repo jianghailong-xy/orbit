@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.ManagedRunnerCopy
 import io.orbitd.android.composer.ManagedRunnerReader
 import io.orbitd.android.composer.ManagedRunnerUpdateLogic
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.OrbitRoute
 import kotlinx.coroutines.launch
 
@@ -23,9 +25,10 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ManagedRunnerUpdateSection(reader: ManagedRunnerReader, notice: (String) -> Unit, isOwner: Boolean = true,
                                         open: (OrbitRoute) -> Unit = {}) {
+    val l10n = LocalOrbitL10n.current
     // Held back from a newer beta by the account's Beta updates: that line, in the card's place, with no Update Now.
     reader.shown?.status?.betaHeld?.let { BetaHeldCardView(it, open); return }
-    val card = ManagedRunnerUpdateLogic.card(reader.shown?.status, reader.updated, isOwner, reader.pending?.interruptedTurns) ?: return
+    val card = ManagedRunnerUpdateLogic.card(reader.shown?.status, reader.updated, isOwner, reader.pending?.interruptedTurns, l10n = l10n) ?: return
     val scope = rememberCoroutineScope()
     var asking by remember { mutableStateOf<ManagedRunnerUpdateLogic.Confirmation?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -34,12 +37,12 @@ internal fun ManagedRunnerUpdateSection(reader: ManagedRunnerReader, notice: (St
             OutlinedButton({
                 scope.launch {
                     when (val result = reader.updateNow(interruptTurns = false, turns = 0, to = card.build)) {
-                        is ManagedRunnerReader.UpdateResult.Started -> notice(ManagedRunnerCopy.restartingTitle(ManagedRunnerUpdateLogic.buildName(card.build)))
-                        is ManagedRunnerReader.UpdateResult.Busy -> asking = ManagedRunnerUpdateLogic.confirmation(result.busy, card.build, System.currentTimeMillis())
+                        is ManagedRunnerReader.UpdateResult.Started -> notice(ManagedRunnerCopy.restartingTitle(ManagedRunnerUpdateLogic.buildName(card.build, l10n = l10n), l10n))
+                        is ManagedRunnerReader.UpdateResult.Busy -> asking = ManagedRunnerUpdateLogic.confirmation(result.busy, card.build, System.currentTimeMillis(), l10n = l10n)
                         is ManagedRunnerReader.UpdateResult.Failed -> failure = result.why
                     }
                 }
-            }, Modifier.testTag("runner-update-now"), enabled = !reader.busy) { Text(ManagedRunnerCopy.UPDATE_NOW) }
+            }, Modifier.testTag("runner-update-now"), enabled = !reader.busy) { Text(ManagedRunnerCopy.updateNow(l10n)) }
         } } else null)
     asking?.let { confirmation ->
         ModalBottomSheet({ asking = null }, Modifier.testTag("runner-update-now-sheet")) {
@@ -58,17 +61,17 @@ internal fun ManagedRunnerUpdateSection(reader: ManagedRunnerReader, notice: (St
                     asking = null
                     scope.launch {
                         when (val result = reader.updateNow(interruptTurns = true, turns = confirmation.turns.size, to = confirmation.build)) {
-                            is ManagedRunnerReader.UpdateResult.Started -> notice(ManagedRunnerCopy.restartingTitle(ManagedRunnerUpdateLogic.buildName(confirmation.build)))
-                            else -> failure = (result as? ManagedRunnerReader.UpdateResult.Failed)?.why ?: ManagedRunnerCopy.NOW_FAILED
+                            is ManagedRunnerReader.UpdateResult.Started -> notice(ManagedRunnerCopy.restartingTitle(ManagedRunnerUpdateLogic.buildName(confirmation.build, l10n = l10n), l10n))
+                            else -> failure = (result as? ManagedRunnerReader.UpdateResult.Failed)?.why ?: ManagedRunnerCopy.nowFailed(l10n)
                         }
                     }
                 }, Modifier.fillMaxWidth().testTag("runner-update-now:confirm")) { Text(confirmation.confirm, color = MaterialTheme.colorScheme.error) }
-                TextButton({ asking = null }, Modifier.fillMaxWidth()) { Text("Cancel") }
+                TextButton({ asking = null }, Modifier.fillMaxWidth()) { Text(l10n.t(Common.cancel)) }
             }
         }
     }
     failure?.let { why ->
-        AlertDialog({ failure = null }, confirmButton = { TextButton({ failure = null }) { Text("OK") } },
-            title = { Text(ManagedRunnerCopy.NOW_FAILED) }, text = { Text(why) })
+        AlertDialog({ failure = null }, confirmButton = { TextButton({ failure = null }) { Text(l10n.t(Common.ok)) } },
+            title = { Text(ManagedRunnerCopy.nowFailed(l10n)) }, text = { Text(why) })
     }
 }

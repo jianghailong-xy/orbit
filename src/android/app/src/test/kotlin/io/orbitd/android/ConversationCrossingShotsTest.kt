@@ -112,7 +112,7 @@ class ConversationCrossingShotsTest {
     @Test fun pendingThenApprovedInTheConversation() {
         signIn(); open("orbit-session:$coord")
         await { shows("Move these tasks here?") && shows("I asked to move the 8 tasks") }
-        // The card is the agent's answer's neighbour in the transcript, not a card in the rail at its foot.
+        // The card is the agent's answer's neighbour in the transcript, drawn inline with its details and Approve/Refuse actions.
         val agent = compose.onNodeWithText("I asked to move the 8 tasks", substring = true, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
         val card = node(batch).fetchSemanticsNode().positionInRoot.y
         assertTrue("card below the agent's message", card > agent)
@@ -130,10 +130,16 @@ class ConversationCrossingShotsTest {
         assertNull("no sheet opened over the conversation", ShadowDialog.getLatestDialog())
         // The card in the conversation folds into its record and keeps the receipt.
         await { shows("Decision recorded") }
+        assertEquals("8 tasks from Runner v1: control-plane link to WebSocket · for criteria 4–11", text("$batch:summary"))
         assertTrue(text("$batch:receipt").matches(Regex("Decision recorded · ✓ Approved by you at \\d{1,2}:\\d{2}.*")))
         assertEquals("moved", text("$batch:badge"))
         assertEquals("8 tasks from Runner v1: control-plane link to WebSocket · for criteria 4–11", text("$batch:summary"))
         shot("conversation-answered-card")
+
+        node("$batch:preview").performClick()
+        compose.onNodeWithTag("$batch:unfolded", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Hide details", useUnmergedTree = true).assertExists()
+        shot("conversation-answered-unfolded")
     }
 
     /** The stream carries no markers: a card asked for after the page was read finds its place by reading the page's markers again. */

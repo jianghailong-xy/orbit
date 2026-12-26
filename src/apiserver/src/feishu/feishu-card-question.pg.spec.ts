@@ -141,7 +141,7 @@ test('Feishu: the owner answers the agent\'s question on its card — single, mu
   // ── the account: its own app with Alice as its owner, detail FULL, a runner and a workspace; no device ─────────────
   const ownerId = randomUUID();
   const email = `feishu-card-question-${RUN}@feishu-card-question.invalid`;
-  await db.user.create({ data: { id: ownerId, email, name: 'Feishu questions', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' } });
+  await db.user.create({ data: { id: ownerId, email, name: 'Feishu questions', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER', preferences: { uiLanguage: 'en' } } });
   await db.feishuApp.create({
     data: {
       ownerId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret), ownerOpenId: ALICE, ownerName: 'Alice',

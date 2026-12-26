@@ -10,12 +10,10 @@ import { wikiDocsQuery, wikiPlanQuery } from '../lib/queries';
 import { useWikiMaintenanceWhere } from '../lib/useWikiMaintenanceWhere';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
 import {
-  WIKI_PLAN_REDRAFT_ALREADY,
-  WIKI_PLAN_REDRAFT_ASKED,
-  WIKI_PLAN_TITLE,
   wikiPlanBanner,
   wikiPlanCard,
   wikiPlanCardRow,
+  wikiPlanChange,
   wikiPlanFromVersion,
   wikiPlanLook,
   wikiPlanPath,
@@ -24,6 +22,8 @@ import {
 } from '../lib/wikiPlan';
 import { redraftWikiPlan, useWikiWrite } from '../lib/wikiWrites';
 import { useToast } from '../lib/toast';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * The plan on Activity (design §12.3.2; on the Wiki home from 2026-09-29 to 10-06, mocks 25 ③ and 26 ③):
@@ -50,6 +50,7 @@ function usePlanLook(space: WikiSpace) {
  * Activity badge — and, with nothing waiting, the plan's one banner as it stands.
  */
 export function WikiPlanBanners({ space }: { space: WikiSpace }) {
+  useLocale();
   const { plan, look, counts, maintenance } = usePlanLook(space);
   if (!plan || !look) return null;
   const context = { now: Date.now(), docs: counts, runnerOnline: maintenance.runnerOnline };
@@ -75,6 +76,7 @@ export function WikiPlanBanners({ space }: { space: WikiSpace }) {
 
 /** The desktop's card, over Review: its dot and count, its sentence or its changes, and its buttons. */
 export function WikiPlanCard({ space }: { space: WikiSpace }) {
+  useLocale();
   const navigate = useNavigate();
   const message = useToast();
   const { plan, look, counts, maintenance } = usePlanLook(space);
@@ -88,15 +90,15 @@ export function WikiPlanCard({ space }: { space: WikiSpace }) {
     if (to === 'settings') return navigate(wikiSettingsPath(space.slug));
     try {
       const answer = await draft.mutateAsync(undefined);
-      message.success(answer.created ? WIKI_PLAN_REDRAFT_ASKED : WIKI_PLAN_REDRAFT_ALREADY);
+      message.success(answer.created ? currentTranslator().t('wiki.planRedraftAsked') : currentTranslator().t('wiki.planRedraftAlready'));
       navigate(wikiPlanPath(space.slug));
     } catch (error) {
-      message.error("Couldn't draft the plan", error instanceof Error ? error.message : undefined);
+      message.error(currentTranslator().t('wiki.planDraftFailed'), error instanceof Error ? error.message : undefined);
     }
   };
   return (
     <WikiCard
-      title={WIKI_PLAN_TITLE}
+      title={currentTranslator().t('wiki.directoryPlan')}
       leading={card.dot ? <WikiDot tone={card.dot === 'amber' ? 'amber' : card.dot === 'blue' ? 'blue' : 'muted'} /> : undefined}
       trailing={card.count !== null ? <span className="tp-count needs-you">{card.count}</span> : undefined}
       className={`wk-plan-card look-${look}${card.dot === 'amber' ? ' has-waiting' : ''}`}
@@ -106,7 +108,8 @@ export function WikiPlanCard({ space }: { space: WikiSpace }) {
       {look === 'changes' &&
         plan.proposals.slice(0, 3).map((proposal, index) => {
           const row = wikiPlanCardRow(proposal, base);
-          const tone = row.op.startsWith('REMOVE') ? 'retire' : row.op.startsWith('CHANGE') ? 'amend' : 'add';
+          const op = wikiPlanChange(proposal, base).op;
+          const tone = op === 'removeSection' ? 'retire' : op === 'changeDocument' ? 'amend' : 'add';
           return (
             <div className={`wk-rv-row${index === 0 ? ' first' : ''}`} key={proposal.id}>
               <span className={`wk-op ${tone} plan`}>{row.op}</span>

@@ -44,7 +44,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.translation.Translation
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.text.ChippedText
 import io.orbitd.android.text.LocalCreatedTasks
@@ -71,80 +75,107 @@ object TranslationCopy {
     const val BILINGUAL_FOOTER = "With both languages on, each translated message also shows the words the agent read or wrote, in the language agents work in."
     const val FOOTER = "Translated by the server's DeepSeek model. Applies to every session from its next message; what's already in a conversation stays as it was."
 
-    // The conversation (board frames 4–6).
-    const val TRANSLATED = "Translated"
-    const val SHOW_ORIGINAL = "Show original"
-    // Both languages on, one message's original hidden and back (docs/mocks/translation-hide-original). Not SHOW_ORIGINAL, which
-    // swaps the translation for the original.
-    const val HIDE_ORIGINAL = "Hide original"
-    const val SHOW_BOTH = "Show both"
-    // Its mirror for a reply: hides the translation, leaving the original alone (docs/mocks/translation-original-only).
-    const val HIDE_TRANSLATION = "Hide translation"
-    const val SHOW_TRANSLATION = "Show translation"
-    const val ORIGINAL = "Original"
-    const val TRANSLATING = "Translating…"
-    const val SEND_FAILED = "Couldn't translate, so it wasn't sent"
-    const val RETRY = "Retry"
-    const val SEND_AS_WRITTEN = "Send as written"
-    const val CANCEL = "Cancel"
-    const val REPLY_PENDING = "Translates when the reply is done"
-    const val REPLY_FAILED = "Couldn't translate this reply"
-    // Both languages in a conversation (frames 2–4).
-    const val SENT_TO_AGENT = "Sent to the agent in"
-    const val SHOW = "Show"
-    const val LINES = "lines"
+    // The conversation (board frames 4–6): English. A composable draws [translationWords] in the UI language.
+    private val EN = TranslationWords(OrbitL10n(UiLanguage.EN))
+    val TRANSLATED: String get() = EN.translated
+    val SHOW_ORIGINAL: String get() = EN.showOriginal
+    val HIDE_ORIGINAL: String get() = EN.hideOriginal
+    val SHOW_BOTH: String get() = EN.showBoth
+    val HIDE_TRANSLATION: String get() = EN.hideTranslation
+    val SHOW_TRANSLATION: String get() = EN.showTranslation
+    val ORIGINAL: String get() = EN.original
+    val TRANSLATING: String get() = EN.translating
+    val SEND_FAILED: String get() = EN.sendFailed
+    val RETRY: String get() = EN.retry
+    val SEND_AS_WRITTEN: String get() = EN.sendAsWritten
+    val CANCEL: String get() = EN.cancel
+    val REPLY_PENDING: String get() = EN.replyPending
+    val REPLY_FAILED: String get() = EN.replyFailed
 
     /** Under the owner's bilingual message: "Sent to the agent in English", naming the agent language (web `sentToAgentLabel`). */
-    fun sentToAgentLabel(agentLanguage: String = Translation.DEFAULT_AGENT_LANGUAGE): String = "$SENT_TO_AGENT ${Translation.name(agentLanguage)}"
+    fun sentToAgentLabel(agentLanguage: String = Translation.DEFAULT_AGENT_LANGUAGE): String = EN.sentToAgentLabel(agentLanguage)
 
     /** The collapsed original's press (frame 3): "Show English · 9 lines", naming the agent language (web `showEnglishLabel`). */
     fun showEnglishLabel(lines: Int, agentLanguage: String = Translation.DEFAULT_AGENT_LANGUAGE): String =
-        "$SHOW ${Translation.name(agentLanguage)} · $lines $LINES"
+        EN.showEnglishLabel(lines, agentLanguage)
+}
+
+/**
+ * The conversation's translation words in one UI language: the catalog's `sessions.translation*` keys, the same ones the web's
+ * `TRANSLATION_COPY_KEYS` and OrbitKit's `TranslationCopy.Words` read.
+ */
+class TranslationWords(val l10n: OrbitL10n) {
+    val translated: String get() = l10n.t(Sessions.translationTranslated)
+    val showOriginal: String get() = l10n.t(Sessions.translationShowOriginal)
+    // Both languages on, one message's original hidden and back (docs/mocks/translation-hide-original). Not showOriginal, which
+    // swaps the translation for the original.
+    val hideOriginal: String get() = l10n.t(Sessions.translationHideOriginal)
+    val showBoth: String get() = l10n.t(Sessions.translationShowBoth)
+    // Its mirror for a reply: hides the translation, leaving the original alone (docs/mocks/translation-original-only).
+    val hideTranslation: String get() = l10n.t(Sessions.translationHideTranslation)
+    val showTranslation: String get() = l10n.t(Sessions.translationShowTranslation)
+    val original: String get() = l10n.t(Sessions.translationOriginal)
+    val translating: String get() = l10n.t(Sessions.translationTranslating)
+    val sendFailed: String get() = l10n.t(Sessions.translationFailGenericMessage)
+    val retry: String get() = l10n.t(Sessions.translationRetry)
+    val sendAsWritten: String get() = l10n.t(Sessions.translationSendAsWritten)
+    val cancel: String get() = l10n.t(Sessions.translationCancel)
+    val replyPending: String get() = l10n.t(Sessions.translationReplyPending)
+    val replyFailed: String get() = l10n.t(Sessions.translationReplyFailed)
+
+    fun sentToAgentLabel(agentLanguage: String = Translation.DEFAULT_AGENT_LANGUAGE): String =
+        l10n.t(Sessions.translationSentToAgent, mapOf("language" to Translation.name(agentLanguage, l10n)))
+
+    fun showEnglishLabel(lines: Int, agentLanguage: String = Translation.DEFAULT_AGENT_LANGUAGE): String =
+        l10n.t(Sessions.translationShowAgentOriginal, mapOf("language" to Translation.name(agentLanguage, l10n), "count" to lines))
+}
+
+/** The translation words in the composition's UI language. */
+@Composable
+fun translationWords(): TranslationWords {
+    val l10n = LocalOrbitL10n.current
+    return remember(l10n.language) { TranslationWords(l10n) }
 }
 
 /**
  * Why the owner's words were not sent (policy board docs/ux/translation-failure-policy.html, frame 7's B column): the sentence before
  * "· Retry · Send as written" on a held message (4B) and, naming "your answer", on a card answer refused 422 TRANSLATION_FAILED (5).
- * No reason, or one the board has no line for (NO_KEY, HTTP without a 4xx/5xx status), is null: the drawing says today's generic [TranslationCopy.SEND_FAILED]. Same words as the web's.
+ * The catalog's `sessions.translationFail*` keys, the web's `TRANSLATION_FAILURE_LINES`. No reason, or one the board has no line for
+ * (NO_KEY, HTTP without a 4xx/5xx status), is null: the drawing says today's generic [TranslationWords.sendFailed].
  */
 object TranslationFailureCopy {
-    const val TIMEOUT = "The translator didn't answer in time"
-    const val UNREACHABLE = "The translator was unreachable"
-    const val REFUSED = "The translator refused the message"
-    const val TOO_LONG = "Too long to translate"
-    const val DAMAGED = "The translation came back damaged"
-    const val UNAVAILABLE = "Translation is unavailable right now"
-    const val MESSAGE_NOT_SENT = ", so it wasn't sent"
-    const val ANSWER_NOT_SENT = ", so your answer wasn't sent"
-    /** After the composer tag while the server skips a failing translator (frame 6): "Chinese → English · unavailable, messages will wait". */
-    const val COMPOSER_UNAVAILABLE = "unavailable, messages will wait"
-
-    /** The reason's clause, or null for none: HTTP 429 and 5xx were retried and read as unreachable, any other 4xx as refused, and HTTP
-     *  without a status (or with one outside those) is null, like NO_KEY: frame 7 names no other, so the drawing does not guess why. */
-    fun clause(reason: Translation.FailureReason?, httpStatus: Int?): String? = when (reason) {
-        Translation.FailureReason.TIMEOUT -> TIMEOUT
-        Translation.FailureReason.NETWORK -> UNREACHABLE
+    /** The line's catalog keys (message, answer), or null for none: HTTP 429 and 5xx were retried and read as unreachable, any other
+     *  4xx as refused, and HTTP without a status (or with one outside those) is null, like NO_KEY: frame 7 names no other, so the
+     *  drawing does not guess why. */
+    fun keys(reason: Translation.FailureReason?, httpStatus: Int?): Pair<String, String>? = when (reason) {
+        Translation.FailureReason.TIMEOUT -> Sessions.translationFailTimeoutMessage to Sessions.translationFailTimeoutAnswer
+        Translation.FailureReason.NETWORK -> Sessions.translationFailUnreachableMessage to Sessions.translationFailUnreachableAnswer
         Translation.FailureReason.HTTP -> when {
             httpStatus == null -> null
-            httpStatus == 429 || httpStatus >= 500 -> UNREACHABLE
-            httpStatus in 400..499 -> REFUSED
+            httpStatus == 429 || httpStatus >= 500 -> Sessions.translationFailUnreachableMessage to Sessions.translationFailUnreachableAnswer
+            httpStatus in 400..499 -> Sessions.translationFailRefusedMessage to Sessions.translationFailRefusedAnswer
             else -> null
         }
-        Translation.FailureReason.TRUNCATED -> TOO_LONG
-        Translation.FailureReason.MANGLED, Translation.FailureReason.EMPTY -> DAMAGED
-        Translation.FailureReason.UNAVAILABLE -> UNAVAILABLE
+        Translation.FailureReason.TRUNCATED -> Sessions.translationFailTruncatedMessage to Sessions.translationFailTruncatedAnswer
+        Translation.FailureReason.MANGLED, Translation.FailureReason.EMPTY ->
+            Sessions.translationFailDamagedMessage to Sessions.translationFailDamagedAnswer
+        Translation.FailureReason.UNAVAILABLE -> Sessions.translationFailUnavailableMessage to Sessions.translationFailUnavailableAnswer
         Translation.FailureReason.NO_KEY, null -> null
     }
 
     /** A held message's line: "The translator didn't answer in time, so it wasn't sent"; null without a reason (draw SEND_FAILED). */
-    fun message(reason: Translation.FailureReason?, httpStatus: Int?): String? = clause(reason, httpStatus)?.let { it + MESSAGE_NOT_SENT }
+    fun message(reason: Translation.FailureReason?, httpStatus: Int?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        keys(reason, httpStatus)?.let { l10n.t(it.first) }
 
     /** A card answer's line: "The translator was unreachable, so your answer wasn't sent"; null without a reason (draw SEND_FAILED). */
-    fun answer(reason: Translation.FailureReason?, httpStatus: Int?): String? = clause(reason, httpStatus)?.let { it + ANSWER_NOT_SENT }
+    fun answer(reason: Translation.FailureReason?, httpStatus: Int?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        keys(reason, httpStatus)?.let { l10n.t(it.second) }
 
     /** The composer tag: "Chinese → English", and while [unavailable] "Chinese → English · unavailable, messages will wait". */
-    fun composerTag(language: String, agentLanguage: String, unavailable: Boolean): String =
-        Translation.tag(language, agentLanguage).let { if (unavailable) "$it · $COMPOSER_UNAVAILABLE" else it }
+    fun composerTag(language: String, agentLanguage: String, unavailable: Boolean, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        Translation.tag(language, agentLanguage, l10n).let {
+            if (unavailable) l10n.t(Sessions.translationTagUnavailable, mapOf("tag" to it)) else it
+        }
 }
 
 /** The English under a translated message with both languages on: null draws no block (held, failed, pending, sent as written, or off). */
@@ -242,6 +273,7 @@ private fun InterleavedWords(pair: Translation.BilingualPair, open: (String) -> 
 @Composable
 fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Modifier = Modifier,
     agentLanguage: String = LocalTranslation.current.agentLanguage, tail: AnnotatedString? = null, open: (String) -> Unit = {}) {
+    val w = translationWords()
     var expanded by remember(english) { mutableStateOf(false) }
     val lines = Translation.bilingualLineCount(english)
     val collapsed = collapsible && !expanded && lines > Translation.BILINGUAL_COLLAPSE_LINES
@@ -261,7 +293,7 @@ fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Mo
             } else Modifier),
             color = muted, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.5.sp), maxLines = if (collapsed) 2 else Int.MAX_VALUE)
         if (collapsed) Row(verticalAlignment = Alignment.CenterVertically) {
-            FootAction(TranslationCopy.showEnglishLabel(lines, agentLanguage), muted) { expanded = true }
+            FootAction(w.showEnglishLabel(lines, agentLanguage), muted) { expanded = true }
             tail?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
         }
     }
@@ -338,10 +370,11 @@ private fun FootAction(label: String, color: Color, onPress: (() -> Unit)?) {
  */
 @Composable
 fun CardTranslationFoot(flipped: Boolean, onFlip: () -> Unit, modifier: Modifier = Modifier) {
+    val w = translationWords()
     val muted = footColor()
     Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (flipped) TranslationCopy.ORIGINAL else TranslationCopy.TRANSLATED, color = muted, style = MaterialTheme.typography.labelSmall)
-        Sep(muted); FootAction(if (flipped) TranslationCopy.SHOW_TRANSLATION else TranslationCopy.SHOW_ORIGINAL, muted, onFlip)
+        Text(if (flipped) w.original else w.translated, color = muted, style = MaterialTheme.typography.labelSmall)
+        Sep(muted); FootAction(if (flipped) w.showTranslation else w.showOriginal, muted, onFlip)
     }
 }
 
@@ -354,21 +387,23 @@ fun CardTranslationFoot(flipped: Boolean, onFlip: () -> Unit, modifier: Modifier
 @Composable
 fun AnswerNotTranslated(retry: () -> Unit, sendAsWritten: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier,
     reason: Translation.FailureReason? = null, httpStatus: Int? = null) {
+    val w = translationWords()
     val error = MaterialTheme.colorScheme.error
     Row(modifier.testTag("card-translation-failed"), verticalAlignment = Alignment.CenterVertically) {
-        Text(TranslationFailureCopy.answer(reason, httpStatus) ?: TranslationCopy.SEND_FAILED, Modifier.weight(1f, fill = false), color = error, style = MaterialTheme.typography.bodySmall)
+        Text(TranslationFailureCopy.answer(reason, httpStatus, w.l10n) ?: w.sendFailed, Modifier.weight(1f, fill = false), color = error, style = MaterialTheme.typography.bodySmall)
         Sep(error)
-        androidx.compose.material3.TextButton(onClick = retry, enabled = enabled) { Text(TranslationCopy.RETRY) }
+        androidx.compose.material3.TextButton(onClick = retry, enabled = enabled) { Text(w.retry) }
         Sep(error)
-        androidx.compose.material3.TextButton(onClick = sendAsWritten, enabled = enabled) { Text(TranslationCopy.SEND_AS_WRITTEN) }
+        androidx.compose.material3.TextButton(onClick = sendAsWritten, enabled = enabled) { Text(w.sendAsWritten) }
     }
 }
 
 /** Both languages on: " · Hide original", or " · Show both" once this message's original is hidden (docs/mocks/translation-hide-original). */
 @Composable
 private fun HideOriginal(hidden: Boolean, onPress: (() -> Unit)?, color: Color) {
+    val w = translationWords()
     if (onPress == null) return
-    Sep(color); FootAction(if (hidden) TranslationCopy.SHOW_BOTH else TranslationCopy.HIDE_ORIGINAL, color, onPress)
+    Sep(color); FootAction(if (hidden) w.showBoth else w.hideOriginal, color, onPress)
 }
 
 @Composable
@@ -387,40 +422,41 @@ fun TranslationChip(text: String) {
 fun UserTranslationFoot(turn: Translation.Turn, flipped: Boolean, onFlip: () -> Unit, retry: (() -> Unit)?, sendAsWritten: (() -> Unit)?,
     modifier: Modifier = Modifier, bilingual: Boolean = false, originalHidden: Boolean = false, onHideOriginal: (() -> Unit)? = null, cancel: (() -> Unit)? = null,
     stacked: Boolean = false) {
+    val w = translationWords()
     val muted = footColor()
     // Both languages on: the English is in the message, so there is nothing to flip to (mark C); "Hide original" hides it.
     if (bilingual && turn.state == Translation.TurnState.DONE) {
         Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(TranslationCopy.sentToAgentLabel(LocalTranslation.current.agentLanguage), color = muted, style = MaterialTheme.typography.labelSmall)
+            Text(w.sentToAgentLabel(LocalTranslation.current.agentLanguage), color = muted, style = MaterialTheme.typography.labelSmall)
             HideOriginal(originalHidden, onHideOriginal, muted)
         }
         return
     }
     when (turn.state) {
-        Translation.TurnState.TRANSLATING -> Row(modifier.testTag("translation-foot")) { TranslationChip(TranslationCopy.TRANSLATING) }
+        Translation.TurnState.TRANSLATING -> Row(modifier.testTag("translation-foot")) { TranslationChip(w.translating) }
         Translation.TurnState.FAILED -> {
             val error = MaterialTheme.colorScheme.error
             // The guest's held message (iOS `TranslationFootView`, board docs/mocks/guest-held-message): the sentence on a line of its own,
             // the presses on the line under it, both on the bubble's trailing edge.
             if (stacked) Column(modifier.testTag("translation-foot"), horizontalAlignment = Alignment.End) {
-                Text(TranslationFailureCopy.message(turn.failureReason, turn.httpStatus) ?: TranslationCopy.SEND_FAILED,
+                Text(TranslationFailureCopy.message(turn.failureReason, turn.httpStatus, w.l10n) ?: w.sendFailed,
                     color = error, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FootAction(TranslationCopy.RETRY, error, retry)
-                    Sep(error); FootAction(TranslationCopy.SEND_AS_WRITTEN, error, sendAsWritten)
-                    cancel?.let { Sep(error); FootAction(TranslationCopy.CANCEL, error, it) }
+                    FootAction(w.retry, error, retry)
+                    Sep(error); FootAction(w.sendAsWritten, error, sendAsWritten)
+                    cancel?.let { Sep(error); FootAction(w.cancel, error, it) }
                 }
             } else Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The reason's sentence wraps on a narrow phone; the presses keep their width beside it.
-                Text(TranslationFailureCopy.message(turn.failureReason, turn.httpStatus) ?: TranslationCopy.SEND_FAILED, Modifier.weight(1f, fill = false),
+                Text(TranslationFailureCopy.message(turn.failureReason, turn.httpStatus, w.l10n) ?: w.sendFailed, Modifier.weight(1f, fill = false),
                     color = error, style = MaterialTheme.typography.labelSmall)
-                Sep(error); FootAction(TranslationCopy.RETRY, error, retry)
-                Sep(error); FootAction(TranslationCopy.SEND_AS_WRITTEN, error, sendAsWritten)
-                cancel?.let { Sep(error); FootAction(TranslationCopy.CANCEL, error, it) }
+                Sep(error); FootAction(w.retry, error, retry)
+                Sep(error); FootAction(w.sendAsWritten, error, sendAsWritten)
+                cancel?.let { Sep(error); FootAction(w.cancel, error, it) }
             }
         }
         Translation.TurnState.DONE -> Row(modifier.testTag("translation-foot"), verticalAlignment = Alignment.CenterVertically) {
-            FootAction(if (flipped) TranslationCopy.SHOW_TRANSLATION else TranslationCopy.SHOW_ORIGINAL, muted, onFlip)
+            FootAction(if (flipped) w.showTranslation else w.showOriginal, muted, onFlip)
         }
         Translation.TurnState.SENT_AS_WRITTEN -> Unit
     }
@@ -435,30 +471,31 @@ fun UserTranslationFoot(turn: Translation.Turn, flipped: Boolean, onFlip: () -> 
 @Composable
 fun ReplyTranslationFoot(reply: Translation.Reply?, pending: Boolean, flipped: Boolean, onFlip: () -> Unit, retry: (() -> Unit)?,
     modifier: Modifier = Modifier, bilingual: Boolean = false, originalHidden: Boolean = false, onHideOriginal: (() -> Unit)? = null) {
+    val w = translationWords()
     val muted = footColor()
     when {
         bilingual && reply?.text != null -> Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (flipped) {
-                Text(TranslationCopy.ORIGINAL, color = muted, style = MaterialTheme.typography.labelSmall)
-                Sep(muted); FootAction(TranslationCopy.SHOW_BOTH, muted, onFlip)
+                Text(w.original, color = muted, style = MaterialTheme.typography.labelSmall)
+                Sep(muted); FootAction(w.showBoth, muted, onFlip)
             } else {
-                Text(TranslationCopy.TRANSLATED, color = muted, style = MaterialTheme.typography.labelSmall)
+                Text(w.translated, color = muted, style = MaterialTheme.typography.labelSmall)
                 HideOriginal(originalHidden, onHideOriginal, muted)
-                if (!originalHidden) { Sep(muted); FootAction(TranslationCopy.HIDE_TRANSLATION, muted, onFlip) }
+                if (!originalHidden) { Sep(muted); FootAction(w.hideTranslation, muted, onFlip) }
             }
         }
         reply?.failed == true -> {
             val error = MaterialTheme.colorScheme.error
             Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(TranslationCopy.REPLY_FAILED, color = error, style = MaterialTheme.typography.labelSmall)
-                Sep(error); FootAction(TranslationCopy.RETRY, error, retry)
+                Text(w.replyFailed, color = error, style = MaterialTheme.typography.labelSmall)
+                Sep(error); FootAction(w.retry, error, retry)
             }
         }
         reply?.text != null -> Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (flipped) TranslationCopy.ORIGINAL else TranslationCopy.TRANSLATED, color = muted, style = MaterialTheme.typography.labelSmall)
-            Sep(muted); FootAction(if (flipped) TranslationCopy.SHOW_TRANSLATION else TranslationCopy.SHOW_ORIGINAL, muted, onFlip)
+            Text(if (flipped) w.original else w.translated, color = muted, style = MaterialTheme.typography.labelSmall)
+            Sep(muted); FootAction(if (flipped) w.showTranslation else w.showOriginal, muted, onFlip)
         }
-        pending -> Row(modifier.testTag("translation-foot")) { TranslationChip(TranslationCopy.REPLY_PENDING) }
+        pending -> Row(modifier.testTag("translation-foot")) { TranslationChip(w.replyPending) }
     }
 }

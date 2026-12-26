@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import type { MenuItem } from './ui/Menu';
 import { Tooltip } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
 import type { SessionTagRef } from '../lib/sessionGrouping';
 import { createSessionTag, recentSessionTagIds } from '../lib/sessionTags';
 
@@ -28,6 +29,7 @@ export function useSessionTagLevel({ library, selectedIds, saving, onToggle, onC
   levelHeader: ReactNode;
   levelFooter: ReactNode;
 } {
+  const { t } = useLocale();
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,16 +37,16 @@ export function useSessionTagLevel({ library, selectedIds, saving, onToggle, onC
   const colours = library.filter((t) => t.isSystem);
   const named = library.filter((t) => !t.isSystem);
 
-  const row = (t: SessionTagRef, prefix = ''): MenuItem => ({
-    key: `${prefix}${t.id}`,
-    textValue: t.name,
+  const row = (tag: SessionTagRef, prefix = ''): MenuItem => ({
+    key: `${prefix}${tag.id}`,
+    textValue: tag.name,
     disabled: saving,
-    checked: selected.has(t.id),
-    onCheckedChange: () => onToggle(t.id),
+    checked: selected.has(tag.id),
+    onCheckedChange: () => onToggle(tag.id),
     label: (
       <span className="scope-tag-label">
-        <span className="session-section-dot" style={{ background: t.color }} />
-        {t.name}
+        <span className="session-section-dot" style={{ background: tag.color }} />
+        {tag.name}
       </span>
     ),
   });
@@ -61,7 +63,7 @@ export function useSessionTagLevel({ library, selectedIds, saving, onToggle, onC
       setQuery('');
       onCreated(tag);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not create the tag');
+      setError(e instanceof Error ? e.message : t('sessions.tagCreateFailed'));
     } finally {
       setCreating(false);
     }
@@ -82,8 +84,8 @@ export function useSessionTagLevel({ library, selectedIds, saving, onToggle, onC
             icon: <PlusOutlined />,
             disabled: creating || saving,
             closeOnSelect: false,
-            textValue: `Create ${typed}`,
-            label: creating ? 'Creating…' : `Create "${typed}"`,
+            textValue: t('sessions.tagCreateNamed', { name: typed }),
+            label: creating ? t('sessions.tagCreating') : t('sessions.tagCreateQuoted', { name: typed }),
             onSelect: () => void create(typed),
           }]),
     ];
@@ -97,15 +99,15 @@ export function useSessionTagLevel({ library, selectedIds, saving, onToggle, onC
     const suggested = (recent.length > 0 ? recent : [...named].reverse().filter((t) => !selected.has(t.id))).slice(0, SHOWN);
     children = [
       ...(onSession.length > 0
-        ? [{ key: 'on', type: 'group' as const, label: 'On this session', children: onSession.map((t) => row(t, 'on-')) }]
+        ? [{ key: 'on', type: 'group' as const, label: t('sessions.tagOnSession'), children: onSession.map((tag) => row(tag, 'on-')) }]
         : []),
       ...(suggested.length > 0
-        ? [{ key: 'recent', type: 'group' as const, label: recent.length > 0 ? 'Recent' : 'Newest', children: suggested.map((t) => row(t, 'recent-')) }]
+        ? [{ key: 'recent', type: 'group' as const, label: t(recent.length > 0 ? 'sessions.tagRecent' : 'sessions.tagNewest'), children: suggested.map((tag) => row(tag, 'recent-')) }]
         : []),
       ...(named.length > 0
         ? [
             { key: 'all-divider', type: 'separator' as const },
-            { key: 'all', label: `All ${named.length} tags…`, textValue: 'All tags', popupClassName: 'session-tags-all', children: named.map((t) => row(t, 'all-')) },
+            { key: 'all', label: t('sessions.tagAllCount', { count: String(named.length) }), textValue: t('sessions.tagAllTags'), popupClassName: 'session-tags-all', children: named.map((t) => row(t, 'all-')) },
           ]
         : []),
     ];
@@ -115,8 +117,8 @@ export function useSessionTagLevel({ library, selectedIds, saving, onToggle, onC
     <div className="session-tags-search">
       <SearchOutlined aria-hidden />
       <input
-        aria-label="Search or create a tag"
-        placeholder="Search or create a tag"
+        aria-label={t('sessions.tagSearchOrCreate')}
+        placeholder={t('sessions.tagSearchOrCreate')}
         value={query}
         maxLength={40}
         onChange={(e) => {
@@ -141,8 +143,8 @@ export function useSessionTagLevel({ library, selectedIds, saving, onToggle, onC
     <>
       {error && <div className="session-tags-error" role="alert">{error}</div>}
       {colours.length > 0 && !typed && (
-        <div className="session-tags-colours" role="group" aria-label="Colors">
-          <span className="session-tags-colours-label">Colors</span>
+        <div className="session-tags-colours" role="group" aria-label={t('sessions.tagColors')}>
+          <span className="session-tags-colours-label">{t('sessions.tagColors')}</span>
           {colours.map((t) => (
             <Tooltip key={t.id} content={t.name}>
               <button
@@ -166,8 +168,9 @@ export function useSessionTagLevel({ library, selectedIds, saving, onToggle, onC
 
 /** The session's tags at the end of the header's subtitle: three chips and a "+N", or one "# N" on a phone. */
 export function SessionTagChips({ tags, compact, onOpen }: { tags: SessionTagRef[]; compact: boolean; onOpen: () => void }) {
+  const { t } = useLocale();
   if (tags.length === 0) return null;
-  const label = `Tags: ${tags.map((t) => t.name).join(', ')}`;
+  const label = t('sessions.tagTagsOf', { names: tags.map((tag) => tag.name).join(', ') });
   if (compact) {
     return (
       <Tooltip content={label} side="bottom">

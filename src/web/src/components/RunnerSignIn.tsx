@@ -17,14 +17,19 @@ import { api } from '../api';
 import { copyText } from '../lib/clipboard';
 import { runnersQuery } from '../lib/queries';
 import { openRunnerBrowserTab, runnerBrowserQuery } from '../lib/runnerBrowser';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+import { type PlainMessageKey } from '@orbit/shared';
+import { renderSegments, useLocale } from '../lib/locale';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 export const loginKey = (runnerId: string) => ['runner-login', runnerId] as const;
 
 /** Kimi Code's two sites, in the words Kimi's own sign-in uses: each keeps accounts of its own, so
  *  the user picks the one they signed up on. */
-export const KIMI_SITE: Record<KimiRegion, { domain: string; where: string }> = {
-  'mainland-cn': { domain: 'kimi.com', where: 'Mainland China' },
-  global: { domain: 'kimi.ai', where: 'International' },
+export const KIMI_SITE: Record<KimiRegion, { domain: string; where: PlainMessageKey }> = {
+  'mainland-cn': { domain: 'kimi.com', where: 'projects.runnerSignInMainlandChina' },
+  global: { domain: 'kimi.ai', where: 'projects.runnerSignInInternational' },
 };
 
 /** The site a device-flow page belongs to, read off the URL the CLI printed rather than the site
@@ -53,7 +58,7 @@ export function signInPage(url: string | null | undefined): string | null {
 }
 
 /** The failure of a sign-in whose link this card will not open (`signInPage`). */
-export const SIGN_IN_LINK_REFUSED = "This runner reported a sign-in link that isn't https, so it was not opened. Check the machine, then try again.";
+export const SIGN_IN_LINK_REFUSED = englishT('projects.runnerSignInLinkRefused');
 
 /** The CLI's own name, as its vendor spells it. Shared with a machine's engine rows (RunnerEngines)
  *  so the same machine never gets two names for the same binary. */
@@ -67,7 +72,8 @@ export const ENGINE_NAME: Record<LoginEngine, string> = {
 };
 
 export function GoogleSignInTerms() {
-  return <div className="rsi-hint"><a href="https://antigravity.google/terms" target="_blank" rel="noreferrer">Google terms</a> restrict personal account sign-in through third-party tools; your account may be suspended.</div>;
+  const { t, segments } = useLocale();
+  return <div className="rsi-hint">{renderSegments(segments('projects.runnerSignInGoogleTerms'), { 0: (children) => <a href="https://antigravity.google/terms" target="_blank" rel="noreferrer">{children}</a> })}</div>;
 }
 
 /** A sign-in still under way: the card polls while one of these is current, and seeing one is
@@ -124,9 +130,9 @@ const PROBE_POLL_MS = 4000;
 export const PROBE_WAIT_MS = 90_000;
 
 /** What the parked tab shows until the CLI prints its URL, so it doesn't read as a dead popup. */
-const WAITING_PAGE = `<!doctype html><meta charset="utf-8"><title>Signing in…</title>
+const waitingPage = (t: TranslateFn) => `<!doctype html><meta charset="utf-8"><title>${t('projects.runnerSignInTabTitle')}</title>
 <body style="margin:0;height:100vh;display:grid;place-items:center;font:14px system-ui,sans-serif;color:#666">
-Waiting for the sign-in link…</body>`;
+${t('projects.runnerSignInTabWaiting')}</body>`;
 
 /**
  * Sign a runner back in from the browser, without a terminal on that machine.
@@ -191,6 +197,7 @@ export function RunnerSignIn({
    *  — already asked for the sign-in. */
   autoStart?: boolean;
 }) {
+  const { t, segments } = useLocale();
   const qc = useQueryClient();
   // Kimi signs in on one of two sites. Whether this runner can be told which, and which one its login
   // is on now, are the runner list's to say — read here rather than handed down, so every card that
@@ -293,7 +300,7 @@ export function RunnerSignIn({
     // watching a blank tab. Those wait here and open the page from the card instead.
     if (engine === 'claude' || engine === 'antigravity') {
       tab.current = window.open('', '_blank');
-      tab.current?.document.write(WAITING_PAGE);
+      tab.current?.document.write(waitingPage(t));
     }
     setStartedHere(true);
     start.mutate(region);
@@ -358,7 +365,7 @@ export function RunnerSignIn({
     checkSinceProbe
     && (probeReportsSignedIn(sinceRunners, runnerId, engine, account) || Date.now() - loginAtMs < PROBE_WAIT_MS);
   const status = refused ? 'failed' : watched || completedSince || inFlight(reported) ? reported : null;
-  const failure = refused ? SIGN_IN_LINK_REFUSED : s?.message;
+  const failure = refused ? t('projects.runnerSignInLinkRefused') : s?.message;
   const err = (start.error ?? submit.error) as Error | undefined;
 
   useEffect(() => {
@@ -381,7 +388,7 @@ export function RunnerSignIn({
     },
   }).data ?? null;
   const viaCloud = browserRunnerId !== null && browserRunnerId !== runnerId;
-  const browserName = viaCloud ? 'the Orbit Cloud browser' : "the runner's browser";
+  const browserName = viaCloud ? t('projects.runnerSignInCloudBrowserName') : t('projects.runnerSignInRunnerBrowserName');
   const runnerBrowser = useQuery({ ...runnerBrowserQuery(browserRunnerId ?? runnerId), enabled: linkWaiting && !!browserRunnerId });
   const canUseRunnerBrowser = linkWaiting && !!browserRunnerId && !!runnerBrowser.data;
   const runnerBrowserSignIn = useMutation({
@@ -410,19 +417,19 @@ export function RunnerSignIn({
   const offersRunnerBrowser = canUseRunnerBrowser && !runnerBrowserGoing;
   const runnerBrowserButton = (
     <button className="rsi-open-alt" onClick={pressRunnerBrowser} disabled={runnerBrowserSignIn.isPending} type="button">
-      <DesktopOutlined /> {viaCloud ? 'In the Orbit Cloud browser' : "In the runner's browser"}
+      <DesktopOutlined /> {viaCloud ? t('projects.runnerSignInInCloudBrowser') : t('projects.runnerSignInInRunnerBrowser')}
     </button>
   );
   const runnerBrowserNote = (copyLink?: ReactNode) => (
     <div className="rsi-runner-browser">
       {s?.browser === 'failed' && (
-        <div className="rsi-warn">Couldn't open the sign-in page in {browserName}. Open it in this browser instead.</div>
+        <div className="rsi-warn">{t('projects.runnerSignInBrowserFailed', { browser: browserName })}</div>
       )}
       {runnerBrowserSignIn.error && <div className="rsi-warn">{(runnerBrowserSignIn.error as Error).message}</div>}
       <div className="rsi-hint">
         {viaCloud
-          ? 'The Orbit Cloud browser keeps you signed in there; agents on Orbit Cloud can use it.'
-          : "The runner's browser keeps you signed in there; agents on this runner can use it."}
+          ? t('projects.runnerSignInCloudBrowserNote')
+          : t('projects.runnerSignInRunnerBrowserNote')}
         {copyLink && <> {copyLink}</>}
       </div>
     </div>
@@ -434,18 +441,18 @@ export function RunnerSignIn({
       <div className="rsi-row">
         <LoadingOutlined />{' '}
         {s?.browser === 'requested'
-          ? `Opening the sign-in page in ${browserName}…`
+          ? t('projects.runnerSignInBrowserOpening', { browser: browserName })
           : codeFromBrowser
-            ? `Finish signing in in ${browserName}. Orbit takes the code from there.`
-            : `Finish signing in in ${browserName}.`}
+            ? t('projects.runnerSignInBrowserFinishCode', { browser: browserName })
+            : t('projects.runnerSignInBrowserFinish', { browser: browserName })}
       </div>
       <div className="rsi-links">
         <button className="rsi-link" onClick={showRunnerBrowser} type="button">
-          Show the browser
+          {t('projects.runnerSignInShowBrowser')}
         </button>
         {codeFromBrowser && (
           <button className="rsi-link" onClick={() => setPasteInstead(true)} type="button">
-            Paste a code instead
+            {t('projects.runnerSignInPasteInstead')}
           </button>
         )}
         {hereInstead}
@@ -461,7 +468,7 @@ export function RunnerSignIn({
         void copyText(url).then((ok) => { if (ok) setCopiedUrl(url); });
       }}
     >
-      {copiedUrl === url ? 'Sign-in link copied' : 'Copy sign-in link'}
+      {copiedUrl === url ? t('projects.runnerSignInLinkCopied') : t('projects.runnerSignInCopyLink')}
     </button>
   );
 
@@ -575,10 +582,10 @@ export function RunnerSignIn({
   if (status === 'done') {
     return (
       <div className="rsi rsi-done">
-        <CheckCircleFilled /> Signed in — this runner is ready.
+        <CheckCircleFilled />{' '}{t('projects.runnerSignInReady')}
         {onDone && (
           <button className="rsi-link" onClick={onDone} type="button">
-            Retry my message
+            {t('projects.runnerSignInRetryMessage')}
           </button>
         )}
       </div>
@@ -592,14 +599,13 @@ export function RunnerSignIn({
     return (
       <div className="rsi">
         <div className="rsi-row">
-          <LoadingOutlined /> Starting sign-in on the runner…
+          <LoadingOutlined />{' '}{t('projects.runnerSignInStarting')}
         </div>
         <div className="rsi-hint">
-          The runner picks it up on its next check-in, so the link can take up to a minute to
-          show here.
+          {t('projects.runnerSignInStartingHint')}
         </div>
         <button className="rsi-link" onClick={() => cancel.mutate()} type="button">
-          Cancel
+          {t('common.cancel')}
         </button>
       </div>
     );
@@ -609,13 +615,13 @@ export function RunnerSignIn({
     return (
       <div className="rsi">
         <div className="rsi-row">
-          <LoadingOutlined /> Signing in with your code…
+          <LoadingOutlined />{' '}{t('projects.runnerSignInWithCode')}
         </div>
         <div className="rsi-hint">
-          The runner picks it up on its next check-in, so this can take up to a minute.
+          {t('projects.runnerSignInWithCodeHint')}
         </div>
         <button className="rsi-link" onClick={() => cancel.mutate()} type="button">
-          Cancel
+          {t('common.cancel')}
         </button>
       </div>
     );
@@ -631,31 +637,31 @@ export function RunnerSignIn({
       <div className="rsi">
         <div className="rsi-hint">
           {adding ? (
-            <>Sign in on <b>cursor.com</b> with the account you are adding:</>
+            <>{renderSegments(segments('projects.runnerSignInCursorAdding'), { 0: (children) => <b>{children}</b> })}</>
           ) : account ? (
-            <>Sign in on <b>cursor.com</b> with this account again:</>
+            <>{renderSegments(segments('projects.runnerSignInCursorAgain'), { 0: (children) => <b>{children}</b> })}</>
           ) : (
-            <>Sign in on <b>cursor.com</b> with the account this runner should use:</>
+            <>{renderSegments(segments('projects.runnerSignInCursorThis'), { 0: (children) => <b>{children}</b> })}</>
           )}
         </div>
         <div className="rsi-actions">
           <a className="rsi-open" href={signInUrl} target="_blank" rel="noopener noreferrer">
-            <ExportOutlined /> {offersRunnerBrowser ? 'In this browser' : 'Open cursor.com'}
+            <ExportOutlined /> {offersRunnerBrowser ? t('projects.runnerSignInInThisBrowser') : t('projects.runnerSignInOpenCursor')}
           </a>
           {offersRunnerBrowser ? runnerBrowserButton : copyLinkButton(signInUrl)}
         </div>
         {offersRunnerBrowser && runnerBrowserNote(copyLinkButton(signInUrl))}
         {runnerBrowserProgress()}
         <div className="rsi-row">
-          <LoadingOutlined /> Waiting for you to sign in…
+          <LoadingOutlined />{' '}{t('projects.runnerSignInWaitingYou')}
           {left !== null && (
             <span className="rsi-expiry">
-              {' '}· {left > 0 ? `link expires in ${left} min` : 'the link has expired'}
+              {' '}· {left > 0 ? t('projects.runnerSignInLinkExpires', { minutes: String(left) }) : t('projects.runnerSignInLinkExpired')}
             </span>
           )}
         </div>
         <button className="rsi-link" onClick={() => cancel.mutate()} type="button">
-          Cancel
+          {t('common.cancel')}
         </button>
       </div>
     );
@@ -672,7 +678,7 @@ export function RunnerSignIn({
     const userCode = s?.userCode;
     const cancelLink = (
       <button className="rsi-link" onClick={() => cancel.mutate()} type="button">
-        Cancel
+        {t('common.cancel')}
       </button>
     );
     return (
@@ -680,18 +686,18 @@ export function RunnerSignIn({
         <div className="rsi-hint">
           {adding && site ? (
             <>
-              Sign in with the <b>{KIMI_SITE[site].domain}</b> account you are adding, then enter this one-time code:
+              {renderSegments(segments('projects.runnerSignInKimiAdding', { domain: KIMI_SITE[site].domain }), { 0: (children) => <b>{children}</b> })}
             </>
           ) : adding ? (
             <>
-              Sign in <b>with the other account</b>, then enter this one-time code:
+              {renderSegments(segments('projects.runnerSignInOtherAccount'), { 0: (children) => <b>{children}</b> })}
             </>
           ) : site ? (
             <>
-              Sign in with your <b>{KIMI_SITE[site].domain}</b> account there, then enter this one-time code:
+              {renderSegments(segments('projects.runnerSignInKimiYours', { domain: KIMI_SITE[site].domain }), { 0: (children) => <b>{children}</b> })}
             </>
           ) : (
-            'Enter this one-time code on the sign-in page:'
+            t('settings.accountCopyEnterCode')
           )}
         </div>
         {/* Its own copy button, for whoever signs in somewhere other than this browser (the
@@ -706,7 +712,7 @@ export function RunnerSignIn({
                 void copyText(userCode).then((ok) => { if (ok) setCopiedCode(true); });
               }}
             >
-              {copiedCode ? <CheckOutlined /> : <CopyOutlined />} {copiedCode ? 'Copied' : 'Copy'}
+              {copiedCode ? <CheckOutlined /> : <CopyOutlined />} {copiedCode ? t('settings.accountCopyCopied') : t('settings.runnerCopy')}
             </button>
           )}
         </div>
@@ -723,18 +729,18 @@ export function RunnerSignIn({
             <ExportOutlined />{' '}
             {userCode
               ? site
-                ? `Copy Code & Open ${KIMI_SITE[site].domain}`
-                : 'Copy Code & Open Sign-In Page'
+                ? t('projects.runnerSignInCopyAndOpen', { domain: KIMI_SITE[site].domain })
+                : t('settings.accountCopyCopyCodeAndOpen')
               : site
-                ? `Open the ${KIMI_SITE[site].domain} sign-in page`
-                : 'Open the sign-in page'}
+                ? t('projects.runnerSignInOpenDomain', { domain: KIMI_SITE[site].domain })
+                : t('settings.accountCopyOpenPage')}
           </a>
           {offersRunnerBrowser && runnerBrowserButton}
         </div>
         {offersRunnerBrowser && runnerBrowserNote()}
         {runnerBrowserProgress()}
         <div className="rsi-row">
-          <LoadingOutlined /> Waiting for you to approve it…
+          <LoadingOutlined />{' '}{t('projects.runnerSignInWaitingApproval')}
         </div>
         {/* The wrong site is the one mistake the user can't see until they are on its page: their
             account isn't there. Starting over on the other one is a single press. */}
@@ -742,7 +748,7 @@ export function RunnerSignIn({
           <div className="rsi-links">
             {cancelLink}
             <button className="rsi-link" onClick={() => begin(kimiSiteToName(other))} type="button">
-              Use {KIMI_SITE[other].domain} instead
+              {t('projects.runnerSignInUseOther', { domain: KIMI_SITE[other].domain })}
             </button>
           </div>
         ) : (
@@ -759,12 +765,12 @@ export function RunnerSignIn({
         {/* A rejected code lands back here with the SAME url still valid — the CLI keeps waiting
             on that challenge — so the message is what tells the user anything changed. */}
         {s?.message && <div className="rsi-warn">{s.message}</div>}
-        {offersRunnerBrowser && <div className="rsi-q">Where do you want to sign in?</div>}
+        {offersRunnerBrowser && <div className="rsi-q">{t('projects.runnerSignInWhere')}</div>}
         {/* Once the runner's browser is chosen, what it is doing leads; this browser stays a link away. */}
         {!runnerBrowserGoingHere && (
           <div className="rsi-actions">
             <a className="rsi-open" href={signInUrl} target="_blank" rel="noopener noreferrer">
-              <ExportOutlined /> {offersRunnerBrowser ? 'In this browser' : 'Open the sign-in page'}
+              <ExportOutlined /> {offersRunnerBrowser ? t('projects.runnerSignInInThisBrowser') : t('settings.accountCopyOpenPage')}
             </a>
             {offersRunnerBrowser ? runnerBrowserButton : copyLinkButton(signInUrl)}
           </div>
@@ -772,7 +778,7 @@ export function RunnerSignIn({
         {offersRunnerBrowser && runnerBrowserNote(copyLinkButton(signInUrl))}
         {runnerBrowserProgress(
           <a className="rsi-link" href={signInUrl} target="_blank" rel="noopener noreferrer">
-            Open it in this browser instead
+            {t('projects.runnerSignInOpenHere')}
           </a>,
         )}
         {!codeFromBrowser && (
@@ -780,15 +786,15 @@ export function RunnerSignIn({
             {canUseRunnerBrowser && <div className="rsi-sep" />}
             <div className="rsi-hint">
               {canUseRunnerBrowser
-                ? 'After you approve, paste the code the page shows:'
-                : 'Approve it there, then paste the code the page gives you:'}
+                ? t('projects.runnerSignInPasteAfter')
+                : t('settings.accountCopyApproveThenPaste')}
             </div>
             <div className="rsi-form">
               <input
                 className="rsi-input"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                placeholder="Paste the code"
+                placeholder={t('settings.accountCopyPasteTheCode')}
                 autoComplete="off"
                 spellCheck={false}
                 onKeyDown={(e) => {
@@ -801,14 +807,14 @@ export function RunnerSignIn({
                 onClick={() => submit.mutate(code)}
                 type="button"
               >
-                Submit
+                {t('settings.accountCopySubmit')}
               </button>
             </div>
           </>
         )}
         {err && <div className="rsi-warn">{err.message}</div>}
         <button className="rsi-link" onClick={() => cancel.mutate()} type="button">
-          Cancel
+          {t('common.cancel')}
         </button>
       </div>
     );
@@ -827,7 +833,7 @@ export function RunnerSignIn({
       <div className="rsi">
         {status === 'failed' && failure && <div className="rsi-warn">{failure}</div>}
         {err && <div className="rsi-warn">{err.message}</div>}
-        <div className="rsi-q">Which Kimi account are you signing in with?</div>
+        <div className="rsi-q">{t('projects.runnerSignInWhichKimi')}</div>
         <div className="rsi-sites">
           {KIMI_REGIONS.map((region) => (
             <button
@@ -839,26 +845,26 @@ export function RunnerSignIn({
             >
               <span className="rsi-site-name">
                 {KIMI_SITE[region].domain}
-                {currentSite === region && <span className="rsi-site-tag">Current</span>}
+                {currentSite === region && <span className="rsi-site-tag">{t('sessions.pickerCurrent')}</span>}
               </span>
-              <span className="rsi-site-sub">{KIMI_SITE[region].where}</span>
+              <span className="rsi-site-sub">{t(KIMI_SITE[region].where)}</span>
             </button>
           ))}
           {onUseApiKey && (
             <button className="rsi-btn-alt" onClick={onUseApiKey} type="button">
-              Use an API key instead
+              {t('sessions.welcomeUseApiKey')}
             </button>
           )}
           {onCancel && (
             <button className="rsi-link" onClick={onCancel} type="button">
-              Cancel
+              {t('common.cancel')}
             </button>
           )}
         </div>
-        <div className="rsi-hint">The two sites keep separate accounts — pick the one you signed up on.</div>
+        <div className="rsi-hint">{t('projects.runnerSignInKimiSites')}</div>
         {onUseApiKey && (
           <div className="rsi-hint">
-            Signing in fixes this runner. A key is account-wide — switch to its model to use it.
+            {t('sessions.welcomeKeyHint')}
           </div>
         )}
       </div>
@@ -877,22 +883,22 @@ export function RunnerSignIn({
           type="button"
         >
           {start.isPending
-            ? 'Starting…'
+            ? t('common.menuBarStarting')
             : status === 'failed'
               ? // Cursor's link is what ran out or failed: a new run of `agent login` hands a new one.
                 engine === 'cursor'
-                ? 'Get a new link'
-                : `Try signing in to ${ENGINE_NAME[engine]} again`
-              : engine === 'antigravity' ? 'Sign in with Google' : `Sign in to ${ENGINE_NAME[engine]}`}
+                ? t('projects.runnerSignInNewLink')
+                : t('projects.runnerSignInTryAgain', { engine: ENGINE_NAME[engine] })
+              : engine === 'antigravity' ? t('settings.accountCopySignInWithGoogle') : t('sessions.composerSignInTo', { account: ENGINE_NAME[engine] })}
         </button>
         {onUseApiKey && (
           <button className="rsi-btn-alt" onClick={onUseApiKey} type="button">
-            Use an API key instead
+            {t('sessions.welcomeUseApiKey')}
           </button>
         )}
         {onCancel && (
           <button className="rsi-link" onClick={onCancel} type="button">
-            Cancel
+            {t('common.cancel')}
           </button>
         )}
       </div>
@@ -902,7 +908,7 @@ export function RunnerSignIn({
         // as a provider whose models sit in the picker, so saying "account-wide" alone would
         // leave the user staring at a saved key wondering why nothing changed.
         <div className="rsi-hint">
-          Signing in fixes this runner. A key is account-wide — switch to its model to use it.
+          {t('sessions.welcomeKeyHint')}
         </div>
       )}
     </div>

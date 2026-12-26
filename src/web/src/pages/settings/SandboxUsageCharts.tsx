@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { SandboxDayUsage } from '@orbit/shared';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { useLocale } from '../../lib/locale';
 import { chartNumber, chartTop, coreHoursLine, dayLabel, daysInMonth, monthLabel } from '../../lib/sandboxRows';
 
 /**
@@ -53,14 +54,15 @@ export function DailyChart({
   today: number | null;
   unitLabel?: 'sandbox' | 'service';
 }) {
+  const { t, resolved: locale } = useLocale();
   const count = daysInMonth(month);
   const byDay = new Map(days.map((d) => [Number(d.day.slice(8, 10)), d]));
   const top = chartTop(Math.max(0, ...days.map((d) => d.coreHours)));
   const busiest = days.reduce<SandboxDayUsage | undefined>((best, d) => (best && best.coreHours >= d.coreHours ? best : d), undefined);
   const columns = { gridTemplateColumns: `repeat(${count}, 1fr)` };
   return (
-    <div className="sandbox-chart" role="group" aria-label={`Core-hours by day, ${monthLabel(month)}`}>
-      <div className="sandbox-chart-title">By day</div>
+    <div className="sandbox-chart" role="group" aria-label={t('settings.sandboxesByDayAria', { month: monthLabel(month, locale) })}>
+      <div className="sandbox-chart-title">{t('settings.sandboxesByDay')}</div>
       <div className="sandbox-chart-plot" style={columns}>
         <Grid top={top} />
         {Array.from({ length: count }, (_, i) => {
@@ -68,11 +70,14 @@ export function DailyChart({
           if (today !== null && day > today) return <span key={day} className="sandbox-chart-slot" data-future />;
           const isToday = today !== null && day === today;
           const usage = byDay.get(day);
-          const value = coreHoursLine(usage?.coreHours ?? 0);
-          const activeCount = unitLabel === 'service' ? (usage?.services ?? 0) : (usage?.sandboxes ?? 0);
-          const noun = unitLabel === 'service' ? 'service' : 'sandbox';
-          const plural = unitLabel === 'service' ? 'services' : 'sandboxes';
-          const label = `${dayLabel(month, day)}${isToday ? ', so far' : ''}${usage ? ` · ${activeCount} ${activeCount === 1 ? noun : plural}` : ''}`;
+          const value = coreHoursLine(usage?.coreHours ?? 0, t, locale);
+          const dayText = dayLabel(month, day, locale);
+          const baseDay = isToday ? t('settings.sandboxesDaySoFar', { day: dayText }) : dayText;
+          const label = usage
+            ? unitLabel === 'service'
+              ? `${baseDay} · ${usage.services ?? 0} ${(usage.services ?? 0) === 1 ? 'service' : 'services'}`
+              : `${baseDay} · ${t('settings.sandboxesDaySandboxes', { count: usage.sandboxes })}`
+            : baseDay;
           return (
             <Tip key={day} value={value} label={label}>
               <span className="sandbox-chart-slot" tabIndex={0} aria-label={`${label}: ${value}`} data-day={day}>
@@ -94,7 +99,7 @@ export function DailyChart({
           const shown = isToday || (day % 7 === 1 && (today === null || Math.abs(day - today) > 2));
           return (
             <span key={day} data-now={isToday || undefined}>
-              {shown ? (isToday ? 'Today' : dayLabel(month, day)) : ''}
+              {shown ? (isToday ? t('settings.sandboxesToday') : dayLabel(month, day, locale)) : ''}
             </span>
           );
         })}

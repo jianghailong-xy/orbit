@@ -73,10 +73,12 @@ const NON_CODE_TOKENS = new Set([
   'ACCEPTED', 'WIP_RED', 'MERGED', 'SOURCE_UNRESOLVED', 'UNKNOWN_FAILURE', 'COMPLETION_ACK_STALE',
   // fixAction 封闭集合（§10.1 第六列）
   'BIND_CODEBASE', 'FIX_WORKSPACE_REPO', 'RETRY_OR_FIX_CREDENTIALS', 'FIX_WORKSPACE_REMOTE', 'CLONE_WORKSPACE_REPO', 'FIX_REF', 'RESTORE_COMMIT',
-  'SYNC_INTEGRATION_LINE', 'ENABLE_ISOLATION', 'UPGRADE_RUNNER', 'START_NEW_RUN', 'FIX_CODEBASE_CONFIG',
+  'SYNC_INTEGRATION_LINE', 'ENABLE_ISOLATION', 'FIX_RUNNER_CHECKOUT', 'UPGRADE_RUNNER', 'START_NEW_RUN', 'FIX_CODEBASE_CONFIG',
   'ASSIGN_ON_FORK_RUNNER', 'FORK_OUTSIDE_PROJECT',
   // SQL 关键字
   'NOT NULL',
+  // G7 的环境子因：errno 名，不是拒绝码。
+  'ENOSPC',
 ]);
 
 test('SR47 正文没有码表之外的错误码', () => {
@@ -109,7 +111,7 @@ test('SR11 冻结集合不相交', () => {
 test('SR21 准入闸是全序，每级恰好一个码', () => {
   const gate = DOC.split('\n## 5.')[1].split('\n## 6.')[0];
   const rows = [...gate.matchAll(/^\| \*\*(G\d)\*\* \|.*\| `([A-Z_]+)` \|$/gm)];
-  assert.deepEqual(rows.map((r) => r[1]), ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6'], '闸门必须是 G0..G6 的全序');
+  assert.deepEqual(rows.map((r) => r[1]), ['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7'], '闸门必须是 G0..G7 的全序');
   const codes = rows.map((r) => r[2]);
   assert.equal(new Set(codes).size, codes.length, '两级闸门共用一个码，同一输入就能命中两个码');
   for (const code of codes) assert.ok(TABLE_CODES.includes(code), `${code} 不在码表内`);

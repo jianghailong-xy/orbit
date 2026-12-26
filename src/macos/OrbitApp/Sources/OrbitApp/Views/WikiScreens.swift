@@ -10,6 +10,7 @@ import OrbitKit
 /// directory column. Its head is drawn at once from the spaces list the drawer has read; its line and documents
 /// once the home's own reads are in, the plan's read beside them.
 struct WikiHomeView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     /// How rows navigate: the three-column shells select, the compact stack pushes.
     var rowNavigation: SessionRowNavigation = .selection
@@ -34,9 +35,9 @@ struct WikiHomeView: View {
                     // A minute's clock: the setup card says how long ago a run started.
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         WikiHomePage(space: space, spaces: wiki.spaces, principles: WikiLogic.principles(wiki.principles),
-                                     line: WikiLogic.homeLine(docs: wiki.docsDirectory, articles: wiki.directory, loading: loading),
+                                     line: WikiLogic.homeLine(docs: wiki.docsDirectory, articles: wiki.directory, loading: loading, l10n: l10n),
                                      documents: WikiLogic.homeDocuments(docs: wiki.docsDirectory, articles: wiki.directory,
-                                                                        loading: loading, seen: seen),
+                                                                        loading: loading, seen: seen, l10n: l10n),
                                      start: startCard(wiki, space: space, now: context.date), busy: wiki.busy,
                                      seen: seen, failed: loading && wiki.homeState.lastLoadFailed, waiting: wiki.currentSpaceWaiting,
                                      shareLive: shareRead?.link.map { $0.state != .ended } ?? false,
@@ -82,8 +83,8 @@ struct WikiHomeView: View {
             .sheet(isPresented: $settingUp) {
                 if let space = wiki.currentSpace { WikiSetUpSheet(wiki: wiki, space: space) }
             }
-            .alert(WikiCopy.planDraftFailed, isPresented: Binding(get: { draftRefusal != nil }, set: { if !$0 { draftRefusal = nil } })) {
-                Button("OK", role: .cancel) { draftRefusal = nil }
+            .alert(WikiCopy.planDraftFailed(l10n), isPresented: Binding(get: { draftRefusal != nil }, set: { if !$0 { draftRefusal = nil } })) {
+                Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { draftRefusal = nil }
             } message: {
                 Text(draftRefusal ?? "")
             }
@@ -99,7 +100,7 @@ struct WikiHomeView: View {
         return WikiStartLogic.card(plan, context: WikiStartLogic.Context(
             now: now, maintenance: maintenance.enabled,
             readsFrom: model.wikiWorkspaceLabel(maintenance.workspaceId),
-            runnerOnline: model.wikiMaintenanceRunnerOnline(of: space), directory: wiki.docsDirectory))
+            runnerOnline: model.wikiMaintenanceRunnerOnline(of: space), directory: wiki.docsDirectory), l10n: l10n)
     }
 
     /// What a step of the setup card offers: what the owner has to do is done from here — the form opens where they are,
@@ -120,7 +121,7 @@ struct WikiHomeView: View {
         if let refusal = answer.refusal {
             draftRefusal = refusal
         } else {
-            model.showToast(answer.created ? WikiPlanCopy.redraftAsked : WikiPlanCopy.redraftAlready)
+            model.showToast(answer.created ? WikiPlanCopy.redraftAsked(l10n) : WikiPlanCopy.redraftAlready(l10n))
         }
     }
 
@@ -184,6 +185,7 @@ struct WikiHomeView: View {
 /// or — only after a read that succeeded — the setup card of an account with no space yet, or that the wiki is
 /// off for this account.
 struct WikiHomePlaceholder: View {
+    @Environment(\.l10n) private var l10n
     let wiki: WikiModel
     /// The read the page waits on: the spaces list, for the home's head; Activity's own.
     let state: ListLoadState
@@ -194,11 +196,11 @@ struct WikiHomePlaceholder: View {
             WikiDisabledNote()
         } else if state.lastLoadFailed {
             ContentUnavailableView {
-                Label("The wiki couldn't be loaded", systemImage: AppSection.wiki.systemImage)
+                Label(l10n.t(OrbitL10n.Wiki.wikiLoadFailed), systemImage: AppSection.wiki.systemImage)
             } description: {
-                Text("Check the connection, then try again.")
+                Text(l10n.t(OrbitL10n.Wiki.checkConnection))
             } actions: {
-                Button("Retry") { Task { await retry() } }
+                Button(l10n.t(OrbitL10n.Common.retry)) { Task { await retry() } }
             }
         } else if wiki.spacesState.hasLoaded && wiki.spaces.isEmpty {
             WikiFirstStartScreen(wiki: wiki)
@@ -213,6 +215,7 @@ struct WikiHomePlaceholder: View {
 /// read, so a first look does not say it of an account that has them. While Trash holds a wiki, the page says so and
 /// opens it (docs/mocks/wiki-trash): with no wiki left, that is the one way back to it.
 struct WikiFirstStartScreen: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let wiki: WikiModel
 
@@ -220,7 +223,7 @@ struct WikiFirstStartScreen: View {
 
     var body: some View {
         let workspaces = model.wikiWorkspacesLoading || model.wikiWorkspaceChoices.contains { $0.repository != nil }
-        WikiFirstStartPage(card: WikiStartLogic.firstCard(workspaces: workspaces), trashed: wiki.trash.count,
+        WikiFirstStartPage(card: WikiStartLogic.firstCard(workspaces: workspaces, l10n: l10n), trashed: wiki.trash.count,
                            openTrash: { model.push(.wikiTrash) }) { _ in creating = true }
             .sheet(isPresented: $creating) { WikiCreateSheet(wiki: wiki) }
     }
@@ -334,9 +337,10 @@ struct WikiDetailPane: View {
 /// The Wiki section reached on an account the server has not switched the wiki on for — a link, or a
 /// section kept from before: the web page's own sentence, not a failure to retry.
 struct WikiDisabledNote: View {
+    @Environment(\.l10n) private var l10n
     var body: some View {
-        ContentUnavailableView(WikiCopy.title, systemImage: AppSection.wiki.systemImage,
-                               description: Text(WikiCopy.disabledNote))
+        ContentUnavailableView(WikiCopy.title(l10n), systemImage: AppSection.wiki.systemImage,
+                               description: Text(WikiCopy.disabledNote(l10n)))
     }
 }
 
@@ -344,6 +348,7 @@ struct WikiDisabledNote: View {
 
 /// The Contents sheet over the model's directory, read when it opens.
 struct WikiContentsScreen: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let at: WikiContentsAt
     let pick: (WikiContentsPick) -> Void
@@ -352,7 +357,7 @@ struct WikiContentsScreen: View {
         if let wiki = model.wiki {
             // A space with a confirmed plan reads by its documents; before one, by its topic articles.
             let docGroups = WikiDocLogic.readsByDocs(wiki.docsDirectory) ? wiki.docsDirectory.map(WikiDocLogic.directoryGroups) ?? [] : []
-            WikiContentsSheet(groups: docGroups.isEmpty ? wiki.directory.map(WikiArticleLogic.directoryGroups) ?? [] : [], at: at,
+            WikiContentsSheet(groups: docGroups.isEmpty ? wiki.directory.map({ WikiArticleLogic.directoryGroups($0, l10n: l10n) }) ?? [] : [], at: at,
                               docGroups: docGroups,
                               planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0,
                               pick: pick)
@@ -382,6 +387,7 @@ struct WikiContentsScreen: View {
 
 /// One of a topic's articles, or — while the topic has none — its entries alone.
 struct WikiArticleScreen: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let address: WikiArticleAddress
 
@@ -400,11 +406,11 @@ struct WikiArticleScreen: View {
                                          actions: actions(wiki))
                 } else if wiki.failedArticles.contains(address) {
                     ContentUnavailableView {
-                        Label("The article couldn't be loaded", systemImage: AppSection.wiki.systemImage)
+                        Label(l10n.t(OrbitL10n.Wiki.articleLoadFailed), systemImage: AppSection.wiki.systemImage)
                     } description: {
-                        Text("Check the connection, then try again.")
+                        Text(l10n.t(OrbitL10n.Wiki.checkConnection))
                     } actions: {
-                        Button("Retry") { Task { await wiki.loadArticle(address) } }
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await wiki.loadArticle(address) } }
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -425,7 +431,7 @@ struct WikiArticleScreen: View {
 
     /// The topic's name, as the directory has it; its slug before the directory is read.
     private func topicTitle(_ wiki: WikiModel) -> String {
-        let groups = wiki.directory.map(WikiArticleLogic.directoryGroups) ?? []
+        let groups = wiki.directory.map({ WikiArticleLogic.directoryGroups($0, l10n: l10n) }) ?? []
         for group in groups {
             if let topic = group.topics.first(where: { $0.slug == address.topic }) { return topic.title }
         }
@@ -444,6 +450,7 @@ struct WikiArticleScreen: View {
 
 /// A topic with no article yet: its entries by kind, and why there is no text over them.
 struct WikiTopicEntriesPage: View {
+    @Environment(\.l10n) private var l10n
     let title: String
     let entries: [WikiEntry]
     var actions = WikiArticleActions()
@@ -461,7 +468,7 @@ struct WikiTopicEntriesPage: View {
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if let trust = entry.trust, trust != .unknown {
-                            WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                            WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                         }
                     }
                     .contentShape(Rectangle())
@@ -485,12 +492,12 @@ struct WikiTopicEntriesPage: View {
                 Text(title)
                     .font(.title.bold())
                     .listRowSeparator(.hidden)
-                Text(WikiArticleCopy.noArticleYet)
+                Text(WikiArticleCopy.noArticleYet(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
             }
-            ForEach(WikiArticleLogic.entryGroups(entries, cited: [])) { group in
+            ForEach(WikiArticleLogic.entryGroups(entries, cited: [], l10n: l10n)) { group in
                 entryGroupSection(group)
             }
         }
@@ -499,7 +506,7 @@ struct WikiTopicEntriesPage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: actions.openContents) { Image(systemName: "list.bullet") }
-                    .accessibilityLabel(WikiArticleCopy.contents)
+                    .accessibilityLabel(WikiArticleCopy.contents(l10n))
             }
         }
     }
@@ -507,6 +514,7 @@ struct WikiTopicEntriesPage: View {
 
 /// Browse by category over the model's directory.
 struct WikiBrowseScreen: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     @State private var contentsShown = false
 
@@ -519,7 +527,7 @@ struct WikiBrowseScreen: View {
                                                                openContents: { contentsShown = true }),
                                        openSection: { slug, key in model.push(.wikiDoc(slug: slug, section: key)) })
                 } else {
-                    WikiBrowsePage(categories: wiki.directory.map(WikiArticleLogic.browseCategories) ?? [],
+                    WikiBrowsePage(categories: wiki.directory.map({ WikiArticleLogic.browseCategories($0, l10n: l10n) }) ?? [],
                                    actions: WikiArticleActions(
                                        openArticle: { topic, part in model.push(.wikiArticle(topic: topic, part: part)) },
                                        openContents: { contentsShown = true }))
@@ -584,6 +592,7 @@ struct WikiIndexScreen: View {
 
 /// One entry's page, and the three forms its actions open.
 struct WikiEntryView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     /// A wide shell: a source's task opens over the entry (owner decision 2026-11-12).
     @Environment(\.opensTasksOverPage) private var opensTasksOverPage
@@ -602,7 +611,7 @@ struct WikiEntryView: View {
     @State private var retiring = false
     @State private var reason = ""
     @State private var notice: String?
-    @State private var noticeTitle = WikiCopy.entrySaveFailed
+    @State private var noticeTitle = ""
 
     var body: some View {
         if let wiki = model.wiki {
@@ -618,14 +627,14 @@ struct WikiEntryView: View {
                                   sourceTitle: { source in Self.card(for: source).flatMap(title(of:)) },
                                   busy: wiki.busy, actions: actions(wiki, detail))
                 } else if wiki.isMissing(entryID) {
-                    ContentUnavailableView(WikiCopy.noEntrySelected, systemImage: AppSection.wiki.systemImage)
+                    ContentUnavailableView(WikiCopy.noEntrySelected(l10n), systemImage: AppSection.wiki.systemImage)
                 } else if wiki.loadFailed(entryID) {
                     ContentUnavailableView {
-                        Label("The entry couldn't be loaded", systemImage: AppSection.wiki.systemImage)
+                        Label(l10n.t(OrbitL10n.Wiki.entryLoadFailed), systemImage: AppSection.wiki.systemImage)
                     } description: {
-                        Text("Check the connection, then try again.")
+                        Text(l10n.t(OrbitL10n.Wiki.checkConnection))
                     } actions: {
-                        Button("Retry") { Task { await wiki.loadEntry(entryID) } }
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await wiki.loadEntry(entryID) } }
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -644,29 +653,29 @@ struct WikiEntryView: View {
                         let answer = form == .edit
                             ? await wiki.edit(detail.entry, title: title, summary: summary)
                             : await wiki.supersede(detail.entry, title: title, summary: summary)
-                        finish(answer, done: form == .edit ? WikiCopy.saved : WikiCopy.superseded,
-                               failure: form == .edit ? WikiCopy.entrySaveFailed : WikiCopy.entrySupersedeFailed)
+                        finish(answer, done: form == .edit ? WikiCopy.saved(l10n) : WikiCopy.superseded(l10n),
+                               failure: form == .edit ? WikiCopy.entrySaveFailed(l10n) : WikiCopy.entrySupersedeFailed(l10n))
                         return answer == nil
                     }
                 }
             }
-            .alert(WikiCopy.retire, isPresented: $retiring) {
-                TextField(WikiCopy.reasonPlaceholder, text: $reason)
-                Button("Cancel", role: .cancel) { reason = "" }
-                Button(WikiCopy.retireConfirm, role: .destructive) {
+            .alert(WikiCopy.retire(l10n), isPresented: $retiring) {
+                TextField(WikiCopy.reasonPlaceholder(l10n), text: $reason)
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) { reason = "" }
+                Button(WikiCopy.retireConfirm(l10n), role: .destructive) {
                     let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
                     reason = ""
                     guard let entry = wiki.detail(entryID)?.entry, !why.isEmpty else { return }
-                    Task { finish(await wiki.retire(entry, reason: why), done: WikiCopy.retired, failure: WikiCopy.entryRetireFailed) }
+                    Task { finish(await wiki.retire(entry, reason: why), done: WikiCopy.retired(l10n), failure: WikiCopy.entryRetireFailed(l10n)) }
                 }
                 // A retirement says why, as the web's does: no reason, no Retire.
                 .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } message: {
-                Text(WikiCopy.retireNote)
+                Text(WikiCopy.retireNote(l10n))
             }
             .alert(noticeTitle, isPresented: Binding(get: { notice != nil },
                                                           set: { if !$0 { notice = nil } })) {
-                Button("OK", role: .cancel) { notice = nil }
+                Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { notice = nil }
             } message: {
                 Text(notice ?? "")
             }
@@ -690,10 +699,10 @@ struct WikiEntryView: View {
                 else { model.open(.task(id: PublicID.toPublic(id)), overPage: opensTasksOverPage) }
             },
             confirm: {
-                Task { finish(await wiki.confirm(detail.entry), done: WikiModeCopy.confirmed, failure: WikiCopy.entryConfirmFailed) }
+                Task { finish(await wiki.confirm(detail.entry), done: WikiModeCopy.confirmed(l10n), failure: WikiCopy.entryConfirmFailed(l10n)) }
             },
             reject: { reason in
-                Task { finish(await wiki.reject(detail.entry.id, reason: reason), done: WikiModeCopy.rejected, failure: WikiCopy.entryRejectFailed) }
+                Task { finish(await wiki.reject(detail.entry.id, reason: reason), done: WikiModeCopy.rejected(l10n), failure: WikiCopy.entryRejectFailed(l10n)) }
             })
     }
 
@@ -739,7 +748,7 @@ struct WikiEntryView: View {
               let url = OrbitLinkParser.pageURL(for: OrbitLinkTarget(kind: .wiki, id: entry.id),
                                                 baseURL: baseURL, wikiSpaceSlug: slug) else { return }
         PlatformPasteboard.copyString(url.absoluteString)
-        model.showToast(WikiCopy.linkCopied)
+        model.showToast(WikiCopy.linkCopied(l10n))
     }
 
     private func finish(_ answer: String?, done: String, failure: String) {
@@ -754,6 +763,7 @@ struct WikiEntryView: View {
 
 /// Edit or Supersede: the title and the one-line summary, and what the write does.
 private struct WikiEntryForm: View {
+    @Environment(\.l10n) private var l10n
     enum Mode { case edit, supersede }
 
     let mode: Mode
@@ -783,23 +793,23 @@ private struct WikiEntryForm: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(WikiCopy.titlePlaceholder, text: $title)
-                    TextField(WikiCopy.summaryPlaceholder, text: $summary, axis: .vertical)
+                    TextField(WikiCopy.titlePlaceholder(l10n), text: $title)
+                    TextField(WikiCopy.summaryPlaceholder(l10n), text: $summary, axis: .vertical)
                         .lineLimit(2...5)
                 } footer: {
-                    Text(mode == .edit ? WikiCopy.editNote : WikiCopy.supersedeNote)
+                    Text(mode == .edit ? WikiCopy.editNote(l10n) : WikiCopy.supersedeNote(l10n))
                 }
             }
-            .navigationTitle(mode == .edit ? WikiCopy.edit : WikiCopy.supersede)
+            .navigationTitle(mode == .edit ? WikiCopy.edit(l10n) : WikiCopy.supersede(l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(mode == .edit ? WikiCopy.save : WikiCopy.supersedeConfirm) {
+                    Button(mode == .edit ? WikiCopy.save(l10n) : WikiCopy.supersedeConfirm(l10n)) {
                         saving = true
                         let newTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
                         let newSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -821,6 +831,7 @@ private struct WikiEntryForm: View {
 /// Review: the current space's proposals waiting for the owner, one card at a time. Each space is reviewed in
 /// its own Review (owner, 2026-12-17).
 struct WikiReviewView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
 
     @State private var editing: WikiLogic.ReviewCard?
@@ -842,9 +853,9 @@ struct WikiReviewView: View {
                                    now: context.date, busy: wiki.busy, actions: actions(wiki))
                 } else if wiki.reviewState.lastLoadFailed {
                     ContentUnavailableView {
-                        Label("Review couldn't be loaded", systemImage: AppSection.wiki.systemImage)
+                        Label(l10n.t(OrbitL10n.Wiki.reviewLoadFailed), systemImage: AppSection.wiki.systemImage)
                     } actions: {
-                        Button("Retry") { Task { await wiki.loadReview() } }
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await wiki.loadReview() } }
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -876,12 +887,12 @@ struct WikiReviewView: View {
             // A challenge's Retire…: the entry page's own dialog, with what retiring does and that it cannot be undone,
             // and the reason filled in from the challenge. Cancel goes first. The reason goes with the decide as its
             // note, which the server records as the retirement's reason.
-            .alert(WikiCopy.retire, isPresented: Binding(get: { retiring != nil },
+            .alert(WikiCopy.retire(l10n), isPresented: Binding(get: { retiring != nil },
                                                          set: { if !$0 { retiring = nil } }),
                    presenting: retiring) { card in
-                TextField(WikiCopy.reasonPlaceholder, text: $retireReason)
-                Button("Cancel", role: .cancel) { retireReason = "" }
-                Button(WikiCopy.retireConfirm, role: .destructive) {
+                TextField(WikiCopy.reasonPlaceholder(l10n), text: $retireReason)
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) { retireReason = "" }
+                Button(WikiCopy.retireConfirm(l10n), role: .destructive) {
                     let why = retireReason.trimmingCharacters(in: .whitespacesAndNewlines)
                     retireReason = ""
                     guard !why.isEmpty else { return }
@@ -893,11 +904,11 @@ struct WikiReviewView: View {
                 // A retirement says why, as the entry page's does: no reason, no Retire.
                 .disabled(retireReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } message: { _ in
-                Text(WikiCopy.retireNote)
+                Text(WikiCopy.retireNote(l10n))
             }
-            .alert(WikiCopy.decideFailed, isPresented: Binding(get: { notice != nil },
+            .alert(WikiCopy.decideFailed(l10n), isPresented: Binding(get: { notice != nil },
                                                           set: { if !$0 { notice = nil } })) {
-                Button("OK", role: .cancel) { notice = nil }
+                Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { notice = nil }
             } message: {
                 Text(notice ?? "")
             }
@@ -937,7 +948,7 @@ struct WikiReviewView: View {
     /// An edit names the entry by the title the owner gave it.
     private func landed(_ card: WikiLogic.ReviewCard, action: WikiDecideAction, renamed: String? = nil) {
         let entry = card.op.entryId.flatMap { model.wiki?.detail($0)?.entry }
-        model.showToast(WikiLogic.decidedToast(op: card.op.op, action: action),
+        model.showToast(WikiLogic.decidedToast(op: card.op.op, action: action, l10n: l10n),
                         subtitle: renamed ?? WikiLogic.knownTitle(card, entry: entry))
     }
 }
@@ -947,6 +958,7 @@ struct WikiReviewView: View {
 /// Only what changed is sent, and with nothing changed the answer waits: an Amend that changes nothing
 /// is a Keep.
 private struct WikiChallengeAmendForm: View {
+    @Environment(\.l10n) private var l10n
     let entry: WikiEntry
     /// The answer: nil once it landed and the form can close, else the refusal, which stays here.
     let submit: (WikiEntryChanges) async -> String?
@@ -976,26 +988,26 @@ private struct WikiChallengeAmendForm: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(WikiCopy.titlePlaceholder, text: $title)
-                    TextField(WikiCopy.summaryPlaceholder, text: $summary, axis: .vertical)
+                    TextField(WikiCopy.titlePlaceholder(l10n), text: $title)
+                    TextField(WikiCopy.summaryPlaceholder(l10n), text: $summary, axis: .vertical)
                         .lineLimit(2...5)
                 } footer: {
-                    Text(WikiModeCopy.amendNote)
+                    Text(WikiModeCopy.amendNote(l10n))
                 }
                 if let refusal {
                     Section { Text(refusal).foregroundStyle(.red) }
                 }
             }
-            .navigationTitle(WikiModeCopy.amend)
+            .navigationTitle(WikiModeCopy.amend(l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(WikiModeCopy.cancel) { dismiss() }
+                    Button(WikiModeCopy.cancel(l10n)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(WikiModeCopy.amend) {
+                    Button(WikiModeCopy.amend(l10n)) {
                         saving = true
                         let edited = changes
                         Task {
@@ -1015,6 +1027,7 @@ private struct WikiChallengeAmendForm: View {
 /// Edit on a Review card: the owner's version of the proposal's title and one line, accepted as
 /// theirs. For an amendment the other changes it proposed ride along untouched.
 private struct WikiProposalForm: View {
+    @Environment(\.l10n) private var l10n
     let card: WikiLogic.ReviewCard
     let entry: WikiEntry?
     /// The answer: nil once it landed and the form can close, else the refusal, which stays here.
@@ -1055,26 +1068,26 @@ private struct WikiProposalForm: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(WikiCopy.titlePlaceholder, text: $title)
-                    TextField(WikiCopy.summaryPlaceholder, text: $summary, axis: .vertical)
+                    TextField(WikiCopy.titlePlaceholder(l10n), text: $title)
+                    TextField(WikiCopy.summaryPlaceholder(l10n), text: $summary, axis: .vertical)
                         .lineLimit(2...5)
                 } footer: {
-                    Text(WikiCopy.acceptNote)
+                    Text(WikiCopy.acceptNote(l10n))
                 }
                 if let refusal {
                     Section { Text(refusal).foregroundStyle(.red) }
                 }
             }
-            .navigationTitle(WikiCopy.reviewEdit)
+            .navigationTitle(WikiCopy.reviewEdit(l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(WikiCopy.accept) {
+                    Button(WikiCopy.accept(l10n)) {
                         saving = true
                         let version = edited
                         Task {

@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import OrbitKit
 
 /// The Mac's New project does what the web's does. The web sends no field of its own: it opens an ordinary new session
 /// (`/workspaces/:id/new?intent=project`) and frames the draft with a title, a line and a dismissible strip. So the Mac
@@ -45,15 +46,18 @@ final class MacNewProjectWiringTests: XCTestCase {
         let draft = try slice(try app("Views/AgentsView.swift"), from: "struct NewSessionView: View {",
                               to: "private var placePill: some View {")
         let words = [
-            (hero, "Start a new project"),
-            (hero, "Describe what you want done — define the goal, acceptance criteria, and task breakdown together."),
-            (workspace, "◧ This will create a new project"),
-            (workspace, "— Describe the outcome you want; Orbit will read the repository before working out the plan with you"),
-            (workspace, "Dismiss project intent"),
+            (hero, "Start a new project", "", "listNewProjectTitle"),
+            (hero, "Describe what you want done — define the goal, acceptance criteria, and task breakdown together.", "", "listNewProjectDetail"),
+            (workspace, "This will create a new project", "◧ ", "listNewProjectStrip"),
+            (workspace, "Describe the outcome you want; Orbit will read the repository before working out the plan with you", "— ",
+             "listNewProjectStripDetail"),
+            (workspace, "Dismiss project intent", "", "listNewProjectDismiss"),
         ]
-        for (web, phrase) in words {
-            XCTAssertTrue(web.contains(phrase), "the web no longer says `\(phrase)`")
-            XCTAssertTrue(draft.contains("\"\(phrase)\""), "the Mac draft doesn't say `\(phrase)`")
+        for (web, phrase, lead, key) in words {
+            XCTAssertTrue(web.contains(lead + "{t('sessions.\(key)')}"), "the web no longer says `\(phrase)`")
+            XCTAssertEqual(OrbitL10n(.en).t("sessions.\(key)"), phrase)
+            let drawn = (lead.isEmpty ? "" : "\"\(lead)\" + ") + "l10n.t(OrbitL10n.Sessions.\(key))"
+            XCTAssertTrue(draft.contains(drawn), "the Mac draft doesn't say `\(phrase)`")
         }
     }
 

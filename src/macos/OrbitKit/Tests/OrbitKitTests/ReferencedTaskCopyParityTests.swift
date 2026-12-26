@@ -92,23 +92,39 @@ final class ReferencedTaskCopyParityTests: XCTestCase {
                       file: #filePath, line: line)
     }
 
-    /// The pill a card opens on. Both ends draw the task lifecycle with the same five words, and a
-    /// status neither knows under its own name — a card that renamed a status would be describing a
-    /// different task.
-    func testTheStatusIsPilledInTheSameWords() throws {
+    /// The pill a card opens on. Both ends draw the task lifecycle with the same five catalog keys,
+    /// and a status neither knows under its own name — a card that renamed a status would be
+    /// describing a different task.
+    func testTheStatusIsPilledByTheSameCatalogKeys() throws {
         let web = try flat(Self.webPill)
         let declared = try section(web, from: "const STATUS_PILL", to: "\n}", Self.webPill)
+        let swift = try read("src/macos/OrbitKit/Sources/OrbitKit/Transcript/ReferencedTask.swift")
 
-        for status in ["DONE", "IN_PROGRESS", "OPEN", "FAILED", "CANCELLED"] {
-            let theirs = try capture(declared, "\(status): \\{ cls: '[^']+', label: '([^']+)' \\}",
+        for (status, key) in [("DONE", "statusDone"), ("IN_PROGRESS", "statusInProgress"), ("OPEN", "statusOpen"),
+                              ("FAILED", "statusFailed"), ("CANCELLED", "statusCancelled")] {
+            let theirs = try capture(declared, "\(status): \\{ cls: '[^']+', key: '([^']+)' \\}",
                                      status, Self.webPill)
-            XCTAssertEqual(ReferencedTaskNote.pill(status: status).label, theirs,
-                           "the pill for \(status) drifted — first is this client's, second is "
-                               + "STATUS_PILL in \(Self.webPill).")
+            XCTAssertEqual(theirs, "common.\(key)", "STATUS_PILL.\(status) in \(Self.webPill) drifted")
+            XCTAssertTrue(swift.contains("OrbitL10n.Common.\(key)"), "ReferencedTask.swift is missing common.\(key)")
+            let l10n = OrbitL10n(.zhHans)
+            XCTAssertEqual(ReferencedTaskNote.pill(status: status, l10n: l10n).label, l10n.t("common.\(key)"))
+            XCTAssertNotEqual(ReferencedTaskNote.pill(status: status, l10n: l10n).label,
+                              ReferencedTaskNote.pill(status: status).label)
         }
+        XCTAssertEqual(["DONE", "IN_PROGRESS", "OPEN", "FAILED", "CANCELLED"].map { ReferencedTaskNote.pill(status: $0).label },
+                       ["Done", "In progress", "Open", "Failed", "Cancelled"])
         // A status neither end knows keeps its own name rather than borrowing a wrong one.
         XCTAssertEqual(ReferencedTaskNote.pill(status: "ARCHIVED").label, "ARCHIVED")
-        assertBuilt(web, "?? { cls: 'todo', label: status }", "a status neither end knows",
-                    Self.webPill)
+        XCTAssertEqual(ReferencedTaskNote.pill(status: "ARCHIVED", l10n: OrbitL10n(.zhHans)).label, "ARCHIVED")
+        assertBuilt(web, "return pill ? t(pill.key) : status;", "a status neither end knows", Self.webPill)
+        // The live overlays read as the web's `taskStatusLabel` reads them.
+        XCTAssertTrue(web.contains("if (running) return t('common.running');"))
+        XCTAssertTrue(web.contains("t(queuedOnHold ? 'sessions.displayOnHold' : 'sessions.displayQueued')"))
+        XCTAssertEqual(ReferencedTaskNote.pill(status: "OPEN", running: true, queued: false).label, "Running")
+        XCTAssertEqual(ReferencedTaskNote.pill(status: "OPEN", running: false, queued: true).label, "Queued")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ReferencedTaskNote.label(TaskPill(kind: .queued, label: "Queued"), l10n: zh),
+                       zh.t(OrbitL10n.Sessions.displayQueued))
+        XCTAssertEqual(ReferencedTaskNote.label(TaskPill(kind: .open, label: "ARCHIVED"), l10n: zh), "ARCHIVED")
     }
 }

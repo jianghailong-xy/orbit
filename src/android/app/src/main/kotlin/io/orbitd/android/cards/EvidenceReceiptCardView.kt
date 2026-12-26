@@ -1,5 +1,9 @@
 package io.orbitd.android.cards
 
+import io.orbitd.android.core.cards.EvidenceDecisionReceiptWords
+import io.orbitd.android.core.cards.EvidenceFileWords
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +38,8 @@ import io.orbitd.android.core.cards.*
 @Composable
 internal fun EvidenceReceiptCard(card: InteractionCard) {
     val decided = card.source
+    val l10n = LocalOrbitL10n.current
+    val words = EvidenceDecisionReceiptWords(l10n)
     val blue = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val note = remember(decided) { EvidenceDecisionReceipt.note(decided) }
@@ -48,27 +54,27 @@ internal fun EvidenceReceiptCard(card: InteractionCard) {
             Box(Modifier.size(22.dp).background(blue.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(14.dp), tint = blue)
             }
-            Text(EvidenceDecisionReceipt.heading(decided), Modifier.weight(1f),
+            Text(words.heading(decided), Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(decided.text("title").orEmpty(), Modifier.fillMaxWidth().testTag("${card.key}:title"),
             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(EvidenceDecisionReceipt.receiptLine(decided), Modifier.fillMaxWidth().testTag("${card.key}:line"),
+        Text(words.receiptLine(decided), Modifier.fillMaxWidth().testTag("${card.key}:line"),
             style = MaterialTheme.typography.bodySmall, color = secondary)
         if (note != null) {
             Row(Modifier.clickable(role = Role.Button) { noteOpen = !noteOpen }
-                .semantics { stateDescription = if (noteOpen) "Expanded" else "Collapsed" }
+                .semantics { stateDescription = l10n.t(if (noteOpen) Sessions.trayExpanded else Sessions.trayCollapsed) }
                 .testTag("${card.key}:note-toggle"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(EvidenceDecisionReceipt.noteToggle(decided, noteOpen),
+                Text(words.noteToggle(decided, noteOpen),
                     style = MaterialTheme.typography.bodySmall, color = secondary)
                 Icon(painterResource(R.drawable.ic_chevron_down), null,
                     Modifier.size(12.dp).rotate(if (noteOpen) 180f else 0f).clearAndSetSemantics {}, tint = secondary)
             }
             if (noteOpen) {
                 SelectionContainer {
-                    Text(EvidenceDecisionReceipt.noteLine(decided, note),
+                    Text(words.noteLine(decided, note),
                         Modifier.fillMaxWidth().testTag("${card.key}:note"),
                         style = MaterialTheme.typography.bodySmall, color = secondary)
                 }
@@ -80,7 +86,7 @@ internal fun EvidenceReceiptCard(card: InteractionCard) {
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { files.open(card.key) }
                 .testTag("${card.key}:files"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(EvidenceFiles.title, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = blue)
+                Text(EvidenceFileWords(l10n).title, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = blue)
                 Icon(painterResource(R.drawable.ic_chevron_forward), null,
                     Modifier.size(12.dp).clearAndSetSemantics {}, tint = secondary)
             }

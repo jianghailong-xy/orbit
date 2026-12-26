@@ -134,6 +134,7 @@
         "mcp__orbit__runner_engine_install",
         "mcp__orbit__runner_engine_install_status",
         "mcp__orbit__runner_list",
+        "mcp__orbit__runner_worktree_reclaim",
         "mcp__orbit__schedule_create",
         "mcp__orbit__schedule_delete",
         "mcp__orbit__schedule_pause",

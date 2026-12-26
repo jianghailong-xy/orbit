@@ -1,16 +1,8 @@
 import { useState } from 'react';
 import type { LoginEngine, OpenCodeFreeModel } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 import {
-  FREE_TRIAL_ADD_KEY,
-  FREE_TRIAL_ADD_KEY_META,
-  FREE_TRIAL_BACK,
-  FREE_TRIAL_CARD_TITLE,
-  FREE_TRIAL_CONNECT,
-  FREE_TRIAL_CONNECT_TITLE,
-  FREE_TRIAL_SIGN_IN_META,
-  FREE_TRIAL_USE,
-  freeModelPolicyLine,
-  freeTrialSignIn,
+  freeModelVendor,
 } from '../lib/freeModelTrial';
 import { ENGINE_NAME, RunnerSignIn } from './RunnerSignIn';
 import { Button } from './ui/Button';
@@ -40,6 +32,7 @@ export function FreeModelCard({
   /** The card shows the connect options (true) or the free model (false). */
   onConnecting?: (connecting: boolean) => void;
 }) {
+  const { t } = useLocale();
   const [connecting, setConnectingState] = useState(false);
   const [signingIn, setSigningIn] = useState<LoginEngine | null>(null);
   const setConnecting = (next: boolean) => {
@@ -48,20 +41,29 @@ export function FreeModelCard({
     onConnecting?.(next);
   };
 
+  const vendor = freeModelVendor(model.id);
+  const where = vendor ? t('sessions.freeTrialWhereVendor', { vendor }) : t('sessions.freeTrialWhereOther');
+  const keptKey = model.dataPolicy === 'NONE'
+    ? 'sessions.freeTrialKeptNone'
+    : model.dataPolicy === 'MAY_TRAIN'
+      ? 'sessions.freeTrialKeptMayTrain'
+      : 'sessions.freeTrialKeptRetained';
+  const policyLine = `${where} ${t(keptKey)} ${t('sessions.freeTrialCaveat')}`;
+
   if (!connecting) {
     return (
       <div className="fmc" data-step="offer">
-        <div className="fmc-title">{FREE_TRIAL_CARD_TITLE}</div>
+        <div className="fmc-title">{t('sessions.freeTrialCardTitle')}</div>
         <p className="fmc-body">
-          Try it now with a free model: <b>{model.label}</b>, through OpenCode.
+          {t('sessions.freeTrialTryModel', { model: model.label })}
         </p>
-        <p className="fmc-fine">{freeModelPolicyLine(model)}</p>
+        <p className="fmc-fine">{policyLine}</p>
         <div className="fmc-buttons">
           <Button variant="primary" onClick={onUse}>
-            {FREE_TRIAL_USE}
+            {t('sessions.freeTrialUse')}
           </Button>
           <Button onClick={() => setConnecting(true)}>
-            {FREE_TRIAL_CONNECT}
+            {t('sessions.freeTrialConnect')}
           </Button>
         </div>
       </div>
@@ -70,7 +72,7 @@ export function FreeModelCard({
 
   return (
     <div className="fmc" data-step="connect">
-      <div className="fmc-title">{FREE_TRIAL_CONNECT_TITLE}</div>
+      <div className="fmc-title">{t('sessions.freeTrialConnectTitle')}</div>
       {signingIn ? (
         <RunnerSignIn
           runnerId={runnerId}
@@ -83,19 +85,19 @@ export function FreeModelCard({
         <>
           {signInEngines.map((engine) => (
             <button key={engine} type="button" className="fmc-option" onClick={() => setSigningIn(engine)}>
-              <span>{freeTrialSignIn(ENGINE_NAME[engine])}</span>
-              <span className="fmc-option-meta">{FREE_TRIAL_SIGN_IN_META}</span>
+              <span>{t('sessions.freeTrialSignIn', { engine: ENGINE_NAME[engine] })}</span>
+              <span className="fmc-option-meta">{t('sessions.freeTrialSignInMeta')}</span>
             </button>
           ))}
           {/* In a tab of its own, so the held message stays here; it runs once the key is seen. */}
           <a className="fmc-option" href="/settings/providers/new" target="_blank" rel="noopener">
-            <span>{FREE_TRIAL_ADD_KEY}</span>
-            <span className="fmc-option-meta">{FREE_TRIAL_ADD_KEY_META}</span>
+            <span>{t('sessions.freeTrialAddKey')}</span>
+            <span className="fmc-option-meta">{t('sessions.freeTrialAddKeyMeta')}</span>
           </a>
         </>
       )}
       <div className="fmc-buttons">
-        <Button onClick={() => setConnecting(false)}>{FREE_TRIAL_BACK}</Button>
+        <Button onClick={() => setConnecting(false)}>{t('sessions.freeTrialBack')}</Button>
       </div>
     </div>
   );

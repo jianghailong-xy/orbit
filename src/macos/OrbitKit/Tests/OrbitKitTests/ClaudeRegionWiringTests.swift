@@ -44,7 +44,7 @@ final class ClaudeRegionWiringTests: XCTestCase {
         let pick = try code(console, from: "func selectProvider(_ slug: String, account: String? = nil) async {",
                             to: "func pickDraft(engine: String, provider slug: String) {")
         XCTAssertTrue(pick.contains("providerSwitchNote = TaskRunHandoff.providerSwitchNote(from: name(from), "
-                                    + "to: name(slug), liveRun: isLive && !regionHeld)"),
+                                    + "to: name(slug), liveRun: isLive && !regionHeld, l10n: self.l10n)"),
                       "selectProvider no longer tells a held session that nothing is in flight")
         XCTAssertFalse(pick.contains("liveRun: isLive)"), "selectProvider still says a turn is in flight on a held session")
         XCTAssertTrue(console.contains("var regionHeld: Bool { ClaudeRegion.held(status: sessionStatus, error: sessionError) }"),

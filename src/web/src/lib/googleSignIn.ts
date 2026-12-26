@@ -1,4 +1,6 @@
+import type { MessageKey } from '@orbit/shared';
 import { ApiError } from '../api';
+import { englishTranslator, type Translator } from './locale';
 
 /**
  * Signing in to Orbit with Google, the Web's half (docs/google-sign-in-design.md §3.2, §8.1): the
@@ -71,60 +73,41 @@ export function takeGoogleSignIn(): GoogleSignInStart | null {
   }
 }
 
-const TOO_MANY = 'Too many Google sign-ins from your network. Wait a minute, then continue with Google again.';
-
-/**
- * What to tell someone a Google sign-in failed for, by the code it failed with — a `google_error` the
- * start or the callback sent back to /login (§4.1, §4.2) or the exchange's refusal (§4.3, §5.2, §5.5) —
- * in words that say what to do next. English: the Web has no i18n.
- */
-const FAILURES: Record<string, string> = {
-  GOOGLE_NOT_CONFIGURED:
-    'Google sign-in is turned off on this Orbit server. Sign in with your email and password, or ask an administrator to turn it on.',
-  GOOGLE_RATE_LIMITED: TOO_MANY,
-  GOOGLE_SIGN_IN_BUSY:
-    'Too many Google sign-ins are in progress on this Orbit server. Wait a few minutes, then continue with Google again, or sign in with your password.',
-  GOOGLE_BAD_REQUEST:
-    "Orbit couldn't start Google sign-in from this page. Reload the page, then continue with Google again; if it keeps failing, sign in with your password.",
-  GOOGLE_FLOW_EXPIRED:
-    'That Google sign-in expired or was finished in a different browser. Continue with Google again from this page.',
-  GOOGLE_CANCELLED: 'Google sign-in was cancelled. Continue with Google to try again, or sign in with your password.',
-  GOOGLE_EXCHANGE_FAILED:
-    "Orbit couldn't confirm your sign-in with Google. Try again in a moment; if it keeps failing, ask an administrator to check this server's Google sign-in settings.",
-  GOOGLE_EMAIL_UNVERIFIED:
-    "Your Google account's email address isn't verified. Verify it with Google, then continue with Google again.",
-  GOOGLE_FLOW_MISMATCH: 'This Google sign-in expired or was already used. Continue with Google again from this page.',
-  SETUP_REQUIRED:
-    'This Orbit server has no accounts yet. Create its first administrator at /setup with an email and password.',
-  GOOGLE_EMAIL_AMBIGUOUS:
-    'More than one Orbit account uses this email address, differing only in capital letters. Ask an administrator to remove the duplicate, or sign in with your password.',
-  GOOGLE_ACCOUNT_MISMATCH:
-    'The Orbit account with this email address is connected to a different Google account. Continue with that Google account, or sign in with your password.',
-  GOOGLE_EMAIL_NOT_AUTHORITATIVE:
-    "Google can't confirm that this email address is still yours. Sign in with your password, then connect Google on your profile page.",
-  GOOGLE_ACCOUNT_NOT_FOUND:
-    'No Orbit account uses this Google account yet. Ask an administrator to create one for your email address, then continue with Google again.',
-  ACCOUNT_DISABLED: 'This Orbit account is disabled. Ask an administrator to enable it again.',
+const FAILURE_KEYS: Record<string, MessageKey> = {
+  GOOGLE_NOT_CONFIGURED: 'auth.errorGoogleNotConfiguredWeb',
+  GOOGLE_RATE_LIMITED: 'auth.errorGoogleRateLimited',
+  GOOGLE_SIGN_IN_BUSY: 'auth.errorGoogleSignInBusy',
+  GOOGLE_BAD_REQUEST: 'auth.errorGoogleBadRequestWeb',
+  GOOGLE_FLOW_EXPIRED: 'auth.errorGoogleFlowExpiredWeb',
+  GOOGLE_CANCELLED: 'auth.errorGoogleCancelled',
+  GOOGLE_EXCHANGE_FAILED: 'auth.errorGoogleExchangeFailed',
+  GOOGLE_EMAIL_UNVERIFIED: 'auth.errorGoogleEmailUnverified',
+  GOOGLE_FLOW_MISMATCH: 'auth.errorGoogleFlowMismatchWeb',
+  SETUP_REQUIRED: 'auth.errorSetupRequiredWeb',
+  GOOGLE_EMAIL_AMBIGUOUS: 'auth.errorGoogleEmailAmbiguous',
+  GOOGLE_ACCOUNT_MISMATCH: 'auth.errorGoogleAccountMismatch',
+  GOOGLE_EMAIL_NOT_AUTHORITATIVE: 'auth.errorGoogleEmailNotAuthoritativeWeb',
+  GOOGLE_ACCOUNT_NOT_FOUND: 'auth.errorGoogleAccountNotFound',
+  ACCOUNT_DISABLED: 'auth.errorAccountDisabled',
 };
 
-const UNKNOWN = "Couldn't sign in with Google. Continue with Google to try again, or sign in with your password.";
-
 /** Google's answer came to a tab that holds no verifier for it: the ticket was spent unused (§3.2 rule 2). */
-export const GOOGLE_SIGN_IN_NOT_FROM_THIS_TAB =
-  "This Google sign-in didn't start in this browser tab, so it can't finish here. Continue with Google again from this page.";
+export const GOOGLE_SIGN_IN_NOT_FROM_THIS_TAB = englishTranslator.t('auth.errorGoogleNotFromThisTab');
 
 /** The page could not leave for Google at all (see startGoogleSignIn). */
-export const GOOGLE_SIGN_IN_UNSTARTABLE =
-  "Couldn't start Google sign-in in this browser. Make sure Orbit is open over HTTPS, then try again.";
+export const GOOGLE_SIGN_IN_UNSTARTABLE = englishTranslator.t('auth.errorGoogleUnstartable');
 
 /** The sentence for a `google_error` code — which arrives in the URL, so anything at all may be in it. */
-export function googleErrorMessage(code: string): string {
-  return Object.hasOwn(FAILURES, code) ? FAILURES[code] : UNKNOWN;
+export function googleErrorMessage(code: string, t: Translator['t'] = englishTranslator.t): string {
+  const key = Object.hasOwn(FAILURE_KEYS, code) ? FAILURE_KEYS[code] : 'auth.errorGoogleFailed';
+  return t(key as 'auth.errorGoogleFailed');
 }
 
 /** The sentence for an exchange that failed: by its code, by its status for the rate limit (which has none), else general. */
-export function googleExchangeFailure(error: unknown): string {
-  if (!(error instanceof ApiError)) return UNKNOWN;
-  if (error.code !== undefined && Object.hasOwn(FAILURES, error.code)) return FAILURES[error.code];
-  return error.status === 429 ? TOO_MANY : UNKNOWN;
+export function googleExchangeFailure(error: unknown, t: Translator['t'] = englishTranslator.t): string {
+  if (!(error instanceof ApiError)) return t('auth.errorGoogleFailed');
+  if (error.code !== undefined && Object.hasOwn(FAILURE_KEYS, error.code)) {
+    return t(FAILURE_KEYS[error.code] as 'auth.errorGoogleFailed');
+  }
+  return error.status === 429 ? t('auth.errorGoogleRateLimited') : t('auth.errorGoogleFailed');
 }

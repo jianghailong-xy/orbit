@@ -2,6 +2,11 @@ package io.orbitd.android.core.promptoptimizer
 
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.Wire
@@ -48,12 +53,15 @@ sealed interface PromptOptimizationContext {
     data class Unknown(val kind: String) : PromptOptimizationContext
 
     /** The chip's words, or null for a kind the card does not draw. */
-    val chip: String? get() = when (this) {
-        is Turns -> if (count == 1) "this session's last turn" else "this session's last $count turns"
-        Recap -> "session recap"
-        is Project -> "project \"$title\" goal"
-        is Wiki -> if (count == 1) "1 wiki entry" else "$count wiki entries"
-        is Workspace -> "workspace \"$name\""
+    val chip: String? get() = words(OrbitL10n(UiLanguage.EN))
+
+    /** The chip's words in the UI language (web `usedLabel`). */
+    fun words(l10n: OrbitL10n): String? = when (this) {
+        is Turns -> if (count == 1) l10n.t(Sessions.optimizerSourceLastTurn) else l10n.t(Sessions.optimizerSourceTurns, mapOf("count" to count))
+        Recap -> l10n.t(Sessions.optimizerSourceRecap)
+        is Project -> l10n.t(Sessions.optimizerSourceProject, mapOf("title" to title))
+        is Wiki -> l10n.t(Sessions.optimizerSourceWiki, mapOf("count" to count))
+        is Workspace -> l10n.t(Sessions.optimizerSourceWorkspaceQuoted, mapOf("name" to name))
         is Unknown -> null
     }
 
@@ -101,6 +109,9 @@ data class PromptOptimization(
     /** The "Used: …" chips, in the server's order. */
     val chips: List<String> get() = contextUsed.mapNotNull { it.chip }
 
+    /** The "Used: …" chips in the UI language. */
+    fun chipWords(l10n: OrbitL10n): List<String> = contextUsed.mapNotNull { it.words(l10n) }
+
     companion object {
         /** Reads the answer. Only `segments` is required (an answer without it throws); a missing `text` is the segments joined, a
          * missing `language` English, an empty `gloss` none, and an unreadable `contextUsed` empty. */
@@ -128,54 +139,86 @@ suspend fun OrbitApi.optimizePrompt(handle: SessionHandle, request: PromptOptimi
 
 // Copy
 
-/** Every word Android shows about the optimizer (board frames 1–6), OrbitKit's PromptOptimizerCopy. */
-object PromptOptimizerCopy {
+/** The optimizer's words in one UI language (board frames 1–6): the catalog's `sessions.optimizer*` keys, the same ones the web's
+ * PromptOptimizer.tsx and OrbitKit's PromptOptimizerCopy.Words read. */
+class PromptOptimizerWords(val l10n: OrbitL10n) {
     // Settings (frames 1 and 1b)
-    const val TITLE = "Prompt optimizer"
-    const val HINT = "Show an Optimize button in the composer. DeepSeek rewrites your draft with this session's context; you review it before it replaces the draft."
-    const val UNAVAILABLE = "This server has no DeepSeek key (DEEPSEEK_API_KEY), so it cannot optimize prompts."
+    val title: String get() = l10n.t(Settings.promptOptimizer)
+    val hint: String get() = l10n.t(Settings.promptOptimizerDescription)
+    val unavailable: String get() = l10n.t(Settings.promptOptimizerUnavailable)
 
     // Composer (frames 2–3)
-    const val OPTIMIZE = "Optimize"
-    const val OPTIMIZING = "Optimizing…"
-    const val OPTIMIZE_HELP = "Have DeepSeek improve this draft before you send it"
-    const val CANCEL_HELP = "Stop optimizing"
+    val optimize: String get() = l10n.t(Sessions.optimizerOptimize)
+    val optimizing: String get() = l10n.t(Sessions.optimizerOptimizing)
+    val optimizeHelp: String get() = l10n.t(Sessions.optimizerHelp)
+    val cancelHelp: String get() = l10n.t(Sessions.optimizerCancelHelp)
 
     // The suggestion (frame 4)
-    const val CARD_TITLE = "Optimized prompt"
-    const val BASED_ON_EARLIER_DRAFT = "Based on an earlier draft"
-    const val USED = "Used:"
-    const val USE = "Use"
-    const val EDIT_THEN_USE = "Edit, then use"
+    val cardTitle: String get() = l10n.t(Sessions.optimizerCardTitle)
+    val basedOnEarlierDraft: String get() = l10n.t(Sessions.optimizerBasedOnEarlier)
+    val used: String get() = l10n.t(Sessions.optimizerUsed)
+    val use: String get() = l10n.t(Sessions.optimizerUse)
+    val editThenUse: String get() = l10n.t(Sessions.optimizerEditThenUse)
     /** A phone's shorter "Edit, then use". */
-    const val EDIT = "Edit"
+    val edit: String get() = l10n.t(Sessions.optimizerEdit)
     /** A phone's line under the gloss (as under a bilingual message): "Sent to the agent in English", and its Show / Hide for the
      * prompt beneath. */
-    fun sentToAgent(language: String?): String =
-        "Sent to the agent in ${Translation.name(language?.takeIf(Translation::isLanguage) ?: Translation.DEFAULT_AGENT_LANGUAGE)}"
-    const val SHOW = "Show"
-    const val HIDE = "Hide"
+    fun sentToAgent(language: String?): String = l10n.t(Sessions.translationSentToAgent,
+        mapOf("language" to Translation.name(language?.takeIf(Translation::isLanguage) ?: Translation.DEFAULT_AGENT_LANGUAGE, l10n)))
+    val show: String get() = l10n.t(Sessions.optimizerShow)
+    val hide: String get() = l10n.t(Sessions.optimizerHide)
     /** A phone's "Used:" chips as one line: "Used this session's last 106 turns · session recap". */
-    fun usedLine(chips: List<String>): String = "Used " + chips.joinToString(" · ")
-    const val TRY_AGAIN = "Try again"
-    const val DISMISS = "Dismiss"
-    const val SHOW_ORIGINAL = "Show original"
+    fun usedLine(chips: List<String>): String = l10n.t(Sessions.optimizerUsedLine, mapOf("sources" to chips.joinToString(" · ")))
+    val tryAgain: String get() = l10n.t(Sessions.optimizerTryAgain)
+    val dismiss: String get() = l10n.t(Common.dismiss)
+    val showOriginal: String get() = l10n.t(Sessions.translationShowOriginal)
 
     /** Under the gloss (D2): which language the agent gets, "The agent receives the English version." */
     fun agentReceives(language: String?): String =
-        language?.takeIf(Translation::isLanguage)?.let { "The agent receives the ${Translation.shortName(it)} version." }
-            ?: "The agent receives the original prompt."
+        language?.takeIf(Translation::isLanguage)?.let { l10n.t(Sessions.optimizerAgentReceives, mapOf("language" to Translation.shortName(it, l10n))) }
+            ?: l10n.t(Sessions.optimizerAgentReceivesOriginal)
 
     /** Back from the gloss: the prompt's own language ("Show in English", "Show in Japanese"), or "Show original" for a code this
      * client does not know. Never a hard-coded English. */
-    fun showPrompt(language: String?): String = language?.takeIf(Translation::isLanguage)?.let(::showIn) ?: SHOW_ORIGINAL
+    fun showPrompt(language: String?): String = language?.takeIf(Translation::isLanguage)?.let(::showIn) ?: showOriginal
     /** "Show in Chinese": the language's name without its parenthesis. */
-    fun showIn(language: String): String = "Show in ${Translation.shortName(language)}"
+    fun showIn(language: String): String = l10n.t(Sessions.optimizerShowIn, mapOf("language" to Translation.shortName(language, l10n)))
 
     // After Use (frame 5) and failure (frame 6)
-    const val REPLACED = "Draft replaced with the optimized prompt"
-    const val UNDO = "Undo"
-    const val FAILED = "Couldn't optimize this draft."
+    val replaced: String get() = l10n.t(Sessions.optimizerReplaced)
+    val undo: String get() = l10n.t(Sessions.optimizerUndo)
+    val failed: String get() = l10n.t(Sessions.optimizerFailed)
+}
+
+/** The optimizer's words in English; a composable draws [PromptOptimizerWords] in the UI language. */
+object PromptOptimizerCopy {
+    private val EN = PromptOptimizerWords(OrbitL10n(UiLanguage.EN))
+    val TITLE: String get() = EN.title
+    val HINT: String get() = EN.hint
+    val UNAVAILABLE: String get() = EN.unavailable
+    val OPTIMIZE: String get() = EN.optimize
+    val OPTIMIZING: String get() = EN.optimizing
+    val OPTIMIZE_HELP: String get() = EN.optimizeHelp
+    val CANCEL_HELP: String get() = EN.cancelHelp
+    val CARD_TITLE: String get() = EN.cardTitle
+    val BASED_ON_EARLIER_DRAFT: String get() = EN.basedOnEarlierDraft
+    val USED: String get() = EN.used
+    val USE: String get() = EN.use
+    val EDIT_THEN_USE: String get() = EN.editThenUse
+    val EDIT: String get() = EN.edit
+    fun sentToAgent(language: String?): String = EN.sentToAgent(language)
+    val SHOW: String get() = EN.show
+    val HIDE: String get() = EN.hide
+    fun usedLine(chips: List<String>): String = EN.usedLine(chips)
+    val TRY_AGAIN: String get() = EN.tryAgain
+    val DISMISS: String get() = EN.dismiss
+    val SHOW_ORIGINAL: String get() = EN.showOriginal
+    fun agentReceives(language: String?): String = EN.agentReceives(language)
+    fun showPrompt(language: String?): String = EN.showPrompt(language)
+    fun showIn(language: String): String = EN.showIn(language)
+    val REPLACED: String get() = EN.replaced
+    val UNDO: String get() = EN.undo
+    val FAILED: String get() = EN.failed
 }
 
 // Rules

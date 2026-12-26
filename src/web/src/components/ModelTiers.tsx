@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { SubagentSize } from '@orbit/shared';
 import { api } from '../api';
+import { useLocale } from '../lib/locale';
 import { PROVIDERS_BASE } from '../lib/providerAdmin';
 import {
   inheritsTiers,
@@ -24,11 +25,12 @@ import { Tooltip } from './ui/Tooltip';
  * carries a "Yours" tag, and a tier performance set is marked on a line under it.
  */
 export function ModelTierCell({ provider, model }: { provider: ProviderTierRow; model: ProviderModelTier }) {
+  const { t } = useLocale();
   return (
     <>
       <TierCell provider={provider} model={model} />
-      {model.source === 'owner' && <span className="model-tiers-yours">Yours</span>}
-      {learnedTexts(model).map((text) => <span key={text} className="model-tiers-learned">{text}</span>)}
+      {model.source === 'owner' && <span className="model-tiers-yours">{t('settings.subagentsYours')}</span>}
+      {learnedTexts(model, t).map((text) => <span key={text} className="model-tiers-learned">{text}</span>)}
     </>
   );
 }
@@ -39,12 +41,14 @@ export function ModelTierCell({ provider, model }: { provider: ProviderTierRow; 
  * rated.
  */
 export function QualityCell({ model }: { model: ProviderModelTier }) {
-  const { text, muted, detail } = qualitySummary(model.quality);
+  const { t } = useLocale();
+  const { text, muted, detail } = qualitySummary(model.quality, t);
   const cell = <span className={`model-tiers-quality-one${muted ? ' model-tiers-muted' : ''}`} tabIndex={detail ? 0 : undefined}>{text}</span>;
   return detail ? <Tooltip content={detail} toggleOnClick popupStyle={{ whiteSpace: 'pre-line' }}>{cell}</Tooltip> : cell;
 }
 
 function TierCell({ provider, model }: { provider: ProviderTierRow; model: ProviderModelTier }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const toast = useToast();
   const set = useMutation({
@@ -53,7 +57,7 @@ function TierCell({ provider, model }: { provider: ProviderTierRow; model: Provi
     onSuccess: () => qc.invalidateQueries({ queryKey: subagentTiersQuery().queryKey }),
     onError: (error: Error) => toast.error(error.message),
   });
-  const text = modelTierText(model);
+  const text = modelTierText(model, t);
   const unset = model.levels.length === 0;
   const inherited = inheritsTiers(model);
   if (!model.editable || (!provider.providerId && provider.kind !== 'builtin')) {
@@ -69,7 +73,7 @@ function TierCell({ provider, model }: { provider: ProviderTierRow; model: Provi
     })),
     ...(!clearable(provider, model) ? [] : [
       { type: 'separator', key: 'sep' } as MenuItem,
-      { key: 'clear', label: 'Clear', onSelect: () => set.mutate(null) } as MenuItem,
+      { key: 'clear', label: t('common.clear'), onSelect: () => set.mutate(null) } as MenuItem,
     ]),
   ];
   return (
@@ -79,7 +83,7 @@ function TierCell({ provider, model }: { provider: ProviderTierRow; model: Provi
         <button
           type="button"
           className={`model-tiers-set${inherited ? ' model-tiers-inherited' : unset ? ' model-tiers-unset' : ''}`}
-          aria-label={`Tier of ${model.model}: ${text}`}
+          aria-label={t('settings.subagentsTierOfAria', { model: model.model, text })}
           disabled={set.isPending}
         >
           {text}

@@ -20,7 +20,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { engineUpdateFailedLines, engineUpdateLineFailed, type LoginEngine } from '@orbit/shared';
+import { engineUpdateFailedLines, engineUpdateLineFailed, type LoginEngine, type UiLanguage } from '@orbit/shared';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, cleanUpWorkspaceRepo } from '../../api';
@@ -33,7 +33,7 @@ import { ManagedRunnerNotice } from '../ManagedRunnerNotice';
 import { ManagedUpdateCard } from '../ManagedUpdateCard';
 import { BetaHeldCard } from '../BetaHeldCard';
 import { managedVersionLine, readUpdateOutcome } from '../../lib/managedRunnerUpdate';
-import { machineEmpty, START_A_SESSION } from '../../lib/machineSetupCopy';
+import { machineEmpty } from '../../lib/machineSetupCopy';
 import { publishedRunnerVersionQuery, workspaceSessionCountsQuery } from '../../lib/queries';
 import {
   MachineEngines,
@@ -58,11 +58,11 @@ import { Spinner } from '../ui/Spinner';
 import { copyText } from '../../lib/clipboard';
 import { REPO_CLEANUP_QUEUED, repoCleanupConfirm } from '../../lib/repoCleanup';
 import {
-  KEEP_FREE_TIERS,
   compareRunnerVersions,
   isReleaseVersion,
   keepFreeLabel,
   latestRunnerVersion,
+  keepFreeTiers,
   runnerAttention,
   runnerCanUpdateNow,
   runnerDisk,
@@ -73,58 +73,8 @@ import {
   type AttentionKind,
 } from '../../lib/runnerAttention';
 import {
-  RUNNER_ABOUT,
-  RUNNER_ABOUT_HOSTNAME,
-  RUNNER_ABOUT_LAST_CHECK_IN,
-  RUNNER_ABOUT_NAME,
-  RUNNER_ABOUT_REGISTERED,
-  RUNNER_ABOUT_REPOS_FOLDER,
-  RUNNER_ABOUT_RUNS_AS,
-  RUNNER_ABOUT_VERSION,
-  RUNNER_CAPACITY,
-  RUNNER_CAPACITY_FOOTER,
-  RUNNER_COPY_COMMAND,
-  RUNNER_ENGINES,
-  RUNNER_RESOURCES,
-  MANAGED_RUNNER_NOT_REPORTED,
-  MANAGED_RUNNER_UPDATED_BY_ORBIT,
-  RUNNER_ENGINES_FOOTER,
-  RUNNER_ENGINES_MANAGED_FOOTER,
-  RUNNER_ENGINES_OFFLINE_FOOTER,
-  RUNNER_KEEP_FREE,
-  RUNNER_LINE_SEPARATOR,
-  RUNNER_MAX_CONCURRENT,
-  RUNNER_MAX_CONCURRENT_UNIT,
-  RUNNER_MAX_CONCURRENT_DECREASE,
-  RUNNER_MAX_CONCURRENT_INCREASE,
-  RUNNER_EDIT,
-  RUNNER_HOLD_AT_CAPACITY,
-  RUNNER_HOLD_CHECKOUT_BUSY,
-  RUNNER_HOLD_DISK_LOW,
-  RUNNER_HOLD_LIMIT_HELD,
-  RUNNER_HOLD_MEMORY_LOW,
-  RUNNER_HOLD_STOPPING,
-  RUNNER_HOLD_UPDATING,
-  RUNNER_LANDING_JOBS,
-  RUNNER_NEEDS_ATTENTION,
-  RUNNER_OFFLINE,
-  RUNNER_UPDATE_NOW,
-  RUNNER_UPDATE_NOW_CONFIRM,
-  RUNNER_UPDATE_NOW_CONFIRM_BODY,
   runnerUpdateNowConfirmTitle,
-  RUNNER_ONLINE,
-  RUNNER_REPAIR,
-  RUNNER_RUNS_AS_REGULAR_USER,
-  RUNNER_RUNS_AS_ROOT,
-  RUNNER_SET_A_RESERVE,
-  RUNNER_SIGN_IN,
-  RUNNER_UPDATE_ENGINES_NOW,
-  RUNNER_UPDATE_RUNNER_NOW,
-  RUNNER_UPDATE_RUNNER_REQUESTED,
-  RUNNER_VERSION_INSTALLS_WHEN_IDLE,
   runnerVersionInstallsWhenQuiet,
-  RUNNER_VERSION_LATEST,
-  RUNNER_VERSION_NOT_ROLLED_OUT,
   attentionDismissUntilNextRelease,
   attentionQuotaResets,
   runnerOfflineLastSeen,
@@ -140,12 +90,17 @@ import { RunnerUpdateLaterMenu } from '../RunnerUpdateLater';
 import { RunnerUpdateNowButton } from '../RunnerUpdateNow';
 import { runnerTakesUpdateNow } from '../../lib/runnerUpdateNow';
 import { useClaudeRegionCheckAgain } from '../../lib/claudeRegion';
-import { CLAUDE_REGION_CHECK_AGAIN, claudeRegionChecked } from '../../lib/claudeRegionCopy';
+import { claudeRegionChecked } from '../../lib/claudeRegionCopy';
 import { ago, ENGINE_CLI_NAME } from '../../lib/runnerEngines';
 import { useToast } from '../../lib/toast';
+import { renderSegments, useLocale } from '../../lib/locale';
+import { dateLocales } from '../../lib/timeWords';
 import { MachineResources } from './MachineResources';
 import { DANGER_ZONE, SettingsCard, SettingsRow, SettingsSection } from './SettingsBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
+import { type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 import './Settings.css';
 
 /** What this page reads of a workspace: its row, and what Needs Attention and the disk bar read. */
@@ -163,17 +118,9 @@ interface MachineWorkspace {
 /** The engines a deep link (`?engine=`, from `/infrastructure?runner=…&engine=…`) may name. */
 const LINK_ENGINES: readonly LoginEngine[] = ['claude', 'codex', 'kimi', 'antigravity', 'cursor', 'grok'];
 
-const MACHINES_ENGINES_NOTE = 'Subscriptions signed in here are spent only by sessions on this machine.';
-const WORKSPACES_ON_MACHINE = 'Workspaces on this machine';
-/** Under Runs As: root costs one permission mode, as claude refuses Bypass under root. */
-const ROOT_NO_BYPASS_HERE = 'Sessions here can’t use Bypass permissions.';
-const DELETE_MACHINE = 'Delete machine';
-const DELETE_MACHINE_NOTE =
-  'Deleting this machine deletes its local-folder workspaces and detaches it from GitHub workspaces. If it was the last machine, attach another to start new sessions.';
-
-const fmtTime = (d?: string | null): string =>
+const fmtTime = (d: string | null | undefined, language: UiLanguage): string =>
   d
-    ? new Date(d).toLocaleString([], {
+    ? new Date(d).toLocaleString(dateLocales(language), {
         month: 'short',
         day: 'numeric',
         hour: 'numeric',
@@ -182,10 +129,10 @@ const fmtTime = (d?: string | null): string =>
     : '—';
 
 /** A day, with the year only when it isn't this one: `Jun 18`, `Dec 3, 2025`. */
-const fmtDate = (d?: string | null): string => {
+const fmtDate = (d: string | null | undefined, language: UiLanguage): string => {
   const at = d ? new Date(d) : null;
   if (!at || Number.isNaN(at.getTime())) return '—';
-  return at.toLocaleDateString([], {
+  return at.toLocaleDateString(dateLocales(language), {
     month: 'short',
     day: 'numeric',
     ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
@@ -213,15 +160,15 @@ const ATTENTION_ICON: Record<AttentionKind, ReactNode> = {
  *
  * What was RunnerDetailPage's machine half; the rules and copy are runnerAttention's and runnerCopy's.
  */
-const HOLD_REASON_COPY: Record<RunnerQueuedHoldReason, string> = {
-  runner_memory_low: RUNNER_HOLD_MEMORY_LOW,
-  disk_below_floor: RUNNER_HOLD_DISK_LOW,
-  runner_updating: RUNNER_HOLD_UPDATING,
-  runner_stopping: RUNNER_HOLD_STOPPING,
-  checkout_busy: RUNNER_HOLD_CHECKOUT_BUSY,
-  limit_held: RUNNER_HOLD_LIMIT_HELD,
-  runner_at_capacity: RUNNER_HOLD_AT_CAPACITY,
-};
+const HOLD_REASON_KEYS = {
+  runner_memory_low: 'settings.runnerHoldMemoryLow',
+  disk_below_floor: 'settings.runnerHoldDiskLow',
+  runner_updating: 'settings.runnerHoldUpdating',
+  runner_stopping: 'settings.runnerHoldStopping',
+  checkout_busy: 'settings.runnerHoldCheckoutBusy',
+  limit_held: 'settings.runnerHoldLimitHeld',
+  runner_at_capacity: 'settings.runnerHoldAtCapacity',
+} as const satisfies Record<RunnerQueuedHoldReason, string>;
 
 /**
  * How often the machine page re-reads the runners: every 4 s while an engine install or an account
@@ -257,18 +204,19 @@ export function machinePagePollMs(runners: Runner[] | undefined, runnerId: strin
  *  is not allowed to replace (only its owner can update it). Everything else — current, updated,
  *  pinned, waiting for sessions to finish, retried on the next pass — sorts itself out, and listing
  *  it buried the one line that mattered. Phrases are the runner's, src/runner-go/engineupdate.go. */
-function engineUpdateReportLines(message: string | null | undefined): string[] {
-  if (!message) return ['Nothing to update.'];
+function engineUpdateReportLines(message: string | null | undefined, t: TranslateFn): string[] {
+  if (!message) return [t('projects.machineUpdateNothing')];
   const lines = message
     .split('\n')
     .filter((line) => engineUpdateLineFailed(line) || line.includes('owned by another user'));
-  return lines.length > 0 ? lines : ['Nothing here needs your attention.'];
+  return lines.length > 0 ? lines : [t('projects.machineUpdateAllFine')];
 }
 
 /** A managed runner's row tone as the pill's colour; a moving state carries a spinner on the neutral pill. */
 const MANAGED_PILL = { ready: 'online', progress: 'offline', idle: 'offline', attention: 'attention' } as const;
 
 export function MachineSettingsPage() {
+  const { t, segments, resolved } = useLocale();
   const runnerId = routeId(useParams().id);
   // The Updated card's record is kept on this browser; the card says when it changes, so About's line follows.
   const [, setOutcomeRead] = useState(0);
@@ -318,7 +266,7 @@ export function MachineSettingsPage() {
       void qc.invalidateQueries({ queryKey: ['runners'] });
       setRenaming(false);
     },
-    onError: (e: Error) => message.error("Couldn't rename the runner", e.message),
+    onError: (e: Error) => message.error(t('projects.machineRenameFailed'), e.message),
   });
 
   // Max Concurrent's dialog, and what is typed into it. It saves as it changes, as the iOS sheet does
@@ -339,7 +287,7 @@ export function MachineSettingsPage() {
       api<{ notice?: string }>(`/runners/${runnerId}`, { method: 'PATCH', body: patch }),
     // A managed runner's Max Concurrent is at most what its memory allows: the server says when it lowered the value.
     onSuccess: (saved) => {
-      if (saved?.notice) message.info('Max Concurrent lowered', saved.notice);
+      if (saved?.notice) message.info(t('projects.machineMaxLowered'), saved.notice);
     },
     onMutate: async (patch) => {
       await qc.cancelQueries({ queryKey: ['runners'] });
@@ -354,7 +302,7 @@ export function MachineSettingsPage() {
     },
     onError: (e: Error, _patch, context) => {
       if (context?.previous) qc.setQueryData(['runners'], context.previous);
-      message.error("Couldn't save the capacity", e.message);
+      message.error(t('projects.machineCapacitySaveFailed'), e.message);
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['runners'] });
@@ -388,7 +336,7 @@ export function MachineSettingsPage() {
   const engineUpdate = useMutation({
     mutationFn: () => api(`/runners/${runnerId}/engine-update`, { method: 'POST' }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['runners'] }),
-    onError: (e: Error) => message.error("Couldn't start the engine update", e.message),
+    onError: (e: Error) => message.error(t('projects.machineEngineUpdateFailed'), e.message),
   });
   // Dismiss until next <Engine> release: hides this card and that engine's row panel until a newer release.
   const dismissUpdateWarning = useDismissEngineUpdateWarning(runnerId ?? '');
@@ -402,20 +350,20 @@ export function MachineSettingsPage() {
   const refreshModels = useMutation({
     mutationFn: () => api(`/runners/${runnerId}/refresh-models`, { method: 'POST' }),
     onSuccess: () => {
-      message.success('Re-reading this machine’s model lists — the picker updates within a minute.');
+      message.success(t('projects.machineModelsRefreshing'));
       void qc.invalidateQueries({ queryKey: ['runners'] });
     },
-    onError: (e: Error) => message.error("Couldn't refresh the model lists", e.message),
+    onError: (e: Error) => message.error(t('projects.machineModelsRefreshFailed'), e.message),
   });
   // Update Runner Now: the runner checks for its release at once rather than at its next 10-minute
   // check, by the same rules — a turn in flight still holds the install.
   const runnerUpdate = useMutation({
     mutationFn: () => api(`/runners/${runnerId}/self-update`, { method: 'POST' }),
     onSuccess: () => {
-      message.success(RUNNER_UPDATE_RUNNER_REQUESTED);
+      message.success(t('settings.runnerUpdateRunnerRequested'));
       void qc.invalidateQueries({ queryKey: ['runners'] });
     },
-    onError: (e: Error) => message.error("Couldn't start the runner update", e.message),
+    onError: (e: Error) => message.error(t('projects.machineRunnerUpdateFailed'), e.message),
   });
   // Check again (docs/claude-region-check-contract.md §7), for a machine blocked for the Claude region.
   const regionCheck = useClaudeRegionCheckAgain({ id: runnerId ?? '', region: runner?.region });
@@ -424,10 +372,10 @@ export function MachineSettingsPage() {
   const repairMut = useMutation({
     mutationFn: (workspaceId: string) => cleanUpWorkspaceRepo(workspaceId),
     onSuccess: () => {
-      message.success(REPO_CLEANUP_QUEUED);
+      message.success(t(REPO_CLEANUP_QUEUED));
       void qc.invalidateQueries({ queryKey: ['workspaces'] });
     },
-    onError: (e: Error) => message.error("Couldn't clean up the checkout", e.message),
+    onError: (e: Error) => message.error(t('sessions.consoleCleanupFailed'), e.message),
   });
   const deleteMut = useMutation({
     mutationFn: () => api(`/runners/${runnerId}`, { method: 'DELETE' }),
@@ -437,7 +385,7 @@ export function MachineSettingsPage() {
       void qc.invalidateQueries({ queryKey: ['runners'] });
       navigate(next ? `/settings/machines/${next.id}` : '/settings/general', { replace: true });
     },
-    onError: (e: Error) => message.error("Couldn't delete the runner", e.message),
+    onError: (e: Error) => message.error(t('projects.machineDeleteFailed'), e.message),
   });
 
   if (runners.isLoading) {
@@ -448,17 +396,17 @@ export function MachineSettingsPage() {
     );
   }
   if (!runner) {
-    return <p className="settings-empty">This machine doesn't exist, or isn't yours.</p>;
+    return <p className="settings-empty">{t('projects.machineNotFound')}</p>;
   }
 
   // Whether this is the account's managed runner: its row says so, or (an older server) the managed status.
   const isManaged = !!managed || runner.managed === true;
   // The managed runner is Orbit Cloud, unless its owner named it (machineName).
-  const shownName = machineName(runner, managed ? runnerId : null);
+  const shownName = machineName(runner, managed ? runnerId : null, t);
   const nowMs = Date.now();
   // The managed runner's state is its shared label and notice: its heartbeat's "offline" card is not repeated.
-  const managedRow = managedRowOf(managed, runnerId);
-  const attention = runnerAttention({ runner, workspaces, nowMs, latestVersion, managed: isManaged }).filter(
+  const managedRow = managedRowOf(managed, runnerId, t);
+  const attention = runnerAttention({ runner, workspaces, nowMs, latestVersion, managed: isManaged }, t).filter(
     (item) => !(managedRow && item.kind === 'offline'),
   );
 
@@ -469,9 +417,9 @@ export function MachineSettingsPage() {
   // Keep Free's picks, as minFreeDiskMb with 0 standing for Off (a Select value can't be null). A
   // floor set to something other than a tier is shown as it is, in order, rather than as "Off".
   const keepFreeOptions = [
-    ...KEEP_FREE_TIERS.map((tier) => ({ value: tier.mb ?? 0, label: tier.label })),
-    ...(reserveMb !== null && !KEEP_FREE_TIERS.some((tier) => tier.mb === reserveMb)
-      ? [{ value: reserveMb, label: keepFreeLabel(reserveMb) }]
+    ...keepFreeTiers(t).map((tier) => ({ value: tier.mb ?? 0, label: tier.label })),
+    ...(reserveMb !== null && !keepFreeTiers(t).some((tier) => tier.mb === reserveMb)
+      ? [{ value: reserveMb, label: keepFreeLabel(reserveMb, t) }]
       : []),
   ].sort((a, b) => a.value - b.value);
 
@@ -487,8 +435,8 @@ export function MachineSettingsPage() {
             queued > 0 ? Math.min(100 - percent, Math.max(0, Math.round((queued / max) * 100))) : 0;
           const full = active >= max;
           const holdReason =
-            queued > 0 && active < max && runner.queuedHoldReason
-              ? (HOLD_REASON_COPY[runner.queuedHoldReason] ?? null)
+            queued > 0 && active < max && runner.queuedHoldReason && HOLD_REASON_KEYS[runner.queuedHoldReason]
+              ? t(HOLD_REASON_KEYS[runner.queuedHoldReason])
               : null;
           return { active, max, queued, percent, queuedPercent, full, holdReason };
         })()
@@ -558,35 +506,35 @@ export function MachineSettingsPage() {
   const managedOutcome = managed && runnerId ? readUpdateOutcome(runnerId) : null;
   const managedWaiting = !!managedRow && managedRow.kind !== 'available' && !version;
   // Orbit Cloud's version line: the build it runs (`Build 95884b1 · Nov 16`), never "Kept up to date by Orbit".
-  const managedBuild = isManaged ? managedVersionLine(managed, version, managedOutcome) : null;
+  const managedBuild = isManaged ? managedVersionLine(managed, version, managedOutcome, t) : null;
   // `next`: the note names the release that waits, so it isn't read as being about the version beside it.
   const versionNote = ((): { text: string; warn: boolean; next?: boolean } | null => {
     // Orbit rolls the managed runner's image; its Update card (managed.status.update) says when one waits.
-    if (isManaged) return managedBuild || isReleaseVersion(version) ? { text: MANAGED_RUNNER_UPDATED_BY_ORBIT, warn: false } : null;
+    if (isManaged) return managedBuild || isReleaseVersion(version) ? { text: t('settings.managedRunnerUpdatedByOrbit'), warn: false } : null;
     if (!version || !latestVersion) return null;
     const stuck = attention.find((item) => item.kind === 'cannotSelfUpdate');
     if (stuck) return { text: stuck.short, warn: true };
     // Held back from a newer beta by the account's Beta updates: its card says so, not that it installs when idle.
     if (runner.betaHeld) return null;
-    if (compareRunnerVersions(version, latestVersion) >= 0) return { text: RUNNER_VERSION_LATEST, warn: false };
+    if (compareRunnerVersions(version, latestVersion) >= 0) return { text: t('settings.runnerVersionLatest'), warn: false };
     // Draining or restarting for a release: `0.1.253 · updating to 0.1.254`, in the card's amber.
     const target = runner.selfUpdate?.targetVersion;
     const phase = runner.selfUpdate?.phase;
     if (target && (phase === 'draining' || phase === 'restarting')) {
-      return { text: runnerVersionUpdatingTo(target), warn: true };
+      return { text: runnerVersionUpdatingTo(target, t), warn: true };
     }
     const state = runner.selfUpdate?.state;
-    if (state === 'heldByRollout') return { text: `${latestVersion} ${RUNNER_VERSION_NOT_ROLLED_OUT}`, warn: false, next: true };
+    if (state === 'heldByRollout') return { text: `${latestVersion} ${t('settings.runnerVersionNotRolledOut')}`, warn: false, next: true };
     if (state === 'enabled' || state === 'waitingForIdle') {
       const quiet = runner.selfUpdate?.quietWindowSeconds;
       return {
-        text: `${latestVersion} ${quiet ? runnerVersionInstallsWhenQuiet(runnerQuietMinutes(quiet)) : RUNNER_VERSION_INSTALLS_WHEN_IDLE}`,
+        text: `${latestVersion} ${quiet ? runnerVersionInstallsWhenQuiet(runnerQuietMinutes(quiet), t) : t('settings.runnerVersionInstallsWhenIdle')}`,
         warn: false,
         next: true,
       };
     }
     if (state) return null;
-    return runner.runsAsRoot ? { text: `${latestVersion} ${RUNNER_VERSION_INSTALLS_WHEN_IDLE}`, warn: false, next: true } : null;
+    return runner.runsAsRoot ? { text: `${latestVersion} ${t('settings.runnerVersionInstallsWhenIdle')}`, warn: false, next: true } : null;
   })();
   // How it came to the version it runs, under Version, for a runner that reports the last update it
   // installed into itself. Nothing when it has been moved to another version by hand since.
@@ -595,15 +543,17 @@ export function MachineSettingsPage() {
     // A managed runner never installs a release into itself: Orbit replaces its image.
     if (!report?.lastUpdatedAt || isManaged) return null;
     if (report.lastUpdatedTo && report.lastUpdatedTo !== version) return null;
-    const updated = report.lastUpdatedFrom ? `Updated from ${report.lastUpdatedFrom}` : 'Updated';
-    return [updated, fmtTime(report.lastUpdatedAt)].join(RUNNER_LINE_SEPARATOR);
+    const updated = report.lastUpdatedFrom
+      ? t('settings.runnerUpdatedFrom', { version: report.lastUpdatedFrom })
+      : t('settings.runnerUpdated');
+    return [updated, fmtTime(report.lastUpdatedAt, resolved)].join(t('settings.runnerLineSeparator'));
   })();
   // The Update card's Update Now… (interrupting the turns in flight) replaces About's Update Runner Now,
   // which only asks for an earlier check, on a runner that takes it.
   const takesUpdateNow = runnerTakesUpdateNow(runner);
   const canUpdateNow = runnerCanUpdateNow(runner, nowMs) && !takesUpdateNow;
   // Where a release it is behind stands, from a runner that says (null for one that doesn't).
-  const updateCard = runnerUpdateCard(runner.selfUpdate, nowMs, runner.updateTurns);
+  const updateCard = runnerUpdateCard(runner.selfUpdate, nowMs, runner.updateTurns, t);
   // A self-managed runner held back from a newer beta by the account's Beta updates; Orbit Cloud's hold comes on its managed status.
   const betaHeld = managed ? null : runner.betaHeld ?? null;
   // An engine update shares the runner's one relay slot with an engine's install. Only a run in
@@ -626,15 +576,15 @@ export function MachineSettingsPage() {
   };
   const copyCommand = (command: string) =>
     void copyText(command).then((ok) =>
-      ok ? message.success('Command copied') : message.error("Couldn't copy the command"),
+      ok ? message.success(t('auth.enrollCommandCopied')) : message.error(t('auth.enrollCopyCommandFailed')),
     );
   const confirmDelete = () =>
     void confirm({
-      title: `Delete “${shownName}”?`,
-      description: DELETE_MACHINE_NOTE,
-      confirmText: 'Delete',
+      title: t('projects.machineDeleteTitle', { name: shownName }),
+      description: t('settings.runnerRemoveFooterApple'),
+      confirmText: t('common.delete'),
       danger: true,
-      cancelText: 'Cancel',
+      cancelText: t('common.cancel'),
       onConfirm: () => deleteMut.mutateAsync(),
     });
 
@@ -663,7 +613,7 @@ export function MachineSettingsPage() {
               foldAccounts(accountsGroup(runner.id, engine), true);
             }}
           >
-            {RUNNER_SIGN_IN}
+            {t('settings.runnerSignIn')}
           </Button>
         ) : null;
       }
@@ -675,7 +625,7 @@ export function MachineSettingsPage() {
             size="small"
             loading={repairMut.isPending}
             onClick={() => {
-              const cleanup = repoCleanupConfirm(root);
+              const cleanup = repoCleanupConfirm(root, t);
               void confirm({
                 title: cleanup.title,
                 description: cleanup.content,
@@ -684,21 +634,21 @@ export function MachineSettingsPage() {
               });
             }}
           >
-            {RUNNER_REPAIR}
+            {t('settings.runnerRepair')}
           </Button>
         ) : null;
       }
       case 'setReserve':
         return (
           <Button size="small" onClick={focusKeepFree}>
-            {RUNNER_SET_A_RESERVE}
+            {t('settings.runnerSetAReserve')}
           </Button>
         );
       case 'copyCommand': {
         const command = action.command;
         return command ? (
           <Button size="small" icon={<CopyOutlined />} onClick={() => copyCommand(command)}>
-            {RUNNER_COPY_COMMAND}
+            {t('settings.runnerCopyCommand')}
           </Button>
         ) : null;
       }
@@ -707,7 +657,7 @@ export function MachineSettingsPage() {
         return (
           <>
             <Button size="small" disabled={engineUpdate.isPending} onClick={() => engineUpdate.mutate()}>
-              {RUNNER_UPDATE_ENGINES_NOW}
+              {t('settings.runnerUpdateEnginesNow')}
             </Button>
             {fixButton}
             {/* Until the next release: only a warning against a known latest has one to wait for. */}
@@ -718,7 +668,7 @@ export function MachineSettingsPage() {
                 disabled={dismissUpdateWarning.isPending}
                 onClick={() => dismissUpdateWarning.mutate(engine)}
               >
-                {attentionDismissUntilNextRelease(ENGINE_CLI_NAME[engine])}
+                {attentionDismissUntilNextRelease(ENGINE_CLI_NAME[engine], t)}
               </button>
             )}
           </>
@@ -727,13 +677,13 @@ export function MachineSettingsPage() {
       case 'updateRunner':
         return (
           <Button size="small" disabled={runnerUpdate.isPending} onClick={() => runnerUpdate.mutate()}>
-            {RUNNER_UPDATE_RUNNER_NOW}
+            {t('settings.runnerUpdateRunnerNow')}
           </Button>
         );
       case 'checkRegion':
         return (
           <Button size="small" disabled={!runner.online} loading={regionCheck.checking} onClick={regionCheck.checkAgain}>
-            {CLAUDE_REGION_CHECK_AGAIN}
+            {t('settings.claudeRegionCheckAgain')}
           </Button>
         );
       default:
@@ -744,20 +694,20 @@ export function MachineSettingsPage() {
   // A quota card says when the window resets first, in the reader's own time zone.
   const attentionDetail = (item: AttentionItem): string => {
     const resetsAt = item.params.resetsAt;
-    return typeof resetsAt === 'string' ? `${attentionQuotaResets(formatResetTime(resetsAt))} ${item.detail}` : item.detail;
+    return typeof resetsAt === 'string' ? `${attentionQuotaResets(formatResetTime(resetsAt, undefined, resolved, t), t)} ${item.detail}` : item.detail;
   };
 
   // The old page's Actions, and the escape hatches that sat in Engines' and About's heads (board-3 ①②):
   // Rename, Update runner now (where a check now can change something), Update engines and Refresh
   // models (while it is online, as before), Rotate token, Delete (neither on Orbit Cloud).
   const kebab: MenuItem[] = [
-    { key: 'rename', icon: <EditOutlined />, label: 'Rename', onSelect: openRename },
+    { key: 'rename', icon: <EditOutlined />, label: t('settings.machineSetupCreatedRename'), onSelect: openRename },
     ...(canUpdateNow
       ? [
           {
             key: 'update-runner',
             icon: <CloudDownloadOutlined />,
-            label: RUNNER_UPDATE_RUNNER_NOW,
+            label: t('settings.runnerUpdateRunnerNow'),
             disabled: runnerUpdate.isPending,
             onSelect: () => runnerUpdate.mutate(),
           },
@@ -768,14 +718,14 @@ export function MachineSettingsPage() {
           {
             key: 'update-engines',
             icon: <SyncOutlined />,
-            label: relayInFlight && updating ? 'Updating engines…' : 'Update engines',
+            label: relayInFlight && updating ? t('projects.machineUpdatingEngines') : t('projects.machineUpdateEngines'),
             disabled: relayInFlight || engineUpdate.isPending,
             onSelect: () => engineUpdate.mutate(),
           },
           {
             key: 'refresh-models',
             icon: <ReloadOutlined />,
-            label: 'Refresh models',
+            label: t('projects.machineRefreshModels'),
             disabled: refreshModels.isPending,
             onSelect: () => refreshModels.mutate(),
           },
@@ -788,22 +738,22 @@ export function MachineSettingsPage() {
           {
             key: 'rotate',
             icon: <KeyOutlined />,
-            label: 'Rotate token',
+            label: t('projects.runnerTokenRotate'),
             onSelect: () => rotation.confirmRotate(runner, actionsButton),
           },
           { type: 'separator', key: 'divider' },
           {
             key: 'delete',
             icon: <DeleteOutlined />,
-            label: 'Delete',
+            label: t('common.delete'),
             danger: true,
             onSelect: () =>
               void confirm({
-                title: `Delete “${shownName}”?`,
-                description: DELETE_MACHINE_NOTE,
-                confirmText: 'Delete',
+                title: t('projects.machineDeleteTitle', { name: shownName }),
+                description: t('settings.runnerRemoveFooterApple'),
+                confirmText: t('common.delete'),
                 danger: true,
-                cancelText: 'Cancel',
+                cancelText: t('common.cancel'),
                 onConfirm: () => deleteMut.mutateAsync(),
                 returnFocus: actionsButton,
               }),
@@ -820,22 +770,22 @@ export function MachineSettingsPage() {
   const pillText = managedRow
     ? managedRow.label
     : runner.online
-    ? [RUNNER_ONLINE, typeof runner.maxConcurrent === 'number' ? runnerRunningOf(runner.activeSessions ?? 0, runner.maxConcurrent) : null]
+    ? [t('settings.runnerOnline'), typeof runner.maxConcurrent === 'number' ? runnerRunningOf(runner.activeSessions ?? 0, runner.maxConcurrent, t) : null]
         .filter(Boolean)
-        .join(RUNNER_LINE_SEPARATOR)
+        .join(t('settings.runnerLineSeparator'))
     : runner.lastHeartbeatAt
-      ? runnerOfflineLastSeen(fmtTime(runner.lastHeartbeatAt))
-      : RUNNER_OFFLINE;
+      ? runnerOfflineLastSeen(fmtTime(runner.lastHeartbeatAt, resolved), t)
+      : t('settings.runnerOffline');
   const metaline = [
     runner.hostname || null,
-    managedBuild ?? runnerVersionLine(version, isManaged),
-    runner.online && runner.lastHeartbeatAt ? `${RUNNER_ABOUT_LAST_CHECK_IN} ${ago(runner.lastHeartbeatAt, nowMs)}` : null,
+    managedBuild ?? runnerVersionLine(version, isManaged, t),
+    runner.online && runner.lastHeartbeatAt ? `${t('settings.runnerAboutLastCheckIn')} ${ago(runner.lastHeartbeatAt, nowMs, t)}` : null,
   ].filter(Boolean) as string[];
   // The country its IP is in, ahead of the rest; hovering it says when it was checked.
-  const location = runnerLocationLine(runner.region);
+  const location = runnerLocationLine(runner.region, t);
 
   const runsAs =
-    runner.runsAsRoot === true ? RUNNER_RUNS_AS_ROOT : runner.runsAsRoot === false ? RUNNER_RUNS_AS_REGULAR_USER : '—';
+    runner.runsAsRoot === true ? t('settings.runnerRunsAsRoot') : runner.runsAsRoot === false ? t('settings.runnerRunsAsRegularUser') : '—';
 
   // New workspace with this machine already picked.
   const addWorkspace = () => navigate(`/settings/workspaces/new?machine=${runner.id}`);
@@ -857,16 +807,16 @@ export function MachineSettingsPage() {
           <Menu
             align="end"
             items={kebab}
-            tooltip="Actions"
+            tooltip={t('common.actions')}
             trigger={
-              <Button ref={actionsButton} className="machine-more" icon={<MoreOutlined />} aria-label="Actions" />
+              <Button ref={actionsButton} className="machine-more" icon={<MoreOutlined />} aria-label={t('common.actions')} />
             }
           />
         </div>
         {(location || metaline.length > 0) && (
           <div className="machine-metaline">
             {location && runner.region && (
-              <Tooltip content={claudeRegionChecked(ago(runner.region.checkedAt, nowMs), runner.region.name, runner.region.viaProxy)} side="bottom" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+              <Tooltip content={claudeRegionChecked(ago(runner.region.checkedAt, nowMs, t), runner.region.name, runner.region.viaProxy, t)} side="bottom" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
                 <span
                   data-testid="machine-location"
                 >
@@ -874,8 +824,8 @@ export function MachineSettingsPage() {
                 </span>
               </Tooltip>
             )}
-            {location && metaline.length > 0 && RUNNER_LINE_SEPARATOR}
-            {metaline.join(RUNNER_LINE_SEPARATOR)}
+            {location && metaline.length > 0 && t('settings.runnerLineSeparator')}
+            {metaline.join(t('settings.runnerLineSeparator'))}
           </div>
         )}
       </header>
@@ -947,14 +897,14 @@ export function MachineSettingsPage() {
                   loading={runnerUpdate.isPending}
                   onClick={() =>
                     void confirm({
-                      title: runnerUpdateNowConfirmTitle(runner.selfUpdate?.targetVersion ?? ''),
-                      description: RUNNER_UPDATE_NOW_CONFIRM_BODY,
-                      confirmText: RUNNER_UPDATE_NOW_CONFIRM,
+                      title: runnerUpdateNowConfirmTitle(runner.selfUpdate?.targetVersion ?? '', t),
+                      description: t('settings.runnerUpdateNowConfirmBody'),
+                      confirmText: t('settings.runnerUpdateNowConfirm'),
                       onConfirm: () => runnerUpdate.mutateAsync(),
                     })
                   }
                 >
-                  {RUNNER_UPDATE_NOW}
+                  {t('settings.runnerUpdateNow')}
                 </Button>
               )}
             </div>
@@ -965,7 +915,7 @@ export function MachineSettingsPage() {
       {/* Only when something needs a person: each card says what happened, why it matters, and offers
           the one thing that fixes it. */}
       {attention.length > 0 && (
-        <section className="rd-attention machine-attention" aria-label={RUNNER_NEEDS_ATTENTION}>
+        <section className="rd-attention machine-attention" aria-label={t('settings.runnerNeedsAttention')}>
           {attention.map((item, index) => {
             // Fix with an agent, on the cards whose fix is work on this machine (lib/agentFix.ts).
             const fixTarget = attentionFixTarget(item);
@@ -1006,11 +956,11 @@ export function MachineSettingsPage() {
           line each, not "Update runner" badges and Install rows for a machine still being started. */}
       {managedWaiting ? (
         <>
-          <SettingsSection title={RUNNER_RESOURCES} className="machine-section-resources">
-            <p className="machine-managed-waiting" data-testid="managed-waiting-resources">{MANAGED_RUNNER_NOT_REPORTED}</p>
+          <SettingsSection title={t('settings.runnerResources')} className="machine-section-resources">
+            <p className="machine-managed-waiting" data-testid="managed-waiting-resources">{t('settings.managedRunnerNotReported')}</p>
           </SettingsSection>
-          <SettingsSection title={RUNNER_ENGINES} className="machine-section-engines">
-            <p className="machine-managed-waiting" data-testid="managed-waiting-engines">{MANAGED_RUNNER_NOT_REPORTED}</p>
+          <SettingsSection title={t('settings.runnerEngines')} className="machine-section-engines">
+            <p className="machine-managed-waiting" data-testid="managed-waiting-engines">{t('settings.managedRunnerNotReported')}</p>
           </SettingsSection>
         </>
       ) : (
@@ -1029,9 +979,9 @@ export function MachineSettingsPage() {
       {/* A row per engine, each with what can be done there now — Sign in, Sign out, Install, Update —
           and its accounts under it: the rows of this machine's card in Infrastructure. */}
       <SettingsSection
-        title={RUNNER_ENGINES}
+        title={t('settings.runnerEngines')}
         className="machine-section-engines"
-        action={<span className="machine-section-note">{MACHINES_ENGINES_NOTE}</span>}
+        action={<span className="machine-section-note">{t('projects.machineEnginesNote')}</span>}
       >
         {/* The run's report. Unlike an install it is not retired by the next probe: the summary —
             what moved, what was skipped and why — exists nowhere else once it's gone. */}
@@ -1040,13 +990,13 @@ export function MachineSettingsPage() {
             {relay.status === 'pending' || relay.status === 'installing' ? (
               <div className="rd-engine-relay-row">
                 {relay.status === 'pending'
-                  ? 'Queued — the runner picks this up on its next check-in.'
-                  : 'Updating this machine’s engine CLIs…'}
+                  ? t('projects.machineEngineUpdateQueued')
+                  : t('projects.machineEngineUpdateRunning')}
               </div>
             ) : (
               // Only the engines that need someone, and the failed ones in red: a whole red card
               // made six engines that were fine read as broken beside the one that wasn't.
-              engineUpdateReportLines(relay.message).map((line, index) => (
+              engineUpdateReportLines(relay.message, t).map((line, index) => (
                 <div key={index} className={`rd-engine-relay-row${engineUpdateLineFailed(line) ? ' bad' : ''}`}>
                   {line}
                 </div>
@@ -1054,7 +1004,9 @@ export function MachineSettingsPage() {
             )}
             {relay.status !== 'pending' && relay.command && (
               <div className="rd-engine-relay-hint">
-                Orbit ran <code className="re-cmd">{relay.command}</code>
+                {renderSegments(segments('projects.runnerInstallRan', { command: relay.command }), {
+                  0: (command) => <code className="re-cmd">{command}</code>,
+                })}
               </div>
             )}
             {(relay.status === 'done' || relay.status === 'failed') && (
@@ -1065,7 +1017,7 @@ export function MachineSettingsPage() {
                 )}
                 {updateFixView?.state === 'fixing' && <AgentFixLine view={updateFixView} />}
                 <button className="re-link" type="button" onClick={() => dismissEngineUpdate.mutate()}>
-                  Dismiss
+                  {t('common.dismiss')}
                 </button>
               </div>
             )}
@@ -1088,7 +1040,7 @@ export function MachineSettingsPage() {
           {runner.engines && <EngineKeysFooter runner={runner} />}
         </div>
         {runner.engines && (
-          <div className="rd-hint">{!runner.online ? RUNNER_ENGINES_OFFLINE_FOOTER : managed ? RUNNER_ENGINES_MANAGED_FOOTER : RUNNER_ENGINES_FOOTER}</div>
+          <div className="rd-hint">{!runner.online ? t('settings.runnerEnginesOfflineFooter') : managed ? t('settings.runnerEnginesManagedFooter') : t('settings.runnerEnginesFooter')}</div>
         )}
       </SettingsSection>
       </>
@@ -1098,14 +1050,14 @@ export function MachineSettingsPage() {
       {isManaged && <RunnerBrowserSection runnerId={runner.id} />}
 
       <div ref={capacityRef} className="machine-capacity">
-        <SettingsSection title={RUNNER_CAPACITY} className="machine-section-capacity">
+        <SettingsSection title={t('settings.runnerCapacity')} className="machine-section-capacity">
           <SettingsCard>
             {/* A meter — the name and `3 of 16 running` on a line, a bar across the row under them. The
                 limit is changed from Edit, in a dialog. */}
             <CapacityMeter
-              title={RUNNER_MAX_CONCURRENT}
-              value={running ? runnerRunningOf(running.active, running.max) : String(runner.maxConcurrent ?? '—')}
-              queuedLabel={running && running.queued > 0 ? runnerQueuedCount(running.queued) : null}
+              title={t('settings.runnerMaxConcurrent')}
+              value={running ? runnerRunningOf(running.active, running.max, t) : String(runner.maxConcurrent ?? '—')}
+              queuedLabel={running && running.queued > 0 ? runnerQueuedCount(running.queued, t) : null}
               percent={running?.percent}
               queuedPercent={running?.queuedPercent}
               warn={running?.full}
@@ -1116,30 +1068,30 @@ export function MachineSettingsPage() {
                   variant="link"
                   size="small"
                   className="machine-max-edit"
-                  aria-label={`${RUNNER_EDIT} ${RUNNER_MAX_CONCURRENT}`}
+                  aria-label={`${t('settings.runnerEdit')} ${t('settings.runnerMaxConcurrent')}`}
                   onClick={openMaxConcurrent}
                 >
-                  {RUNNER_EDIT}
+                  {t('settings.runnerEdit')}
                 </Button>
               }
             />
             {landingJobs && (
               <CapacityMeter
-                title={RUNNER_LANDING_JOBS}
-                value={runnerRunningOf(landingJobs.active, landingJobs.max)}
-                queuedLabel={landingJobs.queued > 0 ? runnerQueuedCount(landingJobs.queued) : null}
+                title={t('settings.runnerLandingJobs')}
+                value={runnerRunningOf(landingJobs.active, landingJobs.max, t)}
+                queuedLabel={landingJobs.queued > 0 ? runnerQueuedCount(landingJobs.queued, t) : null}
                 percent={landingJobs.percent}
                 queuedPercent={landingJobs.queuedPercent}
                 warn={landingJobs.full}
               />
             )}
             <SettingsRow
-              title={RUNNER_KEEP_FREE}
+              title={t('settings.runnerKeepFree')}
               control={
                 <Select
                   ref={keepFreeRef}
                   className="rd-keep-free"
-                  aria-label={RUNNER_KEEP_FREE}
+                  aria-label={t('settings.runnerKeepFree')}
                   size="small"
                   value={String(reserveMb ?? 0)}
                   options={keepFreeOptions.map((option) => ({ value: String(option.value), label: option.label }))}
@@ -1153,17 +1105,17 @@ export function MachineSettingsPage() {
               }
             />
           </SettingsCard>
-          <div className="rd-hint">{RUNNER_CAPACITY_FOOTER}</div>
+          <div className="rd-hint">{t('settings.runnerCapacityFooter')}</div>
         </SettingsSection>
       </div>
 
       {/* Listed and linked only (board-3 ③): a workspace's settings have one home, its own page. */}
       <SettingsSection
-        title={WORKSPACES_ON_MACHINE}
+        title={t('projects.machineWorkspacesOn')}
         className="machine-section-workspaces"
         action={
           <Button size="small" icon={<PlusOutlined />} onClick={addWorkspace}>
-            Add workspace
+            {t('projects.machineAddWorkspace')}
           </Button>
         }
       >
@@ -1174,10 +1126,10 @@ export function MachineSettingsPage() {
         ) : workspaces.length === 0 ? (
           <SettingsCard>
             <div className="rd-empty machine-empty">
-              {machineEmpty(shownName)}
+              {machineEmpty(shownName, t)}
               <div className="rd-empty-action">
                 <Button variant="primary" onClick={() => navigate(machineDraftPath(runner.id))}>
-                  {START_A_SESSION}
+                  {t('settings.machineSetupStartASession')}
                 </Button>
               </div>
             </div>
@@ -1198,7 +1150,7 @@ export function MachineSettingsPage() {
                     title={
                       <>
                         {workspace.name}
-                        {workspace.enabled === false && <Badge style={{ marginLeft: 8 }}>disabled</Badge>}
+                        {workspace.enabled === false && <Badge style={{ marginLeft: 8 }}>{t('sessions.listDisabledBadge')}</Badge>}
                       </>
                     }
                     description={
@@ -1206,7 +1158,7 @@ export function MachineSettingsPage() {
                     }
                     control={
                       <span className="machine-workspace-end">
-                        {running > 0 && <span className="rd-workspace-running">{runnerWorkspaceRunning(running)}</span>}
+                        {running > 0 && <span className="rd-workspace-running">{runnerWorkspaceRunning(running, t)}</span>}
                         <RightOutlined />
                       </span>
                     }
@@ -1218,22 +1170,22 @@ export function MachineSettingsPage() {
         )}
       </SettingsSection>
 
-      <SettingsSection title={RUNNER_ABOUT} className="machine-section-about">
+      <SettingsSection title={t('settings.runnerAbout')} className="machine-section-about">
         <SettingsCard>
           <SettingsRow
             anchor="name"
-            title={RUNNER_ABOUT_NAME}
+            title={t('settings.runnerAboutName')}
             control={
               <span className="machine-about-value">
                 {shownName}
                 <button type="button" className="rd-inline-link" onClick={openRename}>
-                  Rename
+                  {t('settings.machineSetupCreatedRename')}
                 </button>
               </span>
             }
           />
           <SettingsRow
-            title={RUNNER_ABOUT_VERSION}
+            title={t('settings.runnerAboutVersion')}
             description={lastUpdate ?? undefined}
             control={
               <span className="machine-about-value">
@@ -1243,22 +1195,22 @@ export function MachineSettingsPage() {
             }
           />
           <SettingsRow
-            title={RUNNER_ABOUT_RUNS_AS}
-            description={runner.runsAsRoot ? ROOT_NO_BYPASS_HERE : undefined}
+            title={t('settings.runnerAboutRunsAs')}
+            description={runner.runsAsRoot ? t('settings.runnerRootNoBypassHere') : undefined}
             control={<span className="machine-about-value">{runsAs}</span>}
           />
           <SettingsRow
-            title={RUNNER_ABOUT_REPOS_FOLDER}
+            title={t('settings.runnerAboutReposFolder')}
             control={
               <span className="machine-about-value">
                 {runner.reposRoot ? <code className="machine-workdir">{tildePath(runner.reposRoot)}</code> : '—'}
               </span>
             }
           />
-          <SettingsRow anchor="hostname" title={RUNNER_ABOUT_HOSTNAME} control={<span className="machine-about-value">{runner.hostname || '—'}</span>} />
+          <SettingsRow anchor="hostname" title={t('settings.runnerAboutHostname')} control={<span className="machine-about-value">{runner.hostname || '—'}</span>} />
           <SettingsRow
-            title={RUNNER_ABOUT_REGISTERED}
-            control={<span className="machine-about-value">{fmtDate(runner.enrolledAt)}</span>}
+            title={t('settings.runnerAboutRegistered')}
+            control={<span className="machine-about-value">{fmtDate(runner.enrolledAt, resolved)}</span>}
           />
         </SettingsCard>
       </SettingsSection>
@@ -1267,11 +1219,11 @@ export function MachineSettingsPage() {
         <SettingsSection title={DANGER_ZONE} danger className="machine-section-delete">
           <SettingsCard>
             <SettingsRow
-              title={DELETE_MACHINE}
-              description={DELETE_MACHINE_NOTE}
+              title={t('projects.machineDelete')}
+              description={t('settings.runnerRemoveFooterApple')}
               control={
                 <Button danger loading={deleteMut.isPending} onClick={confirmDelete}>
-                  Delete
+                  {t('common.delete')}
                 </Button>
               }
             />
@@ -1281,7 +1233,7 @@ export function MachineSettingsPage() {
 
       <Dialog
         className="runner-dialog machine-max-dialog"
-        title={RUNNER_MAX_CONCURRENT}
+        title={t('settings.runnerMaxConcurrent')}
         width={360}
         open={maxOpen}
         onClose={closeMaxConcurrent}
@@ -1290,7 +1242,7 @@ export function MachineSettingsPage() {
         {/* (−)  8  (+), centred, as the iOS sheet; then `sessions at once · 3 running` and, below what runs now, the warning card. */}
         <div className="machine-max-stepper">
           <Button
-            aria-label={RUNNER_MAX_CONCURRENT_DECREASE}
+            aria-label={t('settings.runnerMaxConcurrentDecrease')}
             disabled={(maxDraft ?? 1) <= 1}
             onClick={() => stepMaxConcurrent(-1)}
           >
@@ -1298,7 +1250,7 @@ export function MachineSettingsPage() {
           </Button>
           <NumberInput
             className={`rd-max-concurrent${maxWarn ? ' warn' : ''}`}
-            aria-label={RUNNER_MAX_CONCURRENT}
+            aria-label={t('settings.runnerMaxConcurrent')}
             min={1}
             max={maxCeiling}
             precision={0}
@@ -1307,7 +1259,7 @@ export function MachineSettingsPage() {
             onPressEnter={closeMaxConcurrent}
           />
           <Button
-            aria-label={RUNNER_MAX_CONCURRENT_INCREASE}
+            aria-label={t('settings.runnerMaxConcurrentIncrease')}
             disabled={maxCeiling !== undefined && (maxDraft ?? 1) >= maxCeiling}
             onClick={() => stepMaxConcurrent(1)}
           >
@@ -1316,37 +1268,37 @@ export function MachineSettingsPage() {
         </div>
         <div className="machine-max-concurrent-caption">
           <span className="machine-max-concurrent-unit">
-            {maxDraft === 1 ? 'session at once' : RUNNER_MAX_CONCURRENT_UNIT}
+            {maxDraft === 1 ? t('projects.machineSessionAtOnce') : t('settings.runnerMaxConcurrentUnit')}
           </span>
           {running && (
             <>
-              {RUNNER_LINE_SEPARATOR}
-              <span className="machine-max-concurrent-now">{runnerRunningNow(running.active)}</span>
+              {t('settings.runnerLineSeparator')}
+              <span className="machine-max-concurrent-now">{runnerRunningNow(running.active, t)}</span>
               {running.queued > 0 && (
                 <>
-                  {RUNNER_LINE_SEPARATOR}
-                  <span className="machine-max-concurrent-queued">{runnerQueuedCount(running.queued)}</span>
+                  {t('settings.runnerLineSeparator')}
+                  <span className="machine-max-concurrent-queued">{runnerQueuedCount(running.queued, t)}</span>
                 </>
               )}
             </>
           )}
         </div>
         {maxWarn && running && maxDraft !== null && (
-          <div className="machine-max-concurrent-hint warn">{runnerMaxBelowRunning(running.active, maxDraft)}</div>
+          <div className="machine-max-concurrent-hint warn">{runnerMaxBelowRunning(running.active, maxDraft, t)}</div>
         )}
       </Dialog>
       <Dialog
         className="runner-dialog"
-        title="Rename runner"
+        title={t('projects.machineRenameTitle')}
         open={renaming}
         onClose={() => setRenaming(false)}
         initialFocus={renameInput}
         returnFocus={actionsButton}
         footer={
           <>
-            <Button onClick={() => setRenaming(false)}>Cancel</Button>
+            <Button onClick={() => setRenaming(false)}>{t('common.cancel')}</Button>
             <Button variant="primary" loading={renameMut.isPending} onClick={() => renameMut.mutate(renameVal.trim())}>
-              Save
+              {t('common.save')}
             </Button>
           </>
         }
@@ -1358,11 +1310,11 @@ export function MachineSettingsPage() {
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) renameMut.mutate(renameVal.trim());
           }}
-          placeholder={machineName({ ...runner, displayName: null }, managed ? runnerId : null)}
+          placeholder={machineName({ ...runner, displayName: null }, managed ? runnerId : null, t)}
           maxLength={60}
         />
         <div style={{ marginTop: 8, color: 'var(--text-3)', fontSize: 12 }}>
-          Leave empty to use the machine name ({machineName({ ...runner, displayName: null }, managed ? runnerId : null)}).
+          {t('projects.machineRenameHint', { machine: machineName({ ...runner, displayName: null }, managed ? runnerId : null, t) })}
         </div>
       </Dialog>
 
@@ -1394,6 +1346,7 @@ function CapacityMeter({
   holdNote?: string | null;
   action?: ReactNode;
 }) {
+  const { t } = useLocale();
   return (
     <div className="settings-row machine-meter">
       <div className="machine-meter-line">
@@ -1402,7 +1355,7 @@ function CapacityMeter({
           {value}
           {queuedLabel && (
             <>
-              {RUNNER_LINE_SEPARATOR}
+              {t('settings.runnerLineSeparator')}
               <span className="machine-meter-queued-count">{queuedLabel}</span>
             </>
           )}

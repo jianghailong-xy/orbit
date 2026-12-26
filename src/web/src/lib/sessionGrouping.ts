@@ -3,7 +3,10 @@
 // contracts/session-list-order.fixtures.json. The time sections order each section by listedAt
 // themselves, except where the caller keeps the server's order (Completed, the landings window).
 
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { drawnAsOpen, sessionPhaseOf } from './sessionState';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** A tag as the session list payload carries it (server-ordered: system first, then position). */
 export interface SessionTagRef {
@@ -46,7 +49,26 @@ export interface SessionTimeSection<T> {
 
 // Fixed bucket order; the titles double as the rendered section headers. Kept verbatim in sync
 // with the Swift `SessionTimeGrouping.titles`.
-const TIME_TITLES = ['Today', 'Yesterday', '2–7 days ago', '8–30 days ago', 'Older'];
+const TIME_TITLE_KEYS = [
+  'sessions.listToday',
+  'sessions.listYesterday',
+  'sessions.listDays2To7',
+  'sessions.listDays8To30',
+  'sessions.listOlder',
+] as const;
+const TIME_TITLES = TIME_TITLE_KEYS.map((key) => englishT(key));
+const SECTION_TITLE_KEYS = [
+  'sessions.listSectionPinned',
+  'common.needsYou',
+  'sessions.listSectionWorking',
+  ...TIME_TITLE_KEYS,
+] as const;
+
+/** A section's header as it is drawn. A section's `title` stays English: folds and lookups key on it. */
+export const sessionSectionTitle = (title: string, t: TranslateFn = englishT): string => {
+  const key = SECTION_TITLE_KEYS.find((each) => englishT(each) === title);
+  return key ? t(key) : title;
+};
 
 /** Local-midnight of `d`, matching Swift's `Calendar.current.startOfDay` (also local). */
 const startOfDay = (d: Date): number => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -170,9 +192,9 @@ export function sessionTimeSections<T extends GroupableSession>(
   const push = (title: string, items: T[]) => {
     if (items.length) out.push({ title, sessions: ordered(items) });
   };
-  push('Pinned', pinned);
-  push('Needs you', needs);
-  if (working.length) out.push({ title: 'Working', sessions: orderedWorking(working) });
+  push(englishT('sessions.listSectionPinned'), pinned);
+  push(englishT('common.needsYou'), needs);
+  if (working.length) out.push({ title: englishT('sessions.listSectionWorking'), sessions: orderedWorking(working) });
   buckets.forEach((items, i) => push(TIME_TITLES[i], items));
   return out;
 }

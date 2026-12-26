@@ -6,8 +6,10 @@ import Foundation
 /// `MEMORY_LOW_WAIT`).
 public enum QueuedMemoryLow {
     public static let reason = "runner_memory_low"
-    public static let title = "Runner low on memory"
-    public static let wait = "This Cloud Runner has less than 1 GB of memory free for another session. This session starts once memory frees up."
+    public static func title(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Projects.runnerMemoryLow) }
+    public static func wait(_ l10n: OrbitL10n = OrbitL10n(.en)) -> String { l10n.t(OrbitL10n.Projects.runnerMemoryLowWait) }
+    public static var title: String { title() }
+    public static var wait: String { wait() }
 
     /// Whether Cloud Runner memory pressure holds this session: queued, and the server named that gate.
     public static func holds(_ s: Session) -> Bool {

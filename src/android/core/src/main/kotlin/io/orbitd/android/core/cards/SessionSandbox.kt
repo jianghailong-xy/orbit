@@ -1,13 +1,12 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -97,31 +96,8 @@ data class SessionSandbox(
             return "$size of $diskGiB GB"
         }
 
-    /** "started 12:40 · 1h 50m left" for a running one ("1h 50m left" from an apiserver that sends no start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8, S35);
-     *  "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
-    fun timeLine(now: Instant): String? {
-        if (state == "QUEUED") {
-            return listOfNotNull(
-                "Waiting for room",
-                queuePosition?.let { "position $it" },
-                queuedAt?.let(::parse)?.let { "since " + CLOCK.format(it.atZone(ZoneId.systemDefault())) },
-            ).joinToString(" · ")
-        }
-        if (state == "RUNNING" && stopsAt != null) {
-            val at = parse(stopsAt) ?: return null
-            val started = runStartedAt?.let(::parse)?.let { "started " + CLOCK.format(it.atZone(ZoneId.systemDefault())) }
-            val minutes = ceil((at.toEpochMilli() - now.toEpochMilli()) / 60_000.0).toInt()
-            val h = minutes / 60
-            val left = if (minutes < 1) (if (started == null) "Stops now" else "stops now")
-                else (if (h > 0) "${h}h " else "") + "${minutes % 60}m left"
-            return listOfNotNull(started, left).joinToString(" · ")
-        }
-        if (!isEphemeral && state == "STOPPED" && purgeAt != null) {
-            val at = parse(purgeAt) ?: return null
-            return "Disk kept until " + DAY.format(at.atZone(ZoneId.systemDefault()))
-        }
-        return null
-    }
+    fun timeLine(now: Instant, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        AccountSandboxes.timeLine(accountSnapshot(), now, l10n = l10n)
 
     /** Why a macOS sandbox failed, for its row's second line: a person may have to put it right (its Mac is locked). Null
      *  for every other kind and state (web `SandboxRow`; docs/mocks/macos-sandbox, Q2). */
@@ -129,32 +105,24 @@ data class SessionSandbox(
         get() = if (kind == "MACOS" && state == "FAILED") AccountSandboxes.failureReason(failure, kind) else null
 
     /** The state beside the head: "Running", "Stopped: idle for 15 minutes", "Deleted 1m ago". */
-    fun stateLine(now: Instant): String {
-        if (deleted && isEphemeral) {
-            // A discarded Android, Windows or macOS machine keeps why it stopped (web `stateLine`), then when.
-            val gone = if (kind == "ANDROID") "Device discarded" else "Files deleted"
-            val what = stopReason?.let { "Stopped: ${STOP_WORDS[it] ?: it} · $gone" }
-                ?: if (kind == "ANDROID") gone else "Stopped · Files deleted"
-            val at = purgedAt?.let(::parse) ?: return what
-            val seconds = (now.toEpochMilli() - at.toEpochMilli()) / 1_000.0
-            return if (seconds < 10) "$what just now" else "$what ${span(seconds)} ago"
-        }
-        // A reset of an Android, Windows or macOS machine is a stop with no reason, back to RUNNING with its time kept
-        // (docs/windows-sandbox-design.md §D2).
-        if (isEphemeral && state == "STOPPING" && stopReason == null) return "Resetting"
+    fun stateLine(now: Instant, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+        val base = AccountSandboxes.stateLine(accountSnapshot(), l10n)
         if (deleted) {
-            val at = purgedAt?.let(::parse)
-            if (at != null) {
-                val seconds = (now.toEpochMilli() - at.toEpochMilli()) / 1_000.0
-                return if (seconds < 10) "Deleted just now" else "Deleted ${span(seconds)} ago"
-            }
-            return STATE_WORDS.getValue("PURGED")
+            val at = purgedAt?.let(::parse) ?: return base
+            val seconds = (now.toEpochMilli() - at.toEpochMilli()) / 1_000.0
+            val whenText = if (seconds < 10) l10n.t(Sessions.ownerRequestJustNow)
+            else SpanWords.ago("${span(seconds)} ago", l10n)
+            return "$base $whenText"
         }
-        if ((state == "STOPPED" || state == "CANCELLED") && stopReason != null) {
-            return "${STATE_WORDS[state] ?: state}: ${STOP_WORDS[stopReason] ?: stopReason}"
-        }
-        return STATE_WORDS[state] ?: state
+        return base
     }
+
+    private fun accountSnapshot() = AccountSandbox(
+        id = id, state = state, createdAt = createdAt, imageRef = imageRef, diskGiB = diskGiB,
+        diskUsedBytes = diskUsedBytes, stopReason = stopReason, stopsAt = stopsAt, purgeAt = purgeAt,
+        purgedAt = purgedAt, queuePosition = queuePosition, queuedAt = queuedAt, runStartedAt = runStartedAt,
+        kind = kind,
+    )
 
     companion object {
         /** One row of the server's list. */
@@ -246,42 +214,8 @@ data class SessionSandbox(
 
         private const val GIB = 1_073_741_824.0
         private const val MIB = 1_048_576.0
-        private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
-        private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 
-        /** The states a sandbox is in before and between runs, in words; RUNNING and STOPPED read from their own facts. */
-        private val STATE_WORDS = mapOf(
-            "RESOLVING" to "Starting",
-            "PROVISIONING" to "Starting",
-            "UNPACKING" to "Starting",
-            "STARTING" to "Starting",
-            "SEEDING" to "Copying checkout",
-            "RUNNING" to "Running",
-            "STOPPING" to "Stopping",
-            "STOPPED" to "Stopped",
-            "CANCELLED" to "Cancelled",
-            "WAKING" to "Waking",
-            "FAILED" to "Failed",
-            "PURGED" to "Deleted",
-            "QUEUED" to "Queued",
-        )
-
-        fun stopReasonWord(reason: String): String = STOP_WORDS[reason] ?: reason
-
-        private val STOP_WORDS = mapOf(
-            "AGENT" to "stopped by an agent",
-            "OWNER" to "stopped by you",
-            "ADMIN" to "stopped by an administrator",
-            "SESSION_ENDED" to "its session ended",
-            "TTL" to "its time ran out",
-            "IDLE" to "idle for 15 minutes",
-            "ACCOUNT_DISABLED" to "the account is disabled",
-            "SWITCHED_OFF" to "sandboxes were switched off",
-            "LOST" to "its Pod was lost",
-            "OUT_OF_MEMORY" to "it ran out of memory",
-            "NETWORK_UNCONFINED" to "its network was not confined",
-            "NO_CAPACITY" to "no room to wake it right now",
-            "TURNED_OFF_IN_SETTINGS" to "turned off in Settings",
-        )
+        fun stopReasonWord(reason: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+            AccountSandboxes.stopWord(reason, l10n)
     }
 }

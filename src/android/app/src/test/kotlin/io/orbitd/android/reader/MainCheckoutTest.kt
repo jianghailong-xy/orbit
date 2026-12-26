@@ -1,5 +1,9 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.*
@@ -390,34 +394,90 @@ class MainCheckoutTest {
 
     // ---- Copy parity with @orbit/shared -------------------------------------------------------------------------
 
-    /** Each `key: 'value'` of an `as const` object in mainCheckoutGit.ts. */
-    private fun constants(objectName: String): Map<String, String> {
-        val body = source.substringAfter("export const $objectName = {").substringBefore("} as const;")
-        return Regex("""(\w+):\s*\n?\s*(['"])(.*?)\2,""").findAll(body).associate { it.groupValues[1] to it.groupValues[3].replace("\\'", "'") }
+    private val en = OrbitL10n(UiLanguage.EN)
+    private val zh = OrbitL10n(UiLanguage.ZH_HANS)
+    private fun app(name: String) = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+        .map { File(it, "src/android/app/src/main/kotlin/io/orbitd/android/$name") }.first { it.isFile }.readText()
+    /** The Kotlin that draws the main checkout: its copy, its views and the isolation switch. */
+    private val kotlin by lazy { listOf("reader/MainCheckout.kt", "reader/MainCheckoutViews.kt", "reader/MainCheckoutModel.kt",
+        "management/WorktreeIsolation.kt").joinToString("\n") { app(it) } }
+
+    /** Each `field: t('ns.key')` of a copy builder in mainCheckoutGit.ts: the field's catalog key. */
+    private fun keys(builder: String): Map<String, String> {
+        val body = source.substringAfter("export function $builder(").substringAfter("return {").substringBefore("};")
+        return Regex("""(\w+):\s*t\('([a-z]+\.\w+)'\)""").findAll(body).associate { it.groupValues[1] to it.groupValues[2] }
     }
 
-    @Test fun theCopyIsWordForWordTheSharedCopy() {
-        val copy = constants("MAIN_CHECKOUT_COPY")
-        assertEquals(mapOf("label" to MainCheckout.COPY_LABEL, "moveToThisWorktree" to MainCheckout.COPY_MOVE_TO_THIS_WORKTREE,
-            "moveToAWorktree" to MainCheckout.COPY_MOVE_TO_A_WORKTREE, "saveAndClean" to MainCheckout.COPY_SAVE_AND_CLEAN,
-            "saveAndCleanHint" to MainCheckout.COPY_SAVE_AND_CLEAN_HINT, "askAgent" to MainCheckout.COPY_ASK_AGENT,
-            "askAgentHint" to MainCheckout.COPY_ASK_AGENT_HINT, "leaveAsIs" to MainCheckout.COPY_LEAVE_AS_IS, "review" to MainCheckout.COPY_REVIEW,
-            "reviewAndCommitShort" to MainCheckout.COPY_REVIEW_AND_COMMIT_SHORT, "reviewMainCheckout" to MainCheckout.COPY_REVIEW_MAIN_CHECKOUT,
-            "notShown" to MainCheckout.COPY_NOT_SHOWN,
-            "targetOpenedFrom" to MainCheckout.COPY_TARGET_OPENED_FROM, "targetBusy" to MainCheckout.COPY_TARGET_BUSY,
-            "cleanUpCheckout" to MainCheckout.COPY_CLEAN_UP_CHECKOUT, "discard" to MainCheckout.COPY_DISCARD,
-            "chooseFilesFirst" to MainCheckout.COPY_CHOOSE_FILES_FIRST, "moreActions" to MainCheckout.COPY_MORE_ACTIONS), copy)
-        assertEquals(mapOf("turnOnTitle" to MainCheckout.ISO_TURN_ON_TITLE, "turnOffTitle" to MainCheckout.ISO_TURN_OFF_TITLE,
-            "unchanged" to MainCheckout.ISO_UNCHANGED, "unseen" to MainCheckout.ISO_UNSEEN, "reviewFiles" to MainCheckout.ISO_REVIEW_FILES,
-            "cancel" to MainCheckout.ISO_CANCEL, "turnOn" to MainCheckout.ISO_TURN_ON, "turnOff" to MainCheckout.ISO_TURN_OFF,
-            "cleanUpCheckout" to MainCheckout.ISO_CLEAN_UP_CHECKOUT), constants("WORKTREE_ISOLATION_DIALOG_COPY"))
+    /** The shared builder names each field by the same catalog key Android draws it with; the English is the key's, and so is the Chinese. */
+    @Test fun theCopyIsTheSharedCopysCatalogKeys() {
+        val copy = mapOf("label" to Projects.checkoutLabel, "moveToThisWorktree" to Projects.checkoutMoveToThisWorktree,
+            "moveToAWorktree" to Projects.checkoutMoveToAWorktree, "saveAndClean" to Projects.checkoutSaveAndClean,
+            "saveAndCleanHint" to Projects.checkoutSaveAndCleanHint, "askAgent" to Projects.checkoutAskAgent,
+            "askAgentHint" to Projects.checkoutAskAgentHint, "leaveAsIs" to Projects.checkoutLeaveAsIs, "review" to Projects.checkoutReview,
+            "reviewAndCommitShort" to Projects.checkoutReviewAndCommitShort, "reviewMainCheckout" to Projects.checkoutReviewMainCheckout,
+            "notShown" to Projects.checkoutNotShown, "targetOpenedFrom" to Projects.checkoutTargetOpenedFrom,
+            "targetBusy" to Projects.checkoutTargetBusy, "cleanUpCheckout" to Projects.checkoutCleanUp, "discard" to Projects.checkoutDiscard,
+            "chooseFilesFirst" to Projects.checkoutChooseFilesFirst, "moreActions" to Projects.checkoutMoreActions)
+        assertEquals(copy, keys("mainCheckoutCopy"))
+        val iso = mapOf("turnOnTitle" to Projects.worktreeIsolationOnTitle, "turnOffTitle" to Projects.worktreeIsolationOffTitle,
+            "unchanged" to Projects.worktreeIsolationUnchanged, "unseen" to Projects.worktreeIsolationUnseen,
+            "reviewFiles" to Projects.worktreeIsolationReviewFiles, "cancel" to Common.cancel, "turnOn" to Projects.worktreeIsolationTurnOn,
+            "turnOff" to Projects.worktreeIsolationTurnOff, "cleanUpCheckout" to Projects.checkoutCleanUp)
+        assertEquals(iso, keys("worktreeIsolationDialogCopy"))
+        val identity = mapOf("name" to Projects.checkoutIdentityName, "email" to Projects.checkoutIdentityEmail,
+            "submit" to Projects.checkoutIdentitySubmit, "saving" to Projects.checkoutIdentitySaving)
+        assertEquals(identity, keys("mainCheckoutIdentityCopy"))
+        (copy.values + iso.values + identity.values).toSet().forEach { key ->
+            val name = key.substringAfter('.')
+            val owner = if (key.startsWith("common.")) "Common" else "Projects"
+            assertTrue("Android no longer draws $key", Regex("\\b$owner\\.$name\\b").containsMatchIn(kotlin))
+            assertNotEquals("$key has no Chinese", en.t(key), zh.t(key))
+        }
+        // English through the defaults, byte for byte as before; the same words in Chinese through the reader's language.
+        assertEquals(listOf("Main checkout", "Move to this worktree", "Save to a rescue branch and clean", "Turn on worktree isolation?", "Cancel"),
+            listOf(MainCheckout.COPY_LABEL, MainCheckout.COPY_MOVE_TO_THIS_WORKTREE, MainCheckout.COPY_SAVE_AND_CLEAN,
+                MainCheckout.ISO_TURN_ON_TITLE, MainCheckout.ISO_CANCEL))
         assertEquals("Choose files to commit · 3 of 3", MainCheckout.chooseFiles(3, 3))
         assertEquals("Commit 3 files to main", MainCheckout.commitButton(3, "main"))
         assertEquals("This skips project Main checkout Git's landing check.", MainCheckout.managedBranchWarning("Main checkout Git"))
+        assertEquals(zh.t(Projects.checkoutChooseFiles, mapOf("chosen" to 3, "total" to 3)), MainCheckout.chooseFiles(3, 3, zh))
+        assertEquals(zh.t(Projects.checkoutCommitFiles, mapOf("count" to 3, "branch" to "main")), MainCheckout.commitButton(3, "main", zh))
+        assertNotEquals(MainCheckout.commitButton(3, "main"), MainCheckout.commitButton(3, "main", zh))
         assertEquals(fixture["capability"]!!.jsonPrimitive.content, MainCheckout.CAPABILITY)
         assertEquals(fixture["fileLimit"]!!.jsonPrimitive.int, MainCheckout.FILE_LIMIT)
         assertEquals(fixture["noticeKinds"]!!.jsonObject.let { listOf(it["changed"]!!.jsonPrimitive.content, it["result"]!!.jsonPrimitive.content) },
             listOf(MainCheckout.NOTICE_CHANGED, MainCheckout.NOTICE_RESULT))
+    }
+
+    /** Every result line, card line and bar status in Chinese is the catalog's own sentence, and none of them is left in English. */
+    @Test fun theLinesTheCardAndTheBarSpeakChinese() {
+        val results = fixture["results"]!!.jsonArray.map { it.jsonObject }
+        assertTrue(results.isNotEmpty())
+        results.forEach { case ->
+            val r = MainCheckout.result(case["result"]!!.jsonObject)!!
+            val english = MainCheckout.resultLine(r, "sess-1", "Bump eslint to 9")
+            val chinese = MainCheckout.resultLine(r, "sess-1", "Bump eslint to 9", l10n = zh)
+            assertNotEquals(case["name"]!!.jsonPrimitive.content, english.text, chinese.text)
+            assertEquals(english.tone, chinese.tone)
+            assertEquals(english.link?.action, chinese.link?.action)
+        }
+        assertEquals(zh.t(Projects.checkoutCardTitleAtLeast, mapOf("count" to 200)), MainCheckout.cardTitle(200, true, zh))
+        assertEquals(zh.t(Projects.checkoutCardWhere, mapOf("root" to "/root/orbit", "branch" to "main")),
+            MainCheckout.cardSubtitle("/root/orbit", "main", zh))
+        assertEquals(zh.t(Projects.checkoutMoveHint, mapOf("branch" to "orbit/a")), MainCheckout.moveHint("orbit/a", zh))
+        assertEquals(listOf(zh.t(Projects.checkoutUncommittedFiles, mapOf("count" to 7)), zh.t(Projects.checkoutNotPushed, mapOf("count" to 1)))
+            .joinToString(" · "), MainCheckout.barStatus(7, 1, zh))
+        assertEquals(zh.t(Projects.checkoutNotPushedShort, mapOf("count" to 2)), MainCheckout.barStatus(0, 2, zh))
+        assertEquals("2 not pushed", MainCheckout.barStatus(0, 2))
+        assertEquals(zh.t(Projects.checkoutIdentityEnterName), MainCheckout.identityFieldError("name", " ", zh))
+        assertEquals(zh.t(Projects.checkoutHandledGone), MainCheckout.Handled.GONE.line(zh))
+        assertEquals(zh.t(Projects.worktreeIsolationOffBody, mapOf("root" to "/r", "count" to 2)),
+            (MainCheckout.turnOffDialog("/r", 2, zh) as MainCheckout.IsolationDialog.Off).body)
+        assertEquals("Checked 5 min ago", checkedAgo("2026-11-12T08:00:00Z", java.time.Instant.parse("2026-11-12T08:05:00Z").toEpochMilli(), en))
+        assertEquals(zh.t(Projects.checkoutCheckedHours, mapOf("count" to 2)),
+            checkedAgo("2026-11-12T08:00:00Z", java.time.Instant.parse("2026-11-12T10:00:00Z").toEpochMilli(), zh))
+        // The prompts and the default commit message are the agent's and git's to read: English in either language.
+        assertTrue(MainCheckout.rescuePrompt("orbit/rescue-1").startsWith("The main checkout's uncommitted changes were saved"))
     }
 
     // ---- The commit message, and Discard -----------------------------------------------------------
@@ -458,9 +518,10 @@ class MainCheckoutTest {
         assertEquals(block["healthLagSeconds"]!!.jsonPrimitive.double, MainCheckout.CARD_HEALTH_LAG_SECONDS, 0.0)
         assertEquals(30.0, MainCheckout.ageSeconds("2026-11-12T08:00:00.000Z", java.time.Instant.parse("2026-11-12T08:00:30Z").toEpochMilli()))
         assertNull(MainCheckout.ageSeconds(null))
-        // The same words sit in the shared module verbatim.
-        assertTrue(source.contains("'${MainCheckout.COPY_CARD_HANDLED_RESULT}'"))
-        assertTrue(source.contains("'${MainCheckout.COPY_CARD_HANDLED_GONE}'"))
+        // The shared module names the same two catalog keys, which say these words.
+        assertTrue(source.contains("result: t('${Projects.checkoutHandledResult}')"))
+        assertTrue(source.contains("gone: t('${Projects.checkoutHandledGone}')"))
+        assertEquals(MainCheckout.Handled.RESULT.line, en.t(MainCheckout.Handled.RESULT.key))
         val notice = MainCheckout.changedNotice(fixture["changedNotice"]!!.jsonObject)!!
         val cases = block["cases"]!!.jsonArray.map { it.jsonObject }
         assertTrue(cases.isNotEmpty())

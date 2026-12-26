@@ -11,49 +11,48 @@ extension WatchProjection {
     /// The card's heading, the web's `describeCondition`: "When the task finishes", "When both tasks
     /// finish, or any 1 of these 2 tasks fails", "When at least 2 of 4 tasks are done". A leaf counts the
     /// targets of its own kind, deleted ones included, as the web counts them.
-    public static func cardCondition(for watch: Watch) -> String {
-        "When \(cardPhrase(watch.predicate, targets: watch.targets))"
+    public static func cardCondition(for watch: Watch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.say(OrbitL10n.Projects.watchConditionWhen,
+                 ["condition": cardPhrase(watch.predicate, targets: watch.targets, l10n: l10n)])
     }
 
-    private static func cardPhrase(_ predicate: WatchPredicate, targets: [WatchTarget]) -> String {
+    private static func cardPhrase(_ predicate: WatchPredicate, targets: [WatchTarget], l10n: OrbitL10n) -> String {
+        typealias P = OrbitL10n.Projects
         switch predicate {
         case .all(let leaf), .any(let leaf), .atLeast(_, let leaf):
-            guard let kind = leaf.targetKind, let verb = cardVerb(leaf) else { return cardUnreadCondition }
+            guard let kind = leaf.targetKind, let verb = cardVerb(leaf, l10n: l10n) else {
+                return l10n.t(cardUnreadCondition)
+            }
             let n = targets.filter { $0.targetKind == kind }.count
-            let noun = kind == .session ? "session" : "task"
-            if n <= 1 { return "the \(noun) \(verb.one)" }
-            if case .atLeast(let count, _) = predicate { return "at least \(count) of \(n) \(noun)s \(verb.many)" }
+            if n <= 1 {
+                return l10n.say(P.watchConditionOne, ["noun": kindNoun(kind, count: 1, l10n: l10n), "does": verb.one])
+            }
+            let noun = kindNoun(kind, count: n, l10n: l10n)
+            if case .atLeast(let count, _) = predicate {
+                return l10n.say(P.watchConditionAtLeast, ["count": "\(count)", "total": "\(n)", "noun": noun,
+                                                          "does": verb.many])
+            }
             // The threshold, not the set: one of them is enough, and the sentence says so.
-            if case .any = predicate { return "any 1 of these \(n) \(noun)s \(verb.one)" }
-            return "\(n == 2 ? "both" : "all \(n)") \(noun)s \(verb.many)"
+            if case .any = predicate {
+                return l10n.say(P.watchConditionAny, ["total": "\(n)", "noun": noun, "does": verb.one])
+            }
+            return n == 2 ? l10n.say(P.watchConditionBoth, ["noun": noun, "does": verb.many])
+                          : l10n.say(P.watchConditionAll, ["total": "\(n)", "noun": noun, "does": verb.many])
         case .allOf(let operands):
-            return operands.map { cardPhrase($0, targets: targets) }.joined(separator: ", and ")
+            return operands.map { cardPhrase($0, targets: targets, l10n: l10n) }.joined(separator: l10n.t(P.watchConditionAnd))
         case .anyOf(let operands):
-            return operands.map { cardPhrase($0, targets: targets) }.joined(separator: ", or ")
+            return operands.map { cardPhrase($0, targets: targets, l10n: l10n) }.joined(separator: l10n.t(P.watchConditionOr))
         case .unknown:
-            return cardUnreadCondition
+            return l10n.t(cardUnreadCondition)
         }
     }
 
     /// A condition this build has no words for (a leaf or a term newer than every grammar it reads).
-    static let cardUnreadCondition = "a condition this version of Orbit can't show"
+    static let cardUnreadCondition = unknownCondition
 
     /// The web's `LEAF_COPY` `one` and `many`.
-    static func cardVerb(_ leaf: WatchLeaf) -> (one: String, many: String)? {
-        switch leaf {
-        case .sessionTurnSettled: return ("finishes its turn", "finish their turns")
-        case .sessionRunTerminal: return ("ends", "end")
-        case .sessionLifecycleTerminal: return ("is moved to Completed or Trash", "are moved to Completed or Trash")
-        case .sessionNeedsAttention: return ("asks for an approval", "ask for an approval")
-        case .taskTerminal: return ("finishes", "finish")
-        case .taskDone: return ("is done", "are done")
-        case .taskFailed: return ("fails", "fail")
-        case .taskProgressAtLeast: return ("reaches its progress mark", "reach their progress mark")
-        case .taskNoProgressFor: return ("stalls", "stall")
-        case .sessionJobNoOutputFor: return ("has a job that goes quiet", "have a job that goes quiet")
-        case .sessionQuiescent: return ("finishes all its work", "finish all their work")
-        case .unknown: return nil
-        }
+    static func cardVerb(_ leaf: WatchLeaf, l10n: OrbitL10n = OrbitL10n(.en)) -> (one: String, many: String)? {
+        leafCopy(leaf).map { (l10n.t($0.one), l10n.t($0.many)) }
     }
 
     // MARK: what went wrong
@@ -69,36 +68,40 @@ extension WatchProjection {
     /// The web's `watchProblem`, in its order: a watch that stopped because it lost access or every
     /// target, a delivery that gave up or keeps failing, a notify watch that expired with nobody told,
     /// and a live watch that is losing its targets. Nil when nothing is wrong.
-    public static func cardProblem(for watch: Watch) -> CardProblem? {
+    public static func cardProblem(for watch: Watch, l10n: OrbitL10n = OrbitL10n(.en)) -> CardProblem? {
+        typealias P = OrbitL10n.Projects
         if watch.state == .revoked {
-            return CardProblem(tone: .error, title: "Stopped: this account can no longer read a target",
-                               detail: "Nothing about the targets was delivered once access was lost.")
+            return CardProblem(tone: .error, title: l10n.t(P.watchProblemRevoked),
+                               detail: l10n.t(P.watchProblemRevokedDetail))
         }
         if watch.state == .unresolvable {
-            return CardProblem(tone: .error, title: "Stopped: every target was deleted",
-                               detail: "The condition can never be decided.")
+            return CardProblem(tone: .error, title: l10n.t(P.watchProblemUnresolvable),
+                               detail: l10n.t(P.watchProblemUnresolvableDetail))
         }
         let all = deliveries(of: watch)
         if let dead = all.first(where: WatchDeadLetter.needsAttention) {
             return CardProblem(tone: .error,
-                               title: dead.action == .notifyUser ? "The notification was not delivered"
-                                                                 : "The session was not woken",
+                               title: l10n.t(dead.action == .notifyUser ? P.watchProblemNotNotified
+                                                                        : P.watchProblemNotWoken),
                                detail: cardErrorProse(dead.lastError))
         }
         if let retrying = all.first(where: { ($0.state == .pending || $0.state == .inFlight) && $0.attempts > 0 }) {
             return CardProblem(tone: .warning,
-                               title: "Delivery is retrying: \(retrying.attempts) of \(WatchLimits.maxDeliveryAttempts) attempts failed",
+                               title: l10n.say(P.watchProblemRetrying,
+                                               ["failed": "\(retrying.attempts)",
+                                                "total": "\(WatchLimits.maxDeliveryAttempts)"]),
                                detail: cardErrorProse(retrying.lastError))
         }
         if watch.state == .expired, WatchAttentionRule.expiredActions.contains(watch.action) {
-            return CardProblem(tone: .warning, title: "Expired before its condition held",
-                               detail: "Nothing triggered, so no notification was sent.")
+            return CardProblem(tone: .warning, title: l10n.t(P.watchProblemExpired),
+                               detail: l10n.t(P.watchProblemExpiredDetail))
         }
         let gone = watch.targets.filter { $0.state == .gone }.count
         if WatchStateMachine.isLive(watch.state), gone > 0 {
             return CardProblem(tone: .warning,
-                               title: "\(gone) of \(watch.targets.count) targets \(gone == 1 ? "was" : "were") deleted",
-                               detail: "A deleted target no longer counts toward the condition.")
+                               title: l10n.say(gone == 1 ? P.watchProblemGoneOne : P.watchProblemGone,
+                                               ["gone": "\(gone)", "total": "\(watch.targets.count)"]),
+                               detail: l10n.t(P.watchProblemGoneDetail))
         }
         return nil
     }
@@ -116,21 +119,24 @@ extension WatchProjection {
 
     /// The Progress row, the web card's `describeProgress(progress)`: "0 met", "3 of 7 met · 1 deleted".
     /// The card counts against every target the watch names, whatever the condition asks for.
-    public static func cardProgress(for watch: Watch) -> String {
+    public static func cardProgress(for watch: Watch, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        typealias P = OrbitL10n.Projects
         let total = watch.targets.count
-        if total == 0 { return "No targets" }
+        if total == 0 { return l10n.t(P.watchProgressNone) }
         let met = watch.targets.filter { $0.state == .satisfied }.count
         let gone = watch.targets.filter { $0.state == .gone }.count
-        let text = total > 1 ? "\(met) of \(total) met" : "\(met) met"
-        return gone > 0 ? "\(text) · \(gone) deleted" : text
+        let text = total > 1 ? l10n.say(P.watchProgressMetOf, ["met": "\(met)", "needed": "\(total)"])
+                             : l10n.say(P.watchProgressMet, ["met": "\(met)"])
+        return gone > 0 ? text + ScheduleCopy.separator + l10n.say(P.watchProgressDeleted, ["count": "\(gone)"]) : text
     }
 
-    /// The web's `ago`: "just now" under ten seconds, then the span and "ago" ("20s ago", "3h 20m ago").
-    public static func cardAgo(_ iso: String?, now: Date = Date()) -> String {
-        guard let iso else { return "never" }
-        guard let at = RelativeTime.parse(iso) else { return "unknown" }
+    /// The web's `ago`: "just now" under ten seconds, then the span and "ago" ("20s ago", "3h 20m ago"),
+    /// worded in `l10n`'s language (the browser's `localizedAgo`).
+    public static func cardAgo(_ iso: String?, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let iso else { return l10n.t(OrbitL10n.Projects.watchNever) }
+        guard let at = RelativeTime.parse(iso) else { return l10n.t(OrbitL10n.Common.unknown) }
         let diff = now.timeIntervalSince(at)
-        return diff < 10 ? "just now" : "\(duration(diff)) ago"
+        return l10n.agoWords(diff < 10 ? "just now" : "\(duration(diff)) ago")
     }
 
     /// The card's deadline row.
@@ -148,16 +154,20 @@ extension WatchProjection {
     /// The deadline while it still means something (the web's `expiryLabel` and `absTime`): how long a
     /// live watch has left, or when an expired one ran out. Nil for every other end.
     public static func cardExpiry(for watch: Watch, now: Date = Date(), locale: Locale = .current,
-                                  timeZone: TimeZone = .current) -> CardExpiry? {
+                                  timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> CardExpiry? {
         guard let at = RelativeTime.parse(watch.expiresAt) else { return nil }
         let date = cardMoment(at, locale: locale, timeZone: timeZone)
+        typealias P = OrbitL10n.Projects
         if WatchStateMachine.isLive(watch.state) {
             let left = at.timeIntervalSince(now)
-            return CardExpiry(label: "Expires", text: left <= 0 ? "now" : "in \(duration(left))",
+            return CardExpiry(label: l10n.t(P.watchExpiresLabel),
+                              text: left <= 0 ? l10n.t(P.watchExpiryNow)
+                                              : l10n.say(P.watchExpiryIn, ["span": l10n.spanWords(duration(left))]),
                               soon: left < 3_600, date: date)
         }
         guard watch.state == .expired else { return nil }
-        return CardExpiry(label: "Expired", text: cardAgo(watch.expiresAt, now: now), soon: false, date: date)
+        return CardExpiry(label: l10n.t(OrbitL10n.Sessions.transcriptExpired),
+                          text: cardAgo(watch.expiresAt, now: now, l10n: l10n), soon: false, date: date)
     }
 
     /// A deadline as a moment in the reader's own locale, the web's `absTime`: short month, day, and the

@@ -966,7 +966,7 @@ As decided in revision 3, modelled on Reminders' *Scheduled* list:
   it is a button. The page reads ahead (`GET /api/schedules/runs`), so a day is normally there at once. A day without
   runs costs no gesture and is named in a note. A past day lists every run that ended, not one per schedule: it is a
   record. Skipped and cancelled runs have no row, an ended schedule's runs are listed, a deleted one's are not (§8.4).
-  Clicking a row opens that run. **Back to Today**, shown once Today is in the lower half, folds the days away, as
+  Clicking a row opens that run. **Back to Today**, the conversation's round scroll-to-bottom button, shown once Today is in the lower half, folds the days away, as
   Escape and another workspace filter do.
 - **Today's ended runs and the last-run line** (owner 2026-12-03, board `docs/mocks/schedule-last-run`, replacing the
   *Show past runs* switch): runs that ended today are always listed under **Today**, ticked off. A run that passed (no

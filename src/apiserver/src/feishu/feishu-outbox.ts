@@ -6,6 +6,7 @@ import { renderSessionReply } from './cards/feishu-reply-cards';
 import { FeishuAppService } from './feishu-app.service';
 import { feishuBotMessageChainId, registerBotMessage } from './feishu-bot-message';
 import { feishuDerivedUuid } from './feishu-direct.service';
+import { resolveFeishuLocale } from './feishu-locale';
 import { FeishuOutbound, feishuDedupeUuid, type FeishuSendResult } from './feishu-outbound';
 import { credentialsOf } from './feishu-owner.service';
 import { feishuTiming, type FeishuTiming } from './feishu-timing';
@@ -161,7 +162,8 @@ export class FeishuOutboxService implements OnApplicationBootstrap, OnModuleDest
       // The owner's direct chat carries Open in Orbit, or with Show Orbit in Feishu off the words alone (§15.2).
       const owners = !group && !open;
       const linked = owners && app.showOrbit;
-      const body = renderSessionReply(row.text, linked ? orbitUrl({ sessionId: row.sessionId }) : null, owners && !app.showOrbit);
+      const locale = await resolveFeishuLocale(this.prisma, row.ownerId, app.platform);
+      const body = renderSessionReply(row.text, linked ? orbitUrl({ sessionId: row.sessionId }) : null, owners && !app.showOrbit, locale);
       const result = await this.outbound.reply(credentials, row.rootMessageId, body, {
         replyInThread: inThread,
         uuid: feishuDedupeUuid('session-reply', row.appId, row.id),

@@ -1,7 +1,8 @@
 # Managed runners on `.3`: k3s, Ceph RBD and XFS reflink
 
 Status: deployed 2026-11-16. This is the deployment record for the production managed-runner environment on
-10.66.0.3 (`workstation`). The design contract is [managed-runner-design.md](managed-runner-design.md); the
+10.66.0.3 (`workstation`). Since 2026-12-21 the cluster has a second node, `hpc`, which has been its k3s server since
+2026-12-23 ([Cluster topology](#cluster-topology-since-2026-12-23)). The design contract is [managed-runner-design.md](managed-runner-design.md); the
 Kubernetes runbook is [managed-runner-kubernetes-operations.md](managed-runner-kubernetes-operations.md). Where this
 record differs from that runbook's test-environment baseline, this record is what the deployment actually runs.
 
@@ -33,18 +34,61 @@ also runs Ceph and other services, so many busy runners at once contend for CPU 
 profile is `profile.json.bak-20261116T031245Z-max3` beside the live one. A 33rd wake waits for capacity. Storage
 is reserved for the life of the volume, not only while the runner is awake.
 
+## Cluster topology (since 2026-12-23)
+
+Two nodes, k3s v1.37.2+k3s1, one server. The server moved from `.3` to `hpc` on 2026-12-23; records below from before
+that day describe `.3` as the only node and as the server.
+
+| Node | Host | Role | Unit |
+| --- | --- | --- | --- |
+| `hpc` | HPC: `192.168.1.12`, WireGuard `10.66.0.2`. Its host name is also `workstation`, so `node-name: hpc` is pinned in `/etc/rancher/k3s/config.yaml` and must stay | **server** (API, SQLite datastore) and worker | `k3s.service`; `k3s-agent.service` is disabled |
+| `workstation` | `.3`: `192.168.1.11`, WireGuard `10.66.0.3`, host name `gateway` | **agent**, server `https://192.168.1.12:6443` | `k3s-agent.service`; **`k3s.service` is masked on purpose** |
+
+- **API address for clients: `https://10.66.0.2:6443`** (WireGuard). Production's managers and the admin kubeconfig on
+  `.3` use it. In the cluster, `10.43.0.1:443` leads to `192.168.1.12:6443`. Nothing answers at the old addresses,
+  `10.66.0.3:6443` and `192.168.1.11:6443`: the temporary forward there was removed on 2026-12-26
+  ([below](#the-forward-on-3-removed-2026-12-26)).
+- **`kubectl`.** On HPC, `k3s kubectl` works as root. On `.3`, plain `kubectl` as root does too: its
+  `/etc/rancher/k3s/k3s.yaml` names `https://10.66.0.2:6443`. No `--server` is needed on either.
+- **Never unmask or start `k3s.service` on `.3`.** It would start a second server for the same cluster, from the
+  datastore as it was before the move.
+- **Maintenance on HPC is now an API outage.** While `k3s.service` on `hpc` restarts, or the host is down, nothing can
+  be scheduled, woken or created, and production's managers cannot reach the cluster. Pods already running keep running
+  through a restart of k3s (`KillMode=process`). A reboot of HPC also stops the Pods on `hpc` and the Ceph OSDs, which
+  hold every volume of both nodes. Agree on a window first. Restarting `k3s-agent` on `.3` takes only that node's
+  kubelet away, not the API.
+- **HPC's datastore** is on `/mnt/develop` (`/dev/sdb`), bind-mounted at `/var/lib/rancher/k3s/server/db`;
+  `k3s.service` refuses to start without that mount (`k3s.service.d/10-orbit-datastore.conf`).
+- **The API server's admission configuration** is on `hpc`: `/etc/rancher/k3s/config.yaml.d/90-orbit-admission.yaml`
+  and `/etc/rancher/k3s/orbit-cloud/`.
+
+**Host firewall.** Each host has its own `/usr/local/sbin/k3s-host-firewall.sh`, run at boot by
+`k3s-host-firewall.service`. Both fill the iptables chain `K3S-HOST-INPUT`, accept loopback and established connections,
+drop the listed ports for every other source and leave all other ports alone:
+
+| Port | On `hpc`, accepted from | On `.3`, accepted from |
+| --- | --- | --- |
+| TCP 6443, API | `.3` (LAN; WireGuard on `wg1`), production `10.66.0.4` (on `wg1` only), itself, Pods and Services | no rule since 2026-12-26: nothing listens |
+| TCP 10250, kubelet | `.3`, itself, Pods and Services | `hpc`, WireGuard `10.66.0.0/24`, itself, Pods and Services |
+| UDP 8472, flannel | `.3`, itself | `hpc`, itself |
+| TCP and UDP 30000–32767, NodePorts (registry `30500`) | not filtered; kube-proxy serves them on `10.66.0.2` only | WireGuard, itself, Pods and Services |
+| TCP 8080, Ceph-CSI metrics | not filtered | WireGuard, itself, Pods and Services |
+| TCP 8081, qBittorrent WebUI | not filtered | the LAN |
+
+A new API client therefore needs a rule on `hpc`, not on `.3`.
+
 ## Stack
 
 | Piece | Actual |
 | --- | --- |
-| Node | `workstation` (10.66.0.3), Debian 12, kernel 6.1.0-52, k3s **v1.37.2+k3s1**, single node |
+| Node | `workstation` (10.66.0.3), Debian 12, kernel 6.1.0-52, k3s **v1.37.2+k3s1**; a k3s agent since 2026-12-23, the only node until 2026-12-21 ([Cluster topology](#cluster-topology-since-2026-12-23)) |
 | Kubelet | `singleProcessOOMKill: true` since 2026-11-22: out of memory kills one process, not the whole container (below) |
 | Ceph | Tentacle **20.2.5**, one mon + one mgr, **two HDD OSDs on the same host**; pool `kubernetes`, **size 2 / min_size 1**; 27 TiB avail, 13 TiB `MAX AVAIL` |
 | CSI | Ceph-CSI **v3.18.2** (Helm chart 3.18.2, release revision 5), image `quay.io/cephcsi/cephcsi:xfs-reflink-v3.18.2` — a local build of the [XFS reflink patch](../deploy/managed-runner/csi-xfs-reflink/README.md); nodeplugin and provisioner containers both use it; `pullPolicy: IfNotPresent`, Helm value `nodeplugin.plugin.image.tag=xfs-reflink-v3.18.2` |
 | Mounter | **`rbd-nbd`**, not kernel RBD: the 6.1 kernel cannot map this Ceph release's default `aes256k` CephX keys. qBittorrent's volumes on the same node already use `rbd-nbd` |
 | StorageClass | `runner-data-xfs`: `fstype: xfs`, `mounter: rbd-nbd`, `reflink: enabled`, `mountOptions: ["noatime","discard"]`, `reclaimPolicy: Retain`, `allowVolumeExpansion: false`, `volumeBindingMode: Immediate`, no `mkfsOptions` |
-| Manager | namespace `orbit-cloud` since 2026-11-22, when the runners moved there from `orbit-managed`, which they used from 2026-11-16 ([the move](managed-runner-kubernetes-operations.md#move-the-runners-to-another-namespace)); `orbit-managed` still exists, empty; ServiceAccount `orbit-mr-manager`; JSON kubeconfig on the apiserver host at `data/managed-runners/kubeconfig-orbit-ws03.json` (`/var/lib/orbit-cloud-runners/kubeconfig-orbit-ws03.json` in the container), context `orbit-ws03-manager`, server `https://10.66.0.3:6443` |
-| Admission | `ValidatingWebhookConfiguration` `orbit-cloud-runner-pods` for namespace `orbit-cloud` (and the earlier `orbit-managed-runner-pods`, which still guards `orbit-managed`), `failurePolicy: Fail`, URL `https://orbitd.io/api/managed-runner/admission`, no `caBundle` (public certificate); the k3s API server reads an admission configuration from `/etc/rancher/k3s/config.yaml.d/90-orbit-admission.yaml` and presents the webhook token from `/etc/rancher/k3s/orbit-managed/webhook-kubeconfig.json` (that directory kept its name through the namespace move) |
+| Manager | namespace `orbit-cloud` since 2026-11-22, when the runners moved there from `orbit-managed`, which they used from 2026-11-16 ([the move](managed-runner-kubernetes-operations.md#move-the-runners-to-another-namespace)); `orbit-managed` still exists, empty; ServiceAccount `orbit-mr-manager`; JSON kubeconfig on the apiserver host at `data/managed-runners/kubeconfig-orbit-ws03.json` (`/var/lib/orbit-cloud-runners/kubeconfig-orbit-ws03.json` in the container), context `orbit-ws03-manager`, server `https://10.66.0.2:6443` (`https://10.66.0.3:6443` until 2026-12-26) |
+| Admission | `ValidatingWebhookConfiguration` `orbit-cloud-runner-pods` for namespace `orbit-cloud` (and the earlier `orbit-managed-runner-pods`, which still guards `orbit-managed`), `failurePolicy: Fail`, URL `https://orbitd.io/api/managed-runner/admission`, no `caBundle` (public certificate); the k3s API server, on `hpc` since 2026-12-23, reads an admission configuration from `/etc/rancher/k3s/config.yaml.d/90-orbit-admission.yaml` and presents the webhook token from `/etc/rancher/k3s/orbit-cloud/webhook-kubeconfig.json` |
 | Runner image | Since 2026-11-16, `docker.io/library/orbit-cloud-runner@sha256:48eb6d0ec62f905a4af96c4857c0d39f14bf6d5416a197b68a5c97f76f245e14`, built from `main` at `dcb75cb6e6a07bcdde0249437d58dcf2e8599c5b`; before it `sha256:3b069dbf77e1d696b98bb3ec54165c4ac974d4b908cb8985c814a8e9758c2b0d`, built from `orbit/runner-3-k3s-fastpath` at `0c03c6a590cf718ad2e531fae801ea343fdb3465` (release `0.1.261-beta.9` plus the index fast path), and `sha256:1460cd2f…6533`, both kept in containerd for rollback. Later images come from the registry with each release ("From the registry, with each release", below) |
 | Profile | `data/managed-runners/profile.json` on the apiserver host (`/var/lib/orbit-cloud-runners/profile.json` in the container), mode 0600 |
 
@@ -129,7 +173,8 @@ mirrors:
       - "http://10.66.0.3:30500"
 ```
 
-then `systemctl restart k3s`. Without it, a runner woken on a release's image ends in `ImagePullBackOff`, and its
+then restart k3s on that node: `systemctl restart k3s-agent` on `.3`, `systemctl restart k3s` on `hpc`, which interrupts
+the API. Without it, a runner woken on a release's image ends in `ImagePullBackOff`, and its
 startup deadline fails it.
 
 The profile values that matter (full JSON in the deployed file; the webhook hash is not reproduced here):
@@ -138,7 +183,7 @@ The profile values that matter (full JSON in the deployed file; the webhook hash
 | --- | --- |
 | `environmentId`, `clusterKey` | `orbit-ws03` |
 | `kubernetes.namespace` | `orbit-cloud` (since 2026-11-22; `orbit-managed` before) |
-| `kubernetes.context` / `apiServer` | `orbit-ws03-manager` / `https://10.66.0.3:6443` |
+| `kubernetes.context` / `apiServer` | `orbit-ws03-manager` / `https://10.66.0.2:6443` (since 2026-12-26, [below](#production-uses-hpcs-address-2026-12-26); `https://10.66.0.3:6443` before) |
 | `storage.className` / `capacity` | `runner-data-xfs` / `100Gi` |
 | `runner.serverUrl` / `maxConcurrent` / `tmpSizeLimit` | `https://orbitd.io` / 2 / `1Gi` |
 | `runner.resources.runner` | requests 250m CPU, 1 GiB; limits 2 CPU, 4 GiB (2026-11-16; before: requests = limits) |
@@ -156,8 +201,8 @@ get/create/delete; ConfigMaps get; PersistentVolumes get and VolumeAttachments l
 update Pods, use `pods/exec`, create ConfigMaps, read Nodes, or create Pods outside its namespace (`orbit-cloud`).
 
 The admission guard is installed in two parts: the k3s API server's admission configuration (a drop-in and a webhook
-kubeconfig whose user is named `orbitd.io`) and the `ValidatingWebhookConfiguration` above. The webhook token is in
-`/etc/rancher/k3s/orbit-managed/webhook-token` (0600) and only its SHA-256 is in the profile. Changing the token
+kubeconfig whose user is named `orbitd.io`) and the `ValidatingWebhookConfiguration` above. The webhook token is on
+`hpc`, in `/etc/rancher/k3s/orbit-cloud/webhook-token` (0600), and only its SHA-256 is in the profile. Changing the token
 requires updating both sides; the profile hash must be the SHA-256 of the **64-character token itself**, not of the
 token file with a trailing newline (that mistake produced a 401 during the first attempt). The API server was restarted
 to load the admission configuration; that restart also interrupted an unrelated qBittorrent copy on the same k3s node,
@@ -222,7 +267,7 @@ to be killed due to memory.oom.group set`. The owner approved one node setting o
   beside `dd bs=256M count=1`) lost only `dd`: dmesg showed one `Memory cgroup out of memory: Killed process … (dd)` and
   no `memory.oom.group` line, `memory.events` counted `oom_kill 1` and `oom_group_kill 0`, the shell and `sleep` stayed in
   the cgroup, and the container stayed Running with restart count 0. The namespace was deleted afterwards.
-- **Undo.** Remove `95-orbit-kubelet.yaml` and restart k3s. Runner containers then go back to the group kill at their
+- **Undo.** Remove `95-orbit-kubelet.yaml` and restart k3s (on `.3`, `k3s-agent` since 2026-12-23). Runner containers then go back to the group kill at their
   next generation.
 
 This makes the kernel kill one process. Which one it picks, and the daemon's own watchdog before the limit, are the
@@ -233,8 +278,9 @@ runner's job (`oom_score_adj` on its tool processes).
 - **XFS was not put through the durability and power-cut drills** that the design's D4 required when leaving ext4.
   SQLite integrity, Git fsck and the runner's `syncfs` behavior after a power cut are ext4-proven; they are not yet
   XFS-proven on this volume. Run the drills before treating the XFS deployment as durability-accepted.
-- The node is **single-node**. There is no cross-node failover or live move; the runbook's two-node lab evidence does
-  not apply. A node failure stops the runner and its volume until the node returns.
+- The cluster has two nodes since 2026-12-21 but **one server**, `hpc`: if it fails, the API is gone until it returns.
+  A runner's failover from a failed node to the other has not been tested here; the runbook's evidence for it is from
+  its lab.
 - Ceph is two OSDs on one host with `size 2 / min_size 1`: it survives one OSD's loss, not the host's, and a second OSD
   failure before recovery can lose data. The pool is thin; the 100 GiB PVCs reserve storage, not physical bytes.
 - Both the patched CSI image and the runner image are local to the node's containerd, not in a registry. A node rebuild
@@ -426,6 +472,10 @@ that fill them hold 16 GiB ([runbook](sandbox-operations.md#choosing-the-totals)
   T19 added the Ceph daemons that appeared since, each measured open from `.3` unconfined on 2026-12-02: the monitor
   on `.3` itself (`192.168.1.11:3300`, `:6789`), the monitor on 10.66.0.4 (`10.66.0.4:3300`, `:6789`) and an OSD on
   `192.168.1.12:6800`.
+  **To do at the next change of production's profile:** its two node addresses for the API, `192.168.1.11:6443` and
+  `10.66.0.3:6443`, are the old ones. Nothing has answered there since 2026-12-26, so their refusal proves nothing.
+  Replace them with `192.168.1.12:6443` and `10.66.0.2:6443`, both open that day from an unconfined Pod on each node.
+  Until then only `10.43.0.1:443` still probes a live API address.
 - **`sandboxResolvers`** (owner, 09:25Z): `1.1.1.1`, `8.8.8.8`. Both answered from `.3`.
 
 ### Kubelet image GC (owner, 09:34Z)
@@ -480,7 +530,7 @@ of them sampled were not in the registry (404), so GC could remove old rollback 
   `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…1cc1d8`.
 - **The profile's `sandbox` section:** `context` with kubeconfig `kubeconfig-orbit-ws03-sandbox.json` (mode 0600,
   `/var/lib/orbit-cloud-runners/` in the container), context `orbit-ws03-sandbox-manager`, server
-  `https://10.66.0.3:6443`, namespace `orbit-cloud-sandboxes`, username
+  `https://10.66.0.3:6443` (`https://10.66.0.2:6443` since 2026-12-26), namespace `orbit-cloud-sandboxes`, username
   `system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager`; `runtimeClass` `gvisor`; `storageClass`
   `sandbox-data-xfs`; `baseImage` and `defaultImage` as printed by `publish-sandbox-images.sh`; the four `/32`s;
   the thirteen probe targets above; resolvers `1.1.1.1` and `8.8.8.8`. No `clusterDns`: `kube-dns` is
@@ -796,8 +846,8 @@ so it matches no other client. They run to Ceph's maximum, 2106-02-07, because a
 `ceph osd blocklist ls` lists them. Leave them: removing one (`ceph osd blocklist rm <entry>`) gains nothing. The
 four `mr-fence-*` ConfigMaps in `orbit-cloud` are the receipts; the manager has recorded them.
 
-**Before any k3s restart on .3,** check that `node-name` is still pinned and that `kubectl get nodes` lists only
-`workstation`. Also check the conditions of [the kubelet change's step 3](managed-runner-kubernetes-operations.md#out-of-memory-kills-one-process-the-kubelets-singleprocessoomkill):
+**Before any k3s restart on .3** (`k3s-agent` since 2026-12-23), check that `node-name` is still pinned and that
+`kubectl get nodes` lists only `hpc` and `workstation`. Before one on `hpc`, check its pin too: `node-name: hpc`. Also check the conditions of [the kubelet change's step 3](managed-runner-kubernetes-operations.md#out-of-memory-kills-one-process-the-kubelets-singleprocessoomkill):
 no runner mid-turn, and no volume attaching.
 
 ## Runner egress (2026-12-04)
@@ -852,7 +902,7 @@ To check again, after every upgrade or restart of k3s and after any change to a 
 
 ```sh
 deploy/managed-runner/network/verify.sh --namespace orbit-cloud --image <registry>/orbit-sandbox-base@sha256:<digest> \
-  --refused 10.66.0.4:5432,10.66.0.4:2086,10.66.0.3:6443,10.66.0.3:10250,10.43.0.1:443,10.66.0.1:22,10.66.0.2:22,192.168.1.12:6789,192.168.1.1:80,192.168.1.254:80
+  --refused 10.66.0.4:5432,10.66.0.4:2086,10.66.0.2:6443,10.66.0.3:10250,10.43.0.1:443,10.66.0.1:22,10.66.0.2:22,192.168.1.12:6789,192.168.1.1:80,192.168.1.254:80
 ```
 
 To remove one: `kubectl -n orbit-cloud delete networkpolicy runner-egress`, or
@@ -903,6 +953,42 @@ arriving from `10.66.0.3`. The region check answered `unknown` to a request carr
 `X-Forwarded-For` headers, and the runner kept its last decided region, as O2 decided.
 
 **Not yet moved:** runner Pods started before 15:48 keep the CDN route until their next start.
+
+### The API server's next address (2026-12-21)
+
+The k3s server is to move from `.3` to `hpc`. At 15:56 UTC the API server rule of `drive-csi-egress` gained
+`192.168.1.12/32` and `10.66.0.2/32` on TCP 6443, beside `192.168.1.11/32` (annotation `orbit.dev/api-server-move`),
+applied from `orbit-ws03` with a manifest made from the live policy. `192.168.1.11/32` stays until the cleanup after
+the move. No other NetworkPolicy in the cluster names an API server address. The Drive plugin's Pods kept their
+containers, and both nodes' rule sets hold the three addresses. Nothing listened on 6443 at the new addresses yet,
+so a connection to them was not proven. The rule still has `192.168.1.11/32` on 2026-12-26, though nothing listens
+there any more.
+
+### Production uses HPC's address (2026-12-26)
+
+With the owner's approval, production's manager and sandbox manager have used `https://10.66.0.2:6443`, the k3s server
+on `hpc` over WireGuard, since 01:33 UTC. Four values changed together, because the apiserver refuses a kubeconfig whose
+`server` is not the profile's `apiServer`: `kubernetes.apiServer` and `sandbox.context.apiServer` in `profile.json`, and
+the `server` of `kubeconfig-orbit-ws03.json` and `kubeconfig-orbit-ws03-sandbox.json`. The release stayed `36b768d316`:
+only the apiserver was recreated (`docker compose up -d --wait --no-deps --no-build --force-recreate apiserver`), which
+answered 502 for about 24 s. No Prometheus target changed: none names the API server.
+
+There is no way back to `https://10.66.0.3:6443`: the forward that answered there is gone (next section), and it led to
+the same server. If the four values ever change again, edit them in place. Do not copy the whole
+`profile.json.bak-20261226T013306Z-before-hpc-api` back: every later release writes the hosted runners' image into the
+live profile, and the copy would undo that. `2e8add6130`, deployed at 02:29 UTC, did so and kept the new address.
+
+### The forward on `.3`, removed (2026-12-26)
+
+From the move on 2026-12-23, a systemd socket proxy on `.3` (`k3s-api-forward.socket`) passed `10.66.0.3:6443` and
+`192.168.1.11:6443` on to `192.168.1.12:6443`, so that clients of the old address kept working. With the owner's
+approval it was stopped, disabled and deleted at 04:06 UTC, once production no longer used it. Its last two clients,
+CoreDNS and metrics-server, reconnected straight to `192.168.1.12:6443` without a restart, and repeated DNS lookups from
+a Pod on each node never failed. At 04:17 UTC the seven rules for port 6443 left `.3`'s firewall, live and in its script.
+
+What was changed is kept on `.3` in `/root/k3s-forward-removal-20261226/` (root only), with the commands that put each
+piece back in `RESTORE.md`. Setting the forward up again would help a client that still has the old address. It would
+not help when HPC is down.
 
 ## Monitoring (2026-12-03)
 
@@ -984,8 +1070,8 @@ Applied in P7b (`deploy/managed-runner/preview/`, [sandbox-operations.md](sandbo
 owner confirmation (`01a2a624-3c53-71ff-9b0f-d1dfc8f5d40f`, 05:25Z). No k3s restart was needed; `sandbox-egress`,
 `orbit-cloud`, and `orbit-prod`'s live `profile.json` were not modified. Note that k3s's control plane now runs on `hpc`
 (`192.168.1.12`) while `workstation` (`192.168.1.11` / WireGuard `10.66.0.3`, `nodeport-addresses=10.66.0.3/32`) is a
-k3s agent node, so `kubectl` on `.3` uses `--server=https://10.66.0.3:6443` and `orbit-preview-edge` is pinned to
-`workstation`.
+k3s agent node, so `orbit-preview-edge` is pinned to `workstation`. `kubectl` on `.3` needs no `--server`: since
+2026-12-26 its kubeconfig names `https://10.66.0.2:6443`.
 
 - **Published images** (built from `bd502f904bf772402430cef252afa56eed64cfe9`, scratch-only contents verified):
   - `orbit-preview-edge`: `10.66.0.3:30500/orbit-preview-edge:p7b-bd502f904b` (`10.66.0.3:30500/orbit-preview-edge@sha256:264c8b69dcf42adf834c77e80c17d06c45c9fbd25ad3556ae59639e6dba9a096`, 7.59 MB, `/orbit-preview-edge` only).

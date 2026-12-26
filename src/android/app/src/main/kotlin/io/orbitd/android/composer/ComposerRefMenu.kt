@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -74,19 +77,20 @@ internal fun rememberRefMenu(api: ComposerApi, before: String?, refs: Map<String
         tasks[hashQ] = read(tasks[hashQ].orEmpty()) { api.searchTasks(hashQ) }
     }
     val now = System.currentTimeMillis()
+    val l10n = LocalOrbitL10n.current
     return when {
         mention != null && mention != dismissed -> {
             val answer = hits[mention.trim()]
-            val rows = ComposerRefs.sessionRows(answer.orEmpty(), sessionId, now)
+            val rows = ComposerRefs.sessionRows(answer.orEmpty(), sessionId, now, l10n)
             val loading = answer == null
-            RefMenu(if (mention.isBlank()) "Recent sessions" else "Sessions", mention, rows, loading)
+            RefMenu(l10n.t(if (mention.isBlank()) Sessions.listRecentSessions else Sessions.title), mention, rows, loading)
                 .takeIf { rows.isNotEmpty() || loading || ComposerRefs.showsEmpty(mention) }
         }
         hash != null && hash != dismissed -> {
-            val rows = ComposerRefs.projectRows(projects.orEmpty(), ownProjectId, hash, tasks[hash.trim()].orEmpty(), now)
+            val rows = ComposerRefs.projectRows(projects.orEmpty(), ownProjectId, hash, tasks[hash.trim()].orEmpty(), now, l10n)
             val loading = projects == null
             // A blank `#` with no open project shows nothing: there is nothing to pick and nothing typed.
-            RefMenu(if (hash.isBlank()) "Projects" else "Projects and tasks", hash, rows, loading)
+            RefMenu(l10n.t(if (hash.isBlank()) Common.navProjects else Sessions.composerRefProjectsAndTasks), hash, rows, loading)
                 .takeIf { rows.isNotEmpty() || loading || (hash.isNotBlank() && ComposerRefs.showsEmpty(hash)) }
         }
         else -> null
@@ -120,13 +124,14 @@ private object AboveAnchor : PopupPositionProvider {
 @Composable
 internal fun ComposerRefMenu(menu: RefMenu, pick: (ComposerRefs.Row) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val l10n = LocalOrbitL10n.current
     val shape = RoundedCornerShape(16.dp)
     Column(modifier.padding(bottom = 6.dp).clip(shape).background(composerCardColor())
         .border(1.dp, colors.onSurface.copy(alpha = 0.12f), shape).padding(vertical = 6.dp).testTag("composer-ref-menu")) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(menu.heading, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             menu.query.trim().takeIf { it.isNotEmpty() }?.let {
-                Text("matching “$it”", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                Text(l10n.t(Sessions.composerRefMatchingQuery, mapOf("query" to it)), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -135,7 +140,7 @@ internal fun ComposerRefMenu(menu: RefMenu, pick: (ComposerRefs.Row) -> Unit, mo
                 Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).height(40.dp).clip(RoundedCornerShape(8.dp))
                     .background(colors.surfaceVariant).testTag("composer-ref-placeholder"))
             }
-            menu.rows.isEmpty() -> Text(ComposerRefs.NOTHING_MATCHES, Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            menu.rows.isEmpty() -> Text(l10n.t(Sessions.composerRefNothing), Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             // The keyboard leaves room for about three rows; the rest scroll.
             else -> Column(Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState())) {

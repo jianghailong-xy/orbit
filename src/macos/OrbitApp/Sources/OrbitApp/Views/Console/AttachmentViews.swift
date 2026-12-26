@@ -81,6 +81,7 @@ struct ChatAttachmentFile: View {
     @Environment(AttachmentImageStore.self) private var store
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.openTextFilePreview) private var openTextFilePreview
+    @Environment(\.l10n) private var l10n
     @State private var fetching = false
     /// The viewer outside a transcript (task detail, a review sheet, a guest view), where no host opens it.
     @State private var fallbackPreview: TextFilePreviewTarget?
@@ -100,7 +101,7 @@ struct ChatAttachmentFile: View {
         guard let hit = resolvedAttachment, hit.id == attachment.id else { return nil }
         return hit
     }
-    private var baseName: String { attachment.name ?? FileKind.untitled }
+    private var baseName: String { attachment.name ?? l10n.t(OrbitL10n.Sessions.transcriptUntitledFile) }
     private var name: String { resolvedHit?.name ?? baseName }
     private var effectiveMime: String? { resolvedHit?.mime ?? attachment.mime }
     private var kind: FileKind { FileKind(name: resolvedHit?.name ?? attachment.name, mime: effectiveMime) }
@@ -146,7 +147,7 @@ struct ChatAttachmentFile: View {
 
     /// Its bytes have gone, so there is nothing to press or to try again.
     private func expiredChip(_ expired: ExpiredAttachment) -> some View {
-        face(Text(EvidenceFiles.expiredLine(expired.expiredAt)), expired: true)
+        face(Text(l10n.expiredLine(expired.expiredAt)), expired: true)
             .background(.gray.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
             .overlay {
                 RoundedRectangle(cornerRadius: 14).strokeBorder(.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
@@ -166,16 +167,17 @@ struct ChatAttachmentFile: View {
         let activeOpen = isOpenInPanel
         let chipFill = activeOpen ? OrbitTokens.Palette.brandTint : Color.orbitSurface
         let chipStroke = activeOpen ? OrbitTokens.Palette.brandBorder : Color.primary.opacity(0.12)
-        let helpText = activeOpen ? "Close \(name)" : (previewRequest != nil ? "Preview \(name)" : "Open \(name)")
+        let helpKey = activeOpen ? OrbitL10n.Sessions.transcriptCloseNamed
+            : previewRequest != nil ? OrbitL10n.Sessions.transcriptPreviewNamed : OrbitL10n.Sessions.transcriptOpenNamed
         #else
         let chipFill = Color.orbitSurface
         let chipStroke = Color.primary.opacity(0.12)
-        let helpText = "Open \(name)"
+        let helpKey = OrbitL10n.Sessions.transcriptOpenNamed
         #endif
         return Button { fetch() } label: {
             face(Group {
                 if fetching {
-                    HStack(spacing: 5) { ProgressView().controlSize(.mini); Text("Opening…") }
+                    HStack(spacing: 5) { ProgressView().controlSize(.mini); Text(l10n.t(OrbitL10n.Sessions.transcriptOpening)) }
                 } else {
                     Text(kind.kind)
                 }
@@ -185,7 +187,7 @@ struct ChatAttachmentFile: View {
         }
         .buttonStyle(.plain)
         .disabled(fetching)
-        .help(helpText)
+        .help(l10n.t(helpKey, ["name": .text(name)]))
         .textFilePreview($fallbackPreview, app: app)
         #if os(macOS)
         .sheet(item: $macFallbackPreview) { target in
@@ -218,7 +220,7 @@ struct ChatAttachmentFile: View {
                                                                probe: shouldProbeMetadata) else {
                 // Told its bytes went, the chip says so; anything else may come back.
                 if store.expiry(attachment.id) == nil {
-                    app?.showToast("Couldn't open that file", detail: requestedName, tone: .error)
+                    app?.showToast(l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), detail: requestedName, tone: .error)
                 }
                 return
             }
@@ -251,7 +253,7 @@ struct ChatAttachmentFile: View {
                     fallbackPreview = target
                 }
             } else if !FileHandoff.deliver(file.data, named: file.name, app: app) {
-                app?.showToast("Couldn't open that file", detail: file.name, tone: .error)
+                app?.showToast(l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), detail: file.name, tone: .error)
             }
         }
     }

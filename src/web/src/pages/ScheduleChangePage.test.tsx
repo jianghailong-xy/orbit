@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SCHEDULE_COPY, type ScheduleChangeOpening } from '@orbit/shared';
+import { SCHEDULE_COPY, t, type ScheduleChangeOpening } from '@orbit/shared';
 
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), api: vi.fn() }));
 const { api } = await import('../api');
@@ -90,7 +90,7 @@ describe('Change…', () => {
     const opening = host.querySelector('[data-schedule-change-opening]')!;
     expect(opening.textContent).toContain('What should change about Codex stable check? This is what it does now:');
     expect([...opening.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Does', 'When', 'Runs in', 'May', 'Costs']);
-    expect(opening.textContent).toContain(T.tail);
+    expect(opening.textContent).toContain(t(T.tail));
     expect(host.querySelector('textarea')!.getAttribute('placeholder')).toBe('Say what to change…');
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
   });

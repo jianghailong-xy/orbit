@@ -1,6 +1,5 @@
 package io.orbitd.android.auth
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -73,7 +72,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -94,9 +92,13 @@ import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SignOutReason
+import io.orbitd.android.core.i18n.generated.Auth
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.InvalidServerAddress
 import io.orbitd.android.core.net.ServerAddress
 import io.orbitd.android.core.protocol.SignInMethods
+import io.orbitd.android.i18n.LocalOrbitL10n
 
 /** The server the login page is on until another is remembered or chosen (iOS AppModel.defaultInstance, fdeb033ad). */
 internal const val DEFAULT_INSTANCE = "orbitd.io"
@@ -129,16 +131,17 @@ fun AuthScreen(
     continueWithGoogle: (String) -> Unit,
     showBuildInformation: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     when (state) {
         AuthState.Restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         is AuthState.SignedIn -> key(state.handle) {
             Column {
-                Text(stringResource(R.string.signed_in), style = MaterialTheme.typography.titleLarge)
+                Text(l10n.t(Auth.signedIn), style = MaterialTheme.typography.titleLarge)
                 Text(state.user.name)
                 Text(state.user.email)
                 Text(state.handle.account.server)
-                Button(onClick = logout) { Text(stringResource(R.string.sign_out)) }
-                Button(onClick = logout) { Text(stringResource(R.string.switch_account_instance)) }
+                Button(onClick = logout) { Text(l10n.t(Auth.signOut)) }
+                Button(onClick = logout) { Text(l10n.t(Auth.switchAccountInstance)) }
             }
         }
         // One call for both, so a failed sign-in finds the form as it left it.
@@ -158,42 +161,41 @@ fun AuthScreen(
     }
 }
 
-/** The sentence each message reads as. */
-@StringRes
-internal fun AuthMessage.sentence(): Int = when (this) {
-    AuthMessage.INVALID_ADDRESS -> R.string.auth_address_error
-    AuthMessage.INVALID_CREDENTIALS -> R.string.auth_credentials_error
-    AuthMessage.TOO_MANY_ATTEMPTS -> R.string.auth_too_many_attempts
-    AuthMessage.NETWORK -> R.string.auth_network_error
-    AuthMessage.STORAGE -> R.string.auth_storage_error
-    AuthMessage.SERVER -> R.string.auth_server_error
-    AuthMessage.UNEXPECTED -> R.string.auth_unexpected_error
-    AuthMessage.GOOGLE_FAILED -> R.string.auth_google_failed
-    AuthMessage.GOOGLE_UNAVAILABLE -> R.string.auth_google_unavailable
-    AuthMessage.GOOGLE_INTERRUPTED -> R.string.auth_google_interrupted
-    AuthMessage.GOOGLE_STATE_MISMATCH -> R.string.auth_google_state_mismatch
-    AuthMessage.ACCOUNT_DISABLED -> R.string.auth_account_disabled
-    AuthMessage.SETUP_REQUIRED -> R.string.auth_setup_required
-    AuthMessage.GOOGLE_NOT_CONFIGURED -> R.string.auth_google_not_configured
-    AuthMessage.GOOGLE_RATE_LIMITED -> R.string.auth_google_rate_limited
-    AuthMessage.GOOGLE_SIGN_IN_BUSY -> R.string.auth_google_sign_in_busy
-    AuthMessage.GOOGLE_BAD_REQUEST -> R.string.auth_google_bad_request
-    AuthMessage.GOOGLE_FLOW_EXPIRED -> R.string.auth_google_flow_expired
-    AuthMessage.GOOGLE_CANCELLED -> R.string.auth_google_cancelled
-    AuthMessage.GOOGLE_EXCHANGE_FAILED -> R.string.auth_google_exchange_failed
-    AuthMessage.GOOGLE_EMAIL_UNVERIFIED -> R.string.auth_google_email_unverified
-    AuthMessage.GOOGLE_FLOW_MISMATCH -> R.string.auth_google_flow_mismatch
-    AuthMessage.GOOGLE_EMAIL_AMBIGUOUS -> R.string.auth_google_email_ambiguous
-    AuthMessage.GOOGLE_ACCOUNT_MISMATCH -> R.string.auth_google_account_mismatch
-    AuthMessage.GOOGLE_EMAIL_NOT_AUTHORITATIVE -> R.string.auth_google_email_not_authoritative
-    AuthMessage.GOOGLE_ACCOUNT_NOT_FOUND -> R.string.auth_google_account_not_found
-    AuthMessage.APPLE_NOT_CONFIGURED -> R.string.auth_apple_not_configured
-    AuthMessage.APPLE_SIGN_IN_FAILED -> R.string.auth_apple_sign_in_failed
-    AuthMessage.APPLE_EMAIL_MISSING -> R.string.auth_apple_email_missing
-    AuthMessage.APPLE_EMAIL_AMBIGUOUS -> R.string.auth_apple_email_ambiguous
-    AuthMessage.APPLE_ACCOUNT_MISMATCH -> R.string.auth_apple_account_mismatch
-    AuthMessage.APPLE_EMAIL_NOT_AUTHORITATIVE -> R.string.auth_apple_email_not_authoritative
-    AuthMessage.APPLE_ACCOUNT_NOT_FOUND -> R.string.auth_apple_account_not_found
+/** The catalog key each message reads as. */
+internal fun AuthMessage.catalogKey(): String = when (this) {
+    AuthMessage.INVALID_ADDRESS -> Auth.errorInvalidAddress
+    AuthMessage.INVALID_CREDENTIALS -> Auth.errorInvalidCredentials
+    AuthMessage.TOO_MANY_ATTEMPTS -> Auth.errorTooManyAttempts
+    AuthMessage.NETWORK -> Auth.errorNetwork
+    AuthMessage.STORAGE -> Auth.errorStorage
+    AuthMessage.SERVER -> Auth.errorServer
+    AuthMessage.UNEXPECTED -> Auth.errorUnexpected
+    AuthMessage.GOOGLE_FAILED -> Auth.errorGoogleFailed
+    AuthMessage.GOOGLE_UNAVAILABLE -> Auth.errorGoogleUnavailableAndroid
+    AuthMessage.GOOGLE_INTERRUPTED -> Auth.errorGoogleInterrupted
+    AuthMessage.GOOGLE_STATE_MISMATCH -> Auth.errorGoogleStateMismatch
+    AuthMessage.ACCOUNT_DISABLED -> Auth.errorAccountDisabled
+    AuthMessage.SETUP_REQUIRED -> Auth.errorSetupRequired
+    AuthMessage.GOOGLE_NOT_CONFIGURED -> Auth.errorGoogleNotConfigured
+    AuthMessage.GOOGLE_RATE_LIMITED -> Auth.errorGoogleRateLimited
+    AuthMessage.GOOGLE_SIGN_IN_BUSY -> Auth.errorGoogleSignInBusy
+    AuthMessage.GOOGLE_BAD_REQUEST -> Auth.errorGoogleBadRequest
+    AuthMessage.GOOGLE_FLOW_EXPIRED -> Auth.errorGoogleFlowExpired
+    AuthMessage.GOOGLE_CANCELLED -> Auth.errorGoogleCancelled
+    AuthMessage.GOOGLE_EXCHANGE_FAILED -> Auth.errorGoogleExchangeFailed
+    AuthMessage.GOOGLE_EMAIL_UNVERIFIED -> Auth.errorGoogleEmailUnverified
+    AuthMessage.GOOGLE_FLOW_MISMATCH -> Auth.errorGoogleFlowMismatch
+    AuthMessage.GOOGLE_EMAIL_AMBIGUOUS -> Auth.errorGoogleEmailAmbiguous
+    AuthMessage.GOOGLE_ACCOUNT_MISMATCH -> Auth.errorGoogleAccountMismatch
+    AuthMessage.GOOGLE_EMAIL_NOT_AUTHORITATIVE -> Auth.errorGoogleEmailNotAuthoritative
+    AuthMessage.GOOGLE_ACCOUNT_NOT_FOUND -> Auth.errorGoogleAccountNotFound
+    AuthMessage.APPLE_NOT_CONFIGURED -> Auth.errorAppleNotConfigured
+    AuthMessage.APPLE_SIGN_IN_FAILED -> Auth.errorAppleSignInFailed
+    AuthMessage.APPLE_EMAIL_MISSING -> Auth.errorAppleEmailMissing
+    AuthMessage.APPLE_EMAIL_AMBIGUOUS -> Auth.errorAppleEmailAmbiguous
+    AuthMessage.APPLE_ACCOUNT_MISMATCH -> Auth.errorAppleAccountMismatch
+    AuthMessage.APPLE_EMAIL_NOT_AUTHORITATIVE -> Auth.errorAppleEmailNotAuthoritative
+    AuthMessage.APPLE_ACCOUNT_NOT_FOUND -> Auth.errorAppleAccountNotFound
 }
 
 /**
@@ -269,6 +271,7 @@ private fun LoginPage(
         prefilled = remembered
     }
 
+    val l10n = LocalOrbitL10n.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight)
@@ -281,15 +284,15 @@ private fun LoginPage(
                 LoginHeader(compact, openServer)
                 Column(Modifier.padding(top = if (compact) 24.dp else 36.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     LoginField(
-                        label = stringResource(R.string.email), value = email, onValueChange = { email = it },
-                        placeholder = stringResource(R.string.email_placeholder), onFocusChange = focusOf("email"),
+                        label = l10n.t(Auth.email), value = email, onValueChange = { email = it },
+                        placeholder = l10n.t(Auth.emailPlaceholder), onFocusChange = focusOf("email"),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
                             keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                         keyboardActions = KeyboardActions(onNext = { focus.moveFocus(FocusDirection.Down) }),
                     )
                     LoginField(
-                        label = stringResource(R.string.password), value = password, onValueChange = { password = it },
-                        placeholder = stringResource(R.string.password_placeholder), onFocusChange = focusOf("password"),
+                        label = l10n.t(Auth.password), value = password, onValueChange = { password = it },
+                        placeholder = l10n.t(Auth.passwordPlaceholder), onFocusChange = focusOf("password"),
                         modifier = Modifier.focusRequester(passwordFocus),
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { submit() }),
@@ -297,17 +300,17 @@ private fun LoginPage(
                     ) {
                         IconButton(onClick = { showsPassword = !showsPassword }, modifier = Modifier.size(32.dp)) {
                             Icon(painterResource(if (showsPassword) R.drawable.ic_eye_slash else R.drawable.ic_eye),
-                                contentDescription = stringResource(if (showsPassword) R.string.hide_password else R.string.show_password),
+                                contentDescription = l10n.t(if (showsPassword) Auth.hidePassword else Auth.showPassword),
                                 modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     when (reason) {
-                        SignOutReason.EXPIRED -> R.string.session_expired
-                        SignOutReason.STORAGE -> R.string.auth_storage_error
+                        SignOutReason.EXPIRED -> Auth.sessionExpired
+                        SignOutReason.STORAGE -> Auth.errorStorage
                         else -> null
-                    }?.let { Text(stringResource(it), style = ProseAside, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }?.let { Text(l10n.t(it), style = ProseAside, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     message?.let {
-                        Text(stringResource(it.sentence()), Modifier.fillMaxWidth(), style = ProseAside, color = MaterialTheme.colorScheme.error)
+                        Text(l10n.t(it.catalogKey()), Modifier.fillMaxWidth(), style = ProseAside, color = MaterialTheme.colorScheme.error)
                     }
                     Button(
                         onClick = ::submit, enabled = canSubmit, shape = CircleShape,
@@ -315,10 +318,10 @@ private fun LoginPage(
                         colors = ButtonDefaults.buttonColors(containerColor = SignInBlue, contentColor = Color.White,
                             disabledContainerColor = SignInBlue.copy(alpha = 0.38f), disabledContentColor = Color.White),
                     ) {
-                        Text(stringResource(if (busy && !googleBusy) R.string.signing_in else R.string.sign_in_button), style = MaterialTheme.typography.titleMedium)
+                        Text(l10n.t(if (busy && !googleBusy) Auth.signingIn else Auth.signInButton), style = MaterialTheme.typography.titleMedium)
                     }
                     if (busy) TextButton(onClick = cancel, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                        Text(stringResource(R.string.cancel_sign_in))
+                        Text(l10n.t(Auth.cancelSignIn))
                     }
                     if (methods?.google == true) {
                         GoogleSection(enabled = !busy && !googleBusy, busy = googleBusy, signup = methods?.googleSignup == true) { continueWithGoogle(server) }
@@ -326,7 +329,7 @@ private fun LoginPage(
                 }
             }
             if (!compact) TextButton(onClick = showBuildInformation, modifier = Modifier.height(BuildLinkHeight)) {
-                Text(stringResource(R.string.build_information))
+                Text(l10n.t(Settings.buildInformation))
             }
         }
     }
@@ -338,8 +341,9 @@ private val ProseAside = TextStyle(fontSize = 16.sp, lineHeight = 21.sp)
 
 @Composable
 private fun LoginHeader(compact: Boolean, openServer: () -> Unit) {
-    val welcome = stringResource(R.string.welcome_back)
-    val subtitle = stringResource(R.string.sign_in_subtitle)
+    val l10n = LocalOrbitL10n.current
+    val welcome = l10n.t(Auth.welcomeBack)
+    val subtitle = l10n.t(Auth.signInSubtitle)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         OrbitLogo(40.dp, rings = false, openServer)
@@ -358,10 +362,11 @@ private fun LoginHeader(compact: Boolean, openServer: () -> Unit) {
 /** The app icon, which hides the server: two taps on it, or its "Change server" action, open the Server dialog. */
 @Composable
 private fun OrbitLogo(size: Dp, rings: Boolean, openServer: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val accent = MaterialTheme.colorScheme.primary
     val open by rememberUpdatedState(openServer)
-    val label = stringResource(R.string.orbit_logo)
-    val changeServer = stringResource(R.string.change_server)
+    val label = "Orbit"
+    val changeServer = l10n.t(Auth.changeServer)
     Image(
         painterResource(R.drawable.orbit_app_icon), contentDescription = null,
         modifier = Modifier
@@ -455,10 +460,11 @@ private fun LoginField(
 /** Continue with Google under the form, for a server that offers it (§8.2), and the line that says Google opens new accounts. */
 @Composable
 private fun GoogleSection(enabled: Boolean, busy: Boolean, signup: Boolean, onClick: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(Modifier.weight(1f), color = colors.outlineVariant)
-        Text(stringResource(R.string.or), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        Text(l10n.t(Auth.or), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         HorizontalDivider(Modifier.weight(1f), color = colors.outlineVariant)
     }
     // The colours Google's branding guidelines give its sign-in button on a light and on a dark page, shaped like Sign In.
@@ -476,9 +482,9 @@ private fun GoogleSection(enabled: Boolean, busy: Boolean, signup: Boolean, onCl
         if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = content, strokeWidth = 2.dp)
         else Image(painterResource(R.drawable.google_g), contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
-        Text(stringResource(R.string.continue_with_google), style = MaterialTheme.typography.titleMedium)
+        Text(l10n.t(Auth.continueWithGoogle), style = MaterialTheme.typography.titleMedium)
     }
-    if (signup) Text(stringResource(R.string.google_signup_hint), Modifier.fillMaxWidth(),
+    if (signup) Text(l10n.t(Auth.signupGoogleOnly), Modifier.fillMaxWidth(),
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
 }
 
@@ -488,6 +494,7 @@ private fun GoogleSection(enabled: Boolean, busy: Boolean, signup: Boolean, onCl
  */
 @Composable
 private fun ServerDialog(current: String, choose: (String) -> Unit, dismiss: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var draft by remember { mutableStateOf(TextFieldValue(current, TextRange(current.length))) }
     var invalid by remember { mutableStateOf(false) }
     val field = remember { FocusRequester() }
@@ -503,27 +510,27 @@ private fun ServerDialog(current: String, choose: (String) -> Unit, dismiss: () 
     }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(stringResource(R.string.server_title)) },
+        title = { Text(l10n.t(Auth.serverTitle)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 LoginField(
-                    label = stringResource(R.string.server_address), value = draft, onValueChange = { draft = it },
+                    label = l10n.t(Auth.serverAddress), value = draft, onValueChange = { draft = it },
                     placeholder = DEFAULT_INSTANCE, modifier = Modifier.focusRequester(field),
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
                         keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { save() }),
                 )
-                Text(if (invalid) stringResource(R.string.server_invalid) else stringResource(R.string.server_hint, DEFAULT_INSTANCE),
+                Text(if (invalid) l10n.t(Auth.serverInvalid) else l10n.t(Auth.serverHint, mapOf("server" to DEFAULT_INSTANCE)),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = {
                     draft = TextFieldValue(DEFAULT_INSTANCE, TextRange(DEFAULT_INSTANCE.length))
                     invalid = false
-                }) { Text(stringResource(R.string.server_reset, DEFAULT_INSTANCE)) }
+                }) { Text(l10n.t(Auth.serverReset, mapOf("server" to DEFAULT_INSTANCE))) }
                 LaunchedEffect(Unit) { field.requestFocus() }
             }
         },
-        confirmButton = { TextButton(onClick = ::save) { Text(stringResource(R.string.save)) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { TextButton(onClick = ::save) { Text(l10n.t(Common.save)) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(l10n.t(Common.cancel)) } },
     )
 }

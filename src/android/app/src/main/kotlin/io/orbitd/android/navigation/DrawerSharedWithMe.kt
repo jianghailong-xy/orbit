@@ -31,6 +31,7 @@ import io.orbitd.android.core.guests.GuestSessionSummary
 import io.orbitd.android.core.guests.SharedWithMe
 import io.orbitd.android.core.guests.guestSessions
 import io.orbitd.android.directory.directoryError
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.toast.OrbitToasts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -117,6 +118,7 @@ private fun SharedWithMeRow(session: GuestSessionSummary, selected: Boolean, lin
  * leave keeps the row and says why in the dialog. */
 @Composable
 private fun LeaveDialog(session: GuestSessionSummary, dismiss: () -> Unit, leave: suspend () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -134,7 +136,7 @@ private fun LeaveDialog(session: GuestSessionSummary, dismiss: () -> Unit, leave
                 scope.launch {
                     try { leave(); dismiss() }
                     catch (cancel: CancellationException) { throw cancel }
-                    catch (failure: Exception) { error = directoryError(failure) }
+                    catch (failure: Exception) { error = directoryError(failure, l10n) }
                     finally { busy = false }
                 }
             }) { Text(SharedWithMeCopy.LEAVE_CONFIRM, color = MaterialTheme.colorScheme.error) }

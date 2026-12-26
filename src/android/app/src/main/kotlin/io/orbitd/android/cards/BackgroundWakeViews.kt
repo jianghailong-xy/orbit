@@ -20,6 +20,11 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.cards.SpanWords
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
 
@@ -50,16 +55,17 @@ internal fun BackgroundWakeLine(wake: JsonObject, ts: String?, steerState: Strin
     var open by rememberSaveable(wake.toString()) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val label = MaterialTheme.typography.bodySmall
+    val l10n = LocalOrbitL10n.current
     val mark = @Composable { Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(14.dp), tint = secondary) }
-    val title = @Composable { Text(BackgroundWakeCard.title, style = label, color = secondary, maxLines = 1) }
+    val title = @Composable { Text(l10n.t(BackgroundWakeCard.title), style = label, color = secondary, maxLines = 1) }
     val name = BackgroundWakeCard.lineName(wake)
     val nameText = @Composable { modifier: Modifier ->
         name?.let { Text(it, modifier, style = label, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f), maxLines = 1,
             overflow = TextOverflow.Ellipsis) }
     }
     val closing = @Composable {
-        ts?.let { BackgroundWakeCard.relative(it) }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1) }
-        Text(BackgroundWakeCard.details, Modifier.testTag("wake-details-label"), style = MaterialTheme.typography.labelSmall,
+        ts?.let { BackgroundWakeCard.relative(it) }?.let { Text(SpanWords.ago(it, l10n), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1) }
+        Text(l10n.t(BackgroundWakeCard.details), Modifier.testTag("wake-details-label"), style = MaterialTheme.typography.labelSmall,
             color = secondary, maxLines = 1)
         Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(12.dp).rotate(if (open) 90f else 0f), tint = secondary.copy(alpha = 0.6f))
     }
@@ -81,7 +87,7 @@ internal fun BackgroundWakeLine(wake: JsonObject, ts: String?, steerState: Strin
                 }
             })
         if (open) WakeFold(wake)
-        if (undelivered) Text(BackgroundWakeCard.undelivered, Modifier.padding(start = 20.dp), style = MaterialTheme.typography.labelSmall,
+        if (undelivered) Text(l10n.t(BackgroundWakeCard.undelivered), Modifier.padding(start = 20.dp), style = MaterialTheme.typography.labelSmall,
             color = LocalOrbitColors.current.needsYou)
         steerState?.let { Text(it, Modifier.padding(start = 20.dp).testTag("background-wake:steer"), style = MaterialTheme.typography.labelSmall, color = secondary) }
         onCancelQueued?.let { cancel -> QueuedFoot(Modifier.padding(start = 20.dp), cancel) }
@@ -96,7 +102,7 @@ internal val LocalQueuedHeld = staticCompositionLocalOf<(@Composable () -> Unit)
 
 /** The word a queued turn's line opens with, or, where its runner's update holds it, the tag that says so ([LocalQueuedHeld]). */
 @Composable
-internal fun QueuedWord(label: String = "Queued", color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+internal fun QueuedWord(label: String = LocalOrbitL10n.current.t(Projects.projectQueued), color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     val held = LocalQueuedHeld.current
     if (held != null) held() else Text(label, style = MaterialTheme.typography.labelSmall, color = color)
 }
@@ -106,7 +112,7 @@ internal fun QueuedWord(label: String = "Queued", color: androidx.compose.ui.gra
 internal fun QueuedFoot(modifier: Modifier = Modifier, cancel: () -> Unit) {
     Row(modifier.testTag("queued-foot"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         QueuedWord()
-        TextButton(onClick = cancel, Modifier.testTag("queued-foot:cancel")) { Text("Cancel", style = MaterialTheme.typography.labelSmall) }
+        TextButton(onClick = cancel, Modifier.testTag("queued-foot:cancel")) { Text(LocalOrbitL10n.current.t(Common.cancel), style = MaterialTheme.typography.labelSmall) }
     }
 }
 
@@ -115,18 +121,19 @@ internal fun QueuedFoot(modifier: Modifier = Modifier, cancel: () -> Unit) {
 private fun WakeFold(wake: JsonObject) {
     var raw by rememberSaveable(wake.toString()) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.padding(start = 20.dp).height(IntrinsicSize.Min)) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(secondary.copy(alpha = 0.25f)))
         Column(Modifier.padding(start = 10.dp).testTag("background-wake:fold"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             BackgroundWakeCard.wakeups(wake).forEach { wakeup ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     wakeup.text("reason")?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    BackgroundWakeCard.wakeupMeta(wakeup).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondary) }
+                    BackgroundWakeCard.wakeupMeta(wakeup, l10n = l10n).takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondary) }
                     wakeup.text("prompt")?.takeIf { it.isNotEmpty() }?.let { PromptFold(it) }
                 }
             }
-            Text(BackgroundWakeCard.meta, style = MaterialTheme.typography.labelSmall, color = secondary)
-            Disclosure(BackgroundWakeCard.rawSummary, raw, "background-wake:raw") { raw = !raw }
+            Text(l10n.t(BackgroundWakeCard.meta), style = MaterialTheme.typography.labelSmall, color = secondary)
+            Disclosure(l10n.t(BackgroundWakeCard.rawSummary), raw, "background-wake:raw") { raw = !raw }
             if (raw) SelectionContainer { Text(wake.text("text").orEmpty(), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = secondary) }
         }
     }
@@ -138,8 +145,9 @@ private fun PromptFold(text: String) {
     var open by rememberSaveable(text) { mutableStateOf(false) }
     val lines = text.split("\n")
     val hidden = maxOf(0, lines.size - BackgroundWakeCard.tailLines)
+    val l10n = LocalOrbitL10n.current
     Text(if (open || hidden == 0) text else lines.take(BackgroundWakeCard.tailLines).joinToString("\n"),
         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    if (hidden > 0) Text(if (open) "Show less" else "Show $hidden more ${if (hidden == 1) "line" else "lines"}",
+    if (hidden > 0) Text(if (open) l10n.t(Common.showLess) else l10n.t(Sessions.transcriptOutputShowMore, mapOf("count" to hidden)),
         Modifier.clickable(role = Role.Button) { open = !open }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
 }

@@ -205,6 +205,7 @@ const field = (label: string): HTMLElement => {
   if (!found) throw new Error(`no ${label} field`);
   return found;
 };
+const notes = (label: string) => [...field(label).querySelectorAll('.tdp-field-note')].map((el) => el.textContent);
 const labels = () => [...panel().querySelectorAll('.tdp-field-label')].map((el) => el.textContent);
 
 /** The PATCHes the panel sent to the task, as their bodies. */
@@ -291,6 +292,38 @@ describe('the Suggested tier in Details', { timeout: 60_000 }, () => {
     expect(value?.textContent).toBe('M · Sonnet 5.5 · medium');
     expect(value?.querySelector('.tdp-hint-dot')?.classList.contains('is-m')).toBe(true);
     expect(field('Suggested').querySelector('.tdp-field-note')?.textContent).toBe(`Coordinator: ${REASON}`);
+  });
+
+  it('names the engine the suggested model runs on, and only when the server says it', async () => {
+    const options = OPTIONS.map((o) => ({ ...o, engine: 'antigravity', label: 'Claude Opus 5.5' }));
+    await mount(detail({ engine: 'antigravity', modelHintOptions: options }));
+    expect(notes('Suggested')).toEqual(['Runs on Antigravity CLI', `Coordinator: ${REASON}`]);
+  });
+
+  it('says which run stays on another engine than the pinned one, until it ends', async () => {
+    const held = { engine: 'claude', startsTaskWork: true, released: false };
+    const on = async (over: Record<string, unknown>, task: Record<string, unknown> = {}) => {
+      if (root) await act(async () => root!.unmount());
+      container?.remove();
+      await mount(detail({ engine: 'antigravity', sessions: [run(RUN_1, { ...held, ...over })], ...task }));
+      return notes('Engine');
+    };
+    const tail = 'End it to start a new run on Antigravity CLI.';
+    expect(await on({ status: 'RUNNING', phase: 'RUNNING' })).toEqual([`Run 1 stays on Claude Code. ${tail}`]);
+    const idle = { status: 'AWAITING_INPUT', phase: 'IDLE' };
+    expect(await on(idle)).toEqual([`Run 1 is paused on Claude Code. ${tail}`]);
+    // Parked, but something will wake it.
+    expect(await on({ ...idle, waitingOn: 'WAKE' })).toEqual([`Run 1 stays on Claude Code. ${tail}`]);
+    // Nothing to say: ended, a conversation about the task, the same engine, or no engine pinned.
+    expect(await on({ phase: 'IDLE', released: true })).toEqual([]);
+    expect(await on({ ...idle, startsTaskWork: false })).toEqual([]);
+    expect(await on({ ...idle, engine: 'antigravity' })).toEqual([]);
+    expect(await on(idle, { engine: null })).toEqual([]);
+  });
+
+  it('shows Start at once', async () => {
+    await mount(detail());
+    expect(labels().filter((label) => label === 'Start at')).toHaveLength(1);
   });
 
   it('reads No suggestion, with no reason line, on a task without one', async () => {

@@ -18,15 +18,9 @@ import { WikiDocRow } from '../components/WikiDocList';
 import { WikiDocFootnoteCard, WikiDocFootnoteList } from '../components/WikiDocPage';
 import { WikiWords } from '../components/WikiWords';
 import { MOBILE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
-import { WIKI_HISTORY_MAINTENANCE, WIKI_TITLE } from '../lib/wiki';
 import { wikiPlainWords, wikiSentenceGap } from '../lib/wikiArticles';
 import {
-  WIKI_DOC_COVERS,
-  WIKI_DOC_NOT_COVERED,
-  WIKI_DOC_QUESTION,
-  WIKI_DOC_WRITTEN_FOR,
-  WIKI_FOOTNOTE_KIND_LABELS,
-  WIKI_NO_DOCUMENTS,
+  wikiFootnoteKindLabel,
   wikiDocSectionAnchor,
   wikiDocTags,
   wikiDocumentCount,
@@ -37,6 +31,8 @@ import {
 } from '../lib/wikiDocs';
 import { wikiMonthDay } from '../lib/wikiReviewMode';
 import { SharedLoading, SharedUnavailable } from './SharedSessionPage';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * A wiki link's public pages (docs/share-links-design.md §10, mock share-links 09): the space's home at
@@ -48,7 +44,7 @@ import { SharedLoading, SharedUnavailable } from './SharedSessionPage';
  */
 
 /** A shared wiki is named by its space: `orbit · Wiki`. */
-const wikiCrumb = (name: string): string => `${name} · ${WIKI_TITLE}`;
+const wikiCrumb = (name: string): string => `${name} · ${currentTranslator().t('wiki.title')}`;
 const sharedRoot = (token: string): string => `/s/${encodeURIComponent(token)}`;
 const sharedDocPath = (token: string, slug: string): string => `${sharedRoot(token)}/d/${encodeURIComponent(slug)}`;
 
@@ -70,16 +66,17 @@ function usePageTitle(title: string): void {
  * a number, a title and the document's lead — and nothing the plan has that is not written yet.
  */
 export function SharedWikiHome({ token, data }: { token: string; data: { include: ShareInclude; root: SharedWiki } }) {
+  useLocale();
   const wiki = data.root;
   usePageTitle(wikiCrumb(wiki.name));
   return (
     <PublicShell crumbs={[{ label: wikiCrumb(wiki.name) }]} wide>
       <div className="share-wiki">
         <div className="wk-title-row">
-          <h1 className="page-title">{WIKI_TITLE}</h1>
+          <h1 className="page-title">{currentTranslator().t('wiki.title')}</h1>
           <span className="wk-space-tag">{wiki.name}</span>
         </div>
-        <div className="wk-home-state">{wiki.documents > 0 ? wikiDocumentCount(wiki.documents) : WIKI_NO_DOCUMENTS}</div>
+        <div className="wk-home-state">{wiki.documents > 0 ? wikiDocumentCount(wiki.documents) : currentTranslator().t('wiki.noDocuments')}</div>
         {wiki.categories.length > 0 && (
           <div className="wk-home">
             {wiki.categories.map((category) => (
@@ -112,6 +109,7 @@ export function SharedWikiHome({ token, data }: { token: string; data: { include
  * same page a dead link shows. Not counted as a view: only the home is.
  */
 export function SharedWikiDocRoute() {
+  useLocale();
   const { token = '', slug = '' } = useParams();
   const { data, isLoading, isError } = useQuery({
     queryKey: ['shared', token, 'd', slug],
@@ -131,7 +129,7 @@ function footnoteView(note: SharedWikiFootnote): WikiDocFootnoteView {
   return {
     ...note,
     checkedBy: wikiFootnoteIsRepo(note) ? 'runner' : 'server',
-    location: note.path ?? note.notePath ?? WIKI_FOOTNOTE_KIND_LABELS[note.kind],
+    location: note.path ?? note.notePath ?? wikiFootnoteKindLabel(note.kind),
     sha: null,
     recordId: null,
     charStart: null,
@@ -158,6 +156,7 @@ interface OpenNote {
  * card (a popover on a desktop, a sheet on a phone) and the app's footnote list under the text.
  */
 function SharedWikiDocument({ token, data }: { token: string; data: SharedWikiDocPage }) {
+  useLocale();
   const { doc, wiki } = data;
   const phone = useMediaQuery(MOBILE_QUERY);
   const [open, setOpen] = useState<OpenNote | null>(null);
@@ -196,7 +195,7 @@ function SharedWikiDocument({ token, data }: { token: string; data: SharedWikiDo
           <div className="t-meta wk-art-updated">
             <ClockCircleOutlined className="ic" />
             <span>
-              Updated {day} · written by {WIKI_HISTORY_MAINTENANCE}
+              {currentTranslator().t('wiki.sharedDocUpdated', { day, by: currentTranslator().t('wiki.historyMaintenance') })}
             </span>
           </div>
         )}
@@ -292,11 +291,12 @@ function blockRuns(blocks: SharedWikiDoc['sections'][number]['blocks']): Array<{
  * leaves to another document — a link to that one's page when the link opens it, its number otherwise.
  */
 function SharedWikiScope({ doc, token }: { doc: SharedWikiDoc; token: string }) {
+  useLocale();
   return (
     <div className="wk-dc-scope">
-      <div className="k">{WIKI_DOC_QUESTION}</div>
+      <div className="k">{currentTranslator().t('wiki.docQuestion')}</div>
       <div className="v q">{doc.question}</div>
-      <div className="k">{WIKI_DOC_WRITTEN_FOR}</div>
+      <div className="k">{currentTranslator().t('wiki.docWrittenFor')}</div>
       <div className="v">
         <ul>
           {doc.audience.map((line) => (
@@ -304,7 +304,7 @@ function SharedWikiScope({ doc, token }: { doc: SharedWikiDoc; token: string }) 
           ))}
         </ul>
       </div>
-      <div className="k">{WIKI_DOC_COVERS}</div>
+      <div className="k">{currentTranslator().t('wiki.docCovers')}</div>
       <div className="v">
         <ul>
           {doc.scopeIn.map((line) => (
@@ -314,7 +314,7 @@ function SharedWikiScope({ doc, token }: { doc: SharedWikiDoc; token: string }) 
       </div>
       {doc.scopeOut.length > 0 && (
         <>
-          <div className="k">{WIKI_DOC_NOT_COVERED}</div>
+          <div className="k">{currentTranslator().t('wiki.docNotCovered')}</div>
           <div className="v">
             <ul>
               {doc.scopeOut.map((out) => (
@@ -363,6 +363,7 @@ function SharedWikiSentence({
   phone: boolean;
   docSlug: string;
 }) {
+  useLocale();
   const lit = open?.at === at;
   return (
     <>
@@ -379,7 +380,7 @@ function SharedWikiSentence({
                 type="button"
                 id={i === 0 ? `wk-fnref-${n}` : undefined}
                 className={`wk-fn-n${on ? ' on' : ''}${footnote && footnote.verdict !== 'verified' ? ' x' : ''}`}
-                aria-label={`Footnote ${n}`}
+                aria-label={currentTranslator().t('wiki.footnoteAriaLabel', { n: String(n) })}
                 onClick={() => setOpen(on ? null : { at, n })}
               >
                 [{n}]

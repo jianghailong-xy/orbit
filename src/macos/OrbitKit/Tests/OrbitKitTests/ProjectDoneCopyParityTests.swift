@@ -83,223 +83,134 @@ final class ProjectDoneCopyParityTests: XCTestCase {
             .replacingOccurrences(of: "=\\s*\\n\\s*'", with: "= '", options: .regularExpression)
     }
 
-    /// Every web constant this client holds, by the web's own name. One table, so the test below can
-    /// also ask the other question: does the web declare a word this client has not got?
-    private static let declarations: [(String, String)] = [
-        ("DONE_CARD_HEADING", ProjectDone.heading),
-        ("DONE_CARD_RECORD_HEADING", ProjectDone.recordHeading),
-        ("DONE_REQUEST_STALE_HEADING", ProjectDone.staleHeading),
-        ("DONE_REQUEST_STALE_DETAIL", ProjectDone.staleDetail),
-        ("DONE_CARD_COORDINATOR_CALL", ProjectDone.coordinatorCall),
-        ("DONE_CARD_DONE_WHEN", ProjectDone.doneWhen),
-        ("DONE_CARD_WHAT_ORBIT_CANT_PROVE", ProjectDone.whatOrbitCantProve),
-        ("DONE_CARD_COORDINATOR_CHECKED", ProjectDone.coordinatorChecked),
-        ("DONE_CARD_ORBIT_CHECKED", ProjectDone.orbitChecked),
-        ("DONE_CARD_RECORD", ProjectDone.recordAsDone),
-        ("DONE_CHECK_NO_CRITERIA", ProjectDone.checkNoCriteria),
-        ("DONE_CHECK_UNMET", ProjectDone.checkUnmet),
-        ("DONE_CHECK_UNLANDED", ProjectDone.checkUnlanded),
-        ("DONE_CHECK_TASKS", ProjectDone.checkTasks),
-        ("DONE_CHECK_TASK", ProjectDone.checkTask),
-        ("DONE_CHECK_OWNER_ITEMS", ProjectDone.checkOwnerItems),
-        ("DONE_CHECK_LANDINGS", ProjectDone.checkLandings),
-        ("DONE_CHECK_DEFERRED_LANDINGS", ProjectDone.checkDeferredLandings),
-        ("DONE_CARD_FINDINGS_HEADING", ProjectDone.findingsHeading),
-        ("DONE_CARD_FINDINGS_ACCEPTED", ProjectDone.findingsAccepted),
-        ("DONE_CARD_RECORD_ANYWAY", ProjectDone.recordAsDoneAnyway),
-        ("DONE_CARD_NOT_YET", ProjectDone.notYet),
-        ("DONE_CARD_MISSING", ProjectDone.missingBeforeDone),
-        ("DONE_CARD_NOT_YET_OPTIONAL_LABEL", ProjectDone.notYetOptionalLabel),
-        ("DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER", ProjectDone.notYetOptionalPlaceholder),
-        ("DONE_CARD_NOT_YET_ESCALATED_HINT", ProjectDone.notYetEscalatedHint),
-        ("DONE_CARD_KEEP_OPEN", ProjectDone.keepProjectOpen),
-        ("DONE_CARD_CANCEL", ProjectDone.cancel),
-        ("DONE_CARD_LAND_ON_MAIN", ProjectDone.landOnMain),
-        ("DONE_CARD_ASK_COORDINATOR_LAND", ProjectDone.askCoordinatorLand),
-        ("DONE_CARD_REVIEW_AND_ACT", ProjectDone.reviewAndAct),
-        ("DONE_CARD_ESCALATED_META", ProjectDone.escalatedMeta),
-        ("DONE_CARD_OWNER_CHECK_META", ProjectDone.ownerCheckMeta),
-        ("DONE_CHECK_ON_PROJECT_BRANCH_GROUP", ProjectDone.checkOnProjectBranchGroup),
-        ("DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE", ProjectDone.checkOnProjectBranchNoMerge),
-        ("DONE_CARD_RECEIPT", ProjectDone.receipt),
-        ("DONE_CARD_GAPS_ACCEPTED", ProjectDone.gapsAccepted),
-        ("DONE_CARD_SEE_ACCEPTED", ProjectDone.seeWhatAccepted),
-        ("DONE_CARD_REOPEN", ProjectDone.reopenProject),
-        ("DONE_CARD_DERIVED_FROM", ProjectDone.derivedFrom),
-        ("DONE_CARD_DERIVED_REOPEN_HINT", ProjectDone.derivedReopenHint),
-        ("DONE_CARD_EXPLANATION", ProjectDone.recordingExplanation),
-        ("DONE_CARD_NOT_YET_HINT", ProjectDone.notYetHint),
-        ("DONE_CARD_ASKED_BY_COORDINATOR", ProjectDone.askedByCoordinator),
-        ("DONE_CARD_SHOW_ALL", ProjectDone.showAll),
-        ("DONE_CARD_SHOW_LESS", ProjectDone.showLess),
-        ("DONE_CARD_SEND_TO_COORDINATOR", ProjectDone.sendToCoordinator),
-        ("DONE_CARD_BACK", ProjectDone.back),
-        ("DONE_CARD_THIS_PROJECT_IS_DONE", ProjectDone.thisProjectIsDone),
-        ("WHY_NOT_DONE_HEADING", ProjectDone.whyHeading),
-        ("WHY_NOT_DONE_WAITING_ON_WORK", ProjectDone.waitingOnWork),
-        ("WHY_NOT_DONE_NEEDS_YOUR_CALL", ProjectDone.needsYourCall),
-        ("WHY_NOT_DONE_ON_MAIN", ProjectDone.onMain),
-        ("WHY_NOT_DONE_REVIEW", ProjectDone.reviewDoneRequest),
-        ("WHY_NOT_DONE_COORDINATOR_IS_ON_IT", ProjectDone.coordinatorIsOnIt),
-        ("WHY_NOT_DONE_ON_PROJECT_BRANCH", ProjectDone.onProjectBranch),
-        ("WHY_NOT_DONE_MERGED_OUTSIDE_ORBIT", ProjectDone.mergedOutsideOrbit),
-        ("WHY_NOT_DONE_NOTHING_TO_LAND", ProjectDone.nothingToLand),
-        ("WHY_NOT_DONE_THIS_PROJECT_IS_DONE", ProjectDone.thisProjectIsDone),
-        ("WHY_NOT_DONE_ASK_COORDINATOR", ProjectDone.askCoordinator),
-        ("WHY_NOT_DONE_WAITING_DETAIL", ProjectDone.waitingDetail),
-        ("WHY_NOT_DONE_NEEDS_CALL_DETAIL", ProjectDone.needsCallDetail),
-        ("WHY_NOT_DONE_NOT_MET_YET", ProjectDone.notMetYet),
-        ("WHY_NOT_DONE_NOT_MET_DETAIL", ProjectDone.notMetDetail),
-        ("WHY_NOT_DONE_NOT_MET", ProjectDone.notMet),
-        ("PROJECT_DONE_RECORDED_BY_YOU", ProjectDone.recordedByYou),
-        ("PROJECT_DONE_RECORDED_BY_ORBIT", ProjectDone.recordedByOrbit),
-        ("READY_TO_CLOSE", ProjectDone.readyToClose),
-        ("PROJECT_DONE_COORDINATOR_ASKED", ProjectDone.coordinatorAsked),
-        ("PROJECT_DONE_GAPS_IT_COULDNT_PROVE", ProjectDone.gapsItCouldntProve),
-        ("PROJECT_DONE_NOT_ASKED_YET", ProjectDone.notAskedYet),
-        ("PROJECT_DONE_RECORD_AS_DONE_ROW", ProjectDone.recordAsDoneRow),
-        ("DONE_DECLINE_HEADING", ProjectDone.declineHeading),
-        ("DONE_DECLINE_HINT", ProjectDone.declineHint),
-        // The done card's follow-ups (`ProjectDoneFollowUps.swift`).
-        ("MOVED_OUT_CRITERION", ProjectDone.movedOutCriterion),
-        ("MOVED_OUT_UNNUMBERED", ProjectDone.movedOutUnnumbered),
-        ("MOVED_FROM", ProjectDone.movedFrom),
-        ("MOVED_BY_YOU", ProjectDone.movedByYou),
-        ("CONFIRM_SHEET_SCREENSHOT", ProjectDone.confirmSheetScreenshot),
-        ("CONFIRM_SHEET_ATTACH", ProjectDone.confirmSheetAttach),
-        ("CONFIRM_SHEET_DROP", ProjectDone.confirmSheetDrop),
-        ("CONFIRM_SHEET_UPLOADING", ProjectDone.confirmSheetUploading),
-        ("CONFIRM_SHEET_REMOVE", ProjectDone.confirmSheetRemove),
-        ("CONFIRM_SHEET_NOT_AN_IMAGE", ProjectDone.confirmSheetNotAnImage),
-        ("CONFIRM_SHEET_NOT_UPLOADED", ProjectDone.confirmSheetNotUploaded),
-        ("CRITERION_SCREENSHOT", ProjectDone.criterionScreenshot),
-        ("CRITERION_ONE_SCREENSHOT", ProjectDone.criterionOneScreenshot),
-        ("CRITERION_SCREENSHOTS", ProjectDone.criterionScreenshots),
-        ("CRITERION_WHAT_CHANGED", ProjectDone.criterionWhatChanged),
-        ("CRITERION_HIDE_CHANGES", ProjectDone.criterionHideChanges),
-        ("CRITERION_WORDING_CONFIRMED", ProjectDone.criterionWordingConfirmed),
-        ("CRITERION_WORDING_NOW", ProjectDone.criterionWordingNow),
-        ("CRITERION_WORDING_NOT_KEPT", ProjectDone.criterionWordingNotKept),
-        ("DONE_CARD_STANDS_IN_WAY_ONE", ProjectDone.standsInWayOne),
-        ("DONE_CARD_STANDS_IN_WAY", ProjectDone.standsInWay),
-        ("DONE_CARD_FINDINGS_HEADING_ONE", ProjectDone.findingsHeadingOne),
-        ("DONE_CHECK_UNMET_OPEN_TASK", ProjectDone.checkUnmetOpenTask),
-        ("DONE_CHECK_UNMET_OPEN_TASKS", ProjectDone.checkUnmetOpenTasks),
-        ("DONE_CHECK_UNMET_NO_TASK", ProjectDone.checkUnmetNoTask),
-        ("DONE_CHECK_UNMET_UNCONFIRMED", ProjectDone.checkUnmetUnconfirmed),
-        ("DONE_CHECK_NO_BRANCH", ProjectDone.checkNoBranch),
-        ("DONE_CHECK_ON_PROJECT_BRANCH", ProjectDone.checkOnProjectBranch),
-        ("DONE_CHECK_IN_FLIGHT", ProjectDone.checkInFlight),
-        ("DONE_CHECK_NOTHING_TO_LAND", ProjectDone.checkNothingToLand),
-        ("DONE_CHECK_CODELESS", ProjectDone.checkCodeless),
-        ("DONE_CARD_OPEN", ProjectDone.cardOpen),
-        ("DONE_CARD_MOVE_TO_FOLLOW_UP", ProjectDone.moveToFollowUp),
-        ("DONE_CARD_MOVE_HINT", ProjectDone.moveHint),
-        ("DONE_CARD_ANYWAY_KEEPS", ProjectDone.anywayKeeps),
-        ("DONE_CARD_WAIT_CONFIRMATION", ProjectDone.cardWaitConfirmation),
-        ("LANDING_RAN_WITHOUT_BRANCH", ProjectDone.landingRanWithoutBranch),
-        ("LANDING_NO_CODE_TO_LAND", ProjectDone.landingNoCodeToLand),
-        ("CRITERION_MET_BY", ProjectDone.criterionMetBy),
-        ("CRITERION_MET_BY_TASKS", ProjectDone.criterionMetByTasks),
-        ("CRITERION_MET_BY_CONFIRMATION", ProjectDone.criterionMetByConfirmation),
-        ("CRITERION_MODE_TASKS", ProjectDone.criterionModeTasks),
-        ("CRITERION_MODE_TASKS_HINT", ProjectDone.criterionModeTasksHint),
-        ("CRITERION_MODE_CONFIRMATION", ProjectDone.criterionModeConfirmation),
-        ("CRITERION_MODE_CONFIRMATION_HINT", ProjectDone.criterionModeConfirmationHint),
-        ("CRITERION_MODE_NOT_CHANGED", ProjectDone.criterionModeNotChanged),
-        ("CRITERION_CONFIRMED_BY_YOU", ProjectDone.criterionConfirmedByYou),
-        ("CRITERION_CONFIRMED_BY_COORDINATOR", ProjectDone.criterionConfirmedByCoordinator),
-        ("CRITERION_CHECK_PASSED", ProjectDone.criterionCheckPassed),
-        ("CRITERION_CHECK_FAILED", ProjectDone.criterionCheckFailed),
-        ("CRITERION_CHECK_RUNNING", ProjectDone.criterionCheckRunning),
-        ("CRITERION_STALE", ProjectDone.criterionStale),
-        ("CRITERION_STALE_DETAIL", ProjectDone.criterionStaleDetail),
-        ("CRITERION_WAITS_CONFIRMATION", ProjectDone.criterionWaitsConfirmation),
-        ("CRITERION_CHECK_STARTED", ProjectDone.criterionCheckStarted),
-        ("CRITERION_PASS_NOTE", ProjectDone.criterionPassNote),
-        ("CRITERION_FAIL_NOTE", ProjectDone.criterionFailNote),
-        ("CRITERION_WHO_YOU", ProjectDone.criterionWhoYou),
-        ("CRITERION_WHO_COORDINATOR", ProjectDone.criterionWhoCoordinator),
-        ("CRITERION_WHO_CHECK", ProjectDone.criterionWhoCheck),
-        ("DONE_CHECK_ITS_WORK", ProjectDone.checkItsWork),
-        ("CRITERION_WITHDRAW", ProjectDone.criterionWithdraw),
-        ("CRITERION_VIEW_RUN", ProjectDone.criterionViewRun),
-        ("CRITERION_OPEN_CONVERSATION", ProjectDone.criterionOpenConversation),
-        ("CRITERION_CONFIRM", ProjectDone.criterionConfirm),
-        ("CRITERION_CONFIRM_AGAIN", ProjectDone.criterionConfirmAgain),
-        ("CRITERION_RUN_CHECK", ProjectDone.criterionRunCheck),
-        ("CRITERION_RUN_CHECK_AGAIN", ProjectDone.criterionRunCheckAgain),
-        ("CRITERION_ACTION_FAILED", ProjectDone.criterionActionFailed),
-        ("CONFIRM_SHEET_TITLE", ProjectDone.confirmSheetTitle),
-        ("CONFIRM_SHEET_HOW_CHECKED", ProjectDone.confirmSheetHowChecked),
-        ("CONFIRM_SHEET_WHAT_CHECKED", ProjectDone.confirmSheetWhatChecked),
-        ("CONFIRM_SHEET_OPTIONAL", ProjectDone.confirmSheetOptional),
-        ("CONFIRM_SHEET_PLACEHOLDER", ProjectDone.confirmSheetPlaceholder),
-        ("CONFIRM_SHEET_FOOTNOTE", ProjectDone.confirmSheetFootnote),
-        ("CONFIRM_SHEET_CONFIRM", ProjectDone.confirmSheetConfirm),
-        ("CONFIRM_SHEET_CANCEL", ProjectDone.confirmSheetCancel),
-        ("CONFIRM_SHEET_NOT_RECORDED", ProjectDone.confirmSheetNotRecorded),
-        ("DONE_ROW_BY_YOU", ProjectDone.rowByYou),
-        ("DONE_ROW_BY_COORDINATOR", ProjectDone.rowByCoordinator),
-        ("DONE_ROW_CHECK_PASS", ProjectDone.rowCheckPass),
-        ("DONE_ROW_CHECK_FAILED", ProjectDone.rowCheckFailed),
-        ("DONE_ROW_WAITS", ProjectDone.rowWaits),
-        ("DONE_ROW_STALE", ProjectDone.rowStale),
-        ("DONE_ROW_CHECKING", ProjectDone.rowChecking),
-        ("DONE_ROW_CONFIRMED_BY_YOU", ProjectDone.rowConfirmedByYou),
-        ("DONE_ROW_CONFIRMED_BY_COORDINATOR", ProjectDone.rowConfirmedByCoordinator),
-        ("DONE_ROW_CONFIRMED_BY_CHECK", ProjectDone.rowConfirmedByCheck),
-        ("ACCEPTANCE_STANDING_MIXED", ProjectDone.acceptanceStandingMixed),
-        ("ACCEPTANCE_NOTE_MIXED", ProjectDone.acceptanceNoteMixed),
-        ("MOVE_TITLE", ProjectDone.moveTitle),
-        ("MOVE_MOVES", ProjectDone.moveMoves),
-        ("MOVE_AND_ONE_OPEN_TASK", ProjectDone.moveAndOneOpenTask),
-        ("MOVE_AND_OPEN_TASKS", ProjectDone.moveAndOpenTasks),
-        ("MOVE_STAYS", ProjectDone.moveStays),
-        ("MOVE_KEEPS", ProjectDone.moveKeeps),
-        ("MOVE_KEEPS_ALL_MET", ProjectDone.moveKeepsAllMet),
-        ("MOVE_TO", ProjectDone.moveTo),
-        ("MOVE_NEW_PROJECT", ProjectDone.moveNewProject),
-        ("MOVE_EXISTING_PROJECT", ProjectDone.moveExistingProject),
-        ("MOVE_FOLLOW_UP_TITLE", ProjectDone.moveFollowUpTitle),
-        ("MOVE_FOLLOW_UP_GOAL", ProjectDone.moveFollowUpGoal),
-        ("MOVE_NEW_HINT", ProjectDone.moveNewHint),
-        ("MOVE_SEARCH", ProjectDone.moveSearch),
-        ("MOVE_OPEN_ONLY", ProjectDone.moveOpenOnly),
-        ("MOVE_PROJECT_TASKS", ProjectDone.moveProjectTasks),
-        ("MOVE_NO_OPEN_PROJECTS", ProjectDone.moveNoOpenProjects),
-        ("MOVE_NEXT", ProjectDone.moveNext),
-        ("MOVE_CANCEL", ProjectDone.moveCancel),
-        ("MOVE_BACK", ProjectDone.moveBack),
-        ("MOVE_CONFIRM_TITLE", ProjectDone.moveConfirmTitle),
-        ("MOVE_CONFIRM_THIS_ALL_MET", ProjectDone.moveConfirmThisAllMet),
-        ("MOVE_CONFIRM_NEW", ProjectDone.moveConfirmNew),
-        ("MOVE_CONFIRM_EXISTING", ProjectDone.moveConfirmExisting),
-        ("MOVE_CONFIRM_RECORD", ProjectDone.moveConfirmRecord),
-        ("MOVE_CONFIRM_ACTION", ProjectDone.moveConfirmAction),
-        ("MOVE_NOT_MOVED", ProjectDone.moveNotMoved),
+    /// The web files that draw the done cards' words, by the shared catalog's keys.
+    private static let webSources = [
+        words, card,
+        "src/web/src/components/ProjectAcceptanceCard.tsx",
+        "src/web/src/components/MoveCriterionDialog.tsx",
+        "src/web/src/components/ConfirmCriterionDialog.tsx",
+        "src/web/src/components/ProjectDoneDeclineRow.tsx",
+        "src/web/src/components/ProjectStaleDoneRow.tsx",
+        "src/web/src/components/ApprovalPanel.tsx",
     ]
+    /// This client's half: `ProjectDone` and its follow-ups.
+    private static let swiftSources = [
+        "src/macos/OrbitKit/Sources/OrbitKit/App/ProjectDone.swift",
+        "src/macos/OrbitKit/Sources/OrbitKit/App/ProjectDoneFollowUps.swift",
+    ]
+    /// Words only the native clients say: the web has no "Not yet…" press that can fail this way.
+    private static let nativeOnly: Set<String> = ["projects.doneNotDeclined"]
+    /// Keys `lib/projectDone.ts` draws that this client has no use for: the settlement card's own
+    /// words (this client draws no settlement card; `settlementContext` is the agent's English), and
+    /// the loading states of the web's dialog.
+    private static let webOnly: Set<String> = [
+        "projects.doneCardOpenItems", "projects.doneCriteriaLoading", "projects.doneNotLoaded",
+        "projects.doneGapChecked",
+    ]
+
+    private func keys(in source: String, pattern: String) throws -> Set<String> {
+        let regex = try NSRegularExpression(pattern: pattern)
+        return Set(regex.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap { match in
+            Range(match.range(at: 1), in: source).map { String(source[$0]) }
+        })
+    }
 
     // MARK: the words
 
-    func testEveryWordTheWebDeclaresIsThisClientsWordForWord() throws {
-        let web = try flat(Self.words)
-        for (name, value) in Self.declarations {
-            XCTAssertTrue(web.contains("export const \(name) = '\(value)';"),
-                          "\(name) drifted: the web no longer declares it as \(value.debugDescription)")
+    /// Every key this client draws the done cards with is a key the web draws them with — the same
+    /// sentence, by the same catalog entry, in every language — and every done key the web's
+    /// `projectDoneCopy` draws is held here.
+    func testTheDoneCardsSpeakByTheWebsCatalogKeys() throws {
+        let web = try Self.webSources.map { try flat($0) }.joined(separator: "\n")
+        let swift = try Self.swiftSources.map { try flat($0) }.joined(separator: "\n")
+        let held = try keys(in: swift, pattern: "OrbitL10n\\.(?:Projects|Common|Sessions)\\.([a-zA-Z0-9]+)")
+        let qualified = Set(try NSRegularExpression(pattern: "OrbitL10n\\.(Projects|Common|Sessions)\\.([a-zA-Z0-9]+)")
+            .matches(in: swift, range: NSRange(swift.startIndex..., in: swift))
+            .compactMap { match -> String? in
+                guard let ns = Range(match.range(at: 1), in: swift), let key = Range(match.range(at: 2), in: swift)
+                else { return nil }
+                return "\(swift[ns].lowercased()).\(swift[key])"
+            })
+        XCTAssertGreaterThan(held.count, 150, "no catalog keys were read from \(Self.swiftSources)")
+        for key in qualified.sorted() where !Self.nativeOnly.contains(key) {
+            XCTAssertTrue(web.contains("'\(key)'"), "the web's done cards no longer draw \(key)")
         }
-        // And the other way round: a word the web declared that this client has no counterpart for
-        // is a sentence one end says and the other does not.
-        let declared = try NSRegularExpression(pattern: "export const ([A-Z][A-Z_]*) = '")
-            .matches(in: web, range: NSRange(web.startIndex..., in: web))
-            .compactMap { Range($0.range(at: 1), in: web).map { String(web[$0]) } }
-        XCTAssertFalse(declared.isEmpty, "no declarations were read from \(Self.words)")
-        let held = Set(Self.declarations.map(\.0))
-        for name in declared {
-            XCTAssertTrue(held.contains(name),
-                          "\(Self.words) declares \(name), which this client does not hold — add it to "
-                              + "`ProjectDone` and to this table")
+        let words = try flat(Self.words)
+        let drawn = try keys(in: words, pattern: "'(projects\\.(?:done|criteriaMove|criteriaMoved|criteriaMet|criteriaMode|confirmSheet)[a-zA-Z0-9]*)'")
+        XCTAssertFalse(drawn.isEmpty, "no keys were read from \(Self.words)")
+        for key in drawn.sorted() where !Self.webOnly.contains(key) {
+            XCTAssertTrue(qualified.contains(key), "\(Self.words) draws \(key), which `ProjectDone` does not hold")
         }
+        for key in Self.nativeOnly {
+            XCTAssertFalse(web.contains("'\(key)'"), "\(key) is the web's now: drop it from nativeOnly")
+        }
+    }
+
+    /// The English words are the catalog's, unchanged.
+    func testTheEnglishWordsAreTheCatalogs() {
+        let en = OrbitL10n(.en)
+        XCTAssertEqual(ProjectDone.heading, en.t(OrbitL10n.Projects.doneCardHeading))
+        XCTAssertEqual(ProjectDone.heading, "Is this project done?")
+        XCTAssertEqual(ProjectDone.recordAsDoneAnyway, "Record as done anyway")
+        XCTAssertEqual(ProjectDone.notYet, "Not yet…")
+        XCTAssertEqual(ProjectDone.cancel, "Cancel")
+        XCTAssertEqual(ProjectDone.showAll, "Show all")
+        XCTAssertEqual(ProjectDone.provenance, "FROM ORBIT")
+        XCTAssertEqual(ProjectDone.onMain, "on main")
+        XCTAssertEqual(ProjectDone.landedOnMain, "landed on main")
+        XCTAssertEqual(ProjectDone.notDeclined, "That answer was not sent")
+        XCTAssertEqual(ProjectDone.waitingDetail, "Goes to main after the merge check — the coordinator is handling it.")
+        XCTAssertEqual(ProjectDone.settlementRule, en.t(OrbitL10n.Projects.settleRule))
+    }
+
+    /// The same cards in Simplified Chinese: every sentence is the catalog's, and none is English.
+    func testTheDoneCardsRenderInSimplifiedChinese() {
+        let zh = OrbitL10n(.zhHans)
+        let words = ProjectDone.Words(zh)
+        for (chinese, english, key) in [
+            (words.heading, ProjectDone.heading, OrbitL10n.Projects.doneCardHeading),
+            (words.recordAsDone, ProjectDone.recordAsDone, OrbitL10n.Projects.doneCardRecord),
+            (words.notYet, ProjectDone.notYet, OrbitL10n.Projects.doneCardNotYet),
+            (words.whyHeading, ProjectDone.whyHeading, OrbitL10n.Projects.doneWhyHeading),
+            (words.readyToClose, ProjectDone.readyToClose, OrbitL10n.Projects.doneReadyToClose),
+            (words.notDeclined, ProjectDone.notDeclined, OrbitL10n.Projects.doneNotDeclined),
+            (words.moveTitle, ProjectDone.moveTitle, OrbitL10n.Projects.criteriaMoveTitle),
+            (words.confirmSheetFootnote, ProjectDone.confirmSheetFootnote, OrbitL10n.Projects.confirmSheetFootnote),
+        ] {
+            XCTAssertEqual(chinese, zh.t(key))
+            XCTAssertNotEqual(chinese, english)
+        }
+        let all = ProjectDoneCounts(criteria: 4, met: 4, landed: 4, onMain: 4)
+        XCTAssertEqual(ProjectDone.tally(counts(), l10n: zh), [
+            zh.t(OrbitL10n.Projects.doneCountCriteria, ["count": "23"]),
+            zh.t(OrbitL10n.Projects.doneCountMet, ["count": "19"]),
+            zh.t(OrbitL10n.Projects.doneCountLandedOn, ["count": "17", "main": "main"]),
+            zh.t(OrbitL10n.Projects.doneCountInFlight, ["count": "1"]),
+            zh.t(OrbitL10n.Projects.doneCountMergedOutside, ["count": "2"]),
+            zh.t(OrbitL10n.Projects.doneCountNoCode, ["count": "3"]),
+            zh.t(OrbitL10n.Projects.doneCountNotMet, ["count": "4"]),
+        ].joined(separator: " · "))
+        XCTAssertNotEqual(ProjectDone.tally(counts(), l10n: zh), ProjectDone.tally(counts()))
+        XCTAssertEqual(ProjectDone.orbitCheckedLine(counts: all, confirmedAt: nil, openItems: 2, running: 0, l10n: zh),
+                       zh.t(OrbitL10n.Projects.doneOrbitCheckedLine, ["parts": .text([
+                           zh.t(OrbitL10n.Projects.doneOrbitLeadAll),
+                           zh.t(OrbitL10n.Projects.doneOrbitItemsRunning, ["count": .number(0)]),
+                           zh.t(OrbitL10n.Projects.doneOrbitOpenItems, ["count": .number(2)]),
+                       ].joined(separator: " · "))]))
+        let finding = ProjectDoneFinding(code: "DONE_CRITERION_UNSATISFIED",
+                                         criterion: .init(ordinal: 4), tasks: [.init(taskId: "t1"), .init(taskId: "t2")])
+        XCTAssertEqual(finding.line(main: "main", l10n: zh),
+                       zh.t(OrbitL10n.Projects.doneCheckUnmetOpenTasks, ["n": "4", "count": .number(2)]))
+        XCTAssertEqual(finding.line(main: "main"), "Criterion 4 is not met — 2 tasks are still open")
+        XCTAssertEqual(ProjectDone.criteriaPhrase([2, 3, 4], l10n: zh),
+                       zh.t(OrbitL10n.Projects.donePhraseMany,
+                            ["head": .text("2" + zh.t(OrbitL10n.Sessions.ownerRequestListSeparator) + "3"), "last": "4"]))
+        XCTAssertEqual(ProjectDone.moveConfirmDestination("Aurora", ordinal: 4, openTasks: 1, newProject: true, l10n: zh),
+                       zh.t(OrbitL10n.Projects.criteriaMoveConfirmNew, ["project": "Aurora", "n": "4", "count": .number(1)]))
+        XCTAssertEqual(ProjectDone.Findings([finding]).blockingHeading(zh),
+                       zh.t(OrbitL10n.Projects.doneCardStandsInWay, ["count": .number(1)]))
+        let utc = TimeZone(identifier: "UTC")!
+        XCTAssertNotEqual(ProjectDone.date("2026-10-01T01:40:12.000Z", timeZone: utc, l10n: zh), "Oct 1")
     }
 
     func testDerivedReceiptNamesTheConfirmationDate() {
@@ -310,22 +221,23 @@ final class ProjectDoneCopyParityTests: XCTestCase {
 
     func testTheWordsTheCopyObjectSpellsInlineAreThisClients() throws {
         let web = try flat(Self.words)
-        XCTAssertTrue(web.contains("noRequestMeta: '\(ProjectDone.noRequestMeta)',"),
+        XCTAssertTrue(web.contains("noRequestMeta: t('projects.doneCardNoRequestMeta'),"),
                       "the meta line of a card nobody asked for drifted")
-        XCTAssertTrue(web.contains("landedOnMain: '\(ProjectDone.landedOnMain)',"),
+        XCTAssertTrue(web.contains("landedOnMain: t('projects.doneLandedOnMain', { main: DEFAULT_MAIN_BRANCH }),"),
                       "the tally's landed-on-main words drifted")
-        XCTAssertTrue(web.contains("openItems: '\(ProjectPage.openItemsHeading)',"),
+        XCTAssertTrue(web.contains("openItems: t('projects.doneCardOpenItems'),"),
                       "the Open items heading the card's row sits under drifted")
-        XCTAssertTrue(web.contains("notMetYet: WHY_NOT_DONE_NOT_MET_YET,"))
-        XCTAssertTrue(web.contains("notMetDetail: WHY_NOT_DONE_NOT_MET_DETAIL,"))
-        XCTAssertTrue(web.contains("notMet: WHY_NOT_DONE_NOT_MET,"))
+        let en = OrbitL10n(.en)
+        XCTAssertEqual(en.t(OrbitL10n.Projects.doneCardOpenItems), ProjectPage.openItemsHeading)
+        XCTAssertTrue(web.contains("notMetYet: t('projects.doneWhyNotMetYet'),"))
+        XCTAssertTrue(web.contains("notMetDetail: t('projects.doneWhyNotMetDetail'),"))
+        XCTAssertTrue(web.contains("notMet: t('projects.doneWhyNotMet'),"))
         let card = try flat(Self.card)
-        XCTAssertTrue(card.contains("className=\"criteria-provenance\">\(ProjectDone.provenance)</span>"),
-                      "the done cards' provenance badge drifted from \(ProjectDone.provenance)")
-        XCTAssertTrue(card.contains(">\(ProjectDone.noGaps)</p>"),
-                      "the empty gaps sentence drifted from \(ProjectDone.noGaps.debugDescription)")
-        XCTAssertTrue(card.contains("title=\"\(ProjectDone.notRecorded)\""),
-                      "the refused press's title drifted from \(ProjectDone.notRecorded.debugDescription)")
+        XCTAssertTrue(card.contains("<span className=\"criteria-provenance\">{t('projects.doneFromOrbit')}</span>"),
+                      "the done cards' provenance badge drifted")
+        XCTAssertEqual(ProjectDone.provenance, en.t(OrbitL10n.Projects.doneFromOrbit))
+        XCTAssertTrue(card.contains(">{t('projects.doneGapsNone')}</p>"), "the empty gaps sentence drifted")
+        XCTAssertTrue(card.contains("title={t('projects.doneNotRecorded')}"), "the refused press's title drifted")
     }
 
     // MARK: the counts, in words
@@ -353,34 +265,38 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         let order = ProjectDone.reasonOrder.map { "  '\($0.rawValue)',\n" }.joined()
         XCTAssertTrue(web.contains("const REASON_ORDER: readonly CriterionLandingReason[] = [\n\(order)];"),
                       "the order the tallies say the reasons in drifted")
-        for reason in ProjectDone.reasonOrder where ![.nothingToLand, .noBranch, .codeless].contains(reason) {
-            XCTAssertTrue(web.contains("  \(reason.rawValue): '\(ProjectDone.reasonLabel(reason))',"),
-                          "the tally's word for \(reason.rawValue) drifted")
+        // A reason counted, by the same key at both ends.
+        let swift = try flat(Self.swiftSources[0])
+        for (reason, key) in [("IN_FLIGHT", "doneCountInFlight"), ("ON_PROJECT_BRANCH", "doneCountOnProjectBranch"),
+                              ("NOTHING_TO_LAND", "doneCountNothingToLand"), ("NO_RECEIPT", "doneCountMergedOutside"),
+                              ("NO_BRANCH", "doneCountNoBranch"), ("CODELESS", "doneCountNoCode")] {
+            XCTAssertTrue(web.contains("  \(reason): 'projects.\(key)',"), "the web's count for \(reason) drifted")
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), "ProjectDone no longer counts \(reason) by \(key)")
         }
-        XCTAssertTrue(web.contains("  NOTHING_TO_LAND: PROJECT_DONE_COPY.nothingToLand,"))
-        // The two said by the row's own words, in lower case.
-        XCTAssertTrue(web.contains("  NO_BRANCH: LANDING_RAN_WITHOUT_BRANCH.toLowerCase(),"))
-        XCTAssertTrue(web.contains("  CODELESS: LANDING_NO_CODE_TO_LAND.toLowerCase(),"))
+        XCTAssertEqual(ProjectDone.reasonLabel(.inFlight), "in flight")
+        XCTAssertEqual(ProjectDone.reasonLabel(.noReceipt), "merged outside Orbit")
         XCTAssertEqual(ProjectDone.reasonLabel(.noBranch), "ran without a branch")
         XCTAssertEqual(ProjectDone.reasonLabel(.codeless), "no code to land")
         // One row's reason, as `landingReasonLabel` says it.
-        let rows: [(CriterionLandingReason?, String)] = [
-            (.inFlight, "case 'IN_FLIGHT': return 'In flight';"),
-            (.onProjectBranch, "case 'ON_PROJECT_BRANCH': return PROJECT_DONE_COPY.onProjectBranch;"),
-            (.noReceipt, "case 'NO_RECEIPT': return PROJECT_DONE_COPY.mergedOutsideOrbit;"),
-            (.nothingToLand, "case 'NOTHING_TO_LAND': return PROJECT_DONE_COPY.nothingToLand;"),
-            (.noBranch, "case 'NO_BRANCH': return LANDING_RAN_WITHOUT_BRANCH;"),
-            (.codeless, "case 'CODELESS': return LANDING_NO_CODE_TO_LAND;"),
-            // Landed on the project's main branch, by name: main, on a project on main.
-            (nil, "default: return `\(Self.onMainBranch(ProjectDone.landingReasonLabel(nil)))`;"),
-        ]
-        for (reason, line) in rows {
+        for line in [
+            "case 'IN_FLIGHT': return t('projects.doneLandingInFlight');",
+            "case 'ON_PROJECT_BRANCH': return t('projects.doneWhyOnProjectBranch');",
+            "case 'NO_RECEIPT': return t('projects.doneWhyMergedOutsideOrbit');",
+            "case 'NOTHING_TO_LAND': return t('projects.doneWhyNothingToLand');",
+            "case 'NO_BRANCH': return t('projects.doneLandingRanWithoutBranch');",
+            "case 'CODELESS': return t('projects.doneLandingNoCodeToLand');",
+            // Landed on the project's main branch, by name.
+            "default: return t('projects.doneLandingLandedOn', { main });",
+        ] {
             XCTAssertTrue(web.contains(line), "landingReasonLabel no longer says \(line)")
         }
         XCTAssertEqual(ProjectDone.landingReasonLabel(.inFlight), "In flight")
         XCTAssertEqual(ProjectDone.landingReasonLabel(.codeless), "No code to land")
         XCTAssertEqual(ProjectDone.landingReasonLabel(.noBranch), "Ran without a branch")
         XCTAssertEqual(ProjectDone.landingReasonLabel(nil), "Landed on main")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ProjectDone.landingReasonLabel(nil, main: "trunk", l10n: zh),
+                       zh.t(OrbitL10n.Projects.doneLandingLandedOn, ["main": "trunk"]))
         XCTAssertTrue(web.contains("return reason === 'IN_FLIGHT' || reason === 'ON_PROJECT_BRANCH';"),
                       "what counts as waiting on work drifted")
         XCTAssertTrue(web.contains("return reason === 'NO_RECEIPT';"),
@@ -389,7 +305,7 @@ final class ProjectDoneCopyParityTests: XCTestCase {
 
     func testTheFourTalliesAreTheWebsSentences() throws {
         let web = try flat(Self.words)
-        // Each is rendered with sentinels, then each part is found as the web template spells it.
+        // Each is rendered with sentinels, then each part is found as the web builds it.
         XCTAssertEqual(ProjectDone.tally(counts()),
                        "23 criteria · 19 met · 17 landed on main · 1 in flight · 2 merged outside Orbit"
                            + " · 3 no code to land · 4 not met")
@@ -400,30 +316,30 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         XCTAssertEqual(ProjectDone.whyNotDoneTally(answers()),
                        "23 criteria · 13 on main · 1 in flight · 2 merged outside Orbit"
                            + " · 3 no code to land · 4 not met")
-        // Where work landed is said of the project's main branch (`landedOn(main)`, `whyNotDoneOn(main)`):
-        // this end's words, on a project on main.
-        XCTAssertTrue(web.contains("return `\(Self.onMainBranch(ProjectDone.landedOnMain))`;"),
-                      "the tally's landed-on words are no longer said of the project's main branch")
-        XCTAssertTrue(web.contains("return `\(Self.onMainBranch(ProjectDone.onMain))`;"),
-                      "the Why-not-done tally's on-main words are no longer said of the project's main branch")
+        XCTAssertTrue(web.contains("landedOnMain: t('projects.doneLandedOnMain', { main: DEFAULT_MAIN_BRANCH }),"))
+        XCTAssertTrue(web.contains("onMain: t('projects.doneWhyOnMain', { main: DEFAULT_MAIN_BRANCH }),"))
         for part in [
-            "`${counts.criteria} criteria`,\n    `${counts.met} met`,\n    `${counts.onMain} ${landedOn(main)}`,\n    ...reasonParts(counts),",
-            "`${counts.met} met`,\n    `${counts.onMain} ${landedOn(main)}`,\n    ...(onProjectBranch > 0 ? [`${onProjectBranch} ${REASON_LABELS.ON_PROJECT_BRANCH}`] : []),\n    ...(noBranch > 0 ? [`${noBranch} ${REASON_LABELS.NO_BRANCH}`] : []),\n    ...(nothing > 0 ? [`${nothing} ${PROJECT_DONE_COPY.nothingToLand}`] : []),\n    ...(notMet > 0 ? [`${notMet} ${PROJECT_DONE_COPY.notMet}`] : []),\n    ...waitPart,",
-            "...reasonParts(counts),\n    ...(notMet > 0 ? [`${notMet} ${PROJECT_DONE_COPY.notMet}`] : []),",
+            "t('projects.doneCountCriteria', { count: String(counts.criteria) }),\n    t('projects.doneCountMet', { count: String(counts.met) }),\n    t('projects.doneCountLandedOn', { count: String(counts.onMain), main }),\n    ...reasonParts(counts, t),\n    ...(notMet > 0 ? [t('projects.doneCountNotMet', { count: String(notMet) })] : []),",
+            "t('projects.doneCountMet', { count: String(counts.met) }),\n    t('projects.doneCountLandedOn', { count: String(counts.onMain), main }),\n    ...(onProjectBranch > 0 ? [t('projects.doneCountOnProjectBranch', { count: String(onProjectBranch) })] : []),\n    ...(noBranch > 0 ? [t('projects.doneCountNoBranch', { count: String(noBranch) })] : []),\n    ...(nothing > 0 ? [t('projects.doneCountNothingToLand', { count: String(nothing) })] : []),\n    ...(notMet > 0 ? [t('projects.doneCountNotMet', { count: String(notMet) })] : []),\n    ...waitPart,",
             "const notMet = Math.max(0, notMetCount(counts) - waiting);",
             "return Math.max(0, counts.criteria - counts.met);",
             "return derivedDone?.criteria.filter((criterion) => criterion.landingReason === 'IN_FLIGHT').length ?? 0;",
-            "const waitPart = waiting > 0 ? [DONE_CARD_WAIT_CONFIRMATION.replace('{n}', String(waiting))] : [];",
-            "if (!counts) return `${acceptedGaps} ${PROJECT_DONE_COPY.gapsAccepted}`;",
-            "`${counts.criteria} criteria met`,\n    `${counts.onMain} ${landedOn(main)}`,\n    `${nothingToLandCount(counts)} ${PROJECT_DONE_COPY.nothingToLand}`,\n    `${acceptedGaps} ${PROJECT_DONE_COPY.gapsAccepted}`,",
+            "const waitPart = waiting > 0 ? [t('projects.doneCardWaitConfirmation', { n: String(waiting) })] : [];",
+            "const gaps = t('projects.doneCountGapsAccepted', { count: String(acceptedGaps) });\n  if (!counts) return gaps;",
+            "t('projects.doneCountCriteriaMet', { count: String(counts.criteria) }),\n    t('projects.doneCountLandedOn', { count: String(counts.onMain), main }),\n    t('projects.doneCountNothingToLand', { count: String(nothingToLandCount(counts)) }),\n    gaps,",
             "const met = derivedDone.criteria.filter((criterion) => criterion.satisfied);\n  const notMet = derivedDone.criteria.length - met.length;",
             "met.filter((criterion) => criterion.landingReason === reason).length,",
-            "`${derivedDone.criteria.length} criteria`,\n    `${met.filter((criterion) => criterion.landingReason == null).length} ${whyNotDoneOn(main)}`,\n    ...reasonParts({ byReason }),\n    ...(notMet > 0 ? [`${notMet} ${PROJECT_DONE_COPY.notMet}`] : []),",
-            "return count > 0 ? [`${count} ${REASON_LABELS[reason]}`] : [];",
+            "t('projects.doneCountCriteria', { count: String(derivedDone.criteria.length) }),\n    t('projects.doneCountOn', { count: String(met.filter((criterion) => criterion.landingReason == null).length), main }),\n    ...reasonParts({ byReason }, t),",
+            "return count > 0 ? [t(REASON_COUNTS[reason], { count: String(count) })] : [];",
             "return (counts.byReason?.NOTHING_TO_LAND ?? 0) + (counts.byReason?.CODELESS ?? 0);",
         ] {
             XCTAssertTrue(web.contains(part), "a tally drifted: the web no longer builds \(part.debugDescription)")
         }
+        // The same tallies in Simplified Chinese are the catalog's parts.
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ProjectDone.receiptTally(nil, acceptedGaps: Self.gapCount, l10n: zh),
+                       zh.t(OrbitL10n.Projects.doneCountGapsAccepted, ["count": "7"]))
+        XCTAssertNotEqual(ProjectDone.whyNotDoneTally(answers(), l10n: zh), ProjectDone.whyNotDoneTally(answers()))
     }
 
     func testWhoRecordedItIsTheWebsSentence() throws {
@@ -434,12 +350,17 @@ final class ProjectDoneCopyParityTests: XCTestCase {
                        "recorded by Orbit")
         XCTAssertEqual(ProjectDone.provenance(doneBy: nil, acceptedGaps: 0), "recorded by Orbit")
         XCTAssertTrue(web.contains("if (project.doneBy === 'OWNER') {"))
-        XCTAssertTrue(web.contains("return `${PROJECT_DONE_COPY.recordedByYou} · ${n} ${PROJECT_DONE_COPY.gapsAccepted}`;"),
+        XCTAssertTrue(web.contains("return `${t('projects.doneProjectRecordedByYou')} · ${t('projects.doneCountGapsAccepted', { count: String(n) })}`;"),
                       "the owner's provenance drifted")
-        XCTAssertTrue(web.contains("return PROJECT_DONE_COPY.recordedByOrbit;"),
+        XCTAssertTrue(web.contains("return t('projects.doneProjectRecordedByOrbit');"),
                       "Orbit's provenance drifted")
-        // The dates beside it, in the browser's two shapes.
-        XCTAssertTrue(web.contains("toLocaleDateString('en-US', { month: 'short', day: 'numeric' })"))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ProjectDone.provenance(doneBy: .owner, acceptedGaps: Self.gapCount, l10n: zh),
+                       zh.t(OrbitL10n.Projects.doneProjectRecordedByYou) + " · "
+                           + zh.t(OrbitL10n.Projects.doneCountGapsAccepted, ["count": "7"]))
+        // The dates beside it, in the browser's two shapes (English's; another language its own order).
+        XCTAssertTrue(web.contains("const doneLocale = (language: UiLanguage): string => (language === 'en' ? 'en-US' : language);"))
+        XCTAssertTrue(web.contains("toLocaleDateString(doneLocale(language), { month: 'short', day: 'numeric' })"))
         XCTAssertTrue(web.contains("month: 'short',\n    day: 'numeric',\n    hour: '2-digit',\n    minute: '2-digit',\n    hour12: false,"))
         let utc = TimeZone(identifier: "UTC")!
         XCTAssertEqual(ProjectDone.date("2026-10-01T01:40:12.000Z", timeZone: utc), "Oct 1")
@@ -461,41 +382,41 @@ final class ProjectDoneCopyParityTests: XCTestCase {
                        "Orbit checked: every criterion is met by its work · 1 item running · 2 open items"
                            + " · criteria confirmed by you on Sep 29")
         for part in [
-            "? 'every criterion is met by its work'",
-            ": `${counts?.met ?? 0} of ${counts?.criteria ?? 0} criteria are met by their work`;",
-            "runningCount === 0 ? 'nothing running' : `${runningCount} item${runningCount === 1 ? '' : 's'} running`;",
-            "openItemsCount === 0 ? 'no open items' : `${openItemsCount} open item${openItemsCount === 1 ? '' : 's'}`;",
-            "return `${DONE_CARD_ORBIT_CHECKED}: ${lead} · ${running} · ${open}`",
-            "(confirmedAt ? ` · criteria confirmed by you on ${confirmedAt}` : '');",
+            "? t('projects.doneOrbitLeadAll')",
+            ": t('projects.doneOrbitLeadSome', { met: String(counts?.met ?? 0), total: String(counts?.criteria ?? 0) });",
+            "t('projects.doneOrbitItemsRunning', { count: runningCount }),",
+            "t('projects.doneOrbitOpenItems', { count: openItemsCount }),",
+            "return t('projects.doneOrbitCheckedLine', {",
+            "...(confirmedAt ? [t('projects.doneOrbitConfirmedOn', { date: confirmedAt })] : []),",
         ] {
             XCTAssertTrue(card.contains(part), "the Orbit checked line drifted: no \(part.debugDescription)")
         }
         // An unrequested card shows the server's findings rather than inferred criterion gaps.
         XCTAssertTrue(card.contains("doneCheck.findings.length > 0"))
-        XCTAssertTrue(card.contains("{doneFindingLine(finding, main, { confirmation: confirmationMode(finding) })}"))
+        XCTAssertTrue(card.contains("{doneFindingLine(finding, main, { confirmation: confirmationMode(finding) }, t)}"))
         XCTAssertTrue(card.contains("summarizedWarnings.lines.map((line, index) => <li key={index}>{line}</li>)"))
-        XCTAssertTrue(card.contains("PROJECT_DONE_COPY.findingsAccepted"))
+        XCTAssertTrue(card.contains(": t('projects.doneCardFindingsAccepted')}"))
         XCTAssertTrue(card.contains("acceptedGaps: doneRequest?.gaps ?? []"))
         // The section heads, the toggle, the gap's checked line and the record press.
         XCTAssertEqual(ProjectDone.doneWhenHead(Self.criteria), "Done when · 23 criteria")
-        XCTAssertTrue(card.contains("{PROJECT_DONE_COPY.doneWhen} · {criteriaCount} criteria"))
+        XCTAssertTrue(card.contains("{t('projects.doneWhenHead', { count: String(criteriaCount) })}"))
         XCTAssertEqual(ProjectDone.gapsHead(Self.gapCount), "What Orbit can’t prove · 7")
-        XCTAssertTrue(card.contains("{PROJECT_DONE_COPY.whatOrbitCantProve} · {gaps.length}"))
+        XCTAssertTrue(card.contains("{t('projects.doneGapsHead', { count: String(gaps.length) })}"))
         XCTAssertEqual(ProjectDone.showAll(Self.criteria), "Show all 23")
-        XCTAssertTrue(card.contains("{DONE_CARD_SHOW_ALL} {gaps.length}"))
-        XCTAssertTrue(card.contains("expanded ? DONE_CARD_SHOW_LESS : `${DONE_CARD_SHOW_ALL} ${criteriaCount}`"))
-        XCTAssertTrue(card.contains("<b>✓ {PROJECT_DONE_COPY.coordinatorChecked}:</b>"))
-        XCTAssertTrue(card.contains("` · evidence ${gap.evidenceRefs.join(', ')}`"))
+        XCTAssertTrue(card.contains("{t('projects.doneCardShowAll', { count: String(gaps.length) })}"))
+        XCTAssertTrue(card.contains("{expanded ? t('common.showLess') : t('projects.doneCardShowAll', { count: String(criteriaCount) })}"))
+        XCTAssertTrue(card.contains("<b>{t('projects.doneGapChecked')}</b>{' '}"))
+        XCTAssertTrue(card.contains("` · ${t('projects.doneGapEvidence', { refs: gap.evidenceRefs.join(', ') })}`"))
         XCTAssertEqual(ProjectDone.checkedLine(AcceptedGap(criterionKey: "c", coordinatorChecked: "main has it",
                                                            evidenceRefs: ["a", "b"])),
                        "main has it · evidence a, b")
-        XCTAssertTrue(card.contains("const state = doneCriterionRowState(criterion, { main });"))
+        XCTAssertTrue(card.contains("const state = doneCriterionRowState(criterion, { main }, t);"))
         // Anyway while a criterion is unmet — and, unasked, while the check found something or
         // has not answered (board 02 ⑤ H).
         XCTAssertTrue(card.contains("(counts && counts.met < counts.criteria)"))
         XCTAssertTrue(card.contains(
             "|| (!doneRequest && (!counts || !doneCheck || doneCheck.findings.length > 0))"))
-        XCTAssertTrue(card.contains("const recordLabel = isOverride ? PROJECT_DONE_COPY.recordAsDoneAnyway : DONE_CARD_RECORD;"))
+        XCTAssertTrue(card.contains("const recordLabel = isOverride ? t('projects.doneCardRecordAnyway') : t('projects.doneCardRecord');"))
         XCTAssertEqual(ProjectDone.recordLabel(counts()), ProjectDone.recordAsDoneAnyway)
         XCTAssertEqual(ProjectDone.recordLabel(all), ProjectDone.recordAsDone)
         XCTAssertEqual(ProjectDone.recordLabel(all, asked: false), ProjectDone.recordAsDoneAnyway)
@@ -506,18 +427,18 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         XCTAssertTrue(card.contains("const title = words?.title || project.title;"), "the meta line's title drifted")
         XCTAssertTrue(card.contains("{title} · {metaTail}"), "the meta line drifted")
         XCTAssertTrue(card.contains(
-            "? [PROJECT_DONE_COPY.askedByCoordinator, doneRequestWaiting(requestWaitingSince, now)].filter(Boolean).join(' · ')"),
+            "? [t('projects.doneCardAskedByCoordinator'), doneRequestWaiting(requestWaitingSince, now, t)].filter(Boolean).join(' · ')"),
                       "the asked meta line drifted")
         let words = try flat(Self.words)
-        XCTAssertTrue(words.contains("return Number.isNaN(at) ? null : `waiting ${formatSpan(now - at)}`;"),
+        XCTAssertTrue(words.contains("return Number.isNaN(at) ? null : t('projects.doneWaiting', { span: spanWords(formatSpan(now - at), t) });"),
                       "the request's age is no longer `waiting` and formatSpan")
         let now = RelativeTime.parse("2026-10-05T21:00:00.000Z")!
         XCTAssertEqual(ProjectDone.meta(projectTitle: "Aurora", asked: true,
                                         waiting: ProjectDone.requestWaiting("2026-10-05T20:56:00.000Z", now: now)),
                        "Aurora · asked by the coordinator · waiting 4m")
-        XCTAssertTrue(card.contains(": PROJECT_DONE_COPY.noRequestMeta;"), "the unasked meta line drifted")
-        XCTAssertTrue(card.contains("? PROJECT_DONE_COPY.escalatedMeta"), "the escalated meta line drifted")
-        XCTAssertTrue(card.contains("? PROJECT_DONE_COPY.ownerCheckMeta"), "the owner check meta line drifted")
+        XCTAssertTrue(card.contains(": t('projects.doneCardNoRequestMeta');"), "the unasked meta line drifted")
+        XCTAssertTrue(card.contains("? t('projects.doneCardEscalatedMeta')"), "the escalated meta line drifted")
+        XCTAssertTrue(card.contains("? t('projects.doneCardOwnerCheckMeta')"), "the owner check meta line drifted")
         XCTAssertEqual(ProjectDone.meta(projectTitle: "Aurora", asked: true, waiting: "waiting 4m"),
                        "Aurora · asked by the coordinator · waiting 4m")
         XCTAssertEqual(ProjectDone.meta(projectTitle: "Aurora", asked: true, waiting: nil),
@@ -536,15 +457,15 @@ final class ProjectDoneCopyParityTests: XCTestCase {
 
     func testTheReceiptsSentencesAreTheWebs() throws {
         let card = try flat(Self.card)
-        XCTAssertTrue(card.contains("{title} · {doneProvenance({ doneBy: receipt?.doneBy ?? project.doneBy, acceptedGaps: accepted })}"))
+        XCTAssertTrue(card.contains("{title} · {doneProvenance({ doneBy: receipt?.doneBy ?? project.doneBy, acceptedGaps: accepted }, t)}"))
         XCTAssertTrue(card.contains("{receiptDate ? ` · ${receiptDate}` : ''}"))
-        XCTAssertTrue(card.contains("? `${DONE_CARD_RECEIPT}${receiptDateTime ? ` · ${receiptDateTime}` : ''}`"),
+        XCTAssertTrue(card.contains("? `${t('projects.doneCardReceipt')}${receiptDateTime ? ` · ${receiptDateTime}` : ''}`"),
                       "the owner's receipt line drifted")
-        XCTAssertTrue(card.contains(": `${PROJECT_DONE_COPY.thisProjectIsDone} · ${PROJECT_DONE_COPY.recordedByOrbit}`}"),
+        XCTAssertTrue(card.contains(": `${t('projects.doneCardThisProjectIsDone')} · ${t('projects.doneProjectRecordedByOrbit')}`}"),
                       "Orbit's receipt line drifted")
-        XCTAssertTrue(card.contains("{projectDoneReceiptTally(counts, accepted.length, mainBranchName(project.integration?.upstreamRef))}"))
-        XCTAssertTrue(card.contains("<summary>{DONE_CARD_SEE_ACCEPTED}</summary>"))
-        XCTAssertTrue(card.contains("{DONE_CARD_REOPEN}"))
+        XCTAssertTrue(card.contains("{projectDoneReceiptTally(counts, accepted.length, mainBranchName(project.integration?.upstreamRef), t)}"))
+        XCTAssertTrue(card.contains("<summary>{t('projects.doneCardSeeAccepted')}</summary>"))
+        XCTAssertTrue(card.contains("{t('projects.doneCardReopen')}"))
 
         let utc = TimeZone(identifier: "UTC")!
         let subject = ProjectDoneSubject(title: "Aurora", status: "DONE",
@@ -573,30 +494,31 @@ final class ProjectDoneCopyParityTests: XCTestCase {
             "waiting.length > 0 && waiting.every((criterion) => criterion.landingReason === 'IN_FLIGHT');",
             "const coordinatorOnIt = onlyInFlight || (openItems?.withCoordinator?.length ?? 0) > 0;",
             "if (project.status === 'DONE' || (!hasGaps && project.derivedDone?.done === true)) {",
-            "{group(PROJECT_DONE_COPY.waitingOnWork, waiting, true)}",
-            "{group(PROJECT_DONE_COPY.needsYourCall, needsCall, false)}",
-            "<span className=\"project-why-who\">● {PROJECT_DONE_COPY.coordinatorIsOnIt}</span>",
-            "{[PROJECT_DONE_COPY.openItemsDoneRequest.toLowerCase(), doneRequestWaiting(openItems.doneRequest.waitingSince, now)].filter(Boolean).join(' · ')}",
-            "{criterion.satisfied ? landingReasonLabel(criterion.landingReason, main) : PROJECT_DONE_COPY.notMetYet}",
-            "{!criterion.satisfied\n                    ? PROJECT_DONE_COPY.notMetDetail\n                    : waitingGroup ? whyNotDoneWaitingDetail(main) : whyNotDoneNeedsCallDetail(main)}",
+            "{group(t('projects.doneWhyWaitingOnWork'), waiting, true)}",
+            "{group(t('projects.doneWhyNeedsYourCall'), needsCall, false)}",
+            "<span className=\"project-why-who\">● {t('projects.doneWhyCoordinatorIsOnIt')}</span>",
+            "{[t('projects.doneProjectCoordinatorAsked').toLowerCase(), doneRequestWaiting(openItems.doneRequest.waitingSince, now, t)].filter(Boolean).join(' · ')}",
+            "{criterion.satisfied ? landingReasonLabel(criterion.landingReason, main, t) : t('projects.doneWhyNotMetYet')}",
+            "{!criterion.satisfied\n                    ? t('projects.doneWhyNotMetDetail')\n                    : waitingGroup ? t('projects.doneWhyWaitingDetail', { main }) : t('projects.doneWhyNeedsCallDetail', { main })}",
             "{item?.ordinal ?? '•'}",
-            "{projectWhyNotDoneTally(project.derivedDone, main)}",
+            "{projectWhyNotDoneTally(project.derivedDone, main, t)}",
             "const main = mainBranchName(project.integration?.upstreamRef);",
-            "{PROJECT_DONE_COPY.reviewDoneRequest}",
+            "{t('projects.doneWhyReview')}",
             "waiting.length > 0 && !coordinatorOnIt && onAskCoordinator ?",
-            "{PROJECT_DONE_COPY.askCoordinator}",
-            "{waiting.length > 0 && coordinatorOnIt ? <span className=\"project-why-status\">{PROJECT_DONE_COPY.coordinatorIsOnIt}</span> : null}",
-            "{project.doneBy === 'OWNER' ? PROJECT_DONE_COPY.recordedByYou : PROJECT_DONE_COPY.recordedByOrbit}",
+            "{t('projects.doneWhyAskCoordinator')}",
+            "{waiting.length > 0 && coordinatorOnIt ? <span className=\"project-why-status\">{t('projects.doneWhyCoordinatorIsOnIt')}</span> : null}",
+            "{project.doneBy === 'OWNER' ? t('projects.doneProjectRecordedByYou') : t('projects.doneProjectRecordedByOrbit')}",
         ] {
             XCTAssertTrue(card.contains(part), "the Why-not-done card drifted: no \(part.debugDescription)")
         }
         // The two details say where the work goes and what the coordinator checked of the project's
         // main branch: this end's sentences, on a project on main.
         let words = try flat(Self.words)
-        for detail in [ProjectDone.waitingDetail, ProjectDone.needsCallDetail] {
-            XCTAssertTrue(words.contains("return `\(Self.onMainBranch(detail))`;"),
-                          "the web no longer says \(detail.debugDescription) of the project's main branch")
-        }
+        XCTAssertTrue(words.contains("waitingDetail: t('projects.doneWhyWaitingDetail', { main: DEFAULT_MAIN_BRANCH }),"))
+        XCTAssertTrue(words.contains("needsCallDetail: t('projects.doneWhyNeedsCallDetail', { main: DEFAULT_MAIN_BRANCH }),"))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ProjectDone.waitingDetail("trunk", l10n: zh), zh.t(OrbitL10n.Projects.doneWhyWaitingDetail, ["main": "trunk"]))
+        XCTAssertEqual(ProjectDone.needsCallDetail("trunk", l10n: zh), zh.t(OrbitL10n.Projects.doneWhyNeedsCallDetail, ["main": "trunk"]))
         XCTAssertEqual(ProjectDone.askedAside(waiting: "waiting 4m"), "the coordinator asked · waiting 4m")
         let unmet = ProjectDoneCriterion(definitionId: "c", satisfied: false, landingReason: .noReceipt)
         let met = ProjectDoneCriterion(definitionId: "c", satisfied: true, landingReason: .noReceipt)
@@ -703,17 +625,16 @@ final class ProjectDoneCopyParityTests: XCTestCase {
     /// word for word, the browser's `projectSettlementContext` builds.
     func testTheMessageTheCoordinatorIsHandedIsTheWebs() throws {
         let card = try flat(Self.card)
-        XCTAssertTrue(card.contains("export const SETTLEMENT_RULE = '\(ProjectDone.settlementRule)';"),
-                      "SETTLEMENT_RULE drifted")
+        XCTAssertEqual(ProjectDone.settlementRule, OrbitL10n(.en).t(OrbitL10n.Projects.settleRule), "the rule drifted")
         for part in [
-            "return `${SETTLEMENT_RULE} ${n === 1 ? 'One of those does not hold here.' : `${n} of those do not hold here.`}`;",
-            "const settlement = criterion.satisfied ? 'Settled' : 'Not settled';",
-            "? 'Landed'",
-            "? 'On the integration line'\n        : 'No receipt';",
+            "return t('projects.settleExplains', { rule: t('projects.settleRule'), count: withheld.length });",
+            "const settlement = criterion.satisfied ? t('projects.settleFactSettled') : t('projects.settleFactNotSettled');",
+            "? t('projects.settleFactLanded')",
+            "? t('projects.settleFactOnLine')\n        : t('projects.settleFactNoReceipt');",
             "return `${settlement} · ${landing}`;",
-            "return 'state what this project is for, as criteria the work can be measured against';",
-            "return 'finish the work each criterion is measured by, and let it settle in its own session';",
-            "return 'land the branch, or record the merge with merge_receipt where it happened outside Orbit';",
+            "return t('projects.settleClearsNoCriteria');",
+            "return t('projects.settleClearsUnsatisfied');",
+            "return t('projects.settleClearsUnlanded');",
             // One literal once the wrap is put back together.
             "`- ${words ?? criterion.definitionId} — ${settlementCriterionFacts(criterion)} (blocked by ${criterion.withheld.join(', ')})`,",
             "`About “${project.title}” — Orbit has not recorded it done. ${settlementExplains(",
@@ -746,10 +667,10 @@ final class ProjectDoneCopyParityTests: XCTestCase {
     func testTheRowsSayTheWebsWords() throws {
         let workspace = try flat(Self.workspace)
         XCTAssertTrue(workspace.contains(
-            "if (s.waitingKind === 'DONE_REQUEST') return PROJECT_DONE_COPY.readyToClose;"),
+            "if (s.waitingKind === 'DONE_REQUEST') return t('projects.doneReadyToClose');"),
                       "the web session row no longer says Ready to close for a done request")
         XCTAssertTrue(workspace.contains(
-            "if (s.waitingKind === 'RECORD_AS_DONE') return PROJECT_DONE_COPY.recordAsDoneRow;"),
+            "if (s.waitingKind === 'RECORD_AS_DONE') return t('projects.doneProjectRecordAsDoneRow');"),
                       "the web session row no longer says Record as done… for an unasked project")
         let session = { (kind: SessionWaitingKind) in
             Session(id: "s", title: "t", status: .awaitingInput, runStatus: nil, sessionState: nil,
@@ -758,10 +679,18 @@ final class ProjectDoneCopyParityTests: XCTestCase {
         }
         XCTAssertEqual(SessionHeader.waitingWord(for: session(.doneRequest)), ProjectDone.readyToClose)
         XCTAssertEqual(SessionHeader.waitingWord(for: session(.recordAsDone)), ProjectDone.recordAsDoneRow)
+        // …and in the reader's language: the row draws the done card's own words, not English.
+        let zhHeader = OrbitL10n(.zhHans)
+        XCTAssertEqual(SessionHeader.waitingWord(for: session(.doneRequest), l10n: zhHeader),
+                       ProjectDone.Words(zhHeader).readyToClose)
+        XCTAssertEqual(SessionHeader.waitingWord(for: session(.recordAsDone), l10n: zhHeader),
+                       ProjectDone.Words(zhHeader).recordAsDoneRow)
+        XCTAssertNotEqual(SessionHeader.waitingWord(for: session(.doneRequest), l10n: zhHeader),
+                          ProjectDone.readyToClose)
         // An owner request the session filed: the web row says the request kind's word (the shared
         // `ownerRequestRowWord`); with no requests listed beside the kind, both fall back, never to
         // "Waiting on you".
-        XCTAssertTrue(workspace.contains("return ownerRequestRowWord(s) ?? 'Waiting for approval';"),
+        XCTAssertTrue(workspace.contains("return t(asked ?? 'sessions.lineWaitingForApproval');"),
                       "the web session row no longer says the owner request kind's word")
         XCTAssertEqual(SessionLine.make(for: session(.ownerRequest), live: true),
                        SessionLine(text: "Waiting for approval", tone: .approval))
@@ -770,12 +699,13 @@ final class ProjectDoneCopyParityTests: XCTestCase {
 
         let items = try flat(Self.openItems)
         XCTAssertTrue(items.contains(
-            "`${PROJECT_DONE_COPY.openItemsDoneRequest} · ${row.doneRequest.gaps.length} ${PROJECT_DONE_COPY.gapsItCouldntProve}`"),
+            "`${copy.openItemsDoneRequest} · ${row.doneRequest.gaps.length} ${copy.gapsItCouldntProve}`"),
                       "the request's row on the project page drifted")
-        for part in ["{PROJECT_DONE_COPY.readyToClose}</div>", "<Tooltip content={PROJECT_DONE_COPY.heading} truncatedOnly>",
-                     "<div className=\"project-open-item-title\">{PROJECT_DONE_COPY.heading}</div>",
-                     "{PROJECT_DONE_COPY.recordAsDoneRow}", "{PROJECT_DONE_COPY.notAskedYet}</div>",
-                     "{ACTION_LABEL.REVIEW}"] {
+        XCTAssertTrue(items.contains("const copy = projectDoneCopy(t);"))
+        for part in ["{copy.readyToClose}</div>", "<Tooltip content={copy.heading} truncatedOnly>",
+                     "<div className=\"project-open-item-title\">{copy.heading}</div>",
+                     "{projectDoneCopy(t).recordAsDoneRow}", "{projectDoneCopy(t).notAskedYet}</div>",
+                     "{t(ACTION_LABEL.REVIEW)}"] {
             XCTAssertTrue(items.contains(part), "the project page's done rows drifted: no \(part.debugDescription)")
         }
         let row = ProjectOpenItemRow(itemId: "i1", kind: .unknown, title: ProjectDone.heading,
@@ -785,14 +715,17 @@ final class ProjectDoneCopyParityTests: XCTestCase {
                                                                   AcceptedGap(criterionKey: "c\($0)")
                                                               }))
         XCTAssertEqual(ProjectDone.requestRowDetail(row), "The coordinator asked · 7 gaps it couldn’t prove")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ProjectDone.requestRowDetail(row, l10n: zh),
+                       "\(zh.t(OrbitL10n.Projects.doneProjectCoordinatorAsked)) · 7 \(zh.t(OrbitL10n.Projects.doneProjectGapsItCouldntProve))")
         XCTAssertEqual(ProjectPage.actionLabel(.review), "Review")
 
         let page = try flat(Self.page)
-        XCTAssertTrue(page.contains("<span className=\"project-row-done-provenance\">{doneProvenance(p)}</span>"),
+        XCTAssertTrue(page.contains("<span className=\"project-row-done-provenance\">{doneProvenance(p, t)}</span>"),
                       "the projects list no longer says who recorded a done project")
-        XCTAssertTrue(page.contains("<span className=\"project-done-provenance\">{doneProvenance(p)}</span>"),
+        XCTAssertTrue(page.contains("<span className=\"project-done-provenance\">{doneProvenance(p, t)}</span>"),
                       "the project page no longer says who recorded it done")
-        XCTAssertTrue(page.contains("{PROJECT_DONE_COPY.readyToClose}</Badge>"),
+        XCTAssertTrue(page.contains("{projectDoneCopy(t).readyToClose}</Badge>"),
                       "the project page no longer says Ready to close beside its status")
     }
 

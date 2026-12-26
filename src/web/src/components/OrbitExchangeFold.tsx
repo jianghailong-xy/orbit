@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DownOutlined, RightOutlined } from '@ant-design/icons';
+import type { UiLanguage } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 import {
   EMPTY_TREE_LOOKUP,
   branchExchanges,
@@ -10,6 +12,7 @@ import {
   type ExchangeTreeLookup,
   type OrbitExchangeSummary,
 } from '../lib/orbitExchangeFold';
+import { dateLocales } from '../lib/timeWords';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
@@ -41,8 +44,8 @@ export const EXCHANGE_REVEAL_EVENT = 'orbit:reveal-exchange';
 
 export type ExchangeWithBody = OrbitExchangeSummary & { body: () => ReactNode };
 
-export const exchangeClock = (ts?: string): string =>
-  ts ? new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+export const exchangeClock = (ts?: string, language: UiLanguage = 'en'): string =>
+  ts ? new Date(ts).toLocaleTimeString(dateLocales(language), { hour: 'numeric', minute: '2-digit' }) : '';
 
 const contains = (ex: OrbitExchangeSummary, seq: number | null) => seq != null && seq >= ex.seq && seq <= ex.lastSeq;
 
@@ -76,6 +79,7 @@ export function OrbitExchangeSolo({ ex }: { ex: ExchangeWithBody }) {
 }
 
 function ExchangeRow({ ex, reveal, inTask }: { ex: ExchangeWithBody; reveal: number | null; inTask?: boolean }) {
+  const { resolved } = useLocale();
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (contains(ex, reveal)) setOpen(true);
@@ -100,7 +104,7 @@ function ExchangeRow({ ex, reveal, inTask }: { ex: ExchangeWithBody; reveal: num
           <span className="orbit-exchange-mark" aria-hidden="true">→</span>
           <span className="orbit-exchange-what">{what}</span>
           {ex.reply && <span className="orbit-exchange-reply">{ex.reply}</span>}
-          <span className="orbit-exchange-time">{exchangeClock(ex.ts)}</span>
+          <span className="orbit-exchange-time">{exchangeClock(ex.ts, resolved)}</span>
           <span className="orbit-exchange-caret" aria-hidden="true">{open ? <DownOutlined /> : <RightOutlined />}</span>
         </div>
       </Tooltip>
@@ -111,6 +115,7 @@ function ExchangeRow({ ex, reveal, inTask }: { ex: ExchangeWithBody; reveal: num
 
 /** Two or more exchanges in a row: one line, opening to them by task. */
 export function OrbitExchangeGroup({ exchanges }: { exchanges: ExchangeWithBody[] }) {
+  const { t, resolved } = useLocale();
   const { lookup, want } = useContext(ExchangeTreeCtx);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -121,10 +126,10 @@ export function OrbitExchangeGroup({ exchanges }: { exchanges: ExchangeWithBody[
     setOpen(true);
     setReveal(seq);
   });
-  const tree = useMemo(() => (open ? buildExchangeTree(exchanges, lookup) : null), [open, exchanges, lookup]);
+  const tree = useMemo(() => (open ? buildExchangeTree(exchanges, lookup, t) : null), [open, exchanges, lookup, t]);
   const first = exchanges[0];
   const last = exchanges[exchanges.length - 1];
-  const kinds = exchangeKinds(exchanges);
+  const kinds = exchangeKinds(exchanges, t);
   return (
     <div
       ref={ref}
@@ -146,9 +151,9 @@ export function OrbitExchangeGroup({ exchanges }: { exchanges: ExchangeWithBody[
         }}
       >
         <span className="orbit-exchange-mark" aria-hidden="true">⋯</span>
-        <span className="orbit-exchanges-count">{`${exchanges.length} Orbit updates handled`}</span>
+        <span className="orbit-exchanges-count">{t('sessions.exchangeUpdatesHandled', { count: String(exchanges.length) })}</span>
         {kinds && <span className="orbit-exchange-reply orbit-exchanges-kinds">{kinds}</span>}
-        <span className="orbit-exchange-time">{`${exchangeClock(first.ts)} – ${exchangeClock(last.ts)}`}</span>
+        <span className="orbit-exchange-time">{`${exchangeClock(first.ts, resolved)} – ${exchangeClock(last.ts, resolved)}`}</span>
         <span className="orbit-exchange-caret" aria-hidden="true">{open ? <DownOutlined /> : <RightOutlined />}</span>
       </div>
       {open && (
@@ -166,6 +171,7 @@ export function OrbitExchangeGroup({ exchanges }: { exchanges: ExchangeWithBody[
 
 /** A task in a group's tree: shut, it sums up everything beneath it; open, its own exchanges, then the tasks after it. */
 function TaskBranch({ branch, reveal }: { branch: ExchangeBranch<ExchangeWithBody>; reveal: number | null }) {
+  const { t, resolved } = useLocale();
   const [open, setOpen] = useState(false);
   const every = useMemo(() => branchExchanges(branch), [branch]);
   useEffect(() => {
@@ -175,11 +181,11 @@ function TaskBranch({ branch, reveal }: { branch: ExchangeBranch<ExchangeWithBod
   const own = branch.exchanges.length;
   const latest = open ? branch.exchanges[own - 1] : every[every.length - 1];
   const meta = open
-    ? `${own} ${own === 1 ? 'update' : 'updates'}`
+    ? t('sessions.exchangeUpdates', { count: own })
     : [
-        `${every.length} ${every.length === 1 ? 'update' : 'updates'}`,
-        below ? `${below} downstream` : null,
-        latest.reply ? `last: ${latest.reply}` : null,
+        t('sessions.exchangeUpdates', { count: every.length }),
+        below ? t('sessions.exchangeDownstream', { count: String(below) }) : null,
+        latest.reply ? t('sessions.exchangeLast', { reply: latest.reply }) : null,
       ].filter(Boolean).join(' · ');
   return (
     <div className={`orbit-branch${open ? ' is-open' : ''}`} data-task={branch.taskId ?? undefined}>
@@ -199,7 +205,7 @@ function TaskBranch({ branch, reveal }: { branch: ExchangeBranch<ExchangeWithBod
         <span className="orbit-branch-caret" aria-hidden="true">{open ? <DownOutlined /> : <RightOutlined />}</span>
         <span className="orbit-branch-title">{branch.title}</span>
         <span className="orbit-exchange-reply orbit-branch-meta">{meta}</span>
-        <span className="orbit-exchange-time">{exchangeClock(latest.ts)}</span>
+        <span className="orbit-exchange-time">{exchangeClock(latest.ts, resolved)}</span>
         {/* The slot the rows' caret takes, so a task's time lines up with its rows'. */}
         <span className="orbit-exchange-caret" aria-hidden="true" />
       </div>

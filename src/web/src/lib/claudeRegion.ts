@@ -7,11 +7,15 @@ import {
   type RunnerRegionView,
 } from '@orbit/shared';
 import { api } from '../api';
-import { CLAUDE_REGION_CHECK_FAILED, anthropicUnavailableOn } from './claudeRegionCopy';
+import { anthropicUnavailableOn } from './claudeRegionCopy';
 import { encodeId } from './idCodec';
 import { runnersQuery } from './queries';
 import { sessionRunStateOf, type SessionStateSource } from './sessionState';
 import { useToast } from './toast';
+import { useLocale } from './locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The Claude region check as the web reads it (docs/claude-region-check-contract.md). The verdict is
@@ -38,7 +42,7 @@ export const isClaudeRegionError = (error: unknown): error is string =>
 const STOPPED_SENTENCE = (() => {
   const [lead, middle, tail] = claudeRegionStoppedError('\u0000', '\u0001').split(/[\u0000\u0001]/);
   const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`^${literal(lead)}[\\s\\S]+${literal(middle)}[\\s\\S]+${literal(tail)}$`);
+  return new RegExp(`^${literal(lead)}([\\s\\S]+)${literal(middle)}([\\s\\S]+)${literal(tail)}$`);
 })();
 
 /**
@@ -47,10 +51,11 @@ const STOPPED_SENTENCE = (() => {
  * line with the raw code would only repeat it — and, for a turn stopped by a confirmed flip, which has
  * no card, the stopped sentence without its code.
  */
-export function claudeRegionErrorLine(message: string): string | null | undefined {
+export function claudeRegionErrorLine(message: string, t: TranslateFn = englishT): string | null | undefined {
   const text = message.trim();
   if (!text.startsWith(CODED)) return undefined;
-  return STOPPED_SENTENCE.test(text) ? text.slice(CODED.length) : null;
+  const stopped = STOPPED_SENTENCE.exec(text);
+  return stopped ? t('projects.regionClaudeStopped', { machine: stopped[1], region: stopped[2] }) : null;
 }
 
 /** A session the control plane holds for the region (§10, §11): in the queue, with a region refusal
@@ -63,7 +68,8 @@ export const claudeRegionHeld = (session: SessionStateSource | null | undefined)
 export const claudeRegionHeldWords = (
   session: SessionStateSource | null | undefined,
   machine: string | null | undefined,
-): string | null => (machine && claudeRegionHeld(session) ? anthropicUnavailableOn(machine) : null);
+  t: TranslateFn = englishT,
+): string | null => (machine && claudeRegionHeld(session) ? anthropicUnavailableOn(machine, t) : null);
 
 /** How long Check again keeps reading the runner while its check is on the way. */
 const CHECK_POLL_MS = 2_000;
@@ -76,6 +82,7 @@ const CHECK_WAIT_MS = 30_000;
  * offline, or too old to check, in the server's words.
  */
 export function useClaudeRegionCheckAgain(runner: { id: string; region?: RunnerRegionView | null }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const [askedAt, setAskedAt] = useState<string | null>(null);
@@ -84,7 +91,7 @@ export function useClaudeRegionCheckAgain(runner: { id: string; region?: RunnerR
   const ask = useMutation({
     mutationFn: () => api<ClaudeRegionCheckRequest>(`/runners/${encodeId(runner.id)}/region-check`, { method: 'POST' }),
     onSuccess: (answer) => setAskedAt(answer?.requestedAt ?? new Date().toISOString()),
-    onError: (e: Error) => message.error(CLAUDE_REGION_CHECK_FAILED, e.message),
+    onError: (e: Error) => message.error(t('settings.claudeRegionCheckFailed'), e.message),
   });
   useEffect(() => {
     if (askedAt === null) return undefined;

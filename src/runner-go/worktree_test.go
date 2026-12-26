@@ -187,6 +187,18 @@ func initRepo(t *testing.T) string {
 	return repo
 }
 
+func writeUnder(t *testing.T, path, rel, content string) string {
+	t.Helper()
+	file := filepath.Join(path, rel)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
 // commitFile writes content to repo/name, stages it, and commits with msg.
 func commitFile(t *testing.T, repo, name, content, msg string) {
 	t.Helper()
@@ -1993,15 +2005,9 @@ func TestWorktreeRefusesToFallBackWhenThePinCannotBeCheckedOut(t *testing.T) {
 	})
 	t.Run("git worktree add fails", func(t *testing.T) {
 		job := pinnedJob(repo, "s-add-fails", head)
-		// A non-empty directory where the checkout has to go, which `git worktree add` refuses.
-		occupied := filepath.Join(worktreesDir(), job.SessionID)
-		if err := os.MkdirAll(occupied, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(occupied, "squatter.txt"), []byte("x\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		assertRefusedWithoutCheckout(t, job, setupWorktree(job, repo), sourceRefusalWorktreeRequired)
+		// A ref D/F conflict keeps branchExists(job.Branch) false while making `git worktree add -b` fail.
+		mustGit(t, repo, "branch", job.Branch+"/conflict")
+		assertRefusedWithoutCheckout(t, job, setupWorktree(job, repo), sourceRefusalCheckoutFailed)
 		if _, err := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(job.SessionID)); err == nil {
 			t.Error("a refused checkout left its base ref behind")
 		}
@@ -2020,4 +2026,81 @@ func TestWorktreeRefusesToFallBackWhenThePinCannotBeCheckedOut(t *testing.T) {
 			t.Errorf("the workDir was created (stat err %v); a refused run writes nothing", err)
 		}
 	})
+}
+
+// A target this checkout lacks: refused unless the owner asked for it, else created from origin's
+// main and published, with the merge landing on it and main left alone.
+func TestMergeToMainCreatesMissingTarget(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	repo := initRepo(t)
+	addOriginBare(t, repo)
+	mustGit(t, repo, "checkout", "-b", "orbit/feat")
+	commitFile(t, repo, "feat.txt", "feature\n", "feat work")
+	mustGit(t, repo, "checkout", "main")
+	mainBefore := mustGit(t, repo, "rev-parse", "main")
+	req := MergeCommand{WorkDir: repo, Branch: "orbit/feat", TargetBranch: "develop", SessionID: "s-new"}
+
+	if out := mergeToMain(req); out.Status != "error" || !strings.Contains(out.Message, "not found") {
+		t.Fatalf("a missing target without CreateTarget = %q (%s), want not found", out.Status, out.Message)
+	}
+	if branchExists(repo, "develop") {
+		t.Fatal("a refused merge must not create the target")
+	}
+
+	req.CreateTarget = true
+	out := mergeToMain(req)
+	if out.Status != "merged" || out.TargetBranch != "develop" {
+		t.Fatalf("merge = %q into %q (%s)", out.Status, out.TargetBranch, out.Message)
+	}
+	mustGit(t, repo, "cat-file", "-e", "develop:feat.txt")
+	if remote := strings.Fields(mustGit(t, repo, "ls-remote", "origin", "refs/heads/develop")); len(remote) == 0 || remote[0] != out.MergedSha {
+		t.Errorf("origin's develop = %v, want %s", remote, out.MergedSha)
+	}
+	if after := mustGit(t, repo, "rev-parse", "main"); after != mainBefore {
+		t.Errorf("main moved: %s → %s", mainBefore, after)
+	}
+}
+
+// A target only origin has is used as origin has it, whoever asked.
+func TestMergeToMainUsesTargetOnlyOnOrigin(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	repo := initRepo(t)
+	addOriginBare(t, repo)
+	mustGit(t, repo, "checkout", "-b", "develop")
+	commitFile(t, repo, "dev.txt", "dev\n", "develop work")
+	mustGit(t, repo, "push", "origin", "develop")
+	mustGit(t, repo, "checkout", "main")
+	mustGit(t, repo, "branch", "-D", "develop")
+	mustGit(t, repo, "update-ref", "-d", "refs/remotes/origin/develop")
+	mustGit(t, repo, "checkout", "-b", "orbit/feat")
+	commitFile(t, repo, "feat.txt", "feature\n", "feat work")
+	mustGit(t, repo, "checkout", "main")
+
+	out := mergeToMain(MergeCommand{WorkDir: repo, Branch: "orbit/feat", TargetBranch: "develop", SessionID: "s-origin"})
+	if out.Status != "merged" {
+		t.Fatalf("merge = %q (%s)", out.Status, out.Message)
+	}
+	mustGit(t, repo, "cat-file", "-e", "origin/develop:dev.txt")
+	mustGit(t, repo, "cat-file", "-e", "origin/develop:feat.txt")
+}
+
+// With no origin the new target is a local branch; a name git or Orbit refuses creates nothing.
+func TestMergeToMainCreatesLocalTargetAndRefusesBadNames(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	repo := initRepo(t)
+	mustGit(t, repo, "checkout", "-b", "orbit/feat")
+	commitFile(t, repo, "feat.txt", "feature\n", "feat work")
+	mustGit(t, repo, "checkout", "main")
+	req := MergeCommand{WorkDir: repo, Branch: "orbit/feat", SessionID: "s-local", CreateTarget: true}
+	for _, name := range []string{"bad name", "-x", "orbit/other"} {
+		req.TargetBranch = name
+		if out := mergeToMain(req); out.Status != "error" || !strings.Contains(out.Message, "can't be used") {
+			t.Errorf("target %q = %q (%s), want refused", name, out.Status, out.Message)
+		}
+	}
+	req.TargetBranch = "develop"
+	if out := mergeToMain(req); out.Status != "merged" {
+		t.Fatalf("merge = %q (%s)", out.Status, out.Message)
+	}
+	mustGit(t, repo, "cat-file", "-e", "develop:feat.txt")
 }
