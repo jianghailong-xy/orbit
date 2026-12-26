@@ -132,6 +132,7 @@ func init() {
 		integrationPullRequestCapabilityV1,
 		landingStepSandboxCapabilityV1,
 		landingStepSandboxMountCapabilityV1,
+		landingStepSandboxKindsCapabilityV1,
 		landingFastCarryCapabilityV1,
 		sessionMergePullRequestCapabilityV1,
 		pushAsMeCapabilityV1,

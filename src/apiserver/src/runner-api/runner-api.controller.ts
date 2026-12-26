@@ -302,6 +302,7 @@ import { modelRoutingEnabled } from '../common/model-routing-switch';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
 import { claimPermissionMode, claimPermissionModeLogLine, configTurnSubstitution } from '../queue/claim-permission-mode';
 import { QueueService } from '../queue/queue.service';
+import { sessionsLastRunElsewhere } from '../queue/ran-elsewhere';
 import { approvalRequestEvent, RealtimeService, type RestatedSeqs } from '../realtime/realtime.service';
 import { PushService } from '../push/push.service';
 import { CreateTaskBatchItemDto } from '../tasks/dto';
@@ -606,7 +607,7 @@ import {
   usedRunnerEngines,
 } from '../common/runner-engines';
 import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../common/antigravity-readiness';
-import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
+import { RUNNER_OS_HEADER, withRunnerOs, withRunnerTools } from '../common/runner-platform';
 import { loginCodeRelay } from '../runners/login-code-relay';
 import { ACCOUNT_SIGN_OUT_V1, nextOwedSignOut, reportTeamSignIn } from '../runners/team-logins';
 import { readDirProbeResult } from '../runners/dir-probe';
@@ -2698,7 +2699,8 @@ export class RunnerApiController {
         // the stale snapshot could admit CURRENT_WORK that the poller now owning the lease cannot
         // acknowledge. Inbox dequeue rechecks the request header as the second fence. The OS the
         // process names rides the same snapshot (runner-platform.ts).
-        capabilities: withRunnerOs(withProviderDeclarations(reportedCapabilities ?? [], providerHeader), osHeader),
+        capabilities: withRunnerTools(
+          withRunnerOs(withProviderDeclarations(reportedCapabilities ?? [], providerHeader), osHeader), dto?.hostTools),
         capabilitiesReportedAt: new Date(),
         // What Codex rate-limit reset admission reads about the process sending this heartbeat
         // (docs/codex-rate-limit-reset-contract.md §4). Overwritten every beat, so a runner too old
@@ -5330,6 +5332,11 @@ export class RunnerApiController {
         maxSeqs.set(row.session_id, Number(row.max));
       }
     }
+    const ranElsewhere = await sessionsLastRunElsewhere(
+      this.prisma,
+      reclaimable.filter((s) => s.engine == null || s.engine === AgentProvider.CLAUDE).map((s) => s.id),
+      runner.id,
+    );
     // A legacy session may be visible to reclaim before its first claim stamps the active pair.
     // Read those pairs once per page. Reclaim is a snapshot and does not stamp them.
     const unstampedWorkspaces = [...new Set(reclaimable.flatMap(s =>
@@ -5572,6 +5579,8 @@ export class RunnerApiController {
         title: s.title,
         sessionUuid: runtime.sessionUuid,
         maxSeq: maxSeqs.get(s.id) ?? 0,
+        // cf. the claim path: a transcript the runner holds from before the session ran on another is not resumed.
+        ...(provider === AgentProvider.CLAUDE && ranElsewhere.has(s.id) ? { ranElsewhere: true } : {}),
         // cf. the claim path: a handoff its new conversation has not taken yet is seeded again.
         ...(s.seedFromRecord != null ? { seedFromRecord: sessionHandoffSeedOf(s.seedFromRecord) } : {}),
         // cf. the claim path: non-null = import PENDING, and the runner performs the import step

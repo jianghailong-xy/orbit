@@ -123,6 +123,9 @@ type HeartbeatRequest struct {
 	// for it here can only ever fail. A pointer so `false` is still sent — the control plane's
 	// NULL means "not reported", and a non-root runner has to be able to say so.
 	RunsAsRoot *bool `json:"runsAsRoot,omitempty"`
+	// HostTools is, for each tool looked for, whether this machine's login shell has it (host_tools.go). Omitted until
+	// the first lookup ends.
+	HostTools map[string]bool `json:"hostTools,omitempty"`
 	// Resources is the machine's CPU, memory and disk now (machine_resources.go), sent on every beat
 	// by a runner that declares machine-resources/v1.
 	Resources *MachineResources `json:"resources,omitempty"`
@@ -971,6 +974,8 @@ type IntegrationShellStepSpec struct {
 
 // IntegrationShellStepSandbox is a SHELL step's sandbox as the plan asked for it (§6.4.1).
 type IntegrationShellStepSandbox struct {
+	// Kind is "" for Linux, or "macos" or "windows" (landing_step_sandbox_guest.go), which take none of the fields below.
+	Kind  string   `json:"kind,omitempty"`
 	Image string   `json:"image,omitempty"`
 	CPU   *float64 `json:"cpu,omitempty"`
 	// Tree is how the candidate's tree reaches the sandbox: "" or "copy" copies it into /work, "mount" serves this
@@ -1469,6 +1474,9 @@ type MergeCommand struct {
 	// TargetBranch is the branch to merge INTO. Empty → auto-detect main, else master (the
 	// original behavior); set when the user picked a target from the status bar's dropdown.
 	TargetBranch string `json:"targetBranch,omitempty"`
+	// CreateTarget: the owner asked for a target this repository did not report, so a TargetBranch
+	// that is neither here nor on origin is created from main (see ensureMergeTarget).
+	CreateTarget bool `json:"createTarget,omitempty"`
 	// BaseSha is the commit the session's branch forked from, as the control plane recorded it
 	// at /complete. The merge replays from here so it carries only the session's own commits
 	// (see replayAnchor); the local base ref is gone by then for a torn-down checkout. Empty on
@@ -1854,6 +1862,9 @@ type ClaimedSession struct {
 	// A fresh process CAS-takes it over before it may activate an inbox generation.
 	LeaseOwner string `json:"leaseOwner,omitempty"`
 	MaxSeq     int    `json:"maxSeq"`
+	// RanElsewhere: the newest messages of this Claude session were stored by another runner, so a transcript
+	// here from an earlier stay lacks them (noteConversationRanElsewhere).
+	RanElsewhere bool `json:"ranElsewhere,omitempty"`
 	// Resume marks a session revived from an ended state: like a reclaim, claude's
 	// session already exists, so even the first spawn must --resume. Server-set.
 	Resume bool `json:"resume"`
@@ -2175,6 +2186,8 @@ type ReclaimSession struct {
 	RuntimeSessionID string `json:"runtimeSessionId,omitempty"`
 	LeaseOwner       string `json:"leaseOwner,omitempty"`
 	MaxSeq           int    `json:"maxSeq"`
+	// RanElsewhere, cf. ClaimedSession.RanElsewhere.
+	RanElsewhere bool `json:"ranElsewhere,omitempty"`
 	// ImportSourceCwd, cf. ClaimedSession.ImportSourceCwd: non-nil only while a transcript
 	// import is unfinished, and it names the cwd the runner locates the transcript from.
 	ImportSourceCwd *string `json:"importSourceCwd,omitempty"`

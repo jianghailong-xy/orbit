@@ -7,8 +7,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -36,7 +38,8 @@ ip) echo 192.168.64.2 ;;
 clone) echo "prune ${TART_NO_AUTO_PRUNE-on}" >> "$TART_HOME/calls"; mkdir -p "$TART_HOME/vms/$3"; at="$TART_HOME/cache/OCIs/$(echo "${2%@*}" | sed s/:/%3A/)"
   mkdir -p "$at/sha256:real"; [ "${2#*@}" = sha256:real ] || ln -s sha256:real "$at/${2#*@}" ;;
 exec) shift; [ "$1" = -i ] && { interactive=1; shift; }; shift
-  for a; do shift; [ "$a" = /usr/local/bin/orbit-mac-agent ] && a="$TART_HOME/agent"; set -- "$@" "$a"; done
+  for a; do shift; [ "$a" = /usr/local/bin/orbit-mac-agent ] && a="$TART_HOME/agent"
+    a=$(printf %s "$a" | sed "s#/usr/bin/osascript#$TART_HOME/osascript#; s#/usr/bin/stat#$TART_HOME/stat#; s#/usr/sbin/screencapture#$TART_HOME/screencapture#"); set -- "$@" "$a"; done
   [ -n "$interactive" ] || exec "$@" </dev/null
   # As Tart's guest agent: it passes stdin on, and a command that exits before the end of it fails, whatever its own code.
   at=$(mktemp -d "$TART_HOME/exec.XXXXXX"); mkfifo "$at/in"; exec 3<&0
@@ -56,9 +59,25 @@ check-network) echo '{"ok":true}' ;;
 screenshot) [ ! -e "$TART_HOME/screenshot-fails" ] || { echo 'capture could not create an image' >&2; echo 'the screenshot failed' >&2; exit 125; }
   echo 'it may be incomplete' >&2; printf '\211PNG\r\n\032\nrest' ;;
 attach) sleep 600 ;;
-status) echo '{"utc":"2026-12-25T00:00:00Z"}' ;;
+status) [ ! -e "$TART_HOME/status-hangs" ] || { echo $$ >> "$TART_HOME/hung"; exec sleep 600; }
+  echo '{"utc":"2026-12-25T00:00:00Z"}' ;;
 esac
 `
+
+// These are macOS's own in a guest without a main display, once a test has written what awaitDesktop prints there. The restore was
+// 5 s ago, or as long as a test has written.
+const (
+	fakeOsascript = `#!/bin/sh
+case $5 in -*) echo 'illegal option' >&2; exit 2 ;; esac
+echo "$5" > "$TART_HOME/left"; cat "$TART_HOME/no-main-display" 2>/dev/null; exit 0
+`
+	fakeStat          = "#!/bin/sh\necho $(($(date +%s) - $(cat \"$TART_HOME/restored-ago\" 2>/dev/null || echo 5)))\n"
+	fakeScreencapture = `#!/bin/sh
+[ "$1 $2 $3 $4 $5" = "-x -t png -D 1" ] || exit 9
+[ ! -e "$TART_HOME/screenshot-fails" ] || { echo 'could not create image from display' >&2; exit 1; }
+printf '\211PNG\r\n\032\nactive' > "$6"
+`
+)
 
 const fakeFilterScript = `#!/bin/sh
 shift; [ -e "$TART_HOME/filter-fails" ] && exit 99
@@ -89,6 +108,9 @@ func newFakeTart(t *testing.T) *fakeTart {
 	execBin := write("tart-exec", strings.ReplaceAll(fakeTartScript, "VERSION", TartExecVersion))
 	filter := write("filter", fakeFilterScript)
 	write("agent", fakeAgentScript)
+	write("osascript", fakeOsascript)
+	write("stat", fakeStat)
+	write("screencapture", fakeScreencapture)
 	if _, err := NewTart(context.Background(), execBin, execBin, filter, home); err == nil || !strings.Contains(err.Error(), "not the pinned 2.43.0") {
 		t.Fatalf("another version was taken: %v", err)
 	}
@@ -331,6 +353,41 @@ func TestTartExec(t *testing.T) {
 	}
 }
 
+// The published image's agent cannot capture in a guest without a main display, so the driver does.
+func TestTartScreenshotWithoutMainDisplay(t *testing.T) {
+	t.Parallel()
+	f, ctx := newFakeTart(t), context.Background()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(f.home, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		state, ago string // what awaitDesktop prints, and the seconds since the restore
+		left       string // the seconds it may wait
+		note       bool
+	}{{"whole", "5", "15 14", false}, {"late", "5", "15 14", true}, {"whole", "3600", "0", false}, {"whole", "-3600", "0", false}} {
+		write("no-main-display", c.state+"\n")
+		write("restored-ago", c.ago)
+		var errw bytes.Buffer
+		png, err := f.Screenshot(ctx, "m1", &errw)
+		if err != nil || !bytes.HasPrefix(png, pngMagic) || !bytes.HasSuffix(png, []byte("active")) {
+			t.Errorf("%+v: %q, %v", c, png, err)
+		}
+		if strings.Contains(errw.String(), "may be incomplete") != c.note || !c.note && errw.Len() > 0 {
+			t.Errorf("%+v: stderr %q", c, errw.String())
+		}
+		if b, _ := os.ReadFile(filepath.Join(f.home, "left")); !strings.Contains(c.left, strings.TrimSpace(string(b))) {
+			t.Errorf("%+v: it may wait for %q s", c, b)
+		}
+	}
+	write("no-main-display", "whole\n")
+	write("screenshot-fails", "")
+	if _, err := f.Screenshot(ctx, "m1", nil); err == nil || err.Error() != "the guest's screencapture exited 1: could not create image from display" {
+		t.Errorf("the capture's own error did not reach the client: %v", err)
+	}
+}
+
 // Tart's guest agent can fail a command that worked when it exits before the end of its stdin. So a call without input has
 // no stdin, and one with input exits after its end.
 func TestTartExecStdinEnd(t *testing.T) {
@@ -359,6 +416,36 @@ func TestTartExecStdinEnd(t *testing.T) {
 		if code != 3 || err != nil || out.String() != "hello" || errw.String() != "partial" {
 			t.Errorf("%s stdin: code %d, %v, out %q, err %q", name, code, err, out.String(), errw.String())
 		}
+	}
+}
+
+// A status that runs into its limit, or whose machine ends, takes its process with it.
+func TestTartHungStatus(t *testing.T) {
+	t.Parallel()
+	f := newFakeTart(t)
+	if err := os.WriteFile(filepath.Join(f.home, "status-hangs"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := NewHost(f.Tart, "", Clean{}, f.home, log.New(io.Discard, "", 0))
+	h.HeartbeatEvery, h.AnswerLimit, h.SilenceLimit = 20*time.Millisecond, 500*time.Millisecond, 1200*time.Millisecond
+	p := f.start(t, "m1")
+	m := &Machine{h: h, name: "m1"}
+	if got := m.watchUntil(context.Background(), p); got == nil || got.Reason != AgentOffline {
+		t.Fatalf("a silent guest: %v", got)
+	}
+	time.Sleep(300 * time.Millisecond) // the last one is killed as the watch ends
+	b, _ := os.ReadFile(filepath.Join(f.home, "hung"))
+	pids := strings.Fields(string(b))
+	if len(pids) < 2 {
+		t.Fatalf("%d statuses were asked", len(pids))
+	}
+	for _, s := range pids {
+		if pid, _ := strconv.Atoi(s); syscall.Kill(pid, 0) == nil {
+			t.Errorf("the status's process %s is left", s)
+		}
+	}
+	if err := f.Stop(context.Background(), "m1"); err != nil {
+		t.Error(err)
 	}
 }
 

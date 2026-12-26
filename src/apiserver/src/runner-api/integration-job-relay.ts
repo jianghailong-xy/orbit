@@ -24,6 +24,7 @@ import {
   INTEGRATION_PULL_REQUEST_CAPABILITY,
   LANDING_FAST_CARRY_CAPABILITY,
   LANDING_STEP_SANDBOX_CAPABILITY,
+  LANDING_STEP_SANDBOX_KINDS_CAPABILITY,
   LANDING_STEP_SANDBOX_MOUNT_CAPABILITY,
   PUSH_AS_ME_CAPABILITY,
   type ShellStepSandboxSpec,
@@ -505,9 +506,10 @@ export async function dispatchIntegrationJobs(
   };
   const runsSandboxSteps = heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true;
   const mountsSandboxSteps = heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_MOUNT_CAPABILITY) === true;
+  const runsSandboxKinds = heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_KINDS_CAPABILITY) === true;
   const tryClaimWork = (lane: ClaimLane) =>
     claimOne(prisma, heartbeat.runnerId, leaseOwner, taken, landsAutomatically,
-      progressProtocol, runsSandboxSteps, mountsSandboxSteps, lane)
+      progressProtocol, runsSandboxSteps, mountsSandboxSteps, lane, runsSandboxKinds)
       .catch((error) => {
         // A lost race against another runner's claim surfaces as the partial unique index. It is
         // the index doing its job, not an incident: the next beat looks again.
@@ -1030,6 +1032,8 @@ async function claimOne(
   mountsSandboxSteps = false,
   /** Restrict claiming to fast-lane kinds, normal/heavy kinds, or both (fast-lane prioritized first). */
   lane: ClaimLane = 'ALL',
+  /** The process declared LANDING_STEP_SANDBOX_KINDS_CAPABILITY: it may be handed a macOS or Windows one. */
+  runsSandboxKinds = false,
 ): Promise<ClaimedRow | null> {
   const staleBefore = new Date(Date.now() - INTEGRATION_CLAIM_STALE_MS);
   const fastLaneKinds: string[] = [...FAST_LANE_INTEGRATION_JOB_KINDS];
@@ -1093,6 +1097,11 @@ async function claimOne(
               SELECT 1 FROM "project_landing_plan_step" ps
                WHERE ps."integration_job_id" = c."id"
                  AND ps."spec" -> 'sandbox' ->> 'tree' = 'mount'))
+         -- And a macOS or Windows one only to a process that knows the kind: an older runner would treat it as Linux.
+         AND (c."kind" <> 'LANDING_STEP_SHELL' OR ${runsSandboxKinds}::boolean OR NOT EXISTS (
+              SELECT 1 FROM "project_landing_plan_step" ps
+               WHERE ps."integration_job_id" = c."id"
+                 AND ps."spec" -> 'sandbox' ->> 'kind' IS NOT NULL))
          -- M2: while the item about an unresolved absorb of the upstream is still open, no later
          -- landing on that same repository-and-ref is claimed. The conflict is not one task's — it
          -- is the branch's relationship with the upstream, so the NEXT landing would hit exactly the

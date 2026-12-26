@@ -40,9 +40,10 @@ class AccountSandboxesTest {
         assertEquals(6, rows.size)
 
         val ordered = AccountSandboxes.orderedHistory(rows)
-        assertEquals(listOf("RUNNING", "RUNNING", "CANCELLED", "STOPPED", "FAILED", "PURGED"), ordered.map { it.state })
+        assertEquals(listOf("RUNNING", "RUNNING", "CANCELLED", "FAILED", "STOPPED", "PURGED"), ordered.map { it.state })
         assertEquals(AccountSandboxes.groupRank("STOPPED"), AccountSandboxes.groupRank("CANCELLED"))
-        assertTrue(AccountSandboxes.groupRank("CANCELLED") < AccountSandboxes.groupRank("FAILED"))
+        assertEquals(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("FAILED"))
+        assertEquals(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("PURGED"))
         assertEquals(AccountSandboxes.DotKind.STOPPED, AccountSandboxes.dotKind("CANCELLED"))
         assertTrue("CANCELLED" in AccountSandboxes.settledStates)
 

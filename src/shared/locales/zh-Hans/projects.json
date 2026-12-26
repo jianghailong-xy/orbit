@@ -4351,7 +4351,6 @@
   "worktreeCopyFailureReason": "复制失败原因",
   "worktreeCopyGitOutput": "复制 git 输出",
   "worktreeMergeTo": "合并到 {target}",
-  "worktreeSearchBranches": "搜索分支",
   "worktreeMergeIntoTitle": "合并到",
   "worktreeShowGitOutput": "显示 git 输出",
   "worktreeHideGitOutput": "隐藏 git 输出",
