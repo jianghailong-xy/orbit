@@ -38,7 +38,8 @@ ip) echo 192.168.64.2 ;;
 clone) echo "prune ${TART_NO_AUTO_PRUNE-on}" >> "$TART_HOME/calls"; mkdir -p "$TART_HOME/vms/$3"; at="$TART_HOME/cache/OCIs/$(echo "${2%@*}" | sed s/:/%3A/)"
   mkdir -p "$at/sha256:real"; [ "${2#*@}" = sha256:real ] || ln -s sha256:real "$at/${2#*@}" ;;
 exec) shift; [ "$1" = -i ] && { interactive=1; shift; }; shift
-  for a; do shift; [ "$a" = /usr/local/bin/orbit-mac-agent ] && a="$TART_HOME/agent"; set -- "$@" "$a"; done
+  for a; do shift; [ "$a" = /usr/local/bin/orbit-mac-agent ] && a="$TART_HOME/agent"
+    a=$(printf %s "$a" | sed "s#/usr/bin/osascript#$TART_HOME/osascript#; s#/usr/bin/stat#$TART_HOME/stat#; s#/usr/sbin/screencapture#$TART_HOME/screencapture#"); set -- "$@" "$a"; done
   [ -n "$interactive" ] || exec "$@" </dev/null
   # As Tart's guest agent: it passes stdin on, and a command that exits before the end of it fails, whatever its own code.
   at=$(mktemp -d "$TART_HOME/exec.XXXXXX"); mkfifo "$at/in"; exec 3<&0
@@ -62,6 +63,21 @@ status) [ ! -e "$TART_HOME/status-hangs" ] || { echo $$ >> "$TART_HOME/hung"; ex
   echo '{"utc":"2026-12-25T00:00:00Z"}' ;;
 esac
 `
+
+// These are macOS's own in a guest without a main display, once a test has written what awaitDesktop prints there. The restore was
+// 5 s ago, or as long as a test has written.
+const (
+	fakeOsascript = `#!/bin/sh
+case $5 in -*) echo 'illegal option' >&2; exit 2 ;; esac
+echo "$5" > "$TART_HOME/left"; cat "$TART_HOME/no-main-display" 2>/dev/null; exit 0
+`
+	fakeStat          = "#!/bin/sh\necho $(($(date +%s) - $(cat \"$TART_HOME/restored-ago\" 2>/dev/null || echo 5)))\n"
+	fakeScreencapture = `#!/bin/sh
+[ "$1 $2 $3 $4 $5" = "-x -t png -D 1" ] || exit 9
+[ ! -e "$TART_HOME/screenshot-fails" ] || { echo 'could not create image from display' >&2; exit 1; }
+printf '\211PNG\r\n\032\nactive' > "$6"
+`
+)
 
 const fakeFilterScript = `#!/bin/sh
 shift; [ -e "$TART_HOME/filter-fails" ] && exit 99
@@ -92,6 +108,9 @@ func newFakeTart(t *testing.T) *fakeTart {
 	execBin := write("tart-exec", strings.ReplaceAll(fakeTartScript, "VERSION", TartExecVersion))
 	filter := write("filter", fakeFilterScript)
 	write("agent", fakeAgentScript)
+	write("osascript", fakeOsascript)
+	write("stat", fakeStat)
+	write("screencapture", fakeScreencapture)
 	if _, err := NewTart(context.Background(), execBin, execBin, filter, home); err == nil || !strings.Contains(err.Error(), "not the pinned 2.43.0") {
 		t.Fatalf("another version was taken: %v", err)
 	}
@@ -330,6 +349,41 @@ func TestTartExec(t *testing.T) {
 	}
 	if _, err := f.Screenshot(ctx, "m1", nil); err == nil ||
 		!strings.Contains(err.Error(), "capture could not create an image") || !strings.Contains(err.Error(), "exited 125") {
+		t.Errorf("the capture's own error did not reach the client: %v", err)
+	}
+}
+
+// The published image's agent cannot capture in a guest without a main display, so the driver does.
+func TestTartScreenshotWithoutMainDisplay(t *testing.T) {
+	t.Parallel()
+	f, ctx := newFakeTart(t), context.Background()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(f.home, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		state, ago string // what awaitDesktop prints, and the seconds since the restore
+		left       string // the seconds it may wait
+		note       bool
+	}{{"whole", "5", "15 14", false}, {"late", "5", "15 14", true}, {"whole", "3600", "0", false}, {"whole", "-3600", "0", false}} {
+		write("no-main-display", c.state+"\n")
+		write("restored-ago", c.ago)
+		var errw bytes.Buffer
+		png, err := f.Screenshot(ctx, "m1", &errw)
+		if err != nil || !bytes.HasPrefix(png, pngMagic) || !bytes.HasSuffix(png, []byte("active")) {
+			t.Errorf("%+v: %q, %v", c, png, err)
+		}
+		if strings.Contains(errw.String(), "may be incomplete") != c.note || !c.note && errw.Len() > 0 {
+			t.Errorf("%+v: stderr %q", c, errw.String())
+		}
+		if b, _ := os.ReadFile(filepath.Join(f.home, "left")); !strings.Contains(c.left, strings.TrimSpace(string(b))) {
+			t.Errorf("%+v: it may wait for %q s", c, b)
+		}
+	}
+	write("no-main-display", "whole\n")
+	write("screenshot-fails", "")
+	if _, err := f.Screenshot(ctx, "m1", nil); err == nil || err.Error() != "the guest's screencapture exited 1: could not create image from display" {
 		t.Errorf("the capture's own error did not reach the client: %v", err)
 	}
 }
