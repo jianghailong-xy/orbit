@@ -109,27 +109,42 @@ fun TaskDetailLogic.evidenceMeta(row: JsonObject, `when`: (String?) -> String, l
     return l10n.t(key, mapOf("revision" to revision, "time" to `when`(decision.text("decidedAt"))))
 }
 
-/** How much of the evidence card is drawn before Show more. */
-const val EVIDENCE_FOLDED_CHECKS = 5
-const val EVIDENCE_FOLDED_GAPS = 2
+/** Who decided it and when, after `evidenceOutcome`'s word; or when it was submitted. */
+fun TaskDetailLogic.evidenceDecidedLine(row: JsonObject, `when`: (String?) -> String, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+    val decision = row.obj("decision") ?: return l10n.t(Projects.taskEvidenceSubmittedAt, mapOf("time" to `when`(row.text("submittedAt"))))
+    return l10n.t(if (decision.text("decidedByType") == "USER") Projects.taskEvidenceByYou else Projects.taskEvidenceByAgent,
+        mapOf("time" to `when`(decision.text("decidedAt"))))
+}
+
+/** What the card says the work came to: the claim's first paragraph, which agents are asked to write for the owner. */
+fun TaskDetailLogic.evidenceSummary(row: JsonObject): String =
+    row.obj("evidence")?.text("claim")?.trim().orEmpty().lines().takeWhile { it.isNotBlank() }.joinToString("\n").trim()
 
 fun evidenceGaps(row: JsonObject): List<String> =
     (row.obj("evidence")?.get("gaps") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
-/** Whether the evidence card folds. Decided from the text, as `folds` is. */
-fun TaskDetailLogic.evidenceFolds(row: JsonObject): Boolean {
-    val claim = row.obj("evidence")?.text("claim")?.trim().orEmpty()
-    val gaps = evidenceGaps(row)
-    return claim.length > 200 || claim.lines().size > 4 ||
-        evidenceChecks(row, open = false).size < evidenceChecks(row, open = true).size ||
-        gaps.size > EVIDENCE_FOLDED_GAPS || gaps.any { it.length > 130 }
+/** How many gaps the card draws, each on two lines, before they are all asked for. */
+const val EVIDENCE_GAPS_SHOWN = 3
+
+/** Whether the card holds back some of what is not proven. Decided from the text, as `folds` is. */
+fun TaskDetailLogic.evidenceGapsFold(gaps: List<String>): Boolean = gaps.size > EVIDENCE_GAPS_SHOWN || gaps.any { it.length > 90 }
+
+/** `19 cited runs · 3 attachments · cffa5f8fd`: what Details holds, counted. A run is only cited here: whether each one
+ * passed is the submitter's word, so no number of passes is claimed. */
+fun TaskDetailLogic.evidenceCounts(row: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+    val checks = row.obj("evidence")?.objects("checks").orEmpty()
+    fun counted(kind: String, key: String) = checks.count { it.text("kind") == kind }.takeIf { it > 0 }?.let { l10n.t(key, mapOf("count" to it)) }
+    val commits = checks.filter { it.text("kind") == "COMMIT" }
+    return listOfNotNull(counted("TOOL_CALL", Projects.taskEvidenceRuns), counted("FILE", Projects.taskEvidenceAttachments),
+        counted("ARTIFACT", Projects.taskEvidenceArtifacts),
+        if (commits.size == 1) commits[0].text("ref").orEmpty().take(9) else counted("COMMIT", Projects.taskEvidenceCommits)).joinToString(" · ")
 }
 
-/** The checks drawn, each with its place in the envelope: folded, the first ones and every failed one. */
-fun TaskDetailLogic.evidenceChecks(row: JsonObject, open: Boolean): List<IndexedValue<JsonObject>> =
-    row.obj("evidence")?.objects("checks").orEmpty().withIndex().filter { (index, check) ->
-        open || index < EVIDENCE_FOLDED_CHECKS || (check["succeeded"] as? JsonPrimitive)?.booleanOrNull == false
-    }
+/** The checks [kept] takes, each with its place in the envelope, where its citation is. */
+fun TaskDetailLogic.evidenceChecks(row: JsonObject, kept: (JsonObject) -> Boolean): List<IndexedValue<JsonObject>> =
+    row.obj("evidence")?.objects("checks").orEmpty().withIndex().filter { kept(it.value) }
+
+fun evidenceCheckFailed(check: JsonObject): Boolean = (check["succeeded"] as? JsonPrimitive)?.booleanOrNull == false
 
 /** The check at [index] of a version, in words: the command a tool call ran, else the server's label for the row it
  * cites (`citations`, index for index with the checks), else the kind and its reference. */

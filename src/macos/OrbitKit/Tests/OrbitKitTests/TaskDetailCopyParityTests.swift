@@ -17,6 +17,7 @@ import XCTest
 final class TaskDetailCopyParityTests: XCTestCase {
 
     private static let panel = "src/web/src/components/TaskDetailPanel.tsx"
+    private static let evidence = "src/web/src/components/TaskEvidence.tsx"
     private static let schedule = "src/web/src/components/TaskScheduleEditor.tsx"
     private static let acceptance = "src/web/src/pages/TaskDetailPage.tsx"
     private static let inputs = "src/web/src/components/TaskInputs.tsx"
@@ -130,15 +131,21 @@ final class TaskDetailCopyParityTests: XCTestCase {
         try assertShared(["projects.taskBrief", "projects.taskHideGraph", "projects.taskShowGraph", "projects.taskRunAgain",
                           "projects.taskChangesNextRun", "projects.taskToTheRun", "projects.taskComment",
                           "projects.taskSentToRun", "projects.taskMessageAgent", "projects.taskMessageTheAgent",
-                          "projects.taskAgentWorking", "projects.taskTheAgentWorking", "projects.taskEvidenceAccepted",
-                          "projects.taskEvidenceSentBack", "projects.taskEvidenceAwaiting", "projects.taskNotCovered",
+                          "projects.taskAgentWorking", "projects.taskTheAgentWorking",
                           "projects.taskFiled", "projects.taskFiledBy", "projects.taskFiledFrom", "projects.taskFiledByFrom",
                           "projects.taskFiledFromHint", "projects.taskPlanNothingBlocks", "projects.taskPlanPrerequisiteDone",
                           "projects.taskPlanPrerequisitesDone", "projects.taskPlanWaits", "projects.taskPlanWaitMore",
-                          "projects.taskEvidenceMetaSubmitted", "projects.taskEvidenceToolCall", "projects.taskEvidenceCommit",
-                          "projects.taskEvidenceArtifact", "projects.taskEvidenceFile", "projects.taskElapsedUnderMinute",
+                          "projects.taskElapsedUnderMinute",
                           "projects.taskStartedAt", "projects.taskLastProgress", "projects.taskStep", "projects.taskStepOf"],
                          in: Self.panel)
+        try assertShared(["projects.taskEvidenceAccepted", "projects.taskEvidenceSentBack", "projects.taskEvidenceAwaiting",
+                          "projects.taskEvidenceByYou", "projects.taskEvidenceByAgent", "projects.taskEvidenceSubmittedAt",
+                          "projects.taskNotProven", "projects.taskEvidenceShowAll", "projects.taskEvidenceDetails",
+                          "projects.taskEvidenceRuns", "projects.taskEvidenceAttachments", "projects.taskEvidenceArtifacts",
+                          "projects.taskEvidenceCommits", "projects.taskEvidenceNoteTitle", "projects.taskEvidenceClaimTitle",
+                          "projects.taskEvidenceFilesTitle", "projects.taskEvidenceCommitsTitle", "projects.taskEvidenceRunsTitle",
+                          "projects.taskEvidenceMetaSubmitted", "projects.taskEvidenceToolCall", "projects.taskEvidenceCommit",
+                          "projects.taskEvidenceArtifact", "projects.taskEvidenceFile"], in: Self.evidence)
         XCTAssertEqual([TaskDetailCopy.briefHeading, TaskDetailCopy.hideGraph, TaskDetailCopy.showGraph,
                         TaskDetailCopy.runAgain, TaskDetailCopy.toTheRun, TaskDetailCopy.comment, TaskDetailCopy.sentToTheRun],
                        ["Brief for the agent", "Hide graph", "Show graph", "Run again", "To the run", "Comment",
@@ -150,7 +157,7 @@ final class TaskDetailCopyParityTests: XCTestCase {
         XCTAssertEqual(TaskDetailCopy.isWorking("orbit"), "orbit is working")
         XCTAssertEqual(TaskDetailCopy.isWorking(nil), "The agent is working")
         let en = OrbitL10n(.en).taskDetail
-        XCTAssertEqual(en.notCovered, "Not covered")
+        XCTAssertEqual(en.notProven, "Not proven")
         XCTAssertEqual(en.startedAt("Dec 9, 5:10 AM"), "Started Dec 9, 5:10 AM")
         XCTAssertEqual(en.lastProgress("Dec 9, 5:10 AM"), "Last progress Dec 9, 5:10 AM")
         let filed = en.filed(by: "orbit", from: "Plan")

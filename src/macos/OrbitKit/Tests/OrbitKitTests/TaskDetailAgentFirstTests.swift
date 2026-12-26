@@ -98,14 +98,17 @@ final class TaskDetailAgentFirstTests: XCTestCase {
         XCTAssertEqual(TaskDetailLogic.evidenceMeta(rows[0], when: when),
                        "Evidence r1 · sent back by a reviewing agent · Nov 12, 10:31 AM")
         XCTAssertEqual(TaskDetailLogic.evidenceMeta(rows[2], when: when), "Evidence r3 · submitted Nov 12, 10:31 AM")
-        let checks = TaskDetailLogic.evidenceChecks(rows[1], open: true).map { TaskDetailLogic.evidenceCheckText(rows[1], at: $0.index) }
+        let checks = TaskDetailLogic.evidenceChecks(rows[1], where: { _ in true }).map { TaskDetailLogic.evidenceCheckText(rows[1], at: $0.index) }
         XCTAssertEqual(checks, ["python3 -m unittest", "Commit 7c41e9a01", "File report.json", "Tool call toolu_2"])
-        XCTAssertFalse(TaskDetailLogic.evidenceFolds(rows[1]), "short evidence is drawn whole")
+        XCTAssertEqual(TaskDetailLogic.evidenceDecidedLine(rows[1], when: when), "by you · Nov 12, 10:31 AM")
+        XCTAssertEqual(TaskDetailLogic.evidenceDecidedLine(rows[0], when: when), "by a reviewing agent · Nov 12, 10:31 AM")
+        XCTAssertEqual(TaskDetailLogic.evidenceDecidedLine(rows[2], when: when), "submitted Nov 12, 10:31 AM")
+        XCTAssertEqual(TaskDetailLogic.evidenceCounts(rows[1]), "2 cited runs · 1 attachment · 7c41e9a01")
     }
 
-    func testLongEvidenceNamesWhatItCitesAndFolds() throws {
+    func testTheCardLeadsWithTheOutcomeAndNamesWhatItCites() throws {
         let row = try JSONDecoder().decode(TaskEvidenceRevision.self, from: Data("""
-        {"revision":"3","evidence":{"claim":"c","gaps":["a","b","c"],"checks":[
+        {"revision":"3","sourceSessionId":"S","evidence":{"claim":"Whole now.\\n\\nCause: x","gaps":["a","b","c"],"checks":[
             {"kind":"TOOL_CALL","ref":"bgj_1"},{"kind":"FILE","ref":"1dlNF8"},{"kind":"COMMIT","ref":"cffa5f8fd1"},
             {"kind":"TOOL_CALL","ref":"bgj_4"},{"kind":"TOOL_CALL","ref":"bgj_5"},{"kind":"TOOL_CALL","ref":"bgj_6"},
             {"kind":"TOOL_CALL","ref":"bgj_7","succeeded":false}]},
@@ -115,9 +118,11 @@ final class TaskDetailAgentFirstTests: XCTestCase {
         """.utf8))
         XCTAssertEqual((0..<4).map { TaskDetailLogic.evidenceCheckText(row, at: $0) },
                        ["Bash · swift test", "shot.png · 412 KB", "Commit cffa5f8fd", "Tool call bgj_4"])
-        XCTAssertTrue(TaskDetailLogic.evidenceFolds(row))
-        XCTAssertEqual(TaskDetailLogic.evidenceChecks(row, open: false).map(\.index), [0, 1, 2, 3, 4, 6], "a failed check is never folded away")
-        XCTAssertEqual(TaskDetailLogic.evidenceChecks(row, open: true).count, 7)
+        XCTAssertEqual(TaskDetailLogic.evidenceSummary(row), "Whole now.", "the first paragraph, which is the owner's")
+        XCTAssertEqual(TaskDetailLogic.evidenceChecks(row) { $0.succeeded == false }.map(\.index), [6], "a failed check is on the card")
+        XCTAssertFalse(TaskDetailLogic.evidenceGapsFold(["a", "b", "c"]))
+        XCTAssertTrue(TaskDetailLogic.evidenceGapsFold(["a", "b", "c", "d"]))
+        XCTAssertEqual(row.sourceSessionId, "S")
     }
 
     func testThePlanIsOneSentence() {

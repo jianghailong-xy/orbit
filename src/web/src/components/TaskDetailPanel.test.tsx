@@ -21,13 +21,11 @@ import {
   PROJECT_CANCELLED_NOTE,
   TaskDetailPanel,
   elapsedLabel,
-  evidenceCheckText,
-  evidenceMeta,
-  evidenceOutcome,
   planSentence,
   runNowHint,
   runNowMutationOptions,
 } from './TaskDetailPanel';
+import { evidenceCheckText, evidenceMeta, evidenceOutcome, TaskEvidenceDetails } from './TaskEvidence';
 
 // A static (effect-free) render never invokes a queryFn, so the cache is seeded instead. Partial,
 // because the module also exports the attachment resolver Transcript reads at load time.
@@ -1198,35 +1196,45 @@ describe('the task page led by the run', () => {
     ]);
     const html = renderPanel(task({ status: 'DONE' }), false, qc);
     expect(titles(html)[0]).toBe('Delivered');
-    expect(html).toContain('>Accepted<');
+    expect(html).toContain('Accepted</strong>');
     expect(html).toContain('The channel refuses peers outside allowPeers.');
-    expect(html).toContain('python3 -m unittest');
-    expect(html).toContain('Commit 7c41e9a01');
+    expect(html).toContain('1 cited run · 7c41e9a01');
+    expect(html).not.toContain('python3 -m unittest');
     expect(html).not.toContain('Old claim');
     // Both versions and both decisions are on the timeline.
     expect(html).toContain('Evidence r1 sent back');
     expect(html).toContain('Evidence r2 accepted');
   });
 
-  it('names what long evidence cites, lists its gaps and folds the rest', () => {
+  it('leads with the outcome and what is not proven, and keeps the runs for Details', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnMount: false, retryOnMount: false } } });
-    const checks = [1, 2, 3, 4, 5, 6, 7].map((n) => ({ kind: 'TOOL_CALL', ref: `bgj_${n}`, ...(n === 7 ? { succeeded: false } : {}) }));
-    qc.setQueryData(['task', TASK_ID, 'evidence'], [{
+    const checks = [1, 2, 3].map((n) => ({ kind: 'TOOL_CALL', ref: `bgj_${n}`, ...(n === 3 ? { succeeded: false } : {}) }));
+    const row = {
       revision: '3',
       submittedAt: STARTED,
-      evidence: { claim: 'Short.', checks, gaps: ['Gap one', 'Gap two', 'Gap three'] },
-      citations: checks.map((check) => ({ label: `Bash · run ${check.ref}` })),
-    }]);
-    const html = renderPanel(task({ status: 'DONE' }), false, qc);
-    expect(html).toContain('Bash · run bgj_1<');
-    expect(html).not.toContain('Tool call bgj_');
-    expect(html).not.toContain('bgj_6');
-    // A failed check is never folded away.
-    expect(html).toContain('Bash · run bgj_7<');
-    expect(html).toContain('>Not covered<');
-    expect(html).toContain('>Gap two<');
-    expect(html).not.toContain('Gap three');
-    expect(html).toContain('>Show more<');
+      evidence: { claim: 'Screenshots are whole.\n\nCause: the display is unplugged.', checks: [...checks, { kind: 'FILE', ref: 'f1' }, { kind: 'COMMIT', ref: 'cffa5f8fd1' }],
+        gaps: ['Gap one', 'Gap two', 'Gap three', 'Gap four'] },
+      citations: [...checks.map((check) => ({ kind: check.kind, label: `Bash · run ${check.ref}` })), { kind: 'FILE', label: '8 files · 2.1 MB' }, { kind: 'COMMIT', label: null }],
+      decision: { decision: 'SEND_BACK', note: 'Show the log', decidedAt: STARTED, decidedByType: 'AGENT' },
+    };
+    qc.setQueryData(['task', TASK_ID, 'evidence'], [row]);
+    const html = renderPanel(task({ status: 'OPEN' }), false, qc);
+    expect(html).toContain('>Screenshots are whole.<');
+    expect(html).not.toContain('Cause: the display');
+    expect(html.indexOf('Show the log')).toBeLessThan(html.indexOf('Screenshots are whole.'));
+    expect(html).not.toContain('Bash · run bgj_1');
+    // A failed check is never held back.
+    expect(html).toContain('Bash · run bgj_3<');
+    expect(html).toContain('>Gap three<');
+    expect(html).not.toContain('Gap four');
+    expect(html).toContain('>Show all 4<');
+    expect(html).toContain('3 cited runs · 1 attachment · cffa5f8fd');
+
+    const details = renderToStaticMarkup(
+      <QueryClientProvider client={qc}><TaskEvidenceDetails taskId={TASK_ID} row={row} when={() => 'now'} /></QueryClientProvider>,
+    );
+    for (const words of ['Evidence r3 · sent back by a reviewing agent · now', 'Show the log', 'Cause: the display is unplugged.', 'Gap four',
+      'Bash · run bgj_1', 'Commit cffa5f8fd', 'FILES']) expect(details).toContain(words);
   });
 
   it('puts the contract before the brief, the plan in a sentence, then the envelope and the timeline', () => {

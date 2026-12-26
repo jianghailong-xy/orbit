@@ -52,7 +52,14 @@ extension TaskDetailCopy.Words {
     public var evidenceAccepted: String { l10n.t(OrbitL10n.Projects.taskEvidenceAccepted) }
     public var evidenceSentBack: String { l10n.t(OrbitL10n.Projects.taskEvidenceSentBack) }
     public var evidenceAwaiting: String { l10n.t(OrbitL10n.Projects.taskEvidenceAwaiting) }
-    public var notCovered: String { l10n.t(OrbitL10n.Projects.taskNotCovered) }
+    public var notProven: String { l10n.t(OrbitL10n.Projects.taskNotProven) }
+    public func showAll(_ count: Int) -> String { l10n.t(OrbitL10n.Projects.taskEvidenceShowAll, ["count": .text(String(count))]) }
+    public var evidenceDetails: String { l10n.t(OrbitL10n.Projects.taskEvidenceDetails) }
+    public var evidenceNoteTitle: String { l10n.t(OrbitL10n.Projects.taskEvidenceNoteTitle) }
+    public var evidenceClaimTitle: String { l10n.t(OrbitL10n.Projects.taskEvidenceClaimTitle) }
+    public var evidenceFilesTitle: String { l10n.t(OrbitL10n.Projects.taskEvidenceFilesTitle) }
+    public var evidenceCommitsTitle: String { l10n.t(OrbitL10n.Projects.taskEvidenceCommitsTitle) }
+    public var evidenceRunsTitle: String { l10n.t(OrbitL10n.Projects.taskEvidenceRunsTitle) }
 
     // MARK: activity
 
@@ -218,25 +225,52 @@ extension TaskDetailLogic {
         return l10n.t(key, ["revision": .text(row.revision), "time": .text(when(decision.decidedAt))])
     }
 
-    /// How much of the evidence card is drawn before Show more.
-    public static let evidenceFoldedChecks = 5
-    public static let evidenceFoldedGaps = 2
-
-    /// Whether the evidence card folds. Decided from the text, as `folds` is.
-    public static func evidenceFolds(_ row: TaskEvidenceRevision) -> Bool {
-        let claim = row.evidence?.claim?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let gaps = row.evidence?.gaps ?? []
-        return folds(claim, lines: 4, characters: 200)
-            || evidenceChecks(row, open: false).count < (row.evidence?.checks.count ?? 0)
-            || gaps.count > evidenceFoldedGaps
-            || gaps.contains { $0.count > 130 }
+    /// Who decided it and when, after `evidenceOutcome`'s word; or when it was submitted.
+    public static func evidenceDecidedLine(_ row: TaskEvidenceRevision, when: (String?) -> String,
+                                           l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let decision = row.decision else {
+            return l10n.t(OrbitL10n.Projects.taskEvidenceSubmittedAt, ["time": .text(when(row.submittedAt))])
+        }
+        return l10n.t(decision.decidedByType == "USER" ? OrbitL10n.Projects.taskEvidenceByYou : OrbitL10n.Projects.taskEvidenceByAgent,
+                      ["time": .text(when(decision.decidedAt))])
     }
 
-    /// The checks drawn, each with its place in the envelope: folded, the first ones and every failed one.
-    public static func evidenceChecks(_ row: TaskEvidenceRevision, open: Bool) -> [(index: Int, check: TaskEvidenceRevision.Check)] {
-        (row.evidence?.checks ?? []).enumerated()
-            .filter { open || $0.offset < evidenceFoldedChecks || $0.element.succeeded == false }
-            .map { (index: $0.offset, check: $0.element) }
+    /// What the card says the work came to: the claim's first paragraph, which agents are asked to write for the owner.
+    public static func evidenceSummary(_ row: TaskEvidenceRevision) -> String {
+        let claim = row.evidence?.claim?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let lines = claim.components(separatedBy: .newlines)
+        let first = lines.prefix { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        return first.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// How many gaps the card draws, each on two lines, before they are all asked for.
+    public static let evidenceGapsShown = 3
+
+    /// Whether the card holds back some of what is not proven. Decided from the text, as `folds` is.
+    public static func evidenceGapsFold(_ gaps: [String]) -> Bool {
+        gaps.count > evidenceGapsShown || gaps.contains { $0.count > 90 }
+    }
+
+    /// `19 cited runs · 3 attachments · cffa5f8fd`: what Details holds, counted. A run is only cited here: whether
+    /// each one passed is the submitter's word, so no number of passes is claimed.
+    public static func evidenceCounts(_ row: TaskEvidenceRevision, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let checks = row.evidence?.checks ?? []
+        func counted(_ kind: String, _ key: String) -> String? {
+            let count = checks.filter { $0.kind == kind }.count
+            return count == 0 ? nil : l10n.t(key, ["count": .number(count)])
+        }
+        let commits = checks.filter { $0.kind == "COMMIT" }
+        return [counted("TOOL_CALL", OrbitL10n.Projects.taskEvidenceRuns),
+                counted("FILE", OrbitL10n.Projects.taskEvidenceAttachments),
+                counted("ARTIFACT", OrbitL10n.Projects.taskEvidenceArtifacts),
+                commits.count == 1 ? String(commits[0].ref.prefix(9)) : counted("COMMIT", OrbitL10n.Projects.taskEvidenceCommits)]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The checks `kept` takes, each with its place in the envelope, where its citation is.
+    public static func evidenceChecks(_ row: TaskEvidenceRevision,
+                                      where kept: (TaskEvidenceRevision.Check) -> Bool) -> [(index: Int, check: TaskEvidenceRevision.Check)] {
+        (row.evidence?.checks ?? []).enumerated().filter { kept($0.element) }.map { (index: $0.offset, check: $0.element) }
     }
 
     /// The check at `index` of a version, in words: the command a tool call ran, else the server's
