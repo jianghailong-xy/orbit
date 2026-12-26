@@ -46,7 +46,8 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
   const translations = new Map<string, string>();
   const translator = await startDeepSeekStub(({ body }) => {
     const [system, message] = body.messages ?? [];
-    return system?.content.startsWith('You are a translator.') ? translations.get(message.content) ?? 400 : 500;
+    const text = message?.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1') ?? '';
+    return system?.content.startsWith('You are a translator.') ? translations.get(text) ?? 400 : 500;
   });
   t.after(() => translator.stop());
   const translatorCalls = () => translator.calls.filter((c) => c.body.messages?.[0].content.startsWith('You are a translator.')).length;

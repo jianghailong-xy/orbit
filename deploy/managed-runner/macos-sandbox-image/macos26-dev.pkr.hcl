@@ -12,6 +12,7 @@ packer {
 variable "base" { type = string }
 variable "vm" { type = string }
 variable "payload" { type = string }
+variable "xcode" { type = string }
 variable "brew_remove" { type = string }
 
 source "tart-cli" "image" {
@@ -24,6 +25,8 @@ source "tart-cli" "image" {
   ssh_username = "admin"
   ssh_password = "admin"
   ssh_timeout  = "5m"
+
+  run_extra_args = ["--dir=${var.xcode}:ro,tag=orbit-xcode"]
 }
 
 build {
