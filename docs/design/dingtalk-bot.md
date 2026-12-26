@@ -285,7 +285,12 @@ Not tested: a message that was pushed to a connection which then dropped before 
 **A card cannot open a URL through an `action`** (S4, 26 December, a second app in the same organization). DingTalk documents
 `"action": {"functionCall": {"call": "openUrl", ...}}` for Link and Button, but a create with one answers HTTP 400 `param.invalid`, with
 or without a `catalogId`; `copyText` is refused the same way. The answer does not name the field. The same cards with an `event` action,
-or with a Markdown link `[Open in Orbit](<url>)`, are taken.
+or with a Markdown link `[Open in Orbit](<url>)`, are taken. On an iPhone the Markdown link opened its page
+inside DingTalk, and a Text drew a command with Markdown and HTML in it as it was written, over all its lines.
+
+**A card in `FINISH` can still be changed** (S4, 26 December). A click's first update set `flowStatus: "FINISH"`, and a second one
+5 seconds later, with another `outUpdateId`, answered `success: true` and replaced the line on the owner's screen. So a card that
+says "Answer this in Orbit." can still show how its approval ended.
 
 **DingTalk ends a connection after 12 hours.** A connection opened at 16:55:19 received a `disconnect` frame at 04:55:19 with the
 reason `persistent connection is timeout`, and was closed 10 seconds later. DingTalk's protocol page says nothing new is pushed after
