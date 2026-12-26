@@ -1,4 +1,5 @@
 # Every input of the macos26-dev image (docs/macos-sandbox-plan.md §7). A change to any line is a new image.
+# Published from these pins on 2026-12-26: 10.66.0.3:30500/orbit/macos26-dev@sha256:27a4152c1850f9451400d399eeef84c2828189defb176806ab991e70c59afcc8
 #
 #   fact   NAME VALUE         what the finished guest must say of itself; guest-check.sh compares each
 #   base   REFERENCE@DIGEST   the VM that Packer starts from
