@@ -15819,6 +15819,7 @@ export function WorkspaceView({
             live={live}
             serverShells={serverBgShells}
             liveProgress={scopedLiveTaskProgress}
+            where={shownWorkspaceName ?? null}
           />
         )}
         {/* The tasks this session's agent created, beside the branch below: the conversation's two

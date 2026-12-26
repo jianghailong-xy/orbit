@@ -811,6 +811,10 @@ message BackgroundJobTailRequest {
   uint32 max_lines = 4;
   // At most this many bytes of text, counted after colour codes are taken out.
   uint32 max_bytes = 5;
+  // Fold lines in a row that differ only in their numbers before holding text to max_lines, and say
+  // so in line_counts. Set by an apiserver that reads line_counts. A runner that predates it, or a
+  // gateway that does and so leaves it out, answers the last lines as they are.
+  bool fold_repeats = 6;
 }
 
 // What became of a BackgroundJobTailRequest.
@@ -849,8 +853,13 @@ message BackgroundJobTailResponse {
   // The output's last lines, without terminal colour codes or NUL bytes, at most max_lines of them
   // and max_bytes long, each ended by a newline but a last line still being written.
   string text = 8;
-  // Whether the output holds more than text: older lines were left out.
+  // Whether the output holds more than text: older lines were left out. Lines counted in line_counts
+  // are not among them.
   bool truncated = 9;
   // How long the output file was when it was read, in bytes.
   uint64 output_bytes = 10;
+  // How many of the output's lines each line of text stands for, in order: itself, and those right
+  // before it that differ from it only in their numbers and are not in text. Empty when every line
+  // stands for itself, as it is unless the request asked for fold_repeats.
+  repeated uint32 line_counts = 11;
 }
