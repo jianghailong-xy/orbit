@@ -123,7 +123,8 @@ struct TaskEvidenceDetails: View {
                 }
                 if let gaps = row.evidence?.gaps, !gaps.isEmpty {
                     Section(l10n.taskDetail.notProven) {
-                        ForEach(Array(gaps.enumerated()), id: \.offset) { _, gap in TaskEvidenceGap(text: gap).textSelection(.enabled) }
+                        // Not `\.offset` alone: the checks below are numbered too, and the Mac's List draws one row for two of one id.
+                        ForEach(Array(gaps.enumerated()), id: \.offset.description) { _, gap in TaskEvidenceGap(text: gap).textSelection(.enabled) }
                     }
                 }
                 if has("FILE") {
