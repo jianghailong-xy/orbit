@@ -23,10 +23,12 @@ import json
 import os
 import re
 import secrets
+import select
 import shlex
 import shutil
 import socket
 import ssl
+import stat
 import struct
 import subprocess
 import sys
@@ -36,6 +38,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 K3S = "rancher/k3s:v1.37.2-k3s1@sha256:21ea6e0fac4e3930c2ce8aa40ddd41a8b18cb3e9a0222c030dc005e7e88c4332"
@@ -72,10 +75,16 @@ class Server(BaseHTTPRequestHandler):
 
     def answer(self):
         Server.asked.append((self.path, self.headers.get("Authorization") or "", self.headers.get("User-Agent") or ""))
+        body, url = b"{}\n", urlsplit(self.path)
+        if url.path == "/api/runner/drive/changes":
+            # As the server's (runner-drive.controller.ts): always a cursor, and held for `wait` seconds while nothing changes.
+            # Without a cursor the guest's Drive client asks again at once, hundreds of times a second.
+            time.sleep(min(25, int(parse_qs(url.query).get("wait", ["0"])[0])))
+            body = b'{"changes":[],"cursor":"1:1","more":false,"resync":false}\n'
         self.send_response(200)
-        self.send_header("Content-Length", "3")
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(b"{}\n")
+        self.wfile.write(body)
 
     do_GET = do_POST = do_PUT = answer
 
@@ -385,7 +394,8 @@ while :; do sleep 0.1; done
 """
 READ_BACK = r"""
 echo "T sum=$(sha256sum < ~/just-before)"
-echo "T log=$(dmesg | grep -c 'Starting recovery') $(dmesg | grep -c 'Ending clean mount')"
+# The volume's own: the Drive's scratch disk (vdc) is formatted afresh at every boot and mounts clean.
+echo "T log=$(dmesg | grep -c 'XFS (vda): Starting recovery') $(dmesg | grep -c 'XFS (vda): Ending clean mount')"
 """
 
 
@@ -396,10 +406,31 @@ def kept_file(case, pod):
     case.check("and found a clean log: the volume had been unmounted", after.said("log") == "0 1")
 
 
+def pid_of(pod, name):
+    """The first process of one of the Pod's containers."""
+    container = sh("crictl", "ps", "-q", "--name", name, "--label", f"io.kubernetes.pod.name={pod.name}").strip()
+    return json.loads(sh("crictl", "inspect", container))["info"]["pid"]
+
+
+def end_of(pid):
+    """A future of when the process ends, in seconds since the node's boot."""
+    fd = os.pidfd_open(pid)
+
+    def wait():
+        select.select([fd], [], [])
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    return ThreadPoolExecutor(1).submit(wait)
+
+
 def case_stop(case):
     """The kubelet's SIGTERM, just after a file was written and not synced."""
     pod = case.pod(WRITE_THEN_STOP)
     pod.wait_for("READY")
+    # passt ends by itself some 10 ms after the VM and the launcher some 50 ms after that, while the kubelet tells their ends in
+    # whole seconds. So passt's end is taken from its process, and the VM's from Cloud Hypervisor's log, which counts from its start.
+    passt_end = end_of(pid_of(pod, "net"))
+    vmm = sh("sh", "-c", f"cat /proc/{pid_of(pod, 'vmm')}/task/*/children").split()[0]
+    vmm_start = int(Path(f"/proc/{vmm}/stat").read_text().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
     pod.stop()
     asked = time.time()
     code, message = pod.end()
@@ -407,8 +438,10 @@ def case_stop(case):
     case.check("the launcher exited 0, stopped", code == 0 and message.startswith("stopped: "))
     case.check("the runner still had the network while it stopped", pod.said("late") == "200")
     passt = pod.net["state"]["terminated"]
-    case.check(f"passt ended no sooner than the VM ({passt['finishedAt']}, {pod.vmm['finishedAt']}) and was never restarted",
-               passt["finishedAt"] >= pod.vmm["finishedAt"] and pod.net["restartCount"] == 0)
+    vm_end = vmm_start + next(float(re.search(r"([\d.]+)s: <", line)[1]) for line in pod.lines if "VM guest exit event" in line)
+    after = passt_end.result(10) - vm_end
+    case.check(f"passt ended no sooner than the VM ({after * 1000:.0f} ms after it), by itself (exit {passt['exitCode']}) and was never restarted",
+               after >= 0 and passt["exitCode"] == 0 and pod.net["restartCount"] == 0)
     kept_file(case, pod)
 
 
@@ -417,8 +450,7 @@ def case_passt_killed(case):
     pod = case.pod(WRITE_THEN_STOP)
     pod.wait_for("READY")
     case.check("the guest had the network", pod.said("asked") == "200")
-    container = sh("crictl", "ps", "-q", "--name", "net", "--label", f"io.kubernetes.pod.name={pod.name}").strip()
-    pid = json.loads(sh("crictl", "inspect", container))["info"]["pid"]
+    pid = pid_of(pod, "net")
     killed = time.time()
     sh("kill", "-9", pid)
     code, message = pod.end()
@@ -472,10 +504,25 @@ mount --bind /root/mnt/trusted /root/etc/ssl/certs/ca-certificates.crt"""
 
 # --- secrets and confinement
 
+def files_in(directory):
+    """Every regular file. The other cases' Pods come and go meanwhile, so what is gone is passed over, and no other error is."""
+    def failed(error):
+        if not isinstance(error, FileNotFoundError):
+            raise error
+    for parent, _, names in os.walk(directory, onerror=failed):
+        for path in (os.path.join(parent, name) for name in names):
+            try:
+                if stat.S_ISREG(os.lstat(path).st_mode):
+                    yield path
+            except FileNotFoundError:
+                pass
+
+
 def holding_a_credential(*directories):
-    """The files with a credential in them. The scratch disk is 8 GiB with next to nothing in it, so holes are skipped."""
+    """The files with a credential in them, each after the type of its file system, which is asked of the open file: by
+    its path it may be gone. The scratch disk is 8 GiB with next to nothing in it, so holes are skipped."""
     wanted, overlap, found = (TOKEN.encode(), DRIVE_TOKEN.encode()), 64, []
-    for path in sh("find", *directories, "-type", "f").splitlines():
+    for path in (path for directory in directories for path in files_in(directory)):
         try:
             with open(path, "rb") as f:
                 at, size = 0, f.seek(0, 2)
@@ -483,7 +530,7 @@ def holding_a_credential(*directories):
                     at = os.lseek(f.fileno(), at, os.SEEK_DATA)
                     chunk = os.pread(f.fileno(), MIB, at)
                     if any(token in chunk for token in wanted):
-                        found.append(path)
+                        found.append((sh("stat", "-f", "-c", "%T", f"/proc/{os.getpid()}/fd/{f.fileno()}").strip(), path))
                         break
                     at += max(len(chunk) - overlap, 1) if at + len(chunk) < size else len(chunk) or size
         except OSError:  # a hole to the end, or a file that is gone
@@ -522,7 +569,7 @@ while :; do sleep 0.1; done
     case.check("the config disk is readable by its owner alone", look("stat -c '%a %u' /run/vm/config.img").split() == ["600", "10001"])
 
     # Every file of the Pod's on the node, and the logs the node keeps, with the file system each is on.
-    found = [f"{sh('stat', '-f', '-c', '%T', f).strip()} {f.split('/pods/')[-1]}" for f in holding_a_credential("/var/lib/kubelet", "/var/log")]
+    found = [f"{kind} {path.split('/pods/')[-1]}" for kind, path in holding_a_credential("/var/lib/kubelet", "/var/log")]
     show("files on the node with a credential in them", "\n".join(found))
     case.check("the config disk is one of them", any("/vm/config.img" in line for line in found))
     case.check("and all of them are on tmpfs, never on the node's disk", all(line.startswith("tmpfs ") for line in found))
