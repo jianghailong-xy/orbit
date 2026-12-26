@@ -156,21 +156,35 @@ export function useFollowFirstSessionProvider(managed: ManagedRunner | null): vo
 
 /**
  * A managed runner asleep (or going to sleep) while it waits for a login can only be signed in once it
- * is up again, so the page that signs it in wakes it when it is opened: one wake per page, then the
- * status is read again. Nothing for any other state, and nothing when the server offers no wake.
+ * is up again, so the page that signs it in wakes it when it is opened: one wake per page, its answer
+ * written into the status read. Nothing for any other state, and nothing when the server offers no wake
+ * (or is handed null, as a page that learns a model is already connected passes). The wake's own state
+ * comes back so the page can be honest: `asked` once the auto-wake has fired, `pending` while it is in
+ * flight, `refused` when the server would not take it, and `retry` for the button the page then offers.
  */
-export function useWakeForSignIn(managed: ManagedRunner | null): void {
+export function useWakeForSignIn(managed: ManagedRunner | null): {
+  asked: boolean;
+  pending: boolean;
+  refused: boolean;
+  retry: () => void;
+} {
   const qc = useQueryClient();
   const asked = useRef(false);
   const status = managed?.status;
   const wanted = !!status && !!managed?.display.signIn && status.actions.canWake && status.desiredState === 'SLEEPING';
+  const wake = useMutation({
+    mutationFn: () =>
+      api<ManagedRunnerStatus>('/managed-runner/wake', { method: 'POST', body: { idempotencyKey: compatibleUuid() } }),
+    onSuccess: (next) => qc.setQueryData(managedRunnerStatusQuery().queryKey, next),
+    onSettled: () => void qc.invalidateQueries({ queryKey: managedRunnerStatusQuery().queryKey }),
+  });
+  const { mutate } = wake;
   useEffect(() => {
     if (!wanted || asked.current) return;
     asked.current = true;
-    void api<ManagedRunnerStatus>('/managed-runner/wake', { method: 'POST', body: { idempotencyKey: compatibleUuid() } })
-      .catch(() => undefined)
-      .finally(() => void qc.invalidateQueries({ queryKey: managedRunnerStatusQuery().queryKey }));
-  }, [wanted, qc]);
+    mutate();
+  }, [wanted, mutate]);
+  return { asked: asked.current, pending: wake.isPending, refused: wake.isError, retry: () => wake.mutate() };
 }
 
 /**

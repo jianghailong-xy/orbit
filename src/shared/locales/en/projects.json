@@ -4351,7 +4351,6 @@
   "worktreeCopyFailureReason": "Copy failure reason",
   "worktreeCopyGitOutput": "Copy git output",
   "worktreeMergeTo": "Merge to {target}",
-  "worktreeSearchBranches": "Search branches",
   "worktreeMergeIntoTitle": "Merge into",
   "worktreeShowGitOutput": "Show git output",
   "worktreeHideGitOutput": "Hide git output",

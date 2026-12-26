@@ -4403,6 +4403,8 @@ export interface MessageParams {
   "sessions.composerSendTip": { shortcut: string };
   "sessions.composerSendTipMac": undefined;
   "sessions.composerUploading": undefined;
+  "sessions.composerUploadingDrive": undefined;
+  "sessions.composerSizeInDrive": { size: string };
   "sessions.composerMessagePlaceholder": undefined;
   "sessions.composerReplyPlaceholder": undefined;
   "sessions.composerResizeTip": undefined;
@@ -4457,6 +4459,7 @@ export interface MessageParams {
   "sessions.composerAttachFileTooLarge": undefined;
   "sessions.composerUploadImageFailed": undefined;
   "sessions.composerUploadFileFailed": undefined;
+  "sessions.composerUploadUnreadable": undefined;
   "sessions.composerUploadFailed": { name: string; reason: string };
   "sessions.composerUploadsUnfinished": undefined;
   "sessions.composerSavedCopyGone": undefined;
@@ -5398,11 +5401,12 @@ export interface MessageParams {
   "sessions.consoleMergeInto": { target: string };
   "sessions.consoleRetryMergeTo": { target: string };
   "sessions.consoleMergeBranchInto": { target: string };
+  "sessions.consoleMergeBranchIntoNew": { target: string };
   "sessions.consoleMergeElsewhere": undefined;
   "sessions.consoleMergeChooseBranch": undefined;
   "sessions.consoleMergeSelected": undefined;
   "sessions.consoleMergeNoBranches": undefined;
-  "sessions.consoleMergeSearchBranches": undefined;
+  "sessions.consoleMergeTypedNote": undefined;
   "sessions.consoleMerged": undefined;
   "sessions.consoleMergedArrow": { target: string };
   "sessions.consoleMergeAlreadyIn": { target: string };
@@ -5997,6 +6001,8 @@ export interface MessageParams {
   "sessions.connectModelTitle": undefined;
   "sessions.connectModelSignInGroup": undefined;
   "sessions.connectModelKeyGroup": undefined;
+  "sessions.connectModelSignIn": undefined;
+  "sessions.connectModelAddKey": undefined;
   "sessions.connectModelGoogleMeta": undefined;
   "sessions.connectModelFoot": undefined;
   "sessions.connectModelFor": { machine: string };
@@ -10573,7 +10579,6 @@ export interface MessageParams {
   "projects.worktreeCopyFailureReason": undefined;
   "projects.worktreeCopyGitOutput": undefined;
   "projects.worktreeMergeTo": { target: string };
-  "projects.worktreeSearchBranches": undefined;
   "projects.worktreeMergeIntoTitle": undefined;
   "projects.worktreeShowGitOutput": undefined;
   "projects.worktreeHideGitOutput": undefined;

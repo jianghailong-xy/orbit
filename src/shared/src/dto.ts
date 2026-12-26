@@ -1066,6 +1066,9 @@ export interface RunnerHeartbeatRequest {
    *  ROOT_REFUSED_PERMISSION_MODES). Absent on older runners, which are left unrestricted —
    *  an unknown must not withdraw a mode that works. */
   runsAsRoot?: boolean;
+  /** For each tool the runner looked for, whether its login shell has it (`xcode` and `android-home` are not programs).
+   *  Kept as `tool:<name>` and `no-tool:<name>` in Runner.capabilities. Absent on older runners, which have said neither. */
+  hostTools?: Record<string, boolean>;
   /** Root directory this machine clones repositories into: a clone of `<owner>/<repo>` lands at
    *  `<reposRoot>/<owner>-<repo>`. Absent on older runners, which leaves the stored value NULL —
    *  and a machine with no reported root is not offered as a clone target at all, rather than
@@ -3303,6 +3306,9 @@ export interface MergeCommand {
    *  (the original behavior). Set when the user picked a non-default target from the
    *  status bar's branch dropdown. */
   targetBranch?: string;
+  /** The owner asked for a `targetBranch` the runner has not reported: when origin has no such
+   *  branch either, the runner creates it from main (else master) instead of refusing. */
+  createTarget?: true;
   /** The commit the session's branch forked from (`session.baseSha`), so the runner replays
    *  only the session's own commits onto the target instead of everything the branch carries
    *  ahead of it. The runner keeps this in a local ref while the checkout is alive, but drops
@@ -4225,6 +4231,10 @@ export interface ClaimedSession {
   /** Highest RunEvent.seq already persisted, so a respawned runner continues the
    *  monotonic counter instead of colliding (events use skipDuplicates). */
   maxSeq: number;
+  /** A Claude session whose newest messages were stored by another runner: it was moved to this one, perhaps back to
+   *  it, and a transcript still here from an earlier stay lacks those turns. The runner rebuilds the conversation from
+   *  Orbit's record instead of resuming that file. Absent otherwise. */
+  ranElsewhere?: boolean;
   /** True when reviving an ended session: claude's session already exists, so the
    *  runner must --resume (not --session-id) even on its first spawn. */
   resume?: boolean;
@@ -4784,6 +4794,8 @@ export interface ReclaimSession {
   leaseOwner?: string;
   /** Highest persisted RunEvent.seq, so the runner continues the seq counter. */
   maxSeq: number;
+  /** Cf. ClaimedSession.ranElsewhere. */
+  ranElsewhere?: boolean;
   /** Non-null only while a transcript import is unfinished, cf. ClaimedSession.importSourceCwd. */
   importSourceCwd?: string;
   /** Cf. ClaimedSession.seedFromRecord: a runner that restarted before the engine took the handoff seeds again. */
@@ -6366,11 +6378,16 @@ export interface ProjectLandingPolicySummary {
 }
 
 /**
- * Where a `SHELL` step runs instead of the runner host (§6.4.1): a fresh Linux Orbit Sandbox per
+ * Where a `SHELL` step runs instead of the runner host (§6.4.1): a fresh Orbit Sandbox per
  * attempt, seeded with the candidate commit's bare tree at `/work` (no host overlay, no installed
  * dependencies), and deleted when the step ends.
  */
 export interface ShellStepSandboxSpec {
+  /**
+   * The sandbox's system. Omitted: Linux. `macos` (the command runs in bash, the tree at /Users/orbit/work) and
+   * `windows` (PowerShell 7, C:\work) have one image and size each, and take none of the fields below.
+   */
+  kind?: ShellStepSandboxKind;
   /** A Linux image reference. Omitted: the server's default sandbox image. A custom image puts the plan before the owner. */
   image?: string;
   /** CPU cores, 0.5 to 4 in steps of 0.5; memory and disk follow (sandbox-sizes.ts). Omitted: the default size. */
@@ -6384,6 +6401,9 @@ export interface ShellStepSandboxSpec {
   tree?: ShellStepSandboxTree;
 }
 
+export type ShellStepSandboxKind = 'macos' | 'windows';
+export const SHELL_STEP_SANDBOX_KINDS: readonly ShellStepSandboxKind[] = ['macos', 'windows'];
+
 export type ShellStepSandboxTree = 'copy' | 'mount';
 export const SHELL_STEP_SANDBOX_TREES: readonly ShellStepSandboxTree[] = ['copy', 'mount'];
 
@@ -6392,6 +6412,9 @@ export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
 
 /** A runner that also serves a sandboxed `SHELL` step's tree over a mount (`tree: "mount"`) declares this. */
 export const LANDING_STEP_SANDBOX_MOUNT_CAPABILITY = 'landing-step-sandbox-mount/v1';
+
+/** A runner that also runs a sandboxed `SHELL` step on macOS and Windows (`kind`) declares this. */
+export const LANDING_STEP_SANDBOX_KINDS_CAPABILITY = 'landing-step-sandbox-kinds/v1';
 
 /**
  * A runner that can land a checked candidate on a target that moved without touching what the candidate depends on

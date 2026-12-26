@@ -378,7 +378,7 @@ func TestLandingStepShellRunsInItsSandbox(t *testing.T) {
 }
 
 func TestLandingStepCommandArgvPassesTheCommandWhole(t *testing.T) {
-	argv := landingStepCommandArgv(`printf '%s|' "a b" && echo "$0"`)
+	argv := landingStepCommandArgv("", `printf '%s|' "a b" && echo "$0"`)
 	out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("run: %v %s", err, out)

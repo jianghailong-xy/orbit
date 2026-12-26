@@ -29,3 +29,12 @@ func TestScreenshotReportsCaptureError(t *testing.T) {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out.String(), errw.String())
 	}
 }
+
+func TestScreenshotNamesTheDisplay(t *testing.T) {
+	fakeTool(t, &screenCapturePath, `for file; do :; done; echo "$@" > "$file"`+"\n")
+	var out, errw bytes.Buffer
+	code := screenshot(filepath.Join(t.TempDir(), "redrawing"), &out, &errw)
+	if code != 0 || !strings.HasPrefix(out.String(), "-x -t png -D 1 /") {
+		t.Errorf("code %d, stdout %q, stderr %q", code, out.String(), errw.String())
+	}
+}

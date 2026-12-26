@@ -517,13 +517,10 @@ export function turnOffQuestion(
   };
 }
 
-/** Settings → Sandboxes' All sandboxes order: running and on their way first, then stopped and cancelled, then failed,
- *  deleted last; the list's own order (newest first) within each. */
+/** Settings → Sandboxes' All sandboxes order: running and on their way first, then every ended one, however it
+ *  ended; the list's own order (newest first) within each. */
 export function groupRank(row: Pick<SandboxView, 'state'>): number {
-  if (row.state === 'PURGED') return 3;
-  if (row.state === 'FAILED') return 2;
-  if (row.state === 'STOPPED' || row.state === 'CANCELLED') return 1;
-  return 0;
+  return ['STOPPED', 'CANCELLED', 'FAILED', 'PURGED'].includes(row.state) ? 1 : 0;
 }
 
 /** Why a sandbox failed, without the state it failed in, nor a macOS one's reason code after it; null when nothing was kept. */
