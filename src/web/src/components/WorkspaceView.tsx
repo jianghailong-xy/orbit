@@ -821,7 +821,7 @@ import {
   withPendingSend,
 } from '../lib/pendingSend';
 import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer, stopSession } from '../lib/stopAnswer';
-import { uploadFailureReason } from '../lib/uploadFailure';
+import { inMemoryCopy, uploadFailureReason } from '../lib/uploadFailure';
 import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
@@ -18611,7 +18611,8 @@ export function useComposerImages(
         { uid, file, name: file.name, mime: file.type, size: file.size, previewUrl, status: 'uploading' },
       ]);
       try {
-        const { id } = await (upload ? upload(file) : uploadAttachment(file, sessionId));
+        const copy = await inMemoryCopy(file, t);
+        const { id } = await (upload ? upload(copy) : uploadAttachment(copy, sessionId));
         setImages((prev) => prev.map((im) => (im.uid === uid ? { ...im, status: 'done', id } : im)));
       } catch (e) {
         // Drop the failed chip and free its preview; the toast explains why.
@@ -18619,7 +18620,7 @@ export function useComposerImages(
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         message.error(
           t(isInlineImage ? 'sessions.composerUploadImageFailed' : 'sessions.composerUploadFileFailed'),
-          await uploadFailureReason(e, file, t),
+          uploadFailureReason(e, t),
         );
       }
     },

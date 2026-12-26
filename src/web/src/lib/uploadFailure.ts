@@ -1,16 +1,21 @@
 import type { Translator } from './localeState';
 
 /**
- * Why an upload failed, for the reader. A `TypeError` is fetch ending with no answer from the server, which a browser
- * words as "Failed to fetch" both when the connection broke and when it could not read the file (moved, deleted or
- * rewritten since it was picked), so the file is read again to tell the two apart. Any other error is the server's words.
+ * The file as a copy held in memory, for an upload to send. Chrome can refuse to open a pasted file for the request
+ * itself (net::ERR_ACCESS_DENIED) while the page can still read it, and a file on disk can change while it is sent.
+ * A file the page cannot read either is refused here, in words the reader can act on.
  */
-export async function uploadFailureReason(error: unknown, file: File, t: Translator['t']): Promise<string> {
-  if (!(error instanceof TypeError)) return (error as Error).message;
+export async function inMemoryCopy(file: File, t: Translator['t']): Promise<File> {
+  let bytes: ArrayBuffer;
   try {
-    await file.slice(0, 1).arrayBuffer();
+    bytes = await file.arrayBuffer();
   } catch {
-    return t('sessions.composerUploadUnreadable');
+    throw new Error(t('sessions.composerUploadUnreadable'));
   }
-  return t('sessions.listCannotReach');
+  return new File([bytes], file.name, { type: file.type, lastModified: file.lastModified });
+}
+
+/** Why an upload failed, for the reader. A `TypeError` is fetch ending with no answer ("Failed to fetch"). */
+export function uploadFailureReason(error: unknown, t: Translator['t']): string {
+  return error instanceof TypeError ? t('sessions.listCannotReach') : (error as Error).message;
 }

@@ -1,28 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { englishTranslator } from './localeState';
-import { uploadFailureReason } from './uploadFailure';
+import { inMemoryCopy, uploadFailureReason } from './uploadFailure';
 
 const { t } = englishTranslator;
-const readable = new File(['video'], 'clip.mp4', { type: 'video/mp4' });
-/** What a browser hands back for a file that was moved, deleted or rewritten after it was picked. */
-const gone = {
-  slice: () => ({ arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) }),
-} as unknown as File;
 
-describe('uploadFailureReason', () => {
-  it('says the file cannot be read when fetch got no answer and the file is gone', async () => {
-    expect(await uploadFailureReason(new TypeError('Failed to fetch'), gone, t)).toBe(
-      "This file can't be read any more. Save a copy and attach that.",
-    );
+describe('inMemoryCopy', () => {
+  it('keeps the bytes, name and type in a file of its own', async () => {
+    const file = new File(['video'], 'clip.mp4', { type: 'video/mp4' });
+    const copy = await inMemoryCopy(file, t);
+    expect(copy).not.toBe(file);
+    expect([copy.name, copy.type, await copy.text()]).toEqual(['clip.mp4', 'video/mp4', 'video']);
   });
 
-  it('says Orbit cannot be reached when fetch got no answer and the file still reads', async () => {
-    expect(await uploadFailureReason(new TypeError('Failed to fetch'), readable, t)).toBe(
+  it('says so when the file cannot be read', async () => {
+    const gone = { arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) } as unknown as File;
+    await expect(inMemoryCopy(gone, t)).rejects.toThrow("This file can't be read any more. Save a copy and attach that.");
+  });
+});
+
+describe('uploadFailureReason', () => {
+  it('says Orbit cannot be reached when fetch got no answer', () => {
+    expect(uploadFailureReason(new TypeError('Failed to fetch'), t)).toBe(
       "Can't reach Orbit. Check your connection and try again.",
     );
   });
 
-  it("keeps the server's own words", async () => {
-    expect(await uploadFailureReason(new Error('empty file'), gone, t)).toBe('empty file');
+  it("keeps the server's own words", () => {
+    expect(uploadFailureReason(new Error('empty file'), t)).toBe('empty file');
   });
 });
