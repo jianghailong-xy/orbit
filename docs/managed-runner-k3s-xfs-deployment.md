@@ -922,9 +922,10 @@ the `server` of `kubeconfig-orbit-ws03.json` and `kubeconfig-orbit-ws03-sandbox.
 only the apiserver was recreated (`docker compose up -d --wait --no-deps --no-build --force-recreate apiserver`), which
 answered 502 for about 24 s. No Prometheus target changed: none names the API server.
 
-To go back, while the forward on `.3` from `10.66.0.3:6443` still runs, copy the three
-`*.bak-20261226T013306Z-before-hpc-api` files in `data/managed-runners/` over the live ones and recreate the apiserver
-the same way.
+To go back, while the forward on `.3` from `10.66.0.3:6443` still runs, set the four values back to
+`https://10.66.0.3:6443` and recreate the apiserver the same way. Do not copy the whole
+`profile.json.bak-20261226T013306Z-before-hpc-api` back: every later release writes the hosted runners' image into the
+live profile, and the copy would undo that. `2e8add6130`, deployed at 02:29 UTC, did so and kept the new address.
 
 ## Monitoring (2026-12-03)
 
