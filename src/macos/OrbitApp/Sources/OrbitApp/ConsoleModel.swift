@@ -38,7 +38,7 @@ struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// Where a staged video's bytes sit on this device, so its thumbnail can play it before the upload
     /// lands; nil for anything else, or until they're written.
     var localVideoURL: URL? = nil
-    /// A video picked from Photos goes up to Drive, not to the attachments route (`attachDriveVideo`): once
+    /// A video picked from Photos, or a Mac's file past the cap, goes up to Drive, not to the attachments route (`attachDriveVideo`): once
     /// it's in, this is its path on the agent's mount, which the message carries in its text instead of an
     /// attachment id. Such a chip never gets a `remoteID`.
     var drivePath: String? = nil
@@ -6300,9 +6300,15 @@ final class ConsoleModel {
     /// `+` menu → Image / File: read a picked file, enforce the size cap (web
     /// parity), and upload it via the existing attachment path.
     /// `name` is the chip's file name when the file on disk is named otherwise — a shared item's
-    /// inbox copy (Share to Orbit).
-    func attachFile(url: URL, name: String? = nil) async {
+    /// inbox copy (Share to Orbit). With `toDrive`, a file past the attachments' cap goes up to Drive
+    /// through it instead of being refused.
+    func attachFile(url: URL, name: String? = nil, toDrive: ((URL) async -> String?)? = nil) async {
         let filename = name ?? url.lastPathComponent
+        if let toDrive, let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+           size > Attachments.maxFileBytes {
+            attachDriveVideo(file: url, upload: toDrive)
+            return
+        }
         guard let data = try? Data(contentsOf: url) else {
             statusMessage = l10n.t(OrbitL10n.Sessions.consoleMoreFileUnreadable, ["name": .text(filename)])
             return
@@ -6335,7 +6341,7 @@ final class ConsoleModel {
 
     /// Clipboard ⌘V of files: an image is shrunk under the inline cap as a pasted one is, and keeps
     /// its name; anything else goes up as + → File sends it.
-    func attachPastedFiles(_ urls: [URL]) async {
+    func attachPastedFiles(_ urls: [URL], toDrive: ((URL) async -> String?)? = nil) async {
         for url in urls {
             if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true,
                let data = try? Data(contentsOf: url),
@@ -6343,7 +6349,7 @@ final class ConsoleModel {
                Attachments.rejectReason(mimeType: image.mimeType, byteCount: image.data.count) == nil {
                 attach(filename: image.filename, mimeType: image.mimeType, data: image.data)
             } else {
-                await attachFile(url: url)
+                await attachFile(url: url, toDrive: toDrive)
             }
         }
     }
@@ -6404,7 +6410,7 @@ final class ConsoleModel {
         }
     }
 
-    /// Stage a video picked from Photos: a chip like any staged video's (its first frame, tap to play), whose
+    /// Stage a video picked from Photos, or on a Mac any file past the attachments' cap: a chip like any staged video's (its first frame, tap to play), whose
     /// bytes go up to Drive through `upload` rather than to the attachments route — a video is past the inline
     /// caps — and whose Drive path the message then carries in its text (`withDriveVideoPaths`). `file` is the
     /// picker's staged copy, which Drive removes once it's in, so the chip plays a copy of its own. A send
@@ -6412,14 +6418,16 @@ final class ConsoleModel {
     func attachDriveVideo(file: URL, upload: @escaping (URL) async -> String?) {
         let uid = UUID().uuidString
         let filename = file.lastPathComponent
-        let mime = UTType(filenameExtension: file.pathExtension)?.preferredMIMEType ?? "video/quicktime"
+        let type = UTType(filenameExtension: file.pathExtension)
+        let mime = type?.preferredMIMEType
+            ?? (type?.conforms(to: .movie) == true ? "video/quicktime" : "application/octet-stream")
         let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         pendingAttachments.append(PendingAttachment(id: uid, remoteID: nil, filename: filename, mimeType: mime,
                                                     byteCount: size, previewImageData: nil))
         uploadTasks[uid] = Task {
             defer { uploadTasks[uid] = nil }
             // The chip's copy first: Drive removes `file` once it's in.
-            if let url = await copyStagedVideo(file, id: uid, mimeType: mime, filename: filename) {
+            if mime.hasPrefix("video/"), let url = await copyStagedVideo(file, id: uid, mimeType: mime, filename: filename) {
                 if let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) {
                     pendingAttachments[idx].localVideoURL = url
                     Task {

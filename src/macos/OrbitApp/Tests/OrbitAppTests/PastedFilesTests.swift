@@ -48,16 +48,56 @@ final class PastedFilesTests: XCTestCase {
         XCTAssertEqual(pasteboard.orbitPastedFiles(), [])
     }
 
-    func testPastedFilesAreStagedUnderTheirNames() async throws {
+    private func draft() throws -> ConsoleModel {
         let agent = try JSONDecoder().decode(Agent.self, from: Data(#"""
         {"id":"a1","name":"orbit","provider":"claude","runnerId":"r1","enabled":true,"enableWorktree":false,
          "effort":"","workDir":"/root/orbit","appendSystemPrompt":"","workDirExists":true,"workDirIsGit":true}
         """#.utf8))
         let baseURL = URL(string: "http://127.0.0.1:9")!
         let tokens = InMemoryTokenStore()
-        let console = ConsoleModel(draftFor: agent, defaultModel: "claude-opus-5-6", baseURL: baseURL,
-                                   tokenStore: tokens,
-                                   attachments: AttachmentImageStore(baseURL: baseURL, tokenStore: tokens))
+        return ConsoleModel(draftFor: agent, defaultModel: "claude-opus-5-6", baseURL: baseURL,
+                            tokenStore: tokens,
+                            attachments: AttachmentImageStore(baseURL: baseURL, tokenStore: tokens))
+    }
+
+    /// A file of `size` bytes, sparse: only its size is read here.
+    private func file(_ name: String, size: Int) throws -> URL {
+        let url = try file(name)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(size))
+        try handle.close()
+        return url
+    }
+
+    func testAFilePastTheCapGoesToDriveAndStaysOnTheMac() async throws {
+        let console = try draft()
+        let big = [try file("clip.mp4", size: Attachments.maxFileBytes + 1),
+                   try file("logs.zip", size: Attachments.maxFileBytes + 1)]
+        let small = try file("small.mp4", size: 1024)
+        var sent: [String] = []
+        await console.attachPastedFiles(big + [small]) { url in
+            sent.append(url.lastPathComponent)
+            return "/mnt/drive/" + url.lastPathComponent
+        }
+        for _ in 0..<100 where console.pendingAttachments.filter({ $0.drivePath != nil }).count < 2 {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(sent.sorted(), ["clip.mp4", "logs.zip"])
+        XCTAssertEqual(console.pendingAttachments.compactMap(\.drivePath),
+                       ["/mnt/drive/clip.mp4", "/mnt/drive/logs.zip"])
+        for chip in console.pendingAttachments { console.removeAttachment(chip) }
+        XCTAssertTrue(big.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
+    func testWithoutDriveAFilePastTheCapIsRefused() async throws {
+        let console = try draft()
+        await console.attachPastedFiles([try file("clip.mp4", size: Attachments.maxFileBytes + 1)])
+        XCTAssertTrue(console.pendingAttachments.isEmpty)
+        XCTAssertEqual(console.statusMessage, "File exceeds the 25MB limit")
+    }
+
+    func testPastedFilesAreStagedUnderTheirNames() async throws {
+        let console = try draft()
         let pixel = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
         await console.attachPastedFiles([try file("clip.mp4"), try file("shot.png", pixel)])
         XCTAssertEqual(console.pendingAttachments.map(\.filename), ["clip.mp4", "shot.png"])

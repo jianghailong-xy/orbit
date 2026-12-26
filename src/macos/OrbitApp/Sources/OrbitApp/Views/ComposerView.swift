@@ -1046,11 +1046,14 @@ struct ComposerView: View {
             // Weakly, and the console alone: capturing `self` made the box and this view's state
             // storage hold each other, and `leaks` found the pair alive after the composer closed.
             let console = console
+            let app = app
             pasteState.attach = { [weak console] png in
                 Task { @MainActor in await console?.attachPastedImage(pngData: png) }
             }
-            pasteState.attachFiles = { [weak console] urls in
-                Task { @MainActor in await console?.attachPastedFiles(urls) }
+            pasteState.attachFiles = { [weak console, weak app] urls in
+                Task { @MainActor in
+                    await console?.attachPastedFiles(urls, toDrive: Self.driveUpload(app?.drive))
+                }
             }
             mentionDismissed = nil
         }
@@ -3039,6 +3042,17 @@ struct ComposerView: View {
         return .handled
     }
 
+    #if os(macOS)
+    /// Uploads a file past the attachments' cap to the drive's root and answers its path on the agent's
+    /// mount (`ConsoleModel.attachFile`); nil on a server without Drive, where such a file is refused.
+    private static func driveUpload(_ drive: DriveModel?) -> ((URL) async -> String?)? {
+        guard let drive, drive.shown else { return nil }
+        return { url in
+            await drive.uploadToRoot(url).map { DriveLogic.agentPath(entryPath: $0.path, name: $0.name) }
+        }
+    }
+    #endif
+
     private func pickFiles(images: Bool) {
         #if os(macOS)
         let panel = NSOpenPanel()
@@ -3047,7 +3061,8 @@ struct ComposerView: View {
         panel.canChooseFiles = true
         if images { panel.allowedContentTypes = [.png, .jpeg, .webP, .gif] }
         guard panel.runModal() == .OK else { return }
-        for url in panel.urls { Task { await console.attachFile(url: url) } }
+        let toDrive = Self.driveUpload(app.drive)
+        for url in panel.urls { Task { await console.attachFile(url: url, toDrive: toDrive) } }
         #endif
         // iOS uses the SwiftUI `.photosPicker` / `.fileImporter` on the + menu (see addMenu) rather
         // than an imperative panel — the pick is handled by attachPhotos / attachFiles below.
