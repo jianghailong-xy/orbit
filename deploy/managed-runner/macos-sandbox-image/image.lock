@@ -28,7 +28,7 @@ xcode 27.3 67300fcc23ebd27cef8a75c8d96114b82f3ef852
 #
 fact macos 26.6.2
 fact clt 26.6.0.0.1781586589
-fact xcode 27.3-27C46
+fact xcode 27.3-27C47
 fact homebrew 7.0.19
 fact tart-guest-agent 0.15.0-26268c6
 fact go go1.26.12
