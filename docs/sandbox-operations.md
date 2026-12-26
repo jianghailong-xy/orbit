@@ -937,8 +937,8 @@ in `~/orbit-macvm/prod` of the user `long`, and answers 10.66.0.4 alone. What th
   `could not create image from display`, and goes on failing: the guest has lost its main display. Commands are not affected.
   `orbit sandbox reset` cleared it in the one sandbox where it was tried, and discards the checkout and what was installed. Running `screencapture` as a sandbox command is no way
   out, since macOS allows it only to what Tart's agent starts. The fix needs a new guest image.
-- **`--seed checkout` needs a runner with the fix `6a53f91a6d`,** which v0.2.4-beta.31 and older do not have. Without it the sandbox runs without the checkout and says `/Users/orbit/work is not empty`,
-  because of a file that the image has there. With an older runner, remove `/Users/orbit/work/.metadata_never_index` and copy the files in with `orbit sandbox cp`.
+- **`--seed checkout` needs runner 0.2.4-beta.32 or later** on the session's own machine (the fix is `6a53f91a6d`). With an older one the sandbox runs without the checkout and says `/Users/orbit/work is not empty`,
+  because of a file that the image has there. There, remove `/Users/orbit/work/.metadata_never_index` and copy the files in with `orbit sandbox cp`.
 
 The Mac's state is in its channel's log, `~/orbit-macvm/prod/channel.log`. Each `ready` line there says how long a create took and how long
 it waited for the guest's network (`networkTries`, `networkMs`).
@@ -952,8 +952,8 @@ Mac that is not listed. Recreate the apiserver again, and take the channel off t
 
 On 10.66.0.4 the profile from before macOS is `data/managed-runners/profile.json.bak-20261226T070702Z-before-macos`. Putting it back with
 `cp -p` and a rename, and recreating the apiserver, was tried on 2026-12-26: creates were then refused with `MACOS_SANDBOX_DISABLED`. The apiserver
-answered 502 for 15 to 19 s each time it was recreated. That copy also undoes every later change of the profile, a deploy's included, so after a
-deploy set `enabled` instead, as below.
+answered 502 for 15 to 19 s each time it was recreated. **Do not put that copy back any more:** it undoes every later change of the profile, and the
+deploy of v0.2.4-beta.32 the same day has since changed the hosted runners' image in it. Set `enabled` instead, as below.
 
 Stop the running macOS sandboxes first. Then set `sandbox.macos.enabled` to `false` and recreate the apiserver. Once it is off
 the apiserver no longer reaches the Macs, so a machine still running stays until its channel is restarted, which deletes it.

@@ -708,7 +708,7 @@ In the last one, M9b's matrix reached 0 of 31 private targets, and all three pub
 **`screencapture` failed in 5 of those 20**, the failure left open above, now with a state to it: `CGMainDisplayID()` is 0 while display 1 is online, active and awake. `screencapture` without `-D` takes the main display. It does not heal by itself, and one `reset` cleared it in the guest that was kept (`bgj_18cdd1d25d3a`).
 Load is not needed. `screencapture -D 1` works when Tart's agent starts it, as it starts `ctl`, so the agent can be fixed that way in a next image. As a sandbox command `screencapture` never works, with or without `-D 1`, in good guests too.
 
-**The first production sandbox** (`7gc5sGjCE3RUE67uqSr4N0`) was running 9.2 s after it was asked for. **Its checkout was not copied in:** the runner of the session (v0.2.4-beta.30) lacks `6a53f91a6d`, the fix for the Spotlight marker that M9a found, and so does v0.2.4-beta.31. The files of the
+**The first production sandbox** (`7gc5sGjCE3RUE67uqSr4N0`) was running 9.2 s after it was asked for. **Its checkout was not copied in:** the runner of the session (v0.2.4-beta.30) lacks `6a53f91a6d`, the fix for the Spotlight marker that M9a found. Seeding needs runner 0.2.4-beta.32 or later. The files of the
 session's sparse checkout were then copied in by hand with `orbit sandbox cp`, and `swift test` of OrbitKit ran through `bg_run {sandbox}` (`bgj_00626fdc408e`): 7,313 tests, 5 skipped, 0 failures, exit 0; build 91 s, tests 62 s.
 Meanwhile the Mac had a load of at most 4.1, at least 24.1 GiB free (25.6 at the start), an unchanged 2.6 GiB of swap and at least 58% of its memory free, with 6.5 GiB resident in the VM's processes. The guest used 7 MiB of swap at the end.
 
