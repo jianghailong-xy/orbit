@@ -560,12 +560,12 @@ object SessionProjectMembers {
 /** The project rows' `GET /projects/sidebar` (OrbitKit `ProjectsModel.sidebarProjects`): read when a list that draws them appears, then
  * as a page's poll reads ([PagePoll]: on a project's or its tasks' events and on each connect, once a minute without one, on a backoff
  * while the stream is down, and never while the Activity is stopped). A read that fails keeps the last answer; a server without the read
- * leaves it empty, and the rows say what the sessions' memberships say. */
+ * leaves it empty, and the rows say what the sessions' memberships say. Not [live], it reads nothing and keeps its last answer. */
 @Composable
-internal fun rememberProjectSidebar(app: OrbitApplication, handle: SessionHandle, api: DirectoryApi): State<List<JsonObject>> {
+internal fun rememberProjectSidebar(app: OrbitApplication, handle: SessionHandle, api: DirectoryApi, live: Boolean = true): State<List<JsonObject>> {
     val rows = remember(api) { mutableStateOf<List<JsonObject>>(emptyList()) }
     val nudge by ProjectSidebarNudge.version.collectAsState()
-    PagePoll(app, handle, PagePolls.PROJECT_EVENTS, api, nudge) {
+    if (live) PagePoll(app, handle, PagePolls.PROJECT_EVENTS, api, nudge) {
         try { rows.value = api.read(listOf("projects", "sidebar"), JsonArray.serializer()).filterIsInstance<JsonObject>() }
         catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { }

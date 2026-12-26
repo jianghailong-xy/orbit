@@ -465,7 +465,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             drawer = {
                 val projects = rememberDrawerProjects(app, signedIn.handle, api)
                 // A landing is no session: the workspace its project is listed in runs with it, as the project's folder does.
-                val sidebar by rememberProjectSidebar(app, signedIn.handle, api)
+                // Read only while the drawer shows: the page behind it reads the same rows for itself.
+                val sidebar by rememberProjectSidebar(app, signedIn.handle, api, live = drawerLive)
                 val landingWorkspaces = SessionProjectGrouping.landingWorkspaces(sidebar)
                 DrawerPanel(
                     header = { DrawerHeader { scope.launch { drawer.close() }; open(OrbitRoute(Destination.SEARCH, origin = Origin.DRAWER)) } },
