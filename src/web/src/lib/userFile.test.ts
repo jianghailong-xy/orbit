@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { inertObjectUrl, isRasterImage, openUserFile, playableVideoUrl, saveUserFile, userFileUrl } from './userFile';
+import { inertObjectUrl, isRasterImage, openUserFile, playableVideoBlobUrl, playableVideoUrl, saveUserFile, userFileUrl } from './userFile';
 
 const made: Blob[] = [];
 let saved: { href: string; name: string }[] = [];
@@ -90,6 +90,20 @@ describe('playableVideoUrl', () => {
     }
     expect(read).not.toHaveBeenCalled();
     expect(made).toEqual([]);
+  });
+});
+
+describe('playableVideoBlobUrl', () => {
+  it('gives a video an object URL labelled with its bare video type', async () => {
+    expect(playableVideoBlobUrl(new Blob(['mp4']), 'Video/MP4; codecs=avc1')).toBe('blob:test/1');
+    expect(made[0].type).toBe('video/mp4');
+    expect(await made[0].text()).toBe('mp4');
+  });
+
+  it.each(['text/html', 'image/png', 'image/svg+xml', 'video/', ''])('makes nothing for %s', (type) => {
+    const create = vi.spyOn(URL, 'createObjectURL');
+    expect(playableVideoBlobUrl(new Blob(['bytes'], { type }), type)).toBeNull();
+    expect(create).not.toHaveBeenCalled();
   });
 });
 
