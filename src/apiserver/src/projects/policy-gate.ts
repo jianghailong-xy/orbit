@@ -373,6 +373,8 @@ export interface PolicyGateContextBundle {
    * caller did not read it, and the prompt then says nothing of sandboxes.
    */
   shellSandbox?: { available: true; kinds: ManagedSandboxKind[] } | { available: false; reason: string } | null;
+  /** The machine a SHELL step without a sandbox runs on, as its runner last reported it; null when none is known. */
+  shellHost?: { os: string | null; tools: { has: string[]; lacks: string[] } | null } | null;
   attemptBudget: Readonly<AttemptBudget>;
   prompt: string;
 }
@@ -581,7 +583,7 @@ function renderPlanningPrompt(
   }
 
   const meta = [
-    ...renderStepPlacementSection(bundle.shellSandbox ?? null),
+    ...renderStepPlacementSection(bundle.shellSandbox ?? null, bundle.shellHost ?? null),
     ...FAILING_STEP_JUDGING_SECTION,
     ...TARGET_MOVED_SECTION,
     '',
@@ -682,16 +684,32 @@ const SANDBOX_KIND_FACTS: Record<ManagedSandboxKind, string> = {
   MACOS: 'macOS, with its desktop',
 };
 
+const HOST_OS_NAMES: Record<string, string> = { linux: 'Linux', darwin: 'macOS', windows: 'Windows' };
+const HOST_TOOL_NAMES: Record<string, string> = { xcode: 'Xcode', 'android-home': 'an Android SDK at ANDROID_HOME' };
+
+/** What the host's runner said of its machine: only what it reported, so an older runner adds nothing. */
+function renderHostFacts(host: PolicyGateContextBundle['shellHost'] | null): string {
+  const named = (tools: string[]) => tools.map((tool) => HOST_TOOL_NAMES[tool] ?? tool).join(', ');
+  return [
+    host?.os ? ` The host runs ${HOST_OS_NAMES[host.os] ?? host.os}.` : '',
+    host?.tools?.has.length ? ` Its login shell has: ${named(host.tools.has)}.` : '',
+    host?.tools?.lacks.length ? ` It does not have: ${named(host.tools.lacks)}.` : '',
+  ].join('');
+}
+
 /**
  * Where a step can run (§6.4.1): a few fixed lines, never cut, so the planner never guesses at a sandbox.
  * They say what each place is and has, not when to choose it: that is the planner's call.
  */
-function renderStepPlacementSection(sandbox: PolicyGateContextBundle['shellSandbox'] | null): string[] {
+function renderStepPlacementSection(
+  sandbox: PolicyGateContextBundle['shellSandbox'] | null,
+  host: PolicyGateContextBundle['shellHost'] | null,
+): string[] {
   if (!sandbox) return [];
   return [
     '',
     '## Where Steps Can Run',
-    '- A SHELL step without `sandbox`: on the runner host, in a scratch checkout of the candidate prepared as the host prepares its worktrees.',
+    '- A SHELL step without `sandbox`: on the runner host, in a scratch checkout of the candidate prepared as the host prepares its worktrees.' + renderHostFacts(host),
     sandbox.available
       ? '- A SHELL step with `sandbox: {}` (optional `image`, `cpu` 0.5-4, `tree`), available for this account: in a fresh Linux Orbit Sandbox per attempt, a separate machine with its own CPU, memory and disk (memory and disk follow `cpu`), where the command runs as root. The default image has Go, Node.js with npm, Python 3, a C/C++ toolchain, git, PostgreSQL and Redis (installed, not started). It holds only the candidate commit\'s tree: the project\'s dependencies and the host\'s caches are not there, and the command can install what it needs. Its network is open, so it is not an isolation boundary. A custom `image` puts the plan before the owner.'
       : `- Sandboxes are unavailable for this account (${sandbox.reason}): do not give a SHELL step \`sandbox\` or plan an AGENT_CHECK that needs one.`,

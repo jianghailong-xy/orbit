@@ -123,6 +123,9 @@ type HeartbeatRequest struct {
 	// for it here can only ever fail. A pointer so `false` is still sent — the control plane's
 	// NULL means "not reported", and a non-root runner has to be able to say so.
 	RunsAsRoot *bool `json:"runsAsRoot,omitempty"`
+	// HostTools is, for each tool looked for, whether this machine's login shell has it (host_tools.go). Omitted until
+	// the first lookup ends.
+	HostTools map[string]bool `json:"hostTools,omitempty"`
 	// Resources is the machine's CPU, memory and disk now (machine_resources.go), sent on every beat
 	// by a runner that declares machine-resources/v1.
 	Resources *MachineResources `json:"resources,omitempty"`

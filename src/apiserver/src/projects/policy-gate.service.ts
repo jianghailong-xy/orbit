@@ -1,4 +1,5 @@
 import { candidateHostSession } from './landing-candidate-host-session';
+import { runnerOs, runnerTools } from '../common/runner-platform';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -399,10 +400,23 @@ export class PolicyGateService {
       shellSandbox: sandboxRefusal
         ? { available: false, reason: `${sandboxRefusal.code}: ${sandboxRefusal.message}` }
         : { available: true, kinds: this.verifiers.sandboxKinds(ownerId) },
+      shellHost: await this.shellHost(candidate.projectId, candidate.landingId),
       attemptBudget: POLICY_GATE_ATTEMPT_BUDGET,
     };
     const prompt = renderPolicyGatePlanningPrompt(partialBundle);
     return { ...partialBundle, prompt };
+  }
+
+  /** The machine this candidate's host steps would be queued to now, as its runner last reported it. */
+  private async shellHost(projectId: string, landingId: string): Promise<PolicyGateContextBundle['shellHost']> {
+    const project = await this.prisma.project.findUnique({ where: { id: projectId }, select: { coordinatorSessionId: true } });
+    const { wakeRunnerId } = await candidateHostSession(this.prisma, {
+      coordinatorSessionId: project?.coordinatorSessionId, landingId,
+    });
+    const runner = wakeRunnerId
+      ? await this.prisma.runner.findUnique({ where: { id: wakeRunnerId }, select: { capabilities: true } })
+      : null;
+    return runner && { os: runnerOs(runner.capabilities), tools: runnerTools(runner.capabilities) };
   }
 
   /**

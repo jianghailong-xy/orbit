@@ -155,7 +155,10 @@ describe('SHELL step sandbox: where a step runs is part of what it proves', () =
 });
 
 describe('SHELL step sandbox: the planning prompt', () => {
-  const bundle = (shellSandbox: PolicyGateContextBundle['shellSandbox']): Omit<PolicyGateContextBundle, 'prompt'> => ({
+  const bundle = (
+    shellSandbox: PolicyGateContextBundle['shellSandbox'],
+    shellHost?: PolicyGateContextBundle['shellHost'],
+  ): Omit<PolicyGateContextBundle, 'prompt'> => ({
     candidateId: 'cand-1',
     projectId: 'project-1',
     projectTitle: 'Landing',
@@ -182,6 +185,7 @@ describe('SHELL step sandbox: the planning prompt', () => {
     priorReceipts: [],
     catchUp: null,
     shellSandbox,
+    shellHost,
     attemptBudget: POLICY_GATE_ATTEMPT_BUDGET,
   });
 
@@ -210,6 +214,15 @@ describe('SHELL step sandbox: the planning prompt', () => {
   test('available: only the kinds this account can have are named', () => {
     const prompt = renderPolicyGatePlanningPrompt(bundle({ available: true, kinds: ['LINUX'] }));
     assert.doesNotMatch(prompt, /macos|windows 11|android emulator|There too/i);
+  });
+
+  test('the host: its system and the tools its runner looked for, or nothing when it has not said', () => {
+    const at = (host: PolicyGateContextBundle['shellHost']) =>
+      renderPolicyGatePlanningPrompt(bundle({ available: true, kinds: ['LINUX'] }, host)).split('\n').find((l) => l.startsWith('- A SHELL step without'));
+    assert.match(at({ os: 'linux', tools: { has: ['git', 'go'], lacks: ['swift', 'xcode', 'android-home'] } })!,
+      /worktrees\. The host runs Linux\. Its login shell has: git, go\. It does not have: swift, Xcode, an Android SDK at ANDROID_HOME\.$/);
+    assert.match(at({ os: 'darwin', tools: null })!, /worktrees\. The host runs macOS\.$/);
+    assert.match(at(null)!, /worktrees\.$/);
   });
 
   test('unavailable: the reason, and not to use it', () => {

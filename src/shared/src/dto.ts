@@ -1066,6 +1066,9 @@ export interface RunnerHeartbeatRequest {
    *  ROOT_REFUSED_PERMISSION_MODES). Absent on older runners, which are left unrestricted —
    *  an unknown must not withdraw a mode that works. */
   runsAsRoot?: boolean;
+  /** For each tool the runner looked for, whether its login shell has it (`xcode` and `android-home` are not programs).
+   *  Kept as `tool:<name>` and `no-tool:<name>` in Runner.capabilities. Absent on older runners, which have said neither. */
+  hostTools?: Record<string, boolean>;
   /** Root directory this machine clones repositories into: a clone of `<owner>/<repo>` lands at
    *  `<reposRoot>/<owner>-<repo>`. Absent on older runners, which leaves the stored value NULL —
    *  and a machine with no reported root is not offered as a clone target at all, rather than
