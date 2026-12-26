@@ -1,14 +1,14 @@
 # The macos26-dev guest image
 
-The macOS sandboxes' one profile ([plan](../../../docs/macos-sandbox-plan.md) §7): macOS 26 with the Command Line Tools, Homebrew, Go,
+The macOS sandboxes' one profile ([plan](../../../docs/macos-sandbox-plan.md) §7): macOS 26 with Xcode, the Command Line Tools, Homebrew, Go,
 Node and Python, and `orbit-mac-agent` in the session of its only user, `orbit`. It is a Tart image. Each Mac's
 [channel](../mac-channel/README.md) fetches it by digest and saves its own clean state from it.
 
 | File | What it is |
 | --- | --- |
-| `image.lock` | Every input, pinned: the base by digest, Tart, Packer, its Tart plugin and the toolchain by URL and SHA-256, and the versions the finished guest must report. |
+| `image.lock` | Every input, pinned: the base by digest, Tart, Packer, its Tart plugin and the toolchain by URL and SHA-256, Xcode by the hash of its code signature, and the versions the finished guest must report. |
 | `macos26-dev.pkr.hcl` | Packer: a clone of the base, booted as the base's user `admin`, with `guest-setup.sh` run in it as root. |
-| `guest-setup.sh` | The toolchain, the user `orbit` and its automatic login, the agent, software update and Spotlight off. |
+| `guest-setup.sh` | The toolchain, Xcode with its licence and first launch done, the user `orbit` and its automatic login, the agent, software update and Spotlight off. |
 | `guest-finish.sh` | Once, as root, at orbit's first login: Remote Login and Screen Sharing off, `admin` deleted. |
 | `guest-session.sh` | At every boot, as root: screen lock, screen saver and sleep off. |
 | `guest-check.sh` | The proof, run as `orbit` in the finished guest. |
@@ -16,8 +16,8 @@ Node and Python, and `orbit-mac-agent` in the session of its only user, `orbit`.
 
 ## Publishing
 
-On an Apple silicon Mac with macOS 26 or later, as an ordinary user. No VM may be running there, since macOS allows two. The base takes about
-29 GiB of disk once and a build a few more; `bake.sh` stops itself below 17 GiB free.
+On an Apple silicon Mac with macOS 26 or later and `image.lock`'s Xcode in `/Applications` (or named by `ORBIT_MACOS_BAKE_XCODE`), as an ordinary user. No VM may be running there, since macOS allows two. The base takes about
+29 GiB of disk once and a build up to 13 more, 3 of them only while it runs; `bake.sh` stops itself below 17 GiB free.
 
 ```bash
 # On any machine with Go, from a clean commit:
@@ -35,13 +35,17 @@ $b verify macos26-dev 10.66.0.3:30500/orbit/macos26-dev@sha256:…
 
 The digest goes into the channel's `profiles.macos26-dev.digest` and the apiserver's `sandbox.macos` profile.
 
-**The registry's space.** An image is about 23 GiB there, and the registry's volume is shared with every deploy. Look at its free space before a
+**The registry's space.** An image is about 26 GiB there, and the registry's volume is shared with every deploy. Look at its free space before a
 push. Its prune keeps the three newest tags of a repository, so delete an old tag by hand once no Mac names its digest.
 
 ## What is in it, and what is not
 
 - **The base is pulled, not rebuilt.** Plan §7 wanted it rebuilt from Apple's restore image. That needs a full macOS disk beside the
   toolchain's, which the lab Mac has no room for, so `image.lock` pins Cirrus's published base by digest.
+- **Xcode is the Mac's own copy.** OrbitKit's tests are XCTest, which the Command Line Tools do not have. Apple gives Xcode to signed-in developers
+  only, so there is no URL to pin: `image.lock` pins the hash of its code signature, which covers every file of the app, and the guest checks its
+  copy against it. The build only reads the Mac's app. No simulator runtime is in the image, so nothing here runs iOS tests. Apple's licence for
+  Xcode is one more reason why the image stays in the private registry.
 - **`orbit` is not an administrator.** Its only `sudo` is `orbit-mac-agent __set-clock`, which `set-time` uses. Homebrew works without it,
   because `orbit` owns `/opt/homebrew`; an installer package that needs root does not. Its password is random, and
   only `/etc/kcpassword`, which root alone reads, keeps it for the automatic login.
@@ -55,6 +59,7 @@ push. Its prune keeps the three newest tags of a repository, so delete an old ta
 
 ## Changing a pin
 
-Change the line in `image.lock` and the `fact` that names its version, then build and publish. For a new base, take the digest of
+Change the line in `image.lock` and the `fact` that names its version, then build and publish. For a new Xcode, install it on the Mac and take its version, `codesign -dvvv /Applications/Xcode.app` (`CDHash`) and `xcodebuild -version`; its `LSMinimumSystemVersion` must not be
+above the guest's macOS. For a new base, take the digest of
 `ghcr.io/cirruslabs/macos-tahoe-base:latest`, build, and let `guest-check.sh` name the facts that moved. The Packer plugin's version is also in
 `macos26-dev.pkr.hcl`.
