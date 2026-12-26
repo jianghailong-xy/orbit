@@ -2406,6 +2406,11 @@ object Settings {
     const val dingtalkSetupStep2Body = "settings.dingtalkSetupStep2Body"
     const val dingtalkSetupStep3Title = "settings.dingtalkSetupStep3Title"
     const val dingtalkSetupStep3PermDesc = "settings.dingtalkSetupStep3PermDesc"
+    const val dingtalkSetupStep3CardPermDesc = "settings.dingtalkSetupStep3CardPermDesc"
+    const val dingtalkSendAlerts = "settings.dingtalkSendAlerts"
+    const val dingtalkAlertsHint = "settings.dingtalkAlertsHint"
+    const val dingtalkAnswerApprovals = "settings.dingtalkAnswerApprovals"
+    const val dingtalkApprovalsHint = "settings.dingtalkApprovalsHint"
     const val dingtalkSetupStep4Title = "settings.dingtalkSetupStep4Title"
     const val dingtalkSetupStep4Body = "settings.dingtalkSetupStep4Body"
     const val dingtalkSetupStep5Title = "settings.dingtalkSetupStep5Title"
@@ -4864,8 +4869,8 @@ private fun putSettingsEn23(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkYourAccount"] = listOf(Node.Text("Your DingTalk account"))
     m["settings.dingtalkNoOwnerYet"] = listOf(Node.Text("No DingTalk account is connected yet, so the bot takes messages from nobody."))
     m["settings.dingtalkSendCodeHint"] = listOf(Node.Text("Publish the app first, then send this code to the bot in a direct message, not in a group. It works once, until "), Node.Arg("time"), Node.Text("."))
-    m["settings.dingtalkUndeliveredTitle"] = listOf(Node.Text("Replies that may not have arrived"))
-    m["settings.dingtalkUndeliveredHint"] = listOf(Node.Text("Orbit does not send these again. Read them in their sessions."))
+    m["settings.dingtalkUndeliveredTitle"] = listOf(Node.Text("Messages that may not have arrived"))
+    m["settings.dingtalkUndeliveredHint"] = listOf(Node.Text("Orbit does not send these again. Read them in Orbit."))
     m["settings.dingtalkDeletedSession"] = listOf(Node.Text("A deleted session"))
     m["settings.dingtalkDeliveryUnknown"] = listOf(Node.Text("Delivery unknown"))
     m["settings.dingtalkNotDelivered"] = listOf(Node.Text("Not delivered"))
@@ -4887,8 +4892,13 @@ private fun putSettingsEn23(m: MutableMap<String, List<Node>>) {
 }
 
 private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
-    m["settings.dingtalkSetupStep3Title"] = listOf(Node.Text("Grant it this permission"))
+    m["settings.dingtalkSetupStep3Title"] = listOf(Node.Text("Grant it these permissions"))
     m["settings.dingtalkSetupStep3PermDesc"] = listOf(Node.Text("Send messages as the robot"))
+    m["settings.dingtalkSetupStep3CardPermDesc"] = listOf(Node.Text("Send approval cards"))
+    m["settings.dingtalkSendAlerts"] = listOf(Node.Text("Send alerts to DingTalk"))
+    m["settings.dingtalkAlertsHint"] = listOf(Node.Text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls."))
+    m["settings.dingtalkAnswerApprovals"] = listOf(Node.Text("Answer approvals in DingTalk"))
+    m["settings.dingtalkApprovalsHint"] = listOf(Node.Text("Off by default. On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit."))
     m["settings.dingtalkSetupStep4Title"] = listOf(Node.Text("Enter its Client ID and Client Secret in Orbit"))
     m["settings.dingtalkSetupStep4Body"] = listOf(Node.Text("Copy them from the app's credentials page into the form on this page, and wait until Orbit shows the app as connected."))
     m["settings.dingtalkSetupStep5Title"] = listOf(Node.Text("Publish the app"))
@@ -4897,7 +4907,7 @@ private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSetupStep6Body"] = listOf(Node.Text("Generate a code on this page and send it to the bot in a direct message. After that, any message you send it starts or continues a session."))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2408) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2413) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -7375,8 +7385,8 @@ private fun putSettingsZhHans23(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkYourAccount"] = listOf(Node.Text("你的钉钉账号"))
     m["settings.dingtalkNoOwnerYet"] = listOf(Node.Text("尚未连接钉钉账号，机器人当前不会接收任何人的消息。"))
     m["settings.dingtalkSendCodeHint"] = listOf(Node.Text("请先发布应用，然后通过私聊（不要在群聊中）将此绑定码发送给机器人。该绑定码仅限使用一次，有效期至 "), Node.Arg("time"), Node.Text("。"))
-    m["settings.dingtalkUndeliveredTitle"] = listOf(Node.Text("可能未送达的回复"))
-    m["settings.dingtalkUndeliveredHint"] = listOf(Node.Text("Orbit 不会重复发送这些回复，请在对应会话中查看。"))
+    m["settings.dingtalkUndeliveredTitle"] = listOf(Node.Text("可能未送达的消息"))
+    m["settings.dingtalkUndeliveredHint"] = listOf(Node.Text("Orbit 不会重复发送这些消息，请在 Orbit 中查看。"))
     m["settings.dingtalkDeletedSession"] = listOf(Node.Text("已删除的会话"))
     m["settings.dingtalkDeliveryUnknown"] = listOf(Node.Text("送达状态未知"))
     m["settings.dingtalkNotDelivered"] = listOf(Node.Text("未送达"))
@@ -7400,6 +7410,11 @@ private fun putSettingsZhHans23(m: MutableMap<String, List<Node>>) {
 private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSetupStep3Title"] = listOf(Node.Text("授予以下权限"))
     m["settings.dingtalkSetupStep3PermDesc"] = listOf(Node.Text("以机器人身份发送消息"))
+    m["settings.dingtalkSetupStep3CardPermDesc"] = listOf(Node.Text("发送审批卡片"))
+    m["settings.dingtalkSendAlerts"] = listOf(Node.Text("向钉钉发送通知"))
+    m["settings.dingtalkAlertsHint"] = listOf(Node.Text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。"))
+    m["settings.dingtalkAnswerApprovals"] = listOf(Node.Text("在钉钉中处理审批"))
+    m["settings.dingtalkApprovalsHint"] = listOf(Node.Text("默认关闭。开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。"))
     m["settings.dingtalkSetupStep4Title"] = listOf(Node.Text("在 Orbit 中填写 Client ID 和 Client Secret"))
     m["settings.dingtalkSetupStep4Body"] = listOf(Node.Text("从应用凭证页面复制并填入本页表单，等待 Orbit 显示应用已连接。"))
     m["settings.dingtalkSetupStep5Title"] = listOf(Node.Text("发布应用"))
@@ -7408,7 +7423,7 @@ private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSetupStep6Body"] = listOf(Node.Text("在本页生成绑定码并私聊发送给机器人。完成后，向机器人发送消息即可开启或继续会话。"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2408) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2413) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

@@ -2838,6 +2838,11 @@ export interface MessageParams {
   "settings.dingtalkSetupStep2Body": undefined;
   "settings.dingtalkSetupStep3Title": undefined;
   "settings.dingtalkSetupStep3PermDesc": undefined;
+  "settings.dingtalkSetupStep3CardPermDesc": undefined;
+  "settings.dingtalkSendAlerts": undefined;
+  "settings.dingtalkAlertsHint": undefined;
+  "settings.dingtalkAnswerApprovals": undefined;
+  "settings.dingtalkApprovalsHint": undefined;
   "settings.dingtalkSetupStep4Title": undefined;
   "settings.dingtalkSetupStep4Body": undefined;
   "settings.dingtalkSetupStep5Title": undefined;
