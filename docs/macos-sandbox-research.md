@@ -419,7 +419,7 @@ the data only. Every call with input can meet it, because `run`, `attach`, `tar-
 The close race is rare: it did not come up in the lab with the driver before, and a unit test shows it instead. Six creates in a row worked, each guest without the file and the process that
 the one before had left, and the clean state kept its SHA-256 (`bgj_ac76ca4153a3`).
 
-**Fixed in the code, waiting for a new image: `ctl` could miss the end of a command while its client still sent input.** This was a second race, in our own code and not in Tart: it also
+**Fixed in the code and now in an image: `ctl` could miss the end of a command while its client still sent input.** This was a second race, in our own code and not in Tart: it also
 happened on Linux, without a VM. The call ended with 255 and no exit record, which says that the command's state is unknown; `attach` still gave the code. The record was lost in three places:
 
 - **In `ctl`.** The agent closes the call's socket when the command has ended. `ctl`'s next write to it failed, and `ctl` took that for a client that went and closed before it read the exit
@@ -429,7 +429,8 @@ happened on Linux, without a VM. The call ended with 255 and no exit record, whi
   protocol, and the record could go with the connection. No credit follows the end now.
 
 `TestEndWhileTheClientStillSends` runs and attaches to commands that end while their client still sends 4 MiB, and `TestClientThatGoes` shows that a client that really went is still
-noticed. All three are in `orbit-mac-agent`, so **the present `macos26-dev` image still has the race**; the next one ends it, and has not been tried in a macOS guest yet.
+noticed. All three fixes are in `orbit-mac-agent`. Image `sha256:d71f39b8…` includes them: on its guest, 50 of 50 runs with 4 MiB unread returned exit code 7 and the exit record, with
+no lost calls (`bgj_bd98ff817101`).
 
 The Windows sandbox had the same race in its supervisor and `ctl`, and the same late credit in `orbit-win-agent`, where it is worse: the supervisor ends the whole machine for it
 (`AGENT_PROTOCOL`). The code is fixed there too, and needs a new supervisor image and a new Windows guest image.
@@ -451,6 +452,76 @@ Two defects kept this from working before, each fixed with a test:
 
 - **The channel could not bake from a registry with a port** (`bgj_16efad196d4a`). Tart names the cache directory `10.66.0.3%3A30500`, and the driver looked for the colon.
 - **Every seeded create failed with "/Users/orbit/work is not empty"** (`bgj_357acee988e8`). The image puts `.metadata_never_index` there. The runner now removes that file before it clones.
+
+### Screenshot-after-restore results and the new image (2026-12-26, one VM)
+
+The `bgj_a1ce8fa6eb29` failure **was not reproduced in this task**. Forty-three restored guests took screenshots without it. The original Mac's load average of about 100 was not recreated; these runs had one-minute load averages around 1.4–5.0.
+
+| Restored guest and clock condition | Result |
+| --- | --- |
+| Previous image's clean state, no extra jump (`bgj_68d1540c827e`) | One valid 4,172,889-byte PNG immediately after create |
+| The same, an explicit one-hour jump (`bgj_91de2270bb79`) | One valid 4,172,226-byte PNG; CoreGraphics: display 1 online, asleep 0 |
+| The same, 20 restores with an explicit 36-hour jump (`bgj_ea82ad16941e`) | 200 of 200 screenshots passed. Two restores also entered create with the clock 7.2–7.3 hours behind |
+| New image's clean state, an explicit 36-hour jump (`bgj_bd98ff817101`) | Ten of ten screenshots passed; display online, asleep 0 |
+| New image's clean state at 24 hours old (`bgj_c427e98b3051`) | **20 consecutive creates, 20 valid PNGs immediately after create** |
+
+In the final 20, the clean state's age was 24h3m16s–24h7m34s. Nine restores began about 24.1 hours behind and `set-time` corrected them; the other eleven had already synchronized to within 239 ms. After `set-time`, every offset was within 346 ms. PNGs were 519,226–4,173,874 bytes, every CoreGraphics check said online and awake, and the one-second disk guard never saw less than 36.69 GiB free. The source and backup state SHA-256 both stayed `7d10bad13efa9a3d4743328e68c946e09cf6ac783d5ab2b06215eb169c3fe68c`.
+
+Six of the 20 valid acceptance PNGs—creates 1, 9, 10, 11, 14 and 20—were about 0.52 MB with a black wallpaper area; the other fourteen were about 4.17 MB with the full landscape. Representative small and large images were both 2048×1536 (`bgj_33d3faa2dbc0`). The small image has the menu bar, widgets, dialog and Dock, so it is a valid capture of an incompletely drawn desktop, not a smaller resolution.
+
+The dialog in every inspected comparison and timeline frame is macOS's Local Network privacy prompt: **Allow “orbit-mac-agent” to find devices on local networks?**, with **Don't Allow** and **Allow**. `Host.Create` runs the agent's `check-network` TCP/UDP probes before the screenshot, which opens this prompt in the current image.
+
+One same-VM timeline (`bgj_1535b10a6018`) measured black-wallpaper frames at 2.071, 2.445 and 2.931 seconds after create; at 4.203 seconds the wallpaper was still black and the Dock was no longer drawn; at 8.919 seconds the full wallpaper and Dock were present. Thus a screenshot in roughly the first nine seconds after create can be incomplete. This is one timeline, not an upper bound, and its cause is unknown. It is separate from the original exit-1 failure and is tracked by [the desktop-redraw follow-up task](orbit-task:35L8IoaUsLEG0yn9wHDjy); no redraw fix is in this change.
+
+Since no screenshot failed, there was no evidence for a display-sleep, agent or create-order change. No retry or wake workaround was added; the original cause remains unknown. Commit `597f789296` does fix its missing diagnostic: the agent's error now contains `screencapture`'s own stderr, and the host preserves the guest's stderr tail. `TestScreenshotReportsCaptureError` and `TestTartExec` show that text reaching the client (`bgj_b2dae8e65509`).
+
+**The new image is `10.66.0.3:30500/orbit/macos26-dev@sha256:d71f39b8538208d59ff215d7b2c4048df41daf86506f8899bbd81a98b5dc05fe`** (tag `58fae485b0`). Its agent reports version `58fae485b0`, which includes the screenshot diagnostic and the ctl stdin/exit-record fix. The image has 96 layers and 22.95 GiB of compressed content, of which 5.81 GiB was new relative to tag `0008e8436c`; all 95 VM parts match the published digest (`bgj_cb4a548a8ce5`). `guest-check.sh`, `TestLabCreates`, and all `TestLabExecEnds` cases passed, including 50 of 50 commands leaving 4 MiB unread and returning code 7 (`bgj_baea5669d22b`, `bgj_bd98ff817101`). One first clone check passed the guest assertions but `tart ip --resolver agent` returned `RPC timed out`; the second, standalone check passed in full.
+
+Its clean state is `orbit-screenshot-58fa-clean` (instance `9afe7f4c4aa342e4`), saved at `2026-12-25T01:41:18Z`. The APFS-cloned backup outside every Tart home is `~/orbit-macvm/screenshot-35Jig/kept-clean/orbit-screenshot-58fa-clean`; both state hashes are the one above (`bgj_6a6c5621f46e`).
+
+**The first build attempt also exposed and fixed a destructive lab guard.** The base cache was absent, so Packer tried to materialize it and the 17 GiB disk guard fired. The old `bake.sh` guard ran `tart stop` on every bundle in its Tart home; Tart 2.43.0's `stopSuspended` deleted M9a's `orbit-macos26-dev-clean-a/state.vzvmsave`. No copy survived. Commits `58fae485b0` and `1118bacf1f` restrict cleanup to the main script's own stateless VM, and a stub test covers both a suspended neighbour and a stateful run-owned VM (`bgj_576e2457272f`). M4's verified seeder restored all 94 base chunks with 1.57 GiB written (`bgj_d01c6beb90ce`) before the successful build. The released, unrestorable M9a bundle was removed later with the coordinator's authorization.
+
+### M1c results: two macOS VMs at once and a third refused (2026-12-25)
+
+Phase M1 (b) of the [plan](macos-sandbox-plan.md), on the same 16 GiB Mac (macOS 27.3.1), in an isolated `~/orbit-macvm/m1c` Tart home, with each VM behind its own `orbit-mac-netfilter`.
+Preflight (`bgj_d9c90ba47897`, `bgj_19c132dd93d3`): console unlocked (`IOConsoleLocked` false), 37.29 GiB free on `/`, no other VM or filter running.
+
+**Two clones of one clean state cannot both restore at once** (`bgj_34af72e96dbc`, logs in `bgj_b4431baee9c7`, `bgj_b5f45f839374`):
+
+- In **one `TART_HOME`** (`bgj_34af72e96dbc`), `clone-a` restored (`restoring VM state from a snapshot... resuming VM...`) and answered `exec` with the clean state's agent instance `9afe7f4c4aa342e4`. `clone-b` **did not restore**: Tart's own check detected the duplicate MAC address, logged:
+  ```text
+  There is already a running VM with the same MAC address!
+  Resetting VM to assign a new MAC address...
+  ```
+  and cold-booted `clone-b` instead, answering `exec` ~37 s later with a new agent instance `9a38c0e69d9c199b`. Because `macvm.Host` proves a restore by matching the agent's `instance` ID, a second slot from the same clean state would fail with `RESTORE_FAILED`.
+- In **two separate `TART_HOME` directories** (`bgj_b5f45f839374`, bypassing Tart's check), `vm-a` restored (`9afe7f4c4aa342e4`), and `Virtualization.framework` itself refused to restore `vm-b` with the same saved MAC and machine identifier:
+  ```text
+  Error Domain=VZErrorDomain Code=12 "The virtual machine failed to restore with error “invalid argument”." UserInfo={NSLocalizedFailure=An error occurred while restoring the virtual machine., NSLocalizedFailureReason=The virtual machine failed to restore with error “invalid argument”.}
+  ```
+
+**Arrangement the plan must use:** **one `clean` state per slot**, each baked with its own MAC address and machine identifier (`profiles.<name>.clean` in `orbit-mac-channel`, one per slot). A single clean state with a `TART_HOME` per slot is refused by `Virtualization.framework` itself (`VZErrorDomain Code=12`), so baking once per slot is required.
+
+**Two separate clean states running at once, and a third refused** (`bgj_4bc6bfedd573`, `bgj_7b2fbe1e2582`). Each slot was baked with its own MAC address and machine identifier behind `orbit-mac-netfilter`, then restored at the same time:
+
+| Check | Result |
+| --- | --- |
+| `slot-1` and `slot-2` restore to `exec` (`bgj_4bc6bfedd573`, `bgj_7b2fbe1e2582`) | Both answered `exec` with their own baked agent instances (`862471f4e75efbde` / `8947b74c37030d36` in `bgj_4bc6bfedd573`; `d31eb27c35fd54f3` / `cee356af447d8d89` in `bgj_7b2fbe1e2582`) |
+| Distinct MACs, IPs, and public HTTPS 200 (`bgj_7b2fbe1e2582`) | Both passed on try 1: `slot-1` (`d6:1a:5b:93:04:43`, `192.168.64.2`, `HTTP/2 200` to `one.one.one.one`); `slot-2` (`82:cb:1a:9a:ec:81`, `192.168.64.2`, `HTTP/2 200` to `one.one.one.one`) |
+| Isolation between `slot-1` and `slot-2` (`bgj_7b2fbe1e2582`) | Each guest has the same IP (`192.168.64.2`) because each is alone behind its own `orbit-mac-netfilter` point-to-point switch (gateway `192.168.64.1` only in `arp -an`, `192.168.64.1:22` `Connection refused`, no shared bridge or route between guests); `/tmp/m1c-slot-1` only in `slot-1`, `/tmp/m1c-slot-2` only in `slot-2` |
+| Third VM in the same `TART_HOME` (`slot-3`, `bgj_4bc6bfedd573`) | Tart refused immediately: `The number of VMs exceeds the system limit (other running VMs: slot-2, slot-1)` |
+| Third VM in an isolated `TART_HOME` (`slot-3b`, `bgj_4bc6bfedd573`) | Virtualization.framework refused: `Error Domain=VZErrorDomain Code=6 "The maximum supported number of active virtual machines has been reached." UserInfo={NSLocalizedFailure=The number of virtual machines exceeds the limit., NSLocalizedFailureReason=The maximum supported number of active virtual machines has been reached.}` |
+| `slot-1` and `slot-2` after the third VM was refused (`bgj_4bc6bfedd573`) | Both still answered `exec` with their marker files and agent instances intact |
+
+**Host memory and swap** (16 GiB Mac, 16 KiB pages, `bgj_4bc6bfedd573`):
+
+| Stage | Disk free | Swap used / total | Pages free | Active / Inactive / Wired | Compressor (occupied) |
+| --- | --- | --- | --- | --- | --- |
+| Before | 32.18 GiB | 2949.00M / 4096.00M | 109,613 | 276,854 / 304,643 / 215,505 | 108,215 (1.65 GiB) |
+| One VM (`slot-1`) | 32.17 GiB | 2933.00M / 4096.00M | 21,486 | 267,163 / 261,599 / 225,612 | 237,043 (3.62 GiB) |
+| Two VMs (`slot-1` + `slot-2`) | 32.07 GiB | 2933.00M / 4096.00M | 1,292 | 197,870 / 196,452 / 223,775 | 394,310 (6.02 GiB) |
+| After cleanup | 36.21 GiB | 2937.38M / 4096.00M | 429,221 | 121,204 / 125,564 / 194,091 | 143,424 (2.19 GiB) |
+
+**End state** (`bgj_0d59f06c8012`): no VM or filter running, `~/orbit-macvm/m1c` removed, 36 GiB free on `/`, `System-wide memory free percentage: 64%`, and both protected `state.vzvmsave` files (`orbit-screenshot-58fa-clean` and `kept-clean`) verified unchanged at SHA-256 `7d10bad13efa9a3d4743328e68c946e09cf6ac783d5ab2b06215eb169c3fe68c`.
 
 ## 6. Decisions for the owner
 
