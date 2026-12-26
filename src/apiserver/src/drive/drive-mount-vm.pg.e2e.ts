@@ -159,14 +159,22 @@ test('Drive: the client in a VM runner\'s guest reads, writes, remounts and is r
   t.after(() => spawnSync('ip', ['link', 'del', tap]));
   ip('addr', 'add', `${hostIp}/24`, 'dev', tap);
   ip('link', 'set', tap, 'up');
+  const sockets = new Set<net.Socket>();
   const forwarder = net.createServer((socket) => {
     const up = net.connect(server.port, '127.0.0.1');
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
     socket.pipe(up).pipe(socket);
     socket.on('error', () => up.destroy());
     up.on('error', () => socket.destroy());
   });
   await new Promise<void>((resolve) => forwarder.listen(0, hostIp, () => resolve()));
-  t.after(() => new Promise<void>((resolve) => forwarder.close(() => resolve())));
+  // A guest that died never answers the FIN of its connections, and close() waits for every one of them: without this
+  // a failed run ends when run-pg-spec.sh kills it, with no TAP summary and nothing of what the guest said.
+  t.after(() => new Promise<void>((resolve) => {
+    forwarder.close(() => resolve());
+    for (const socket of sockets) socket.destroy();
+  }));
   const port = (forwarder.address() as net.AddressInfo).port;
 
   // ── the guest ──
@@ -183,11 +191,18 @@ test('Drive: the client in a VM runner\'s guest reads, writes, remounts and is r
   harness.stderr.on('data', (d: Buffer) => { output += d.toString('utf8'); });
   const exited = new Promise<number | null>((resolve) => harness.on('exit', (code) => resolve(code)));
   let revoked = false;
-  t.after(() => {
-    if (harness.exitCode === null) harness.kill('SIGKILL');
-  });
+  // Its children first, the VM and its storage daemon: nothing would stop them once it is gone.
+  const killHarness = () => {
+    if (harness.exitCode !== null || harness.signalCode !== null) return;
+    spawnSync('pkill', ['-KILL', '-P', String(harness.pid)]);
+    harness.kill('SIGKILL');
+  };
+  t.after(killHarness);
+  // Short of the 600 s after which run-pg-spec.sh kills the whole run, which would leave no TAP summary.
+  const deadline = Date.now() + 8 * 60 * 1000;
   // The guest asks for the revocation once it has read, written and remounted; it then writes until it is refused.
   for (;;) {
+    if (Date.now() > deadline) killHarness();
     const code = await Promise.race([exited, sleep(200).then(() => undefined)]);
     if (code !== undefined) break;
     if (!revoked && existsSync(path.join(control, 'revoke'))) {
@@ -198,7 +213,7 @@ test('Drive: the client in a VM runner\'s guest reads, writes, remounts and is r
     }
   }
   t.diagnostic(`\n${output}`);
-  assert.equal(harness.exitCode, 0, 'the guest side failed: see its output');
+  assert.equal(harness.exitCode, 0, `the guest side failed (${harness.signalCode ? 'killed after 8 minutes' : 'on its own'}): see its output`);
   assert.ok(revoked, 'the guest asked for the revocation');
   const said = JSON.parse(readFileSync(path.join(control, 'said.json'), 'utf8')) as Record<string, string | null>;
 
