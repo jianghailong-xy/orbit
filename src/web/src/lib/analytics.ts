@@ -82,7 +82,7 @@ export const ROUTE_WORDS: ReadonlySet<string> = new Set([
   'feishu', 'files', 'following', 'g', 'general', 'github', 'guide', 'help', 'help-feedback', 'infrastructure',
   'integrations', 'keys', 'lists', 'login', 'machines', 'managed', 'model-tiers', 'new', 'notifications', 'open',
   'plan', 'pools', 'preview', 'privacy', 'profile', 'projects', 'providers', 'questions', 'register', 'review',
-  'routing', 'routing-report', 'run', 'runners', 's', 'sandboxes', 'scheduled', 'secrets', 'sessions',
+  'routing', 'routing-report', 'run', 'runners', 's', 'sandboxes', 'scheduled', 'secrets', 'services', 'sessions',
   'settings', 'setup', 'shared-links', 'sign-in', 'storage', 't', 'tasks', 'tiers', 'trash', 'waiting',
   'whats-new', 'wiki', 'wikis', 'workspaces',
 ]);

@@ -71,7 +71,7 @@ describe('first run with no managed runner yet', () => {
   it('Skip for now reaches step 2, Create workspace, where Orbit Cloud is set up', async () => {
     await act(async () => button(MODEL_STEP_SKIP)!.click());
     expect(container.querySelector('[data-step="model"]')).toBeNull();
-    expect(container.querySelector('li[aria-current="step"]')?.textContent).toBe('A workspace');
+    expect(container.querySelector('li[aria-current="step"]')?.textContent).toBe('2 · A workspace');
     expect(container.querySelector('section[aria-label="Create workspace"]')?.textContent).toContain('Step 2 of 2');
     expect(button(MANAGED_RUNNER_COPY.ensure)).toBeTruthy();
   });

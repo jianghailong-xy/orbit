@@ -17,6 +17,7 @@ describe('the Personal pages, each at /settings/<slug>', () => {
     ['appearance', '<AppearanceSettingsPage />'],
     // Not found on a server without sandboxes (SettingsLayout.test visits it both ways).
     ['sandboxes', '<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>'],
+    ['services', '<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>'],
     ['profile', '<ProfilePage />'],
     ['shared-links', '<SharedLinksPage />'],
     ['access-tokens', '<AccessTokensPage />'],

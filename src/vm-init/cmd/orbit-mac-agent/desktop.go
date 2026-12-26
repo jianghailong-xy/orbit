@@ -24,12 +24,15 @@ const redrawLimit = 20 * time.Second
 
 var osascriptPath = "/usr/bin/osascript"
 
-// watchWindows prints a desktop as JSON ten times a second.
+// watchWindows prints a desktop as JSON ten times a second. The first active display is the main one if there is one: after
+// some restores macOS has none, while the one display is active and drawn.
 const watchWindows = `
 ObjC.import('CoreGraphics'); ObjC.import('Foundation')
 const out = $.NSFileHandle.fileHandleWithStandardOutput
 for (;;) {
-  const size = $.CGDisplayBounds($.CGMainDisplayID()).size
+  const ids = Ref(), n = Ref()
+  const active = $.CGGetActiveDisplayList(1, ids, n) == 0 && n[0] > 0
+  const size = $.CGDisplayBounds(active ? ids[0] : 0).size
   const windows = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, 0)))
   const dock = windows.filter(w => w.kCGWindowOwnerName == 'Dock').map(w => ({layer: w.kCGWindowLayer, w: w.kCGWindowBounds.Width, h: w.kCGWindowBounds.Height}))
   out.writeData($(JSON.stringify({w: size.width, h: size.height, dock}) + '\n').dataUsingEncoding($.NSUTF8StringEncoding))
@@ -37,7 +40,7 @@ for (;;) {
 }`
 
 type desktop struct {
-	W, H float64 // the main display's size
+	W, H float64 // the active display's size
 	Dock []struct {
 		Layer int
 		W, H  float64
@@ -45,7 +48,7 @@ type desktop struct {
 }
 
 // whole says whether the wallpaper and the Dock itself, which are the Dock's windows below all others and above them, are
-// there and drawn for the main display.
+// there and drawn for the active display.
 func (d desktop) whole() bool {
 	below, above := false, false
 	for _, w := range d.Dock {

@@ -146,7 +146,7 @@ export interface SessionShareCounts {
 /** One link as its owner sees it (contract §5). */
 export interface ShareLinkView {
   id: string;
-  kind: ShareRootKind | 'PREVIEW';
+  kind: ShareRootKind | 'PREVIEW' | 'SERVICE';
   token: string;
   include: Required<ShareInclude>;
   expiresAt: Date | null;
@@ -373,9 +373,10 @@ export class ShareLinksService {
       ? LISTED_BY_DEFAULT
       : SHARE_ROOT_KINDS.filter((kind) => kinds.includes(kind));
     const includePreviews = kinds !== undefined && kinds.includes('PREVIEW');
-    if (listed.length === 0 && !includePreviews) return { links: [] };
+    const includeServices = kinds !== undefined && kinds.includes('SERVICE');
+    if (listed.length === 0 && !includePreviews && !includeServices) return { links: [] };
     const now = new Date();
-    const [rows, previewRoutes] = await Promise.all([
+    const [rows, previewRoutes, serviceRoutes] = await Promise.all([
       listed.length > 0
         ? this.prisma.shareLink.findMany({
             where: { ownerId, OR: listed.map((kind) => ({ [ROOT_COLUMN[kind]]: { not: null } })) },
@@ -387,6 +388,19 @@ export class ShareLinksService {
         ? this.prisma.managedSandboxRoute.findMany({
             where: { sandbox: { accountId: ownerId }, visibility: 'PUBLIC', publicUntil: { gt: now }, revokedAt: null },
             include: { sandbox: { select: { id: true, purpose: true } } },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          })
+        : Promise.resolve([]),
+      includeServices
+        ? this.prisma.managedSandboxRoute.findMany({
+            where: {
+              serviceId: { not: null },
+              service: { accountId: ownerId, deletedAt: null },
+              visibility: 'PUBLIC',
+              revokedAt: null,
+              OR: [{ publicUntil: null }, { publicUntil: { gt: now } }],
+            },
+            include: { service: { select: { id: true, name: true } } },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           })
         : Promise.resolve([]),
@@ -413,8 +427,28 @@ export class ShareLinksService {
           url: `https://${route.host}`,
         },
       })),
+      ...serviceRoutes.filter((route) => route.service !== null).map((route): ShareLinkView => ({
+        id: route.id,
+        kind: 'SERVICE',
+        token: route.host,
+        include: {} as Required<ShareInclude>,
+        expiresAt: route.publicUntil,
+        revokedAt: null,
+        viewCount: 0,
+        lastViewedAt: null,
+        createdAt: route.createdAt,
+        updatedAt: route.createdAt,
+        state: 'ACTIVE',
+        stateReason: null,
+        root: {
+          id: route.service!.id,
+          title: route.service!.name,
+          port: route.port,
+          url: `https://${route.host}`,
+        },
+      })),
     ];
-    if (previewRoutes.length > 0) {
+    if (previewRoutes.length > 0 || serviceRoutes.length > 0) {
       links.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
     }
     return { links };
@@ -428,7 +462,12 @@ export class ShareLinksService {
       return;
     }
     const route = await this.prisma.managedSandboxRoute.updateMany({
-      where: { id, sandbox: { accountId: ownerId }, visibility: 'PUBLIC', revokedAt: null },
+      where: {
+        id,
+        visibility: 'PUBLIC',
+        revokedAt: null,
+        OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId } }],
+      },
       data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
     });
     if (route.count === 0) throw new NotFoundException('share link not found');
@@ -441,7 +480,12 @@ export class ShareLinksService {
     const [shareCount, routeResult] = await Promise.all([
       this.end({ id: { in: unique }, ownerId }, new Date()),
       this.prisma.managedSandboxRoute.updateMany({
-        where: { id: { in: unique }, sandbox: { accountId: ownerId }, visibility: 'PUBLIC', revokedAt: null },
+        where: {
+          id: { in: unique },
+          visibility: 'PUBLIC',
+          revokedAt: null,
+          OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId } }],
+        },
         data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
       }),
     ]);

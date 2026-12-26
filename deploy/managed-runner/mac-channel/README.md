@@ -32,7 +32,8 @@ and stays listed with its reason until it is deleted.
 `status` · `run --frames` · `attach --frames ID OFFSET` · `kill ID` · `tar-in PATH` · `tar-out PATH` · `screenshot` · `reset ID`
 
 The channel runs `tart exec <vm> /usr/local/bin/orbit-mac-agent ctl <verb …>`, for a call with stdin with `-i` and under a fixed `/bin/sh`
-script in the guest that keeps its exit code (`untilStdinEnds` in `internal/macvm/tart.go`). It does `screenshot` and `reset` itself.
+script in the guest that keeps its exit code (`untilStdinEnds` in `internal/macvm/tart.go`). It does `screenshot` and `reset` itself:
+`screenshot` with a fixed script in the guest too (`screenshotScript` there), which takes the picture itself when the guest has no main display.
 Any other argv is refused before the WebSocket opens, so a request reaches no shell on the Mac. What a `run` runs in the
 guest is in its first stdin record, as on Windows.
 

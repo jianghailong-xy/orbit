@@ -360,17 +360,17 @@ public enum InlineLandingCopy {
             l10n.t(PK.landingCardSandboxCpu, ["count": .text(cpu == cpu.rounded() ? "\(Int(cpu))" : "\(cpu)")])
         }
 
-        /// The Sandbox badge's detail: a custom image's last path segment and a set cpu ("ci-node:22-bookworm · 2 CPU");
-        /// nil for the default image at the default size.
+        /// The Sandbox badge's detail: the system when it is not Linux, a custom image's last path segment and a set cpu
+        /// ("ci-node:22-bookworm · 2 CPU"); nil for Linux's default image at the default size.
         public func sandboxDetail(_ sandbox: LandingStepSandbox) -> String? {
-            let parts = [sandbox.image.map { $0.split(separator: "/").last.map(String.init) ?? $0 },
+            let parts = [sandbox.system, sandbox.image.map { $0.split(separator: "/").last.map(String.init) ?? $0 },
                          sandbox.cpu.map(sandboxCPU)].compactMap { $0 }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }
 
         /// The Sandbox badge's hover text, with the full image reference.
         public func sandboxHelp(_ sandbox: LandingStepSandbox) -> String {
-            let full = [sandbox.image, sandbox.cpu.map(sandboxCPU)].compactMap { $0 }
+            let full = [sandbox.system, sandbox.image, sandbox.cpu.map(sandboxCPU)].compactMap { $0 }
             return full.isEmpty ? sandboxTitleDefault
                 : l10n.t(PK.landingCardSandboxTitle, ["detail": .text(full.joined(separator: " · "))])
         }

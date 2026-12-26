@@ -251,6 +251,26 @@ describe('the sidebar’s Projects group', () => {
   });
 });
 
+describe('a workspace’s running dot', () => {
+  it('is drawn while a project listed there is landing, though no session runs', async () => {
+    const at = ago(MINUTE);
+    const landing = (id: string, state: string, workspace: string | null) => project(id, id, {
+      coordinatorWorkspaceId: workspace,
+      integration: { line: 'PROJECT_BRANCH', ref: 'project/x', activeJobCount: 1,
+        inFlight: { kind: 'LANDING_STEP_SHELL', state, phase: 'FETCH', startedAt: at, heartbeatAt: at, liveness: 'LIVE' } } as never,
+    });
+    serve([landing(WIKIDS, 'RUNNING', 'w1'), landing(FINEWEB, 'QUEUED', 'w2'), landing(CLOSED, 'RUNNING', null)]);
+    const served = vi.mocked(api).getMockImplementation()!;
+    vi.mocked(api).mockImplementation((async (path: string, ...rest: never[]) => path === '/workspaces'
+      ? ['w1', 'w2'].map((id) => ({ id, name: id, enabled: true, runnerId: 'r1' }))
+      : (served as (path: string, ...rest: never[]) => unknown)(path, ...rest)) as never);
+    await visit('/projects');
+    const running = [...container!.querySelectorAll('.tp-workspace-icon-running')]
+      .map((dot) => dot.closest('.tp-item')?.querySelector('.tp-label')?.textContent);
+    expect(running).toEqual([expect.stringMatching(/^w1/)]);
+  });
+});
+
 describe('the sidebar’s Tasks entry', () => {
   it('sits under Projects, above the Wiki', async () => {
     serve();
