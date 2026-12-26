@@ -419,7 +419,7 @@ the data only. Every call with input can meet it, because `run`, `attach`, `tar-
 The close race is rare: it did not come up in the lab with the driver before, and a unit test shows it instead. Six creates in a row worked, each guest without the file and the process that
 the one before had left, and the clean state kept its SHA-256 (`bgj_ac76ca4153a3`).
 
-**Fixed in the code, waiting for a new image: `ctl` could miss the end of a command while its client still sent input.** This was a second race, in our own code and not in Tart: it also
+**Fixed in the code and now in an image: `ctl` could miss the end of a command while its client still sent input.** This was a second race, in our own code and not in Tart: it also
 happened on Linux, without a VM. The call ended with 255 and no exit record, which says that the command's state is unknown; `attach` still gave the code. The record was lost in three places:
 
 - **In `ctl`.** The agent closes the call's socket when the command has ended. `ctl`'s next write to it failed, and `ctl` took that for a client that went and closed before it read the exit
@@ -429,7 +429,8 @@ happened on Linux, without a VM. The call ended with 255 and no exit record, whi
   protocol, and the record could go with the connection. No credit follows the end now.
 
 `TestEndWhileTheClientStillSends` runs and attaches to commands that end while their client still sends 4 MiB, and `TestClientThatGoes` shows that a client that really went is still
-noticed. All three are in `orbit-mac-agent`, so **the present `macos26-dev` image still has the race**; the next one ends it, and has not been tried in a macOS guest yet.
+noticed. All three fixes are in `orbit-mac-agent`. Image `sha256:d71f39b8…` includes them: on its guest, 50 of 50 runs with 4 MiB unread returned exit code 7 and the exit record, with
+no lost calls (`bgj_bd98ff817101`).
 
 The Windows sandbox had the same race in its supervisor and `ctl`, and the same late credit in `orbit-win-agent`, where it is worse: the supervisor ends the whole machine for it
 (`AGENT_PROTOCOL`). The code is fixed there too, and needs a new supervisor image and a new Windows guest image.
@@ -451,6 +452,28 @@ Two defects kept this from working before, each fixed with a test:
 
 - **The channel could not bake from a registry with a port** (`bgj_16efad196d4a`). Tart names the cache directory `10.66.0.3%3A30500`, and the driver looked for the colon.
 - **Every seeded create failed with "/Users/orbit/work is not empty"** (`bgj_357acee988e8`). The image puts `.metadata_never_index` there. The runner now removes that file before it clones.
+
+### Screenshot-after-restore results and the new image (2026-12-26, one VM)
+
+The `bgj_a1ce8fa6eb29` failure **was not reproduced in this task**. Forty-three restored guests took screenshots without it. The original Mac's load average of about 100 was not recreated; these runs had one-minute load averages around 1.4–5.0.
+
+| Restored guest and clock condition | Result |
+| --- | --- |
+| Previous image's clean state, no extra jump (`bgj_68d1540c827e`) | One valid 4,172,889-byte PNG immediately after create |
+| The same, an explicit one-hour jump (`bgj_91de2270bb79`) | One valid 4,172,226-byte PNG; CoreGraphics: display 1 online, asleep 0 |
+| The same, 20 restores with an explicit 36-hour jump (`bgj_ea82ad16941e`) | 200 of 200 screenshots passed. Two restores also entered create with the clock 7.2–7.3 hours behind |
+| New image's clean state, an explicit 36-hour jump (`bgj_bd98ff817101`) | Ten of ten screenshots passed; display online, asleep 0 |
+| New image's clean state at 24 hours old (`bgj_c427e98b3051`) | **20 consecutive creates, 20 valid PNGs immediately after create** |
+
+In the final 20, the clean state's age was 24h3m16s–24h7m34s. Nine restores began about 24.1 hours behind and `set-time` corrected them; the other eleven had already synchronized to within 239 ms. After `set-time`, every offset was within 346 ms. PNGs were 519,226–4,173,874 bytes, every CoreGraphics check said online and awake, and the one-second disk guard never saw less than 36.69 GiB free. The source and backup state SHA-256 both stayed `7d10bad13efa9a3d4743328e68c946e09cf6ac783d5ab2b06215eb169c3fe68c`.
+
+Since no screenshot failed, there was no evidence for a display-sleep, agent or create-order change. No retry or wake workaround was added; the original cause remains unknown. Commit `597f789296` does fix its missing diagnostic: the agent's error now contains `screencapture`'s own stderr, and the host preserves the guest's stderr tail. `TestScreenshotReportsCaptureError` and `TestTartExec` show that text reaching the client (`bgj_b2dae8e65509`).
+
+**The new image is `10.66.0.3:30500/orbit/macos26-dev@sha256:d71f39b8538208d59ff215d7b2c4048df41daf86506f8899bbd81a98b5dc05fe`** (tag `58fae485b0`). Its agent reports version `58fae485b0`, which includes the screenshot diagnostic and the ctl stdin/exit-record fix. The image has 96 layers and 22.95 GiB of compressed content, of which 5.81 GiB was new relative to tag `0008e8436c`; all 95 VM parts match the published digest (`bgj_cb4a548a8ce5`). `guest-check.sh`, `TestLabCreates`, and all `TestLabExecEnds` cases passed, including 50 of 50 commands leaving 4 MiB unread and returning code 7 (`bgj_baea5669d22b`, `bgj_bd98ff817101`). One first clone check passed the guest assertions but `tart ip --resolver agent` returned `RPC timed out`; the second, standalone check passed in full.
+
+Its clean state is `orbit-screenshot-58fa-clean` (instance `9afe7f4c4aa342e4`), saved at `2026-12-25T01:41:18Z`. The APFS-cloned backup outside every Tart home is `~/orbit-macvm/screenshot-35Jig/kept-clean/orbit-screenshot-58fa-clean`; both state hashes are the one above (`bgj_6a6c5621f46e`).
+
+**The first build attempt also exposed and fixed a destructive lab guard.** The base cache was absent, so Packer tried to materialize it and the 17 GiB disk guard fired. The old `bake.sh` guard ran `tart stop` on every bundle in its Tart home; Tart 2.43.0's `stopSuspended` deleted M9a's `orbit-macos26-dev-clean-a/state.vzvmsave`. No copy survived. Commits `58fae485b0` and `1118bacf1f` restrict cleanup to the main script's own stateless VM, and a stub test covers both a suspended neighbour and a stateful run-owned VM (`bgj_576e2457272f`). M4's verified seeder restored all 94 base chunks with 1.57 GiB written (`bgj_d01c6beb90ce`) before the successful build. The released, unrestorable M9a bundle was removed later with the coordinator's authorization.
 
 ## 6. Decisions for the owner
 
