@@ -17,6 +17,7 @@ import PhotosUI
 private final class ComposerPasteState {
     var focused = false
     var attach: ((Data) -> Void)?
+    var attachFiles: (([URL]) -> Void)?
 }
 #endif
 
@@ -990,8 +991,8 @@ struct ComposerView: View {
         // three for every member of the stack, so this can't drift away from the bars above it.
         //
         // A focused field editor consumes ⌘V before any SwiftUI .onPasteCommand fires, so intercept
-        // the keystroke here: when the composer is focused and the clipboard holds an image, attach
-        // it (web parity) and swallow the paste; anything else falls through to normal text paste.
+        // the keystroke here: when the composer is focused and the clipboard holds files or an
+        // image, attach them and swallow the paste; anything else falls through to normal text paste.
         .onAppear {
             #if os(macOS)
             // A field just inserted is not in the window yet, and a focus set now is dropped (⌘N
@@ -1003,8 +1004,14 @@ struct ComposerView: View {
             pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard pasteState.focused,
                       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-                      event.charactersIgnoringModifiers?.lowercased() == "v",
-                      let attach = pasteState.attach,
+                      event.charactersIgnoringModifiers?.lowercased() == "v"
+                else { return event }
+                let files = NSPasteboard.general.orbitPastedFiles()
+                if !files.isEmpty, let attachFiles = pasteState.attachFiles {
+                    attachFiles(files)
+                    return nil
+                }
+                guard let attach = pasteState.attach,
                       NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil),
                       let image = NSImage(pasteboard: NSPasteboard.general),
                       let png = image.orbitPNGData()
@@ -1041,6 +1048,9 @@ struct ComposerView: View {
             let console = console
             pasteState.attach = { [weak console] png in
                 Task { @MainActor in await console?.attachPastedImage(pngData: png) }
+            }
+            pasteState.attachFiles = { [weak console] urls in
+                Task { @MainActor in await console?.attachPastedFiles(urls) }
             }
             mentionDismissed = nil
         }

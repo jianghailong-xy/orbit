@@ -6333,6 +6333,21 @@ final class ConsoleModel {
         attach(filename: image.filename, mimeType: image.mimeType, data: image.data)
     }
 
+    /// Clipboard ⌘V of files: an image is shrunk under the inline cap as a pasted one is, and keeps
+    /// its name; anything else goes up as + → File sends it.
+    func attachPastedFiles(_ urls: [URL]) async {
+        for url in urls {
+            if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true,
+               let data = try? Data(contentsOf: url),
+               let image = orbitPhotoUpload(data, name: url.deletingPathExtension().lastPathComponent),
+               Attachments.rejectReason(mimeType: image.mimeType, byteCount: image.data.count) == nil {
+                attach(filename: image.filename, mimeType: image.mimeType, data: image.data)
+            } else {
+                await attachFile(url: url)
+            }
+        }
+    }
+
     /// Stage an attachment optimistically: the chip (with an inline-image thumbnail) appears
     /// immediately, and the byte upload runs in the background so a slow network never hides the
     /// staged image or blocks the next pick. When the upload resolves the chip gets its server
