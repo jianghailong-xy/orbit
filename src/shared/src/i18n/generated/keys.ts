@@ -4405,6 +4405,8 @@ export interface MessageParams {
   "sessions.composerSendTip": { shortcut: string };
   "sessions.composerSendTipMac": undefined;
   "sessions.composerUploading": undefined;
+  "sessions.composerUploadingDrive": undefined;
+  "sessions.composerSizeInDrive": { size: string };
   "sessions.composerMessagePlaceholder": undefined;
   "sessions.composerReplyPlaceholder": undefined;
   "sessions.composerResizeTip": undefined;
@@ -6001,6 +6003,8 @@ export interface MessageParams {
   "sessions.connectModelTitle": undefined;
   "sessions.connectModelSignInGroup": undefined;
   "sessions.connectModelKeyGroup": undefined;
+  "sessions.connectModelSignIn": undefined;
+  "sessions.connectModelAddKey": undefined;
   "sessions.connectModelGoogleMeta": undefined;
   "sessions.connectModelFoot": undefined;
   "sessions.connectModelFor": { machine: string };

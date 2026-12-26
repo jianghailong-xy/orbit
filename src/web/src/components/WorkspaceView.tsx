@@ -635,6 +635,7 @@ import {
 } from './OwnerConfirmationCard';
 import { OwnerConfirmationReopen } from './OwnerConfirmationReopen';
 import { underReviewLine } from './OwnerConfirmationReview';
+import { ComposerFileChip } from './ComposerFileChip';
 import { ComposerMirror } from './ComposerMirror';
 import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone } from './ComposerRefMenu';
 import { useSearchText } from '../lib/useSearchText';
@@ -17201,29 +17202,15 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                 </button>
               </span>
             ) : (
-              <span key={im.uid} className="composer-pill composer-file">
-                {im.status === 'uploading' ? (
-                  <LoadingOutlined spin className="composer-file-icon" />
-                ) : (
-                  <PaperClipOutlined className="composer-file-icon" />
-                )}
-                <Tooltip content={im.name} truncatedOnly>
-                  <span className="composer-file-name">
-                    {im.name}
-                  </span>
-                </Tooltip>
-                {im.size !== undefined && (
-                  <span className="composer-file-size">{fmtBytes(im.size)}</span>
-                )}
-                <button
-                  type="button"
-                  className="composer-file-remove"
-                  onClick={() => removeImage(im.uid)}
-                  aria-label={t('sessions.composerRemoveFile')}
-                >
-                  <CloseOutlined />
-                </button>
-              </span>
+              <ComposerFileChip
+                key={im.uid}
+                file={im.file}
+                name={im.name}
+                mime={im.mime}
+                size={im.size === undefined ? undefined : fmtBytes(im.size)}
+                uploading={im.status === 'uploading'}
+                onRemove={() => removeImage(im.uid)}
+              />
             ),
           )}
         </div>

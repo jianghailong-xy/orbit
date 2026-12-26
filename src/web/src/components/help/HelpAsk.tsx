@@ -56,11 +56,15 @@ export function NewAsk({
   query,
   article,
   setupQuestions,
+  pageChip = true,
   onAsked,
 }: {
   query: string | null;
   article: string | null;
   setupQuestions?: string[];
+  /** The composer's removable page tag; the first-run page's composer goes without it (board
+   *  guide-in-ask/05), while the page still rides with the question. */
+  pageChip?: boolean;
   onAsked: (askId: string) => void;
 }) {
   const { t } = useLocale();
@@ -134,7 +138,7 @@ export function NewAsk({
         initial={query ?? ''}
         disabled={false}
         sending={sending}
-        chip={page ? { label: page.label, icon: handed ? <FileTextOutlined /> : undefined, onRemove: () => setChipOff(true) } : null}
+        chip={pageChip && page ? { label: page.label, icon: handed ? <FileTextOutlined /> : undefined, onRemove: () => setChipOff(true) } : null}
         onSend={ask}
       />
     </div>

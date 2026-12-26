@@ -14,7 +14,6 @@ import { firstOpenableWorkspace } from './lib/workspaceOrder';
 import { AppShell, BareView, DocView, FlushView } from './components/AppShell';
 import { HelpDrawerProvider } from './lib/helpDrawer';
 import { FirstRunGuide } from './components/FirstRunGuide';
-import { useNewAccount } from './components/WelcomeCard';
 import { useGuideAvailable } from './lib/guideSwitch';
 import { GuideProvider } from './lib/guide';
 import { AdminLayout } from './components/settings/AdminLayout';
@@ -257,8 +256,11 @@ function LoginRedirect() {
 
 // The default landing (bare root, and where login/setup bounce to): the first workspace's session
 // list — the same destination as clicking that workspace in the sidebar. Resolving "the first workspace"
-// needs the workspaces list, so this is a component (not a static <Navigate>). With no workspace to open
-// yet, open the first machine ready for setup: one online, or the managed runner accepting queued work.
+// needs the workspaces list, so this is a component (not a static <Navigate>). With no workspace at all,
+// the guide's first-run page takes it (owner, 2026-12-23: every account with no workspaces, whether or
+// not it has ever had a session — the session lists are not read here, so a failed read cannot matter);
+// Skip setup is the one way past, to the ordinary card below. With no workspace to open yet, open the
+// first machine ready for setup: one online, or the managed runner accepting queued work.
 // Other offline machines open Settings. With no machine, show managed setup when offered, otherwise
 // the registration guide. BootGate pre-warms the workspace and runner lists.
 function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
@@ -274,11 +276,10 @@ function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
   const runnerList = runners.data ?? [];
   const managed = useManagedRunner(listed && !first);
   const cloud = managed.managed;
-  const candidate = guideAvailable && !!cloud && cloud.display.kind !== 'notOffered'
+  const guideLanding = guideAvailable && !!cloud && cloud.display.kind !== 'notOffered'
     && workspaces.isSuccess && workspaces.data.length === 0 && !location.state?.skipSetup;
-  const newAccount = useNewAccount(candidate);
   if (first) return <Navigate to={`/workspaces/${encodeId(first.id)}`} replace />;
-  if (!listed || !managed.settled || newAccount === undefined) {
+  if (!listed || !managed.settled) {
     return (
       <main className="app-main">
         <div className="app-view app-view--doc panel" style={{ padding: 48, textAlign: 'center' }}>
@@ -287,7 +288,7 @@ function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
       </main>
     );
   }
-  if (newAccount && cloud) {
+  if (guideLanding && cloud) {
     if (!guidePage) return <Navigate to="/guide" replace />;
     return <BareView><FirstRunGuide managed={cloud} runners={runnerList} /></BareView>;
   }

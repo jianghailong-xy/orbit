@@ -50,3 +50,23 @@ export const MODEL_STEP_FREE = 'Free model for now';
 export const MODEL_STEP_CONNECTED = 'Connected';
 export const MODEL_STEP_AFTER_SKIP = 'OK. Your workspace will ask for a model before its first task.';
 export const modelStepAfterFree = (model: string) => `OK. Your workspace’s first message will start on ${model}, the free model.`;
+
+/** Beside it on the Orbit Cloud line while a wake is actually under way (the page asks for it when
+ *  it opens, useWakeForSignIn), so a sign-in can run once it is up. */
+export const MODEL_STEP_CLOUD_WAKING = 'Waking up to sign in…';
+/** The wake the line offers after a refused wake or a later sleep: the machine row menu's own words. */
+export const MODEL_STEP_CLOUD_WAKE = 'Wake machine';
+
+/**
+ * The first message's greeting. The guide opens for an account that has been here before as for a new
+ * one (owner, 2026-12-23), and "Welcome to Orbit" is only the new one's truth.
+ */
+export const guideGreeting = (name: string | null | undefined): string => {
+  const first = (name ?? '').trim().split(/\s+/)[0];
+  return first ? `Hi ${first}` : 'Hello';
+};
+
+/** The suggested questions beside step 1 (board 05 part 1): small chips in a row. */
+export const SETUP_QUESTIONS_MODEL = ['Which model should I pick?', 'Where do I get an API key?', 'Can I use my own computer?'] as const;
+/** Beside step 2: the workspace question takes the model one's place. */
+export const SETUP_QUESTIONS_WORKSPACE = ['I don’t have a repository yet', 'Where do I get an API key?', 'Can I use my own computer?'] as const;

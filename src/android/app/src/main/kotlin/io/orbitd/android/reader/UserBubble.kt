@@ -170,7 +170,7 @@ internal fun SentFileCard(file: SentFile, open: (String) -> Unit) {
 
 /** A sent file's icon: a page in its kind's colour, a folded corner, and the badge along its foot (iOS `FileKindIcon`). */
 @Composable
-internal fun FileKindIcon(kind: FileKind, modifier: Modifier = Modifier) {
+internal fun FileKindIcon(kind: FileKind, modifier: Modifier = Modifier, scale: Float = 1f) {
     val color = when (kind.tone) {
         FileKind.Tone.GREY -> Color(0xFF8E8E93)
         FileKind.Tone.RED -> Color(0xFFE5483B)
@@ -178,10 +178,10 @@ internal fun FileKindIcon(kind: FileKind, modifier: Modifier = Modifier) {
         FileKind.Tone.GREEN -> Color(0xFF2F9E5B)
         FileKind.Tone.BLUE -> Color(0xFF3A7BD5)
     }
-    Box(modifier.size(34.dp, 42.dp).clip(RoundedCornerShape(topStart = 5.dp, topEnd = 11.dp, bottomEnd = 5.dp, bottomStart = 5.dp)).background(color)) {
-        Box(Modifier.align(Alignment.TopEnd).size(11.dp).clip(RoundedCornerShape(bottomStart = 4.dp)).background(Color.White.copy(alpha = 0.45f)))
-        Text(kind.badge, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp, start = 2.dp, end = 2.dp), color = Color.White,
-            fontSize = 9.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp, maxLines = 1, softWrap = false)
+    Box(modifier.size(34.dp * scale, 42.dp * scale).clip(RoundedCornerShape(topStart = 5.dp * scale, topEnd = 11.dp * scale, bottomEnd = 5.dp * scale, bottomStart = 5.dp * scale)).background(color)) {
+        Box(Modifier.align(Alignment.TopEnd).size(11.dp * scale).clip(RoundedCornerShape(bottomStart = 4.dp * scale)).background(Color.White.copy(alpha = 0.45f)))
+        Text(kind.badge, Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp * scale, start = 2.dp * scale, end = 2.dp * scale), color = Color.White,
+            fontSize = 9.5.sp * scale, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp * scale, maxLines = 1, softWrap = false)
     }
 }
 
