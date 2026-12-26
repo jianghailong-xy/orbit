@@ -84,8 +84,8 @@ Each of these must hold on every node that may run a sandbox. None is written by
      refuses: every node's public egress address, the public address of every other host of the cluster and of
      Ceph, and the deployment's own when it shares a host. The same list is in the NetworkPolicy's `except`.
    - `sandboxProbeTargets` are `host:port` pairs that **listen** and that an unconfined Pod reaches: the Kubernetes
-     API and the kubelet on each node address, each Ceph monitor, the registry, the cluster's API service. Check
-     each from a node before writing it (`timeout 3 bash -c '</dev/tcp/<host>/<port>' && echo open`): a target
+     API on each address of the server node, the kubelet on each node address, each Ceph monitor, the registry, the
+     cluster's API service. Check each from a node before writing it (`timeout 3 bash -c '</dev/tcp/<host>/<port>' && echo open`): a target
      nothing listens on proves nothing.
 
 Check the profile with the apiserver's own parser before it is used:
