@@ -343,6 +343,12 @@ def only_flushed(log, volume):
         return flushes, f.tell() - at
 
 
+def disk_writes():
+    """How many writes the node's disk has done, and the milliseconds they took together."""
+    fields = Path("/sys/block/vda/stat").read_text().split()
+    return int(fields[4]), int(fields[7])
+
+
 def case_daemon_killed(case):
     """Three kills of the storage daemon under a runner that syncs one record after another."""
     kept = 0
@@ -351,7 +357,16 @@ def case_daemon_killed(case):
         before = case.work / "before.raw"
         shutil.copy(case.volume, before)  # sparse
         pod = case.pod(RECORDS.replace("@KEPT@", str(kept)), log=log)
-        pod.wait_for("SYNCED", count=50 + 70 * number)
+        wanted, start, before_writes = 50 + 70 * number, time.time(), disk_writes()
+        try:
+            # This only gathers records to check, and each waits for the node's disk: where the host's is busy, a write took
+            # 400 ms and more, and 260 records more than two minutes. The guest writes on meanwhile, and 480 s of it fits on
+            # the node. How soon a kill ends the Pod is checked below.
+            pod.wait_for("SYNCED", seconds=480, count=wanted)
+        finally:
+            writes, took = (now - then for now, then in zip(disk_writes(), before_writes))
+            case.say(f"boot {number}: {sum(line.startswith('SYNCED ') for line in pod.lines)} records synced of the {wanted} wanted, "
+                     f"{time.time() - start:.0f} s after the Pod was made; the node's disk took {took / max(writes, 1):.0f} ms a write")
         if number > 1:
             want = hashlib.sha256(b"".join(b"record-%08d\n" % i for i in range(kept))).hexdigest()
             count, digest = pod.said("records").split()
