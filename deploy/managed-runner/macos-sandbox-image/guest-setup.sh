@@ -20,6 +20,18 @@ ln -sf ../go/bin/{go,gofmt} ../node/bin/{node,npm,npx} /usr/local/bin/
 ln -sfn /etc/ssl/cert.pem "$(/usr/local/bin/python3 -c 'import ssl; print(ssl.get_default_verify_paths().openssl_cafile)')"
 echo /usr/local/node/bin > /etc/paths.d/orbit-node # npm's global commands; the base names Homebrew's
 
+log Xcode
+mkdir xcode
+mount_virtiofs orbit-xcode xcode # the Mac's own, read-only
+ditto --hfsCompression xcode /Applications/Xcode.app
+umount xcode
+chown -R root:wheel /Applications/Xcode.app
+cdhash=$(awk '$1 == "xcode" {print $3}' image.lock)
+codesign --verify --strict -R="cdhash H\"$cdhash\" and anchor apple generic" /Applications/Xcode.app
+xcode-select -s /Applications/Xcode.app
+xcodebuild -license accept
+xcodebuild -runFirstLaunch
+
 log "Homebrew without the base's CI agents and second toolchains"
 brew() { sudo -u admin -H env HOMEBREW_NO_AUTO_UPDATE=1 /opt/homebrew/bin/brew "$@"; }
 remove=$(comm -12 <(tr ' ' '\n' <<< "$BREW_REMOVE" | sort) <(brew list --formula -1 | sort))

@@ -15,6 +15,7 @@ for fact in "$@"; do
   case $name in
     macos) found=$(sw_vers -productVersion) ;;
     clt) found=$(pkgutil --pkg-info com.apple.pkg.CLTools_Executables | sed -n 's/^version: //p') ;;
+    xcode) found=$(login 'xcodebuild -version' | awk '{print $NF}' | paste -sd- -) ;;
     homebrew) found=$(login 'brew --version' | sed -n '1s/^Homebrew //p') ;;
     go) found=$(login 'go version' | cut -d' ' -f3) ;;
     node) found=$(login 'node --version') ;;
@@ -26,6 +27,15 @@ for fact in "$@"; do
   json+=",\"$name\":\"$found\""
 done
 is "Swift and Git run" 0 "$(login '(swift --version && git --version && npm --version) >/dev/null 2>&1; echo $?')"
+is "Xcode's licence and first launch" 0 "$(login 'xcodebuild -checkFirstLaunchStatus && xcrun --find xctest >/dev/null; echo $?')"
+is "swift test runs an XCTest" "Executed 1 test, with 0 failures" "$(login '
+  set -e; d=$(mktemp -d); trap "rm -rf $d" EXIT; cd "$d"; mkdir -p Tests/ProbeTests
+  echo "// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(name: \"Probe\", targets: [.testTarget(name: \"ProbeTests\")])" > Package.swift
+  echo "import XCTest
+final class ProbeTests: XCTestCase { func testOne() { XCTAssertEqual(1 + 1, 2) } }" > Tests/ProbeTests/ProbeTests.swift
+  swift test' | grep -oE 'Executed 1 test, with 0 failures|error: .*' | head -1)"
 is "Python's HTTPS" 200 "$(login "python3 -c 'import urllib.request as u; print(u.urlopen(\"https://www.apple.com/\").status)'")"
 
 is "user" orbit "$(id -un)"

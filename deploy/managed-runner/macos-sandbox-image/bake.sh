@@ -8,13 +8,15 @@
 #
 # ORBIT_MACOS_BAKE_DIR holds the tools and a Tart home of its own (default ~/orbit-macos-bake). Nothing is installed on the
 # Mac and nothing needs sudo. ORBIT_MACOS_BAKE_MIN_FREE_GIB (default 17): a step that takes the disk below it is stopped.
+# ORBIT_MACOS_BAKE_XCODE (default /Applications/Xcode.app): image.lock's Xcode, which a build only reads.
 set -euo pipefail
 recipe=$(cd "$(dirname "$0")" && pwd)
 dir=${ORBIT_MACOS_BAKE_DIR:-$HOME/orbit-macos-bake}
 floor=${ORBIT_MACOS_BAKE_MIN_FREE_GIB:-17}
+xcode=${ORBIT_MACOS_BAKE_XCODE:-/Applications/Xcode.app}
 export TART_HOME=$dir/tart-home TART_NO_AUTO_PRUNE=1 CHECKPOINT_DISABLE=1
 export PACKER_PLUGIN_PATH=$dir/tools/plugins PACKER_CACHE_DIR=$dir/tools/cache PATH=$dir/tools/bin:/usr/bin:/bin:/usr/sbin:/sbin
-usage() { sed -n '2,11s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+usage() { sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 log() { echo "$(date '+%T') $*" >&2; }
 locked() { awk -v kind="$1" '$1 == kind' "$recipe/image.lock"; }
 free_gib() { df -g "$dir" | awk 'NR == 2 {print $4}'; }
@@ -96,12 +98,14 @@ case $1 in
   build)
     [[ $# == 3 && -f $3 ]] || usage
     [[ ! -e $TART_HOME/vms/$vm ]] || { log "$vm exists"; exit 1; }
+    hash=$(codesign -dvvv "$xcode" 2>&1 | sed -n 's/^CDHash=//p')
+    [[ -n $hash && $hash == "$(locked xcode | cut -d' ' -f3)" ]] || { log "$xcode is not image.lock's: its CDHash is '$hash'"; exit 1; }
     tools
     rm -rf "$dir/payload"; mkdir -p "$dir/payload/orbit-image"
     cp "$recipe"/{image.lock,guest-setup.sh,guest-finish.sh,guest-session.sh} "$recipe/../../../src/vm-init/cmd/orbit-mac-agent/org.orbit.mac-agent.plist" "$dir/payload/orbit-image/"
     cp "$3" "$dir/payload/orbit-image/orbit-mac-agent"
     running=$vm
-    packer build -color=false -var "base=$(locked base | cut -d' ' -f2)" -var "vm=$vm" -var "payload=$dir/payload" \
+    packer build -color=false -var "base=$(locked base | cut -d' ' -f2)" -var "vm=$vm" -var "payload=$dir/payload" -var "xcode=$xcode" \
       -var "brew_remove=$(locked brew-remove | cut -d' ' -f2-)" "$recipe/macos26-dev.pkr.hcl" >&2
     log "first login of orbit"
     boot "$vm"
