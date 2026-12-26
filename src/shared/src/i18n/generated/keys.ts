@@ -4403,6 +4403,8 @@ export interface MessageParams {
   "sessions.composerSendTip": { shortcut: string };
   "sessions.composerSendTipMac": undefined;
   "sessions.composerUploading": undefined;
+  "sessions.composerUploadingDrive": undefined;
+  "sessions.composerSizeInDrive": { size: string };
   "sessions.composerMessagePlaceholder": undefined;
   "sessions.composerReplyPlaceholder": undefined;
   "sessions.composerResizeTip": undefined;

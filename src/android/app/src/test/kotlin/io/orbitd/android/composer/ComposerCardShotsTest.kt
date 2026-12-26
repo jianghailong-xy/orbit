@@ -7,6 +7,7 @@ import android.view.WindowManager
 import androidx.compose.ui.test.*
 import io.orbitd.android.core.auth.AuthState
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -103,6 +104,14 @@ class ComposerCardShotsTest : ComposerShellTest() {
         await { has(hasTestTag("composer-attachment:f1")) }
         compose.onNodeWithTag("composer-input").performTextInput("Why does the second screenshot overlap?")
         shot("d1-attachments-dark")
+        // One height for every kind (docs/mocks/composer-attachment-consistency, option A), wrapping onto a second row.
+        val log = "runner-crash-report-final.log"
+        compose.runOnIdle { model.importAttachment(StagedAttachment("f2", log, "text/plain"), { StagedAttachment("f2", log, "text/plain", 1_400_000) to ByteArray(1_400_000) }, {}) }
+        await { has(hasTestTag("composer-attachment:f2")) && model.state.value.uploads.isEmpty() }
+        val (image, pdf, text) = listOf("p1", "f1", "f2").map { compose.onNodeWithTag("composer-attachment:$it").fetchSemanticsNode().boundsInRoot }
+        assertEquals(image.height, pdf.height, 1f); assertEquals(image.height, text.height, 1f)
+        assertEquals(image.top, pdf.top, 1f); assertTrue(text.top > image.bottom)
+        shot("d1-attachments-uploaded-dark")
     }
 
     @Config(qualifiers = "+night")

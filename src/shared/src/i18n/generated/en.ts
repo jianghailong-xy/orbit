@@ -4402,6 +4402,8 @@ export const messages: Messages = {
   "sessions.composerSendTip": [["text","Send into the current turn · "],["arg","shortcut"],["text",", or hold, to queue it for the next turn"]],
   "sessions.composerSendTipMac": [["text","Send into the current turn — right-click to queue it for the next turn"]],
   "sessions.composerUploading": [["text","Uploading…"]],
+  "sessions.composerUploadingDrive": [["text","Uploading to Drive…"]],
+  "sessions.composerSizeInDrive": [["arg","size"],["text"," · Drive"]],
   "sessions.composerMessagePlaceholder": [["text","Message…"]],
   "sessions.composerReplyPlaceholder": [["text","Reply…"]],
   "sessions.composerResizeTip": [["text","Drag to resize · double-click to reset"]],

@@ -1367,6 +1367,8 @@
   "composerSendTip": "Send into the current turn · {shortcut}, or hold, to queue it for the next turn",
   "composerSendTipMac": "Send into the current turn — right-click to queue it for the next turn",
   "composerUploading": "Uploading…",
+  "composerUploadingDrive": "Uploading to Drive…",
+  "composerSizeInDrive": "{size} · Drive",
   "composerMessagePlaceholder": "Message…",
   "composerReplyPlaceholder": "Reply…",
   "composerResizeTip": "Drag to resize · double-click to reset",

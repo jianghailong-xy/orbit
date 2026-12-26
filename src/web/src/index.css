@@ -9900,6 +9900,16 @@ button.composer-usage:focus-visible {
   overflow: hidden;
   width: 48px;
   height: 48px;
+  border-radius: 8px;
+}
+/* The hairline a file card has, over the picture. */
+.composer-attach::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  pointer-events: none;
 }
 .composer-attach-thumb {
   width: 48px;
@@ -9923,6 +9933,37 @@ button.composer-usage:focus-visible {
 .composer-attach .orbit-image-cover {
   border-radius: inherit;
 }
+/* A staged video: its first frame, with a play badge, which opens the player. */
+.composer-attach-video {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+.composer-attach-video .composer-attach-thumb {
+  cursor: inherit;
+}
+.composer-attach-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 5px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 11px;
+  transform: translate(-50%, -50%);
+}
+.composer-video-player {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  background: #000;
+}
 /* Dim + center a spinner over a thumbnail still uploading. */
 .composer-attach-spin {
   position: absolute;
@@ -9930,7 +9971,7 @@ button.composer-usage:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--bg-raised);
+  color: #fff;
   font-size: 16px;
   background: rgba(0, 0, 0, 0.35);
 }
@@ -9947,15 +9988,15 @@ button.composer-usage:focus-visible {
   border: none;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.55);
-  color: var(--bg-raised);
+  color: #fff;
   font-size: 9px;
   cursor: pointer;
 }
 .composer-attach-remove:hover {
   background: rgba(0, 0, 0, 0.8);
 }
-/* A non-image upload staged in the composer: a horizontal chip (icon + name + size) with a
-   remove button, instead of the image thumbnail. */
+/* A chip in the attachment row that is not an upload: what a wiki or Scheduled chat's message is about
+   (icon + name + remove). A staged file is the card below. */
 .composer-file {
   gap: 6px;
   padding: 4px 6px 4px 8px;
@@ -9979,6 +10020,48 @@ button.composer-usage:focus-visible {
 .composer-file-size {
   flex: none;
   color: var(--text-3);
+}
+/* A staged file: a card as tall as a thumbnail (docs/mocks/composer-attachment-consistency, option A). */
+.composer-file.is-card {
+  position: relative;
+  gap: 9px;
+  height: 48px;
+  max-width: 200px;
+  padding: 0 24px 0 8px;
+  border-color: var(--border);
+  background: var(--bg-raised);
+}
+:root[data-theme='dark'] .composer-file.is-card {
+  background: var(--fill-muted);
+}
+.composer-file.is-card .chat-file-icon {
+  width: 27px;
+  height: 34px;
+  padding-bottom: 5px;
+  border-radius: 4px 9px 4px 4px;
+  font-size: 8px;
+  letter-spacing: 0;
+}
+.composer-file.is-card .chat-file-icon::after {
+  width: 9px;
+  height: 9px;
+}
+.composer-file-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.composer-file.is-card .composer-file-name {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 18px;
+}
+.composer-file.is-card .composer-file-size {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .composer-file-remove {
   display: flex;
@@ -12395,6 +12478,7 @@ a.md-reference:hover .md-reference-name {
   width: 34px;
   height: 42px;
   padding-bottom: 6px;
+  overflow: hidden;
   border-radius: 5px 11px 5px 5px;
   background: #8e8e93;
   color: #fff;

@@ -83,6 +83,8 @@ final class PastedFilesTests: XCTestCase {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         XCTAssertEqual(sent.sorted(), ["clip.mp4", "logs.zip"])
+        XCTAssertEqual(console.pendingAttachments.filter(\.inDrive).map(\.filename), ["clip.mp4", "logs.zip"],
+                       "a chip says it goes to Drive; the small one doesn't")
         XCTAssertEqual(console.pendingAttachments.compactMap(\.drivePath),
                        ["/mnt/drive/clip.mp4", "/mnt/drive/logs.zip"])
         for chip in console.pendingAttachments { console.removeAttachment(chip) }

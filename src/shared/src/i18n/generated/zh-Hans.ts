@@ -4402,6 +4402,8 @@ export const messages: Messages = {
   "sessions.composerSendTip": [["text","发送到当前轮次 · 按 "],["arg","shortcut"],["text"," 或长按可排到下一轮"]],
   "sessions.composerSendTipMac": [["text","发送到当前轮次，右键点按可排到下一轮"]],
   "sessions.composerUploading": [["text","正在上传…"]],
+  "sessions.composerUploadingDrive": [["text","正在上传到网盘…"]],
+  "sessions.composerSizeInDrive": [["arg","size"],["text"," · 网盘"]],
   "sessions.composerMessagePlaceholder": [["text","输入消息…"]],
   "sessions.composerReplyPlaceholder": [["text","回复…"]],
   "sessions.composerResizeTip": [["text","拖动调整高度 · 双击还原"]],
