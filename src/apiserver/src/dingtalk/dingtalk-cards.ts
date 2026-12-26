@@ -64,7 +64,8 @@ export function approvalCard(
                 ...button(DINGTALK_CARD_ACTIONS.deny, 'Deny'),
               ]
               : [{ id: 'note', component: 'Text', variant: 'caption', text: note }]),
-            { id: 'open', component: 'Link', text: 'Open in Orbit', action: { functionCall: { call: 'openUrl', args: { url } } } },
+            // Not a Link: DingTalk refuses a card on which any `action` is a function call (§7.1).
+            { id: 'open', component: 'Markdown', content: `[Open in Orbit](${url})` },
           ],
         },
       }),

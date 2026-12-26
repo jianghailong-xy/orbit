@@ -99,7 +99,8 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 - The approval is found by the callback's `outTrackId`. Two copies of a card share it (F10), and both then settle the same approval.
 - Only Allow once / Deny on tool approvals. Everything else opens Orbit. Approval is never taken from typed text.
 - Two switches, both off by default: "Send alerts to DingTalk", and "Answer approvals in DingTalk", without which a card has no buttons.
-- One card per approval, not one per stretch as in Feishu, so a click can mean no other approval. Every card has Open in Orbit.
+- One card per approval, not one per stretch as in Feishu, so a click can mean no other approval. Every card has Open in Orbit,
+  as a Markdown link, because DingTalk refuses the Link that opens a URL (§7.1).
 - A call too long to show whole (4,000 characters) has no buttons: nobody should allow what they cannot see. The call is plain text,
   because Markdown written by the agent could hide part of it.
 - An approval settled anywhere, on the card or in Orbit, is drawn on its card. The outbox finds it in the approval itself, so nothing
@@ -280,6 +281,11 @@ fallen after the reconnect. The app showed the owner no error. The log around th
 ```
 
 Not tested: a message that was pushed to a connection which then dropped before acknowledging it.
+
+**A card cannot open a URL through an `action`** (S4, 26 December, a second app in the same organization). DingTalk documents
+`"action": {"functionCall": {"call": "openUrl", ...}}` for Link and Button, but a create with one answers HTTP 400 `param.invalid`, with
+or without a `catalogId`; `copyText` is refused the same way. The answer does not name the field. The same cards with an `event` action,
+or with a Markdown link `[Open in Orbit](<url>)`, are taken.
 
 **DingTalk ends a connection after 12 hours.** A connection opened at 16:55:19 received a `disconnect` frame at 04:55:19 with the
 reason `persistent connection is timeout`, and was closed 10 seconds later. DingTalk's protocol page says nothing new is pushed after

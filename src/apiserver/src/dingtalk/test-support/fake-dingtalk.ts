@@ -238,6 +238,8 @@ export class FakeDingTalk {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
       const next = path === CREATE_CARD_PATH ? this.nextCards : this.nextUpdates;
       if (next.length > 0) return next.shift()!;
+      // Whatever is wrong with a card, this is all DingTalk says of it. A function call as an `action` is (§7.1).
+      if (/"action":\{"functionCall"/.test((body.a2uiMessages as string[]).join())) return json(400, { code: 'param.invalid', message: 'param.invalid' });
       const id = String(body.outTrackId);
       if (path === UPDATE_CARD_PATH) {
         return this.cards.has(id) ? json(200, { success: true, result: true }) : json(400, { code: 'param.cardNotExist', message: 'no such card' });

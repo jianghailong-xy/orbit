@@ -44,7 +44,7 @@ const refusal = (status: number, code: string): FakeAnswer => ({ status, body: J
 const drawn = (body: Json): Map<string, Json> => new Map((body.a2uiMessages as string[])
   .flatMap((m) => (JSON.parse(m) as Json).updateComponents?.components ?? []).map((c: Json) => [c.id as string, c]));
 const buttonsOf = (body: Json) => [...drawn(body).values()].filter((c) => c.component === 'Button').map((c) => c.action.event.name);
-const linkOf = (body: Json) => drawn(body).get('open')?.action.functionCall.args.url as string;
+const linkOf = (body: Json) => /\((.*)\)$/.exec(drawn(body).get('open')?.content as string)![1];
 const outcomeOf = (body: Json) => drawn(body).get('outcome')?.text as string;
 
 test('DingTalk: alerts reach only the bound owner, once switched on, and only the owner’s own click decides', {

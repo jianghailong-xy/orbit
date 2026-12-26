@@ -30,7 +30,7 @@ test('every card leads to the approval in Orbit, whether or not it can be answer
   ] as const) {
     const components = componentsOf(tool, { command: 'ls' }, answerHere);
     assert.equal(components.has('allow'), buttons, tool);
-    assert.deepEqual(components.get('open')?.action, { functionCall: { call: 'openUrl', args: { url: URL } } }, tool);
+    assert.equal(components.get('open')?.content, `[Open in Orbit](${URL})`, tool);
     assert.ok((components.get('root')?.children as string[]).includes('open'));
   }
 });
