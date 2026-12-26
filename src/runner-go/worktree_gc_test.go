@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -698,4 +700,136 @@ func TestGCSubagentRunsRemovesOnlyEndedSessionsRecords(t *testing.T) {
 	if !exists(subagentDir(open, "run1")) {
 		t.Fatal("a second sweep removed an open session's records")
 	}
+}
+
+func captureGCStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	prev := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	os.Stdout = w
+	t.Cleanup(func() { os.Stdout = prev })
+
+	fn()
+
+	_ = w.Close()
+	os.Stdout = prev
+	var buf bytes.Buffer
+	if _, err := io.Copy(&buf, r); err != nil {
+		t.Fatalf("io.Copy stdout: %v", err)
+	}
+	_ = r.Close()
+	return buf.String()
+}
+
+func TestSweepKeepsLinkedCheckoutWhenAdminRecordIsMissing(t *testing.T) {
+	f := newGCFixture(t)
+	path := f.checkout(t, "sess-pruned-admin")
+	unsaved := filepath.Join(path, "unsaved.txt")
+	if err := os.WriteFile(unsaved, []byte("keep me\n"), 0o600); err != nil {
+		t.Fatalf("write unsaved file: %v", err)
+	}
+	dotGit, err := os.ReadFile(filepath.Join(path, ".git"))
+	if err != nil {
+		t.Fatalf("read .git: %v", err)
+	}
+	gitDir, ok := strings.CutPrefix(strings.TrimSpace(string(dotGit)), "gitdir: ")
+	if !ok || gitDir == "" {
+		t.Fatalf("unexpected .git contents: %q", string(dotGit))
+	}
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(path, gitDir)
+	}
+	if err := os.RemoveAll(gitDir); err != nil {
+		t.Fatalf("remove admin dir %s: %v", gitDir, err)
+	}
+
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
+
+	requireCheckoutOnDisk(t, path, "linked checkout with missing admin record")
+	if _, err := os.Stat(unsaved); err != nil {
+		t.Fatalf("uncommitted work with missing admin record: %s should still be on disk, stat err = %v", unsaved, err)
+	}
+}
+
+func TestSweepKeepsLinkedCheckoutWhenGitFails(t *testing.T) {
+	f := newGCFixture(t)
+	path := f.checkout(t, "sess-git-fails")
+	unsaved := filepath.Join(path, "unsaved.txt")
+	if err := os.WriteFile(unsaved, []byte("keep me\n"), 0o600); err != nil {
+		t.Fatalf("write unsaved file: %v", err)
+	}
+
+	binDir := t.TempDir()
+	fakeGit := filepath.Join(binDir, "git")
+	if err := os.WriteFile(fakeGit, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatalf("write fake git: %v", err)
+	}
+	t.Setenv("PATH", binDir)
+
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
+
+	requireCheckoutOnDisk(t, path, "linked checkout when git rev-parse fails")
+	if _, err := os.Stat(unsaved); err != nil {
+		t.Fatalf("uncommitted work when git rev-parse fails: %s should still be on disk, stat err = %v", unsaved, err)
+	}
+}
+
+func TestSweepDoesNotLogRemovalForAlreadyAbsentPath(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	path := filepath.Join(worktreesDir(), "sess-vanished")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", path, err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = os.RemoveAll(path)
+		w.Header().Set("content-type", "application/json")
+		_ = json.NewEncoder(w).Encode(WorktreesRemovableResponse{Removable: []string{"sess-vanished"}})
+	}))
+	t.Cleanup(srv.Close)
+
+	logs := captureGCStdout(t, func() {
+		gcWorktrees(NewTransport(srv.URL, "gc-token"), poolSupervising(), diskUnderTheFloor())
+	})
+	if strings.Contains(logs, "gc: removed orphan worktree dir") || strings.Contains(logs, "gc: reclaimed checkout") {
+		t.Fatalf("expected no removal log for already absent path, got:\n%s", logs)
+	}
+}
+
+func TestSweepRemovesDirectoryWithNoDotGit(t *testing.T) {
+	f := newGCFixture(t)
+	path := filepath.Join(worktreesDir(), "sess-no-dotgit")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", path, err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "stray.txt"), []byte("orphan\n"), 0o600); err != nil {
+		t.Fatalf("write stray file: %v", err)
+	}
+
+	logs := captureGCStdout(t, func() {
+		gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
+	})
+	requireCheckoutReclaimed(t, path, "directory with no .git entry")
+	if !strings.Contains(logs, "gc: removed orphan worktree dir") {
+		t.Fatalf("expected orphan removal log, got:\n%s", logs)
+	}
+}
+
+func TestSweepKeepsStandaloneRepository(t *testing.T) {
+	f := newGCFixture(t)
+	path := filepath.Join(worktreesDir(), "sess-standalone")
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", path, err)
+	}
+	mustGit(t, path, "init", "-q")
+	mustGit(t, path, "config", "user.email", "test@example.com")
+	mustGit(t, path, "config", "user.name", "Test")
+	commitFile(t, path, "main.txt", "standalone\n", "init standalone")
+
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
+
+	requireCheckoutOnDisk(t, path, "standalone repository (.git is a directory)")
+	requireCheckoutOnDisk(t, filepath.Join(path, ".git"), "standalone .git directory")
 }

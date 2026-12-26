@@ -61,7 +61,7 @@ before(async () => {
     if (failing) return { ok: false, status: 500, body: null } as Response;
     const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
     const [, into] = / into (.+?)\. The message/.exec(body.messages.find((m) => m.role === 'system')!.content)!;
-    const text = body.messages.find((m) => m.role === 'user')!.content;
+    const text = body.messages.find((m) => m.role === 'user')!.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1');
     const content = `${TAGS[into]}[${text}]`;
     return { ok: true, json: async () => ({ choices: [{ finish_reason: 'stop', message: { content } }] }) } as Response;
   }) as typeof fetch;
