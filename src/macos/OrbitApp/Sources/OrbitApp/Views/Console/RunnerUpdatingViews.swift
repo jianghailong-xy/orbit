@@ -521,6 +521,7 @@ struct AccountPausedCardView: View {
             VStack(alignment: .leading, spacing: 10) {
                 message(account: choices.account)
                 ApprovalActions { actions(choices) }
+                    .font(.subheadline)     // an email-long label keeps to one line
             }
             #else
             HStack(spacing: 12) {
