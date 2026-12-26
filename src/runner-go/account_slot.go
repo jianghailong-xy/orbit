@@ -59,6 +59,8 @@ type accountSlot struct {
 type accountSlotMeta struct {
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Team is set while the account belongs to a team, as its latest sign-in said (LoginCommand.Team).
+	Team bool `json:"team,omitempty"`
 }
 
 // accountSlotKind is what one engine brings to the account store: where its slots live, which
@@ -75,7 +77,8 @@ type accountSlotKind struct {
 	// only one the runner did not create.
 	resolveDefault func(env []string, cwd string) (string, error)
 	// standIns is what this CLI goes by when a directory holds no login, a key in its environment say, each with the value
-	// that hides it. With one of them it answers signed in for any directory (loginEnv). Nil for a CLI that has none.
+	// that hides it. With one of them it answers signed in for any directory, which a team's account is not (loginEnv). Nil for
+	// a CLI that has none.
 	standIns func(dir string) map[string]string
 	// loginStatus asks the CLI, in that directory's environment, whether it is signed in.
 	loginStatus func(ctx context.Context, binPath, dir string) authState
@@ -172,14 +175,46 @@ func defaultAccountSlot(kind accountSlotKind) (accountSlot, error) {
 }
 
 // loginEnv is this process's environment for a CLI that is asked about the login in one account's directory, or signs it out.
-// An added account's is asked about with nothing that stands in for it (standIns). Default's login may well be such a one, so
-// its directory keeps them.
+// A team's account is asked about with nothing that stands in for its login (standIns): a member's session there is given none
+// of it. The account of a person in no team runs on the runner's key where it has no login of its own, so it keeps them, and so
+// does Default, whose login may well be such a one.
 func (kind accountSlotKind) loginEnv(dir string) []string {
 	env := envWithValue(os.Environ(), kind.varName, dir)
-	if def, err := defaultAccountSlot(kind); kind.standIns == nil || err != nil || def.Dir == filepath.Clean(dir) {
+	if def, err := defaultAccountSlot(kind); kind.standIns == nil || err != nil || def.Dir == filepath.Clean(dir) || !kind.inTeam(dir) {
 		return env
 	}
 	return replaceEnv(env, kind.standIns(dir))
+}
+
+// inTeam reports whether dir is an added account whose record says it belongs to a team. One that says nothing does not.
+func (kind accountSlotKind) inTeam(dir string) bool {
+	root, err := accountSlotsDir(kind)
+	if dir = filepath.Clean(dir); err != nil || filepath.Dir(dir) != root {
+		return false
+	}
+	meta, err := readAccountSlotMeta(root, filepath.Base(dir))
+	return err == nil && meta.Team
+}
+
+// setTeam records whether added account id belongs to a team.
+func (kind accountSlotKind) setTeam(id string, team bool) error {
+	root, err := accountSlotsDir(kind)
+	if err != nil {
+		return err
+	}
+	meta, err := readAccountSlotMeta(root, id)
+	if meta.Team == team {
+		return nil
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	meta.Team = team
+	b, err := json.Marshal(meta)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomically(accountSlotMetaPath(root, id), b, 0o600)
 }
 
 // existingPrivateAccountDir refuses what ensurePrivateDir refuses — a symbolic link, or anything

@@ -1327,6 +1327,9 @@ type LoginCommand struct {
 	// Kimi only: the site to sign in on, "mainland-cn" (kimi.com) or "global" (kimi.ai). Empty is
 	// a bare `kimi login`, which goes wherever the CLI decides — what every start was before it.
 	Region string `json:"region,omitempty"`
+	// Team is set on the start of a member's sign-in on their team's runner: the account belongs to a team, and is signed in
+	// only by a login of its own (accountSlotKind.loginEnv). Absent for a person's own runner, and from an older control plane.
+	Team bool `json:"team,omitempty"`
 }
 
 // CodexAccountRemoveCommand mirrors @orbit/shared: the Codex account slot the control plane asked

@@ -2755,6 +2755,9 @@ export interface LoginCommand {
    *  exactly as before the choice. A start adding a Kimi account (`accountName`, to a runner that
    *  declares `kimi-account-login/v1`) carries both: the new account signs in on that site. */
   region?: KimiRegion;
+  /** On the `start` of a member's sign-in on their team's runner: the runner then counts the account as signed in only by a
+   *  login of its own, not by a key in its environment. Absent on a person's own runner. */
+  team?: true;
 }
 
 /**

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// An added account is signed in by the login in its own folder. Each of these CLIs answers signed in for an empty folder where
+// A team's account is signed in by the login in its own folder. Each of these CLIs answers signed in for an empty folder where
 // the runner's environment holds what it goes by instead, and Claude Code also beside an Anthropic profile on the machine: a
 // member would seem signed in, their session would start and find nothing, and a sign-in given up would count as made. Default
 // may be signed in by just that.
@@ -46,6 +46,9 @@ if [ "$in" ]; then echo '{"loggedIn":true}'; else echo '{"loggedIn":false}'; fi`
 			t.Cleanup(func() { lookLoginEngine = previous })
 			theirs, err := tc.kind.create("Theirs")
 			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.kind.setTeam(theirs.ID, true); err != nil {
 				t.Fatal(err)
 			}
 			def, err := defaultAccountSlot(tc.kind)

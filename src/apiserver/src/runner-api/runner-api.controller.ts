@@ -4467,6 +4467,7 @@ export class RunnerApiController {
         ...(account ? { account } : {}),
         ...(accountName ? { accountName } : {}),
         ...(region ? { region } : {}),
+        ...(r.loginById ? { team: true } : {}),
       };
     }
     // Antigravity's code never touched the row: it is in an apiserver process's memory, bound to the attempt

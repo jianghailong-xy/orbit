@@ -196,6 +196,7 @@ test("a member's login on a team's runner is theirs to make and to end, and goes
     ok(await start(alice, lab), "Alice's");
     const { loginRequest: first } = await beat(lab);
     assert.deepEqual([first?.action, first?.account, first?.accountName], ['start', undefined, await nameOf(alice)], 'to a new account with her name');
+    assert.equal(first?.team, true, 'as an account of a team');
     const slot = slotFor(first!);
     assert.deepEqual(await rows(lab), []);
     assert.ok(await says(lab, first!, { status: 'awaiting_code', url: LINK }));
