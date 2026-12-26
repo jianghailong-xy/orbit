@@ -229,11 +229,9 @@ object AccountSandboxes {
 
     fun hasTransitioning(rows: List<AccountSandbox>): Boolean = rows.any { it.state !in settledStates }
 
-    /** Running and on their way first, then stopped and cancelled, then failed, deleted last; newest first within each. */
+    /** Running and on their way first, then every ended one, however it ended; newest first within each. */
     fun groupRank(state: String): Int = when (state) {
-        "PURGED" -> 3
-        "FAILED" -> 2
-        "STOPPED", "CANCELLED" -> 1
+        "STOPPED", "CANCELLED", "FAILED", "PURGED" -> 1
         else -> 0
     }
 

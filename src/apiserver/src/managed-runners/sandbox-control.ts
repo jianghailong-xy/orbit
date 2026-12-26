@@ -728,7 +728,7 @@ export class SandboxControl {
    * Paginated list of the account's sandboxes for Settings → Sandboxes (§9):
    * - `scope=active`: only running/starting/stopping/queued sandboxes, plus the count All sandboxes shows;
    * - `month=YYYY-MM`: sandboxes with any run overlapping that UTC month (for By month name resolution);
-   * - default (`scope=all`): cursor-paginated in All sandboxes order (active, stopped, failed, deleted; newest first
+   * - default (`scope=all`): cursor-paginated in All sandboxes order (active, then ended; newest first
    *   within each), with each row's total core-hours computed from its runs. A sandbox still waiting for its first
    *   run is left out of this list and of `total`.
    */
