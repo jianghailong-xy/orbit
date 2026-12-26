@@ -515,6 +515,12 @@ export const isSessionQueued = (session: SessionStateSource): boolean => {
 export const isSessionBusy = (session: SessionStateSource): boolean =>
   ['QUEUED', 'RUNNING'].includes(sessionRunStateOf(session));
 
+/** Whether this run is going for the task it carries: busy, or held with phase RUNNING, which a background job or a
+ *  sub-agent keeps between turns. isSessionBusy reads that one as parked, which is right for its conversation and
+ *  not for its task. */
+export const isTaskRunGoing = (session: SessionStateSource): boolean =>
+  isSessionBusy(session) || (sessionPhaseOf(session) === 'RUNNING' && !sessionReleasedOf(session));
+
 /** Active-turn capacity follows the raw execution state, not the product run outcome. */
 export const sessionHoldsRunnerSlot = (session: SessionStateSource): boolean =>
   sessionRunStatusOf(session) === 'RUNNING';

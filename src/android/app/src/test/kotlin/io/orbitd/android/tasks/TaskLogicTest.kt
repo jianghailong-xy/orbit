@@ -96,6 +96,15 @@ class TaskLogicTest {
             task(""","completionPolicy":"VERIFICATION_PASSED","verificationState":"RUNNING""""), true))
     }
 
+    @Test fun aRunHeldByABackgroundJobIsGoing() {
+        fun parked(phase: String) = task(""","sessions":[{"id":"run","status":"AWAITING_INPUT","phase":"$phase","released":false,"activity":"BACKGROUND_JOB"}]""")
+        val going = parked("RUNNING")
+        assertEquals(TaskRunHandoff.EntryKind.OPEN_RUN, TaskRunHandoff.entry(going).kind); assertEquals("run", TaskRunHandoff.entry(going).sessionId)
+        assertTrue(TaskListLogic.isRunning(going)); assertFalse(TaskListLogic.canStart(going, true))
+        assertEquals("run", TaskDetailLogic.liveRun(going)?.text("id"))
+        assertEquals(TaskRunHandoff.EntryKind.RUN, TaskRunHandoff.entry(parked("IDLE")).kind); assertNull(TaskDetailLogic.liveRun(parked("IDLE")))
+    }
+
     @Test fun aRunThatIsTheTasksOnlyStartSaysNothingElseStartsIt() {
         // Auto-run never picks up an OPEN task in no project that has no prerequisites, so the press is its only start.
         assertEquals("Nothing starts this task by itself: auto-run needs a prerequisite or a project, and it has neither.",

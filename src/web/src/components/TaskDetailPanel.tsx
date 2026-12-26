@@ -102,7 +102,7 @@ import {
   type TaskDependencyGraphResponse,
 } from '../lib/taskDependencyGraph';
 import {
-  isSessionBusy,
+  isTaskRunGoing,
   sessionReleasedOf,
   sessionRunStateOf,
   sessionWaitingOnOf,
@@ -957,7 +957,7 @@ export function TaskDetailPanel({
     //     busy session while it runs, and more slowly while it waits, which can take hours.
     refetchInterval: (query) => {
       const data = query.state.data as any;
-      const busy = (data?.sessions ?? []).some((session: any) => isSessionBusy(session));
+      const busy = (data?.sessions ?? []).some((session: any) => isTaskRunGoing(session));
       // Only the states that are actively MOVING. BLOCKED can last hours — a runner is down, a
       // provider is signed out — and polling it every four seconds is a hot loop whose only output
       // is load. Those refresh on the task.changed the sweep publishes when the state does change,
@@ -1608,7 +1608,7 @@ export function TaskDetailPanel({
   // "Running" = the trigger request is in flight, or the task has a busy (queued/running)
   // session. The button shows this state and stays disabled throughout — which also
   // debounces it against repeated clicks (no second trigger until the current run ends).
-  const running = execute.isPending || sessions.some((s: any) => isSessionBusy(s));
+  const running = execute.isPending || sessions.some((s: any) => isTaskRunGoing(s));
   // What this header offers to press. A task with a run going points AT that run: this panel holds
   // the task's sessions, so unlike a list row it can say which one and link straight to it —
   // which is what "Running", a disabled button naming a state, never did. Read off the sessions
@@ -1652,7 +1652,7 @@ export function TaskDetailPanel({
   });
 
   // The run going now, if any, and what it last reported (task_progress_report).
-  const liveRun: any = sessions.find((s: any) => isSessionBusy(s)) ?? null;
+  const liveRun: any = sessions.find((s: any) => isTaskRunGoing(s)) ?? null;
   // With the facts, the run going now is Running or Queued by `phase` alone (lib/sessionDisplay), and its marks are
   // drawn beside the Now card's line; from an older control plane, the run state as before.
   const liveShown = liveRun != null ? sessionDisplayState(liveRun, t) : null;
@@ -1679,7 +1679,7 @@ export function TaskDetailPanel({
     : null;
   // Paused: nothing is running, and nothing will wake it.
   const otherEngineRunPaused = otherEngineRun != null
-    && !isSessionBusy(otherEngineRun) && otherEngineRun.waitingOn !== 'WAKE' && !otherEngineRun.runningBgCount;
+    && !isTaskRunGoing(otherEngineRun) && otherEngineRun.waitingOn !== 'WAKE' && !otherEngineRun.runningBgCount;
   const latestModel: string | null = sessions.find((s: any) => s.model)?.model ?? null;
   // A stopped task offers no Run in its header: Reopen and Run again are in ⋯.
   const stopped = ['DONE', 'CANCELLED'].includes(String(task?.status ?? '')) && !completionOwned;
@@ -2351,7 +2351,7 @@ export function TaskDetailPanel({
                     Reads the server's own answer rather than the list-row summary, like every other
                     editable field here: the summary carries neither a schedule nor a project. */}
                 <TaskScheduleEditor taskId={taskId} runAt={q.data?.runAt} projectId={q.data?.projectId} />
-                {sessions.some((s: any) => isSessionBusy(s)) && (
+                {sessions.some((s: any) => isTaskRunGoing(s)) && (
                   <div className="tdp-envelope-note">{t('projects.taskChangesNextRun')}</div>
                 )}
               </>

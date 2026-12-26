@@ -2240,7 +2240,7 @@ private struct TaskDetailContent: View {
                     HStack(spacing: 10) {
                         TaskAvatar(name: name)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(run.resolvedRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run))
+                            Text(run.taskRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run))
                                 .font(.orbitSubtext.weight(.semibold))
                                 .foregroundStyle(Color.primary)
                             Text(nowSubline(run, task))
@@ -3464,7 +3464,7 @@ private struct TaskDetailContent: View {
 
     /// How long a run has been going while it goes; when it started, once it has stopped.
     private func runTime(_ session: SessionRef, _ created: String) -> String? {
-        session.resolvedRunState == .running ? RelativeTime.elapsed(created).map(l10n.spanWords) : RelativeTime.format(created).map(l10n.agoWords)
+        session.taskRunState == .running ? RelativeTime.elapsed(created).map(l10n.spanWords) : RelativeTime.format(created).map(l10n.agoWords)
     }
 
     /// Where a run stands, in the task panel's words (`ShareMarkdown.runLabel`, in the UI language).
@@ -4179,7 +4179,7 @@ extension TaskDetailContent {
                         TaskAvatar(name: name, size: 24)
                         // The web's line boxes: a 14 px title on a 21 px line, the 12 px sub on an 18 px one.
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(run.resolvedRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run))
+                            Text(run.taskRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run))
                                 .font(.orbitProseStrong)
                                 .foregroundStyle(OrbitTokens.Palette.text1)
                                 .frame(minHeight: 21)

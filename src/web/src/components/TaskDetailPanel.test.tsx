@@ -502,6 +502,15 @@ describe('the task panel’s header action', () => {
     ).toBe('Open the run');
   });
 
+  it('points at a run that is between turns while its background job goes on', () => {
+    const parked = { id: LIVE_RUN, status: 'AWAITING_INPUT', released: false, runningBgCount: 1 };
+    const out = renderPanel(task({ sessions: [{ ...parked, phase: 'RUNNING', activity: 'BACKGROUND_JOB' }] }));
+    expect(primaryAction(out)).toEqual({ label: 'Open the run', disabled: false });
+    expect(out).toContain('Builder is working');
+    // Parked with nothing going: the task can be run.
+    expect(primaryAction(renderPanel(task({ sessions: [{ ...parked, phase: 'IDLE' }] })))!.label).toBe('Run now');
+  });
+
   it('is still a retry once nothing of the task is going', () => {
     const out = renderPanel(task({ status: 'FAILED', sessions: [{ id: LIVE_RUN, status: 'FAILED' }] }));
     expect(primaryAction(out)).toEqual({ label: 'Retry', disabled: false });

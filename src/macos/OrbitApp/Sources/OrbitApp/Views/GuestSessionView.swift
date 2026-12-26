@@ -1121,8 +1121,8 @@ struct GuestConversationPage: View {
         .onChange(of: conversation.focusRequests) { _, _ in composerFocused = true }
         .onChange(of: conversation.draft) { _, text in conversation.draftChanged(text) }
         #if os(macOS)
-        // ⌘V with an image on the clipboard while the field has focus attaches it and swallows the
-        // paste; anything else pastes as text (the owner composer's monitor).
+        // ⌘V with files or an image on the clipboard while the field has focus stages them and swallows
+        // the paste (a file that is no image is refused in words, as a dropped one is); anything else pastes as text (the owner composer's monitor).
         .onAppear {
             guard pasteMonitor == nil else { return }
             let focus = pasteFocus
@@ -1130,8 +1130,20 @@ struct GuestConversationPage: View {
             pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard focus.focused,
                       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-                      event.charactersIgnoringModifiers?.lowercased() == "v",
-                      NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil),
+                      event.charactersIgnoringModifiers?.lowercased() == "v"
+                else { return event }
+                let files = NSPasteboard.general.orbitPastedFiles()
+                if !files.isEmpty {
+                    Task { @MainActor in
+                        for url in files {
+                            guard let data = try? Data(contentsOf: url) else { continue }
+                            conversation.stage(data, type: UTType(filenameExtension: url.pathExtension),
+                                               filename: url.lastPathComponent)
+                        }
+                    }
+                    return nil
+                }
+                guard NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil),
                       let image = NSImage(pasteboard: NSPasteboard.general),
                       let png = image.orbitPNGData(),
                       let pasted = orbitPhotoUpload(png, name: "pasted-image")

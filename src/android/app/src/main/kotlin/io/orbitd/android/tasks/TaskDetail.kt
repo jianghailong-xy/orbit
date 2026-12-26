@@ -947,7 +947,7 @@ private fun NowSection(task: JsonObject, run: JsonObject, data: TaskDetailData, 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Avatar(name)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(if (resolvedRunState(run) == "RUNNING") detailWords.isWorking(name) else TaskDetailLogic.runLabel(run, l10n),
+                Text(if (taskRunState(run) == "RUNNING") detailWords.isWorking(name) else TaskDetailLogic.runLabel(run, l10n),
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 // `Started 7m ago · Opus 5.5`.
                 Text(listOfNotNull(run.text("createdAt")?.let { TaskTime.relative(it, l10n = l10n) }?.let { detailWords.startedAt(it) }, run.text("model")?.let { modelName(it, task, data) }).joinToString(" · "),
@@ -1137,7 +1137,7 @@ private fun RunRow(run: JsonObject, task: JsonObject, data: TaskDetailData, open
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row {
                 Text(run.obj("agent")?.text("name") ?: run.text("title") ?: detailWords.untitledSession, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                run.text("createdAt")?.let { created -> (if (state == "RUNNING") TaskTime.elapsed(created, l10n = l10n) else TaskTime.relative(created, l10n = l10n))?.let {
+                run.text("createdAt")?.let { created -> (if (taskRunState(run) == "RUNNING") TaskTime.elapsed(created, l10n = l10n) else TaskTime.relative(created, l10n = l10n))?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
