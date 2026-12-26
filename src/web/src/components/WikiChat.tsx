@@ -19,16 +19,7 @@ import type { ChatOrigin } from './WikiChatPanel';
 import { routeId } from '../lib/idCodec';
 import { wikiChatDraftsQuery, wikiChatsQuery, wikiDocQuery, wikiDocsQuery, wikiEntryQuery, wikiPlanQuery } from '../lib/queries';
 import {
-  WIKI_CHAT_ASK,
-  WIKI_CHAT_CHOOSE_WORKSPACE,
-  WIKI_CHAT_EMPTY_HINT,
-  WIKI_CHAT_EMPTY_NOTE,
-  WIKI_CHAT_HISTORY,
   WIKI_CHAT_NO_ATTACHMENTS,
-  WIKI_CHAT_NO_HISTORY,
-  WIKI_CHAT_NO_WORKTREE,
-  WIKI_CHAT_PLACEHOLDER,
-  WIKI_CHAT_PLACEHOLDER_DRAFT,
   WIKI_CHAT_STORE,
   createWikiChat,
   wikiChatAttach,
@@ -48,6 +39,8 @@ import {
 import { wikiChatWhere } from '@orbit/shared';
 import type { WikiSpaceRow } from '../lib/wiki';
 import { wikiDocSectionOfAnchor, type WikiDocView } from '../lib/wikiDocs';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * What a page of the Wiki asks of the chat: to put a selection in the composer, and which sentences the
@@ -77,6 +70,7 @@ export const useWikiChat = (): WikiChatApi | null => useContext(WikiChatCtx);
 
 /** Renders the Wiki's shared top-right `<PageChatButton />` when the active route hosts chat. */
 export function WikiChatTrigger({ className }: { className?: string }) {
+  useLocale();
   const chat = useWikiChat();
   if (!chat?.button) return null;
   return <PageChatButton {...chat.button} className={className} data-wiki-chat="" />;
@@ -89,6 +83,7 @@ export function WikiChatTrigger({ className }: { className?: string }) {
  * attaches, and the cards whose sections the page marks.
  */
 export function WikiChatHost({ space, route, children }: { space: WikiSpaceRow; route: string; children: ReactNode }) {
+  useLocale();
   const list = useQuery(wikiChatsQuery(space.id));
   const shown = wikiChatFabShown(route, true);
   const fabCounts = list.data?.fab;
@@ -152,14 +147,14 @@ export function WikiChatHost({ space, route, children }: { space: WikiSpaceRow; 
   const origin = useMemo<ChatOrigin>(
     () => ({
       copy: {
-        history: WIKI_CHAT_HISTORY,
-        noHistory: WIKI_CHAT_NO_HISTORY,
-        emptyHint: WIKI_CHAT_EMPTY_HINT,
-        emptyNote: WIKI_CHAT_EMPTY_NOTE,
-        placeholder: WIKI_CHAT_PLACEHOLDER,
-        placeholderDraft: WIKI_CHAT_PLACEHOLDER_DRAFT,
-        noWorkspace: WIKI_CHAT_NO_WORKTREE,
-        chooseWorkspace: WIKI_CHAT_CHOOSE_WORKSPACE,
+        history: currentTranslator().t('wiki.chatHistory'),
+        noHistory: currentTranslator().t('wiki.chatNoHistory'),
+        emptyHint: currentTranslator().t('wiki.chatEmptyHint'),
+        emptyNote: currentTranslator().t('wiki.chatEmptyNote'),
+        placeholder: currentTranslator().t('wiki.chatPlaceholder'),
+        placeholderDraft: currentTranslator().t('wiki.chatPlaceholderDraft'),
+        noWorkspace: currentTranslator().t('wiki.chatNoWorktree'),
+        chooseWorkspace: currentTranslator().t('wiki.chatChooseWorkspace'),
       },
       listKey: wikiChatsQuery(space.id).queryKey,
       create: (body, sent) => createWikiChat(space.id, { ...body, wikiContext: wikiChatContext(sent) }),
@@ -359,7 +354,7 @@ export function useWikiChatAsk(doc: WikiDocView, articleRef: RefObject<HTMLEleme
       }}
     >
       <CommentOutlined className="ic" />
-      <span>{WIKI_CHAT_ASK}</span>
+      <span>{currentTranslator().t('wiki.chatAsk')}</span>
       {snap.quote.selected > snap.quote.sentenceIds.length && <small>{wikiChatCapped(snap.quote.selected)}</small>}
     </button>
   ) : null;

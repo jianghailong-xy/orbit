@@ -3,8 +3,9 @@ import type { Prisma } from '@prisma/client';
 import { MANAGED_RUNNER_GATE, MANAGED_RUNNERS_OFF, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { PrismaService } from '../prisma/prisma.service';
 import { decryptSecret } from '../providers/provider-crypto';
-import { uuidToBase62 } from '@orbit/shared';
 import { renderAccountInviteEmail } from './account-invite-email.template';
+import { uuidToBase62, type UiLanguage } from '@orbit/shared';
+import { parseUiLanguage, resolveSessionInviteLocale, serverTranslator } from '../common/server-locale';
 import { EmailSettingsService, inviteQueued, publicOrigin, readEmailSettings, welcomeQueued, type EmailChannel } from './email-settings.service';
 import { sendViaResend } from './resend.client';
 import { ownerNameOf, renderSessionInviteEmail } from './session-invite-email.template';
@@ -58,14 +59,17 @@ export async function enqueueWelcome(
   tx: Prisma.TransactionClient,
   account: { id: string; email: string },
   createdById: string | null,
+  locale?: UiLanguage | null,
 ): Promise<void> {
   const settings = await readEmailSettings(tx);
+  const resolvedLocale: UiLanguage = parseUiLanguage(locale) ?? 'en';
   await tx.emailOutbox.create({
     data: {
       kind: WELCOME,
       userId: account.id,
       toAddress: account.email,
       createdById,
+      locale: resolvedLocale,
       status: welcomeQueued(settings) ? 'PENDING' : 'SKIPPED',
     },
   });
@@ -75,16 +79,19 @@ export async function enqueueWelcome(
  * Writes a session invitation's row inside the transaction that writes the guest's new live invitation: PENDING
  * when the channel is on (the welcome toggle aside), SKIPPED otherwise. ON CONFLICT DO NOTHING: a person already
  * sent (or skipped) an invitation to this session gets no second row. `ownerId` is the owner who invited them.
+ * Resolves the invited guest's explicit `uiLanguage` / latest `ClientVersion.locale` first, falling back to
+ * the inviter's locale.
  */
 export async function enqueueSessionInvite(
   tx: Prisma.TransactionClient,
-  invite: { guestId: string; toAddress: string; sessionId: string; ownerId: string },
+  invite: { guestId: string; toAddress: string; sessionId: string; ownerId: string; locale?: UiLanguage | null },
 ): Promise<void> {
   const status = inviteQueued(await readEmailSettings(tx)) ? 'PENDING' : 'SKIPPED';
+  const locale = parseUiLanguage(invite.locale) ?? await resolveSessionInviteLocale(tx, invite.guestId, invite.ownerId);
   await tx.$executeRaw`
-    INSERT INTO "email_outbox" ("id", "kind", "user_id", "session_id", "to_address", "created_by_id", "status")
+    INSERT INTO "email_outbox" ("id", "kind", "user_id", "session_id", "to_address", "created_by_id", "locale", "status")
     VALUES (gen_random_uuid(), ${SESSION_INVITE}, ${invite.guestId}::uuid, ${invite.sessionId}::uuid, ${invite.toAddress},
-            ${invite.ownerId}::uuid, ${status})
+            ${invite.ownerId}::uuid, ${locale}, ${status})
     ON CONFLICT DO NOTHING`;
 }
 
@@ -113,6 +120,7 @@ interface ClaimedRow {
   inviteId: string | null;
   toAddress: string;
   createdById: string | null;
+  locale: string | null;
   attempts: number;
   generation: number;
   keyAttempt: number;
@@ -195,7 +203,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
       async (tx) => {
         const [row] = await tx.$queryRaw<ClaimedRow[]>`
           SELECT "id", "kind", "user_id" AS "userId", "session_id" AS "sessionId", "invite_id" AS "inviteId", "to_address" AS "toAddress", "created_by_id" AS "createdById",
-                 "attempts", "generation", "key_attempt" AS "keyAttempt"
+                 "locale", "attempts", "generation", "key_attempt" AS "keyAttempt"
           FROM "email_outbox"
           WHERE "status" = 'PENDING' AND "next_attempt_at" <= ${now}
           ORDER BY "next_attempt_at"
@@ -263,11 +271,12 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
 
   /** The welcome email of the row's account, as it reads now. */
   private async renderWelcome(tx: Prisma.TransactionClient, row: ClaimedRow): Promise<RenderedEmail> {
+    const locale: UiLanguage = parseUiLanguage(row.locale) ?? 'en';
     const user = await tx.user.findUnique({ where: { id: row.userId! }, select: { name: true, passwordHash: true } });
     const admin = row.createdById
       ? await tx.user.findUnique({ where: { id: row.createdById }, select: { name: true, email: true } })
       : null;
-    const adminName = admin ? admin.name?.trim() || admin.email : 'An administrator';
+    const adminName = admin ? admin.name?.trim() || admin.email : serverTranslator(locale).t('server.emailAdminDefaultName');
     const signIn: WelcomeSignIn = !row.createdById
       ? { kind: 'GOOGLE_SIGNUP' }
       : user?.passwordHash
@@ -279,6 +288,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
       origin: publicOrigin(),
       signIn,
       managedRunner: this.managedRunners.enabled,
+      locale,
     });
   }
 
@@ -293,6 +303,8 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
     });
     if (!invitation) return null;
     const { owner } = invitation.session;
+    const locale: UiLanguage = parseUiLanguage(row.locale)
+      ?? await resolveSessionInviteLocale(tx, row.userId!, row.createdById);
     return renderSessionInviteEmail({
       // A team's account has a name and no email of its own.
       ownerName: ownerNameOf({ name: owner.name, email: owner.user?.email ?? owner.name }),
@@ -300,6 +312,7 @@ export class EmailOutboxWorker implements OnModuleInit, OnModuleDestroy {
       guestEmail: row.toAddress,
       origin: publicOrigin(),
       sessionPublicId: uuidToBase62(row.sessionId!),
+      locale,
     });
   }
 

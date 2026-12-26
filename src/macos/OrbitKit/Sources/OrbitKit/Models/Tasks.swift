@@ -508,6 +508,13 @@ public struct SessionRef: Codable, Equatable, Sendable, Identifiable {
         return SessionRunState.resolveOptional(runState, legacy: sessionState,
                                         status: status, endReason: endReason)
     }
+
+    /// Where the run stands for the task it carries (web `isTaskRunGoing`): a held session whose phase is RUNNING is
+    /// running, also between turns while a background job or a sub-agent goes on. `resolvedRunState` reads that
+    /// session as parked, which is right for its conversation and not for its task.
+    public var taskRunState: SessionRunState? {
+        phase == .running && released == false ? .running : resolvedRunState
+    }
 }
 
 /// One EXECUTABLE acceptance round of a run (`@orbit/shared` `TaskAcceptanceRound`): what the runner's

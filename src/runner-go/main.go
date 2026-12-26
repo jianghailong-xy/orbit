@@ -583,6 +583,12 @@ func runOrbitCLI(args []string, in io.Reader, out, errW io.Writer) error {
 			return cmdSandboxCLI(args[1:], in, out, errW)
 		}
 		return runCLICommand("orbit sandbox", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdSandboxCLI(args[1:], in, out, errW) })
+	case "service":
+		// Off means absent inside a session (service_tools.go): with the services switch off this is an unknown command.
+		if !serviceCLIOffered() {
+			return fmt.Errorf("unknown command: %s\n\n%s", cmd, usage)
+		}
+		return runCLICommand("orbit service", args, true, in, out, errW, func(in io.Reader, out io.Writer) error { return cmdServiceCLI(args[1:], out) })
 	case "browser":
 		// Off means absent (browser_tools.go): with the browser switch off this is an unknown command like any other.
 		if !browserToolsEnabledFromEnv() {

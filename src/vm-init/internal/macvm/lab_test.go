@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"log"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"orbit/vm-init/internal/ctl"
 	"orbit/vm-init/internal/wire"
 )
 
@@ -55,6 +57,12 @@ func newLab(t *testing.T) *lab {
 		filepath.Join(dir, "tart-2.42.0/tart.app/Contents/MacOS/tart"), filepath.Join(dir, "orbit-mac-netfilter"), filepath.Join(dir, "tart-home"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The Mac is shared, so one VM at a time. The process of a VM that has just ended lives a moment longer.
+	for start := time.Now(); exec.Command("/usr/bin/pgrep", "-f", "com.apple.Virtualization.VirtualMachine").Run() == nil; time.Sleep(200 * time.Millisecond) {
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("another VM runs on this Mac")
+		}
 	}
 	var clean Clean
 	if b, err := os.ReadFile(filepath.Join(dir, "clean.json")); err == nil {
@@ -192,12 +200,20 @@ func TestLabImage(t *testing.T) {
 
 func TestLabBake(t *testing.T) {
 	l := newLab(t)
-	l.guard(labClean)
+	image, clean := labImage, labClean
+	if name := os.Getenv("ORBIT_MACVM_IMAGE"); name != "" {
+		image = name
+	}
+	if name := os.Getenv("ORBIT_MACVM_CLEAN"); name != "" {
+		clean = name
+	}
+	l.guard(clean)
 	start := time.Now()
-	c, err := l.Bake(context.Background(), labImage, labClean, 3*time.Minute, 30*time.Second)
+	c, err := l.Bake(context.Background(), image, clean, 3*time.Minute, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
+	l.Clean = c
 	b, _ := json.Marshal(c)
 	if err := os.WriteFile(filepath.Join(l.dir, "clean.json"), b, 0o600); err != nil {
 		t.Fatal(err)
@@ -206,7 +222,11 @@ func TestLabBake(t *testing.T) {
 }
 
 func (l *lab) cleanSum() string {
-	f, err := os.Open(filepath.Join(l.dir, "tart-home/vms", labClean, stateFile))
+	name := l.Clean.Name
+	if name == "" {
+		name = labClean
+	}
+	f, err := os.Open(filepath.Join(l.dir, "tart-home/vms", name, stateFile))
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -465,7 +485,7 @@ func TestLabVerbs(t *testing.T) {
 	})
 	t.Run("screenshot and ip", func(t *testing.T) {
 		start := time.Now()
-		png, err := m.Screenshot(ctx)
+		png, err := m.Screenshot(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -478,7 +498,7 @@ func TestLabVerbs(t *testing.T) {
 		t.Logf("guest address %s", ip)
 	})
 	t.Run("set-time", func(t *testing.T) {
-		if out, err := l.shell(labVM, "sudo date -u 010203042026 && date -u", nil); err != nil {
+		if out, err := l.shell(labVM, "sudo -n "+AgentPath+" __set-clock 2026-01-02T03:04:00Z && date -u", nil); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
 		_, wrong, err := l.status(ctx, labVM)
@@ -499,6 +519,275 @@ func TestLabVerbs(t *testing.T) {
 	} else {
 		t.Logf("clean state unchanged: %s", after)
 	}
+}
+
+// TestLabExecEnds calls ctl many times, without input and with input that a command leaves unread or that never ends, and
+// expects each command's own code.
+func TestLabExecEnds(t *testing.T) {
+	l, ctx := newLab(t), context.Background()
+	l.create()
+	var archive bytes.Buffer
+	tw := tar.NewWriter(&archive)
+	_ = tw.WriteHeader(&tar.Header{Name: "f", Typeflag: tar.TypeReg, Mode: 0o644, Size: 2})
+	_, _ = tw.Write([]byte("hi"))
+	_ = tw.Close()
+	request := func(script string) []byte {
+		var b bytes.Buffer
+		p, _ := json.Marshal(wire.RunRequest{Argv: []string{"/bin/bash", "-c", script}})
+		_ = wire.WriteRecord(&b, wire.KindControl, p)
+		return b.Bytes()
+	}
+	unread := bytes.NewBuffer(request("echo done; exit 7"))
+	for i := 0; i < 128; i++ {
+		_ = wire.WriteRecord(unread, wire.KindStdin, make([]byte, 32<<10))
+	}
+	network, _ := json.Marshal(wire.NetworkCheck{})
+	endless, w := io.Pipe()
+	defer w.Close() // or a call's copy of it never ends
+	for _, tc := range []struct {
+		name string
+		n    int
+		args []string
+		in   func() io.Reader // nil is no input
+		code int
+	}{
+		{"status", 200, []string{"status"}, nil, 0},
+		{"status with an input that ends", 50, []string{"status"}, func() io.Reader { return strings.NewReader("") }, 0},
+		{"status with an input that never ends", 20, []string{"status"}, func() io.Reader { return endless }, 0},
+		{"check-network", 50, []string{"check-network"}, func() io.Reader { return bytes.NewReader(network) }, 0},
+		{"tar-in", 50, []string{"tar-in", "/tmp/m3-ends"}, func() io.Reader { return bytes.NewReader(archive.Bytes()) }, 0},
+		{"run whose client stays", 50, []string{"run", "--frames"}, func() io.Reader {
+			return io.MultiReader(bytes.NewReader(request("echo done; exit 7")), endless) // for ctl, a run's client goes with its stdin
+		}, 7},
+		{"run that leaves 4 MiB unread", 50, []string{"run", "--frames"}, func() io.Reader {
+			return io.MultiReader(bytes.NewReader(unread.Bytes()), endless)
+		}, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start, bad, lost := time.Now(), 0, 0
+			for i := 0; i < tc.n; i++ {
+				var out, errw bytes.Buffer
+				stdio := Stdio{Out: &out, Err: &errw}
+				if tc.in != nil {
+					stdio.In = tc.in()
+				}
+				code, err := l.tart.Exec(ctx, labVM, tc.args, stdio)
+				whole := tc.args[0] != "run" || bytes.Contains(out.Bytes(), []byte(`"exit"`))
+				if code == ctl.ExitLost && !whole {
+					lost++ // ctl's own answer: it can miss the end of a command while it still sends input (research doc, M4b)
+					continue
+				}
+				if code != tc.code || err != nil || !whole {
+					if bad++; bad <= 3 {
+						t.Errorf("call %d: code %d, %v, %d bytes out, %q", i, code, err, out.Len(), errw.String())
+					}
+				}
+			}
+			if lost > 0 {
+				t.Errorf("ctl lost %d calls", lost)
+			}
+			t.Logf("%d of %d calls as expected, %d that ctl lost, %s each", tc.n-bad-lost, tc.n, lost, (time.Since(start) / time.Duration(tc.n)).Round(time.Millisecond))
+		})
+	}
+}
+
+// TestLabCreates restores the clean state again and again. Each guest leaves a file and a process, which the next has not.
+func TestLabCreates(t *testing.T) {
+	l := newLab(t)
+	before := l.cleanSum()
+	for i := 1; i <= 6; i++ {
+		m, err := l.Create(context.Background(), labVM)
+		if err != nil {
+			t.Fatalf("create %d: %v", i, err)
+		}
+		left := sh(t, m, "ls ~/m3-left /tmp/m3-left 2>/dev/null; pgrep -f 'sleep 98765'; true")
+		if left != "" {
+			t.Errorf("create %d found %q", i, left)
+		}
+		sh(t, m, "touch ~/m3-left /tmp/m3-left; perl -MPOSIX -e 'exit if fork; setsid; exec \"sleep\", \"98765\"' >/dev/null 2>&1 </dev/null; sleep 0.5; pgrep -f 'sleep 98765' && ls ~/m3-left")
+		if err := m.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		l.nothingLeft()
+		t.Logf("create %d: no file or process of an earlier one", i)
+	}
+	if after := l.cleanSum(); after != before {
+		t.Errorf("the clean state changed from %s to %s", before, after)
+	} else {
+		t.Logf("clean state unchanged: %s", after)
+	}
+}
+
+// TestLabAwake moves a restored guest's clock on by a day and a half, as a clean state that old does, and expects the
+// screen neither to sleep nor to lock.
+func TestLabAwake(t *testing.T) {
+	l := newLab(t)
+	m := l.create()
+	settings := "pmset -g custom | awk '$1 ~ /^(displaysleep|sleep|disksleep)$/ {print $1, $2}' | sort | xargs; " +
+		"defaults -currentHost read com.apple.screensaver idleTime; sysadminctl -screenLock status 2>&1 | sed 's/.*] //'; stat -f %Su /dev/console"
+	const want = "disksleep 0 displaysleep 0 sleep 0\n0\nscreenLock is off\norbit"
+	if got := sh(t, m, settings); got != want {
+		t.Errorf("after the restore: %q", got)
+	}
+	l.jump()
+	time.Sleep(10 * time.Second)
+	if got := sh(t, m, settings); got != want {
+		t.Errorf("after the jump: %q", got)
+	}
+}
+
+// A screenshot as the create returns, with no extra clock jump. ORBIT_MACVM_CLEAN_MIN_AGE can require an old clean state.
+func TestLabScreenshotAfterCreate(t *testing.T) {
+	l := newLab(t)
+	l.guard(labVM)
+	if value := os.Getenv("ORBIT_MACVM_CLEAN_MIN_AGE"); value != "" {
+		minAge, err := time.ParseDuration(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fi, err := os.Stat(filepath.Join(l.dir, "tart-home/vms", l.Clean.Name, stateFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		age := time.Since(fi.ModTime()).Round(time.Second)
+		t.Logf("clean state saved %s, %s old", fi.ModTime().UTC().Format(time.RFC3339), age)
+		if age < minAge {
+			t.Fatalf("the clean state is %s old, less than %s", age, minAge)
+		}
+	}
+	m := l.create()
+	screenshotNow(t, m)
+}
+
+// TestLabScreenshotTimeline measures the desktop drawing after one restore, keeping every capture in a directory named by
+// ORBIT_MACVM_SCREENSHOT_TIMELINE. It stops once a later capture has the complete desktop.
+func TestLabScreenshotTimeline(t *testing.T) {
+	dir := os.Getenv("ORBIT_MACVM_SCREENSHOT_TIMELINE")
+	if dir == "" {
+		t.Skip("ORBIT_MACVM_SCREENSHOT_TIMELINE names no output directory")
+	}
+	l := newLab(t)
+	l.guard(labVM)
+	m := l.create()
+	start := time.Now()
+	for i, at := range []time.Duration{0, time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second} {
+		if wait := at - time.Since(start); wait > 0 {
+			time.Sleep(wait)
+		}
+		shot, err := m.Screenshot(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("screenshot %d: %v; display: %s", i, err, sh(t, m, displayState))
+		}
+		image, err := png.Decode(bytes.NewReader(shot))
+		if err != nil {
+			t.Fatalf("screenshot %d is not a valid PNG: %v", i, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%02d.png", i)), shot, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s after create: %d bytes, %dx%d", time.Since(start).Round(time.Millisecond), len(shot), image.Bounds().Dx(), image.Bounds().Dy())
+		if fault := desktopFault(t, image); fault != "" {
+			t.Errorf("screenshot %d: %s", i, fault)
+		} else if i > 0 {
+			break
+		}
+	}
+}
+
+// The same capture after a deliberate one-hour jump is the control for the 36-hour case.
+func TestLabScreenshotAfterSmallJump(t *testing.T) {
+	l := newLab(t)
+	l.guard(labVM)
+	m := l.create()
+	l.jumpBy(time.Hour)
+	screenshotNow(t, m)
+}
+
+func screenshotNow(t *testing.T, m *Machine) {
+	t.Helper()
+	start := time.Now()
+	var note strings.Builder
+	shot, err := m.Screenshot(context.Background(), &note)
+	if err != nil {
+		t.Fatalf("screenshot: %v; display: %s", err, sh(t, m, displayState))
+	}
+	took := time.Since(start).Round(time.Millisecond)
+	image, err := png.Decode(bytes.NewReader(shot))
+	if err != nil {
+		t.Fatalf("the screenshot is not a valid PNG: %v", err)
+	}
+	if path := os.Getenv("ORBIT_MACVM_SCREENSHOT_FILE"); path != "" {
+		if err := os.WriteFile(path, shot, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Logf("%d bytes of valid PNG, %dx%d, in %s; display: %s", len(shot), image.Bounds().Dx(), image.Bounds().Dy(),
+		took, sh(t, m, displayState))
+	if fault := desktopFault(t, image); fault != "" || note.Len() > 0 {
+		t.Errorf("%s %s", fault, note.String())
+	}
+}
+
+// TestLabScreenshotDock hides the Dock and then ends it. Setting the clock is what tells the agent of a restore, so the first
+// screenshot after it may wait for the desktop, up to the agent's limit of 20 s and then with a note. A later one never does.
+func TestLabScreenshotDock(t *testing.T) {
+	l, ctx := newLab(t), context.Background()
+	m := l.create()
+	for _, c := range []struct {
+		name, script string
+		limit        bool
+	}{
+		{"hidden", "defaults write com.apple.dock autohide -bool true; killall Dock; sleep 3", false},
+		{"not running", "launchctl bootout gui/$(id -u)/com.apple.Dock.agent; sleep 3; ! pgrep -x Dock", true},
+	} {
+		sh(t, m, c.script)
+		if err := l.setClock(ctx, labVM, &proof{}); err != nil {
+			t.Fatal(err)
+		}
+		restored := time.Now()
+		for _, later := range []bool{false, true} {
+			if later {
+				time.Sleep(time.Until(restored.Add(21 * time.Second)))
+			}
+			var note strings.Builder
+			start := time.Now()
+			if _, err := m.Screenshot(ctx, &note); err != nil {
+				t.Fatal(err)
+			}
+			took := time.Since(start)
+			t.Logf("Dock %s, %.1f s after the restore: %.2f s %s", c.name, start.Sub(restored).Seconds(), took.Seconds(), note.String())
+			if waited := took > 10*time.Second; waited != (c.limit && !later) || waited != (note.Len() > 0) {
+				t.Errorf("Dock %s: waited %v, said %q", c.name, waited, note.String())
+			}
+		}
+	}
+}
+
+const displayState = `pmset -g powerstate IODisplayWrangler 2>&1; python3 -c 'import ctypes; c = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"); c.CGMainDisplayID.restype = ctypes.c_uint32; d = c.CGMainDisplayID(); c.CGDisplayIsAsleep.argtypes = [ctypes.c_uint32]; c.CGDisplayIsOnline.argtypes = [ctypes.c_uint32]; print("display", d, "online", c.CGDisplayIsOnline(d), "asleep", c.CGDisplayIsAsleep(d))' 2>&1; system_profiler SPDisplaysDataType 2>/dev/null | sed -n '/Display Asleep/p;/Resolution/p'; true`
+
+// Screenshots right after the clock moved on 36 hours, as it does in a clean state that waited that long.
+func TestLabScreenshotAfterJump(t *testing.T) {
+	l := newLab(t)
+	l.guard(labVM)
+	m := l.create()
+	l.jump()
+	start := time.Now()
+	for i := 0; i < 10; i++ {
+		at := time.Since(start).Round(100 * time.Millisecond)
+		if _, err := m.Screenshot(context.Background(), nil); err != nil {
+			t.Errorf("screenshot %d, %s after the jump: %v; display: %s", i, at, err, sh(t, m, displayState))
+		}
+		time.Sleep(time.Second)
+	}
+	t.Logf("display after the 36-hour jump: %s", sh(t, m, displayState))
+}
+
+func (l *lab) jump() {
+	l.jumpBy(36 * time.Hour)
+}
+
+func (l *lab) jumpBy(d time.Duration) {
+	l.mustShell(labVM, "sudo -n "+AgentPath+" __set-clock "+time.Now().Add(d).UTC().Format(time.RFC3339), nil)
 }
 
 // TestLabReset replaces a used guest: the files, commands and calls of the old one are gone, and the heartbeat holds under

@@ -286,25 +286,26 @@ final class CoordinatorQuestionRecordTests: XCTestCase, WiringTestCase {
         state.items = [.assistant(AssistantBubble(id: "asked", text: "…", streamingText: "", seq: 1, turnId: "t",
                                                   ts: "2026-10-09T00:10:00.000Z"))]
         let cards = CoordinatorQuestions.receipts(read).dropFirst().map {
-            DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: $0.record), placement: .at($0.moment))
+            DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: $0.record),
+                                  placement: .afterSeq(.seq(1), at: $0.moment))
         }
         let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: Array(cards))
         XCTAssertEqual(rows.map(\.id), ["asked", "question-record-first", "question-record-second", "transcript-bottom"])
     }
 
-    /// Placed by `ReceiptAnchor`, the rule every record in the conversation is placed by: after the
-    /// last row at or before the moment it ended, at the head when it is older than every row.
+    /// Placed strictly by server-projected `afterSeq`: after the item at `afterSeq`, or at the
+    /// head when `afterSeq == .head`.
     func testTheTranscriptDrawsTheRecordWhereItEnded() {
-        func bubble(_ id: String, _ ts: String) -> TranscriptItem {
-            .assistant(AssistantBubble(id: id, text: "…", streamingText: "", seq: 1, turnId: "t", ts: ts))
+        func bubble(_ id: String, _ seq: Int, _ ts: String) -> TranscriptItem {
+            .assistant(AssistantBubble(id: id, text: "…", streamingText: "", seq: seq, turnId: "t", ts: ts))
         }
         var state = TranscriptState()
-        state.items = [bubble("a", "2026-10-09T00:05:00.000Z"),
-                       bubble("b", "2026-10-09T00:20:00.000Z"),
-                       bubble("c", "2026-10-09T00:40:00.000Z")]
+        state.items = [bubble("a", 1, "2026-10-09T00:05:00.000Z"),
+                       bubble("b", 2, "2026-10-09T00:20:00.000Z"),
+                       bubble("c", 3, "2026-10-09T00:40:00.000Z")]
         let card = DeliveredDecisionCard(kind: .coordinatorQuestionRecord(record: record()),
-                                         placement: .at(Self.answeredAt))
+                                         placement: .afterSeq(.seq(2), at: Self.answeredAt))
         let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: [card])
         XCTAssertEqual(rows.map(\.id), ["a", "b", "question-record-item-1", "c", "transcript-bottom"])
@@ -387,8 +388,8 @@ final class CoordinatorQuestionRecordTests: XCTestCase, WiringTestCase {
                                 to: "func questionRecord(_ itemID: String) -> ProjectClosedQuestion? {")
         XCTAssertTrue(adopt.contains("decisionCards.removeAll { $0.kind == .coordinatorQuestion(itemID: record.itemId) }"),
                       "the question card goes when its record comes")
-        XCTAssertTrue(adopt.contains("placement: .at(receipt.moment)"),
-                      "drawn at the moment it ended, resolved against the rows at render time")
+        XCTAssertTrue(adopt.contains("placement: .afterSeq(.head, at: receipt.moment)"),
+                      "tagged as a server-projected timeline marker resolved by afterSeq")
     }
 
     func testThePressDrawsTheRecordFromWhatItSentBeforeTheReadComesBack() throws {
@@ -417,13 +418,13 @@ final class CoordinatorQuestionRecordTests: XCTestCase, WiringTestCase {
                       "a sheet left open on the question shows the record once it has ended")
         let view = try section(cards, from: "struct CoordinatorQuestionRecordView: View {",
                                to: "/// The owner's open items — a landing whose runner stopped reporting")
-        for line in ["CoordinatorQuestions.lead(record.question)", "CoordinatorQuestions.answerLine(record)",
-                     "CoordinatorQuestions.noteLine(record)", "CoordinatorQuestions.waitingLine(record)",
-                     "CoordinatorQuestions.withdrewLine(record)", "CoordinatorQuestions.withdrawReasonLine(record)",
-                     "CoordinatorQuestions.time(record)", "CoordinatorQuestions.askedAtLine(record)",
-                     "CoordinatorQuestions.footerLine(record)", "CoordinatorQuestions.footerDetail(record)",
-                     "CoordinatorQuestions.yourNote", "CoordinatorQuestions.otherOption",
-                     "CoordinatorQuestions.freeAnswerPrompt", "CoordinatorQuestions.viewDetails",
+        for line in ["CoordinatorQuestions.lead(record.question, l10n: l10n)", "CoordinatorQuestions.answerLine(record)",
+                     "CoordinatorQuestions.noteLine(record)", "CoordinatorQuestions.waitingLine(record, l10n: l10n)",
+                     "CoordinatorQuestions.withdrewLine(record, l10n: l10n)", "CoordinatorQuestions.withdrawReasonLine(record)",
+                     "CoordinatorQuestions.time(record)", "CoordinatorQuestions.askedAtLine(record, l10n: l10n)",
+                     "CoordinatorQuestions.footerLine(record, l10n: l10n)", "CoordinatorQuestions.footerDetail(record, l10n: l10n)",
+                     "OrbitL10n.Sessions.approvalCoordinatorYourNote", "OrbitL10n.Sessions.approvalCoordinatorOther",
+                     "OrbitL10n.Sessions.ownerRequestYourAnswer", "OrbitL10n.Sessions.approvalCoordinatorViewDetails",
                      "CoordinatorQuestions.linkingFiles(asked: source.question.question,", "checkmark.circle.fill"] {
             XCTAssertTrue(view.contains(line), "the record view draws \(line)")
         }

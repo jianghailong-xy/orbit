@@ -1,5 +1,9 @@
 package io.orbitd.android.tasks
 
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -63,19 +67,20 @@ fun TaskRowView(task: JsonObject, modifier: Modifier = Modifier, open: (io.orbit
 
 @Composable
 private fun TaskRowBody(task: JsonObject, standing: WorkStanding?, modifier: Modifier, open: (io.orbitd.android.navigation.OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(task.text("title") ?: "Untitled task", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Text(task.text("title") ?: l10n.t(Projects.taskUntitled), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyLarge)
-            TaskListLogic.rowTime(task)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(start = 8.dp)) }
+            TaskListLogic.rowTime(task, l10n = l10n)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(start = 8.dp)) }
         }
         // No account that could run it can run now: one quiet line under the title, never a chip in it.
         if (TaskAccountHold.showsOnRow(task)) TaskAccountHoldLine(task, open)
         if (standing != null) TaskListLogic.teamWords(task).let { (status, waiting) -> TeamRowLine(standing, status = status, waiting = waiting) }
         else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            TaskStatusPill(TaskListLogic.pill(task))
-            val phrase = TaskListLogic.rowPhrase(task)
+            TaskStatusPill(TaskListLogic.pill(task, l10n))
+            val phrase = TaskListLogic.rowPhrase(task, l10n = l10n)
             val phraseColor = when (phrase) {
                 TaskRowPhrase.WaitingForConfirmation -> LocalOrbitColors.current.needsYou
                 TaskRowPhrase.PrerequisiteCancelled -> MaterialTheme.colorScheme.error
@@ -83,7 +88,7 @@ private fun TaskRowBody(task: JsonObject, standing: WorkStanding?, modifier: Mod
             }
             // A report with its reviewer says so beside iOS's clock (A08-1).
             if (phrase == TaskRowPhrase.UnderReview) Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(12.dp), tint = muted)
-            Text(TaskListLogic.phraseText(task, phrase), style = MaterialTheme.typography.bodySmall, color = phraseColor, maxLines = 1,
+            Text(TaskListLogic.phraseText(task, phrase, l10n), style = MaterialTheme.typography.bodySmall, color = phraseColor, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             task.strings("labels").firstOrNull()?.let { label ->
                 Text(label, style = MaterialTheme.typography.labelSmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -108,25 +113,27 @@ fun TaskSectionHeader(title: String, detail: String? = null, modifier: Modifier 
 /** What went wrong the last time, above what it is about — the iOS orange banner. */
 @Composable
 fun TaskErrorBanner(message: String, retry: (() -> Unit)? = null, dismiss: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().testTag("task-error").background(LocalOrbitColors.current.needsYou.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
         .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-        retry?.let { TextButton(onClick = it) { Text("Retry") } }
-        TextButton(onClick = dismiss, modifier = Modifier.semantics { contentDescription = "Dismiss error" }) { Text("✕") }
+        retry?.let { TextButton(onClick = it) { Text(l10n.t(Common.retry)) } }
+        TextButton(onClick = dismiss, modifier = Modifier.semantics { contentDescription = l10n.t(Sessions.composerDismissError) }) { Text("✕") }
     }
 }
 
 /** The refusal a Run met, kept whole and read as a way out (`TaskRunHandoffCard`). */
 @Composable
 fun TaskRunConflictCard(conflict: TaskRunHandoff.Conflict, openRun: (String) -> Unit, clearPin: (() -> Unit)?, dismiss: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Surface(Modifier.fillMaxWidth().testTag("task-run-conflict"), shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(conflict.title, style = MaterialTheme.typography.titleSmall)
             Text(conflict.body, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                conflict.sessionId?.let { session -> Button(onClick = { openRun(session) }) { Text(TaskRunHandoff.openTheRun) } }
-                if (conflict.kind == TaskRunHandoff.Kind.PIN && clearPin != null) OutlinedButton(onClick = clearPin) { Text(TaskRunHandoff.clearThePin) }
-                TextButton(onClick = dismiss) { Text("Dismiss") }
+                conflict.sessionId?.let { session -> Button(onClick = { openRun(session) }) { Text(TaskRunHandoff.openTheRun(l10n)) } }
+                if (conflict.kind == TaskRunHandoff.Kind.PIN && clearPin != null) OutlinedButton(onClick = clearPin) { Text(TaskRunHandoff.clearThePin(l10n)) }
+                TextButton(onClick = dismiss) { Text(l10n.t(Common.dismiss)) }
             }
         }
     }
@@ -135,6 +142,8 @@ fun TaskRunConflictCard(conflict: TaskRunHandoff.Conflict, openRun: (String) -> 
 /** The account stream is not connected: writes are refused until it is (Android's own sentence). */
 @Composable
 fun OfflineNote(modifier: Modifier = Modifier) {
-    Text(OFFLINE_NOTE, modifier.testTag("tasks-offline"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(LocalOrbitL10n.current.t(Projects.taskOfflineNote), modifier.testTag("tasks-offline"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
-const val OFFLINE_NOTE = "Reconnecting to Orbit… Changes are unavailable until it's back."
+
+/** The offline line in English, as the device tests look for it. */
+val OFFLINE_NOTE: String get() = ENGLISH_TASK_WORDS.t(Projects.taskOfflineNote)

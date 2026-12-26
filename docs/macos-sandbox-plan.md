@@ -121,10 +121,11 @@ and 0 of the private targets connect.
 
 ## 7. Guest image
 
-- Base: [cirruslabs/macos-image-templates](https://github.com/cirruslabs/macos-image-templates) (MIT Packer templates)
-  for macOS 26 "Tahoe", rebuilt by us, not pulled from ghcr.io, so the inputs are pinned in `image.lock` like W§2.
+- The recipe is [`deploy/managed-runner/macos-sandbox-image`](../deploy/managed-runner/macos-sandbox-image/README.md): `image.lock`, a Packer template and `bake.sh`.
+- Base: `macos-tahoe-base` of [cirruslabs/macos-image-templates](https://github.com/cirruslabs/macos-image-templates) (MIT Packer templates),
+  macOS 26 "Tahoe", pinned by digest in `image.lock`. It is pulled from ghcr.io; rebuilding it from Apple's restore image waits for a Mac with the disk for it.
 - Added: `orbit-mac-agent` as a LaunchAgent of the autologin user `orbit`, so commands that open windows appear in screenshots
-  (W§7 "Where the agent runs"); the Command Line Tools; Homebrew, Go, Node and Python as the profile's toolchain.
+  (W§7 "Where the agent runs"); the Command Line Tools and Xcode without simulator runtimes, for XCTest; Homebrew, Go, Node and Python as the profile's toolchain.
 - Removed: the `admin`/`admin` account and its SSH (the image ships with Remote Login on), Spotlight indexing on `/Users/orbit/work`,
   software update.
 - What the agent needs from the image: the binary at `/usr/local/bin/orbit-mac-agent`, its
@@ -157,5 +158,5 @@ and 0 of the private targets connect.
 | M3 | VM layer | **Decided 2026-12-12: wrap Tart/Lume.** Tart driver for v1 (proven); Lume evaluated in M1 and required before any other account gets macOS (licence, §1). Code-Hex/vz (MIT Go binding) stays the fallback if neither covers `VmDriver`. |
 | M4 | Accounts | Owner-only, as Windows O1. |
 | M5 | Lifetime | Ephemeral, restored from a per-Mac `clean` state (§2). |
-| M6 | First profile | `macos26-dev`: macOS 26, Command Line Tools, Go, Node, Python. Xcode and Simulator later, as a second profile. |
+| M6 | First profile | `macos26-dev`: macOS 26, Command Line Tools, Xcode (added 2026-12-26: XCTest needs it), Go, Node, Python. Simulator runtimes later, as a second profile. |
 | M7 | Order against Windows | **Decided 2026-12-12:** M1's spikes and the client mock board start now; code waits for the Windows branch to land. |

@@ -227,7 +227,7 @@ struct ScheduleRowModel: Identifiable {
 enum ScheduleTimelineRows {
     @MainActor
     static func rows(_ group: ScheduleDisplay.TimelineGroup, scheduled: ScheduledModel, now: Date,
-                     wide: Bool, openTask: @escaping (String) -> Void = { _ in },
+                     wide: Bool, l10n: OrbitL10n, openTask: @escaping (String) -> Void = { _ in },
                      openColumn: @escaping (ScheduleColumnAddress) -> Void = { _ in }) -> [ScheduleRowModel] {
         let runs = scheduled.timelineRuns
         return ScheduleDisplay.collapseMissedItems(group.items).map { entry -> ScheduleRowModel in
@@ -236,9 +236,9 @@ enum ScheduleTimelineRows {
                 guard case .missed(let s, let missedRuns, let at) = entry, let first = missedRuns.first else { fatalError() }
                 return ScheduleRowModel(
                     id: "\(group.id)-missed-\(first.id)",
-                    circle: ScheduleDisplay.runCircle(state: first.state, newFinding: false),
+                    circle: ScheduleDisplay.runCircle(state: first.state, newFinding: false, l10n: l10n),
                     title: s.title,
-                    line: ScheduleDisplay.missedText(missedRuns, timezone: scheduled.timezone),
+                    line: ScheduleDisplay.missedText(missedRuns, timezone: scheduled.timezone, l10n: l10n),
                     repeats: false, time: scheduleClock(at), draft: false, paused: wide,
                     scheduleID: wide ? nil : s.id, runID: first.id,
                     kind: .run(s, first),
@@ -248,10 +248,10 @@ enum ScheduleTimelineRows {
             case .task(let t):
                 return ScheduleRowModel(
                     id: "\(group.id)-\(item.id)",
-                    circle: ConditionDisplay.circle(cantRead: t.condition.cantRead),
-                    title: t.title, line: ConditionDisplay.taskRowLine(t), repeats: false, time: "",
+                    circle: ConditionDisplay.circle(cantRead: t.condition.cantRead, l10n: l10n),
+                    title: t.title, line: ConditionDisplay.taskRowLine(t, l10n: l10n), repeats: false, time: "",
                     draft: false, paused: false,
-                    reading: t.condition.cantRead ? nil : ConditionDisplay.rowReading(t.condition, now: now),
+                    reading: t.condition.cantRead ? nil : ConditionDisplay.rowReading(t.condition, now: now, l10n: l10n),
                     kind: .task(t.id),
                     open: { openTask(t.id) })
             case .draft(let card, let at):
@@ -259,14 +259,14 @@ enum ScheduleTimelineRows {
                 let accessLevel = card.may?.accessLevel ?? "CHECK_ONLY"
                 return ScheduleRowModel(
                     id: "\(group.id)-\(item.id)",
-                    circle: ScheduleDisplay.scheduleCircle(state: "ACTIVE", consecutiveFailures: 0, draft: true),
+                    circle: ScheduleDisplay.scheduleCircle(state: "ACTIVE", consecutiveFailures: 0, draft: true, l10n: l10n),
                     title: card.title ?? "",
                     line: wide
                         ? ScheduleDisplay.rowLine(rule: rule, workspaceName: card.runsIn?.workspaceName,
-                                                  accessLevel: accessLevel, state: "ACTIVE", heldReason: nil, draft: true)
+                                                  accessLevel: accessLevel, state: "ACTIVE", heldReason: nil, draft: true, l10n: l10n)
                         : ScheduleDisplay.phoneRowLine(rule: rule, workspaceName: card.runsIn?.workspaceName,
                                                        accessLevel: accessLevel, state: "ACTIVE", heldReason: nil,
-                                                       draft: true),
+                                                       draft: true, l10n: l10n),
                     repeats: ScheduleDisplay.ruleRepeats(rule), time: scheduleClock(at), draft: true, paused: false,
                     kind: .draft(card),
                     open: {
@@ -285,10 +285,10 @@ enum ScheduleTimelineRows {
                 // (docs/mocks/schedule-run-now-covers-slot); the phone keeps its short line.
                 let line = ScheduleDisplay.runRowLine(s, run, timezone: scheduled.timezone, agentName: s.agentName,
                                                       runningMinutes: minutes, ahead: ahead, notified: facts.notified,
-                                                      phone: !wide)
+                                                      phone: !wide, l10n: l10n)
                 return ScheduleRowModel(
                     id: "\(group.id)-\(item.id)",
-                    circle: ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding, behind: ahead != nil),
+                    circle: ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding, behind: ahead != nil, l10n: l10n),
                     title: s.title,
                     line: line,
                     repeats: underWay && run.trigger != "MANUAL" && ScheduleDisplay.ruleRepeats(s.rule),
@@ -301,16 +301,16 @@ enum ScheduleTimelineRows {
                 let inPaused = group.key == .paused
                 // A failing schedule is tagged on its own row on the day of its next run (owner 2026-11-19), with
                 // that run's time; the circle drops the tag while a run of it is under way.
-                let circle = ScheduleDisplay.scheduleCircle(s, runs: runs)
+                let circle = ScheduleDisplay.scheduleCircle(s, runs: runs, l10n: l10n)
                 let time = inPaused ? "" : scheduleClock(at)
                 let pausedAt = s.pausedAt.flatMap(ScheduleDisplay.parse) ?? Self.pausedAt(scheduled.detail(s.id))
-                let last = ScheduleDisplay.lastRunLine(s, now: now, timezone: scheduled.timezone, phone: !wide)
+                let last = ScheduleDisplay.lastRunLine(s, now: now, timezone: scheduled.timezone, phone: !wide, l10n: l10n)
                 if case .when = s.rule {
                     // A WHEN rule (condition-triggers board ④): "↻ When raw used above 90% · HPC", a gauge, and the
                     // newest reading with its age where a timed row has its time; "Can't read" at the head of its group.
-                    var parts = [ScheduleDisplay.ruleText(s.rule, form: .long)]
+                    var parts = [ScheduleDisplay.ruleText(s.rule, form: .long, l10n: l10n)]
                     if let name = s.workspaceName, !name.isEmpty { parts.append(name) }
-                    if s.accessLevel != "CHECK_ONLY" { parts.append(ScheduleDisplay.accessCopy(s.accessLevel).label) }
+                    if s.accessLevel != "CHECK_ONLY" { parts.append(ScheduleDisplay.accessCopy(s.accessLevel, l10n: l10n).label) }
                     let cantRead = s.condition?.cantRead == true
                     return ScheduleRowModel(
                         id: "\(group.id)-\(item.id)",
@@ -318,7 +318,7 @@ enum ScheduleTimelineRows {
                         title: s.title, line: parts.joined(separator: SC.separator), last: last, repeats: true,
                         time: "", draft: false, paused: inPaused, scheduleID: s.id,
                         standing: s.standing,
-                        reading: cantRead || inPaused ? nil : s.condition.flatMap { ConditionDisplay.rowReading($0, now: now) },
+                        reading: cantRead || inPaused ? nil : s.condition.flatMap { ConditionDisplay.rowReading($0, now: now, l10n: l10n) },
                         kind: .schedule(s),
                         open: { Self.select(s.id, scheduled, openColumn: openColumn) })
                 }
@@ -329,12 +329,12 @@ enum ScheduleTimelineRows {
                     line: wide
                         ? ScheduleDisplay.rowLine(rule: s.rule, workspaceName: s.workspaceName, accessLevel: s.accessLevel,
                                                   state: s.state, heldReason: s.heldReason, agentName: s.agentName,
-                                                  pausedAt: pausedAt, timezone: scheduled.timezone)
+                                                  pausedAt: pausedAt, timezone: scheduled.timezone, l10n: l10n)
                         : ScheduleDisplay.phoneRowLine(rule: s.rule, workspaceName: s.workspaceName,
                                                        accessLevel: s.accessLevel, state: s.state,
                                                        heldReason: s.heldReason, pausedAt: pausedAt,
-                                                       timezone: scheduled.timezone),
-                    end: ScheduleDisplay.endText(s, now: now, timezone: scheduled.timezone),
+                                                       timezone: scheduled.timezone, l10n: l10n),
+                    end: ScheduleDisplay.endText(s, now: now, timezone: scheduled.timezone, l10n: l10n),
                     last: last,
                     repeats: ScheduleDisplay.ruleRepeats(s.rule), time: time, draft: false, paused: inPaused,
                     scheduleID: s.id, standing: s.standing,
@@ -383,6 +383,7 @@ struct ScheduleScopeBar: View {
 
 #if os(iOS)
 struct ScheduledPage: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     /// A row pushes its page on this stack (a phone's, and a compact iPad's); a regular iPad's detail column shows it.
     var pushesColumn = false
@@ -421,7 +422,7 @@ struct ScheduledPage: View {
                 case .header:
                     header(scheduled).listRowSeparator(.hidden)
                 case .lead:
-                    Text(model.accounts.nothingShared("scheduled task", in: scheduled.workScope) ?? SC.Empty.lead)
+                    Text(model.accounts.nothingShared("scheduled task", in: scheduled.workScope) ?? l10n.t(SC.Empty.lead))
                         .font(.orbitSubtext).foregroundStyle(.secondary)
                         .listRowSeparator(.hidden)
                 case .example(let example):
@@ -451,25 +452,25 @@ struct ScheduledPage: View {
         .environment(\.defaultMinListRowHeight, 0)
         .rowSwipeList(rowSwipe)
         // A row's Delete and Stop ask first, as the detail panel's ⋯ → Delete does.
-        .orbitConfirmation({ ScheduleDisplay.deleteTitle($0.title) },
+        .orbitConfirmation({ ScheduleDisplay.deleteTitle($0.title, l10n: l10n) },
                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                            presenting: deleting) { schedule in
-            Button(SC.DeleteConfirm.confirm, role: .destructive) {
+            Button(l10n.t(SC.DeleteConfirm.confirm), role: .destructive) {
                 Task { @MainActor in await scheduled.delete(schedule.id) }
             }
-            Button(SC.DeleteConfirm.cancel, role: .cancel) {}
+            Button(l10n.t(SC.DeleteConfirm.cancel), role: .cancel) {}
         } message: { _ in
-            Text(SC.DeleteConfirm.body)
+            Text(l10n.t(SC.DeleteConfirm.body))
         }
-        .orbitConfirmation({ _ in SC.StopConfirm.title },
+        .orbitConfirmation({ _ in l10n.t(SC.StopConfirm.title) },
                            isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
                            presenting: stopping) { run in
-            Button(SC.StopConfirm.confirm, role: .destructive) {
+            Button(l10n.t(SC.StopConfirm.confirm), role: .destructive) {
                 Task { @MainActor in await scheduled.stop(runID: run.id, scheduleID: run.scheduleId) }
             }
-            Button(SC.StopConfirm.cancel, role: .cancel) {}
+            Button(l10n.t(SC.StopConfirm.cancel), role: .cancel) {}
         } message: { _ in
-            Text(SC.StopConfirm.body)
+            Text(l10n.t(SC.StopConfirm.body))
         }
         .scheduleRenameAlert($renaming, draft: $renameDraft)
         .toolbar {
@@ -534,7 +535,7 @@ struct ScheduledPage: View {
         let empty = scheduled.loaded && scheduled.shownSchedules.isEmpty && scheduled.drafts.isEmpty
             && scheduled.shownWaitingTasks.isEmpty && scheduled.workspaceFilter == nil
         if empty {
-            out += scheduled.workScope == .team ? [.lead] : [.lead, .quickAdd] + SC.Empty.examples.map(PageRow.example)
+            out += scheduled.workScope == .team ? [.lead] : [.lead, .quickAdd] + SC.Empty.examples.map { PageRow.example(l10n.t($0)) }
         } else {
             for group in groups {
                 out.append(.group(group))
@@ -550,7 +551,7 @@ struct ScheduledPage: View {
     private func header(_ scheduled: ScheduledModel) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(SC.Page.title)
+                Text(l10n.t(SC.Page.title))
                     .font(.largeTitle.weight(.bold))
                     .foregroundStyle(Color.accentColor)
                 Spacer()
@@ -561,14 +562,14 @@ struct ScheduledPage: View {
             }
             ScheduleScopeBar(scheduled: scheduled)
             Menu {
-                Button(SC.Page.allWorkspaces) { scheduled.workspaceFilter = nil }
+                Button(l10n.t(SC.Page.allWorkspaces)) { scheduled.workspaceFilter = nil }
                 ForEach(scheduled.workspaces, id: \.id) { w in
                     Button(w.name) { scheduled.workspaceFilter = w.id }
                 }
             } label: {
                 HStack(spacing: 4) {
                     Text(scheduled.workspaceFilter.flatMap { id in scheduled.workspaces.first { $0.id == id }?.name }
-                         ?? SC.Page.allWorkspaces)
+                         ?? l10n.t(SC.Page.allWorkspaces))
                     Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
                 }
                 .font(.orbitLabel)
@@ -597,7 +598,7 @@ struct ScheduledPage: View {
 
     private func rows(_ group: ScheduleDisplay.TimelineGroup, scheduled: ScheduledModel,
                       now: Date) -> [ScheduleRowModel] {
-        ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: false,
+        ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: false, l10n: l10n,
                                   openTask: { id in model.route(to: .task(id)) },
                                   openColumn: { model.selectedScheduleColumn = $0 })
     }
@@ -663,7 +664,7 @@ struct ScheduledPage: View {
     /// elsewhere the system's.
     @ViewBuilder
     private func swipeable<V: View>(_ content: V, _ row: ScheduleRowModel, _ scheduled: ScheduledModel) -> some View {
-        let actions = ScheduleRowActions(row.kind, model: model, scheduled: scheduled,
+        let actions = ScheduleRowActions(row.kind, model: model, scheduled: scheduled, l10n: l10n,
                                          askRename: { s in
                                              // Seeded in the action that presents the alert (SessionRenameAlert).
                                              renameDraft = s.title
@@ -706,7 +707,7 @@ struct ScheduledPage: View {
             Image(systemName: "plus.circle.fill")
                 .font(.title3)
                 .foregroundStyle(Color.accentColor)
-            TextField(SC.QuickAdd.placeholder, text: $typed)
+            TextField(l10n.t(SC.QuickAdd.placeholder), text: $typed)
                 .font(.orbitControl)
                 .focused($typing)
                 .submitLabel(.send)
@@ -802,25 +803,26 @@ extension View {
 /// in it and selected, Save off while it is empty or unchanged. As `SessionRenameAlert`, the draft is the caller's,
 /// seeded in the action that presents the alert.
 private struct ScheduleRenameAlert: ViewModifier {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     @Binding var renaming: ScheduleView?
     @Binding var draft: String
 
     func body(content: Content) -> some View {
         content
-            .alert(SC.RenameAlert.title,
+            .alert(l10n.t(SC.RenameAlert.title),
                    isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
                    presenting: renaming) { schedule in
-                TextField(SC.History.fields["title"] ?? "", text: $draft)
-                Button(SC.RenameAlert.cancel, role: .cancel) {}
-                Button(SC.RenameAlert.save) {
+                TextField(l10n.t(OrbitL10n.Projects.scheduleHistoryFieldsTitle), text: $draft)
+                Button(l10n.t(SC.RenameAlert.cancel), role: .cancel) {}
+                Button(l10n.t(SC.RenameAlert.save)) {
                     guard let title = ScheduleDisplay.renameTitle(draft, from: schedule.title) else { return }
                     Task { @MainActor in await model.scheduled?.rename(schedule.id, title: title) }
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(ScheduleDisplay.renameTitle(draft, from: schedule.title) == nil)
             } message: { _ in
-                Text(SC.RenameAlert.body)
+                Text(l10n.t(SC.RenameAlert.body))
             }
             // SwiftUI has no way to select an alert field's text; UIKit says when it starts editing.
             .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
@@ -896,6 +898,7 @@ private enum DetailLook {
 /// A schedule's detail, from the bottom: what it does and was asked, notes for the next run, this month's use and
 /// the history, with Run now, Pause and Change… (a conversation, not a form). Delete is behind ⋯ and asks first.
 struct ScheduleDetailPanel: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let scheduleID: String
     @State private var confirmingDelete = false
@@ -922,12 +925,12 @@ struct ScheduleDetailPanel: View {
                         Button { model.backToScheduledChat() } label: {
                             HStack(spacing: 3) {
                                 Image(systemName: "chevron.left").fontWeight(.semibold)
-                                Text(ScheduledChatCopy.back)
+                                Text(l10n.t(ScheduledChatCopy.back))
                             }
                         }
                         .accessibilityIdentifier("schedule-back-to-chat")
                     } else {
-                        Button("Close") { model.scheduled?.inspectedID = nil }
+                        Button(l10n.t(OrbitL10n.Common.close)) { model.scheduled?.inspectedID = nil }
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -937,16 +940,16 @@ struct ScheduleDetailPanel: View {
                             renameDraft = s.title
                             renaming = s
                         } label: {
-                            Label(SC.Actions.rename, systemImage: "pencil")
+                            Label(l10n.t(SC.Actions.rename), systemImage: "pencil")
                         }
                         Divider()
                         Button(role: .destructive) { confirmingDelete = true } label: {
-                            Label(SC.Actions.delete, systemImage: "trash")
+                            Label(l10n.t(SC.Actions.delete), systemImage: "trash")
                         }
                     } label: {
                         Image(systemName: "ellipsis")
                     }
-                    .accessibilityLabel("More")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Projects.startMore))
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -970,6 +973,7 @@ struct ScheduleDetailPanel: View {
 
 /// Delete asks first (web `SCHEDULE_COPY.deleteConfirm`), on both the phone's panel and the Mac's.
 private struct ScheduleDeleteQuestion: ViewModifier {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let scheduleID: String
     @Binding var asking: Bool
@@ -977,14 +981,14 @@ private struct ScheduleDeleteQuestion: ViewModifier {
     func body(content: Content) -> some View {
         content
         .task(id: scheduleID) { await model.scheduled?.loadDetail(scheduleID) }
-        .orbitConfirmation(ScheduleDisplay.deleteTitle(model.scheduled?.schedule(scheduleID)?.title ?? ""),
+        .orbitConfirmation(ScheduleDisplay.deleteTitle(model.scheduled?.schedule(scheduleID)?.title ?? "", l10n: l10n),
                            isPresented: $asking) {
-            Button(SC.DeleteConfirm.confirm, role: .destructive) {
+            Button(l10n.t(SC.DeleteConfirm.confirm), role: .destructive) {
                 Task { @MainActor in await model.scheduled?.delete(scheduleID) }
             }
-            Button(SC.DeleteConfirm.cancel, role: .cancel) {}
+            Button(l10n.t(SC.DeleteConfirm.cancel), role: .cancel) {}
         } message: {
-            Text(SC.DeleteConfirm.body)
+            Text(l10n.t(SC.DeleteConfirm.body))
         }
     }
 }
@@ -998,19 +1002,19 @@ extension ScheduleDetailPanel {
         let conditionID = s.rule.conditionId ?? s.condition?.id
         let condition = scheduled.condition(conditionID)
         // A WHEN rule has no time, so its zone says nothing.
-        let meta = [ScheduleDisplay.ruleText(s.rule, form: .short), conditionID == nil ? s.timezone : nil, s.workspaceName,
-                    ScheduleDisplay.accessCopy(s.accessLevel).label]
+        let meta = [ScheduleDisplay.ruleText(s.rule, form: .short, l10n: l10n), conditionID == nil ? s.timezone : nil, s.workspaceName,
+                    ScheduleDisplay.accessCopy(s.accessLevel, l10n: l10n).label]
             .compactMap { $0 }.joined(separator: SC.separator)
         let next: String = s.nextDueAt.flatMap(ScheduleDisplay.parse)
-            .map { ScheduleDisplay.whenText($0, now: now, timezone: zone) } ?? "—"
+            .map { ScheduleDisplay.whenText($0, now: now, timezone: zone, l10n: l10n) } ?? "—"
         var lastLine: String?
         if let lastRun {
             let at = ScheduleDisplay.parse(lastRun.startedAt ?? lastRun.plannedAt)
-                .map { ScheduleDisplay.whenText($0, now: now, timezone: zone) } ?? ""
+                .map { ScheduleDisplay.whenText($0, now: now, timezone: zone, l10n: l10n) } ?? ""
             let what = ScheduleDisplay.runLine(state: lastRun.state, summary: lastRun.summary,
                                                failureReason: lastRun.failureReason, reasonText: lastRun.reasonText,
-                                               notified: lastFacts?.notified ?? false)
-            lastLine = [SC.Inspector.last, at, what].joined(separator: SC.separator)
+                                               notified: lastFacts?.notified ?? false, l10n: l10n)
+            lastLine = [l10n.t(SC.Inspector.last), at, what].joined(separator: SC.separator)
         }
         return ScrollView {
             VStack(alignment: .leading, spacing: DetailLook.gap) {
@@ -1029,7 +1033,7 @@ extension ScheduleDetailPanel {
                     } else {
                         Text(s.title).font(DetailLook.title)
                             .onTapGesture { scheduled.renamingID = s.id }
-                            .help(SC.Actions.rename)
+                            .help(l10n.t(SC.Actions.rename))
                     }
                     #else
                     Text(s.title).font(DetailLook.title)
@@ -1040,9 +1044,9 @@ extension ScheduleDetailPanel {
                     }
                     .font(DetailLook.meta).foregroundStyle(DetailLook.quiet)
                 }
-                if let end = ScheduleDisplay.endText(s, now: now, timezone: zone) {
+                if let end = ScheduleDisplay.endText(s, now: now, timezone: zone, l10n: l10n) {
                     block {
-                        Text(SC.End.endLabel + SC.separator + end).font(.orbitLabel).foregroundStyle(.secondary)
+                        Text(l10n.t(SC.End.endLabel) + SC.separator + end).font(.orbitLabel).foregroundStyle(.secondary)
                             .accessibilityIdentifier("schedule-end-line")
                     }
                 }
@@ -1060,7 +1064,7 @@ extension ScheduleDetailPanel {
                 } else {
                     block {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(SC.Inspector.nextRun).font(DetailLook.label).foregroundStyle(DetailLook.quiet)
+                            Text(l10n.t(SC.Inspector.nextRun)).font(DetailLook.label).foregroundStyle(DetailLook.quiet)
                             Text(next).font(DetailLook.big)
                             if let lastLine {
                                 lastRunLine(lastLine, lastRun, scheduled, s)
@@ -1069,13 +1073,13 @@ extension ScheduleDetailPanel {
                     }
                 }
                 HStack(spacing: DetailLook.doorGap) {
-                    doorButton(SC.Actions.runNow, prominent: true) { await scheduled.runNow(s.id) }
+                    doorButton(l10n.t(SC.Actions.runNow), prominent: true) { await scheduled.runNow(s.id) }
                     if s.state == "PAUSED" || s.state == "HELD" {
-                        doorButton(SC.Actions.resume) { await scheduled.resume(s.id) }
+                        doorButton(l10n.t(SC.Actions.resume)) { await scheduled.resume(s.id) }
                     } else {
-                        doorButton(SC.Actions.pause) { await scheduled.pause(s.id) }
+                        doorButton(l10n.t(SC.Actions.pause)) { await scheduled.pause(s.id) }
                     }
-                    doorButton(SC.Actions.change) {
+                    doorButton(l10n.t(SC.Actions.change)) {
                         #if os(macOS)
                         // The column is the schedule's change conversation (docs/mocks/schedule-run-session/02).
                         scheduled.inspectedID = s.id
@@ -1088,12 +1092,12 @@ extension ScheduleDetailPanel {
                     // The web inspector's ⋯ beside Change…: Rename…, and Delete, which asks first.
                     OrbitMenu(align: .trailing, minWidth: 180) {
                         OrbitMenuSection {
-                            OrbitMenuAction(SC.Actions.rename, systemImage: "pencil") {
+                            OrbitMenuAction(l10n.t(SC.Actions.rename), systemImage: "pencil") {
                                 scheduled.renamingID = s.id
                             }
                         }
                         OrbitMenuSection {
-                            OrbitMenuAction(SC.Actions.delete, systemImage: "trash", role: .destructive) {
+                            OrbitMenuAction(l10n.t(SC.Actions.delete), systemImage: "trash", role: .destructive) {
                                 confirmingDelete = true
                             }
                         }
@@ -1108,35 +1112,35 @@ extension ScheduleDetailPanel {
                             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
                     }
                     .fixedSize()
-                    .accessibilityLabel("More")
+                    .accessibilityLabel(l10n.t(OrbitL10n.Projects.startMore))
                     #endif
                 }
                 .disabled(busy)
                 if let error = scheduled.errorText {
                     Text(error).font(.orbitLabel).foregroundStyle(.red)
                 }
-                section(SC.Inspector.whatWasAsked) {
+                section(l10n.t(SC.Inspector.whatWasAsked)) {
                     Text(s.intent).font(DetailLook.body)
                 }
                 if let note = s.note, !note.isEmpty {
-                    section(SC.Inspector.notesForNextRun) {
+                    section(l10n.t(SC.Inspector.notesForNextRun)) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(note).font(DetailLook.body)
                             if let lastRun, let at = ScheduleDisplay.parse(lastRun.plannedAt) {
-                                Text(ScheduleDisplay.fill(SC.Inspector.leftByRunOf,
-                                                          ["date": ScheduleDisplay.dateText(at, timezone: zone)]))
+                                Text(l10n.say(SC.Inspector.leftByRunOf,
+                                                          ["date": ScheduleDisplay.dateText(at, timezone: zone, l10n: l10n)]))
                                 .font(DetailLook.label).foregroundStyle(DetailLook.quiet)
                             }
                         }
                     }
                 }
-                section(SC.Inspector.thisMonth) {
+                section(l10n.t(SC.Inspector.thisMonth)) {
                     VStack(alignment: .leading, spacing: 4) {
                         if let usage = detail?.usage {
-                            Text(ScheduleDisplay.usageText(runs: usage.runs, minutes: usage.minutes)).font(DetailLook.body)
+                            Text(ScheduleDisplay.usageText(runs: usage.runs, minutes: usage.minutes, l10n: l10n)).font(DetailLook.body)
                                 .fontWeight(DetailLook.figureWeight)
                         }
-                        Text(ScheduleDisplay.allowedText(runsPerWeek: s.envelope.runsPerWeek))
+                        Text(ScheduleDisplay.allowedText(runsPerWeek: s.envelope.runsPerWeek, l10n: l10n))
                             .font(DetailLook.label).foregroundStyle(DetailLook.quiet)
                     }
                 }
@@ -1158,7 +1162,7 @@ extension ScheduleDetailPanel {
         var text = AttributedString(line)
         text.foregroundColor = DetailLook.lastLine
         if let lastRun, lastRun.sessionId != nil {
-            var link = AttributedString(" " + SC.Inspector.openRun)
+            var link = AttributedString(" " + l10n.t(SC.Inspector.openRun))
             link.foregroundColor = OrbitTokens.Palette.brand
             link.link = URL(string: "orbit-schedule-open-run:")
             text += link
@@ -1248,7 +1252,7 @@ extension ScheduleDetailPanel {
     private func historySection(_ scheduled: ScheduledModel, _ s: ScheduleView, _ detail: ScheduleDetailResponse?,
                                 condition: ConditionView?, now: Date, zone: String) -> some View {
         let events: [HistoryEntry] = (condition?.events ?? []).enumerated().compactMap { index, e in
-            condition.flatMap { ConditionDisplay.historyLine(e, condition: $0) }.map { HistoryEntry.event(e, $0, index: index) }
+            condition.flatMap { ConditionDisplay.historyLine(e, condition: $0, l10n: l10n) }.map { HistoryEntry.event(e, $0, index: index) }
         }
         let firedRuns = Set((condition?.events ?? []).compactMap { $0.runId.map(PublicID.storageKey) })
         let runs = (detail?.recentRuns ?? []).filter { !firedRuns.contains(PublicID.storageKey($0.id)) }
@@ -1263,7 +1267,7 @@ extension ScheduleDetailPanel {
             default: out.append(entry)
             }
         }
-        return section(SC.Inspector.history) {
+        return section(l10n.t(SC.Inspector.history)) {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     historyRow(entry, scheduled: scheduled, s: s, detail: detail, now: now, zone: zone)
@@ -1278,12 +1282,12 @@ extension ScheduleDetailPanel {
     @ViewBuilder
     private func historyRow(_ entry: HistoryEntry, scheduled: ScheduledModel, s: ScheduleView,
                             detail: ScheduleDetailResponse?, now: Date, zone: String) -> some View {
-        let when = ScheduleDisplay.parse(entry.at).map { ScheduleDisplay.whenText($0, now: now, timezone: zone) } ?? ""
+        let when = ScheduleDisplay.parse(entry.at).map { ScheduleDisplay.whenText($0, now: now, timezone: zone, l10n: l10n) } ?? ""
         switch entry {
         case .missed(let runs):
             VStack(alignment: .leading, spacing: 2) {
                 Text(when).font(.orbitSubtext)
-                Text(ScheduleDisplay.missedText(runs, timezone: zone)).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(ScheduleDisplay.missedText(runs, timezone: zone, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
             }
             .accessibilityIdentifier("schedule-history-missed")
         case .event(let event, let line, _):
@@ -1291,9 +1295,9 @@ extension ScheduleDetailPanel {
                 detail?.recentRuns.first { PublicID.storageKey($0.id) == PublicID.storageKey(id) }
             }
             let at = ScheduleDisplay.parse(event.at).map {
-                "\(ScheduleDisplay.dateText($0, timezone: zone)) \(ScheduleDisplay.localParts($0, timezone: zone).time)"
+                "\(ScheduleDisplay.dateText($0, timezone: zone, l10n: l10n)) \(ScheduleDisplay.localParts($0, timezone: zone).time)"
             } ?? ""
-            let sub = [at, run.map { ScheduleDisplay.capitalizedRunOf(plannedAt: $0.plannedAt, timezone: zone) }]
+            let sub = [at, run.map { ScheduleDisplay.capitalizedRunOf(plannedAt: $0.plannedAt, timezone: zone, l10n: l10n) }]
                 .compactMap { $0 }.joined(separator: SC.separator)
             Button {
                 if let session = run?.sessionId {
@@ -1320,7 +1324,7 @@ extension ScheduleDetailPanel {
             .disabled(run?.sessionId == nil)
         case .run(let run):
             let facts = ScheduleDisplay.runFindingFacts(run, findings: detail?.findings ?? [])
-            let view = ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding)
+            let view = ScheduleDisplay.runCircle(state: run.state, newFinding: facts.newFinding, l10n: l10n)
             let late = run.startedAt.flatMap(ScheduleDisplay.parse).map { started in
                 ScheduleDisplay.parse(run.plannedAt).map { started.timeIntervalSince($0) > 15 * 60 } ?? false
             } ?? false
@@ -1331,15 +1335,15 @@ extension ScheduleDetailPanel {
             } label: {
                 HStack(alignment: .center, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(when + (late ? "\(SC.separator)\(SC.Inspector.late)" : "")).font(.orbitSubtext)
+                        Text(when + (late ? "\(SC.separator)\(l10n.t(SC.Inspector.late))" : "")).font(.orbitSubtext)
                         // A skipped run says why (a slot a Run now ran early: "Skipped · Ran early by Run now").
                         Text(run.state == "SKIPPED" && !(run.reasonText ?? "").isEmpty
-                             ? [SC.runStates["SKIPPED"]!, run.reasonText!].joined(separator: SC.separator)
+                             ? [ScheduleDisplay.runStateText("SKIPPED", l10n), ScheduleDisplay.reasonWords(run.reasonText!, l10n: l10n)].joined(separator: SC.separator)
                              : ScheduleDisplay.runLine(state: run.state, summary: run.summary,
                                                        failureReason: run.failureReason, reasonText: run.reasonText,
-                                                       notified: facts.notified))
+                                                       notified: facts.notified, l10n: l10n))
                             .font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
-                        if let refused = ConditionDisplay.refusedText(run) {
+                        if let refused = ConditionDisplay.refusedText(run, l10n: l10n) {
                             Text(refused).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(3)
                                 .accessibilityIdentifier("schedule-history-refused")
                         }
@@ -1355,17 +1359,17 @@ extension ScheduleDetailPanel {
             .buttonStyle(.plain)
             .disabled(run.sessionId == nil)
         case .record(let record):
-            let who = ScheduleDisplay.historyWho(changedBy: record.changedBy, before: record.before, after: record.after)
+            let who = ScheduleDisplay.historyWho(changedBy: record.changedBy, before: record.before, after: record.after, l10n: l10n)
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(ScheduleDisplay.renamedText(record) ?? ScheduleDisplay.recordText(record)).font(.orbitSubtext)
+                    Text(ScheduleDisplay.renamedText(record, l10n: l10n) ?? ScheduleDisplay.recordText(record, l10n: l10n)).font(.orbitSubtext)
                     if let asked = record.askedText {
                         // Asked in the schedule's change conversation (§8.2): the person's words, and the way back.
                         HStack(spacing: 0) {
                             Text("“\(asked)”")
                             if let sessionID = record.sessionId {
                                 Text(SC.separator)
-                                Button(SC.ChangeConversation.conversation) {
+                                Button(l10n.t(SC.ChangeConversation.conversation)) {
                                     model.route(to: .session(sessionID))
                                 }
                                 .buttonStyle(.plain)
@@ -1380,7 +1384,7 @@ extension ScheduleDetailPanel {
                 Spacer(minLength: 6)
                 chip(who.text, tone: who.who == "USER" || who.who == "ALLOWED" ? .new : .mute)
                 if ScheduleDisplay.recordUndoable(record) {
-                    Button(SC.Actions.undo) {
+                    Button(l10n.t(SC.Actions.undo)) {
                         Task { @MainActor in await scheduled.undo(s.id, revision: record.revision) }
                     }
                     .buttonStyle(.plain)
@@ -1404,6 +1408,7 @@ extension ScheduleDetailPanel {
 /// What one sentence on the quick-add line became: "You typed: …", the create card its agent drafted (Create is
 /// all there is to it), and the conversation to talk it over in.
 struct ScheduleDraftPanel: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let panel: ScheduledModel.DraftPanel
 
@@ -1414,12 +1419,12 @@ struct ScheduleDraftPanel: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let card {
                     if let workspace = card.runsIn?.workspaceName {
-                        Text(ScheduleDisplay.fill(SC.Inspector.draftMeta, ["workspace": workspace]))
+                        Text(l10n.say(SC.Inspector.draftMeta, ["workspace": workspace]))
                             .font(.orbitLabel).foregroundStyle(.secondary)
                     }
                     Text("“\(card.intent ?? panel.typed)”").font(.orbitSubtext).foregroundStyle(.secondary)
                     ScheduleCreateCardView(card: card, returnAllows: false, decide: { allow in
-                        guard let scheduled else { return .refused(ScheduledModel.unreachable) }
+                        guard let scheduled else { return .refused(l10n.t(ScheduleDisplay.PressFailure.Keys.unreachable)) }
                         let result = allow ? await scheduled.allow(card) : await scheduled.decline(card)
                         if result == .done { scheduled.draftPanel = nil }
                         return result
@@ -1428,7 +1433,7 @@ struct ScheduleDraftPanel: View {
                     Text("“\(panel.typed)”").font(.orbitSubtext).foregroundStyle(.secondary)
                     ProgressView().frame(maxWidth: .infinity)
                 }
-                Button(SC.Actions.openConversation) {
+                Button(l10n.t(SC.Actions.openConversation)) {
                     scheduled?.draftPanel = nil
                     model.route(to: .session(panel.sessionID))
                 }

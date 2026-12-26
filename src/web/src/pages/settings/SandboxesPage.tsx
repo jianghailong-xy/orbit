@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AccountSandboxView } from '@orbit/shared';
-import { listAccountSandboxesPage, sandboxUsage, stopSandbox } from '../../api';
+import type { AccountSandboxView, SandboxPreviewView } from '@orbit/shared';
+import { exposeSandbox, grantPreview, listAccountSandboxesPage, sandboxUsage, stopSandbox, unexposeSandbox } from '../../api';
+import { copyText } from '../../lib/clipboard';
 import { AppLink } from '../../components/AppLink';
 import { SandboxOsIcon } from '../../components/SandboxOsIcon';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
@@ -10,6 +11,7 @@ import { Button } from '../../components/ui/Button';
 import { Popconfirm } from '../../components/ui/Popconfirm';
 import { Switch } from '../../components/ui/Switch';
 import { useNow } from '../../components/WatchParts';
+import { useLocale } from '../../lib/locale';
 import {
   billName,
   coreHoursLine,
@@ -17,7 +19,9 @@ import {
   deletedLine,
   ephemeralStopCopy,
   failureLine,
+  formatPublicUntil,
   groupRank,
+  historyResources,
   isEphemeral,
   machineDetail,
   machineLabel,
@@ -26,7 +30,6 @@ import {
   purposeLine,
   queuedLine,
   queuedPlaceLine,
-  historyResources,
   runWhen,
   runningNowLine,
   SANDBOX_OS,
@@ -51,14 +54,13 @@ const SETTLED = new Set(['RUNNING', 'STOPPED', 'CANCELLED', 'FAILED', 'PURGED'])
 const METERED = new Set(['RUNNING', 'SEEDING']);
 /** Starting/waking rows list their requested size inline on their facts line. */
 const STARTING_STATES = new Set(['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'WAKING']);
-/** The page's own name for the account's switch; search and the other clients' cards call it Sandboxes (PERSONAL_SETTINGS). */
-const ENABLE_TITLE = 'Enable sandboxes';
 /** Number of sandboxes fetched per page under History → All sandboxes. */
 const HISTORY_PAGE_SIZE = 50;
 
 /** A session by its title, opening it; "Untitled conversation" for one with none. */
 function SessionLink({ id, title }: { id: string; title: string }) {
-  return <AppLink to={`/sessions/${linkId(id)}`}>{title || 'Untitled conversation'}</AppLink>;
+  const { t } = useLocale();
+  return <AppLink to={`/sessions/${linkId(id)}`}>{title || t('settings.sandboxesUntitledConversation')}</AppLink>;
 }
 
 /** The sandbox's system as its logo, with its state on the corner. */
@@ -73,7 +75,8 @@ function OsMark({ row }: { row: AccountSandboxView }) {
 
 /** What it runs, its system's name first and strongest: "Linux · orbit-sandbox · ". */
 function MachineLead({ row }: { row: AccountSandboxView }) {
-  const os = osName(row);
+  const { t } = useLocale();
+  const os = osName(row, t);
   const detail = machineDetail(row);
   return (
     <>
@@ -94,17 +97,22 @@ function MachineLead({ row }: { row: AccountSandboxView }) {
  * `sandboxesEnabled`: off stops every running sandbox, which the question before it says, and on wakes nothing.
  */
 export function SandboxesSettingsPage() {
-  const { prefs, save } = usePreferences();
+  const { t, resolved: locale } = useLocale();
+  const { me, prefs, save } = usePreferences();
   const client = useQueryClient();
   const toast = useToast();
   const now = useNow(30_000);
   const switchRef = useRef<HTMLDivElement>(null);
+  const previewsSwitchRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [asking, setAsking] = useState(false);
+  const [askingPreviews, setAskingPreviews] = useState(false);
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [monthsBack, setMonthsBack] = useState(0);
   const enabled = prefs.sandboxesEnabled ?? true;
+  const previewsAvailable = me?.previewsAvailable === true;
+  const previewsEnabled = prefs.previewsEnabled ?? true;
 
   const activeList = useQuery({
     queryKey: [QUERY_KEY, 'account', 'active'],
@@ -209,6 +217,7 @@ export function SandboxesSettingsPage() {
     stopping.filter((row) => row.kind === 'ANDROID').length,
     stopping.filter((row) => row.kind === 'WINDOWS').length,
     stopping.filter((row) => row.kind === 'MACOS').length,
+    t,
   );
   const cores = running.reduce((sum, row) => sum + row.cpuMillis / 1000, 0);
   const queued = activeRows.filter((row) => row.state === 'QUEUED').length;
@@ -222,19 +231,20 @@ export function SandboxesSettingsPage() {
     .map((row) => ({ row, coreHours: row.state === 'QUEUED' ? 0 : (shareOf.get(row.id) ?? 0) }))
     .sort((a, b) => Number(METERED.has(b.row.state)) - Number(METERED.has(a.row.state)) || b.coreHours - a.coreHours);
   const largest = Math.max(0, ...active.map((share) => share.coreHours));
+  const enableTitle = t('settings.sandboxesEnableTitle');
 
   return (
     <div className="settings-page sandboxes-page">
-      <SettingsHeader title="Sandboxes" description="Orbit Cloud sandboxes your agents create for checks that need root, another OS or a service." />
+      <SettingsHeader title={t('settings.pageSandboxes')} description={t('settings.sandboxesPageDescription')} />
 
       {kinds.length > 0 && (
-        <SettingsSection title="Sandbox types">
+        <SettingsSection title={t('settings.sandboxesTypesHeader')}>
           <ul className="sandbox-types">
             {kinds.map((kind) => (
               <li key={kind} className="sandbox-type" data-kind={kind}>
                 <SandboxOsIcon kind={kind} />
-                <span className="sandbox-type-name">{SANDBOX_OS[kind]!.name}</span>
-                <span className="sandbox-type-use">{SANDBOX_OS[kind]!.use}</span>
+                <span className="sandbox-type-name">{t(SANDBOX_OS[kind]!.name)}</span>
+                <span className="sandbox-type-use">{t(SANDBOX_OS[kind]!.use)}</span>
               </li>
             ))}
           </ul>
@@ -245,12 +255,12 @@ export function SandboxesSettingsPage() {
       <SettingsCard>
         <SettingsRow
           anchor={S.sandboxesEnabled.anchor}
-          title={ENABLE_TITLE}
-          description={S.sandboxesEnabled.description}
+          title={enableTitle}
+          description={t('settings.sandboxesDescription')}
           control={
             <div ref={switchRef}>
               <Switch
-                aria-label={ENABLE_TITLE}
+                aria-label={enableTitle}
                 checked={enabled}
                 // Turning it off stops what runs, so it asks first; turning it on wakes nothing and just saves.
                 onCheckedChange={(on) => (on ? save.mutate({ sandboxesEnabled: true }) : setAsking(true))}
@@ -259,6 +269,23 @@ export function SandboxesSettingsPage() {
             </div>
           }
         />
+        {previewsAvailable && (
+          <SettingsRow
+            anchor={S.previewsEnabled.anchor}
+            title={t('settings.sandboxesEnablePreviewsTitle')}
+            description={t('settings.previewsDescription')}
+            control={
+              <div ref={previewsSwitchRef}>
+                <Switch
+                  aria-label={t('settings.sandboxesEnablePreviewsTitle')}
+                  checked={previewsEnabled}
+                  onCheckedChange={(on) => (on ? save.mutate({ previewsEnabled: true }) : setAskingPreviews(true))}
+                  loading={save.isPending}
+                />
+              </div>
+            }
+          />
+        )}
       </SettingsCard>
 
       <SettingsCard>
@@ -270,14 +297,18 @@ export function SandboxesSettingsPage() {
         >
           <div className="sandbox-hero-header">
             <div className="sandbox-hero-label">
-              {viewedMonth ? (isCurrentMonth ? `${monthLabel(viewedMonth)} so far` : monthLabel(viewedMonth)) : 'This month'}
+              {viewedMonth
+                ? isCurrentMonth
+                  ? t('settings.sandboxesMonthSoFar', { month: monthLabel(viewedMonth, locale) })
+                  : monthLabel(viewedMonth, locale)
+                : t('settings.sandboxesThisMonth')}
             </div>
             {viewedMonth && (
               <div className="sandbox-hero-nav">
                 <button
                   type="button"
                   className="sandbox-hero-nav-btn"
-                  aria-label="Previous month"
+                  aria-label={t('settings.sandboxesPrevMonth')}
                   onClick={() => setMonthsBack((n) => n + 1)}
                 >
                   <LeftOutlined />
@@ -285,7 +316,7 @@ export function SandboxesSettingsPage() {
                 <button
                   type="button"
                   className="sandbox-hero-nav-btn"
-                  aria-label="Next month"
+                  aria-label={t('settings.sandboxesNextMonth')}
                   disabled={isCurrentMonth}
                   onClick={() => setMonthsBack((n) => Math.max(0, n - 1))}
                 >
@@ -295,14 +326,14 @@ export function SandboxesSettingsPage() {
             )}
           </div>
           <div className="sandbox-hero-figure">
-            {viewedMonth ? coreHoursNumber(viewedData?.coreHours ?? 0) : '…'}
-            <span className="sandbox-hero-unit">core-hours</span>
+            {viewedMonth ? coreHoursNumber(viewedData?.coreHours ?? 0, locale) : '…'}
+            <span className="sandbox-hero-unit">{t('settings.sandboxesCoreHoursUnit')}</span>
           </div>
           {isCurrentMonth && (
             <div className="sandbox-hero-now">
               <span>
                 {running.length > 0 && <span className="sandbox-state-mark" data-state="RUNNING" aria-hidden />}
-                {runningNowLine(running.length, cores, queued)}
+                {runningNowLine(running.length, cores, queued, t, locale)}
               </span>
             </div>
           )}
@@ -313,14 +344,16 @@ export function SandboxesSettingsPage() {
               today={isCurrentMonth ? new Date(usage.data.asOf).getDate() : null}
             />
           )}
-          <div className="sandbox-hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone.</div>
+          <div className="sandbox-hero-note">{t('settings.sandboxesHeroNote')}</div>
         </div>
       </SettingsCard>
 
-      <SettingsSection title="Running and pending">
+      <SettingsSection title={t('settings.sandboxesRunningAndPending')}>
         <SettingsCard>
           {active.length === 0 ? (
-            <div className="settings-row settings-empty">{activeList.isFetched ? 'No sandbox is running or starting.' : 'Loading…'}</div>
+            <div className="settings-row settings-empty">
+              {activeList.isFetched ? t('settings.sandboxesEmptyRunning') : t('settings.sandboxesLoading')}
+            </div>
           ) : (
             active.map(({ row, coreHours }) => (
               <BillRow
@@ -342,30 +375,58 @@ export function SandboxesSettingsPage() {
         onOpenChange={setAsking}
         title={question.title}
         description={question.description}
-        confirmText="Turn off"
+        confirmText={t('settings.sandboxesTurnOffConfirm')}
         danger
         side="bottom"
         align="end"
         onConfirm={() => save.mutateAsync({ sandboxesEnabled: false }).then(refresh)}
       />
 
-      <SettingsSection title="History">
+      {previewsAvailable && (
+        <Popconfirm
+          anchor={previewsSwitchRef}
+          open={askingPreviews}
+          onOpenChange={setAskingPreviews}
+          title={t('settings.sandboxesTurnOffPreviewsTitle')}
+          description={t('settings.sandboxesTurnOffPreviewsDesc')}
+          confirmText={t('settings.sandboxesTurnOffConfirm')}
+          danger
+          side="bottom"
+          align="end"
+          onConfirm={() => save.mutateAsync({ previewsEnabled: false }).then(refresh)}
+        />
+      )}
+
+      {previewsAvailable && (
+        <ActivePreviewsSection
+          rows={activeRows}
+          loaded={activeList.isFetched}
+          onRefresh={() => {
+            void refresh();
+            void client.invalidateQueries({ queryKey: ['share-links'] });
+          }}
+        />
+      )}
+
+      <SettingsSection title={t('settings.sandboxesHistory')}>
         <SettingsCard>
           {totalCount === 0 ? (
-            <div className="settings-row settings-empty">{activeList.isFetched ? 'No sandbox yet. An agent creates one when a check needs it.' : 'Loading…'}</div>
+            <div className="settings-row settings-empty">
+              {activeList.isFetched ? t('settings.sandboxesEmptyHistory') : t('settings.sandboxesLoading')}
+            </div>
           ) : (
             <>
               <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={troubleOpen} onClick={() => setTroubleOpen((o) => !o)}>
                 <RightOutlined className="sandbox-fold-chevron" data-open={troubleOpen || undefined} />
-                <span>All sandboxes</span>
+                <span>{t('settings.sandboxesAllSandboxes')}</span>
                 <span className="sandbox-fold-count">{totalCount}</span>
               </button>
               {troubleOpen && (
                 <>
                   {historyPages.isError && historyRows.length === 0 ? (
-                    <div className="settings-row settings-empty">Couldn't load sandboxes.</div>
+                    <div className="settings-row settings-empty">{t('settings.sandboxesCouldNotLoad')}</div>
                   ) : historyPages.isPending ? (
-                    <div className="settings-row settings-empty">Loading…</div>
+                    <div className="settings-row settings-empty">{t('settings.sandboxesLoading')}</div>
                   ) : (
                     historyRows.map((row) => (
                       <SandboxRow
@@ -379,10 +440,12 @@ export function SandboxesSettingsPage() {
                   {historyPages.hasNextPage && (
                     <div ref={loadMoreRef} className="settings-row sandbox-history-more">
                       <Button size="small" loading={historyPages.isFetchingNextPage} onClick={() => void historyPages.fetchNextPage()}>
-                        Show more
+                        {t('settings.sandboxesShowMore')}
                       </Button>
                       {totalCount > historyRows.length && (
-                        <span className="sandbox-history-more-count">{`Showing ${historyRows.length} of ${totalCount}`}</span>
+                        <span className="sandbox-history-more-count">
+                          {t('settings.sandboxesShowingOf', { shown: String(historyRows.length), total: String(totalCount) })}
+                        </span>
                       )}
                     </div>
                   )}
@@ -410,31 +473,33 @@ function BillRow({
   largest: number;
   onStop: () => unknown;
 }) {
-  const stopCopy = ephemeralStopCopy(row);
+  const { t, resolved: locale } = useLocale();
+  const stopCopy = ephemeralStopCopy(row, t);
   const live = row.state === 'RUNNING';
   const metered = METERED.has(row.state);
   const state = live
-    ? ['Running', timeLine(row, now)].filter(Boolean).join(' · ')
+    ? [t('settings.sandboxesStateRunning'), timeLine(row, now, true, t, locale)].filter(Boolean).join(' · ')
     : row.state === 'QUEUED'
-      ? queuedPlaceLine(row)
+      ? queuedPlaceLine(row, t)
       : STARTING_STATES.has(row.state)
-        ? `${stateLine(row)} · ${sandboxSizeLine(row)}`
-        : stateLine(row);
-  const res = metered ? sandboxResourceStrip(row) : null;
+        ? `${stateLine(row, t)} · ${sandboxSizeLine(row, t, locale)}`
+        : stateLine(row, t);
+  const res = metered ? sandboxResourceStrip(row, t, locale) : null;
+  const name = billName(row, t, locale);
   return (
     <div className="settings-row sandbox-account-row sandbox-bill-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
       <div className="sandbox-bill-top">
         <OsMark row={row} />
         <div className="settings-row-text">
-          <div className="settings-row-title sandbox-account-name">{billName(row)}</div>
+          <div className="settings-row-title sandbox-account-name">{name}</div>
           <div className="settings-row-description sandbox-account-facts">
             {purposeLine(row) && <MachineLead row={row} />}
             {state}
             {row.runsForSessionId === null ? (
-              ' · for your own terminal'
+              ` · ${t('settings.sandboxesForOwnTerminal')}`
             ) : row.runsForSessionTitle === null ? null : (
               <>
-                {' · for '}
+                {` · ${t('settings.sandboxesForPrefix')}`}
                 <SessionLink id={row.runsForSessionId} title={row.runsForSessionTitle} />
               </>
             )}
@@ -442,34 +507,34 @@ function BillRow({
         </div>
         <div className="settings-row-control sandbox-account-side">
           <ShareBar coreHours={coreHours} largest={largest} />
-          <span className="sandbox-bill-hours">{coreHoursLine(coreHours)}</span>
+          <span className="sandbox-bill-hours">{coreHoursLine(coreHours, t, locale)}</span>
           <span className="sandbox-account-stop">
             {live && (
               <Popconfirm
-                title="Stop this sandbox?"
-                description={stopCopy ? `It stops adding core-hours. ${stopCopy}` : "It stops adding core-hours. Its disk is kept for 30 days, and it can be woken with everything as it was."}
-                confirmText="Stop"
+                title={t('settings.sandboxesStopTitle')}
+                description={stopCopy ? t('settings.sandboxesStopEphemeralDesc', { copy: stopCopy }) : t('settings.sandboxesStopLinuxDesc')}
+                confirmText={t('settings.sandboxesStop')}
                 danger
                 onConfirm={onStop}
-                trigger={<Button size="small">Stop</Button>}
+                trigger={<Button size="small">{t('settings.sandboxesStop')}</Button>}
               />
             )}
           </span>
         </div>
       </div>
       {res && (
-        <div className="sandbox-meters" aria-label={`Resources for ${billName(row)}`}>
+        <div className="sandbox-meters" aria-label={t('settings.sandboxesResourcesAria', { name })}>
           <div className="sandbox-meter" data-resource="cpu">
-            <span className="sandbox-meter-label">CPU</span>
+            <span className="sandbox-meter-label">{t('settings.sandboxesCpuLabel')}</span>
             <span className="sandbox-meter-value">{res.cpu}</span>
           </div>
           <div className="sandbox-meter" data-resource="memory">
-            <span className="sandbox-meter-label">Memory</span>
+            <span className="sandbox-meter-label">{t('settings.sandboxesMemoryLabel')}</span>
             <span className="sandbox-meter-value">{res.memory}</span>
           </div>
           {!isEphemeral(row) && (
             <div className={`sandbox-meter${res.disk.warn ? ' warn' : ''}`} data-resource="disk">
-              <span className="sandbox-meter-label">Disk</span>
+              <span className="sandbox-meter-label">{t('settings.sandboxesDiskLabel')}</span>
               <span className="sandbox-meter-value">{res.disk.detail}</span>
               {res.disk.percent !== null && (
                 <span className="sandbox-meter-track" aria-hidden>
@@ -494,26 +559,30 @@ function SandboxRow({
   now: number;
   coreHours: number | null;
 }) {
+  const { t, resolved: locale } = useLocale();
   const purpose = purposeLine(row);
   const gone = row.state === 'PURGED';
-  const failed = row.state === 'FAILED' ? failureLine(row) : null;
+  const failed = row.state === 'FAILED' ? failureLine(row, t) : null;
   const queued = row.state === 'QUEUED';
   // First line: what it is. Its strip under it: when it ran, and what it holds (docs/mocks/sandbox-run-start-native/history-rows.png).
-  const facts = failed ? null : (queued ? [queuedLine(row)] : [gone ? deletedLine(row) : stateLine(row), gone ? null : timeLine(row, now, false)])
-    .filter(Boolean)
-    .join(' · ');
-  const ran = runWhen(row, now);
-  const res = historyResources(row);
+  const facts = failed
+    ? null
+    : (queued ? [queuedLine(row, t)] : [gone ? deletedLine(row, t, locale) : stateLine(row, t), gone ? null : timeLine(row, now, false, t, locale)])
+        .filter(Boolean)
+        .join(' · ');
+  const ran = runWhen(row, now, t, locale);
+  const res = historyResources(row, t, locale);
+  const displayName = purpose ?? machineLabel(row, t);
   return (
     <div className="settings-row sandbox-account-row sandbox-trouble-row" data-sandbox-state={row.state} data-sandbox-kind={row.kind} data-sandbox-id={row.id}>
       <OsMark row={row} />
       <div className="settings-row-text">
-        <div className="settings-row-title sandbox-account-name">{purpose ?? machineLabel(row)}</div>
+        <div className="settings-row-title sandbox-account-name">{displayName}</div>
         <div className="settings-row-description sandbox-account-facts">
           {purpose && <MachineLead row={row} />}
           {failed ? <span className="sandbox-account-failure">{failed}</span> : facts}
         </div>
-        <div className="sandbox-meters sandbox-history-meters" aria-label={`When and resources for ${purpose ?? machineLabel(row)}`}>
+        <div className="sandbox-meters sandbox-history-meters" aria-label={t('settings.sandboxesWhenAndResourcesAria', { name: displayName })}>
           <div className="sandbox-meter" data-resource="when">
             {ran && (
               <>
@@ -523,17 +592,17 @@ function SandboxRow({
             )}
           </div>
           <div className="sandbox-meter" data-resource="cpu">
-            <span className="sandbox-meter-label">CPU</span>
+            <span className="sandbox-meter-label">{t('settings.sandboxesCpuLabel')}</span>
             <span className="sandbox-meter-value">{res.cpu}</span>
           </div>
           <div className="sandbox-meter" data-resource="memory">
-            <span className="sandbox-meter-label">Memory</span>
+            <span className="sandbox-meter-label">{t('settings.sandboxesMemoryLabel')}</span>
             <span className="sandbox-meter-value">{res.memory}</span>
           </div>
           <div className={`sandbox-meter${res.disk?.warn ? ' warn' : ''}`} data-resource="disk">
             {res.disk && (
               <>
-                <span className="sandbox-meter-label">Disk</span>
+                <span className="sandbox-meter-label">{t('settings.sandboxesDiskLabel')}</span>
                 <span className="sandbox-meter-value">{res.disk.detail}</span>
                 {res.disk.percent !== null && (
                   <span className="sandbox-meter-track" aria-hidden>
@@ -546,8 +615,134 @@ function SandboxRow({
         </div>
       </div>
       <div className="settings-row-control sandbox-account-side">
-        <span className="sandbox-bill-hours">{coreHours === null ? '…' : coreHoursLine(coreHours)}</span>
+        <span className="sandbox-bill-hours">{coreHours === null ? '…' : coreHoursLine(coreHours, t, locale)}</span>
       </div>
     </div>
+  );
+}
+
+function ActivePreviewsSection({
+  rows,
+  loaded,
+  onRefresh,
+}: {
+  rows: AccountSandboxView[];
+  loaded: boolean;
+  onRefresh: () => void;
+}) {
+  const { t, resolved: locale } = useLocale();
+  const toast = useToast();
+  const items = rows.flatMap((row) =>
+    (row.previews ?? [])
+      .filter((preview) => preview.state !== 'REVOKED')
+      .map((preview) => ({ row, preview })),
+  );
+  const openPreview = useMutation({
+    mutationFn: (preview: SandboxPreviewView) => grantPreview(new URL(preview.url).host),
+    onSuccess: ({ authorizationUrl }) => {
+      window.open(authorizationUrl, '_blank', 'noopener,noreferrer');
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const toggleVisibility = useMutation({
+    mutationFn: ({ sandboxId, port, visibility }: { sandboxId: string; port: number; visibility: 'owner' | 'public' }) =>
+      exposeSandbox(sandboxId, { port, visibility }),
+    onSuccess: (_data, vars) => {
+      onRefresh();
+      toast.success(
+        vars.visibility === 'public' ? t('settings.sandboxesPreviewNowPublic') : t('settings.sandboxesPreviewNowPrivate'),
+      );
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  const removePreview = useMutation({
+    mutationFn: ({ sandboxId, port }: { sandboxId: string; port: number }) => unexposeSandbox(sandboxId, { port }),
+    onSuccess: () => {
+      onRefresh();
+      toast.success(t('settings.sandboxesPreviewRemoved'));
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
+  return (
+    <SettingsSection title={t('settings.sandboxesActivePreviews')}>
+      <SettingsCard>
+        {items.length === 0 ? (
+          <div className="settings-row settings-empty">
+            {loaded ? t('settings.sandboxesEmptyPreviews') : t('settings.sandboxesLoading')}
+          </div>
+        ) : (
+          items.map(({ row, preview }) => {
+            const isPublic = preview.visibility === 'public' && preview.publicUntil !== null;
+            const chip = isPublic
+              ? t('settings.sandboxesPreviewPublicUntil', { time: formatPublicUntil(preview.publicUntil!, locale) })
+              : t('settings.sandboxesPreviewOnlyYou');
+            const title = purposeLine(row) ?? machineLabel(row, t);
+            const canOpen = preview.state !== 'STOPPED';
+            const stateLabel =
+              preview.state === 'LIVE'
+                ? t('settings.sandboxesPreviewStateLive')
+                : preview.state === 'STARTING'
+                  ? t('settings.sandboxesPreviewStateStarting')
+                  : t('settings.sandboxesPreviewStateStopped');
+            return (
+              <div key={preview.id} className="settings-row sandbox-account-preview-row" data-preview-id={preview.id}>
+                <div className="settings-row-main">
+                  <div className="settings-row-title">
+                    {title} · {t('settings.sandboxesPreviewPort', { port: String(preview.port) })}{' '}
+                    <span className={`sandbox-preview-chip${isPublic ? ' is-public' : ''}`}>{chip}</span>
+                  </div>
+                  <div className="settings-row-description">
+                    {preview.url} · {stateLabel}
+                  </div>
+                </div>
+                <div className="settings-row-control sandbox-preview-actions">
+                  <Button
+                    size="small"
+                    disabled={!canOpen || openPreview.isPending}
+                    onClick={() => openPreview.mutate(preview)}
+                  >
+                    {t('settings.sandboxesPreviewOpen')}
+                  </Button>
+                  <Button
+                    size="small"
+                    onClick={() =>
+                      void copyText(preview.url).then((ok) =>
+                        ok
+                          ? toast.success(t('settings.sandboxesPreviewUrlCopied'))
+                          : toast.error(t('settings.sandboxesPreviewCopyUrlFailed')),
+                      )
+                    }
+                  >
+                    {t('settings.sandboxesPreviewCopyUrl')}
+                  </Button>
+                  <Button
+                    size="small"
+                    disabled={toggleVisibility.isPending}
+                    onClick={() =>
+                      toggleVisibility.mutate({
+                        sandboxId: row.id,
+                        port: preview.port,
+                        visibility: isPublic ? 'owner' : 'public',
+                      })
+                    }
+                  >
+                    {isPublic ? t('settings.sandboxesPreviewMakePrivate') : t('settings.sandboxesPreviewMakePublic')}
+                  </Button>
+                  <Button
+                    size="small"
+                    danger
+                    disabled={removePreview.isPending}
+                    onClick={() => removePreview.mutate({ sandboxId: row.id, port: preview.port })}
+                  >
+                    {t('settings.sandboxesPreviewRemove')}
+                  </Button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </SettingsCard>
+    </SettingsSection>
   );
 }

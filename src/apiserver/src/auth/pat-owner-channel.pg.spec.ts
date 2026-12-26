@@ -27,6 +27,9 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { JwtService } from '@nestjs/jwt';
@@ -77,6 +80,31 @@ interface Door {
   observe?: () => Promise<unknown>;
 }
 
+/** The deployment the hosted service fixture belongs to: the one SERVICES_ON's lifecycle answers for. */
+const SERVICE_DEPLOYMENT = 'owner-channel';
+
+/**
+ * Hosted services switched on in the server under test, without a cluster: off, every /services door answers 404
+ * before it reads the credential, so a token's refusal could not be seen. The lifecycle is the real one; its
+ * Kubernetes clients throw, since no door knocked on here reaches one.
+ */
+const SERVICES_ON = String.raw`'use strict';
+const Module = require('module');
+const load = Module._load;
+Module._load = function (request) {
+  const exported = load.apply(this, arguments);
+  if (/(^|[\\/])service-sweep(\.js)?$/.test(request) && exported && !exported.__specPatched) {
+    exported.__specPatched = true;
+    exported.createServiceLifecycle = (prisma) => {
+      const { ServiceLifecycle } = require(process.env.SPEC_BUILD_DIR + '/managed-runners/service-lifecycle.js');
+      const none = new Proxy({}, { get: (_t, key) => { throw new Error('no cluster in this spec: ' + String(key)); } });
+      return new ServiceLifecycle(prisma, none, none, {}, process.env.SPEC_SERVICE_DEPLOYMENT, none, { enabled: true, allowlist: new Set() });
+    };
+  }
+  return exported;
+};
+`;
+
 const methodOf = (route: string) => route.slice(0, route.indexOf(' '));
 
 /** Whether `path` is a path `route` answers: each `:param` one segment, everything else as written. */
@@ -95,8 +123,12 @@ test('the owner channel refuses a personal access token door by door and field b
   await sql.connect();
   const db: PrismaClient = prismaClientFor(url);
   let server: Apiserver | undefined;
+  const scratch = mkdtempSync(path.join(tmpdir(), 'owner-channel-'));
+  const servicesOn = path.join(scratch, 'services-on.cjs');
+  writeFileSync(servicesOn, SERVICES_ON);
   t.after(async () => {
     await server?.stop();
+    rmSync(scratch, { recursive: true, force: true });
     await db.$disconnect().catch(() => undefined);
     await sql.end().catch(() => undefined);
   });
@@ -115,7 +147,10 @@ test('the owner channel refuses a personal access token door by door and field b
   const token = (await pats.issue(userId, { name: 'every scope', scopes: [...PAT_SCOPES], expiresInDays: 90, createdVia: 'WEB' })).token;
   const jwtSecret = `owner-channel-${randomUUID()}`;
   const login = await new JwtService({ secret: jwtSecret }).signAsync({ sub: userId, email });
-  server = await startApiserver(url, jwtSecret, { ORBIT_WIKI: 'on', PROVIDER_SECRET_KEY: `owner-channel-secrets-${RUN}` });
+  server = await startApiserver(url, jwtSecret, {
+    ORBIT_WIKI: 'on', PROVIDER_SECRET_KEY: `owner-channel-secrets-${RUN}`,
+    NODE_OPTIONS: `--require ${servicesOn}`, SPEC_BUILD_DIR: path.resolve(__dirname, '..'), SPEC_SERVICE_DEPLOYMENT: SERVICE_DEPLOYMENT,
+  });
   const api = (method: string, path: string, bearer: string, body?: unknown): Promise<Reply> =>
     call(server!, method, `/api${path}`, bearer, body);
   const ok = (reply: Reply, what: string) => {
@@ -232,6 +267,18 @@ test('the owner channel refuses a personal access token door by door and field b
   const chatToRemove = await connectedChat('to-remove');
   const chatRow = (id: string) => db.feishuChatRoute.findUnique({ where: { id } });
 
+  // A hosted service of the account's (docs/cloud-services-design.md §5.2, §6), stopped so that no sweep acts on it: public
+  // now, with one secret to delete.
+  const service = await db.managedService.create({
+    data: {
+      accountId: userId, deploymentId: SERVICE_DEPLOYMENT, name: `service ${RUN}`, pvcName: `svc-${randomUUID()}`, state: 'STOPPED',
+      sourceKind: 'IMAGE', imageRef: 'registry.invalid/web:latest', command: 'node server.js', port: 8080, cpu: 250, memoryMiB: 1024, diskGiB: 4,
+      routes: { create: { port: 8080, host: `svc-${RUN}.preview.invalid`, visibility: 'PUBLIC', publicUntil: new Date(Date.now() + 60 * 60_000) } },
+      secrets: { create: { ownerId: userId, name: 'TO_DELETE', valueEnc: 'not:a:secret' } },
+    },
+  });
+  const serviceSecret = (name: string) => db.managedServiceSecret.findUnique({ where: { serviceId_name: { serviceId: service.id, name } } });
+
   // Two other accounts: one to invite through the guest door, one already invited for the remove door to take out.
   const guestEmail = `owner-channel-guest-${RUN}@personal-access-token.invalid`;
   await db.user.create({ data: { email: guestEmail, name: 'Invited' } });
@@ -283,6 +330,7 @@ test('the owner channel refuses a personal access token door by door and field b
     },
     // The owner's Reopen on a PROJECT_REOPEN card; project-reopen-request.pg.spec.ts (5) presses it for real.
     { route: 'POST /owner-requests/:id/reopen-project', path: `/owner-requests/${nobody()}/reopen-project`, login: 404 },
+    { route: 'POST /owner-requests/:id/confirm-public-preview', path: `/owner-requests/${nobody()}/confirm-public-preview`, login: 404 },
     // The owner's Confirm on a LANDING_POLICY_CHANGE card; project-landing-policy.pg.spec.ts presses it for real.
     { route: 'POST /owner-requests/:id/apply-landing-policy', path: `/owner-requests/${nobody()}/apply-landing-policy`, login: 404 },
     // The guide's machine checks; help-ask-probes.pg.spec.ts presses each for real, with a token and for a session.
@@ -321,6 +369,8 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 404,
     },
     { route: 'POST /tasks/:taskId/evidence/:revision/restart', path: `/tasks/${nobody()}/evidence/1/restart`, body: {}, login: 404 },
+    // A missing route is the same 404 to a login as a foreign one; preview-auth.pg.spec.ts redeems a real grant.
+    { route: 'POST /previews/grant', path: '/previews/grant', body: { host: 'missing.preview.invalid' }, login: 404 },
     {
       route: 'POST /sessions/:id/approvals/:approvalId/decision',
       path: `/sessions/${sessionId}/approvals/${nobody()}/decision`,
@@ -633,6 +683,19 @@ test('the owner channel refuses a personal access token door by door and field b
     {
       route: 'POST /schedule-requests/:id/decline', path: `/schedule-requests/${cardToDecline}/decline`,
       login: 200, observe: () => cardState(cardToDecline),
+    },
+    // Who may open a hosted service, and its write-only secrets.
+    {
+      route: 'POST /services/:id/visibility', path: `/services/${service.id}/visibility`, body: { visibility: 'owner' },
+      login: 200, observe: async () => (await db.managedSandboxRoute.findUniqueOrThrow({ where: { serviceId: service.id } })).visibility,
+    },
+    {
+      route: 'PUT /services/:id/secrets/:name', path: `/services/${service.id}/secrets/TO_STORE`, body: { value: 'fixture-value' },
+      login: 200, observe: () => serviceSecret('TO_STORE'),
+    },
+    {
+      route: 'DELETE /services/:id/secrets/:name', path: `/services/${service.id}/secrets/TO_DELETE`,
+      login: 200, observe: () => serviceSecret('TO_DELETE'),
     },
   ];
 

@@ -1,26 +1,19 @@
 import type { ReactNode } from 'react';
 import { AuditOutlined, CheckCircleFilled, RollbackOutlined } from '@ant-design/icons';
 import { useInRouterContext, useNavigate } from 'react-router-dom';
-import type {
-  ConfirmationAnswersCard,
-  ConfirmationReturnCard,
-  ConfirmationReviewRequestCard,
+import {
+  t as englishT,
+  type ConfirmationAnswersCard,
+  type ConfirmationReturnCard,
+  type ConfirmationReviewRequestCard,
 } from '@orbit/shared';
 import { routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
-import {
-  ANSWERS_SENT_TO_REVIEWER,
-  ANSWER_NOT_SHOWN,
-  REVIEWER_FALLBACK,
-  REVIEWER_WAS_TOLD,
-  REVIEW_PROBLEM,
-  REVIEW_REQUESTED,
-  SENT_BACK_BY_REVIEWER,
-  YOU_CONFIRMED,
-  reviewDue,
-} from './OwnerConfirmationReview';
+import { reviewDue } from './OwnerConfirmationReview';
 
 /**
  * The three turns a confirmation review puts into a conversation, drawn as the cards they are rather
@@ -38,7 +31,7 @@ import {
  */
 
 /** The press onto the run's session — the exception card's words for the same door. */
-export const OPEN_TASK_SESSION = 'Open task session';
+export const OPEN_TASK_SESSION = englishT('sessions.approvalOpenTaskSession');
 
 /**
  * The press itself, where there is a router to route with — a route, so the app does not reload.
@@ -51,10 +44,11 @@ export const OPEN_TASK_SESSION = 'Open task session';
  * the whole URL without one, the way AppLink draws every other door on this card.
  */
 function OpenTaskSessionPress({ sessionId }: { sessionId: string }) {
+  const { t } = useLocale();
   const navigate = useNavigate();
   return (
     <Button size="small" onClick={() => navigate(`/sessions/${encodeURIComponent(sessionId)}`)}>
-      {OPEN_TASK_SESSION}
+      {t('sessions.approvalOpenTaskSession')}
     </Button>
   );
 }
@@ -73,6 +67,7 @@ export function ReviewRequestedCard({
   /** The queue's own line, while the turn still waits behind a running one. */
   queued?: ReactNode;
 }) {
+  const { t, resolved } = useLocale();
   const inRouter = useInRouterContext();
   // Out of a payload read defensively, so through the codec that degrades on a spelling it does not
   // know instead of the one that throws: a card must not take the transcript down with it.
@@ -87,23 +82,23 @@ export function ReviewRequestedCard({
       >
         <div className="crc-head">
           <span className="crc-mark"><AuditOutlined /></span>
-          <span>{REVIEW_REQUESTED}</span>
+          <span>{t('projects.confirmReviewRequested')}</span>
         </div>
         <div className="crc-title">
           {task ? <AppLink to={`/tasks/${encodeURIComponent(task)}`}>{card.title}</AppLink> : card.title}
         </div>
         <div className="crc-meta">
-          {card.dueAt ? reviewDue(decisionReceiptTime(card.dueAt)) : null}
-          {ts ? ` · ${decisionReceiptTime(ts)}` : ''}
+          {card.dueAt ? reviewDue(decisionReceiptTime(card.dueAt, undefined, dateLocales(resolved)), t) : null}
+          {ts ? ` · ${decisionReceiptTime(ts, undefined, dateLocales(resolved))}` : ''}
         </div>
         {run ? (
           <div className="crc-actions">
             {inRouter
               ? <OpenTaskSessionPress sessionId={run} />
-              : <AppLink to={`/sessions/${encodeURIComponent(run)}`}>{OPEN_TASK_SESSION}</AppLink>}
+              : <AppLink to={`/sessions/${encodeURIComponent(run)}`}>{t('sessions.approvalOpenTaskSession')}</AppLink>}
           </div>
         ) : null}
-        {undelivered && <div className="crc-undelivered">The session has not confirmed it received this.</div>}
+        {undelivered && <div className="crc-undelivered">{t('sessions.ownerAnswerUndelivered')}</div>}
         {queued && <div className="crc-queued">{queued}</div>}
       </div>
     </div>
@@ -123,7 +118,8 @@ export function SentBackByReviewerCard({
   undelivered?: boolean;
   queued?: ReactNode;
 }) {
-  const reviewer = card.reviewerTitle?.trim() || REVIEWER_FALLBACK;
+  const { t, resolved } = useLocale();
+  const reviewer = card.reviewerTitle?.trim() || t('projects.confirmReviewer');
   const reviewerSession = card.reviewerSessionId ? routeId(card.reviewerSessionId) : null;
   return (
     <div className="crc-wrap">
@@ -134,8 +130,8 @@ export function SentBackByReviewerCard({
       >
         <div className="crc-head">
           <span className="crc-mark"><RollbackOutlined /></span>
-          <span>{SENT_BACK_BY_REVIEWER}</span>
-          {ts ? <span className="crc-when">{decisionReceiptTime(ts)}</span> : null}
+          <span>{t('projects.confirmReviewSentBack')}</span>
+          {ts ? <span className="crc-when">{decisionReceiptTime(ts, undefined, dateLocales(resolved))}</span> : null}
         </div>
         <div className="crc-who">
           {reviewerSession
@@ -147,13 +143,13 @@ export function SentBackByReviewerCard({
           <ul className="crc-problems">
             {card.problems.map((problem, index) => (
               <li key={problem.key || index}>
-                <span className="crc-problem-label">{REVIEW_PROBLEM}</span>
+                <span className="crc-problem-label">{t('projects.confirmReviewProblem')}</span>
                 <span>{problem.text}</span>
               </li>
             ))}
           </ul>
         ) : null}
-        {undelivered && <div className="crc-undelivered">The session has not confirmed it received this.</div>}
+        {undelivered && <div className="crc-undelivered">{t('sessions.ownerAnswerUndelivered')}</div>}
         {queued && <div className="crc-queued">{queued}</div>}
       </div>
     </div>
@@ -179,6 +175,7 @@ export function YouConfirmedCard({
   undelivered?: boolean;
   queued?: ReactNode;
 }) {
+  const { t, resolved } = useLocale();
   const task = routeId(card.taskId);
   return (
     <div className="crc-wrap">
@@ -189,26 +186,26 @@ export function YouConfirmedCard({
       >
         <div className="crc-head">
           <span className="crc-mark"><CheckCircleFilled /></span>
-          <span>{YOU_CONFIRMED}</span>
-          <span className="crc-when">{decisionReceiptTime(card.decidedAt)}</span>
+          <span>{t('projects.confirmReviewYouConfirmed')}</span>
+          <span className="crc-when">{decisionReceiptTime(card.decidedAt, undefined, dateLocales(resolved))}</span>
         </div>
         <div className="crc-title">
           {task ? <AppLink to={`/tasks/${encodeURIComponent(task)}`}>{card.title}</AppLink> : card.title}
         </div>
-        <div className="crc-lead">{ANSWERS_SENT_TO_REVIEWER}</div>
+        <div className="crc-lead">{t('projects.confirmReviewAnswersToReviewer')}</div>
         <ul className="crc-answers">
           {card.answers.map((answer, index) => (
             <li key={answer.key || index}>
               <div className="crc-answer-question">{answer.question}</div>
               <div className="crc-answer">{confirmationAnswerText(answer)}</div>
-              {answer.notShown ? <div className="crc-answer-note">{ANSWER_NOT_SHOWN}</div> : null}
+              {answer.notShown ? <div className="crc-answer-note">{t('projects.confirmReviewAnswerNotShown')}</div> : null}
             </li>
           ))}
         </ul>
-        {undelivered && <div className="crc-undelivered">The session has not confirmed it received this.</div>}
+        {undelivered && <div className="crc-undelivered">{t('sessions.ownerAnswerUndelivered')}</div>}
         {text.trim() !== '' ? (
           <details className="crc-raw">
-            <summary>{REVIEWER_WAS_TOLD}</summary>
+            <summary>{t('projects.confirmReviewerWasTold')}</summary>
             <pre>{text}</pre>
           </details>
         ) : null}

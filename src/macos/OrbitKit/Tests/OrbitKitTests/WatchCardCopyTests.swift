@@ -80,16 +80,30 @@ final class WatchCardCopyTests: XCTestCase {
                                       "LEAF_COPY.\(leaf.rawValue) was not found in \(Self.webWatches)")
             let one = String(source[try XCTUnwrap(Range(match.range(at: 1), in: source))])
             let many = String(source[try XCTUnwrap(Range(match.range(at: 2), in: source))])
-            XCTAssertEqual(verb.one, one, leaf.rawValue)
-            XCTAssertEqual(verb.many, many, leaf.rawValue)
+            // The web's LEAF_COPY holds catalog keys: the same keys here, drawn in the reader's language.
+            let keys = try XCTUnwrap(WatchProjection.leafCopy(leaf), leaf.rawValue)
+            XCTAssertEqual(keys.one, one, leaf.rawValue)
+            XCTAssertEqual(keys.many, many, leaf.rawValue)
+            XCTAssertEqual(verb.one, OrbitL10n(.en).t(one), leaf.rawValue)
+            XCTAssertEqual(verb.many, OrbitL10n(.en).t(many), leaf.rawValue)
         }
-        // The sentence around the verbs, as `describeCondition` builds it.
-        for written in ["`the ${one} ${copy.one}`", "`any 1 of these ${n} ${many} ${copy.one}`",
-                        "${n === 2 ? 'both' : `all ${n}`} ${many} ${copy.many}",
-                        "`at least ${p.count} of ${n} ${many} ${copy.many}`",
-                        "join(p.kind === 'ALL_OF' ? ', and ' : ', or ')", "`When ${phrase(predicate)}`"] {
+        XCTAssertEqual(WatchProjection.cardVerb(.taskTerminal)?.one, "finishes")
+        XCTAssertEqual(WatchProjection.cardVerb(.taskTerminal, l10n: OrbitL10n(.zhHans))?.one, "结束")
+        // The sentence around the verbs, as `describeCondition` builds it: the same keys on both ends.
+        for written in ["t('projects.watchConditionOne', { noun: t(NOUN[kind], { count: 1 }), does })",
+                        "t('projects.watchConditionAny', { total, noun, does })",
+                        "t('projects.watchConditionBoth', { noun, does: many })",
+                        "t('projects.watchConditionAll', { total, noun, does: many })",
+                        "t('projects.watchConditionAtLeast', { count: String(p.count), total, noun, does: many })",
+                        "t(p.kind === 'ALL_OF' ? 'projects.watchConditionAnd' : 'projects.watchConditionOr')",
+                        "t('projects.watchConditionWhen', { condition: phrase(predicate) })"] {
             XCTAssertTrue(source.contains(written), "\(Self.webWatches) no longer writes \(written)")
         }
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(WatchProjection.cardCondition(for: F.watch(predicate: F.all("TASK_TERMINAL"), targets: F.tasks(1)), l10n: zh),
+                       "当该任务结束时")
+        XCTAssertEqual(WatchProjection.cardCondition(for: F.watch(predicate: F.all("TASK_TERMINAL"), targets: F.tasks(7)), l10n: zh),
+                       "当全部 7 个任务都结束时")
     }
 
     // MARK: times
@@ -141,16 +155,25 @@ final class WatchCardCopyTests: XCTestCase {
                        "2 of 4 targets were deleted")
         XCTAssertNil(problem(F.watch(state: "CANCELLED", targets: F.tasks(3) + [gone])))
 
+        // The web's `watchProblem` draws the same catalog keys, in the same order.
         let source = try web(Self.webWatches)
-        for written in ["'Stopped: this account can no longer read a target'",
-                        "'Nothing about the targets was delivered once access was lost.'",
-                        "'Stopped: every target was deleted'", "'The condition can never be decided.'",
-                        "'The notification was not delivered' : 'The session was not woken'",
-                        "`Delivery is retrying: ${retrying.attempts} of ${WATCH_LIMITS.maxDeliveryAttempts} attempts failed`",
-                        "'Expired before its condition held'", "'Nothing triggered, so no notification was sent.'",
-                        "`${gone} of ${w.targets.length} targets ${gone === 1 ? 'was' : 'were'} deleted`",
-                        "'A deleted target no longer counts toward the condition.'"] {
-            XCTAssertTrue(source.contains(written), "\(Self.webWatches) no longer writes \(written)")
+        let start = try XCTUnwrap(source.range(of: "export function watchProblem("), "watchProblem is gone")
+        let body = String(source[start.lowerBound...])
+        var cursor = body.startIndex
+        for key in ["watchProblemRevoked", "watchProblemRevokedDetail", "watchProblemUnresolvable",
+                    "watchProblemUnresolvableDetail", "watchProblemNotNotified", "watchProblemNotWoken",
+                    "watchProblemRetrying", "watchProblemExpired", "watchProblemExpiredDetail",
+                    "watchProblemGoneOne", "watchProblemGone", "watchProblemGoneDetail"] {
+            let found = body.range(of: "'projects.\(key)'", range: cursor..<body.endIndex)
+            XCTAssertNotNil(found, "\(Self.webWatches)'s watchProblem no longer draws projects.\(key) where it did")
+            if let found { cursor = found.upperBound }
         }
+        XCTAssertTrue(body.contains("failed: String(retrying.attempts),"))
+        XCTAssertTrue(body.contains("total: String(WATCH_LIMITS.maxDeliveryAttempts),"))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(WatchProjection.cardProblem(for: F.watch(state: "REVOKED"), l10n: zh)?.title,
+                       "已停止：此账号无法再读取某个目标")
+        XCTAssertEqual(WatchProjection.cardProblem(for: F.watch(targets: F.tasks(3) + [gone]), l10n: zh)?.title,
+                       "4 个目标中有 1 个已删除")
     }
 }

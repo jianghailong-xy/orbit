@@ -202,12 +202,14 @@ function connect(url: string): Stack {
       return provided.get(type);
     },
   });
+  const router = builtByDeclaredTypes(CompletionInputRouter, provided);
+  provided.set(CompletionInputRouter, router);
   return {
     db,
     evidence: new TaskCompletionEvidenceService(
       prisma,
       undefined,
-      builtByDeclaredTypes(CompletionInputRouter, provided),
+      router,
     ),
     projects: builtByDeclaredTypes(ProjectsService, provided),
     deliveries,

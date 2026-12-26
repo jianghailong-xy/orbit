@@ -24,7 +24,7 @@ final class TranscriptReducerTests: XCTestCase {
         r.apply(event(6, "file: \(pending)"))
         r.apply(event(7, "file: \(pending)", turn: "two"))
         let messages = r.state.items.compactMap { item -> String? in
-            if case .notice(_, let message, _) = item { return message }
+            if case .notice(_, let message, _, _) = item { return message }
             return nil
         }
         XCTAssertEqual(messages, [
@@ -575,7 +575,7 @@ final class TranscriptReducerTests: XCTestCase {
         r.apply(RunEvent(seq: 7, type: .interrupt, payload: .object([:])))
 
         let marks = r.state.items.compactMap { item -> String? in
-            guard case .interrupt(_, let seq, let runnerRestart, _) = item else { return nil }
+            guard case .interrupt(_, let seq, let runnerRestart, _, _) = item else { return nil }
             return "\(seq):\(runnerRestart ? "runner restart" : "stop")"
         }
         XCTAssertEqual(marks, ["2:stop", "5:runner restart", "7:stop"])
@@ -2051,7 +2051,7 @@ final class TranscriptReducerTests: XCTestCase {
         r.apply(RunEvent(seq: 2, type: .system, payload: .object([
             "stderr": .string("--dangerously-skip-permissions cannot be used with root/sudo privileges\n")])))
         XCTAssertEqual(r.state.items.count, 2)
-        guard case .error(_, let message)? = r.state.items.last else {
+        guard case .error(_, let message, _)? = r.state.items.last else {
             return XCTFail("expected an error row, got \(String(describing: r.state.items.last))")
         }
         XCTAssertEqual(message, "--dangerously-skip-permissions cannot be used with root/sudo privileges")
@@ -2099,7 +2099,7 @@ final class TranscriptReducerTests: XCTestCase {
             ])
         ])))
 
-        guard case .error(_, let message)? = r.state.items.last else {
+        guard case .error(_, let message, _)? = r.state.items.last else {
             return XCTFail("expected an error row, got \(String(describing: r.state.items.last))")
         }
         XCTAssertEqual(message, "engine failed to start")
@@ -2243,7 +2243,7 @@ final class TranscriptReducerTests: XCTestCase {
         ])))
 
         XCTAssertEqual(r.state.items.count, 1)
-        guard case .error(_, let message)? = r.state.items.first else {
+        guard case .error(_, let message, _)? = r.state.items.first else {
             return XCTFail("expected one merged error row")
         }
         XCTAssertTrue(message.contains("site/assets/README.md:"))
@@ -2317,7 +2317,7 @@ final class TranscriptReducerTests: XCTestCase {
         var r = TranscriptReducer()
         r.apply(RunEvent(seq: 1, type: .system, payload: .object([
             "stderr": .string("\u{1B}[31mError: Session ID abc is already in use.\u{1B}[0m\n")])))
-        guard case .error(_, let message)? = r.state.items.last else { return XCTFail("expected an error row") }
+        guard case .error(_, let message, _)? = r.state.items.last else { return XCTFail("expected an error row") }
         XCTAssertEqual(message, "Error: Session ID abc is already in use.")
     }
 
@@ -2353,7 +2353,7 @@ final class TranscriptReducerTests: XCTestCase {
                              payload: .object(["stderr": .string("\(ts) custom tool call output is missing")])))
         }
         XCTAssertEqual(r.state.items.count, 1, "three occurrences of one line take one row")
-        guard case .error(_, let message)? = r.state.items.first else { return XCTFail("expected an error row") }
+        guard case .error(_, let message, _)? = r.state.items.first else { return XCTFail("expected an error row") }
         XCTAssertEqual(message, "2026-08-12T17:24:09.394Z custom tool call output is missing ×3")
     }
 
@@ -2391,7 +2391,7 @@ final class TranscriptReducerTests: XCTestCase {
         let text = "API Error: 400 {\"type\":\"invalid_request_error\",\"message\":\"prompt is too long\"}"
         r.apply(RunEvent(seq: 1, type: .assistant, payload: .object(["text": .string(text)])))
         XCTAssertEqual(r.state.items.count, 1)
-        guard case .error(_, let message)? = r.state.items.first else {
+        guard case .error(_, let message, _)? = r.state.items.first else {
             return XCTFail("expected an error row, got \(String(describing: r.state.items.first))")
         }
         XCTAssertEqual(message, text)
@@ -2752,27 +2752,22 @@ final class TurnEndOutcomeTests: XCTestCase {
                        "one accounted-for turn must not cover the next")
     }
 
-    /// The copy fence. There is no shared string table across the three clients: web and Swift each
-    /// hardcode their own and stay in step by convention, so the only thing that can catch a
-    /// one-sided edit is this test reading the other end's source.
+    /// The copy fence: the line is the catalog's, and web and Swift take it from the one key.
     ///
     /// Deliberately a failure and never an `XCTSkip` when the web constant cannot be found: a check
     /// that quietly opts out reports green on exactly the day the two ends drift apart.
     func testTheMarkerSaysTheSameWordsOnWeb() throws {
         let source = try String(contentsOf: try webTranscript(), encoding: .utf8)
 
-        let name = "TURN_ENDED_WITHOUT_REPLY"
-        let line = source.split(separator: "\n", omittingEmptySubsequences: false)
-            .first { $0.contains("export const \(name)") }
-        let quoted = line.flatMap { l -> String? in
-            guard let open = l.firstIndex(of: "'"), let close = l.lastIndex(of: "'"), open < close
-            else { return nil }
-            return String(l[l.index(after: open)..<close])
-        }
-
-        XCTAssertEqual(quoted, TurnOutcome.endedWithoutReply,
-                       "web's \(name) and OrbitKit's TurnOutcome.endedWithoutReply have drifted "
-                       + "apart (or web's is no longer a single-quoted one-liner this can read)")
+        let key = OrbitL10n.Sessions.transcriptTurnEndedWithoutReply
+        XCTAssertTrue(source.contains("export const TURN_ENDED_WITHOUT_REPLY = englishT('\(key)');"),
+                      "web's TURN_ENDED_WITHOUT_REPLY no longer reads the catalog key OrbitKit's does")
+        XCTAssertTrue(source.contains("? t('\(key)')"), "web draws the marker in the reader's language")
+        XCTAssertEqual(TurnOutcome.endedWithoutReply, OrbitL10n(.en).t(key))
+        // The transcript holds the English; the view draws it in the reader's language.
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(zh.storedLine(TurnOutcome.endedWithoutReply), zh.t(key))
+        XCTAssertNotEqual(zh.t(key), TurnOutcome.endedWithoutReply)
     }
 
     func testFailureFollowsAnsweredMessageDetectsPreInboxFollowUpFailuresOnly() {
@@ -2827,8 +2822,8 @@ extension TranscriptItem {
     var asUser: UserBubble? { if case .user(let b) = self { return b }; return nil }
     var asAssistant: AssistantBubble? { if case .assistant(let b) = self { return b }; return nil }
     var asTool: ToolCard? { if case .toolCall(let c) = self { return c }; return nil }
-    var asError: String? { if case .error(_, let m) = self { return m }; return nil }
-    var asNotice: String? { if case .notice(_, let m, _) = self { return m }; return nil }
+    var asError: String? { if case .error(_, let m, _) = self { return m }; return nil }
+    var asNotice: String? { if case .notice(_, let m, _, _) = self { return m }; return nil }
     var asDiagnostic: DiagnosticRead? {
         guard case .diagnostic(let d) = self else { return nil }
         return DiagnosticRead(label: d.label, text: d.text, message: d.message, repeats: d.repeats)

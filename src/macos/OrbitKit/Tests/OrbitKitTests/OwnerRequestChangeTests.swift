@@ -48,23 +48,21 @@ final class OwnerRequestChangeTests: XCTestCase {
         }
         let source = try XCTUnwrap(web, "lib/ownerRequests.ts was not found above this test file")
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-        let says = [
-            "tag: '\(ChangeCopy.tag)'",
-            "primary: '\(ChangeCopy.primary)'",
-            "setting: (runner: string) => `${runner} · Max Concurrent`",
-            "runningNow: (n: number) => `${n} running now`",
-            "wasWhenAsked: (before: number) => `Was ${before} when asked.`",
-            "lowering: (n: number) => `Nothing running stops. New sessions wait until fewer than ${n} run.`",
-            "raising: (n: number) => `Up to ${n} sessions can run at once on this machine.`",
-            "numberLabel: '\(ChangeCopy.numberLabel)'",
-            "`Applied: ${runner} Max Concurrent ${from} → ${to}${to !== requested ? ` (asked for ${requested})` : ''}`",
-            "CHANGE: 'SETTING'",
+        let sharedKeys = [
+            OrbitL10n.Sessions.ownerRequestTagSetting, OrbitL10n.Sessions.ownerRequestApply,
+            OrbitL10n.Sessions.ownerRequestChangeSetting, OrbitL10n.Sessions.ownerRequestChangeRunning,
+            OrbitL10n.Sessions.ownerRequestChangeWas, OrbitL10n.Sessions.ownerRequestChangeLowering,
+            OrbitL10n.Sessions.ownerRequestChangeRaising, OrbitL10n.Sessions.ownerRequestMaxConcurrent,
+            OrbitL10n.Sessions.ownerRequestChangeApplied, OrbitL10n.Sessions.ownerRequestChangeAppliedOther,
         ]
-        for literal in says { XCTAssertTrue(source.contains(literal), "the web card no longer says \(literal)") }
+        for key in sharedKeys { XCTAssertTrue(source.contains("'\(key)'"), "the web card no longer draws \(key)") }
         // And the Swift side renders those templates to the same words.
         XCTAssertEqual(ChangeCopy.setting("HPC"), "HPC · Max Concurrent")
         XCTAssertEqual(ChangeCopy.runningNow(2), "2 running now")
         XCTAssertEqual(ChangeCopy.wasWhenAsked(4), "Was 4 when asked.")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ChangeCopy.setting("HPC", l10n: zh), zh.t(OrbitL10n.Sessions.ownerRequestChangeSetting, ["runner": "HPC"]))
+        XCTAssertNotEqual(ChangeCopy.runningNow(2, l10n: zh), ChangeCopy.runningNow(2))
     }
 
     // MARK: server-shaped payloads (Tests/Fixtures/owner-request-change, see its README)

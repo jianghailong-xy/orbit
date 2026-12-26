@@ -48,6 +48,10 @@ import io.orbitd.android.core.cards.BackgroundWakeCard
 import io.orbitd.android.core.cards.BgJob
 import io.orbitd.android.core.cards.OrbitEvent
 import io.orbitd.android.core.cards.OwnerRequests
+import io.orbitd.android.core.cards.SpanWords
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.cards.OrbitEventLine
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.cards.LocalRevealSandbox
@@ -68,7 +72,6 @@ import io.orbitd.android.translation.InterleavedReply
 import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.translation.ReplyTranslationFoot
 import io.orbitd.android.translation.ShownOriginals
-import io.orbitd.android.translation.TranslationCopy
 import io.orbitd.android.translation.TranslationShown
 import io.orbitd.android.translation.replyTail
 import io.orbitd.android.translation.UserTranslationFoot
@@ -87,7 +90,7 @@ internal fun interface FullEvents { suspend fun full(seq: Long): RunEvent }
 
 /** The heading of a `user` row that names no other sender: the reader's own words, `You` — and in the guest view, where the
  * conversation is the owner's, the owner's name (GuestSessionPage); the guest's own are attributed to the reader there. */
-internal val LocalOwnerHeading = staticCompositionLocalOf { ExternalSender.you }
+internal val LocalOwnerHeading = staticCompositionLocalOf<String?> { null }
 
 /** The cards that are lines in the agent's stream, each the whole of a turn Orbit opened for its own news. */
 private val WAKE_LINE_KEYS = listOf(":workflow", ":subagent", ":wake", ":watch")
@@ -107,6 +110,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         return
     }
     val event = row.event
+    val l10n = LocalOrbitL10n.current
     // Orbit's own SubAgent is one folded block of its own (board docs/mocks/subagent/03.png).
     if (!detailOnly && event.type == "tool_use" && (event.fields.string("name") ?: event.fields.string("toolName")) == SubagentBlock.TOOL_NAME) {
         SubagentBlockView(row, highlighted) { child -> TranscriptRowView(child, model, live, open) }
@@ -193,12 +197,11 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                         sessionSandboxes[ObjectId.toPublic(id)]
                     }
                 }
-                val fallbackName = remember(echoed, parsed) { if (parsed == null) OrbitEvent.writtenName(echoed!!) else null }
+                val fallbackName = remember(echoed, parsed, l10n) { if (parsed == null) OrbitEvent.writtenName(echoed!!, l10n) else null }
                 OrbitEventLine(
                     note = echoed!!.trim(),
                     ts = event.ts,
-                    steerState = BackgroundWakeCard.steerReceipt(
-                        BackgroundWakeCard.steerState(shown.fields["steer"] == JsonPrimitive(true), delivery, undelivered)),
+                    steerState = SteerDelivery.receipt(shown.fields["steer"] == JsonPrimitive(true), delivery, undelivered, l10n),
                     undelivered = undelivered,
                     titleText = parsed?.title,
                     named = parsed?.summary ?: fallbackName,
@@ -218,8 +221,8 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 if (orbitOnly) {
                     val delivery = event.turnId?.let { LocalSteerDeliveries.current[it] } ?: shown.fields.string("delivery")
                     val undelivered = delivery == "failed"
-                    OrbitEventLine(note!!.trim(), event.ts, BackgroundWakeCard.steerReceipt(
-                        BackgroundWakeCard.steerState(shown.fields["steer"] == JsonPrimitive(true), delivery, undelivered)), undelivered)
+                    OrbitEventLine(note!!.trim(), event.ts,
+                        SteerDelivery.receipt(shown.fields["steer"] == JsonPrimitive(true), delivery, undelivered, l10n), undelivered)
                 } else {
                     drawn.forEach { TranscriptCardView(it, open, shown) }
                 }
@@ -298,32 +301,34 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     // the answers after the cut, would otherwise be missing from the one place they are shown.
     LaunchedEffect(row.key, questions.isNotEmpty()) { if (questions.isNotEmpty() && (event.truncated || row.result?.truncated == true)) loadFull(reveal = false) }
     val title = when (event.type) {
-        "user" -> if (cards.isNotEmpty()) "Orbit" else (event.fields["sessionMessage"] as? JsonObject)?.let { "From ${it.string("fromTitle") ?: "another Orbit session"}" }
+        "user" -> if (cards.isNotEmpty()) "Orbit" else (event.fields["sessionMessage"] as? JsonObject)?.let {
+                l10n.t(Sessions.messageFromNamed, mapOf("name" to (it.string("fromTitle") ?: l10n.t(Sessions.transcriptAnotherSession)))) }
             // Somebody other than the owner — a connected Feishu group's member (`externalSender`, docs/feishu-bot-design.md §8.2), or
             // a guest the owner invited (docs/session-guests-design.md §3): their words, headed `From Feishu · <name>` or `From <name>`
             // so they do not read as the owner's own (web `.chat-user-from`, OrbitKit `UserBubbleView`).
-            ?: ExternalSender.parse(event.fields["externalSender"])?.let(ExternalSender::label) ?: LocalOwnerHeading.current
-        "assistant" -> "Assistant"
-        "thinking" -> "Thinking"
-        "tool_use" -> if (questions.isNotEmpty()) "Question" else shown.fields.string("name") ?: shown.fields.string("toolName") ?: "Tool"
-        "tool_result" -> "Tool output"
+            ?: ExternalSender.parse(event.fields["externalSender"])?.let { ExternalSender.label(it, l10n) } ?: LocalOwnerHeading.current ?: l10n.t(Sessions.lineYou)
+        "assistant" -> l10n.t(Sessions.transcriptAssistant)
+        "thinking" -> l10n.t(Sessions.transcriptFindThinking)
+        "tool_use" -> if (questions.isNotEmpty()) l10n.t(Sessions.approvalQuestion) else shown.fields.string("name") ?: shown.fields.string("toolName") ?: l10n.t(Sessions.approvalTool)
+        "tool_result" -> l10n.t(Sessions.transcriptToolOutput)
         // Nobody pressed Stop on a turn the runner tore down while restarting (runner-go's watchShutdownDrain): say what did.
         "interrupt" -> when (event.fields.string("reason")) {
-            "runner_restart" -> "Interrupted — the runner restarted"
+            "runner_restart" -> l10n.t(Sessions.transcriptInterruptedByRestart)
             // The owner's Update Now stopped it to install a release (docs/runner-update-drain-design.md D4).
-            RunnerUpdateNow.INTERRUPT_REASON -> RunnerUpdateNow.interruptedTitle(event.fields.string("targetVersion"))
-            else -> "Interrupted"
+            RunnerUpdateNow.INTERRUPT_REASON -> event.fields.string("targetVersion")?.takeIf { it.isNotEmpty() }
+                ?.let { l10n.t(Sessions.transcriptInterruptedByUpdateTo, mapOf("version" to it)) } ?: l10n.t(Sessions.transcriptInterruptedByUpdate)
+            else -> l10n.t(Sessions.displayInterrupted)
         }
-        "error", "auth_error" -> "Error"
-        "notice", "diagnostic", "auth_settled" -> "Notice"
-        "auto_retry" -> EngineErrors.autoRetryTitle(shown.fields.string("variant") == "quota", shown.body())
+        "error", "auth_error" -> l10n.t(Sessions.transcriptFindError)
+        "notice", "diagnostic", "auth_settled" -> l10n.t(Sessions.transcriptNotice)
+        "auto_retry" -> EngineErrors.autoRetryTitle(shown.fields.string("variant") == "quota", shown.body(), l10n)
         else -> event.type.replace('_', ' ').replaceFirstChar(Char::uppercase)
     }
     // The turn Orbit sent to continue a turn the owner's Update Now cut: Orbit's words, written for the agent, so one grey Orbit line
     // rather than a message in the reader's name (web `runner-update-resume`).
     val updateResume = event.type == "user" && RunnerUpdateNow.isResume(shown.fields.string("text"))
     // The turn Orbit queued when an owner request ended: prose and JSON for the agent, so one divider (web `owner-request-turn-divider`).
-    val requestEnding = if (event.type == "user") OwnerRequests.resolutionTurnLabel(shown.fields.string("text")) else null
+    val requestEnding = if (event.type == "user") OwnerRequests.resolutionTurnLabel(shown.fields.string("text"), l10n) else null
     // A person's turn as iOS draws it (`UserBubbleView`): a right-aligned tinted bubble with its copy and time under it, and over it
     // only the name of somebody who is not the reader — a Feishu member, a guest, the owner on a guest's page. Orbit's own turns,
     // another session's message and the dividers keep their rows.
@@ -367,11 +372,11 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         )
     } else Column(Modifier.fillMaxWidth().background(bg).padding(horizontal = if (userBubble || plainReply || event.type == "thinking" && !highlighted) 0.dp else 10.dp,
         vertical = if (bare) 0.dp else 10.dp).testTag(row.key)
-        .then(if (plainReply) Modifier.semantics { customActions = listOf(CustomAccessibilityAction("Copy message") { loadFull(copy = true); true }) }
+        .then(if (plainReply) Modifier.semantics { customActions = listOf(CustomAccessibilityAction(l10n.t(Sessions.messageCopy)) { loadFull(copy = true); true }) }
             else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (answerLine != null) { cards.forEach { TranscriptCardView(it, open, shown) }; return@Column }
         if (updateResume) {
-            Text(RunnerUpdateNow.RESUME_NOTE, Modifier.testTag("runner-update-resume"), style = MaterialTheme.typography.labelMedium,
+            Text(l10n.t(Sessions.transcriptRunnerUpdateResume), Modifier.testTag("runner-update-resume"), style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@Column
         }
@@ -414,21 +419,21 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                     retry = if (doors != null && turnId != null) ({ doors.translationAction("turns/$turnId/translation/retry") }) else null,
                     sendAsWritten = if (doors != null && turnId != null) ({ doors.translationAction("turns/$turnId/translation/send-as-written") }) else null,
                     bilingual = bilingual, originalHidden = originalHidden, onHideOriginal = shownOriginals?.let { { it.toggle(hiddenKey) } },
-                    cancel = cancelHeldMessage(doors, shown))
+                    cancel = cancelHeldMessage(doors, shown, l10n = l10n))
             } }
             // A delivered translation's press ends the copy/time line; any other state of it is a line of its own under it (iOS `meta`).
             val delivered = turnTranslation?.state == Translation.TurnState.DONE
             // A steer's state stands in for its time, as on iOS.
-            val time = if (row.steer == null) RelativeTime.format(event.ts) else null
+            val time = if (row.steer == null) RelativeTime.format(event.ts)?.let { SpanWords.ago(it, l10n) } else null
             UserTurnColumn {
-                if (title != ExternalSender.you) UserTurnSender(title)
+                if (title != l10n.t(Sessions.lineYou)) UserTurnSender(title)
                 UserTurnAttachments(atts, open, hasFollowingText = words.isNotBlank())
                 val repliedTo = repliedToOf(shown.fields)
                 if (words.isNotBlank() || repliedTo != null) UserWordsBubble(words,
                     BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth), open, repliedTo)
                 // A Drive chat's message: the folder and selection delivery told its agent of (board drive-chat 02 ⑪).
                 DriveChatLogic.noteLabel(shown.fields.string("controlPlaneNote"))?.let { OrbitAttachedLine(it) }
-                if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }
+                if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(l10n.t(if (error) Sessions.transcriptFullMessageFailed else Sessions.transcriptReadFullMessage)) }
                 // Accepted and not taken by a runner yet (web `chat-accepted-cancel`); a failed translation's line has its own Cancel.
                 val cancel = acceptedCancel?.takeIf { row.steer == null && turnTranslation?.state != Translation.TurnState.FAILED }
                 if (words.isNotBlank() || time != null || row.steer != null || (delivered && foot != null) || overLimit != null || cancel != null) UserTurnMetaLine(lead = {
@@ -449,7 +454,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                         }
                         cancel?.let {
                             if (time != null || overLimit != null) UserTurnMetaText("·")
-                            Text(ACCEPTED_CANCEL, Modifier.testTag("accepted-cancel").padding(start = 2.dp).clickable(role = Role.Button, onClick = it),
+                            Text(l10n.t(Common.cancel), Modifier.testTag("accepted-cancel").padding(start = 2.dp).clickable(role = Role.Button, onClick = it),
                                 color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                         }
                     }
@@ -460,8 +465,8 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         }
         // A thinking row is its own one line (A06-11); a question card's line folds and opens it, as its record does.
         if (!detailOnly && event.type != "thinking" && bubble == null && !userBubble && !plainReply) Row(Modifier.fillMaxWidth().then(if (questions.isEmpty()) Modifier else Modifier
-            .clickable(onClickLabel = if (questionShown) "Hide options" else "Show options", role = Role.Button) { questionOpen = !questionShown }
-            .semantics { stateDescription = if (questionShown) "Expanded" else "Collapsed" }),
+            .clickable(onClickLabel = l10n.t(if (questionShown) Sessions.transcriptHideOptions else Sessions.transcriptShowOptions), role = Role.Button) { questionOpen = !questionShown }
+            .semantics { stateDescription = l10n.t(if (questionShown) Sessions.trayExpanded else Sessions.trayCollapsed) }),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             if (questions.isNotEmpty()) Text("▸", Modifier.padding(end = 6.dp).rotate(if (questionShown) 90f else 0f).clearAndSetSemantics { },
                 color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.labelLarge)
@@ -476,33 +481,33 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 .background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 5.dp, vertical = 1.dp),
                 fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Spacer(Modifier.weight(1f))
-            TextButton(enabled = !loading, onClick = { loadFull(copy = true) }) { Text("Copy message") }
+            TextButton(enabled = !loading, onClick = { loadFull(copy = true) }) { Text(l10n.t(Sessions.messageCopy)) }
         }
         if (questions.isNotEmpty()) {
             // Answered, or replied to in the conversation, the record says how it ended — a reply is never a red "Failed". A real
             // failure, a result still to come or one this reader cannot read says so as any call does.
-            if (!detailOnly && outcome == null) Text(when { isError -> "Failed"; result != null -> "Complete"; else -> "Awaiting result" },
+            if (!detailOnly && outcome == null) Text(l10n.t(when { isError -> Sessions.transcriptFailed; result != null -> Sessions.transcriptResultComplete; else -> Sessions.transcriptAwaitingResult }),
                 color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             if (questionShown || detailOnly) {
                 QuestionReplay(questions, outcome)
                 // Once read, a question's result is only the replay said again; its own words show while they can't be read.
-                if (outcome == null) resultText?.takeIf { it.isNotEmpty() }?.let { Text("Output", style = MaterialTheme.typography.labelMedium); CodeText(it) }
-            } else QuestionFoldedLines(questions, outcome, Modifier.clickable(onClickLabel = "Show options") { questionOpen = true })
+                if (outcome == null) resultText?.takeIf { it.isNotEmpty() }?.let { Text(l10n.t(Sessions.transcriptOutput), style = MaterialTheme.typography.labelMedium); CodeText(it) }
+            } else QuestionFoldedLines(questions, outcome, Modifier.clickable(onClickLabel = l10n.t(Sessions.transcriptShowOptions)) { questionOpen = true })
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (error) TextButton(onClick = { loadFull(reveal = false) }) { Text("Couldn't load full output · Retry") }
+            if (error) TextButton(onClick = { loadFull(reveal = false) }) { Text(l10n.t(Sessions.transcriptFullOutputFailed)) }
         } else if (event.type in setOf("error", "notice", "diagnostic", "auto_retry", "auth_settled")) {
             EngineLine(shown)
-            if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }
+            if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(l10n.t(if (error) Sessions.transcriptFullMessageFailed else Sessions.transcriptReadFullMessage)) }
         } else if (event.type == "thinking") {
             // A06-11 (iOS 471b2afbb, d55e9900b): settled, a stretch of reasoning folds to one line that says what it cost —
             // adjacent blocks folded into it — and opens to the reasoning itself at aside prose size, selectable like iOS `ThinkingView`.
             val text = remember(row) { row.thinkingText() }
-            val label = remember(row, text) { ThinkingSummary.settledLabel(text.length, row.blocks, row.thinkingMs()) }
+            val label = remember(row, text, l10n) { ThinkingSummary.settledLabel(text.length, row.blocks, row.thinkingMs(), l10n) }
             ThinkingFold(label, expanded) { expanded = !expanded }
             if (expanded) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
                     MarkdownText(text, Modifier.semantics {
-                        customActions = listOf(CustomAccessibilityAction("Copy message") {
+                        customActions = listOf(CustomAccessibilityAction(l10n.t(Sessions.messageCopy)) {
                             if (text.length > COPY_TEXT_LIMIT) copyOverflow = text else clipboard.setText(AnnotatedString(text))
                             true
                         })
@@ -515,15 +520,16 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         } else Column(Modifier.onTap(hasReplyTail) { tailRevealed = !tailRevealed }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val hide = shownOriginals?.let { { it.toggle(hiddenKey) } }
             val flip = shownOriginals?.let { { it.toggle(translationKey) } }
+            val tw = io.orbitd.android.translation.translationWords()
             val replyTail = if (!hasReplyTail || hide == null || flip == null) null
-                else if (flipped) replyTail(TranslationCopy.ORIGINAL, TranslationCopy.SHOW_BOTH, shown = true, onPress = flip)
-                else replyTail(TranslationCopy.TRANSLATED, if (originalHidden) TranslationCopy.SHOW_BOTH else TranslationCopy.HIDE_ORIGINAL,
+                else if (flipped) replyTail(tw.original, tw.showBoth, shown = true, onPress = flip)
+                else replyTail(tw.translated, if (originalHidden) tw.showBoth else tw.hideOriginal,
                     shown = tailRevealed || originalHidden, onPress = hide,
-                    extra = TranslationCopy.HIDE_TRANSLATION.takeIf { !originalHidden }, onExtra = flip)
+                    extra = tw.hideTranslation.takeIf { !originalHidden }, onExtra = flip)
             val atts = (shown.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             val attachmentOnly = shown.type == "user" && shown.body().isBlank() && atts.isNotEmpty()
             // Delivery's appended note stays out of the person's words and is never rendered separately.
-            val sessionNote = if (shown.fields["sessionMessage"] is JsonObject) SessionMessageNote.split(shown.fields.string("controlPlaneNote")) else null
+            val sessionNote = if (shown.fields["sessionMessage"] is JsonObject) SessionMessageNote.split(shown.fields.string("controlPlaneNote"), l10n) else null
             val words = shownWords(shown)
             // A reply still to be translated is the English greyed, with its chip under it (2A).
             val pendingReply = replyTranslation == null && row.awaitsTranslation
@@ -553,19 +559,19 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 UserTranslationFoot(turn, flipped, toggle,
                     retry = if (doors != null && turnId != null) ({ doors.translationAction("turns/$turnId/translation/retry") }) else null,
                     sendAsWritten = if (doors != null && turnId != null) ({ doors.translationAction("turns/$turnId/translation/send-as-written") }) else null,
-                    bilingual = bilingual, originalHidden = originalHidden, onHideOriginal = hide, cancel = cancelHeldMessage(doors, shown))
+                    bilingual = bilingual, originalHidden = originalHidden, onHideOriginal = hide, cancel = cancelHeldMessage(doors, shown, l10n = l10n))
             }
             if (event.type == "assistant" && replyTail == null) ReplyTranslationFoot(replyTranslation, pendingReply, flipped, toggle,
                 retry = if (doors != null && event.seq > 0) ({ doors.translationAction("events/${event.seq}/translation/retry") }) else null,
                 bilingual = bilingual, originalHidden = originalHidden, onHideOriginal = hide)
             atts.forEach { attachment -> attachment.string("id")?.let { id ->
-                val name = attachment.string("name") ?: "Attachment"
+                val name = attachment.string("name") ?: l10n.t(Sessions.composerAttachmentName)
                 if (attachment.string("mime")?.startsWith("image/") == true) TranscriptImage("orbit-attachment:$id", name)
                 else TextButton(onClick = { open("orbit-attachment:$id") }) { Text(name) }
             } }
             // A message naming no sender session draws no bubble: it says whose it is not under its words.
             if (bubble == null && shown.fields["sessionMessage"] is JsonObject)
-                Text("Sent by another Orbit session, not by you", style = MaterialTheme.typography.bodySmall)
+                Text(l10n.t(Sessions.messageFromSession), style = MaterialTheme.typography.bodySmall)
             // A sender that runs narrower than this session: the one fact of its block the bubble does not show (SessionMessageNote).
             sessionNote?.narrower?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)) }
             // How a steer of the reader's came out; words that never reached the engine are offered back to the composer.
@@ -575,22 +581,19 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 val loaded = composer?.state?.collectAsState()?.value?.loaded == true
                 SteerStateLine(steer, putBack = composer?.takeIf { loaded }?.let { box -> { box.putBack(words) } })
             }
-            if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }
+            if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(l10n.t(if (error) Sessions.transcriptFullMessageFailed else Sessions.transcriptReadFullMessage)) }
         }
     }
     copyOverflow?.let { LongTextDialog(it) { copyOverflow = null } }
     if (childrenOpen) Dialog({ childrenOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding()) { Column {
-            TextButton(onClick = { childrenOpen = false }) { Text("Close subagent transcript") }
+            TextButton(onClick = { childrenOpen = false }) { Text(l10n.t(Sessions.transcriptCloseSubagent)) }
             val shownAgents = progress?.agents.orEmpty().mapNotNull { it.transcriptKey }.toSet()
             LazyColumn { items(row.children.filter { !(it.event.type == "tool_use" && it.event.toolId() in shownAgents) }, key = { it.key }) {
                 TranscriptRowView(it, model, live, open) } }
         } }
     }
 }
-
-/** The press on an accepted message no runner has taken yet (web `chat-accepted-cancel`, iOS `HeldCancel.label`). */
-internal const val ACCEPTED_CANCEL = "Cancel"
 
 /**
  * How a steer of the reader's came out, under its words (web `SteerState` and `UserBubble`'s undelivered line, OrbitApp's meta line): its
@@ -601,13 +604,14 @@ internal const val ACCEPTED_CANCEL = "Cancel"
 @Composable
 internal fun SteerStateLine(steer: SteerOutcome, why: String? = null, putBack: (() -> Unit)? = null) {
     val undelivered = SteerDelivery.undelivered(steer.delivery)
+    val l10n = LocalOrbitL10n.current
     val tone = if (undelivered) LocalOrbitColors.current.needsYou else userMetaColor()
     Column(Modifier.testTag("steer-state")) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             val label = @Composable {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (undelivered) Text("⚠", Modifier.clearAndSetSemantics { }, color = tone, style = MaterialTheme.typography.labelSmall)
-                    Text(SteerDelivery.label(steer.delivery), color = tone, style = MaterialTheme.typography.labelSmall)
+                    Text(SteerDelivery.label(steer.delivery, l10n), color = tone, style = MaterialTheme.typography.labelSmall)
                 }
             }
             val reason = steer.reason?.takeIf { undelivered && it.isNotBlank() }
@@ -615,7 +619,7 @@ internal fun SteerStateLine(steer: SteerOutcome, why: String? = null, putBack: (
             else TooltipBox(TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above), tooltip = { PlainTooltip { Text(reason) } },
                 state = rememberTooltipState()) { label() }
             putBack?.let {
-                Text(SteerDelivery.PUT_BACK, Modifier.testTag("steer-state:put-back").padding(start = 2.dp)
+                Text(l10n.t(Sessions.trayPutBack), Modifier.testTag("steer-state:put-back").padding(start = 2.dp)
                     .clickable(role = Role.Button, onClick = it), color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelSmall)
             }
@@ -631,16 +635,17 @@ internal fun SteerStateLine(steer: SteerOutcome, why: String? = null, putBack: (
 @Composable
 private fun EngineLine(event: RunEvent) {
     val text = event.body()
+    val l10n = LocalOrbitL10n.current
     when (event.type) {
         "error" -> ToolFailureSummary.parse(text)?.let { ToolFailureCard(text, it) }
-            ?: GlyphLine("⚠", text, MaterialTheme.colorScheme.error, MaterialTheme.typography.bodyLarge)
+            ?: GlyphLine("⚠", StoredWords.line(text, l10n), MaterialTheme.colorScheme.error, MaterialTheme.typography.bodyLarge)
         // An account switch the conversation has moved past is history, muted with the sign-in failure it came with.
-        "notice" -> GlyphLine("⚠", text, if (event.fields["settled"] == JsonPrimitive(true)) MaterialTheme.colorScheme.onSurfaceVariant
+        "notice" -> GlyphLine("⚠", StoredWords.line(text, l10n), if (event.fields["settled"] == JsonPrimitive(true)) MaterialTheme.colorScheme.onSurfaceVariant
             else LocalOrbitColors.current.needsYou, MaterialTheme.typography.labelLarge)
         "auth_settled" -> SettledAuthLine(text, event.fields["resolved"] == JsonPrimitive(true))
         "diagnostic" -> {
             val line: @Composable () -> Unit = {
-                DiagnosticLine(event.fields.string("label").orEmpty(), EngineStderr.logText(text),
+                DiagnosticLine(StoredWords.diagnosticLabel(event.fields.string("label").orEmpty(), l10n), EngineStderr.logText(text),
                     (event.fields["repeats"] as? JsonPrimitive)?.intOrNull ?: 1)
             }
             val console = LocalSessionConsole.current
@@ -689,13 +694,14 @@ private fun GlyphLine(glyph: String, text: String, color: Color, style: TextStyl
 @Composable
 private fun SettledAuthLine(message: String, resolved: Boolean) {
     var expanded by rememberSaveable(message) { mutableStateOf(false) }
+    val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val style = MaterialTheme.typography.labelLarge
     Column(Modifier.fillMaxWidth().testTag("auth-settled"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "Hide message" else "Show message", role = Role.Button) { expanded = !expanded },
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = l10n.t(if (expanded) Sessions.transcriptHideMessage else Sessions.transcriptShowMessage), role = Role.Button) { expanded = !expanded },
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (resolved) "✓" else "⚠", Modifier.clearAndSetSemantics { }, color = if (resolved) LocalOrbitColors.current.success else muted, style = style)
-            Text(if (resolved) "Sign-in failed — resolved" else "Sign-in failed", Modifier.weight(1f), color = muted, style = style)
+            Text(l10n.t(Sessions.transcriptSignInFailed).let { if (resolved) l10n.t(Sessions.transcriptAuthResolved, mapOf("title" to it)) else it }, Modifier.weight(1f), color = muted, style = style)
             Text(if (expanded) "⌄" else "›", Modifier.clearAndSetSemantics { }, color = muted, style = style)
         }
         if (expanded) SelectionContainer { Text(message, color = muted, style = MaterialTheme.typography.bodySmall) }
@@ -706,19 +712,20 @@ private fun SettledAuthLine(message: String, resolved: Boolean) {
 @Composable
 private fun ToolFailureCard(message: String, summary: ToolFailureSummary) {
     var expanded by rememberSaveable(message) { mutableStateOf(false) }
+    val l10n = LocalOrbitL10n.current
     val error = MaterialTheme.colorScheme.error
     Column(Modifier.conversationCard().testTag("tool-failure-card").drawBehind { drawRect(error, size = size.copy(width = 3.dp.toPx())) }.padding(start = 11.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(summary.tool ?: "Tool call", Modifier.weight(1f, fill = false), fontFamily = FontFamily.Monospace,
+            Text(summary.tool ?: l10n.t(Sessions.transcriptToolCall), Modifier.weight(1f, fill = false), fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("Failed", color = error, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(l10n.t(Sessions.transcriptFailed), color = error, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
         summary.path?.let { Text(it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.StartEllipsis) }
-        Text(summary.reason, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(StoredWords.failureReason(summary.reason, l10n), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
-        TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide full log" else "Show full log") }
+        TextButton(onClick = { expanded = !expanded }) { Text(l10n.t(if (expanded) Sessions.transcriptHideFullLog else Sessions.transcriptShowFullLog)) }
         if (expanded) SelectionContainer {
             Text(message, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp),
                 fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

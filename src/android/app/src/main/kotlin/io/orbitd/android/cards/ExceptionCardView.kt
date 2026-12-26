@@ -32,6 +32,7 @@ import io.orbitd.android.R
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.teams.AnswersToStrip
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
@@ -49,6 +50,7 @@ import kotlinx.serialization.json.JsonObject
 internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardActionState, mergeCard: String?, open: (String) -> Unit,
     discuss: ((String) -> Unit)?, review: (String) -> Unit, main: String = RunSettings.defaultMainBranch, submit: (CardVerb, CardInput) -> Unit) {
     val row = card.source
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     val gone = card.status == CardPreviews.stale
     val enabled = fresh && !result.busy && !result.uncertain && !result.settled
     // The reason a "Mark as handled" press would carry, and whether its panel is up: closing the panel keeps what was typed, and
@@ -84,7 +86,7 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
                 else -> R.drawable.ic_warning
             }
             Icon(painterResource(glyph), null, Modifier.size(18.dp), tint = tone)
-            Text(ExceptionCards.title(row), Modifier.weight(1f, fill = !fixing).testTag("${card.key}:title"),
+            Text(words.title(row), Modifier.weight(1f, fill = !fixing).testTag("${card.key}:title"),
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold))
             // The "Fixing" tag beside the kind while a repair task is live (board card-ui-polish ①), in the blue the board's Handling
             // tag wears.
@@ -94,12 +96,12 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
             }
         }
         AnswersToStrip()
-        Text(ExceptionCards.provenance, style = MaterialTheme.typography.labelSmall, color = secondary)
+        Text(words.provenance, style = MaterialTheme.typography.labelSmall, color = secondary)
         if (gone) {
-            Text(ExceptionCards.gone, Modifier.testTag("${card.key}:gone"), style = MaterialTheme.typography.bodySmall, color = secondary)
+            Text(words.gone, Modifier.testTag("${card.key}:gone"), style = MaterialTheme.typography.bodySmall, color = secondary)
             return@Column
         }
-        Text(ExceptionCards.headingLine(row), Modifier.testTag("${card.key}:heading"), style = MaterialTheme.typography.bodyMedium)
+        Text(words.headingLine(row), Modifier.testTag("${card.key}:heading"), style = MaterialTheme.typography.bodyMedium)
         // While a repair task is live, the server's sentence and the handled-by line say the same thing twice (board card-ui-polish
         // ①): the block becomes the one line naming the task, and the doors wait under the facts as quiet links.
         if (fixing) FixingBlock(card.key, row, open)
@@ -107,12 +109,12 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
         else Column(Modifier.fillMaxWidth().background(tone.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
             .border(1.dp, tone.copy(alpha = 0.22f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 9.dp)
             .testTag("${card.key}:next"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(ExceptionCards.requiredAction(row), Modifier.testTag("${card.key}:required"),
+            Text(words.requiredAction(row), Modifier.testTag("${card.key}:required"),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-            ExceptionCards.handledByLine(row)?.let {
+            words.handledByLine(row)?.let {
                 Text(it, Modifier.testTag("${card.key}:handled-by"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
-            ExceptionCards.cardPresses(row, mergeCard).forEach { press ->
+            words.cardPresses(row, mergeCard).forEach { press ->
                 val verb = ExceptionCards.verb(press.action)
                 val pressed = pressFor(press.action)
                 // A door that sends is addressed by its request, as every card's are (`<card>:<verb>`); one that only looks by its action.
@@ -125,11 +127,11 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
             }
             CardDiscussion.context(card)?.let { context ->
                 if (discuss != null) OutlinedButton(onClick = { discuss(context) }, Modifier.heightIn(min = 48.dp), enabled = fresh && !result.busy) {
-                    Text("Chat about this")
+                    Text(words.chatAboutThis)
                 }
             }
-            if (ExceptionCards.markable(row) && CardVerb.MARK_HANDLED in card.actions) Door("${card.key}:MARK_HANDLED", ExceptionCards.markHandledConsequence) {
-                Weighted(ExceptionCards.PressTier.LINK, ExceptionCards.markHandled, enabled, "${card.key}:MARK_HANDLED") { asking = true }
+            if (ExceptionCards.markable(row) && CardVerb.MARK_HANDLED in card.actions) Door("${card.key}:MARK_HANDLED", words.markHandledConsequence) {
+                Weighted(ExceptionCards.PressTier.LINK, words.markHandled, enabled, "${card.key}:MARK_HANDLED") { asking = true }
             }
             result.message?.let {
                 Text(it, Modifier.testTag("card-result"), style = MaterialTheme.typography.bodySmall,
@@ -139,10 +141,10 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
         }
         ExceptionFacts(card.key, row, open)
         // §4.7 H1: what is handling it while that runs — a rerun, or an observation of the line — and the reason it was asked for.
-        ExceptionCards.handlingLine(row, main = main)?.let { line ->
+        words.handlingLine(row, main = main)?.let { line ->
             Column(Modifier.testTag("${card.key}:handling"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FactRowView(card.key, ExceptionCards.FactRow(ExceptionCards.handlingLabel, line))
-                ExceptionCards.handlingReason(row)?.let { FactRowView(card.key, ExceptionCards.FactRow(ExceptionCards.reasonLabel, it)) }
+                FactRowView(card.key, ExceptionCards.FactRow(words.handlingLabel, line))
+                words.handlingReason(row)?.let { FactRowView(card.key, ExceptionCards.FactRow(words.reasonLabel, it)) }
             }
         }
         // Every door a quiet link in one row with Chat about this, under the facts, while the repair runs (board card-ui-polish ①,
@@ -150,7 +152,7 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
         if (fixing) {
             FlowRow(Modifier.fillMaxWidth().testTag("${card.key}:quiet"), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 // A pause keeps its one Resume, drawn quiet like the rest.
-                (if (row.text("kind") == "FUSE_PAUSED") ExceptionCards.cardPresses(row, mergeCard) else ExceptionCards.presses(row, mergeCard, quiet = true))
+                (if (row.text("kind") == "FUSE_PAUSED") words.cardPresses(row, mergeCard) else words.presses(row, mergeCard, quiet = true))
                     .forEach { press ->
                         val verb = ExceptionCards.verb(press.action)
                         pressFor(press.action)?.let { pressed ->
@@ -158,10 +160,10 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
                         }
                     }
                 CardDiscussion.context(card)?.let { context ->
-                    if (discuss != null) QuietLink("Chat about this", fresh && !result.busy, "${card.key}:chat") { discuss(context) }
+                    if (discuss != null) QuietLink(words.chatAboutThis, fresh && !result.busy, "${card.key}:chat") { discuss(context) }
                 }
                 if (ExceptionCards.markable(row) && CardVerb.MARK_HANDLED in card.actions) {
-                    QuietLink(ExceptionCards.markHandled, enabled, "${card.key}:MARK_HANDLED") { asking = true }
+                    QuietLink(words.markHandled, enabled, "${card.key}:MARK_HANDLED") { asking = true }
                 }
             }
             result.message?.let {
@@ -170,12 +172,12 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
             }
             if (result.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        if (asking) ReasonPanel("${card.key}:mark-handled", "${card.key}:reason", ExceptionCards.markHandledTitle, ExceptionCards.markHandledBody,
-            ExceptionCards.markHandledReason, ExceptionCards.markHandled, reason, { reason = it.take(ExceptionCards.markHandledMaxLength) }, enabled,
+        if (asking) ReasonPanel("${card.key}:mark-handled", "${card.key}:reason", words.markHandledTitle, words.markHandledBody,
+            words.markHandledReason, words.markHandled, reason, { reason = it.take(ExceptionCards.markHandledMaxLength) }, enabled,
             back = { asking = false }) {
             marking = true; submit(CardVerb.MARK_HANDLED, CardInput(text = reason))
         }
-        Text(ExceptionCards.ownerLine(row), Modifier.testTag("${card.key}:owner"), style = MaterialTheme.typography.labelSmall, color = secondary)
+        Text(words.ownerLine(row), Modifier.testTag("${card.key}:owner"), style = MaterialTheme.typography.labelSmall, color = secondary)
     }
 }
 
@@ -183,7 +185,7 @@ internal fun ExceptionCard(card: InteractionCard, fresh: Boolean, result: CardAc
 @Composable
 private fun FixingTag(tag: String) {
     val blue = MaterialTheme.colorScheme.primary
-    Text(ExceptionCards.fixingTag, Modifier.testTag(tag).background(blue.copy(alpha = 0.16f), RoundedCornerShape(50))
+    Text(ExceptionCardWords(LocalOrbitL10n.current).fixingTag, Modifier.testTag(tag).background(blue.copy(alpha = 0.16f), RoundedCornerShape(50))
         .border(1.dp, blue.copy(alpha = 0.35f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = blue, maxLines = 1)
 }
@@ -193,11 +195,12 @@ private fun FixingTag(tag: String) {
  * than as a link that could only do nothing. One annotated line, so a long title wraps inside the card. */
 @Composable
 private fun FixingBlock(key: String, row: JsonObject, open: (String) -> Unit) {
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     val blue = MaterialTheme.colorScheme.primary
     val linkStyle = TextLinkStyles(SpanStyle(color = blue, fontWeight = FontWeight.SemiBold))
     val line = buildAnnotatedString {
-        append("${ExceptionCards.beingFixedIn} ")
-        ExceptionCards.liveRepairs(row).forEachIndexed { index, task ->
+        append("${words.beingFixedIn} ")
+        words.liveRepairs(row).forEachIndexed { index, task ->
             if (index > 0) append(" · ")
             val title = "${task.text("title").orEmpty()} ↗"
             val id = task.text("taskId")?.takeIf { ObjectId.canonical(it) != null }
@@ -211,7 +214,7 @@ private fun FixingBlock(key: String, row: JsonObject, open: (String) -> Unit) {
         CircularProgressIndicator(Modifier.padding(top = 2.dp).size(14.dp), color = blue, strokeWidth = 2.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(line, Modifier.testTag("$key:being-fixed"), style = MaterialTheme.typography.bodyMedium)
-            Text(ExceptionCards.fixingNothingForYou, Modifier.testTag("$key:nothing-for-you"), style = MaterialTheme.typography.bodySmall,
+            Text(words.fixingNothingForYou, Modifier.testTag("$key:nothing-for-you"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -254,10 +257,11 @@ private fun Weighted(tier: ExceptionCards.PressTier, label: String, enabled: Boo
  * fact that opened it. */
 @Composable
 private fun ExceptionFacts(key: String, row: JsonObject, open: (String) -> Unit) {
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    when (val facts = ExceptionCards.facts(row)) {
+    when (val facts = words.facts(row)) {
         is ExceptionCards.Facts.DetailLine -> Column(Modifier.testTag("$key:facts"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ExceptionCards.subject(row)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
+            words.subject(row)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
             if (facts.line.isNotEmpty()) Text(facts.line, style = MaterialTheme.typography.bodySmall, color = secondary)
         }
         is ExceptionCards.Facts.Rows -> Column(Modifier.testTag("$key:facts"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -266,7 +270,7 @@ private fun ExceptionFacts(key: String, row: JsonObject, open: (String) -> Unit)
     }
     if (row.obj("baseline") != null) {
         var heldOpen by remember { mutableStateOf(false) }
-        TextButton(onClick = { heldOpen = !heldOpen }) { Text(LandingCheckCopy.viewHeld) }
+        TextButton(onClick = { heldOpen = !heldOpen }) { Text(LandingCheckWords(LocalOrbitL10n.current).viewHeld) }
         if (heldOpen) row.strings("heldTaskIds").forEach { id -> TextButton(onClick = { open("orbit-task:$id") }) { Text(id) } }
     }
 
@@ -275,6 +279,7 @@ private fun ExceptionFacts(key: String, row: JsonObject, open: (String) -> Unit)
 /** One fact: its label, and its value in the faces the model gave each run — a command in mono. */
 @Composable
 private fun FactRowView(key: String, fact: ExceptionCards.FactRow) {
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     var expanded by rememberSaveable(key, fact.label) { mutableStateOf(false) }
     val long = fact.value.length > 120 || fact.value.contains('\n')
     Row(Modifier.fillMaxWidth().testTag("$key:fact:${fact.label}"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -290,7 +295,7 @@ private fun FactRowView(key: String, fact: ExceptionCards.FactRow) {
                     }
                 }, style = MaterialTheme.typography.bodySmall, maxLines = if (long && !expanded) 3 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             }
-            if (long) Text(if (expanded) "Show less" else "Show details", Modifier.clickable(role = Role.Button) { expanded = !expanded },
+            if (long) Text(if (expanded) words.showLess else words.showDetails, Modifier.clickable(role = Role.Button) { expanded = !expanded },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
     }
@@ -302,6 +307,7 @@ private fun FactRowView(key: String, fact: ExceptionCards.FactRow) {
 @Composable
 private fun ReasonPanel(tag: String, field: String, title: String, body: String, label: String, confirmLabel: String, reason: String,
     edit: (String) -> Unit, enabled: Boolean, back: () -> Unit, confirm: () -> Unit) {
+    val words = ExceptionCardWords(LocalOrbitL10n.current)
     val line = MaterialTheme.colorScheme.onSurface
     Column(Modifier.fillMaxWidth().background(line.copy(alpha = 0.04f), RoundedCornerShape(8.dp)).border(1.dp, line.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
         .padding(horizontal = 10.dp, vertical = 9.dp).testTag("$tag-panel"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -310,7 +316,7 @@ private fun ReasonPanel(tag: String, field: String, title: String, body: String,
         OutlinedTextField(reason, edit, Modifier.fillMaxWidth().testTag(field), enabled = enabled, minLines = 2, maxLines = 5,
             label = { Text(label) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(back, Modifier.heightIn(min = 48.dp).testTag("$tag-back")) { Text("Back") }
+            OutlinedButton(back, Modifier.heightIn(min = 48.dp).testTag("$tag-back")) { Text(words.back) }
             Button(confirm, Modifier.heightIn(min = 48.dp).testTag("$tag-confirm"), enabled = enabled && reason.isNotBlank()) {
                 Text(confirmLabel)
             }

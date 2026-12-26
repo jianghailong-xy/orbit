@@ -14,284 +14,421 @@ import Foundation
 
 /// Every sentence the Wiki pages say. The web's constant each one mirrors is named beside it.
 public enum WikiCopy {
-    public static let title = "Wiki"                                    // WIKI_TITLE
-    public static let searchPlaceholder = "Search the wiki"              // WIKI_SEARCH_PLACEHOLDER
-    public static let reviewTitle = "Review"                             // WIKI_REVIEW_TITLE
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.title) }
+    public static var title: String { title(OrbitL10n(.en)) }                                       // WIKI_TITLE
+    public static func searchPlaceholder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.searchPlaceholder) }
+    public static var searchPlaceholder: String { searchPlaceholder(OrbitL10n(.en)) }               // WIKI_SEARCH_PLACEHOLDER
+    public static func reviewTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.reviewTitle) }
+    public static var reviewTitle: String { reviewTitle(OrbitL10n(.en)) }                           // WIKI_REVIEW_TITLE
 
     /// The proposals waiting in Review: Activity's first banner (`wikiProposalsToReview`).
-    public static func proposalsToReview(_ count: Int) -> String {
-        "\(count) proposal\(count == 1 ? "" : "s") to review"
+    public static func proposalsToReview(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.proposalsToReview, ["count": .number(count)])
     }
     /// The same count under Review's own title (`wikiProposalsFrom`).
-    public static func proposalsFrom(_ count: Int, sessions: Int) -> String {
-        "\(count) proposal\(count == 1 ? "" : "s") from \(sessions) session\(sessions == 1 ? "" : "s")"
+    public static func proposalsFrom(_ count: Int, sessions: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.proposalsFrom, [
+            "proposals": .text(l10n.t(OrbitL10n.Wiki.proposalCount, ["count": .number(count)])),
+            "sessions": .text(l10n.t(OrbitL10n.Wiki.sessionCount, ["count": .number(sessions)])),
+        ])
     }
-    public static func oldest(_ when: String) -> String { "oldest \(when)" }             // wikiOldest
+    public static func oldest(_ when: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.oldest, ["when": .text(when)])
+    }
 
     /// The Activity page and the number waiting on the owner (design §12.3.2–§12.3.4, §12.3.7). The
     /// drawer's Wiki row counts every space (`WikiSpaceLogic.waiting`), and Activity's badge counts the
     /// space on screen (`WikiSpaceLogic.waitingIn`), both said as "3 waiting on you".
-    public static let activity = "Activity"                                             // WIKI_ACTIVITY
-    public static func waitingOnYou(_ count: Int) -> String { "\(count) waiting on you" }   // wikiWaitingOnYou
+    public static func activity(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.activity) }
+    public static var activity: String { activity(OrbitL10n(.en)) }                                 // WIKI_ACTIVITY
+    public static func waitingOnYou(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.waitingOnYou, ["count": .number(count)])
+    }
     /// Beside Recently changed: how many of its rows came after the reader last looked.
-    public static func newSinceLastLooked(_ count: Int) -> String {                     // wikiNewSinceLastLooked
-        "\(count) new since you last looked"
+    public static func newSinceLastLooked(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.newSinceLastLooked, ["count": .number(count)])
     }
     /// After a space's name in the picker, what waits on the owner in it: `wikova · 2 waiting`.
-    public static func spaceWaiting(_ count: Int) -> String { "· \(count) waiting" }    // wikiSpaceWaiting
+    public static func spaceWaiting(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.spaceWaiting, ["count": .number(count)])
+    }
     /// The native picker's words (design §12.3.4, mock 31 ④): the way into Wiki settings under the spaces,
     /// and each space's documents under its repository.
-    public static let manageSpaces = "Manage spaces"                                    // WIKI_MANAGE_SPACES
-    public static func documentCount(_ count: Int) -> String {                          // wikiDocumentCount
-        "\(WikiArticleCopy.count(count)) \(count == 1 ? "document" : "documents")"
+    public static func manageSpaces(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.manageSpaces) }
+    public static var manageSpaces: String { manageSpaces(OrbitL10n(.en)) }                         // WIKI_MANAGE_SPACES
+    public static func documentCount(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.documentCount, ["count": .number(count), "formatted": .text(WikiArticleCopy.count(count, l10n: l10n))])
     }
-    public static let noDocuments = "No documents yet"                                  // WIKI_NO_DOCUMENTS
+    public static func noDocuments(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noDocuments) }
+    public static var noDocuments: String { noDocuments(OrbitL10n(.en)) }                           // WIKI_NO_DOCUMENTS
 
     // The home's one band with a heading, and Activity's three.
-    public static let principles = "Principles"                         // WIKI_PRINCIPLES
+    public static func principles(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.principles) }
+    public static var principles: String { principles(OrbitL10n(.en)) }                             // WIKI_PRINCIPLES
     /// After the home's first three principles, the way to all of them: `All 6 ›` (`wikiAllPrinciples`).
-    public static func allPrinciples(_ count: Int) -> String { "All \(count) ›" }
-    public static let recentDecisions = "Recent decisions"              // WIKI_RECENT_DECISIONS
-    public static let recentlyChanged = "Recently changed"              // WIKI_RECENTLY_CHANGED
-    public static let agentsUsed = "Agents used the wiki"               // WIKI_AGENTS_USED
-    public static let agentsUsedHint = "this week"                      // WIKI_AGENTS_USED_HINT
+    public static func allPrinciples(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.allPrinciples, ["count": .number(count)])
+    }
+    public static func recentDecisions(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.recentDecisions) }
+    public static var recentDecisions: String { recentDecisions(OrbitL10n(.en)) }                   // WIKI_RECENT_DECISIONS
+    public static func recentlyChanged(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.recentlyChanged) }
+    public static var recentlyChanged: String { recentlyChanged(OrbitL10n(.en)) }                   // WIKI_RECENTLY_CHANGED
+    public static func agentsUsed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.agentsUsed) }
+    public static var agentsUsed: String { agentsUsed(OrbitL10n(.en)) }                             // WIKI_AGENTS_USED
+    public static func agentsUsedHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.agentsUsedHint) }
+    public static var agentsUsedHint: String { agentsUsedHint(OrbitL10n(.en)) }                     // WIKI_AGENTS_USED_HINT
 
     /// The status line under the title: what the space holds, and how fresh its anchors are.
-    public static func entryNoun(_ count: Int) -> String { count == 1 ? "entry" : "entries" }
-    public static func anchorsVerified(ref: String, ago: String) -> String {   // wikiAnchorsVerified
-        ago.isEmpty ? "Anchors verified at \(ref)" : "Anchors verified at \(ref) \(ago)"
+    public static func entryNoun(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.entryNoun, ["count": .number(count)])
+    }
+    public static func anchorsVerified(ref: String, ago: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        ago.isEmpty
+            ? l10n.t(OrbitL10n.Wiki.anchorsVerified, ["ref": .text(ref)])
+            : l10n.t(OrbitL10n.Wiki.anchorsVerifiedAgo, ["ref": .text(ref), "ago": .text(ago)])
     }
 
-    public static let noSpaces = "No wiki space yet. A space is a codebase, and the first one is made when a session proposes into it."
+    public static func noSpaces(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noSpaces) }
+    public static var noSpaces: String { noSpaces(OrbitL10n(.en)) }
     /// What the Wiki section says to an account the server has not switched the wiki on for.
-    public static let disabledNote = "The wiki is not switched on for this account."   // WIKI_DISABLED_NOTE
-    public static let spacePickerHint = "The codebase this wiki describes"   // WIKI_SPACE_PICKER_HINT
+    public static func disabledNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.disabledNote) }
+    public static var disabledNote: String { disabledNote(OrbitL10n(.en)) }                         // WIKI_DISABLED_NOTE
+    public static func spacePickerHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.spacePickerHint) }
+    public static var spacePickerHint: String { spacePickerHint(OrbitL10n(.en)) }                   // WIKI_SPACE_PICKER_HINT
 
     /// The two numbers of the usage block.
-    public static let sessionsReceived = "sessions received wiki context"   // WIKI_SESSIONS_RECEIVED
-    public static let searches = "searches"                                 // WIKI_SEARCHES
+    public static func sessionsReceived(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.sessionsReceived) }
+    public static var sessionsReceived: String { sessionsReceived(OrbitL10n(.en)) }                 // WIKI_SESSIONS_RECEIVED
+    public static func searches(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.searches) }
+    public static var searches: String { searches(OrbitL10n(.en)) }                                 // WIKI_SEARCHES
 
-    public static let noLongerPushed = "no longer sent to agents"           // WIKI_NO_LONGER_PUSHED
+    public static func noLongerPushed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noLongerPushed) }
+    public static var noLongerPushed: String { noLongerPushed(OrbitL10n(.en)) }                     // WIKI_NO_LONGER_PUSHED
 
     /// The entry page's sections, in the order both clients draw them.
-    public static let details = "Details"                                   // WIKI_SECTION_DETAILS
-    public static let sources = "Sources"                                   // WIKI_SECTION_SOURCES
-    public static let anchors = "Anchors"                                   // WIKI_SECTION_ANCHORS
-    public static let whereUsed = "Where it's used"                         // WIKI_SECTION_USED
-    public static let history = "History"                                   // WIKI_SECTION_HISTORY
-    public static let anchorsNote = "Checked again after every commit to main. If the anchored code changes, agents stop getting this entry until someone re-checks it."
-    public static let anchorDeferred = "Not checked yet: the code could not be read when this was learned"  // WIKI_ANCHOR_DEFERRED
-    public static func pushedTo(sessions: Int, fetched: Int) -> String {    // wikiPushedTo
-        "Pushed to \(sessions) session\(sessions == 1 ? "" : "s") this week · fetched \(fetched)×"
+    public static func details(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.sectionDetails) }
+    public static var details: String { details(OrbitL10n(.en)) }                                   // WIKI_SECTION_DETAILS
+    public static func sources(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.sectionSources) }
+    public static var sources: String { sources(OrbitL10n(.en)) }                                   // WIKI_SECTION_SOURCES
+    public static func anchors(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.sectionAnchors) }
+    public static var anchors: String { anchors(OrbitL10n(.en)) }                                   // WIKI_SECTION_ANCHORS
+    public static func whereUsed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.sectionUsed) }
+    public static var whereUsed: String { whereUsed(OrbitL10n(.en)) }                               // WIKI_SECTION_USED
+    public static func history(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.sectionHistory) }
+    public static var history: String { history(OrbitL10n(.en)) }                                   // WIKI_SECTION_HISTORY
+    public static func anchorsNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.anchorsNote) }
+    public static var anchorsNote: String { anchorsNote(OrbitL10n(.en)) }
+    public static func anchorDeferred(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.anchorDeferred) }
+    public static var anchorDeferred: String { anchorDeferred(OrbitL10n(.en)) }                     // WIKI_ANCHOR_DEFERRED
+    public static func pushedTo(sessions: Int, fetched: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.pushedTo, ["count": .number(sessions), "fetched": .number(fetched)])
     }
-    public static let noUseYet = "No session has been shown this entry yet."   // WIKI_NO_USE_YET
+    public static func noUseYet(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noUseYet) }
+    public static var noUseYet: String { noUseYet(OrbitL10n(.en)) }                                 // WIKI_NO_USE_YET
 
     /// The entry page's actions. Retire is the one that takes an entry away from agents.
-    public static let edit = "Edit"                                         // WIKI_ACTION_EDIT
-    public static let supersede = "Supersede…"                              // WIKI_ACTION_SUPERSEDE
-    public static let retire = "Retire…"                                    // WIKI_ACTION_RETIRE
-    public static let copyLink = "Copy link"                                // WIKI_ACTION_COPY_LINK
-    public static let linkCopied = "Copied"                                 // WIKI_LINK_COPIED
+    public static func edit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.actionEdit) }
+    public static var edit: String { edit(OrbitL10n(.en)) }                                         // WIKI_ACTION_EDIT
+    public static func supersede(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.actionSupersede) }
+    public static var supersede: String { supersede(OrbitL10n(.en)) }                               // WIKI_ACTION_SUPERSEDE
+    public static func retire(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.actionRetire) }
+    public static var retire: String { retire(OrbitL10n(.en)) }                                     // WIKI_ACTION_RETIRE
+    public static func copyLink(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.actionCopyLink) }
+    public static var copyLink: String { copyLink(OrbitL10n(.en)) }                                 // WIKI_ACTION_COPY_LINK
+    public static func linkCopied(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.linkCopied) }
+    public static var linkCopied: String { linkCopied(OrbitL10n(.en)) }                             // WIKI_LINK_COPIED
 
     /// The entry page's header chips beside the trust and the anchor.
-    public static let pinned = "Pinned"
+    public static func pinned(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.pinned) }
+    public static var pinned: String { pinned(OrbitL10n(.en)) }
 
     /// The three forms the entry page's actions open (`EntryEditor`), and what each says when done.
-    public static let editNote = "Only the title and the one-line summary change here."
-    public static let supersedeNote = "The replacement keeps this entry’s kind, fields and anchor, and this entry points at it."
+    public static func editNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.editNote) }
+    public static var editNote: String { editNote(OrbitL10n(.en)) }
+    public static func supersedeNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.supersedeNote) }
+    public static var supersedeNote: String { supersedeNote(OrbitL10n(.en)) }
     /// Retire…'s dialog, on an entry's page and on a challenge's card: what retiring does, and that it is final
     /// (contract `reviewModes.effect.rule`: no revert or Reject brings a retired lineage back).
-    public static let retireNote = "Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record."   // WIKI_RETIRE_NOTE
-    public static let titlePlaceholder = "Title"
-    public static let summaryPlaceholder = "One line"
-    public static let reasonPlaceholder = "Why it no longer holds"          // WIKI_RETIRE_REASON_PLACEHOLDER
-    public static let save = "Save"
-    public static let supersedeConfirm = "Supersede"
-    public static let retireConfirm = "Retire"
-    public static let saved = "Saved"
+    public static func retireNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.retireNote) }
+    public static var retireNote: String { retireNote(OrbitL10n(.en)) }                             // WIKI_RETIRE_NOTE
+    public static func titlePlaceholder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.titlePlaceholder) }
+    public static var titlePlaceholder: String { titlePlaceholder(OrbitL10n(.en)) }
+    public static func summaryPlaceholder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.summaryPlaceholder) }
+    public static var summaryPlaceholder: String { summaryPlaceholder(OrbitL10n(.en)) }
+    public static func reasonPlaceholder(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.reasonPlaceholder) }
+    public static var reasonPlaceholder: String { reasonPlaceholder(OrbitL10n(.en)) }               // WIKI_RETIRE_REASON_PLACEHOLDER
+    public static func save(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.save) }
+    public static var save: String { save(OrbitL10n(.en)) }
+    public static func supersedeConfirm(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.supersedeConfirm) }
+    public static var supersedeConfirm: String { supersedeConfirm(OrbitL10n(.en)) }
+    public static func retireConfirm(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.retireConfirm) }
+    public static var retireConfirm: String { retireConfirm(OrbitL10n(.en)) }
+    public static func saved(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.saved) }
+    public static var saved: String { saved(OrbitL10n(.en)) }
     /// The space's settings, once written (`WIKI_SETTINGS_SAVED`).
-    public static let settingsSaved = "Wiki settings saved"
-    public static let superseded = "Superseded"
-    public static let retired = "Retired"
+    public static func settingsSaved(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.settingsSaved) }
+    public static var settingsSaved: String { settingsSaved(OrbitL10n(.en)) }
+    public static func superseded(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.superseded) }
+    public static var superseded: String { superseded(OrbitL10n(.en)) }
+    public static func retired(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.retired) }
+    public static var retired: String { retired(OrbitL10n(.en)) }
     /// Failed writes name the action; the server's reason stays on the line below.
-    public static let entrySaveFailed = "Couldn't save the entry"
-    public static let entrySupersedeFailed = "Couldn't supersede the entry"
-    public static let entryRetireFailed = "Couldn't retire the entry"
-    public static let entryConfirmFailed = "Couldn't confirm the entry"
-    public static let entryRejectFailed = "Couldn't reject the entry"
-    public static let settingsSaveFailed = "Couldn't save the wiki settings"
-    public static let runRevertFailed = "Couldn't revert the run"
-    public static let planDraftFailed = "Couldn't draft the plan"
-    public static let planRedraftFailed = "Couldn't redraft the plan"
-    public static let planConfirmFailed = "Couldn't confirm the plan"
-    public static let changeAcceptFailed = "Couldn't accept the change"
-    public static let changeEditFailed = "Couldn't edit the change"
-    public static let changeRejectFailed = "Couldn't reject the change"
-    /// The rationale an owner's write is recorded with, in the web's words.
+    public static func entrySaveFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.entrySaveFailed) }
+    public static var entrySaveFailed: String { entrySaveFailed(OrbitL10n(.en)) }
+    public static func entrySupersedeFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.entrySupersedeFailed) }
+    public static var entrySupersedeFailed: String { entrySupersedeFailed(OrbitL10n(.en)) }
+    public static func entryRetireFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.entryRetireFailed) }
+    public static var entryRetireFailed: String { entryRetireFailed(OrbitL10n(.en)) }
+    public static func entryConfirmFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.entryConfirmFailed) }
+    public static var entryConfirmFailed: String { entryConfirmFailed(OrbitL10n(.en)) }
+    public static func entryRejectFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.entryRejectFailed) }
+    public static var entryRejectFailed: String { entryRejectFailed(OrbitL10n(.en)) }
+    public static func settingsSaveFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.settingsSaveFailed) }
+    public static var settingsSaveFailed: String { settingsSaveFailed(OrbitL10n(.en)) }
+    public static func runRevertFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.runRevertFailed) }
+    public static var runRevertFailed: String { runRevertFailed(OrbitL10n(.en)) }
+    public static func planDraftFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planDraftFailed) }
+    public static var planDraftFailed: String { planDraftFailed(OrbitL10n(.en)) }
+    public static func planRedraftFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planRedraftWriteFailed) }
+    public static var planRedraftFailed: String { planRedraftFailed(OrbitL10n(.en)) }
+    public static func planConfirmFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.planConfirmFailed) }
+    public static var planConfirmFailed: String { planConfirmFailed(OrbitL10n(.en)) }
+    public static func changeAcceptFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.changeAcceptFailed) }
+    public static var changeAcceptFailed: String { changeAcceptFailed(OrbitL10n(.en)) }
+    public static func changeEditFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.changeEditFailed) }
+    public static var changeEditFailed: String { changeEditFailed(OrbitL10n(.en)) }
+    public static func changeRejectFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.changeRejectFailed) }
+    public static var changeRejectFailed: String { changeRejectFailed(OrbitL10n(.en)) }
+    /// The rationale an owner's write is recorded with, in the web's words (server-stored English audit text).
     public static func editedRationale(_ title: String) -> String { "the owner edited “\(title)”" }
     public static func replacedRationale(_ title: String) -> String { "the owner replaced “\(title)”" }
     public static func retiredRationale(_ title: String) -> String { "the owner retired “\(title)”" }
 
     /// The entry page's empty sections.
-    public static let noSources = "A quote is what makes a claim checkable. This entry cites none."
-    public static let noAnchors = "No anchor: nothing in the repository has to stay true for this to hold."
-    public static let noHistory = "No revision has been recorded."
+    public static func noSources(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noSources) }
+    public static var noSources: String { noSources(OrbitL10n(.en)) }
+    public static func noAnchors(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noAnchors) }
+    public static var noAnchors: String { noAnchors(OrbitL10n(.en)) }
+    public static func noHistory(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noRevisions) }
+    public static var noHistory: String { noHistory(OrbitL10n(.en)) }
     /// A row of Where it's used: how the session was shown the entry.
-    public static let pushedAtStart = "in its Wiki context at start"
-    public static let pushedBadge = "Pushed"
-    public static let fetchedBadge = "Fetched"
+    public static func pushedAtStart(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.pushedAtStart) }
+    public static var pushedAtStart: String { pushedAtStart(OrbitL10n(.en)) }
+    public static func pushedBadge(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.pushedBadge) }
+    public static var pushedBadge: String { pushedBadge(OrbitL10n(.en)) }
+    public static func fetchedBadge(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.fetchedBadge) }
+    public static var fetchedBadge: String { fetchedBadge(OrbitL10n(.en)) }
 
     /// A source's quote, checked or not.
-    public static let quoteVerified = "quote verified ✓"                    // WIKI_QUOTE_VERIFIED
-    public static let quoteUnverified = "quote not checked"                 // WIKI_QUOTE_UNVERIFIED
+    public static func quoteVerified(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.quoteVerified) }
+    public static var quoteVerified: String { quoteVerified(OrbitL10n(.en)) }                       // WIKI_QUOTE_VERIFIED
+    public static func quoteUnverified(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.quoteUnverified) }
+    public static var quoteUnverified: String { quoteUnverified(OrbitL10n(.en)) }                   // WIKI_QUOTE_UNVERIFIED
 
     /// The history feed's words, by who wrote the revision.
-    public static let historyProposedBy = "Proposed by a session"           // WIKI_HISTORY_PROPOSED_BY
-    public static let historyConfirmedBy = "Confirmed by you"               // WIKI_HISTORY_CONFIRMED_BY
-    public static let historyMaintenance = "Wiki maintenance"               // WIKI_HISTORY_MAINTENANCE
-    public static let historySystem = "Recorded by the server"              // WIKI_HISTORY_SYSTEM
-    public static func revision(_ number: Int) -> String { "r\(number)" }   // wikiRevision
-    public static func compareWith(_ number: Int) -> String { "Compare with r\(number)" }   // wikiCompareWith
+    public static func historyProposedBy(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.historyProposedBy) }
+    public static var historyProposedBy: String { historyProposedBy(OrbitL10n(.en)) }               // WIKI_HISTORY_PROPOSED_BY
+    public static func historyConfirmedBy(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.historyConfirmedBy) }
+    public static var historyConfirmedBy: String { historyConfirmedBy(OrbitL10n(.en)) }             // WIKI_HISTORY_CONFIRMED_BY
+    public static func historyMaintenance(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.historyMaintenance) }
+    public static var historyMaintenance: String { historyMaintenance(OrbitL10n(.en)) }             // WIKI_HISTORY_MAINTENANCE
+    public static func historySystem(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.historySystem) }
+    public static var historySystem: String { historySystem(OrbitL10n(.en)) }                       // WIKI_HISTORY_SYSTEM
+    public static func revision(_ number: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.revision, ["number": .number(number)])
+    }
+    public static func compareWith(_ number: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.compareWith, ["number": .number(number)])
+    }
 
     // Review.
-    public static let proposedBy = "Proposed by"
+    public static func proposedBy(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.proposedBy) }
+    public static var proposedBy: String { proposedBy(OrbitL10n(.en)) }
     /// What a card says when it knows neither the kind nor the title yet (`WIKI_ENTRY_WORD`).
-    public static let entryWord = "entry"
-    public static let reasonLabel = "Reason"
-    public static let evidenceLabel = "Evidence"
-    public static let afterLabel = "After"
+    public static func entryWord(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.entryWord) }
+    public static var entryWord: String { entryWord(OrbitL10n(.en)) }
+    public static func reasonLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.reasonLabel) }
+    public static var reasonLabel: String { reasonLabel(OrbitL10n(.en)) }
+    public static func evidenceLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.evidenceLabel) }
+    public static var evidenceLabel: String { evidenceLabel(OrbitL10n(.en)) }
+    public static func afterLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.afterLabel) }
+    public static var afterLabel: String { afterLabel(OrbitL10n(.en)) }
     /// What the toast says once a Review answer lands (`WIKI_DECIDED_*`, see `WikiLogic.decidedToast`):
     /// the outcome in the words of the answer and the card it was given on, with the entry's title on
     /// the line under it. A bare "Decided" said neither what was decided nor about what.
-    public static let decidedAccepted = "Accepted"                          // WIKI_DECIDED_ACCEPTED
-    public static let decidedEdited = "Accepted with your edits"            // WIKI_DECIDED_EDITED
-    public static let rejected = "Rejected"                                 // WIKI_DECIDED_REJECTED
-    public static let decidedKept = "Kept"                                  // WIKI_DECIDED_KEPT
-    public static let decidedAmended = "Amended"                            // WIKI_DECIDED_AMENDED
+    public static func decidedAccepted(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.decidedAccepted) }
+    public static var decidedAccepted: String { decidedAccepted(OrbitL10n(.en)) }                   // WIKI_DECIDED_ACCEPTED
+    public static func decidedEdited(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.decidedEdited) }
+    public static var decidedEdited: String { decidedEdited(OrbitL10n(.en)) }                       // WIKI_DECIDED_EDITED
+    public static func rejected(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.decidedRejected) }
+    public static var rejected: String { rejected(OrbitL10n(.en)) }                                 // WIKI_DECIDED_REJECTED
+    public static func decidedKept(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.decidedKept) }
+    public static var decidedKept: String { decidedKept(OrbitL10n(.en)) }                           // WIKI_DECIDED_KEPT
+    public static func decidedAmended(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.decidedAmended) }
+    public static var decidedAmended: String { decidedAmended(OrbitL10n(.en)) }                     // WIKI_DECIDED_AMENDED
     /// A challenge's question answered: the answer goes back to maintenance, which continues from what it found.
-    public static let decidedAnswered = "Answer sent to maintenance"        // WIKI_DECIDED_ANSWERED
+    public static func decidedAnswered(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.decidedAnswered) }
+    public static var decidedAnswered: String { decidedAnswered(OrbitL10n(.en)) }                   // WIKI_DECIDED_ANSWERED
     /// A Review answer the server refused: what failed, with its reason under it.
-    public static let decideFailed = "Couldn't record your answer"          // WIKI_DECIDE_FAILED
+    public static func decideFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.decideFailed) }
+    public static var decideFailed: String { decideFailed(OrbitL10n(.en)) }                         // WIKI_DECIDE_FAILED
     /// A Review answer the server recorded without applying it (`WikiLogic.decisionRefusal`): the reason
     /// said under `decideFailed`, never the answer's own word. Android's sentences, word for word.
-    public static let conflictRefused = "Nothing was applied: the entry changed after this was proposed."  // WIKI_DECIDE_CONFLICT
-    public static let inactiveRefused = "Nothing was applied: the entry is no longer active."              // WIKI_DECIDE_INACTIVE
-    public static let withdrawnRefused = "Nothing was applied: the proposal was withdrawn."                // WIKI_DECIDE_WITHDRAWN
-    public static let accept = "Accept"                                     // WIKI_REVIEW_ACCEPT
-    public static let reviewEdit = "Edit"                                   // WIKI_REVIEW_EDIT
-    public static let reject = "Reject"                                     // WIKI_REVIEW_REJECT
-    public static let keep = "Keep"                                         // WIKI_REVIEW_KEEP
-    public static let reviewRetire = "Retire"                               // WIKI_REVIEW_RETIRE
-    public static let acceptNote = "Accepting makes it Confirmed"           // WIKI_ACCEPT_NOTE
-    public static let webDerivedNote = "Web-derived is never auto-accepted" // WIKI_WEB_DERIVED_NOTE
+    public static func conflictRefused(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.decideConflict) }
+    public static var conflictRefused: String { conflictRefused(OrbitL10n(.en)) }                   // WIKI_DECIDE_CONFLICT
+    public static func inactiveRefused(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.decideInactive) }
+    public static var inactiveRefused: String { inactiveRefused(OrbitL10n(.en)) }                   // WIKI_DECIDE_INACTIVE
+    public static func withdrawnRefused(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.decideWithdrawn) }
+    public static var withdrawnRefused: String { withdrawnRefused(OrbitL10n(.en)) }                 // WIKI_DECIDE_WITHDRAWN
+    public static func accept(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.reviewAccept) }
+    public static var accept: String { accept(OrbitL10n(.en)) }                                     // WIKI_REVIEW_ACCEPT
+    public static func reviewEdit(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.reviewEdit) }
+    public static var reviewEdit: String { reviewEdit(OrbitL10n(.en)) }                             // WIKI_REVIEW_EDIT
+    public static func reject(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.reviewReject) }
+    public static var reject: String { reject(OrbitL10n(.en)) }                                     // WIKI_REVIEW_REJECT
+    public static func keep(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.reviewKeep) }
+    public static var keep: String { keep(OrbitL10n(.en)) }                                         // WIKI_REVIEW_KEEP
+    public static func reviewRetire(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.reviewRetire) }
+    public static var reviewRetire: String { reviewRetire(OrbitL10n(.en)) }                         // WIKI_REVIEW_RETIRE
+    public static func acceptNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.acceptNote) }
+    public static var acceptNote: String { acceptNote(OrbitL10n(.en)) }                             // WIKI_ACCEPT_NOTE
+    public static func webDerivedNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.webDerivedNote) }
+    public static var webDerivedNote: String { webDerivedNote(OrbitL10n(.en)) }                     // WIKI_WEB_DERIVED_NOTE
     /// A spot check: an add or an amend the review mode already applied, drawn into Review to be checked.
-    public static let spotCheckLabel = "Spot check · already applied"       // WIKI_SPOT_CHECK_LABEL
+    public static func spotCheckLabel(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.spotCheckLabel) }
+    public static var spotCheckLabel: String { spotCheckLabel(OrbitL10n(.en)) }                     // WIKI_SPOT_CHECK_LABEL
     /// What each answer does to a spot check (`wikiSpotCheckNote`): Reject takes an add's entry out and puts
     /// an amend's entry back as it was.
-    public static func spotCheckNote(_ op: WikiOpKind?) -> String {
-        op == .amend
-            ? "This change is already live: the wiki applied it on its own and picked it for you to check. "
-                + "Accept confirms it, Reject puts back the version before it, and if you leave it, it stays."
-            : "This entry is already live: the wiki applied it on its own and picked it for you to check. "
-                + "Accept confirms it, Reject takes it out, and if you leave it, it stays."
+    public static func spotCheckNote(_ op: WikiOpKind?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        op == .amend ? l10n.t(OrbitL10n.Wiki.spotCheckNoteAmend) : l10n.t(OrbitL10n.Wiki.spotCheckNoteAdd)
     }
-    public static let rejectReasonFoot = "The reason goes back to the session that proposed it."
-    public static let similarNone = "None"                                  // WIKI_SIMILAR_NONE
-    public static let similarEntries = "Similar entries"                    // WIKI_SIMILAR_ENTRIES
-    public static let afterRetire = "Agents stop getting this entry. It stays in History, struck through, and points to the entry that replaced it."
-    public static let webDerived = "Web-derived"                            // WIKI_WEB_DERIVED
-    public static let webDerivedWarning = "this session read web pages before proposing. Accepting shows it to agents."
-    public static let autoAccept = "Auto-accept"                            // WIKI_AUTO_ACCEPT
-    public static let autoAcceptHint = "These apply without asking you, and still show in Recently changed."
-    public static let reinforce = "Reinforce"                               // WIKI_REINFORCE
-    public static let reinforceNote = "Adds a source to an existing entry"  // WIKI_REINFORCE_NOTE
-    public static let challenge = "Challenge"                               // WIKI_CHALLENGE
-    public static let challengeNote = "Flags an entry for re-check; changes nothing"
-    public static let alwaysAsks = "Always asks you"                        // WIKI_ALWAYS_ASKS
-    public static let alwaysAsksNote = "Add, Amend and Retire, and anything a session proposed after reading the web."
-    public static let alwaysAsksNoteAutomatic = "Principles, and anything a session proposed after reading the web. The System model decides every other change, to entries you wrote or confirmed too."  // WIKI_ALWAYS_ASKS_NOTE_AUTOMATIC
+    public static func rejectReasonFoot(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.rejectReasonFoot) }
+    public static var rejectReasonFoot: String { rejectReasonFoot(OrbitL10n(.en)) }
+    public static func similarNone(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.similarNone) }
+    public static var similarNone: String { similarNone(OrbitL10n(.en)) }                           // WIKI_SIMILAR_NONE
+    public static func similarEntries(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.similarEntries) }
+    public static var similarEntries: String { similarEntries(OrbitL10n(.en)) }                     // WIKI_SIMILAR_ENTRIES
+    public static func afterRetire(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.afterRetire) }
+    public static var afterRetire: String { afterRetire(OrbitL10n(.en)) }
+    public static func webDerived(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.webDerived) }
+    public static var webDerived: String { webDerived(OrbitL10n(.en)) }                             // WIKI_WEB_DERIVED
+    public static func webDerivedWarning(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.webDerivedWarning) }
+    public static var webDerivedWarning: String { webDerivedWarning(OrbitL10n(.en)) }
+    public static func autoAccept(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.autoAccept) }
+    public static var autoAccept: String { autoAccept(OrbitL10n(.en)) }                             // WIKI_AUTO_ACCEPT
+    public static func autoAcceptHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.autoAcceptHint) }
+    public static var autoAcceptHint: String { autoAcceptHint(OrbitL10n(.en)) }
+    public static func reinforce(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.reinforce) }
+    public static var reinforce: String { reinforce(OrbitL10n(.en)) }                               // WIKI_REINFORCE
+    public static func reinforceNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.reinforceNote) }
+    public static var reinforceNote: String { reinforceNote(OrbitL10n(.en)) }                       // WIKI_REINFORCE_NOTE
+    public static func challenge(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.challenge) }
+    public static var challenge: String { challenge(OrbitL10n(.en)) }                               // WIKI_CHALLENGE
+    public static func challengeNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.challengeNote) }
+    public static var challengeNote: String { challengeNote(OrbitL10n(.en)) }
+    public static func alwaysAsks(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.alwaysAsks) }
+    public static var alwaysAsks: String { alwaysAsks(OrbitL10n(.en)) }                             // WIKI_ALWAYS_ASKS
+    public static func alwaysAsksNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.alwaysAsksNote) }
+    public static var alwaysAsksNote: String { alwaysAsksNote(OrbitL10n(.en)) }
+    public static func alwaysAsksNoteAutomatic(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.alwaysAsksNoteAutomatic) }
+    public static var alwaysAsksNoteAutomatic: String { alwaysAsksNoteAutomatic(OrbitL10n(.en)) }   // WIKI_ALWAYS_ASKS_NOTE_AUTOMATIC
     /// The panel's note for the space's review mode (`wikiAlwaysAsksNote`).
-    public static func alwaysAsksNoteIn(_ mode: WikiReviewMode) -> String { mode == .automatic ? alwaysAsksNoteAutomatic : alwaysAsksNote }
+    public static func alwaysAsksNoteIn(_ mode: WikiReviewMode, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        mode == .automatic ? alwaysAsksNoteAutomatic(l10n) : alwaysAsksNote(l10n)
+    }
 
     /// The phone's card pager: one card at a time, with its position and two plain buttons.
-    public static let previous = "Previous"                                 // WIKI_PREVIOUS
-    public static let next = "Next"                                         // WIKI_NEXT
-    public static func ofCount(_ at: Int, _ total: Int) -> String { "\(at) of \(total)" }   // wikiOfCount
+    public static func previous(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.previous) }
+    public static var previous: String { previous(OrbitL10n(.en)) }                                 // WIKI_PREVIOUS
+    public static func next(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.next) }
+    public static var next: String { next(OrbitL10n(.en)) }                                         // WIKI_NEXT
+    public static func ofCount(_ at: Int, _ total: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Wiki.ofCount, ["at": .number(at), "total": .number(total)])
+    }
 
     /// Review's tabs. `Amend` covers an amend and a supersede; `Change` stays the anchor's word.
-    public static let tabAll = "All"                                        // WIKI_TAB_ALL
-    public static let tabAdd = "Add"                                        // WIKI_TAB_ADD
-    public static let tabAmend = "Amend"                                    // WIKI_TAB_AMEND
-    public static let tabRetire = "Retire"                                  // WIKI_TAB_RETIRE
+    public static func tabAll(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.tabAll) }
+    public static var tabAll: String { tabAll(OrbitL10n(.en)) }                                     // WIKI_TAB_ALL
+    public static func tabAdd(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.tabAdd) }
+    public static var tabAdd: String { tabAdd(OrbitL10n(.en)) }                                     // WIKI_TAB_ADD
+    public static func tabAmend(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.tabAmend) }
+    public static var tabAmend: String { tabAmend(OrbitL10n(.en)) }                                 // WIKI_TAB_AMEND
+    public static func tabRetire(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.tabRetire) }
+    public static var tabRetire: String { tabRetire(OrbitL10n(.en)) }                               // WIKI_TAB_RETIRE
 
     /// Empty states. The home's principles have none: with no principle the band is not drawn at all.
-    public static let noReview = "Nothing is waiting for you."                     // WIKI_NO_REVIEW
-    public static let noChanges = "Nothing has changed yet."                       // WIKI_NO_CHANGES
-    public static let noDecisions = "No decision has been recorded yet."           // WIKI_NO_DECISIONS
-    public static let noAgentsYet = "No session has used this wiki yet."           // WIKI_NO_AGENTS_YET
-    public static let noEntrySelected = "That entry is no longer in this space."   // WIKI_NO_ENTRY_SELECTED
+    public static func noReview(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noReview) }
+    public static var noReview: String { noReview(OrbitL10n(.en)) }                                 // WIKI_NO_REVIEW
+    public static func noChanges(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noChanges) }
+    public static var noChanges: String { noChanges(OrbitL10n(.en)) }                               // WIKI_NO_CHANGES
+    public static func noDecisions(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noDecisions) }
+    public static var noDecisions: String { noDecisions(OrbitL10n(.en)) }                           // WIKI_NO_DECISIONS
+    public static func noAgentsYet(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noAgentsYet) }
+    public static var noAgentsYet: String { noAgentsYet(OrbitL10n(.en)) }                           // WIKI_NO_AGENTS_YET
+    public static func noEntrySelected(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Wiki.noEntrySelected) }
+    public static var noEntrySelected: String { noEntrySelected(OrbitL10n(.en)) }                   // WIKI_NO_ENTRY_SELECTED
 
     /// A trust's word (`WIKI_TRUST_LABELS`).
-    public static func trustLabel(_ trust: WikiTrust) -> String {
+    public static func trustLabel(_ trust: WikiTrust, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch trust {
-        case .owner:      return "Owner"
-        case .confirmed:  return "Confirmed"
-        case .auto:       return "Auto"
-        case .unreviewed: return "Unreviewed"
-        case .proposed:   return "Proposed"
-        case .external:   return "Web-derived"
+        case .owner:      return l10n.t(OrbitL10n.Wiki.trustOwner)
+        case .confirmed:  return l10n.t(OrbitL10n.Wiki.trustConfirmed)
+        case .auto:       return l10n.t(OrbitL10n.Wiki.trustAuto)
+        case .unreviewed: return l10n.t(OrbitL10n.Wiki.trustUnreviewed)
+        case .proposed:   return l10n.t(OrbitL10n.Wiki.trustProposed)
+        case .external:   return l10n.t(OrbitL10n.Wiki.trustExternal)
         case .unknown:    return ""
         }
     }
 
     /// A kind's own word (`WIKI_KIND_LABELS`). Empty for a kind this build does not know, which the
     /// callers leave out rather than print a word the server never said.
-    public static func kindLabel(_ kind: WikiEntryKind) -> String {
+    public static func kindLabel(_ kind: WikiEntryKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch kind {
-        case .principle:  return "Principle"
-        case .convention: return "Convention"
-        case .decision:   return "Decision"
-        case .pitfall:    return "Pitfall"
-        case .recipe:     return "Recipe"
-        case .concept:    return "Concept"
-        case .assumption: return "Assumption"
+        case .principle:  return l10n.t(OrbitL10n.Wiki.kindPrinciple)
+        case .convention: return l10n.t(OrbitL10n.Wiki.kindConvention)
+        case .decision:   return l10n.t(OrbitL10n.Wiki.kindDecision)
+        case .pitfall:    return l10n.t(OrbitL10n.Wiki.kindPitfall)
+        case .recipe:     return l10n.t(OrbitL10n.Wiki.kindRecipe)
+        case .concept:    return l10n.t(OrbitL10n.Wiki.kindConcept)
+        case .assumption: return l10n.t(OrbitL10n.Wiki.kindAssumption)
         case .unknown:    return ""
         }
     }
 
     /// The op words Review's chips are built from (`WIKI_OP_LABELS`).
-    public static func opLabel(_ op: WikiOpKind) -> String {
+    public static func opLabel(_ op: WikiOpKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch op {
-        case .add:       return "ADD"
-        case .amend:     return "AMEND"
-        case .supersede: return "SUPERSEDE"
-        case .retire:    return "RETIRE"
-        case .reinforce: return "REINFORCE"
-        case .challenge: return "CHALLENGE"
+        case .add:       return l10n.t(OrbitL10n.Wiki.opAdd)
+        case .amend:     return l10n.t(OrbitL10n.Wiki.opAmend)
+        case .supersede: return l10n.t(OrbitL10n.Wiki.opSupersede)
+        case .retire:    return l10n.t(OrbitL10n.Wiki.opRetire)
+        case .reinforce: return l10n.t(OrbitL10n.Wiki.opReinforce)
+        case .challenge: return l10n.t(OrbitL10n.Wiki.opChallenge)
         case .unknown:   return ""
         }
     }
 
     /// A status word, where an entry's own status is the thing being said (`WIKI_STATUS_LABELS`).
-    public static func statusLabel(_ status: WikiEntryStatus) -> String {
+    public static func statusLabel(_ status: WikiEntryStatus, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch status {
-        case .active:     return "Active"
-        case .proposed:   return "Proposed"
-        case .superseded: return "Superseded"
-        case .retired:    return "Retired"
-        case .rejected:   return "Rejected"
+        case .active:     return l10n.t(OrbitL10n.Wiki.statusActive)
+        case .proposed:   return l10n.t(OrbitL10n.Wiki.statusProposed)
+        case .superseded: return l10n.t(OrbitL10n.Wiki.statusSuperseded)
+        case .retired:    return l10n.t(OrbitL10n.Wiki.statusRetired)
+        case .rejected:   return l10n.t(OrbitL10n.Wiki.statusRejected)
         case .unknown:    return ""
         }
     }
 
     /// The four rejection reasons' words, in the order Review's menu lists them
     /// (`WIKI_REJECT_REASON_LABELS`, in `@orbit/shared`).
-    public static func rejectReasonLabel(_ reason: WikiRejectReason) -> String {
+    public static func rejectReasonLabel(_ reason: WikiRejectReason, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch reason {
-        case .notTrue:     return "Not true"
-        case .notUseful:   return "Not useful"
-        case .duplicate:   return "Duplicate"
-        case .tooSpecific: return "Too specific"
+        case .notTrue:     return l10n.t(OrbitL10n.Wiki.rejectNotTrue)
+        case .notUseful:   return l10n.t(OrbitL10n.Wiki.rejectNotUseful)
+        case .duplicate:   return l10n.t(OrbitL10n.Wiki.rejectDuplicate)
+        case .tooSpecific: return l10n.t(OrbitL10n.Wiki.rejectTooSpecific)
         }
     }
 }
@@ -362,7 +499,8 @@ public enum WikiLogic {
         case state, search, principles, documents, more
 
         /// The band's heading, for the one that has one.
-        public var title: String? { self == .principles ? WikiCopy.principles : nil }
+        public var title: String? { title(OrbitL10n(.en)) }
+        public func title(_ l10n: OrbitL10n) -> String? { self == .principles ? WikiCopy.principles(l10n) : nil }
     }
 
     /// How many principles the home reads: the most one read answers, far above any space's own rules
@@ -419,43 +557,39 @@ public enum WikiLogic {
     /// card, which also stands above a plan's categories while none of them is written (`wikiStartShown`).
     /// `loading` is the first read alone — a read the page already has stays drawn while it is read again.
     public static func homeDocuments(docs: WikiDocsDirectory?, articles: WikiArticleDirectory?, loading: Bool,
-                                     seen: Double?) -> HomeDocuments {
+                                     seen: Double?, l10n: OrbitL10n = OrbitL10n(.en)) -> HomeDocuments {
         if loading { return .loading }
         if let docs, WikiDocLogic.readsByDocs(docs) {
             return .categories(WikiDocLogic.homeCategories(docs, seen: seen),
                                start: WikiStartLogic.shown(written: docs.docs?.written ?? 0, topics: 0))
         }
-        let groups = articles.map(WikiArticleLogic.directoryGroups) ?? []
+        let groups = articles.map { WikiArticleLogic.directoryGroups($0, l10n: l10n) } ?? []
         if groups.contains(where: { !$0.topics.isEmpty }) { return .topics(groups) }
         return .start
     }
 
     /// The line under the home's head (`WikiHomeState`): what `WikiDocLogic.homeLine` says of the reads the
     /// documents band lists — the topics before a plan — or nil, a grey bar, while the first read is out.
-    public static func homeLine(docs: WikiDocsDirectory?, articles: WikiArticleDirectory?, loading: Bool) -> String? {
+    public static func homeLine(docs: WikiDocsDirectory?, articles: WikiArticleDirectory?, loading: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard !loading else { return nil }
-        let topics = (articles.map(WikiArticleLogic.directoryGroups) ?? []).reduce(0) { $0 + $1.topics.count }
-        return WikiDocLogic.homeLine(WikiDocLogic.readsByDocs(docs) ? docs : nil, articles: topics)
+        let topics = (articles.map { WikiArticleLogic.directoryGroups($0, l10n: l10n) } ?? []).reduce(0) { $0 + $1.topics.count }
+        return WikiDocLogic.homeLine(WikiDocLogic.readsByDocs(docs) ? docs : nil, articles: topics, l10n: l10n)
     }
 
-    /// Activity's blocks, top to bottom (design §12.3.2, mock 31 ②) — the home's management blocks, moved
-    /// in their order, as the web's `WikiActivityPage.tsx` draws them: the status line, this space's
-    /// proposals' banner, this space's plan banners, the server's runs, Recent decisions, Recently changed
-    /// and Agents used the wiki. `WikiActivityPage` lays its sections out in this order and
-    /// `WikiCopyParityTests` holds the web page to it.
     public enum ActivityBand: String, CaseIterable, Sendable {
         /// `runs` is the server's runs (mock 35 ④, P9): drawn only while the server executes the account's wiki
         /// or has run something for the space — the web's `WikiRunsCard`, after Review and Plan.
         case status, reviewBanner, planBanners, runs, recentDecisions, recentlyChanged, agentsUsed
 
         /// The band's heading, for the four that have one.
-        public var title: String? {
+        public var title: String? { title(OrbitL10n(.en)) }
+        public func title(_ l10n: OrbitL10n) -> String? {
             switch self {
             case .status, .reviewBanner, .planBanners: return nil
-            case .runs: return WikiRunsCopy.runs
-            case .recentDecisions: return WikiCopy.recentDecisions
-            case .recentlyChanged: return WikiCopy.recentlyChanged
-            case .agentsUsed:      return WikiCopy.agentsUsed
+            case .runs: return WikiRunsCopy.runs(l10n)
+            case .recentDecisions: return WikiCopy.recentDecisions(l10n)
+            case .recentlyChanged: return WikiCopy.recentlyChanged(l10n)
+            case .agentsUsed:      return WikiCopy.agentsUsed(l10n)
             }
         }
     }
@@ -465,18 +599,20 @@ public enum WikiLogic {
     public enum EntrySection: String, CaseIterable, Sendable {
         case details, sources, anchors, whereUsed, history
 
-        public var title: String {
+        public var title: String { title(OrbitL10n(.en)) }
+        public func title(_ l10n: OrbitL10n) -> String {
             switch self {
-            case .details:   return WikiCopy.details
-            case .sources:   return WikiCopy.sources
-            case .anchors:   return WikiCopy.anchors
-            case .whereUsed: return WikiCopy.whereUsed
-            case .history:   return WikiCopy.history
+            case .details:   return WikiCopy.details(l10n)
+            case .sources:   return WikiCopy.sources(l10n)
+            case .anchors:   return WikiCopy.anchors(l10n)
+            case .whereUsed: return WikiCopy.whereUsed(l10n)
+            case .history:   return WikiCopy.history(l10n)
             }
         }
     }
 
     public static var entrySections: [String] { EntrySection.allCases.map(\.title) }
+    public static func entrySections(_ l10n: OrbitL10n) -> [String] { EntrySection.allCases.map { $0.title(l10n) } }
 
     // MARK: whether the account has the wiki
 
@@ -510,14 +646,14 @@ public enum WikiLogic {
     /// What the anchor column says for one entry (`wikiAnchorMark`): the ref a verified anchor was
     /// checked at (`4db4f9f`), or the warning word. Nil for an entry nothing has re-checked yet —
     /// that has not "changed", and dressing it up as a warning would put every new entry in amber.
-    public static func anchorMark(state: WikiAnchorState?, checkedRef: String?) -> WikiAnchorMark? {
+    public static func anchorMark(state: WikiAnchorState?, checkedRef: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> WikiAnchorMark? {
         switch state {
         case .verified?:
-            return WikiAnchorMark(word: checkedRef.map(shortSha) ?? "Checked", tone: .green)
+            return WikiAnchorMark(word: checkedRef.map(shortSha) ?? l10n.t(OrbitL10n.Wiki.anchorChecked), tone: .green)
         case .changed?:
-            return WikiAnchorMark(word: "Changed", tone: .amber)
+            return WikiAnchorMark(word: l10n.t(OrbitL10n.Wiki.anchorChanged), tone: .amber)
         case .missing?:
-            return WikiAnchorMark(word: "Missing", tone: .red)
+            return WikiAnchorMark(word: l10n.t(OrbitL10n.Wiki.anchorMissing), tone: .red)
         default:
             return nil
         }
@@ -525,12 +661,12 @@ public enum WikiLogic {
 
     /// One anchor's own state, in the same words (`wikiAnchorStateOf`). Never nil: an anchor row
     /// always says something, and a new one says `Unchecked`.
-    public static func anchorStateMark(_ anchor: WikiAnchor) -> WikiAnchorMark {
+    public static func anchorStateMark(_ anchor: WikiAnchor, l10n: OrbitL10n = OrbitL10n(.en)) -> WikiAnchorMark {
         switch anchor.check?.state {
-        case .verified?: return WikiAnchorMark(word: anchor.check?.ref.map(shortSha) ?? "Checked", tone: .green)
-        case .changed?:  return WikiAnchorMark(word: "Changed", tone: .amber)
-        case .missing?:  return WikiAnchorMark(word: "Missing", tone: .red)
-        default:         return WikiAnchorMark(word: "Unchecked", tone: .muted)
+        case .verified?: return WikiAnchorMark(word: anchor.check?.ref.map(shortSha) ?? l10n.t(OrbitL10n.Wiki.anchorChecked), tone: .green)
+        case .changed?:  return WikiAnchorMark(word: l10n.t(OrbitL10n.Wiki.anchorChanged), tone: .amber)
+        case .missing?:  return WikiAnchorMark(word: l10n.t(OrbitL10n.Wiki.anchorMissing), tone: .red)
+        default:         return WikiAnchorMark(word: l10n.t(OrbitL10n.Wiki.anchorUnchecked), tone: .muted)
         }
     }
 
@@ -586,19 +722,36 @@ public enum WikiLogic {
     ]
 
     /// The labels the design writes itself rather than deriving from the key (`FIELD_LABELS`).
-    private static let fieldLabels: [String: String] = [
-        "whyRejected": "Rejected",
-        "alternatives": "Rejected",
-        "decidedAt": "Decided",
-        "notToConfuseWith": "Not to be confused with",
-        "expectedExit": "Expected exit code",
-        "errorSignature": "Error signature",
+    private static let fieldLabelKeys: [String: String] = [
+        "whyRejected": OrbitL10n.Wiki.fieldWhyRejected,
+        "alternatives": OrbitL10n.Wiki.fieldAlternatives,
+        "decidedAt": OrbitL10n.Wiki.fieldDecidedAt,
+        "notToConfuseWith": OrbitL10n.Wiki.fieldNotToConfuseWith,
+        "expectedExit": OrbitL10n.Wiki.fieldExpectedExit,
+        "errorSignature": OrbitL10n.Wiki.fieldErrorSignature,
+        "statement": OrbitL10n.Wiki.fieldStatement,
+        "rule": OrbitL10n.Wiki.fieldRule,
+        "decision": OrbitL10n.Wiki.fieldDecision,
+        "symptom": OrbitL10n.Wiki.fieldSymptom,
+        "steps": OrbitL10n.Wiki.fieldSteps,
+        "definition": OrbitL10n.Wiki.fieldDefinition,
+        "rationale": OrbitL10n.Wiki.fieldRationale,
+        "cause": OrbitL10n.Wiki.fieldCause,
+        "fix": OrbitL10n.Wiki.fieldFix,
+        "check": OrbitL10n.Wiki.fieldCheck,
+        "summary": OrbitL10n.Wiki.fieldSummary,
+        "title": OrbitL10n.Wiki.fieldTitle,
+        "context": OrbitL10n.Wiki.fieldContext,
+        "consequences": OrbitL10n.Wiki.fieldConsequences,
+        "scope": OrbitL10n.Wiki.fieldScope,
+        "when": OrbitL10n.Wiki.fieldWhen,
+        "example": OrbitL10n.Wiki.fieldExample,
     ]
 
     /// `errorSignature` → `Error signature`: the key's first letter up, and a space before every
     /// later capital, which is lowered (`labelOf`).
-    public static func fieldLabel(_ key: String) -> String {
-        if let label = fieldLabels[key] { return label }
+    public static func fieldLabel(_ key: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let catalogKey = fieldLabelKeys[key] { return l10n.t(catalogKey) }
         guard let first = key.first else { return key }
         var out = String(first).uppercased()
         for character in key.dropFirst() {
@@ -622,15 +775,15 @@ public enum WikiLogic {
     /// The rows the Details section draws for one entry (`wikiFieldRows`): the kind's schema, in the
     /// schema's order, with the values it actually carries. A kind this build has no schema for is
     /// drawn from whatever it carries, in the order it arrives, rather than not at all.
-    public static func fieldRows(kind: WikiEntryKind?, fields: JSONValue?) -> [WikiFieldRow] {
+    public static func fieldRows(kind: WikiEntryKind?, fields: JSONValue?, l10n: OrbitL10n = OrbitL10n(.en)) -> [WikiFieldRow] {
         let object: [String: JSONValue]
         if case .object(let values)? = fields { object = values } else { object = [:] }
         let keys = kind.flatMap { kindFields[$0] } ?? jsonbOrder(object.keys)
-        return keys.flatMap { rows(key: $0, value: object[$0]) }
+        return keys.flatMap { rows(key: $0, value: object[$0], l10n: l10n) }
     }
 
-    private static func rows(key: String, value: JSONValue?) -> [WikiFieldRow] {
-        let label = fieldLabel(key)
+    private static func rows(key: String, value: JSONValue?, l10n: OrbitL10n) -> [WikiFieldRow] {
+        let label = fieldLabel(key, l10n: l10n)
         // A decision's alternatives read as the design writes them — the option and why it lost, one
         // line each — rather than as a pair of key–value lines per alternative.
         if key == "alternatives", case .array(let items)? = value {
@@ -649,9 +802,9 @@ public enum WikiLogic {
             return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? [] : [WikiFieldRow(label: label, lines: [text])]
         case .int?, .double?:
-            return [WikiFieldRow(label: label, lines: scalarLines(value!))]
+            return [WikiFieldRow(label: label, lines: scalarLines(value!, l10n: l10n))]
         case .array?, .object?:
-            let lines = scalarLines(value!, parent: key)
+            let lines = scalarLines(value!, parent: key, l10n: l10n)
             return lines.isEmpty ? [] : [WikiFieldRow(label: label, lines: lines)]
         case .bool?:
             return []
@@ -661,7 +814,7 @@ public enum WikiLogic {
     /// Every scalar inside a value, one line each, an object's as `Label: value` (`scalarLines`).
     /// An object's keys go in the registry's order when it has one for them (which is also the order
     /// they arrive in, for every phase-1 kind), and in the order they arrive otherwise.
-    private static func scalarLines(_ value: JSONValue, parent: String? = nil) -> [String] {
+    private static func scalarLines(_ value: JSONValue, parent: String? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
         switch value {
         case .string(let text):
             return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? [] : [text]
@@ -670,12 +823,12 @@ public enum WikiLogic {
         case .double(let number):
             return [number == number.rounded() && abs(number) < 1e15 ? String(Int(number)) : String(number)]
         case .array(let items):
-            return items.flatMap { scalarLines($0, parent: parent) }
+            return items.flatMap { scalarLines($0, parent: parent, l10n: l10n) }
         case .object(let values):
             let known = parent.flatMap { nestedFields[$0] } ?? []
             let keys = known.filter { values[$0] != nil } + jsonbOrder(values.keys.filter { !known.contains($0) })
             return keys.flatMap { key in
-                scalarLines(values[key]!, parent: key).map { "\(fieldLabel(key)): \($0)" }
+                scalarLines(values[key]!, parent: key, l10n: l10n).map { "\(fieldLabel(key, l10n: l10n)): \($0)" }
             }
         case .bool, .null:
             return []
@@ -686,15 +839,15 @@ public enum WikiLogic {
     /// every line of the old value removed and every line of the new one added. A key the op does not
     /// name carries over from the base revision, so it is not drawn at all. The hunks go in the order
     /// the changes arrive, as the web's do.
-    public static func changesDiff(before: JSONValue?, changes: JSONValue?) -> [WikiDiffHunk] {
+    public static func changesDiff(before: JSONValue?, changes: JSONValue?, l10n: OrbitL10n = OrbitL10n(.en)) -> [WikiDiffHunk] {
         guard case .object(let changed)? = changes else { return [] }
         let old: [String: JSONValue]
         if case .object(let values)? = before { old = values } else { old = [:] }
         return jsonbOrder(changed.keys).compactMap { key in
-            let after = scalarLines(changed[key]!, parent: key)
-            let was = old[key].map { scalarLines($0, parent: key) } ?? []
+            let after = scalarLines(changed[key]!, parent: key, l10n: l10n)
+            let was = old[key].map { scalarLines($0, parent: key, l10n: l10n) } ?? []
             guard !(after.isEmpty && was.isEmpty) else { return nil }
-            return WikiDiffHunk(label: fieldLabel(key),
+            return WikiDiffHunk(label: fieldLabel(key, l10n: l10n),
                                 lines: was.map { .init(sign: .removed, text: $0) }
                                     + after.map { .init(sign: .added, text: $0) })
         }
@@ -715,46 +868,46 @@ public enum WikiLogic {
     }
 
     /// The word a timeline row leads with, from what happened to the op (`wikiChangeVerb`).
-    public static func changeVerb(_ item: WikiTimelineItem) -> String {
-        if item.decision == .accepted { return WikiCopy.historyConfirmedBy }
-        if item.decision == .edited { return "Edited by you" }
+    public static func changeVerb(_ item: WikiTimelineItem, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if item.decision == .accepted { return WikiCopy.historyConfirmedBy(l10n) }
+        if item.decision == .edited { return l10n.t(OrbitL10n.Wiki.changeEditedByYou) }
         switch item.op {
-        case .retire?:    return "Retired"
-        case .supersede?: return "Superseded"
-        case .reinforce?: return "Reinforced"
-        case .challenge?: return "Challenged"
+        case .retire?:    return l10n.t(OrbitL10n.Wiki.changeRetired)
+        case .supersede?: return l10n.t(OrbitL10n.Wiki.changeSuperseded)
+        case .reinforce?: return l10n.t(OrbitL10n.Wiki.changeReinforced)
+        case .challenge?: return l10n.t(OrbitL10n.Wiki.changeChallenged)
         // What a review mode applied is in the wiki already — `Added`, and its mark says by whom.
-        case .add?:       return item.origin == .owner ? "Added by you" : (item.appliedByMode != nil ? "Added" : "Proposed")
-        default:          return item.origin == .owner ? "Amended by you" : "Amended"
+        case .add?:       return item.origin == .owner ? l10n.t(OrbitL10n.Wiki.changeAddedByYou) : (item.appliedByMode != nil ? l10n.t(OrbitL10n.Wiki.changeAdded) : l10n.t(OrbitL10n.Wiki.changeProposed))
+        default:          return item.origin == .owner ? l10n.t(OrbitL10n.Wiki.changeAmendedByYou) : l10n.t(OrbitL10n.Wiki.changeAmended)
         }
     }
 
     /// The note under a timeline row: why it was retired, or what the amend replaced (`wikiChangeNote`).
-    public static func changeNote(_ item: WikiTimelineItem) -> String? {
+    public static func changeNote(_ item: WikiTimelineItem, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if item.op == .retire {
-            if let title = item.supersededByTitle { return "replaced by “\(title)”" }
+            if let title = item.supersededByTitle { return l10n.t(OrbitL10n.Wiki.changeReplacedBy, ["title": .text(title)]) }
             return item.reason
         }
-        if item.op == .supersede, let title = item.supersededByTitle { return "replaces “\(title)”" }
+        if item.op == .supersede, let title = item.supersededByTitle { return l10n.t(OrbitL10n.Wiki.changeReplaces, ["title": .text(title)]) }
         return nil
     }
 
     /// A source's record, in a word (`wikiSourceWord`): the kind's own name, or the raw kind for one
     /// this build has no word for.
-    public static func sourceWord(_ kind: WikiSourceKind?) -> String {
+    public static func sourceWord(_ kind: WikiSourceKind?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch kind {
-        case .turn?:          return "Turn"
-        case .event?:         return "Event"
-        case .toolCall?:      return "Tool call"
-        case .task?:          return "Task"
-        case .taskComment?:   return "Task comment"
-        case .approval?:      return "Approval"
-        case .evidence?:      return "Evidence"
-        case .ownerDecision?: return "Your decision"
-        case .mergeReceipt?:  return "Merge receipt"
-        case .criterion?:     return "Criterion"
-        case .commit?:        return "Commit"
-        case .note?:          return "Note"
+        case .turn?:          return l10n.t(OrbitL10n.Wiki.sourceTurn)
+        case .event?:         return l10n.t(OrbitL10n.Wiki.sourceEvent)
+        case .toolCall?:      return l10n.t(OrbitL10n.Wiki.sourceToolCall)
+        case .task?:          return l10n.t(OrbitL10n.Wiki.fnKindTask)
+        case .taskComment?:   return l10n.t(OrbitL10n.Wiki.sourceTaskComment)
+        case .approval?:      return l10n.t(OrbitL10n.Wiki.fnKindApproval)
+        case .evidence?:      return l10n.t(OrbitL10n.Wiki.evidenceLabel)
+        case .ownerDecision?: return l10n.t(OrbitL10n.Wiki.sourceYourDecision)
+        case .mergeReceipt?:  return l10n.t(OrbitL10n.Wiki.sourceMergeReceipt)
+        case .criterion?:     return l10n.t(OrbitL10n.Wiki.sourceCriterion)
+        case .commit?:        return l10n.t(OrbitL10n.Wiki.sourceCommit)
+        case .note?:          return l10n.t(OrbitL10n.Wiki.fnKindNote)
         case .url?:           return "url"
         default:              return ""
         }
@@ -774,12 +927,13 @@ public enum WikiLogic {
     public enum ReviewTab: String, CaseIterable, Sendable {
         case all, add, amend, retire
 
-        public var title: String {
+        public var title: String { title(OrbitL10n(.en)) }
+        public func title(_ l10n: OrbitL10n) -> String {
             switch self {
-            case .all:    return WikiCopy.tabAll
-            case .add:    return WikiCopy.tabAdd
-            case .amend:  return WikiCopy.tabAmend
-            case .retire: return WikiCopy.tabRetire
+            case .all:    return WikiCopy.tabAll(l10n)
+            case .add:    return WikiCopy.tabAdd(l10n)
+            case .amend:  return WikiCopy.tabAmend(l10n)
+            case .retire: return WikiCopy.tabRetire(l10n)
             }
         }
 
@@ -821,16 +975,16 @@ public enum WikiLogic {
 
     /// The toast for a Review answer once it lands (web `wikiDecidedToast`). Keep on a retire card is a
     /// rejection on the wire, but the owner kept the entry, so it says Kept; Retire there is an accept.
-    public static func decidedToast(op: WikiOpKind?, action: WikiDecideAction) -> String {
+    public static func decidedToast(op: WikiOpKind?, action: WikiDecideAction, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch action {
-        case .edit:      return WikiCopy.decidedEdited
+        case .edit:      return WikiCopy.decidedEdited(l10n)
         // A challenge's Keep: the toast says the button's word, so a press meant as Retire reads as what it did.
-        case .reconfirm: return WikiCopy.decidedKept
-        case .amend:     return WikiCopy.decidedAmended
-        case .retire:    return WikiCopy.retired
-        case .reject:    return op == .retire ? WikiCopy.decidedKept : WikiCopy.rejected
-        case .accept:    return op == .retire ? WikiCopy.retired : WikiCopy.decidedAccepted
-        case .answer:    return WikiCopy.decidedAnswered
+        case .reconfirm: return WikiCopy.decidedKept(l10n)
+        case .amend:     return WikiCopy.decidedAmended(l10n)
+        case .retire:    return WikiCopy.retired(l10n)
+        case .reject:    return op == .retire ? WikiCopy.decidedKept(l10n) : WikiCopy.rejected(l10n)
+        case .accept:    return op == .retire ? WikiCopy.retired(l10n) : WikiCopy.decidedAccepted(l10n)
+        case .answer:    return WikiCopy.decidedAnswered(l10n)
         }
     }
 
@@ -849,10 +1003,10 @@ public enum WikiLogic {
     /// with its entry. Except a challenge's Retire: the retire takes every op still waiting on the entry
     /// with it, the challenge it answers included, so `withdrawn` there is the answer done.
     public static func decisionRefusal(_ decision: WikiOpDecision?, op: WikiOpKind?,
-                                       action: WikiDecideAction) -> String? {
+                                       action: WikiDecideAction, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch decision {
-        case .conflict:  return op == .challenge ? WikiCopy.inactiveRefused : WikiCopy.conflictRefused
-        case .withdrawn: return op == .challenge && action == .retire ? nil : WikiCopy.withdrawnRefused
+        case .conflict:  return op == .challenge ? WikiCopy.inactiveRefused(l10n) : WikiCopy.conflictRefused(l10n)
+        case .withdrawn: return op == .challenge && action == .retire ? nil : WikiCopy.withdrawnRefused(l10n)
         default:         return nil
         }
     }
@@ -860,8 +1014,8 @@ public enum WikiLogic {
     /// What a card is about, as Review's card says it: the title an add's or a supersede's draft
     /// carries, else the title of the entry the op names (an amend's new title is its diff's to say),
     /// else the word `entry`.
-    public static func cardTitle(_ card: ReviewCard, entry: WikiEntry?) -> String {
-        knownTitle(card, entry: entry) ?? WikiCopy.entryWord
+    public static func cardTitle(_ card: ReviewCard, entry: WikiEntry?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        knownTitle(card, entry: entry) ?? WikiCopy.entryWord(l10n)
     }
 
     /// The card's title when one is known — the draft's, else the named entry's: as its own read has it,
@@ -913,23 +1067,23 @@ public enum WikiLogic {
     }
 
     /// The op's chip on a card: a supersede is an Amend on Review, as on its tabs.
-    public static func cardChip(_ op: WikiOpKind?) -> String {
+    public static func cardChip(_ op: WikiOpKind?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch op {
-        case .supersede?: return WikiCopy.opLabel(.amend)
-        case let op?:     return WikiCopy.opLabel(op)
+        case .supersede?: return WikiCopy.opLabel(.amend, l10n: l10n)
+        case let op?:     return WikiCopy.opLabel(op, l10n: l10n)
         case nil:         return ""
         }
     }
 
     /// Who a card's proposal came from: the proposer's own sentence for a session's proposal, cut to
     /// a line (`shortRationale`), else the session, you, or the maintenance run.
-    public static func proposedBy(_ changeset: WikiChangeset) -> String {
+    public static func proposedBy(_ changeset: WikiChangeset, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if changeset.sessionId != nil {
             guard let rationale = changeset.rationale?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !rationale.isEmpty else { return "a session" }
+                  !rationale.isEmpty else { return l10n.t(OrbitL10n.Wiki.proposedBySession) }
             return rationale.count > 48 ? String(rationale.prefix(47)) + "…" : rationale
         }
-        return changeset.origin == .owner ? "you" : WikiCopy.historyMaintenance
+        return changeset.origin == .owner ? l10n.t(OrbitL10n.Wiki.proposedByYou) : WikiCopy.historyMaintenance(l10n)
     }
 
     /// How many sessions the waiting proposals came from — Review's subtitle. Counted as the web
@@ -944,8 +1098,8 @@ public enum WikiLogic {
         cards.filter { tab.holds($0.op.op) }
     }
 
-    public static func tabLabel(_ tab: ReviewTab, cards all: [ReviewCard]) -> String {
-        "\(tab.title) \(cards(all, in: tab).count)"
+    public static func tabLabel(_ tab: ReviewTab, cards all: [ReviewCard], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(tab.title(l10n)) \(cards(all, in: tab).count)"
     }
 
     /// Where the pager stands once the queue moved under it — a card decided here or elsewhere: the
@@ -1051,19 +1205,19 @@ public struct WikiHomeContent: Equatable, Sendable {
     /// counts, else the entries read here — the commit the anchors were last verified at, and where the
     /// maintenance run stands (mock 12 ④), as the web's status row carries them. The count waiting for
     /// review is left out — the banner right below says it (mock 12 ①).
-    public func statusParts(now: Date, narrow: Bool = false) -> [WikiStatusPart] {
+    public func statusParts(now: Date, narrow: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> [WikiStatusPart] {
         let count = health?.entries ?? entries.count
-        var parts = [WikiStatusPart("\(WikiArticleCopy.count(count)) \(WikiCopy.entryNoun(count))")]
+        var parts = [WikiStatusPart("\(WikiArticleCopy.count(count, l10n: l10n)) \(WikiCopy.entryNoun(count, l10n: l10n))")]
         if let sha = space.rootCommitSha, !sha.isEmpty {
-            parts.append(WikiStatusPart(WikiCopy.anchorsVerified(ref: String(sha.prefix(7)), ago: "")))
+            parts.append(WikiStatusPart(WikiCopy.anchorsVerified(ref: String(sha.prefix(7)), ago: "", l10n: l10n)))
         }
-        if let health { parts += WikiHealthLogic.parts(health, now: now, narrow: narrow) }
+        if let health { parts += WikiHealthLogic.parts(health, now: now, narrow: narrow, l10n: l10n) }
         return parts
     }
 
     /// The same line as one text (`WikiHealthLogic.text`), a phone's — the repository's short words, as the
     /// fixture's `line` says it.
-    public func statusLine(now: Date) -> String { WikiHealthLogic.text(statusParts(now: now, narrow: true)) }
+    public func statusLine(now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String { WikiHealthLogic.text(statusParts(now: now, narrow: true, l10n: l10n)) }
 
     public var statusLine: String { statusLine(now: Date()) }
 }

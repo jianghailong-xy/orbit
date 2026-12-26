@@ -21,6 +21,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.core.cards.SpanWords
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.ProjectTime
 import io.orbitd.android.text.StreamingText
 import kotlinx.coroutines.delay
@@ -41,6 +46,8 @@ import kotlin.math.roundToLong
  * drives the live clock when present, and a replayed prefix without one omits the clock rather than guessing.
  */
 internal object ThinkingSummary {
+    private val en = OrbitL10n(UiLanguage.EN)
+
     /** Whole seconds under a minute. Never "0s": rounding a 400 ms block to zero reads as "it did not happen". */
     fun duration(seconds: Double): String {
         val total = maxOf(1L, seconds.roundToLong())
@@ -51,24 +58,29 @@ internal object ThinkingSummary {
 
     /** Size in characters rather than words: the reasoning is as often CJK as English, and a word count reads as 1 for a whole
      * Chinese paragraph. */
-    fun size(chars: Int): String =
-        if (chars < 1000) "$chars chars" else String.format(Locale.ROOT, "%.1f", chars / 1000.0).removeSuffix(".0") + "k chars"
+    fun size(chars: Int, l10n: OrbitL10n = en): String = l10n.t(Sessions.transcriptThinkingSize, mapOf("size" to
+        if (chars < 1000) "$chars" else String.format(Locale.ROOT, "%.1f", chars / 1000.0).removeSuffix(".0") + "k"))
 
     /** The row of a stretch still being written, folded by default (docs/mocks/thinking-fold-live): `Thinking… 12s · 1.4k chars`
      * when the first `thinking_delta` carried the runner's clock, or `Thinking… 1.4k chars` without it (e.g. a replayed prefix
      * on reconnect, or when this device's clock sits behind the runner's). Matches OrbitKit `ThinkingSummary.liveLabel`. */
-    fun liveLabel(chars: Int, startedTs: String? = null, nowMs: Long = System.currentTimeMillis()): String {
+    fun liveLabel(chars: Int, startedTs: String? = null, nowMs: Long = System.currentTimeMillis(), l10n: OrbitL10n = en): String {
         val start = ProjectTime.parse(startedTs)?.toEpochMilli()
-        val elapsed = if (start != null && nowMs > start) "${duration((nowMs - start) / 1000.0)} · " else ""
-        return "Thinking… $elapsed${size(chars)}"
+        val elapsed = if (start != null && nowMs > start) "${SpanWords.span(duration((nowMs - start) / 1000.0), l10n)} · " else ""
+        return "${l10n.t(Sessions.transcriptThinking)} $elapsed${size(chars, l10n)}"
     }
 
     /** The whole row: the block count only when blocks were folded together, the duration only when the runner stored one. */
-    fun settledLabel(chars: Int, blocks: Int, thinkingMs: Long?): String = buildList {
-        add(if (thinkingMs != null && thinkingMs > 0) "Thought for ${duration(thinkingMs / 1000.0)}" else "Thought")
-        if (blocks > 1) add("$blocks blocks")
-        add(size(chars))
+    fun settledLabel(chars: Int, blocks: Int, thinkingMs: Long?, l10n: OrbitL10n = en): String = buildList {
+        add(thought(thinkingMs, l10n))
+        if (blocks > 1) add(l10n.t(Sessions.transcriptThinkingBlocks, mapOf("count" to blocks)))
+        add(size(chars, l10n))
     }.joinToString(" · ")
+
+    /** "Thought for 1m 47s", or "Thought" where the runner stored no time. */
+    fun thought(thinkingMs: Long?, l10n: OrbitL10n = en): String =
+        if (thinkingMs != null && thinkingMs > 0) l10n.t(Sessions.transcriptThoughtFor, mapOf("duration" to SpanWords.span(duration(thinkingMs / 1000.0), l10n)))
+        else l10n.t(Sessions.transcriptThought)
 }
 
 /** The reasoning a thinking row holds: its block's words, and the words of each adjacent block folded into it. */
@@ -90,9 +102,10 @@ internal val TranscriptRow.blocks: Int get() = 1 + folded.size
 @Composable
 internal fun ThinkingFold(label: String, expanded: Boolean, toggle: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().heightIn(min = 32.dp)
-        .clickable(onClickLabel = if (expanded) "Hide thinking" else "Show thinking", role = Role.Button, onClick = toggle)
-        .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }.testTag("thinking-fold"),
+        .clickable(onClickLabel = l10n.t(if (expanded) Sessions.transcriptHideThinking else Sessions.transcriptShowThinking), role = Role.Button, onClick = toggle)
+        .semantics { stateDescription = l10n.t(if (expanded) Sessions.trayExpanded else Sessions.trayCollapsed) }.testTag("thinking-fold"),
         horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(painterResource(R.drawable.ic_chevron_forward), null,
             Modifier.size(12.dp).rotate(if (expanded) 90f else 0f),
@@ -124,9 +137,10 @@ internal fun LiveThinking(parent: String, text: String, startedTs: String? = nul
             delay(1_000)
         }
     }
-    val label = ThinkingSummary.liveLabel(text.length, startedTs, now)
+    val l10n = LocalOrbitL10n.current
+    val label = ThinkingSummary.liveLabel(text.length, startedTs, now, l10n)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ThinkingFold(if (parent.isEmpty()) label else "Subagent · $label", expanded) { pinned = !expanded }
+        ThinkingFold(if (parent.isEmpty()) label else l10n.t(Sessions.transcriptSubagentLabel, mapOf("label" to label)), expanded) { pinned = !expanded }
         if (expanded) {
             val scroll = rememberScrollState()
             LaunchedEffect(scroll) {

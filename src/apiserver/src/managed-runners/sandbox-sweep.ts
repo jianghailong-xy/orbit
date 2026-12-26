@@ -42,10 +42,13 @@ import type { SandboxReadiness } from './sandbox-readiness';
  *   idle             one with no command running, no client attached, and, when it runs for a session, that session
  *                    with no turn and no job (S12, S17) for 15 minutes stops, IDLE; five minutes before, its session
  *                    is told. A worktree mount, attached or not, is neither a command nor a client: it does not keep
- *                    a sandbox from idling (docs/sandbox-worktree-mount-plan.md §6.6.3)
+ *                    a sandbox from idling (docs/sandbox-worktree-mount-plan.md §6.6.3). A preview's owner reaching
+ *                    it, signed in, is activity; a public visitor is not (docs/cloud-services-design.md §4.1)
  *   mounts           a running sandbox's mount whose mounting session has ended is unmounted (`ctl unmount`): its
  *                    runner unmounts as the session closes, and this is what holds when that runner is gone (§6.6.4).
  *                    Each live mount's memory, as `ctl status` reports it, is noted on its row for the list
+ *   previews         a running sandbox's exposed ports and its `expose-<id>` NetworkPolicy are brought to what its live
+ *                    preview routes say, and a policy no live route backs is deleted (sandbox-preview.ts)
  *   orphan Pods      a Pod with this deployment's label that no row expects is deleted once it has been seen so for
  *                    10 minutes (the canary this process runs is not one)
  *   orphan machines  the same for a machine on a Mac of `sandbox.macos`: its name is all it carries, so a Mac's channel
@@ -140,6 +143,11 @@ export class SandboxSweep {
     await this.queued(report);
     await this.running(report);
     await this.endedSessionMounts(report);
+    try {
+      await this.lifecycle.previews.settle();
+    } catch (error) {
+      this.log.error(`sandbox sweep: the preview policies were not settled, tried again next minute: ${(error as Error).message}`);
+    }
     await this.orphans(report);
     return report;
   }
@@ -230,6 +238,7 @@ export class SandboxSweep {
           // Only a running sandbox is measured; a stopped one keeps its last value.
           await this.lifecycle.note(row, { diskUsedBytes: BigInt(Math.round(status.disk.usedBytes)), diskMeasuredAt: now });
         }
+        if (typeof status !== 'string' && row.kind === 'LINUX' && row.state === 'RUNNING') await this.lifecycle.previews.reconcile(row.id, status.ingressPorts);
         if (typeof status !== 'string') for (const mount of status.mounts) await noteMountMemory(this.prisma, row.id, mount);
         if (row.stopsAt && now >= row.stopsAt) {
           await this.stop(row, 'TTL', report);
@@ -242,6 +251,12 @@ export class SandboxSweep {
           || (row.runsForSession !== null && isSessionExecuting(row.runsForSession));
         let lastActiveAt = row.lastActiveAt ?? row.runStartedAt ?? now;
         if (isEphemeralSandbox(row.kind) && row.lastExecAt && row.lastExecAt > lastActiveAt) lastActiveAt = row.lastExecAt;
+        // The owner on a preview counts from their last byte, never a time past now; the TTL above still caps the run.
+        const ownerIngressAt = typeof status === 'string' ? null : status.ownerIngressAt;
+        if (ownerIngressAt && ownerIngressAt > lastActiveAt) {
+          lastActiveAt = ownerIngressAt > now ? now : ownerIngressAt;
+          await this.lifecycle.note(row, { lastActiveAt });
+        }
         if (active) {
           lastActiveAt = now;
           await this.lifecycle.note(row, { lastActiveAt: now });
@@ -310,6 +325,12 @@ export class SandboxSweep {
   }
 
   private async stop(row: Pick<ManagedSandbox, 'id' | 'accountId'>, reason: ManagedSandboxStopReason, report: SandboxSweepReport): Promise<void> {
+    if (reason === 'ACCOUNT_DISABLED') {
+      await this.prisma.managedSandboxRoute.updateMany({
+        where: { sandbox: { accountId: row.accountId }, revokedAt: null },
+        data: { revokedAt: this.now(), pendingPublicApproval: false },
+      });
+    }
     const after = await this.lifecycle.stop(row.accountId, row.id, reason);
     if (after.stopReason === reason || after.state === 'FAILED') {
       report.stopped.push({ id: row.id, reason });

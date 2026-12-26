@@ -23,6 +23,11 @@ import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.OrbitExchangeFold
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.formatTime
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.watch.watchText
@@ -33,6 +38,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Date
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -131,8 +137,10 @@ internal fun rememberExchangeTree(app: OrbitApplication, handle: SessionHandle, 
     }
 }
 
-private fun clock(ts: String?): String = ts?.let { runCatching {
-    DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(Instant.parse(it).atZone(ZoneId.systemDefault()))
+private fun clock(ts: String?, l10n: OrbitL10n): String = ts?.let { runCatching {
+    val at = Instant.parse(it)
+    if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(at.atZone(ZoneId.systemDefault()))
+    else l10n.formatTime(Date.from(at))
 }.getOrNull() }.orEmpty()
 
 private fun FoldedExchange.contains(seq: Long?) = seq != null && seq >= summary.seq && seq <= summary.lastSeq
@@ -153,17 +161,18 @@ internal fun ExchangeFoldView(row: TranscriptRow, target: Long?, leaf: @Composab
 private fun ExchangeGroupView(exchanges: List<FoldedExchange>, leaf: @Composable (TranscriptRow) -> Unit,
     target: Long?, compact: Boolean) {
     val tree = LocalExchangeTree.current
+    val l10n = LocalOrbitL10n.current
     var expanded by rememberSaveable(exchanges.first().summary.seq) { mutableStateOf(false) }
     LaunchedEffect(target) { if (exchanges.any { it.contains(target) }) expanded = true }
     LaunchedEffect(expanded) { if (expanded) tree.want() }
-    val branches = remember(expanded, exchanges, tree.lookup) {
-        if (expanded) OrbitExchangeFold.tree(exchanges, { it.summary.target }, tree.lookup) else null
+    val branches = remember(expanded, exchanges, tree.lookup, l10n) {
+        if (expanded) OrbitExchangeFold.tree(exchanges, { it.summary.target }, tree.lookup, l10n) else null
     }
-    val kinds = OrbitExchangeFold.kinds(exchanges.map { it.summary.category })
-    val range = "${clock(exchanges.first().summary.ts)} – ${clock(exchanges.last().summary.ts)}"
+    val kinds = OrbitExchangeFold.kinds(exchanges.map { it.summary.category }, l10n)
+    val range = "${clock(exchanges.first().summary.ts, l10n)} – ${clock(exchanges.last().summary.ts, l10n)}"
     Column(Modifier.fillMaxWidth()) {
         FoldLine(expanded, { expanded = !expanded }, "exchanges-line", mark = "⋯") {
-            Text(OrbitExchangeFold.handled(exchanges.size), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(OrbitExchangeFold.handled(exchanges.size, l10n), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelLarge, maxLines = 1)
             if (!compact && kinds.isNotEmpty()) Text("· $kinds", Modifier.weight(1f, fill = false), color = MaterialTheme.colorScheme.outline,
                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -180,15 +189,16 @@ private fun ExchangeGroupView(exchanges: List<FoldedExchange>, leaf: @Composable
 @Composable
 private fun BranchView(branch: OrbitExchangeFold.Branch<FoldedExchange>, leaf: @Composable (TranscriptRow) -> Unit,
     target: Long?, compact: Boolean) {
+    val l10n = LocalOrbitL10n.current
     val every = remember(branch) { OrbitExchangeFold.all(branch) { it.summary.seq } }
     var expanded by rememberSaveable(branch.key) { mutableStateOf(false) }
     LaunchedEffect(target) { if (every.any { it.contains(target) }) expanded = true }
     val below = OrbitExchangeFold.downstreamCount(branch)
     val own = branch.exchanges.size
     val latest = if (expanded) branch.exchanges.last() else every.last()
-    val meta = if (expanded) OrbitExchangeFold.updates(own)
-        else listOfNotNull(OrbitExchangeFold.updates(every.size), below.takeIf { it > 0 }?.let(OrbitExchangeFold::downstream),
-            latest.summary.reply.takeIf { it.isNotEmpty() }?.let(OrbitExchangeFold::last)).joinToString(" · ")
+    val meta = if (expanded) OrbitExchangeFold.updates(own, l10n)
+        else listOfNotNull(OrbitExchangeFold.updates(every.size, l10n), below.takeIf { it > 0 }?.let { OrbitExchangeFold.downstream(it, l10n) },
+            latest.summary.reply.takeIf { it.isNotEmpty() }?.let { OrbitExchangeFold.last(it, l10n) }).joinToString(" · ")
     Column(Modifier.fillMaxWidth().testTag("branch:${branch.key}")) {
         FoldLine(expanded, { expanded = !expanded }, "branch-line", mark = null, caretFirst = true,
             under = if (compact && !expanded) meta else null) {
@@ -196,7 +206,7 @@ private fun BranchView(branch: OrbitExchangeFold.Branch<FoldedExchange>, leaf: @
                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!compact) Text("· $meta", Modifier.weight(1f), color = MaterialTheme.colorScheme.outline,
                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(clock(latest.summary.ts), color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(clock(latest.summary.ts, l10n), color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
         if (expanded) Guide(1) {
             branch.exchanges.forEach { key(it.summary.seq) { ExchangeRowView(it, leaf, target, compact, inTask = branch.key != "other") } }
@@ -207,9 +217,10 @@ private fun BranchView(branch: OrbitExchangeFold.Branch<FoldedExchange>, leaf: @
 
 @Composable
 private fun ExchangeRowView(ex: FoldedExchange, leaf: @Composable (TranscriptRow) -> Unit, target: Long?, compact: Boolean, inTask: Boolean) {
+    val l10n = LocalOrbitL10n.current
     var expanded by rememberSaveable(ex.summary.seq) { mutableStateOf(false) }
     LaunchedEffect(target) { if (ex.contains(target)) expanded = true }
-    val what = if (inTask) ex.summary.whatInTask ?: ex.summary.what else ex.summary.what
+    val what = ex.summary.title(inTask, l10n)
     val reply = ex.summary.reply
     Column(Modifier.fillMaxWidth().testTag("exchange:${ex.summary.seq}")) {
         FoldLine(expanded, { expanded = !expanded }, "exchange-line", mark = "→", under = if (compact && reply.isNotEmpty()) reply else null) {
@@ -217,7 +228,7 @@ private fun ExchangeRowView(ex: FoldedExchange, leaf: @Composable (TranscriptRow
                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!compact && reply.isNotEmpty()) Text("— $reply", Modifier.weight(1f), color = MaterialTheme.colorScheme.outline,
                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(clock(ex.summary.ts), color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(clock(ex.summary.ts, l10n), color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
         if (expanded) Guide(2, Modifier.testTag("exchange-detail")) {
             ex.rows.forEach { row -> key(row.key) { leaf(row) } }
@@ -230,9 +241,10 @@ private fun ExchangeRowView(ex: FoldedExchange, leaf: @Composable (TranscriptRow
 private fun FoldLine(expanded: Boolean, toggle: () -> Unit, tag: String, mark: String?, caretFirst: Boolean = false, under: String? = null,
     content: @Composable RowScope.() -> Unit) {
     val muted = MaterialTheme.colorScheme.outline
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().heightIn(min = 32.dp)
-        .clickable(onClickLabel = if (expanded) "Hide" else "Show", role = Role.Button, onClick = toggle)
-        .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }.testTag(tag),
+        .clickable(onClickLabel = l10n.t(if (expanded) Sessions.transcriptHide else Sessions.optimizerShow), role = Role.Button, onClick = toggle)
+        .semantics { stateDescription = l10n.t(if (expanded) Sessions.trayExpanded else Sessions.trayCollapsed) }.testTag(tag),
         verticalArrangement = Arrangement.Center) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             val caret: @Composable () -> Unit = {

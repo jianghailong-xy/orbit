@@ -10,19 +10,25 @@ import {
   FEISHU_CHAT_TICKET_TTL_MINUTES,
   FEISHU_CHAT_USES_APP_SETTINGS_MESSAGE,
   FEISHU_CONNECT_GROUP_PATH,
+  FEISHU_REFUSAL_ERROR_KEYS,
   type FeishuChatChange,
   type FeishuChatConfirm,
   type FeishuChatDisabledReason,
   type FeishuChatRoute,
   type FeishuChatRouteSource,
   type FeishuChatRoutes,
+  type UiLanguage,
 } from '@orbit/shared';
+import { humanErrorBody, withErrorKey } from '../common/human-error';
+import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
 import { renderConnectGroupCard } from './cards/feishu-cards';
+import { resolveFeishuLocale } from './feishu-locale';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
 import type { FeishuGroupRoute } from './feishu-group.service';
 import { FEISHU_OPEN_REPLIES } from './feishu-open-limits';
 import { feishuOpenIdOf } from './feishu-member';
+import { feishuOpenReplies } from './feishu-open-limits';
 import { credentialsOf, type FeishuOwnerApp } from './feishu-owner.service';
 import { roleCovers } from '../auth/team-role';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
@@ -30,27 +36,30 @@ import { recordForTeam } from '../accounts/team-audit';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 
 /**
- * What the bot answers in a group (§8.1). English, as every word the bot sends (CLAUDE.md §5); and, since everyone in
- * the group reads it, never naming Orbit (§15.1) — the bot's own name, which the owner gives it in Feishu, aside.
+ * What the bot answers in a group (§8.1). Since everyone in the group reads it, never naming Orbit (§15.1) —
+ * the bot's own name, which the owner gives it in Feishu, aside.
  */
-export const FEISHU_GROUP_REPLIES = {
-  /** `connect` from the owner: the card went to the owner's direct chat with the bot (§15.1). */
-  connectSent: "I've sent you a link in our direct chat to finish connecting this group.",
-  /** `connect` from anyone but the owner. */
-  strangerConnect: 'Only the owner of this bot can connect this group.',
-  /** `connect` from a member of a team who is not an ADMIN of it, as in Settings. */
-  memberConnect: 'Only an admin of the team this bot belongs to can connect this group.',
-  /** `connect` in a group with people from another organization. */
-  external: 'This bot works only in groups inside your organization. This group has members from other organizations.',
-  /** `connect` when Feishu would not say what the group is. */
-  unreadable:
-    "The bot couldn't read this group's information from Feishu. Ask its owner to check the app's im:chat:readonly permission.",
-  /** A mention in a group that was never connected, or whose connection was never confirmed (§8.1). */
-  notConnected: (bot: string) =>
-    `This group isn't connected, so nothing was started. The bot's owner can connect it by sending "@${bot} connect" here.`,
-  /** A mention in a connected group that is switched off. */
-  switchedOff: "The bot is switched off in this group, so nothing was started. Ask the bot's owner to switch it back on.",
-} as const;
+export function feishuGroupReplies(locale: UiLanguage = 'en') {
+  const { t } = uiTranslator(locale);
+  return {
+    /** `connect` from the owner: the card went to the owner's direct chat with the bot (§15.1). */
+    connectSent: t('server.feishuGroupConnectSent'),
+    /** `connect` from anyone but the owner. */
+    strangerConnect: t('server.feishuGroupStrangerConnect'),
+    /** `connect` from a member of a team who is not an ADMIN of it, as in Settings. */
+    memberConnect: 'Only an admin of the team this bot belongs to can connect this group.',
+    /** `connect` in a group with people from another organization. */
+    external: t('server.feishuGroupExternal'),
+    /** `connect` when Feishu would not say what the group is. */
+    unreadable: t('server.feishuGroupUnreadable'),
+    /** A mention in a group that was never connected, or whose connection was never confirmed (§8.1). */
+    notConnected: (bot: string) => t('server.feishuGroupNotConnected', { bot }),
+    /** A mention in a connected group that is switched off. */
+    switchedOff: t('server.feishuGroupSwitchedOff'),
+  };
+}
+
+export const FEISHU_GROUP_REPLIES = feishuGroupReplies('en');
 
 /** The app as the router read it, with the bot's name for the replies. */
 export type FeishuChatApp = FeishuOwnerApp & { botName: string | null };
@@ -138,9 +147,10 @@ export class FeishuChatRouteService {
    * In a group whose route is confirmed and on, the route is returned, and the request is FeishuGroupService's (§8.2);
    * while the bot is open, so is one of a group that uses the app's settings (§14.2, `openGroup`).
    */
-  async handleGroupMessage(app: FeishuChatApp, message: FeishuGroupMessage): Promise<FeishuGroupRoute | null> {
+  async handleGroupMessage(app: FeishuChatApp, message: FeishuGroupMessage, locale?: UiLanguage): Promise<FeishuGroupRoute | null> {
+    const resolvedLocale = locale ?? (await resolveFeishuLocale(this.prisma, app.ownerId, app.platform));
     if (message.text.trim().toLowerCase() === 'connect') {
-      await this.connect(app, message);
+      await this.connect(app, message, resolvedLocale);
       return null;
     }
     const route = await this.prisma.feishuChatRoute.findUnique({
@@ -150,10 +160,10 @@ export class FeishuChatRouteService {
         enabled: true, source: true,
       },
     });
-    if (!route?.confirmedAt) return this.openGroup(app, message, route);
+    if (!route?.confirmedAt) return this.openGroup(app, message, route, resolvedLocale);
     if (!route.enabled) {
       this.logger.log(`feishu app ${app.appId}: a mention in a group whose connection is off; nothing started`);
-      await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.switchedOff);
+      await this.replyText(app, message.messageId, feishuGroupReplies(resolvedLocale).switchedOff);
       return null;
     }
     // A confirmed route always holds both (the confirm writes them together).
@@ -174,17 +184,19 @@ export class FeishuChatRouteService {
     app: FeishuChatApp,
     message: FeishuGroupMessage,
     route: { ownerId: string; chatId: string; chatName: string | null; enabled: boolean; source: string } | null,
+    locale: UiLanguage,
   ): Promise<FeishuGroupRoute | null> {
+    const replies = feishuGroupReplies(locale);
     const open = app.member ? null : await this.openSettings(app);
     if (!open) {
       this.logger.log(`feishu app ${app.appId}: a mention in a group that is not connected; nothing started`);
-      await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.notConnected(app.botName ?? 'bot'));
+      await this.replyText(app, message.messageId, replies.notConnected(app.botName ?? 'bot'));
       return null;
     }
     const implicit = route?.source === 'OPEN_ACCESS';
     if (implicit && !route.enabled) {
       this.logger.log(`feishu app ${app.appId}: a mention in a group using the app's settings that is switched off; nothing started`);
-      await this.replyText(app, message.messageId, FEISHU_OPEN_REPLIES.switchedOff);
+      await this.replyText(app, message.messageId, feishuOpenReplies(locale).switchedOff);
       return null;
     }
     let chatName = route?.chatName ?? null;
@@ -193,12 +205,12 @@ export class FeishuChatRouteService {
       const credentials = credentialsOf(app);
       const chat = credentials ? await this.outbound.chatInfo(credentials, message.chatId) : null;
       if (!chat) {
-        await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.unreadable);
+        await this.replyText(app, message.messageId, replies.unreadable);
         return null;
       }
       if (chat.external) {
         this.logger.log(`feishu app ${app.appId}: a mention in an external group, refused`);
-        await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.external);
+        await this.replyText(app, message.messageId, replies.external);
         return null;
       }
       chatName = chat.name ?? chatName;
@@ -219,10 +231,11 @@ export class FeishuChatRouteService {
     return row?.openWorkspaceId ? { workspaceId: row.openWorkspaceId, permissionMode: row.openPermissionMode } : null;
   }
 
-  private async connect(app: FeishuChatApp, message: FeishuGroupMessage): Promise<void> {
+  private async connect(app: FeishuChatApp, message: FeishuGroupMessage, locale: UiLanguage): Promise<void> {
+    const replies = feishuGroupReplies(locale);
     if (!app.ownerOpenId || message.openId !== app.ownerOpenId) {
       this.logger.log(`feishu app ${app.appId}: connect sent in a group by someone other than the owner, refused`);
-      await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.strangerConnect);
+      await this.replyText(app, message.messageId, replies.strangerConnect);
       return;
     }
     if (app.member && !roleCovers(app.member.role, 'ADMIN')) {
@@ -234,12 +247,12 @@ export class FeishuChatRouteService {
     if (!credentials) return;
     const chat = await this.outbound.chatInfo(credentials, message.chatId);
     if (!chat) {
-      await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.unreadable);
+      await this.replyText(app, message.messageId, replies.unreadable);
       return;
     }
     if (chat.external) {
       this.logger.log(`feishu app ${app.appId}: connect sent in an external group, refused`);
-      await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.external);
+      await this.replyText(app, message.messageId, replies.external);
       return;
     }
     const ticket = chatTicketFor(app.appId, message.eventId);
@@ -261,7 +274,7 @@ export class FeishuChatRouteService {
       WHERE "feishu_chat_route"."ticket_event_id" IS DISTINCT FROM EXCLUDED."ticket_event_id"`;
     // The card goes to the owner's direct chat with the bot, never into the group (§15.1): only the owner can use its
     // link, and the group reads one sentence saying so.
-    const card = renderConnectGroupCard(chat.name, confirmUrl(ticket), FEISHU_CHAT_TICKET_TTL_MINUTES);
+    const card = renderConnectGroupCard(chat.name, confirmUrl(ticket), FEISHU_CHAT_TICKET_TTL_MINUTES, locale);
     const sent = await this.outbound.send(credentials, { receiveIdType: 'open_id', receiveId: message.openId }, { msgType: 'interactive', content: card }, {
       uuid: feishuDedupeUuid('connect-card', app.appId, message.messageId),
     });
@@ -270,7 +283,7 @@ export class FeishuChatRouteService {
       return;
     }
     this.logger.log(`feishu app ${app.appId} of account ${app.ownerId}: the owner asked to connect a group; card sent to the owner`);
-    await this.replyText(app, message.messageId, FEISHU_GROUP_REPLIES.connectSent);
+    await this.replyText(app, message.messageId, replies.connectSent);
   }
 
   /** `im.chat.member.bot.deleted_v1` (§8.1): the group's route is switched off, and any live ticket stops working. */
@@ -341,7 +354,7 @@ export class FeishuChatRouteService {
    */
   async confirm(ownerId: string, dto: FeishuChatConfirm, userId = ownerId): Promise<FeishuChatRoute> {
     const workspace = await this.prisma.workspace.findFirst({ where: { id: dto.workspaceId, ownerId, ...VISIBLE_WORKSPACE }, select: { id: true, name: true } });
-    if (!workspace) throw new NotFoundException('No such workspace.');
+    if (!workspace) throw new NotFoundException(humanErrorBody('No such workspace.', 'server.errWorkspaceNotFound'));
     const app = await this.prisma.feishuApp.findUnique({ where: { ownerId }, select: { appId: true, ownerOpenId: true } });
     const ticketHash = hashChatTicket(dto.ticket);
     const openId = !app || userId === ownerId
@@ -379,7 +392,12 @@ export class FeishuChatRouteService {
       }, loggedRetry(this.logger, 'feishuChatRoute.confirm'))
       : { count: 0 };
     if (!target || confirmed.count === 0) {
-      throw new ConflictException({ code: FEISHU_CHAT_TICKET_INVALID, message: FEISHU_CHAT_TICKET_INVALID_MESSAGE });
+      throw new ConflictException(
+        withErrorKey(
+          { code: FEISHU_CHAT_TICKET_INVALID, message: FEISHU_CHAT_TICKET_INVALID_MESSAGE },
+          FEISHU_REFUSAL_ERROR_KEYS[FEISHU_CHAT_TICKET_INVALID],
+        ),
+      );
     }
     const row = await this.prisma.feishuChatRoute.findUniqueOrThrow({ where: { id: target.id } });
     this.logger.log(`account ${ownerId} connected a Feishu group to workspace ${workspace.id} (${dto.permissionMode})`);
@@ -392,14 +410,21 @@ export class FeishuChatRouteService {
    */
   async change(ownerId: string, id: string, dto: FeishuChatChange): Promise<FeishuChatRoute> {
     const row = await this.prisma.feishuChatRoute.findFirst({ where: { id, ...LISTED(ownerId) } });
-    if (!row) throw new NotFoundException(FEISHU_CHAT_NOT_FOUND_MESSAGE);
+    if (!row) throw new NotFoundException(humanErrorBody(FEISHU_CHAT_NOT_FOUND_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.CHAT_NOT_FOUND));
     if (row.source === 'OPEN_ACCESS'
       && (dto.permissionMode !== undefined || dto.allowedOpenIds !== undefined
         || dto.maxConcurrentSessions !== undefined || dto.sessionsPerDay !== undefined)) {
-      throw new BadRequestException(FEISHU_CHAT_USES_APP_SETTINGS_MESSAGE);
+      throw new BadRequestException(
+        humanErrorBody(FEISHU_CHAT_USES_APP_SETTINGS_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.CHAT_USES_APP_SETTINGS),
+      );
     }
     if (dto.enabled === true && !row.enabled && row.disabledReason === 'BOT_REMOVED') {
-      throw new ConflictException({ code: FEISHU_CHAT_BOT_REMOVED, message: FEISHU_CHAT_BOT_REMOVED_MESSAGE });
+      throw new ConflictException(
+        withErrorKey(
+          { code: FEISHU_CHAT_BOT_REMOVED, message: FEISHU_CHAT_BOT_REMOVED_MESSAGE },
+          FEISHU_REFUSAL_ERROR_KEYS[FEISHU_CHAT_BOT_REMOVED],
+        ),
+      );
     }
     const switching = dto.enabled === undefined || dto.enabled === row.enabled ? {} : dto.enabled
       ? { enabled: true, disabledReason: null }
@@ -414,7 +439,7 @@ export class FeishuChatRouteService {
         ...(dto.sessionsPerDay !== undefined ? { sessionsPerDay: dto.sessionsPerDay } : {}),
       },
     });
-    if (count === 0) throw new NotFoundException(FEISHU_CHAT_NOT_FOUND_MESSAGE);
+    if (count === 0) throw new NotFoundException(humanErrorBody(FEISHU_CHAT_NOT_FOUND_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.CHAT_NOT_FOUND));
     this.logger.log(`account ${ownerId} changed Feishu group route ${id}`);
     return this.presentOne(await this.prisma.feishuChatRoute.findUniqueOrThrow({ where: { id } }));
   }
@@ -426,7 +451,7 @@ export class FeishuChatRouteService {
   /** `DELETE /integrations/feishu/chats/:id` (owner channel): the group is no longer connected. */
   async remove(ownerId: string, id: string): Promise<{ removed: true }> {
     const { count } = await this.prisma.feishuChatRoute.deleteMany({ where: { id, ownerId } });
-    if (count === 0) throw new NotFoundException(FEISHU_CHAT_NOT_FOUND_MESSAGE);
+    if (count === 0) throw new NotFoundException(humanErrorBody(FEISHU_CHAT_NOT_FOUND_MESSAGE, FEISHU_REFUSAL_ERROR_KEYS.CHAT_NOT_FOUND));
     this.logger.log(`account ${ownerId} removed Feishu group route ${id}`);
     return { removed: true };
   }

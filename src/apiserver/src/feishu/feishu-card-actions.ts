@@ -3,35 +3,42 @@ import { FeishuTransport } from '../push/feishu-transport';
 import { hiddenWork } from '../auth/work-visibility';
 import { PrismaService } from '../prisma/prisma.service';
 import { SessionsService } from '../sessions/sessions.service';
-import type { QuestionAnswers } from '@orbit/shared';
+import type { QuestionAnswers, UiLanguage } from '@orbit/shared';
+import { uiTranslator } from '../common/ui-language';
 import { approvalClass, FEISHU_CARD_ACTIONS, parseQuestionField, questionsOf, type FeishuCard } from './cards/feishu-cards';
+import { resolveFeishuLocale } from './feishu-locale';
 import { FeishuOutbound } from './feishu-outbound';
 import { feishuMemberOf, feishuViewerOf } from './feishu-member';
 import { classify, FeishuRouter, type FeishuActor, type InboundEvent } from './feishu-router';
 
-/** What a click is answered with in Feishu (§7.4). English, as every word the bot sends (CLAUDE.md §5). */
-export const FEISHU_CARD_REPLIES = {
-  allowed: 'Allowed.',
-  denied: 'Denied.',
-  /** The owner's answers to the agent's question went to it (§7.2). */
-  answered: 'Answer sent.',
-  /** A submitted question form that leaves a question with neither a pick nor typed text. */
-  incomplete: 'Answer every question, then submit.',
-  /** Answering a question needs the question on the card, which only FULL draws (§6.4, §7.2). */
-  questionHidden: 'This question is answered in Orbit. Open it in Orbit to answer.',
-  /** The approval was answered elsewhere, its turn ended, or it is no longer there (§7.4). */
-  stale: 'Already answered in Orbit.',
-  /** `approvalsInFeishu` is off (§7.2): the card is answered in Orbit. */
-  off: 'Answering approvals in Feishu is turned off. Open it in Orbit to answer.',
-  /** "Always allow" widens a standing grant, which stays in the app (§7.2, decision 1). */
-  remember: '"Always allow" is not available in Feishu. Open it in Orbit to choose it.',
-  /** In a team, a click on a card sent to another member (docs/team-design.md §8.2): forwarded, or in a group. */
-  notYours: 'This card was sent to someone else, so it was not answered.',
-  /** In a team, a click by the member the card was sent to, once it waits for another (docs/team-design.md §5). */
-  handedOver: 'Someone else is in charge of this now, so it was not answered.',
-  /** Anything else on a card: Orbit's own confirmation cards, owner items (§7.2). */
-  openInOrbit: 'Answer this in Orbit.',
-} as const;
+/** What a click is answered with in Feishu (§7.4), localized for `locale`. */
+export function feishuCardReplies(locale: UiLanguage = 'en') {
+  const { t } = uiTranslator(locale);
+  return {
+    allowed: t('server.feishuCardAllowed'),
+    denied: t('server.feishuCardDenied'),
+    /** The owner's answers to the agent's question went to it (§7.2). */
+    answered: t('server.feishuCardAnswered'),
+    /** A submitted question form that leaves a question with neither a pick nor typed text. */
+    incomplete: t('server.feishuCardIncomplete'),
+    /** Answering a question needs the question on the card, which only FULL draws (§6.4, §7.2). */
+    questionHidden: t('server.feishuCardQuestionHidden'),
+    /** The approval was answered elsewhere, its turn ended, or it is no longer there (§7.4). */
+    stale: t('server.feishuCardStale'),
+    /** `approvalsInFeishu` is off (§7.2): the card is answered in Orbit. */
+    off: t('server.feishuCardOff'),
+    /** "Always allow" widens a standing grant, which stays in the app (§7.2, decision 1). */
+    remember: t('server.feishuCardRemember'),
+    /** In a team, a click on a card sent to another member (docs/team-design.md §8.2): forwarded, or in a group. */
+    notYours: 'This card was sent to someone else, so it was not answered.',
+    /** In a team, a click by the member the card was sent to, once it waits for another (docs/team-design.md §5). */
+    handedOver: 'Someone else is in charge of this now, so it was not answered.',
+    /** Anything else on a card: Orbit's own confirmation cards, owner items (§7.2). */
+    openInOrbit: t('server.feishuCardOpenInOrbit'),
+  };
+}
+
+export const FEISHU_CARD_REPLIES = feishuCardReplies('en');
 
 /** A card callback's synchronous answer, as Feishu takes it: a toast, and the card to draw in place of the clicked one. */
 export interface FeishuCardAnswer {
@@ -137,32 +144,34 @@ export class FeishuCardActions implements OnModuleInit {
   }
 
   /** The owner's click on a card, answered. */
-  async answer(event: InboundEvent, actor: FeishuActor): Promise<FeishuCardAnswer> {
+  async answer(event: InboundEvent, actor: FeishuActor, locale?: UiLanguage): Promise<FeishuCardAnswer> {
     const click = clickOf(event.payload);
     const action = str(click.value.action);
     const approvalId = str(click.value.approvalId);
     const messageId = actor.credential.messageId;
+    const app = await this.prisma.feishuApp.findUnique({
+      where: { appId: event.appId },
+      select: { approvalsInFeishu: true, messageDetail: true, platform: true },
+    });
+    const resolvedLocale = locale ?? (await resolveFeishuLocale(this.prisma, actor.actorId, app?.platform));
+    const replies = feishuCardReplies(resolvedLocale);
     if (asksToRemember(click)) {
       this.logger.log(`feishu event ${event.eventId} of app ${event.appId}: a click asking to always allow, refused`);
-      return { toast: { type: 'error', content: FEISHU_CARD_REPLIES.remember } };
+      return { toast: { type: 'error', content: replies.remember } };
     }
     const answering = action === FEISHU_CARD_ACTIONS.answer;
     if ((action !== FEISHU_CARD_ACTIONS.allow && action !== FEISHU_CARD_ACTIONS.deny && !answering) || !approvalId) {
-      return { toast: { type: 'info', content: FEISHU_CARD_REPLIES.openInOrbit } };
+      return { toast: { type: 'info', content: replies.openInOrbit } };
     }
-    const app = await this.prisma.feishuApp.findUnique({
-      where: { appId: event.appId },
-      select: { approvalsInFeishu: true, messageDetail: true },
-    });
-    if (!app?.approvalsInFeishu) return { toast: { type: 'info', content: FEISHU_CARD_REPLIES.off } };
+    if (!app?.approvalsInFeishu) return { toast: { type: 'info', content: replies.off } };
     if (actor.actorId !== actor.ownerId) {
       const sent = await this.prisma.feishuMessage.count({
         where: { appId: event.appId, ownerId: actor.ownerId, messageId: messageId ?? '', receiveId: actor.credential.openId },
       });
-      if (sent === 0) return { toast: { type: 'error', content: FEISHU_CARD_REPLIES.notYours } };
+      if (sent === 0) return { toast: { type: 'error', content: replies.notYours } };
     }
     // The question is on the card only in FULL (§6.4), so only there is it answered on the card (§7.2).
-    if (answering && app.messageDetail !== 'FULL') return { toast: { type: 'info', content: FEISHU_CARD_REPLIES.questionHidden } };
+    if (answering && app.messageDetail !== 'FULL') return { toast: { type: 'info', content: replies.questionHidden } };
 
     // Only this account's approval: another account's is answered exactly as one that does not exist.
     const approval = await this.prisma.approval.findFirst({
@@ -175,10 +184,10 @@ export class FeishuCardActions implements OnModuleInit {
     }
     // Allow once and Deny answer a tool permission; the form answers the agent's question; nothing answers the rest.
     if (approval && approvalClass(approval.toolName) !== (answering ? 'question' : 'tool')) {
-      return { toast: { type: 'info', content: FEISHU_CARD_REPLIES.openInOrbit } };
+      return { toast: { type: 'info', content: replies.openInOrbit } };
     }
     const answers = answering && approval ? answersFromForm(approval.input, click.formValue) : null;
-    if (answering && approval && !answers) return { toast: { type: 'error', content: FEISHU_CARD_REPLIES.incomplete } };
+    if (answering && approval && !answers) return { toast: { type: 'error', content: replies.incomplete } };
     const behavior = answering || action === FEISHU_CARD_ACTIONS.allow ? 'allow' : 'deny';
     let decided = false;
     if (approval) {
@@ -207,10 +216,10 @@ export class FeishuCardActions implements OnModuleInit {
     this.logger.log(
       `feishu event ${event.eventId} of app ${event.appId}: the owner's ${what} ${decided ? 'was recorded' : 'found the approval already answered'}`,
     );
-    const done = answering ? FEISHU_CARD_REPLIES.answered : behavior === 'allow' ? FEISHU_CARD_REPLIES.allowed : FEISHU_CARD_REPLIES.denied;
+    const done = answering ? replies.answered : behavior === 'allow' ? replies.allowed : replies.denied;
     const toast: FeishuCardAnswer['toast'] = decided
       ? { type: 'success', content: done }
-      : { type: 'info', content: FEISHU_CARD_REPLIES.stale };
+      : { type: 'info', content: replies.stale };
     const card = messageId ? await this.drawCard(actor, messageId, approval?.sessionId ?? null) : null;
     return card ? { toast, card: { type: 'raw', data: card } } : { toast };
   }

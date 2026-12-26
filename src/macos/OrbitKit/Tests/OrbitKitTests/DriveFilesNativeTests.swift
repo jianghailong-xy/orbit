@@ -50,9 +50,28 @@ final class DriveFilesNativeTests: XCTestCase {
             if let read = try? String(contentsOf: candidate, encoding: .utf8) { pill = read; break }
             dir = dir.deletingLastPathComponent()
         }
-        XCTAssertTrue(pill.contains("'Drive full · uploads stopped'"))
-        XCTAssertTrue(pill.contains("`Drive ${s.quotaPercent}% full`"))
-        XCTAssertTrue(pill.contains("`Drive storage ${s.storePercent ?? 90}% full`"))
+        XCTAssertTrue(pill.contains("'drive.storageFullPill'"))
+        XCTAssertTrue(pill.contains("'drive.storageQuotaPercentPill'"))
+        XCTAssertTrue(pill.contains("'drive.storageStorePercentPill'"))
+
+        for locale in [UiLanguage.en, UiLanguage.zhHans] {
+            let l10n = OrbitL10n(locale)
+            XCTAssertEqual(
+                DriveLogic.storageAlert(DriveUsage(totalBytes: 10, driveBytes: 100, trashBytes: 0, otherBytes: 0,
+                                                   quotaBytes: 100), l10n: l10n),
+                .init(text: l10n.t(OrbitL10n.Drive.storageFullPill), full: true)
+            )
+            XCTAssertEqual(
+                DriveLogic.storageAlert(DriveUsage(totalBytes: 10, driveBytes: 92, trashBytes: 0, otherBytes: 0,
+                                                   quotaBytes: 100), l10n: l10n),
+                .init(text: l10n.t(OrbitL10n.Drive.storageQuotaPercentPill, ["percent": .number(92)]), full: false)
+            )
+            XCTAssertEqual(
+                DriveLogic.storageAlert(DriveUsage(totalBytes: 10, driveBytes: 1, trashBytes: 0, otherBytes: 0,
+                                                   storeUsedBytes: 91, storeQuotaBytes: 100), l10n: l10n),
+                .init(text: l10n.t(OrbitL10n.Drive.storageStorePercentPill, ["percent": .number(91)]), full: false)
+            )
+        }
     }
 
     func testSortKeepsFoldersOnTopAndFlipsOnTheSameKey() {

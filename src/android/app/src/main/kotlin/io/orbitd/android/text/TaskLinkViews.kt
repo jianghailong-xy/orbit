@@ -25,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.core.cards.SpanWords
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.TaskLinkCopy.Glyph
 import io.orbitd.android.text.TaskLinkCopy.Tone
 import io.orbitd.android.ui.LocalOrbitColors
@@ -73,14 +76,15 @@ private fun Modifier.opens(ref: TaskLinkRef, open: (String) -> Unit) = clickable
 @Composable
 private fun RunPress(cards: TaskLinkCards, ref: TaskLinkRef, task: TaskLinkPreview, failed: (String?) -> Unit) {
     if (!cards.canRun || !TaskLinkCopy.startable(task)) return
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     val busy = ref.id in cards.starting
-    TextButton(onClick = { failed(null); scope.launch { failed(cards.run(ref)) } }, enabled = !busy,
+    TextButton(onClick = { failed(null); scope.launch { failed(cards.run(ref, l10n)) } }, enabled = !busy,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.heightIn(min = 32.dp).testTag("task-link-run")) {
         if (busy) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
         else Icon(painterResource(if (task.status == "FAILED") R.drawable.ic_refresh else R.drawable.ic_play), null, Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
-        Text(TaskLinkCopy.runLabel(task), style = MaterialTheme.typography.labelMedium)
+        Text(TaskLinkCopy.runLabel(task, l10n), style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -99,6 +103,7 @@ private fun Registered(cards: TaskLinkCards, refs: List<TaskLinkRef>) {
  * the project, the facts and the time under the title. */
 @Composable
 fun TaskLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     if (ref.kind == "project") { ProjectLinkCard(ref, open, modifier); return }
     val cards = LocalTaskLinkCards.current ?: return
     Registered(cards, listOf(ref))
@@ -117,14 +122,14 @@ fun TaskLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier = 
             TaskLinkCards.Unavailable, is TaskLinkCards.ReadyProject -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(glyphGap)) {
                     StateGlyph(Glyph.EMPTY, muted)
-                    Text(TaskLinkCopy.NOT_AVAILABLE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Text(TaskLinkCopy.notAvailable(l10n), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
                 }
-                Text(TaskLinkCopy.UNAVAILABLE_REASON, Modifier.padding(start = glyphSize + glyphGap), style = MaterialTheme.typography.bodySmall,
+                Text(TaskLinkCopy.unavailableReason(l10n), Modifier.padding(start = glyphSize + glyphGap), style = MaterialTheme.typography.bodySmall,
                     color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             is TaskLinkCards.Ready -> {
                 val task = answer.task
-                val state = TaskLinkCopy.state(task)
+                val state = TaskLinkCopy.state(task, l10n)
                 val tone = toneColor(state.tone)
                 var failure by remember(ref.id) { mutableStateOf<String?>(null) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(glyphGap)) {
@@ -134,7 +139,7 @@ fun TaskLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier = 
                     RunPress(cards, ref, task) { failure = it }
                     Text(state.word, style = MaterialTheme.typography.labelMedium, color = tone, maxLines = 1)
                 }
-                Text(TaskLinkCopy.cardLine(task, TaskLinkCopy.time(task)), Modifier.padding(start = glyphSize + glyphGap),
+                Text(TaskLinkCopy.cardLine(task, TaskLinkCopy.time(task, l10n = l10n), l10n), Modifier.padding(start = glyphSize + glyphGap),
                     style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 RunFailure(failure, Modifier.padding(start = glyphSize + glyphGap))
             }
@@ -146,6 +151,7 @@ fun TaskLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier = 
  * row per task — glyph, title over facts, and the state's word over the time. */
 @Composable
 fun TaskLinkList(refs: List<TaskLinkRef>, open: (String) -> Unit, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     val cards = LocalTaskLinkCards.current ?: return
     Registered(cards, refs)
     val answers = refs.map { cards.answer(it.id) }
@@ -160,7 +166,7 @@ fun TaskLinkList(refs: List<TaskLinkRef>, open: (String) -> Unit, modifier: Modi
                 Text(shared, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             } else Spacer(Modifier.weight(1f))
-            Text(TaskLinkCopy.taskCount(refs.size), style = MaterialTheme.typography.labelMedium, color = muted)
+            Text(TaskLinkCopy.taskCount(refs.size, l10n), style = MaterialTheme.typography.labelMedium, color = muted)
         }
         refs.forEachIndexed { index, ref ->
             HorizontalDivider(color = line, thickness = 0.5.dp)
@@ -178,6 +184,7 @@ private fun TaskLinkRow(
     open: (String) -> Unit,
     showChevron: Boolean = false,
 ) {
+    val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var failure by remember(ref.id) { mutableStateOf<String?>(null) }
     Row(Modifier.fillMaxWidth().opens(ref, open).padding(horizontal = 12.dp, vertical = 8.dp).testTag("task-link-row"),
@@ -189,14 +196,14 @@ private fun TaskLinkRow(
             when {
                 answer == null -> { SkeletonBar(0.7f); SkeletonBar(0.4f) }
                 task == null -> {
-                    Text(TaskLinkCopy.NOT_AVAILABLE, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-                    Text(TaskLinkCopy.UNAVAILABLE_REASON, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
+                    Text(TaskLinkCopy.notAvailable(l10n), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    Text(TaskLinkCopy.unavailableReason(l10n), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
                 else -> {
                     Text(task.title.ifBlank { ref.reference.substringAfter(':') }, style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(TaskLinkCopy.rowLine(task, shared), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
+                    Text(TaskLinkCopy.rowLine(task, shared, l10n), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                     RunFailure(failure)
                 }
@@ -205,7 +212,7 @@ private fun TaskLinkRow(
         if (task != null) RunPress(cards, ref, task) { failure = it }
         if (task != null && state != null) Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(state.word, style = MaterialTheme.typography.labelMedium, color = toneColor(state.tone), maxLines = 1)
-            TaskLinkCopy.time(task)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
+            TaskLinkCopy.time(task, l10n = l10n)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
         }
         if (showChevron && task != null) {
             Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(11.dp), tint = muted)
@@ -232,6 +239,7 @@ fun UnifiedCreateToolCard(
     modifier: Modifier = Modifier,
     detailContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
+    val l10n = LocalOrbitL10n.current
     val cards = LocalTaskLinkCards.current ?: return
     Registered(cards, refs)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -251,10 +259,10 @@ fun UnifiedCreateToolCard(
             val answers = refs.map { cards.answer(it.id) }
             val loadedTasks = answers.map { (it as? TaskLinkCards.Ready)?.task }
             val shared = TaskLinkCopy.sharedProject(loadedTasks)
-            val agg = TaskLinkCopy.batchAggregate(loadedTasks, refs.size)
+            val agg = TaskLinkCopy.batchAggregate(loadedTasks, refs.size, l10n)
             val metaText = listOfNotNull(
                 shared,
-                TaskLinkCopy.taskCount(refs.size),
+                TaskLinkCopy.taskCount(refs.size, l10n),
                 agg?.doneSummary ?: batchSummary?.takeIf { agg == null && it.isNotEmpty() },
             ).joinToString(TaskLinkCopy.SEPARATOR)
             CreateCardHeader(
@@ -287,7 +295,7 @@ fun UnifiedCreateToolCard(
             if (ref.kind == "project") {
                 val project = (answer as? TaskLinkCards.ReadyProject)?.project
                 val loading = answer == null
-                val title = project?.title?.ifBlank { ref.reference.substringAfter(':') } ?: fallbackTitle ?: TaskLinkCopy.NOT_AVAILABLE
+                val title = project?.title?.ifBlank { ref.reference.substringAfter(':') } ?: fallbackTitle ?: TaskLinkCopy.notAvailable(l10n)
                 val clickable = project != null || loading
                 CreateCardHeader(
                     label = label,
@@ -300,11 +308,11 @@ fun UnifiedCreateToolCard(
                         when {
                             loading -> SkeletonBar(0.55f)
                             project != null -> {
-                                val time = project.coordinatorAt?.let { io.orbitd.android.tasks.TaskTime.relative(it) }
-                                Text(TaskLinkCopy.projectHeaderFacts(project, time), style = MaterialTheme.typography.bodySmall,
+                                val time = project.coordinatorAt?.let { io.orbitd.android.tasks.TaskTime.relative(it) }?.let { SpanWords.ago(it, l10n) }
+                                Text(TaskLinkCopy.projectHeaderFacts(project, time, l10n), style = MaterialTheme.typography.bodySmall,
                                     color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            else -> Text(TaskLinkCopy.UNAVAILABLE_REASON, style = MaterialTheme.typography.bodySmall,
+                            else -> Text(TaskLinkCopy.unavailableReason(l10n), style = MaterialTheme.typography.bodySmall,
                                 color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     },
@@ -318,7 +326,7 @@ fun UnifiedCreateToolCard(
                                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 120.dp))
                                 }
                             }
-                            !loading && project == null -> Text(TaskLinkCopy.NOT_AVAILABLE, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1)
+                            !loading && project == null -> Text(TaskLinkCopy.notAvailable(l10n), style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1)
                         }
                     },
                 )
@@ -332,13 +340,13 @@ fun UnifiedCreateToolCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(12.dp), tint = amber)
-                        Text(TaskLinkCopy.stalled(project.ready), style = MaterialTheme.typography.bodySmall, color = amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(TaskLinkCopy.stalled(project.ready, l10n), style = MaterialTheme.typography.bodySmall, color = amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             } else {
                 val task = (answer as? TaskLinkCards.Ready)?.task
                 val loading = answer == null
-                val title = task?.title?.ifBlank { ref.reference.substringAfter(':') } ?: fallbackTitle ?: TaskLinkCopy.NOT_AVAILABLE
+                val title = task?.title?.ifBlank { ref.reference.substringAfter(':') } ?: fallbackTitle ?: TaskLinkCopy.notAvailable(l10n)
                 val clickable = task != null || loading
                 var failure by remember(ref.id) { mutableStateOf<String?>(null) }
                 CreateCardHeader(
@@ -351,9 +359,9 @@ fun UnifiedCreateToolCard(
                     meta = {
                         when {
                             loading -> SkeletonBar(0.55f)
-                            task != null -> Text(TaskLinkCopy.cardLine(task, TaskLinkCopy.time(task)),
+                            task != null -> Text(TaskLinkCopy.cardLine(task, TaskLinkCopy.time(task, l10n = l10n), l10n),
                                 style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            else -> Text(TaskLinkCopy.UNAVAILABLE_REASON, style = MaterialTheme.typography.bodySmall,
+                            else -> Text(TaskLinkCopy.unavailableReason(l10n), style = MaterialTheme.typography.bodySmall,
                                 color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     },
@@ -361,12 +369,12 @@ fun UnifiedCreateToolCard(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (task != null) {
                                 RunPress(cards, ref, task) { failure = it }
-                                val state = TaskLinkCopy.state(task)
+                                val state = TaskLinkCopy.state(task, l10n)
                                 val color = toneColor(state.tone)
                                 StateGlyph(state.glyph, color)
                                 Text(state.word, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
                             } else if (!loading) {
-                                Text(TaskLinkCopy.NOT_AVAILABLE, style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1)
+                                Text(TaskLinkCopy.notAvailable(l10n), style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1)
                             }
                         }
                     },
@@ -395,10 +403,11 @@ private fun CreateCardHeader(
     meta: @Composable () -> Unit,
     trailing: @Composable () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val toggleModifier = if (hasDetail) {
         Modifier
-            .clickable(onClickLabel = if (expanded) "Hide details" else "Show details", role = Role.Button, onClick = onToggle)
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .clickable(onClickLabel = l10n.t(if (expanded) Sessions.approvalCoordinatorHideDetails else Sessions.approvalShowDetails), role = Role.Button, onClick = onToggle)
+            .semantics { stateDescription = l10n.t(if (expanded) Sessions.trayExpanded else Sessions.trayCollapsed) }
     } else Modifier
     Row(
         Modifier
@@ -471,6 +480,7 @@ private fun CreateCardTitleRow(title: String, clickable: Boolean, onClick: () ->
  * nothing running, and the coordinator under a rule. */
 @Composable
 fun ProjectLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     val cards = LocalTaskLinkCards.current ?: return
     Registered(cards, listOf(ref))
     val answer = cards.answer(ref.id)
@@ -486,26 +496,26 @@ fun ProjectLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier
                 contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_project), null, Modifier.size(12.dp), tint = tint)
             }
-            Text(TaskLinkCopy.PROJECT, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = muted, maxLines = 1)
+            Text(TaskLinkCopy.project(l10n), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = muted, maxLines = 1)
         }
         when {
             answer == null -> { SkeletonBar(0.78f); SkeletonBar(0.46f) }
             project == null -> {
-                Text(TaskLinkCopy.NOT_AVAILABLE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = muted)
-                Text(TaskLinkCopy.UNAVAILABLE_REASON, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
+                Text(TaskLinkCopy.notAvailable(l10n), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = muted)
+                Text(TaskLinkCopy.unavailableReason(l10n), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
             }
             else -> {
                 Text(project.title.ifBlank { ref.reference.substringAfter(':') }, style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 ProjectMeter(project)
-                Text(TaskLinkCopy.progressLine(project), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
+                Text(TaskLinkCopy.progressLine(project, l10n), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
                     overflow = TextOverflow.Ellipsis)
                 if (project.stalled) {
                     val amber = LocalOrbitColors.current.needsYou
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(12.dp), tint = amber)
-                        Text(TaskLinkCopy.stalled(project.ready), style = MaterialTheme.typography.bodySmall, color = amber, maxLines = 1,
+                        Text(TaskLinkCopy.stalled(project.ready, l10n), style = MaterialTheme.typography.bodySmall, color = amber, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -513,10 +523,10 @@ fun ProjectLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier
                     HorizontalDivider(Modifier.padding(top = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(painterResource(R.drawable.ic_chat), null, Modifier.size(12.dp), tint = muted)
-                        Text(TaskLinkCopy.coordinatorLine(word), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                        Text(TaskLinkCopy.coordinatorLine(word, l10n), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         project.coordinatorAt?.let { io.orbitd.android.tasks.TaskTime.relative(it) }?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1)
+                            Text(SpanWords.ago(it, l10n), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1)
                         }
                         Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(10.dp), tint = muted)
                     }

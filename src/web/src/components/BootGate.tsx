@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useMatch } from 'react-router-dom';
+import { useI18n } from '../lib/locale';
 import { getToken } from '../api';
 import { routeId } from '../lib/idCodec';
 import { servesPublicHome } from '../lib/publicHome';
@@ -158,6 +159,7 @@ export function AppBoundary({ children }: { children: React.ReactNode }) {
  * refetches and later in-app navigations never bring the splash back.
  */
 export function BootGate({ children }: { children: React.ReactNode }) {
+  const { ready: localeReady } = useI18n();
   const loc = useLocation();
   const sessionMatch = useMatch('/sessions/:id');
   // Two patterns, one meaning: `agents` is the pre-rename URL people still have bookmarked.
@@ -333,7 +335,7 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   // A signed-out visitor's page (the sign-in page) has nothing of the account's to read.
   const pageReads = gated && hasToken;
   const firstReadsLanded = useFirstReadsLanded(booted && pageReads);
-  const revealed = timedOut || (booted && (firstReadsLanded || !pageReads) && (!waitsForChat || chatOnScreen));
+  const revealed = localeReady && (timedOut || (booted && (firstReadsLanded || !pageReads) && (!waitsForChat || chatOnScreen)));
   // The page's reads, and on a session reload the chat, are milestones too, so the bar doesn't sit full while they load.
   const pageMilestones = (pageReads ? 1 : 0) + (pageReads && deep?.kind === 'session' ? 1 : 0);
   const reached = settled + (pageReads && firstReadsLanded ? 1 : 0) +
@@ -363,8 +365,12 @@ export function BootGate({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(t);
   }, [gated]);
 
+  const didReveal = useRef(false);
   useEffect(() => {
-    if (revealed) finishBoot();
+    if (revealed && !didReveal.current) {
+      didReveal.current = true;
+      finishBoot();
+    }
   }, [revealed]);
 
   if (!booted) return null;

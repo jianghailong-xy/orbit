@@ -27,9 +27,9 @@ import Foundation
 /// The request half of the same contract is `docs/session-message-routing-contract.md`, which the
 /// apiserver holds up with `sessions/resume-routes-to-current-run.pg.spec.ts`.
 ///
-/// The visible strings are the web client's, word for word: `src/web/src/lib/taskRunHandoff.ts`
-/// declares them as constants for exactly this reason, and `TaskRunHandoffCopyParityTests` reads
-/// that file so neither end can be re-worded alone.
+/// The visible strings are the web client's catalog keys (`projects.taskRun…`), which
+/// `src/web/src/lib/taskRunHandoff.ts` reads too, and `TaskRunHandoffCopyParityTests` reads that file
+/// so neither end can change a key alone.
 ///
 /// One deliberate difference from the web file, and it is plumbing rather than copy: an action
 /// carries the run's **id** and not a URL. A browser navigates by href; this client routes with
@@ -39,38 +39,83 @@ public enum TaskRunHandoff {
 
     // MARK: the words
 
+    /// The words in one language, by the catalog keys the web reads (`projects.taskRun…`).
+    public struct Words: Sendable {
+        private let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        /// 2.1: the message was delivered, to the run that has the task rather than the one it was
+        /// sent in.
+        public var handedOverTitle: String { l10n.t(OrbitL10n.Projects.taskRunHandedOverTitle) }
+        public var handedOverBody: String { l10n.t(OrbitL10n.Projects.taskRunHandedOverBody) }
+        /// 2.4, and the Run button: the task is taken, and waiting is not what fixes it.
+        public var heldTitle: String { l10n.t(OrbitL10n.Projects.taskRunHeldTitle) }
+        public var heldBody: String { l10n.t(OrbitL10n.Projects.taskRunHeldBody) }
+        /// 2.3: the run in the way is on its way out, so this settles itself in a moment.
+        public var endingTitle: String { l10n.t(OrbitL10n.Projects.taskRunEndingTitle) }
+        public var endingBody: String { l10n.t(OrbitL10n.Projects.taskRunEndingBody) }
+        public var pinTitle: String { l10n.t(OrbitL10n.Projects.taskRunPinTitle) }
+        public var switchTitle: String { l10n.t(OrbitL10n.Projects.taskRunSwitchTitle) }
+        public var openTheRun: String { l10n.t(OrbitL10n.Projects.taskRunOpenRun) }
+        public var clearThePin: String { l10n.t(OrbitL10n.Projects.taskRunClearPin) }
+        public var stopAndContinue: String { l10n.t(OrbitL10n.Projects.taskRunStopAndContinue) }
+        public var keepItRunning: String { l10n.t(OrbitL10n.Projects.taskRunKeepRunning) }
+        public var runEntryLabel: String { l10n.t(OrbitL10n.Projects.taskRunRun) }
+        public var retryEntryLabel: String { l10n.t(OrbitL10n.Common.retry) }
+        public var openRunEntryHint: String { l10n.t(OrbitL10n.Projects.taskRunOpenHint) }
+        /// The run the "Sent to the run" notice opens.
+        public var workingSession: String { l10n.t(OrbitL10n.Projects.taskRunWorkingSession) }
+        /// A Run that could not start, when the refusal is none this file reads.
+        public var startFailed: String { l10n.t(OrbitL10n.Projects.taskRunStartFailed) }
+
+        func pinBody(pinned: String?, running: String?) -> String {
+            l10n.t(OrbitL10n.Projects.taskRunPinBody,
+                   ["pinned": .text(pinned ?? l10n.t(OrbitL10n.Projects.taskRunAnotherProvider)),
+                    "running": .text(running ?? l10n.t(OrbitL10n.Projects.taskRunDifferentOne))])
+        }
+
+        func switchBody(running: String?, requested: String?) -> String {
+            l10n.t(OrbitL10n.Projects.taskRunSwitchBody,
+                   ["running": .text(running ?? l10n.t(OrbitL10n.Projects.taskRunAnotherProvider)),
+                    "requested": .text(requested ?? l10n.t(OrbitL10n.Projects.taskRunPickedOne))])
+        }
+
+        func switchNote(from: String, to: String, liveRun: Bool) -> String {
+            liveRun
+                ? l10n.t(OrbitL10n.Projects.taskRunSwitchNoteLive, ["from": .text(from), "to": .text(to)])
+                : l10n.t(OrbitL10n.Projects.taskRunSwitchNoteNext, ["to": .text(to)])
+        }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
+
     /// 2.1: the message was delivered, to the run that has the task rather than the one it was
     /// sent in.
-    public static let handedOverTitle = "Sent to the run working on this task"
-    public static let handedOverBody =
-        "This session was replaced by a newer run, so your message went there."
+    public static let handedOverTitle = en.handedOverTitle
+    public static let handedOverBody = en.handedOverBody
 
     /// 2.4, and the Run button: the task is taken, and waiting is not what fixes it.
-    public static let heldTitle = "A newer run has this task"
-    public static let heldBody =
-        "Another run is working on this task, so this one cannot take it. Open the run that has it "
-        + "and carry on there."
+    public static let heldTitle = en.heldTitle
+    public static let heldBody = en.heldBody
 
     /// 2.3: the run in the way is on its way out, so this settles itself in a moment.
-    public static let endingTitle = "That run is stopping"
-    public static let endingBody =
-        "The run working on this task is on its way out. Nothing is lost — this goes through as "
-        + "soon as it lets go."
+    public static let endingTitle = en.endingTitle
+    public static let endingBody = en.endingBody
 
-    public static let pinTitle = "This task is pinned to a different provider"
+    public static let pinTitle = en.pinTitle
 
-    public static let switchTitle = "Stop the run that is going?"
+    public static let switchTitle = en.switchTitle
 
-    public static let openTheRun = "Open the run"
-    public static let clearThePin = "Clear the task's pin"
-    public static let stopAndContinue = "Stop it and continue"
-    public static let keepItRunning = "Keep it running"
+    public static let openTheRun = en.openTheRun
+    public static let clearThePin = en.clearThePin
+    public static let stopAndContinue = en.stopAndContinue
+    public static let keepItRunning = en.keepItRunning
 
     /// The two entries a task offers when nothing of it is going — unchanged, and named here so the
     /// third one is chosen against them in one place.
-    public static let runEntryLabel = "Run"
-    public static let retryEntryLabel = "Retry"
-    public static let openRunEntryHint = "A run of this task is going — open it"
+    public static let runEntryLabel = en.runEntryLabel
+    public static let retryEntryLabel = en.retryEntryLabel
+    public static let openRunEntryHint = en.openRunEntryHint
 
     /// How long to hold a message whose holder is letting go. The server's own
     /// `TASK_RUN_RETRY_AFTER_SECONDS`; a resend before that meets the same answer. Web's
@@ -153,7 +198,7 @@ public enum TaskRunHandoff {
     // MARK: reading one
 
     /// The refusal as structure, or nil when this build has no words for it.
-    public static func readConflict(_ error: Error) -> Conflict? {
+    public static func readConflict(_ error: Error, l10n: OrbitL10n = OrbitL10n(.en)) -> Conflict? {
         guard case APIError.http(let status, let rawBody) = error, status == 409,
               let raw = rawBody, let data = raw.data(using: .utf8),
               let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -162,45 +207,40 @@ public enum TaskRunHandoff {
 
         let sessionID = string(body, "conflictingSessionId")
         let taskID = string(body, "taskId")
+        let words = Words(l10n)
+        let openRun = Action(kind: .openRun, label: words.openTheRun, sessionID: sessionID)
 
         switch code {
         case "TASK_ALREADY_RUNNING":
             // A run that is letting go frees the task by itself, so this end waits rather than
             // asking the reader to do anything — the message is still in hand and has lost nothing.
             if body["conflictingSessionEnding"] as? Bool == true {
-                return Conflict(kind: .ending, title: endingTitle, body: endingBody,
+                return Conflict(kind: .ending, title: words.endingTitle, body: words.endingBody,
                                 sessionID: sessionID, taskID: taskID,
-                                actions: [openRun(sessionID)], resendAfter: resendAfter)
+                                actions: [openRun], resendAfter: resendAfter)
             }
-            return Conflict(kind: .held, title: heldTitle, body: heldBody,
-                            sessionID: sessionID, taskID: taskID, actions: [openRun(sessionID)])
+            return Conflict(kind: .held, title: words.heldTitle, body: words.heldBody,
+                            sessionID: sessionID, taskID: taskID, actions: [openRun])
 
         case "TASK_RUN_PIN_CONFLICT":
             // The providers are the one part of the server's sentence worth keeping: they are what
             // the reader is choosing between, and neither of them is an id.
-            let pinned = string(body, "pinnedTo") ?? "another provider"
-            let running = string(body, "runningOn") ?? "a different one"
             return Conflict(
-                kind: .pin, title: pinTitle,
-                body: "This task is pinned to \(pinned), and the run working on it is on "
-                    + "\(running). A run keeps its provider for its whole life, so \(pinned) "
-                    + "starts with the next one.",
+                kind: .pin, title: words.pinTitle,
+                body: words.pinBody(pinned: string(body, "pinnedTo"), running: string(body, "runningOn")),
                 sessionID: sessionID, taskID: taskID,
-                actions: [openRun(sessionID), Action(kind: .clearPin, label: clearThePin)])
+                actions: [openRun, Action(kind: .clearPin, label: words.clearThePin)])
 
         case "TASK_RUN_PROVIDER_SWITCH_CONFIRMATION_REQUIRED":
-            let running = string(body, "runningProvider") ?? "another provider"
-            let requested = string(body, "requestedProvider") ?? "the one you picked"
             let asked = body["confirm"] as? [String: Any]
             let confirm = zip(string(asked, "field"), string(asked, "value")).map(Confirm.init)
             return Conflict(
-                kind: .confirmSwitch, title: switchTitle,
-                body: "This task is being worked on \(running). A run keeps its provider for its "
-                    + "whole life, so continuing on \(requested) means stopping that one first — "
-                    + "its branch and worktree are kept.",
+                kind: .confirmSwitch, title: words.switchTitle,
+                body: words.switchBody(running: string(body, "runningProvider"),
+                                       requested: string(body, "requestedProvider")),
                 sessionID: sessionID, taskID: taskID,
-                actions: [Action(kind: .stopAndContinue, label: stopAndContinue),
-                          Action(kind: .keepRunning, label: keepItRunning)],
+                actions: [Action(kind: .stopAndContinue, label: words.stopAndContinue),
+                          Action(kind: .keepRunning, label: words.keepItRunning)],
                 confirm: confirm)
 
         default:
@@ -208,10 +248,6 @@ public enum TaskRunHandoff {
             // The caller shows the server's own sentence.
             return nil
         }
-    }
-
-    private static func openRun(_ sessionID: String?) -> Action {
-        Action(kind: .openRun, label: openTheRun, sessionID: sessionID)
     }
 
     /// A non-empty string field, or nil — an empty id is the same absence as a missing one, and
@@ -233,11 +269,11 @@ public enum TaskRunHandoff {
     /// Not a second server answer — nothing new was learned — but this end's own account of a
     /// holder that did not let go. It keeps the run it named, so the way out is the same one press
     /// it always was, and drops the promise the `ending` wording makes.
-    public static func stillHeldAfterWaiting(_ conflict: Conflict) -> Conflict {
+    public static func stillHeldAfterWaiting(_ conflict: Conflict, l10n: OrbitL10n = OrbitL10n(.en)) -> Conflict {
         var settled = conflict
         settled.kind = .held
-        settled.title = heldTitle
-        settled.body = heldBody
+        settled.title = Words(l10n).heldTitle
+        settled.body = Words(l10n).heldBody
         settled.resendAfter = nil
         return settled
     }
@@ -270,11 +306,10 @@ public enum TaskRunHandoff {
     /// message is the next turn. Nil when there is nothing to say, which includes picking what is
     /// already running: that is not a switch. Said by the credentials' names, with "uses": the
     /// session's engine stays, only the credential moves (web `providerSwitchNote`).
-    public static func providerSwitchNote(from: String?, to: String, liveRun: Bool) -> String? {
+    public static func providerSwitchNote(from: String?, to: String, liveRun: Bool,
+                                          l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let from, !from.isEmpty, !to.isEmpty, from != to else { return nil }
-        return liveRun
-            ? "The turn in flight finishes on \(from). Your next one uses \(to)."
-            : "Your next message uses \(to)."
+        return Words(l10n).switchNote(from: from, to: to, liveRun: liveRun)
     }
 
     // MARK: the entry a task offers
@@ -304,14 +339,15 @@ public enum TaskRunHandoff {
     ///
     /// A caller that carries the task's sessions gets the run to route to; a list row, which
     /// carries the flags but no session, gets the same entry without one rather than a guess.
-    public static func entry(for task: TaskItem) -> Entry {
-        let busy = (task.sessions ?? []).first { $0.status == .running || $0.status == .pending }
+    public static func entry(for task: TaskItem, l10n: OrbitL10n = OrbitL10n(.en)) -> Entry {
+        let words = Words(l10n)
+        let busy = TaskDetailLogic.liveRun(task)
         if task.running == true || task.queued == true || busy != nil {
-            return Entry(kind: .openRun, label: openTheRun, hint: openRunEntryHint,
+            return Entry(kind: .openRun, label: words.openTheRun, hint: words.openRunEntryHint,
                          sessionID: busy?.id)
         }
         return task.status == .failed
-            ? Entry(kind: .retry, label: retryEntryLabel, hint: retryEntryLabel, sessionID: nil)
-            : Entry(kind: .run, label: runEntryLabel, hint: runEntryLabel, sessionID: nil)
+            ? Entry(kind: .retry, label: words.retryEntryLabel, hint: words.retryEntryLabel, sessionID: nil)
+            : Entry(kind: .run, label: words.runEntryLabel, hint: words.runEntryLabel, sessionID: nil)
     }
 }

@@ -34,6 +34,7 @@ extension AppModel {
             .map { RecentSessionsSnapshot.Workspace(id: $0.id, name: $0.name,
                                                     offline: agents?.runnerIsOffline($0.runnerId) ?? false) }
         let currentSessions = sessions
+        let language = resolvedUiLanguage
         let previous = lastShareSnapshot
         shareSnapshotTask?.cancel()
         // Coalesce startup bursts (launch snapshot, workspace load, first Open fetch) and run the
@@ -41,7 +42,7 @@ extension AppModel {
         shareSnapshotTask = Task.detached(priority: .utility) { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
-            let snapshot = RecentSessionsSnapshot.from(sessions: currentSessions, workspaces: workspaces)
+            let snapshot = RecentSessionsSnapshot.from(sessions: currentSessions, workspaces: workspaces, uiLanguage: language)
             guard snapshot != previous else { return }
             try? RecentSessionsSnapshotStore(root: root).save(snapshot)
             await MainActor.run { [weak self] in
@@ -158,8 +159,9 @@ extension AppModel {
             }
             inbox.delete(claimed)
             let count = claimed.entry.items.count
-            let message = gone ? ShareCopy.targetGone
-                : (count == 0 ? ShareCopy.textAdded : ShareCopy.filesAdded(count))
+            let l10n = self?.l10n ?? OrbitL10n(.en)
+            let message = gone ? l10n.t(OrbitL10n.Common.shareTargetGone)
+                : (count == 0 ? l10n.t(OrbitL10n.Common.shareTextAdded) : ShareCopy.filesAdded(count, l10n: l10n))
             self?.showToast(message)
         }
     }

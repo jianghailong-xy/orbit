@@ -3,17 +3,19 @@ import { SESSION_FAILURE_MARKS, type SessionFailureMark, type SessionFailureMark
 import { useId, type CSSProperties, type ReactNode } from 'react';
 import {
   SESSION_MARKS,
-  SESSION_ROW_ICON_TIPS,
   sessionCreatedTasksCount,
   sessionCreatedTasksProgress,
   sessionCreatedTasksProgressTip,
   sessionCreatedTasksTip,
+  sessionMarkWord,
+  sessionRowIconTip,
   type SessionCreatedTasksProgress,
   type SessionCreatedTasksActive,
   type SessionDisplayState,
   type SessionMark,
   type SessionRowIcon,
 } from '../lib/sessionDisplay';
+import { useLocale } from '../lib/locale';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
@@ -124,14 +126,15 @@ const ROW_ICON: Record<SessionRowIcon, ReactNode> = {
 /** A list row's title-line icons (lib/sessionDisplay sessionRowIcons), beside the guests icon: each a glyph whose tip
  *  says what it means, red for Failed (a failure nobody is retrying) and grey otherwise. */
 export function SessionRowIcons({ icons }: { icons: readonly SessionRowIcon[] }) {
+  const { t } = useLocale();
   return (
     <>
       {icons.map((icon) => (
-        <Tooltip key={icon} content={SESSION_ROW_ICON_TIPS[icon]} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip key={icon} content={sessionRowIconTip(icon, t)} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span
             className={`session-row-icon${icon === 'FAILED' ? ' tone-red' : ''}`}
             data-icon={icon}
-            aria-label={SESSION_ROW_ICON_TIPS[icon]}
+            aria-label={sessionRowIconTip(icon, t)}
           >
             {svg(ROW_ICON[icon], 12)}
           </span>
@@ -147,10 +150,11 @@ export function SessionRowIcons({ icons }: { icons: readonly SessionRowIcon[] })
  *  run, wait, are open and failed. From a control plane that sends no tallies, the Tasks strip's checkbox and the
  *  in-flight count (docs/mocks/session-row-running-tasks). Nothing once every task has finished. */
 export function SessionCreatedTasksIcon({ active }: { active: SessionCreatedTasksActive | null | undefined }) {
+  const { t } = useLocale();
   const count = sessionCreatedTasksCount(active);
   const progress = sessionCreatedTasksProgress(active);
   if (!active || (progress === null && count === null)) return null;
-  const tip = progress ? sessionCreatedTasksProgressTip(active, progress) : sessionCreatedTasksTip(active);
+  const tip = progress ? sessionCreatedTasksProgressTip(active, progress, t) : sessionCreatedTasksTip(active, t);
   // Grey while nothing runs or waits in the queue: blue keeps meaning work in flight (docs/mocks/session-row-task-idle, D2).
   const idle = progress !== null && progress.inFlight === 0;
   return (
@@ -242,16 +246,18 @@ function CreatedTasksRing({ progress, running }: { progress: SessionCreatedTasks
 
 /** The list row's "Needs you" — its hand and its word — for the conversation's top capsule, which says the same fact. */
 export function NeedsYouWord({ className }: { className: string }) {
+  const { t } = useLocale();
   return (
     <span className={className}>
       {svg(MARK_ICON.NEEDS_YOU, 14)}
-      {SESSION_MARKS.NEEDS_YOU.word}
+      {sessionMarkWord('NEEDS_YOU', t)}
     </span>
   );
 }
 
 /** The marks after the state word, in the order given. `max` (a narrow row) draws the first ones and "+N" for the rest. */
 export function SessionMarkChips({ marks, max }: { marks: readonly SessionMark[] | null; max?: number }) {
+  const { t } = useLocale();
   if (!marks || marks.length === 0) return null;
   const shown = max ? marks.slice(0, max) : marks;
   const more = max && marks.length > max ? marks.length - max : 0;
@@ -260,7 +266,7 @@ export function SessionMarkChips({ marks, max }: { marks: readonly SessionMark[]
       {shown.map((mark) => (
         <span key={mark} className={`session-mark tone-${SESSION_MARKS[mark].tone}`} data-mark={mark}>
           {svg(markIcon(mark), 11)}
-          <span className="session-mark-word">{SESSION_MARKS[mark].word}</span>
+          <span className="session-mark-word">{sessionMarkWord(mark, t)}</span>
         </span>
       ))}
       {more > 0 && <span className="session-mark is-more">+{more}</span>}

@@ -15,6 +15,7 @@ import OrbitKit
 /// `SessionWatchStrip` says the same words (`WatchStripCopyParityTests`,
 /// `src/shared/src/watch-strip.fixture.json`).
 struct WatchingCardStack: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     /// In a phone's conversation, the pages this card opens are pushed over it (see `opensPagesOverConsole`).
     @Environment(\.opensPagesOverConsole) private var overConsole
@@ -60,7 +61,7 @@ struct WatchingCardStack: View {
         HStack(spacing: 8) {
             Image(systemName: "eye").font(.orbitMeta).foregroundStyle(.secondary)
             if let target = summary.lineTarget {
-                Text(WatchProjection.stripLabel)
+                Text(l10n.t(WatchProjection.stripLabel))
                     .font(.orbitLabel.weight(.semibold))
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -73,17 +74,17 @@ struct WatchingCardStack: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 TargetStanding(target: target).fixedSize()
             } else {
-                Text(WatchProjection.stripLabel)
+                Text(l10n.t(WatchProjection.stripLabel))
                     .font(.orbitLabel.weight(.semibold))
                     .lineLimit(1)
                     .layoutPriority(1)
-                Text(summary.lineTargetWord)
+                Text(summary.lineTargetWord(l10n: l10n))
                     .font(.orbitMeta)
                     .foregroundStyle(.tint)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 // The sentence is what the line is for: when it grows, what the wait needs yields.
-                countText(summary.lineParts)
+                countText(summary.lineParts(l10n: l10n))
                     .font(.orbitMeta)
                     .lineLimit(1)
                     .layoutPriority(1)
@@ -98,7 +99,7 @@ struct WatchingCardStack: View {
         .onTapGesture { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityHint(open ? "Hides what this session waits on" : "Shows what this session waits on")
+        .accessibilityHint(l10n.t(open ? OrbitL10n.Projects.watchStripHidesHint : OrbitL10n.Projects.watchStripShowsHint))
     }
 
     /// Tasks created here's sentence, secondary, with its failed part red (`CreatedTasksCard`).
@@ -139,7 +140,7 @@ struct WatchingCardStack: View {
     /// One watch: its stale reminder when nobody is checking it, and its targets.
     private func watchBlock(_ watch: Watch, now: Date) -> some View {
         VStack(spacing: 0) {
-            if let stale = WatchProjection.stripStaleLine(for: watch, now: now) {
+            if let stale = WatchProjection.stripStaleLine(for: watch, now: now, l10n: l10n) {
                 Text(stale)
                     .font(.orbitMeta)
                     .foregroundStyle(.orange)
@@ -177,7 +178,7 @@ struct WatchingCardStack: View {
         }
         .buttonStyle(.plain)
         .disabled(route(for: target) == nil)
-        .accessibilityHint("Opens it")
+        .accessibilityHint(l10n.t(OrbitL10n.Projects.watchTargetOpensIt))
     }
 
     // MARK: - the ways out
@@ -203,7 +204,7 @@ struct WatchingCardStack: View {
     private func name(_ target: WatchTarget) -> String {
         WatchProjection.targetTitle(kind: target.targetKind,
                                     id: target.targetResourceId,
-                                    name: target.targetTitle ?? targetName(target, model: model))
+                                    name: target.targetTitle ?? targetName(target, model: model), l10n: l10n)
     }
 }
 
@@ -222,12 +223,13 @@ private func targetName(_ target: WatchTarget, model: AppModel) -> String? {
 /// colour the task list, Tasks created here and the Orbit link card give it — and a session's glyph
 /// for its run state, as its header draws it. Nothing when the watch carries no standing for it.
 private struct TargetStanding: View {
+    @Environment(\.l10n) private var l10n
     let target: WatchTarget
 
     var body: some View {
-        if let pill = WatchProjection.stripPill(target) {
+        if let pill = WatchProjection.stripPill(target, l10n: l10n) {
             TaskStatusPill(pill: pill)
-        } else if let glyph = WatchProjection.stripGlyph(target) {
+        } else if let glyph = WatchProjection.stripGlyph(target, l10n: l10n) {
             SessionStatusPill(glyph: glyph)
         }
     }

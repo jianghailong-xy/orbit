@@ -2,8 +2,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 // Through the package's own entry: what the clients import is the thing under test.
+import { messages } from './i18n/generated/zh-Hans';
 import {
+  createTranslator,
   MANAGED_RUNNER_COPY,
+  MANAGED_RUNNER_COPY_KEYS,
   MANAGED_RUNNER_HOME,
   MANAGED_RUNNER_ROW_TONE,
   MANAGED_RUNNER_UNAVAILABLE,
@@ -226,3 +229,18 @@ describe('a resize in the display', () => {
   });
 });
 
+describe('in Chinese', () => {
+  const zh = createTranslator('zh-Hans', messages).t;
+  it('draws every state in the words of the catalog, and a server sentence as it was sent', () => {
+    for (const { status, display } of fixture.states) {
+      const drawn = managedRunnerDisplay(status, zh);
+      expect(drawn?.kind).toBe(display?.kind);
+      if (!drawn || !display) continue;
+      expect(drawn.title, display.title).not.toBe(display.title);
+      expect(drawn.title).toMatch(/\p{Script=Han}/u);
+      // A detail the server sent is kept verbatim, whatever it says.
+      if (drawn.detail !== status.reason?.message && display.detail === MANAGED_RUNNER_COPY.detail[drawn.kind]) expect(drawn.detail).toMatch(/\p{Script=Han}/u);
+    }
+    expect(zh(MANAGED_RUNNER_COPY_KEYS.entry.register)).not.toBe(MANAGED_RUNNER_COPY.entry.register);
+  });
+});

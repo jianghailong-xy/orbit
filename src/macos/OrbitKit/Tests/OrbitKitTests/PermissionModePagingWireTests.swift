@@ -104,12 +104,15 @@ final class PermissionModePagingWireTests: XCTestCase {
         // each said by the correction's own line.
         let lines = PermissionModeLine.lines(held.changes, facts: ModeFacts(intent: .auto), actual: "auto")
         XCTAssertEqual(lines.count, held.changes.count - 53)
-        let cards = lines.map { DeliveredDecisionCard(kind: .permissionModeLine($0), placement: .at($0.at)) }
+        let cards = lines.map {
+            DeliveredDecisionCard(kind: .permissionModeLine($0),
+                                  placement: .afterSeq(.seq(1), at: $0.at))
+        }
         XCTAssertEqual(Set(cards.map(\.id)).count, cards.count, "one row each")
         // One message older than every change: each change's row follows it, in the order the changes were recorded.
         var state = TranscriptState()
         let opened = try XCTUnwrap(held.changes.first?.at)
-        state.items = [.user(UserBubble(id: "message", text: "Toggle the flag", ts: opened, pending: false, queued: false))]
+        state.items = [.user(UserBubble(id: "message", text: "Toggle the flag", ts: opened, pending: false, queued: false, seq: 1))]
         let rows = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false,
                                         showWorkingIndicator: false, decisionCards: cards)
         XCTAssertEqual(rows.map(\.id), ["message"] + cards.map(\.id) + ["transcript-bottom"])

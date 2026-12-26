@@ -85,6 +85,7 @@ struct CodexPoolPageView: View {
     var now: Date = Date()
     /// A login or key an account refused: the provider's words, the next trial and Check again (contract §4).
     var health = AccountHealthRows()
+    @Environment(\.l10n) private var l10n
 
     @State private var sheet: CodexPoolSheet?
     @State private var signingOut: CodexLogin?
@@ -146,20 +147,20 @@ struct CodexPoolPageView: View {
                     ProviderMark(provider: "codex", size: 30)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {
-                            Text(CodexPoolPage.title)
+                            Text(CodexPoolPage.title(l10n))
                                 .font(.headline)
                             if page.people {
-                                PoolChip(text: CodexPoolPage.sharedChip, brand: true)
+                                PoolChip(text: CodexPoolPage.sharedChip(l10n), brand: true)
                             }
                         }
-                        (Text(page.who).bold() + Text(page.subtitleRest))
+                        (Text(page.who(l10n)).bold() + Text(page.subtitleRest(l10n)))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 4)
                 if let adding = page.adding {
-                    WideButton(title: page.addLabel) { add(adding) }
+                    WideButton(title: page.addLabel(l10n)) { add(adding) }
                 }
             }
             .listRowBackground(Color.clear)
@@ -172,7 +173,7 @@ struct CodexPoolPageView: View {
     /// run on, under them.
     private var accountsSection: some View {
         Section {
-            if let note = page.emptyNote {
+            if let note = page.emptyNote(l10n) {
                 Text(note)
                     .foregroundStyle(.secondary)
             }
@@ -180,10 +181,10 @@ struct CodexPoolPageView: View {
                 memberRow(member)
             }
         } header: {
-            PoolSectionHeader(title: CodexPoolPage.accountsHeader, count: page.accountsCount,
-                              trailing: ProviderPools.headline(pool, now: now), reading: ProviderPools.headGauge(pool, now: now))
+            PoolSectionHeader(title: CodexPoolPage.accountsHeader(l10n), count: page.accountsCount,
+                              trailing: ProviderPools.headline(pool, now: now, l10n: l10n), reading: ProviderPools.headGauge(pool, now: now, l10n: l10n))
         } footer: {
-            Text(page.howSentence + " Paused accounts are skipped for everyone in this pool.")
+            Text(page.howSentence(l10n) + " " + l10n.t(OrbitL10n.Settings.poolPausedSkippedFooter))
         }
     }
 
@@ -208,20 +209,20 @@ struct CodexPoolPageView: View {
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if canSignOut {
                     Button(role: .destructive) { signingOut = login } label: {
-                        Label(CodexLoginPool.signOut, systemImage: "rectangle.portrait.and.arrow.right")
+                        Label(CodexLoginPool.signOut(l10n), systemImage: "rectangle.portrait.and.arrow.right")
                     }
                 }
             }
             // On the row that asks — its own Sign out control and the swipe both raise this — so the
             // panel opens against it rather than at the top of the page.
-            .orbitConfirmation(CodexLoginPool.signOutTitle,
+            .orbitConfirmation({ CodexLoginPool.signOutTitle($0, l10n: l10n) },
                                isPresented: asked($signingOut), presenting: signingOut) { login in
-                Button(CodexLoginPool.signOut, role: .destructive) {
-                    run(done: CodexLoginPool.signedOut(login)) { await accountActions?.signOut(login) }
+                Button(CodexLoginPool.signOut(l10n), role: .destructive) {
+                    run(done: CodexLoginPool.signedOut(login, l10n: l10n)) { await accountActions?.signOut(login) }
                 }
-                Button(CodexSignIn.cancel, role: .cancel) {}
+                Button(CodexSignIn.cancel(l10n), role: .cancel) {}
             } message: { _ in
-                Text(CodexLoginPool.signOutNote(pool))
+                Text(CodexLoginPool.signOutNote(pool, l10n: l10n))
             }
         } else if let key = member.key, let access = page.access {
             VStack(alignment: .leading, spacing: 10) {
@@ -236,35 +237,35 @@ struct CodexPoolPageView: View {
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if SharedPoolPage.canRemove(key, in: access) {
                     Button(role: .destructive) { removingKey = key } label: {
-                        Label(SharedPoolPage.remove, systemImage: "trash")
+                        Label(SharedPoolPage.remove(l10n), systemImage: "trash")
                     }
                 }
                 if SharedPoolPage.canSwitch(key) {
                     Button {
                         run { await accessActions?.switchKey(key, !key.enabled) }
                     } label: {
-                        Label(key.enabled ? SharedPoolPage.disableKey : SharedPoolPage.enableKey,
+                        Label(key.enabled ? SharedPoolPage.disableKey(l10n) : SharedPoolPage.enableKey(l10n),
                               systemImage: key.enabled ? "pause.circle" : "play.circle")
                     }
                     .tint(.gray)
                 }
             }
             // On the key's own row, whose swipe raises it.
-            .orbitConfirmation(SharedPoolPage.removeKeyTitle,
+            .orbitConfirmation({ SharedPoolPage.removeKeyTitle($0, l10n: l10n) },
                                isPresented: asked($removingKey), presenting: removingKey) { key in
-                Button(SharedPoolPage.remove, role: .destructive) {
-                    run(done: SharedPoolPage.removedKey(key)) { await accessActions?.removeKey(key) }
+                Button(SharedPoolPage.remove(l10n), role: .destructive) {
+                    run(done: SharedPoolPage.removedKey(key, l10n: l10n)) { await accessActions?.removeKey(key) }
                 }
-                Button(AddPoolKey.cancel, role: .cancel) {}
+                Button(AddPoolKey.cancel(l10n), role: .cancel) {}
             } message: { _ in
-                Text(SharedPoolPage.removeKeyNote)
+                Text(SharedPoolPage.removeKeyNote(l10n))
             }
         }
     }
 
     private func pauseControls(_ member: PoolMember, canManage: Bool) -> some View {
         AccountPauseControls(name: member.label, pausedUntil: member.pausedUntil,
-                             scope: page.people ? "Pool account · Paused for everyone in this pool" : "Pool account · This pool",
+                             scope: page.people ? l10n.t(OrbitL10n.Projects.runnerPoolPauseScopeShared) : l10n.t(OrbitL10n.Projects.runnerPoolPauseScope),
                              windows: member.planUsage?.rows ?? [], canManage: canManage && pause != nil) { minutes in
             await pause?(member, minutes)
         }
@@ -286,45 +287,45 @@ struct CodexPoolPageView: View {
         Section {
             if card.showsMode {
                 VStack(alignment: .leading, spacing: 8) {
-                    Picker(WhoCanUseIt.header, selection: mode(card)) {
+                    Picker(WhoCanUseIt.header(l10n), selection: mode(card)) {
                         ForEach(WhoCanUseIt.Mode.allCases, id: \.self) { mode in
-                            Text(mode.label).tag(mode)
+                            Text(mode.label(l10n)).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    Text(card.modeHint)
+                    Text(card.modeHint(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 4)
                 // The switch that asks: flipping it to Just me raises this, so it opens against the
                 // control rather than at the top of the page.
-                .orbitConfirmation(page.access.map(JustMine.title) ?? "", isPresented: $confirmingJustMine) {
-                    Button(JustMine.confirm, role: .destructive) {
+                .orbitConfirmation(page.access.map { JustMine.title($0, l10n: l10n) } ?? "", isPresented: $confirmingJustMine) {
+                    Button(JustMine.confirm(l10n), role: .destructive) {
                         run { await accessActions?.keepToSelf() }
                     }
-                    Button(AddPoolKey.cancel, role: .cancel) {}
+                    Button(AddPoolKey.cancel(l10n), role: .cancel) {}
                 } message: {
                     if let access = page.access {
-                        Text(JustMine.cost(access, accounts: page.accounts))
+                        Text(JustMine.cost(access, accounts: page.accounts, l10n: l10n))
                     }
                 }
             }
             ForEach(card.rows) { person in
-                PoolPersonRow(person: person, pool: card.pool, line: card.line(person),
+                PoolPersonRow(person: person, pool: card.pool, line: card.line(person, l10n: l10n),
                               share: card.ran ? SharedPoolPage.share(person, in: card.pool) : nil)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if card.manages(person) {
                             Button(role: .destructive) { removingPerson = person } label: {
-                                Label(SharedPoolPage.removeFromPool, systemImage: "person.badge.minus")
+                                Label(SharedPoolPage.removeFromPool(l10n), systemImage: "person.badge.minus")
                             }
                             if card.offersRoles {
                                 Button {
                                     let role: SharedPoolRole = person.role == .admin ? .member : .admin
                                     run { await accessActions?.setRole(person, role) }
                                 } label: {
-                                    Label(person.role == .admin ? SharedPoolPage.makeMember : SharedPoolPage.makeAdmin,
+                                    Label(person.role == .admin ? SharedPoolPage.makeMember(l10n) : SharedPoolPage.makeAdmin(l10n),
                                           systemImage: person.role == .admin ? "person" : "person.badge.key")
                                 }
                                 .tint(.gray)
@@ -333,34 +334,34 @@ struct CodexPoolPageView: View {
                     }
                     // On the person's row, whose swipe raises it.
                     .orbitConfirmation({ person in
-                        page.access.map { SharedPoolPage.removePersonTitle(person, in: $0) } ?? ""
+                        page.access.map { SharedPoolPage.removePersonTitle(person, in: $0, l10n: l10n) } ?? ""
                     }, isPresented: asked($removingPerson), presenting: removingPerson) { person in
-                        Button(SharedPoolPage.remove, role: .destructive) {
+                        Button(SharedPoolPage.remove(l10n), role: .destructive) {
                             run { await accessActions?.removePerson(person) }
                         }
-                        Button(AddPoolKey.cancel, role: .cancel) {}
+                        Button(AddPoolKey.cancel(l10n), role: .cancel) {}
                     } message: { _ in
-                        Text(SharedPoolPage.removePersonNote)
+                        Text(SharedPoolPage.removePersonNote(l10n))
                     }
             }
             if card.addsPeople {
                 Button { sheet = .share } label: {
-                    Label(WhoCanUseIt.addPeople, systemImage: "person.badge.plus")
+                    Label(WhoCanUseIt.addPeople(l10n), systemImage: "person.badge.plus")
                 }
             }
         } header: {
-            PoolSectionHeader(title: WhoCanUseIt.header, count: card.count, trailing: card.note)
+            PoolSectionHeader(title: WhoCanUseIt.header(l10n), count: card.count, trailing: card.note(l10n))
         }
         if card.showsRule {
             Section {
-                Toggle(WhoCanUseIt.ruleTitle, isOn: Binding(
+                Toggle(WhoCanUseIt.ruleTitle(l10n), isOn: Binding(
                     get: { membersCanAdd ?? card.pool.membersCanAdd },
                     set: { value in
                         membersCanAdd = value
                         setRule(UpdateSharedPoolRequest(membersCanAdd: value))
                     }))
                 // The accounts' own rule, beside the keys' (migration 0371).
-                Toggle(WhoCanUseIt.ruleAccountsTitle, isOn: Binding(
+                Toggle(WhoCanUseIt.ruleAccountsTitle(l10n), isOn: Binding(
                     get: { membersCanAddAccounts ?? card.pool.membersCanAddAccounts },
                     set: { value in
                         membersCanAddAccounts = value
@@ -368,19 +369,19 @@ struct CodexPoolPageView: View {
                     }))
             } footer: {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(WhoCanUseIt.ruleHint)
-                    Text(WhoCanUseIt.ruleAccountsHint)
+                    Text(WhoCanUseIt.ruleHint(l10n))
+                    Text(WhoCanUseIt.ruleAccountsHint(l10n))
                     if card.showsFoot {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Image(systemName: "lock.fill")
                                 .imageScale(.small)
-                            (Text(WhoCanUseIt.footLead).bold() + Text(WhoCanUseIt.footRest))
+                            (Text(WhoCanUseIt.footLead(l10n)).bold() + Text(WhoCanUseIt.footRest(l10n)))
                         }
                     }
                 }
             }
         }
-        if let warning = card.warning {
+        if let warning = card.warning(l10n) {
             Section {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -389,7 +390,7 @@ struct CodexPoolPageView: View {
                         (Text(warning.lead).bold().foregroundStyle(Color.primary) + Text(warning.rest))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
-                        Button(WhoCanUseIt.addAPIKey) { sheet = .addKey }
+                        Button(WhoCanUseIt.addAPIKey(l10n)) { sheet = .addKey }
                             .buttonStyle(.borderedProminent)
                             .buttonBorderShape(.capsule)
                             .controlSize(.small)
@@ -404,21 +405,21 @@ struct CodexPoolPageView: View {
     private var exitSection: some View {
         Section {
             Button(role: .destructive) { confirmingExit = true } label: {
-                Text(page.exitLabel)
+                Text(page.exitLabel(l10n))
                     .frame(maxWidth: .infinity)
             }
-            .orbitConfirmation(page.exitTitle, isPresented: $confirmingExit) {
-                Button(page.exitConfirm, role: .destructive) {
+            .orbitConfirmation(page.exitTitle(l10n), isPresented: $confirmingExit) {
+                Button(page.exitConfirm(l10n), role: .destructive) {
                     run { await exit() }
                 }
-                Button(AddPoolKey.cancel, role: .cancel) {}
+                Button(AddPoolKey.cancel(l10n), role: .cancel) {}
             } message: {
-                Text(page.outNote)
+                Text(page.outNote(l10n))
             }
         } header: {
-            Text(SettingsCopy.dangerZone).foregroundStyle(.red)
+            Text(l10n.t(OrbitL10n.Settings.dangerZone)).foregroundStyle(.red)
         } footer: {
-            Text(page.outNote)
+            Text(page.outNote(l10n))
         }
     }
 
@@ -442,7 +443,7 @@ struct CodexPoolPageView: View {
             if let access = page.access, let accessActions {
                 AddPoolKeySheet(pool: access, replacing: refused) { _, key, _ in
                     let outcome = await accessActions.replaceKey(refused, key)
-                    if case .added = outcome { show(AddPoolKey.replaced(refused, in: access)) }
+                    if case .added = outcome { show(AddPoolKey.replaced(refused, in: access, l10n: l10n)) }
                     return outcome
                 }
             }
@@ -516,8 +517,8 @@ struct CodexPoolPageView: View {
 /// Whose sessions a credential of a shared pool runs, said on its owner's page (web's `RunsFor`): since
 /// 2026-10-03 a ChatGPT account runs everybody's as a key does — a rule rather than a setting. The mark and
 /// its words are one unit on the line: where the line wraps, they go to the next one together.
-private func runsFor() -> Text {
-    let words = CodexPoolPage.everyoneHere.replacingOccurrences(of: " ", with: "\u{00A0}")
+private func runsFor(_ l10n: OrbitL10n) -> Text {
+    let words = CodexPoolPage.everyoneHere(l10n).replacingOccurrences(of: " ", with: "\u{00A0}")
     return (Text(Image(systemName: "person.2.fill")) + Text(verbatim: "\u{00A0}")
         + Text(verbatim: words))
         .foregroundStyle(PoolTone.color(.success))
@@ -534,9 +535,10 @@ private struct PoolKeyRow: View {
     /// It says whose sessions it runs: everybody's.
     let tagged: Bool
     let replace: () -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
-        let status = SharedPoolPage.status(key, in: pool)
+        let status = SharedPoolPage.status(key, in: pool, l10n: l10n)
         HStack(alignment: .top, spacing: 12) {
             PoolAvatar(name: key.contributor.name, hex: SharedPoolPage.avatarHex(key.contributor.userId, in: pool))
                 .padding(.top, 2)
@@ -546,28 +548,28 @@ private struct PoolKeyRow: View {
                         .font(.headline)
                         .lineLimit(1)
                     if key.contributor.you {
-                        Text(SharedPoolPage.you)
+                        Text(SharedPoolPage.you(l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                     }
                     if next {
-                        PoolChip(text: SharedPoolPage.nextChip)
+                        PoolChip(text: SharedPoolPage.nextChip(l10n))
                     }
                 }
-                (Text(SharedPoolPage.keyLine(key)) + (tagged ? Text(verbatim: " · ") + runsFor() : Text(verbatim: "")))
+                (Text(SharedPoolPage.keyLine(key)) + (tagged ? Text(verbatim: " · ") + runsFor(l10n) : Text(verbatim: "")))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                 Text(status.label)
                     .font(.orbitListSubtitle)
                     .foregroundStyle(PoolTone.color(status.tone))
-                if let why = SharedPoolPage.invalidReason(key, in: pool) {
+                if let why = SharedPoolPage.invalidReason(key, in: pool, l10n: l10n) {
                     Text(why)
                         .font(.orbitLabel)
                         .foregroundStyle(PoolTone.color(.danger))
                         .padding(.top, 2)
                 }
                 if key.state == .invalid && SharedPoolPage.canReplace(key, in: pool) {
-                    Button(SharedPoolPage.replaceKey, action: replace)
+                    Button(SharedPoolPage.replaceKey(l10n), action: replace)
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
@@ -576,7 +578,7 @@ private struct PoolKeyRow: View {
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 6) {
-                Text(SharedPoolPage.money(key))
+                Text(SharedPoolPage.money(key, l10n: l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
@@ -599,6 +601,7 @@ private struct PoolPersonRow: View {
     let line: WhoCanUseIt.PersonLine
     /// Their share of this month's API key use, 0…100 — nil while nothing has run on the pool's keys.
     let share: Int?
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -609,14 +612,14 @@ private struct PoolPersonRow: View {
                     Text(person.name)
                         .lineLimit(1)
                     if person.you {
-                        Text(SharedPoolPage.you)
+                        Text(SharedPoolPage.you(l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
                     }
                     if person.creator {
-                        PoolChip(text: WhoCanUseIt.ownerChip)
+                        PoolChip(text: WhoCanUseIt.ownerChip(l10n))
                     } else if person.role == .admin {
-                        PoolChip(text: SharedPoolPage.adminChip)
+                        PoolChip(text: SharedPoolPage.adminChip(l10n))
                     }
                 }
                 meta
@@ -659,12 +662,13 @@ private struct AddAccountSheet: View {
 
     @State private var kind = CodexPoolPage.Kind.ID.chatGPT
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    ForEach(CodexPoolPage.kinds(accounts: accounts, mine: mine)) { option in
+                    ForEach(CodexPoolPage.kinds(accounts: accounts, mine: mine, l10n: l10n)) { option in
                         Button { kind = option.id } label: {
                             HStack(alignment: .top, spacing: 12) {
                                 Image(systemName: kind == option.id ? "largecircle.fill.circle" : "circle")
@@ -698,19 +702,19 @@ private struct AddAccountSheet: View {
                     }
                 }
                 Section {
-                    WideButton(title: AddPoolKey.continueLabel) { onContinue(kind) }
+                    WideButton(title: AddPoolKey.continueLabel(l10n)) { onContinue(kind) }
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                 }
             }
-            .navigationTitle(CodexPoolPage.addAccountTitle(pool.label))
+            .navigationTitle(CodexPoolPage.addAccountTitle(pool.label, l10n: l10n))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
                     }
-                    .accessibilityLabel(AddPoolKey.cancel)
+                    .accessibilityLabel(AddPoolKey.cancel(l10n))
                 }
             }
         }
@@ -733,6 +737,7 @@ private struct SharePoolSheet: View {
     @State private var canAdd: Bool
     @State private var sending = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
 
     init(pool: SharedPool, accounts: Int?, share: @escaping ([String], Bool) async -> Void,
          addKeyFirst: @escaping () -> Void) {
@@ -749,7 +754,7 @@ private struct SharePoolSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(SharePool.emailsLabel, text: $typed, axis: .vertical)
+                    TextField(SharePool.emailsLabel(l10n), text: $typed, axis: .vertical)
                         .keyboardType(.emailAddress)
                         .textContentType(.emailAddress)
                         .textInputAutocapitalization(.never)
@@ -757,7 +762,7 @@ private struct SharePoolSheet: View {
                 }
                 if SharePool.empty(pool, accounts: accounts) {
                     Section {
-                        let risk = SharePool.risk(pool, accounts: accounts)
+                        let risk = SharePool.risk(pool, accounts: accounts, l10n: l10n)
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(PoolTone.color(.warning))
@@ -769,11 +774,11 @@ private struct SharePoolSheet: View {
                         .listRowBackground(Color.orange.opacity(0.14))
                     }
                     Section {
-                        WideButton(title: SharePool.addKeyFirst) { addKeyFirst() }
+                        WideButton(title: SharePool.addKeyFirst(l10n)) { addKeyFirst() }
                             .listRowBackground(Color.clear)
                             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                             .listRowSeparator(.hidden)
-                        Button(SharePool.shareAnyway) { send() }
+                        Button(SharePool.shareAnyway(l10n)) { send() }
                             .disabled(emails.isEmpty || sending)
                             .frame(maxWidth: .infinity)
                             .listRowBackground(Color.clear)
@@ -781,30 +786,30 @@ private struct SharePoolSheet: View {
                     }
                 } else {
                     Section {
-                        ForEach(Array(SharePool.facts(pool, accounts: accounts).enumerated()), id: \.offset) { _, fact in
+                        ForEach(Array(SharePool.facts(pool, accounts: accounts, l10n: l10n).enumerated()), id: \.offset) { _, fact in
                             FactText(fact: fact)
                                 .padding(.vertical, 2)
                         }
                     }
                     Section {
-                        Toggle(WhoCanUseIt.ruleTitle, isOn: $canAdd)
+                        Toggle(WhoCanUseIt.ruleTitle(l10n), isOn: $canAdd)
                     }
                     Section {
-                        WideButton(title: SharePool.share, busy: sending) { send() }
+                        WideButton(title: SharePool.share(l10n), busy: sending) { send() }
                             .disabled(emails.isEmpty || sending)
                             .listRowBackground(Color.clear)
                             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     }
                 }
             }
-            .navigationTitle(SharePool.title(pool))
+            .navigationTitle(SharePool.title(pool, l10n: l10n))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark")
                     }
-                    .accessibilityLabel(AddPoolKey.cancel)
+                    .accessibilityLabel(AddPoolKey.cancel(l10n))
                 }
             }
         }
@@ -841,6 +846,7 @@ struct AddPoolKeySheet: View {
     @State private var sending = false
     @State private var failure: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
 
     init(pool: SharedPool, replacing: SharedPoolKey? = nil, step: AddPoolKey.Step? = nil,
          name: String = "", key: String = "", limit: String = "",
@@ -857,14 +863,14 @@ struct AddPoolKeySheet: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle(replacing.map(AddPoolKey.replaceTitle) ?? AddPoolKey.title)
+                .navigationTitle(replacing.map { AddPoolKey.replaceTitle($0, l10n: l10n) } ?? AddPoolKey.title(l10n))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { dismiss() } label: {
                             Image(systemName: "xmark")
                         }
-                        .accessibilityLabel(AddPoolKey.cancel)
+                        .accessibilityLabel(AddPoolKey.cancel(l10n))
                     }
                 }
         }
@@ -891,12 +897,12 @@ struct AddPoolKeySheet: View {
     private var consent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                (Text(AddPoolKey.leadPrefix) + Text(pool.label).bold() + Text("."))
+                (Text(AddPoolKey.leadPrefix(l10n)) + Text(pool.label).bold() + Text("."))
                     .padding(.horizontal, 24)
                     .padding(.top, 6)
                     .padding(.bottom, 12)
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(AddPoolKey.facts(pool).enumerated()), id: \.offset) { index, fact in
+                    ForEach(Array(AddPoolKey.facts(pool, l10n: l10n).enumerated()), id: \.offset) { index, fact in
                         if index > 0 {
                             Divider().padding(.leading, 16)
                         }
@@ -908,7 +914,8 @@ struct AddPoolKeySheet: View {
                 .background(Color(uiColor: .secondarySystemGroupedBackground),
                             in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .padding(.horizontal, 16)
-                (Text("⚠︎ ") + Text(AddPoolKey.risk.lead).bold() + Text(AddPoolKey.risk.rest))
+                let risk = AddPoolKey.risk(l10n)
+                (Text("⚠︎ ") + Text(risk.lead).bold() + Text(risk.rest))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(PoolTone.color(.warning))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -917,10 +924,10 @@ struct AddPoolKeySheet: View {
                     .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
-                WideButton(title: AddPoolKey.continueLabel) { step = .form }
+                WideButton(title: AddPoolKey.continueLabel(l10n)) { step = .form }
                     .padding(.horizontal, 16)
                     .padding(.top, 14)
-                Text(AddPoolKey.consentNext)
+                Text(AddPoolKey.consentNext(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -937,17 +944,17 @@ struct AddPoolKeySheet: View {
     private var form: some View {
         Form {
             Section {
-                Text(replacing.map(AddPoolKey.replaceLead) ?? AddPoolKey.formLead)
+                Text(replacing.map { AddPoolKey.replaceLead($0, l10n: l10n) } ?? AddPoolKey.formLead(l10n))
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
             }
             if replacing == nil {
                 Section {
-                    TextField(AddPoolKey.name, text: $name)
+                    TextField(AddPoolKey.name(l10n), text: $name)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 } header: {
-                    Text(AddPoolKey.name)
+                    Text(AddPoolKey.name(l10n))
                 }
             }
             Section {
@@ -956,12 +963,12 @@ struct AddPoolKeySheet: View {
                     .autocorrectionDisabled()
                     .onChange(of: key) { _, _ in failure = nil }
             } header: {
-                Text(AddPoolKey.key)
+                Text(AddPoolKey.key(l10n))
             } footer: {
                 if let failure {
                     Text(failure).foregroundStyle(PoolTone.color(.danger))
                 } else {
-                    (Text(AddPoolKey.keyHintPrefix) + Text(AddPoolKey.fingerprint(of: key)).bold() + Text(AddPoolKey.keyHintSuffix))
+                    (Text(AddPoolKey.keyHintPrefix(l10n)) + Text(AddPoolKey.fingerprint(of: key)).bold() + Text(AddPoolKey.keyHintSuffix(l10n)))
                 }
             }
             if replacing == nil {
@@ -969,23 +976,23 @@ struct AddPoolKeySheet: View {
                     HStack(spacing: 6) {
                         Text(AddPoolKey.limitPrefix)
                             .foregroundStyle(.secondary)
-                        TextField(AddPoolKey.noLimit, text: $limit)
+                        TextField(AddPoolKey.noLimit(l10n), text: $limit)
                             .keyboardType(.numberPad)
                             .onChange(of: limit) { _, typed in
                                 let digits = AddPoolKey.limitDigits(typed)
                                 if digits != typed { limit = digits }
                             }
-                        Text(AddPoolKey.limitSuffix)
+                        Text(AddPoolKey.limitSuffix(l10n))
                             .foregroundStyle(.secondary)
                     }
                 } header: {
-                    Text(AddPoolKey.limit)
+                    Text(AddPoolKey.limit(l10n))
                 } footer: {
-                    Text(AddPoolKey.limitHint(pool))
+                    Text(AddPoolKey.limitHint(pool, l10n: l10n))
                 }
             }
             Section {
-                WideButton(title: replacing == nil ? AddPoolKey.submit : SharedPoolPage.replaceKey, busy: sending) {
+                WideButton(title: replacing == nil ? AddPoolKey.submit(l10n) : SharedPoolPage.replaceKey(l10n), busy: sending) {
                     send()
                 }
                 .disabled(!canSend || sending)
@@ -1004,9 +1011,9 @@ struct AddPoolKeySheet: View {
                         .font(.title2)
                         .foregroundStyle(PoolTone.color(.success))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(AddPoolKey.doneTitle(label: label, pool: pool))
+                        Text(AddPoolKey.doneTitle(label: label, pool: pool, l10n: l10n))
                             .font(.headline)
-                        (Text(fingerprint).bold() + Text(AddPoolKey.doneDetail))
+                        (Text(fingerprint).bold() + Text(AddPoolKey.doneDetail(l10n)))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                     }
@@ -1017,7 +1024,7 @@ struct AddPoolKeySheet: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(label)
                                 .font(.headline)
-                            Text(AddPoolKey.doneRow(me: me.name, fingerprint: fingerprint))
+                            Text(AddPoolKey.doneRow(me: me.name, fingerprint: fingerprint, l10n: l10n))
                                 .font(.orbitLabel)
                                 .foregroundStyle(.secondary)
                         }
@@ -1027,7 +1034,7 @@ struct AddPoolKeySheet: View {
                     .background(Color(uiColor: .secondarySystemGroupedBackground),
                                 in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                 }
-                WideButton(title: AddPoolKey.done) { dismiss() }
+                WideButton(title: AddPoolKey.done(l10n)) { dismiss() }
             }
             .padding(16)
         }
@@ -1043,18 +1050,18 @@ struct AddPoolKeySheet: View {
                         .font(.title2)
                         .foregroundStyle(PoolTone.color(.warning))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(AddPoolKey.duplicateTitle(pool))
+                        Text(AddPoolKey.duplicateTitle(pool, l10n: l10n))
                             .font(.headline)
-                        Text(AddPoolKey.duplicateDetail(by))
+                        Text(AddPoolKey.duplicateDetail(by, l10n: l10n))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                     }
                 }
-                WideButton(title: AddPoolKey.addAnother) {
+                WideButton(title: AddPoolKey.addAnother(l10n)) {
                     key = ""
                     step = .form
                 }
-                Button(AddPoolKey.close) { dismiss() }
+                Button(AddPoolKey.close(l10n)) { dismiss() }
                     .frame(maxWidth: .infinity)
             }
             .padding(16)
@@ -1092,7 +1099,7 @@ struct AddPoolKeySheet: View {
                 if replacing == nil {
                     step = .duplicate(by)
                 } else {
-                    failure = AddPoolKey.replaceDuplicate(by, pool: pool)
+                    failure = AddPoolKey.replaceDuplicate(by, pool: pool, l10n: l10n)
                 }
             case .refused(let reason):
                 failure = reason
@@ -1135,9 +1142,10 @@ private struct CodexAccountRow: View {
     let now: Date
     let signInAgain: () -> Void
     let signOut: () -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
-        let status = ProviderPools.memberStatus(member, now: now)
+        let status = ProviderPools.memberStatus(member, now: now, l10n: l10n)
         let windows = CodexLoginPool.windows(login, now: now)
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
@@ -1149,25 +1157,25 @@ private struct CodexAccountRow: View {
                             .font(.headline)
                             .lineLimit(1)
                         if next {
-                            PoolChip(text: SharedPoolPage.nextChip)
+                            PoolChip(text: SharedPoolPage.nextChip(l10n))
                         }
                     }
                     (Text(CodexLoginPool.line(login, contributor: contributor))
-                        + (tagged ? Text(verbatim: " · ") + runsFor() : Text(verbatim: "")))
+                        + (tagged ? Text(verbatim: " · ") + runsFor(l10n) : Text(verbatim: "")))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
-                    Text(AccountPause.isPaused(member.pausedUntil, now: now) && login.active ? "Signed in" : status.label)
+                    Text(AccountPause.isPaused(member.pausedUntil, now: now) && login.active ? l10n.t(OrbitL10n.Settings.poolSignedIn) : status.label)
                         .font(.orbitListSubtitle)
                         .foregroundStyle(PoolTone.color(status.tone))
                     if member.state == .signedOut {
                         Text(canSignInAgain
-                            ? CodexLoginPool.signedOutReason
-                            : CodexLoginPool.signedOutReasonNotYours(contributor))
+                            ? CodexLoginPool.signedOutReason(l10n)
+                            : CodexLoginPool.signedOutReasonNotYours(contributor, l10n: l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(PoolTone.color(.danger))
                             .padding(.top, 2)
                         if canSignInAgain {
-                            Button(CodexLoginPool.signInAgain, action: signInAgain)
+                            Button(CodexLoginPool.signInAgain(l10n), action: signInAgain)
                                 .buttonStyle(.borderedProminent)
                                 .buttonBorderShape(.capsule)
                                 .controlSize(.small)
@@ -1188,18 +1196,18 @@ private struct CodexAccountRow: View {
                     }
                     .buttonStyle(.borderless)
                     .tint(Color.secondary)
-                    .accessibilityLabel(CodexLoginPool.signOutLabel(login))
+                    .accessibilityLabel(CodexLoginPool.signOutLabel(login, l10n: l10n))
                 }
             }
             if windows.isEmpty {
-                Text(CodexLoginPool.noQuota)
+                Text(CodexLoginPool.noQuota(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .padding(.leading, 40)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(windows) { row in
-                        CodexWindowRow(row: row, resets: CodexLoginPool.resets(row, now: now))
+                        CodexWindowRow(row: row, resets: CodexLoginPool.resets(row, now: now, l10n: l10n))
                     }
                 }
                 .padding(.leading, 40)
@@ -1212,6 +1220,7 @@ private struct CodexAccountRow: View {
 /// One window of the account's quota: its name and how much of it is used, the gauge across the row,
 /// and when it resets.
 private struct CodexWindowRow: View {
+    @Environment(\.l10n) private var l10n
     let row: PlanUsageRow
     let resets: String?
 
@@ -1219,7 +1228,7 @@ private struct CodexWindowRow: View {
         let tint = row.percent >= 90 ? PoolTone.color(.warning) : Color.accentColor
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text(row.label)
+                Text(ComposerWords(l10n).window(row.label))
                     .font(.orbitLabel.weight(.semibold))
                 Spacer(minLength: 8)
                 Text(verbatim: "\(row.percent)%")
@@ -1268,6 +1277,7 @@ struct CodexSignInSheet: View {
     @State private var copied = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
 
     init(pool: ProviderPool, mine: Bool = true, again: CodexLogin? = nil, actions: CodexPoolActions,
          step: CodexSignIn.Step = .consent) {
@@ -1281,14 +1291,14 @@ struct CodexSignInSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle(CodexSignIn.title)
+                .navigationTitle(CodexSignIn.title(l10n))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button { close() } label: {
                             Image(systemName: "xmark")
                         }
-                        .accessibilityLabel(CodexSignIn.cancel)
+                        .accessibilityLabel(CodexSignIn.cancel(l10n))
                     }
                 }
         }
@@ -1309,15 +1319,15 @@ struct CodexSignInSheet: View {
         case .done(let account, let logins):
             done(account, logins: logins)
         case .expired:
-            ending(icon: "exclamationmark.circle.fill", title: CodexSignIn.expiredTitle,
-                   detail: CodexSignIn.expiredDetail, retry: CodexSignIn.newCode)
+            ending(icon: "exclamationmark.circle.fill", title: CodexSignIn.expiredTitle(l10n),
+                   detail: CodexSignIn.expiredDetail(l10n), retry: CodexSignIn.newCode(l10n))
         case .failed(let reason):
-            ending(icon: "exclamationmark.circle.fill", title: CodexSignIn.failedTitle,
-                   detail: CodexSignIn.sentence(reason), retry: CodexSignIn.tryAgain)
+            ending(icon: "exclamationmark.circle.fill", title: CodexSignIn.failedTitle(l10n),
+                   detail: CodexSignIn.sentence(reason), retry: CodexSignIn.tryAgain(l10n))
         case .duplicate(let email):
             // A new code, for a different account.
-            ending(icon: "exclamationmark.circle.fill", title: CodexSignIn.duplicateTitle(pool),
-                   detail: CodexSignIn.duplicateDetail(email), retry: CodexSignIn.newCode)
+            ending(icon: "exclamationmark.circle.fill", title: CodexSignIn.duplicateTitle(pool, l10n: l10n),
+                   detail: CodexSignIn.duplicateDetail(email, l10n: l10n), retry: CodexSignIn.newCode(l10n))
         }
     }
 
@@ -1339,8 +1349,8 @@ struct CodexSignInSheet: View {
                     .padding(.bottom, 12)
                 VStack(alignment: .leading, spacing: 0) {
                     let facts = addsAnother
-                        ? CodexSignIn.anotherFacts(pool, mine: mine)
-                        : CodexSignIn.facts(pool, mine: mine)
+                        ? CodexSignIn.anotherFacts(pool, mine: mine, l10n: l10n)
+                        : CodexSignIn.facts(pool, mine: mine, l10n: l10n)
                     ForEach(Array(facts.enumerated()), id: \.offset) { index, fact in
                         if index > 0 {
                             Divider().padding(.leading, 16)
@@ -1353,7 +1363,7 @@ struct CodexSignInSheet: View {
                 .background(Color(uiColor: .secondarySystemGroupedBackground),
                             in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .padding(.horizontal, 16)
-                let risk = addsAnother ? CodexSignIn.anotherRisk : CodexSignIn.risk(mine: mine)
+                let risk = addsAnother ? CodexSignIn.anotherRisk(l10n) : CodexSignIn.risk(mine: mine, l10n: l10n)
                 (Text("⚠︎ ") + Text(risk.lead).bold() + Text(risk.rest))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(PoolTone.color(.warning))
@@ -1363,7 +1373,7 @@ struct CodexSignInSheet: View {
                     .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
-                WideButton(title: CodexSignIn.start, busy: starting) { start() }
+                WideButton(title: CodexSignIn.start(l10n), busy: starting) { start() }
                     .disabled(starting)
                     .padding(.horizontal, 16)
                     .padding(.top, 14)
@@ -1377,14 +1387,14 @@ struct CodexSignInSheet: View {
     /// — that account again.
     private var lead: Text {
         if let again {
-            return Text(CodexSignIn.againLeadPrefix(again)) + Text(pool.label).bold()
+            return Text(CodexSignIn.againLeadPrefix(again, l10n: l10n)) + Text(pool.label).bold()
                 + Text(CodexSignIn.againLeadSuffix)
         }
         if addsAnother {
-            return Text(CodexSignIn.anotherLeadPrefix) + Text(pool.label).bold()
-                + Text(CodexSignIn.anotherLeadSuffix(pool))
+            return Text(CodexSignIn.anotherLeadPrefix(l10n)) + Text(pool.label).bold()
+                + Text(CodexSignIn.anotherLeadSuffix(pool, l10n: l10n))
         }
-        return Text(CodexSignIn.leadPrefix) + Text(pool.label).bold() + Text(CodexSignIn.leadSuffix)
+        return Text(CodexSignIn.leadPrefix(l10n)) + Text(pool.label).bold() + Text(CodexSignIn.leadSuffix(l10n))
     }
 
     /// The page to open (and its address), what to do there, the code, and the wait.
@@ -1395,7 +1405,7 @@ struct CodexSignInSheet: View {
                     Button {
                         if let link = URL(string: url) { openURL(link) }
                     } label: {
-                        Label(CodexSignIn.openPage, systemImage: "arrow.up.forward.square")
+                        Label(CodexSignIn.openPage(l10n), systemImage: "arrow.up.forward.square")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
@@ -1421,7 +1431,7 @@ struct CodexSignInSheet: View {
                             .font(.orbitCode)
                             .tracking(2)
                             .foregroundStyle(Color.primary)
-                        Label(copied ? CodexSignIn.copied : CodexSignIn.copyCode,
+                        Label(copied ? CodexSignIn.copied(l10n) : CodexSignIn.copyCode(l10n),
                               systemImage: copied ? "checkmark" : "doc.on.doc")
                             .font(.orbitLabel)
                             .foregroundStyle(Color.accentColor)
@@ -1432,18 +1442,18 @@ struct CodexSignInSheet: View {
                                 in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(CodexSignIn.copyCode)
+                .accessibilityLabel(CodexSignIn.copyCode(l10n))
                 HStack(spacing: 8) {
                     ProgressView()
-                    Text(CodexSignIn.waiting)
+                    Text(CodexSignIn.waiting(l10n))
                         .font(.orbitListSubtitle)
                 }
-                if let expiry = CodexSignIn.expiry(expiresAt) {
+                if let expiry = CodexSignIn.expiry(expiresAt, l10n: l10n) {
                     Text(expiry)
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
-                Button(CodexSignIn.cancel) { close() }
+                Button(CodexSignIn.cancel(l10n)) { close() }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 4)
             }
@@ -1456,9 +1466,9 @@ struct CodexSignInSheet: View {
     /// enter the code.
     private var instruction: Text {
         if let email = again?.email {
-            return Text(CodexSignIn.enterCodeAsPrefix) + Text(email).bold() + Text(CodexSignIn.enterCodeAsSuffix)
+            return Text(CodexSignIn.enterCodeAsPrefix(l10n)) + Text(email).bold() + Text(CodexSignIn.enterCodeAsSuffix(l10n))
         }
-        return Text(CodexSignIn.enterCode)
+        return Text(CodexSignIn.enterCode(l10n))
     }
 
     /// It went in: the account, as the pool now holds it, and how many accounts that makes.
@@ -1470,9 +1480,9 @@ struct CodexSignInSheet: View {
                         .font(.title2)
                         .foregroundStyle(PoolTone.color(.success))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(CodexSignIn.doneTitle(account, pool: pool))
+                        Text(CodexSignIn.doneTitle(account, pool: pool, l10n: l10n))
                             .font(.headline)
-                        Text(CodexSignIn.doneDetail(pool, logins: logins))
+                        Text(CodexSignIn.doneDetail(pool, logins: logins, l10n: l10n))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                     }
@@ -1481,9 +1491,9 @@ struct CodexSignInSheet: View {
                     HStack(spacing: 12) {
                         ProviderMark(provider: "codex", size: 28)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(CodexLoginPool.name(account))
+                            Text(CodexLoginPool.name(account, l10n: l10n))
                                 .font(.headline)
-                            Text(CodexSignIn.doneRow(account))
+                            Text(CodexSignIn.doneRow(account, l10n: l10n))
                                 .font(.orbitLabel)
                                 .foregroundStyle(.secondary)
                         }
@@ -1493,7 +1503,7 @@ struct CodexSignInSheet: View {
                     .background(Color(uiColor: .secondarySystemGroupedBackground),
                                 in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                 }
-                WideButton(title: CodexSignIn.done) { dismiss() }
+                WideButton(title: CodexSignIn.done(l10n)) { dismiss() }
             }
             .padding(16)
         }
@@ -1518,7 +1528,7 @@ struct CodexSignInSheet: View {
                 }
                 WideButton(title: retry, busy: starting) { start() }
                     .disabled(starting)
-                Button(CodexSignIn.close) { close() }
+                Button(CodexSignIn.close(l10n)) { close() }
                     .frame(maxWidth: .infinity)
             }
             .padding(16)
@@ -1564,9 +1574,9 @@ struct CodexSignInSheet: View {
             if Task.isCancelled { return }
             var next: CodexSignIn.Step?
             do {
-                next = CodexSignIn.step(after: try await actions.poll())
+                next = CodexSignIn.step(after: try await actions.poll(), l10n: l10n)
             } catch {
-                next = CodexSignIn.step(afterPollFailure: error)
+                next = CodexSignIn.step(afterPollFailure: error, l10n: l10n)
             }
             if Task.isCancelled { return }
             guard let next else { continue }
@@ -1623,6 +1633,7 @@ struct AccountPoolPageView: View {
     var now: Date = Date()
     /// A member an account refused (a Claude pool member is a key): its line and Check again (contract §4).
     var health = AccountHealthRows()
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         TeamForm {
@@ -1630,9 +1641,9 @@ struct AccountPoolPageView: View {
                 HStack(spacing: 12) {
                     ProviderMark(provider: "claude", size: 30)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(ProviderPools.pageTitle)
+                        Text(ProviderPools.pageTitle(l10n))
                             .font(.headline)
-                        Text(ProviderPools.availability(pool))
+                        Text(ProviderPools.availability(pool, l10n: l10n))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                     }
@@ -1648,7 +1659,7 @@ struct AccountPoolPageView: View {
                         health.row(AccountHealth.block(health.blocks, providerID: member.id), now: now)
                             .padding(.leading, 40)
                         AccountPauseControls(name: member.label, pausedUntil: member.pausedUntil,
-                                             scope: "Pool account · This pool", windows: member.planUsage?.rows ?? [],
+                                             scope: l10n.t(OrbitL10n.Projects.runnerPoolPauseScope), windows: member.planUsage?.rows ?? [],
                                              canManage: pause != nil) { minutes in
                             await pause?(member, minutes)
                         }
@@ -1656,10 +1667,10 @@ struct AccountPoolPageView: View {
                     }
                 }
             } header: {
-                PoolSectionHeader(title: ProviderPools.accountsHeader, trailing: ProviderPools.headline(pool, now: now),
-                                  reading: ProviderPools.headGauge(pool, now: now))
+                PoolSectionHeader(title: ProviderPools.accountsHeader(l10n), trailing: ProviderPools.headline(pool, now: now, l10n: l10n),
+                                  reading: ProviderPools.headGauge(pool, now: now, l10n: l10n))
             } footer: {
-                Text(ProviderPools.accountsFooter + " " + ProvidersOverview.editOnWeb)
+                Text(ProviderPools.accountsFooter(l10n) + " " + ProvidersOverview.editOnWeb(l10n))
             }
         }
         .navigationTitle(pool.label)
@@ -1671,9 +1682,10 @@ struct AccountPoolPageView: View {
 private struct AccountRow: View {
     let member: PoolMember
     let now: Date
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
-        let status = ProviderPools.memberStatus(member, now: now)
+        let status = ProviderPools.memberStatus(member, now: now, l10n: l10n)
         let quota = ProviderPools.memberQuota(member, now: now)
         HStack(alignment: .top, spacing: 12) {
             ProviderMark(provider: member.slug, size: 28, brandKey: member.presetSlug, label: member.label)
@@ -1684,7 +1696,7 @@ private struct AccountRow: View {
                         .font(.headline)
                         .lineLimit(1)
                     if member.next {
-                        PoolChip(text: SharedPoolPage.nextChip)
+                        PoolChip(text: SharedPoolPage.nextChip(l10n))
                     }
                 }
                 Text(status.label)
@@ -1729,6 +1741,7 @@ struct DeepSeekKeyPageView: View {
     var edit: ProviderKeyEditActions? = nil
     /// Delete the key; why it didn't go, or nil.
     var delete: (() async -> String?)? = nil
+    @Environment(\.l10n) private var l10n
     @State private var refreshing = false
     @State private var editing: ConfiguredProvider?
     @State private var confirmingDelete = false
@@ -1736,13 +1749,13 @@ struct DeepSeekKeyPageView: View {
     @State private var deleteFailure: String?
 
     var body: some View {
-        let state = DeepSeekBalance.state(reading)
+        let state = DeepSeekBalance.state(reading, l10n: l10n)
         TeamForm {
             if DeepSeekBalance.applies(to: key) {
                 Section {
                     balance(state)
                 } header: {
-                    SettingsHeader(DeepSeekBalance.title)
+                    SettingsHeader(DeepSeekBalance.title(l10n))
                 } footer: {
                     footer(state)
                 }
@@ -1759,27 +1772,27 @@ struct DeepSeekKeyPageView: View {
                     }
                 }
             } header: {
-                SettingsHeader(DeepSeekBalance.worksWith)
+                SettingsHeader(DeepSeekBalance.worksWith(l10n))
             } footer: {
-                Text(DeepSeekBalance.worksWithFooter)
+                Text(DeepSeekBalance.worksWithFooter(l10n))
             }
             // The key itself (board iOS 2 ②): the protocol its endpoint speaks, its default model by name
             // and its endpoint, and Edit key. Turning it off stops it on every engine above (③).
             Section {
-                LabeledContent(DeepSeekBalance.protocolLabel, value: SessionProviderChoices.runtimeSummary(key.runtime))
+                LabeledContent(DeepSeekBalance.protocolLabel(l10n), value: SessionProviderChoices.runtimeSummary(key.runtime))
                 if let model = DeepSeekBalance.defaultModelName(key) {
-                    LabeledContent(DeepSeekBalance.defaultModel, value: model)
+                    LabeledContent(DeepSeekBalance.defaultModel(l10n), value: model)
                 }
                 if let host = DeepSeekBalance.endpointHost(key) {
-                    LabeledContent(DeepSeekBalance.endpoint, value: host)
+                    LabeledContent(DeepSeekBalance.endpoint(l10n), value: host)
                 }
                 if edit != nil {
-                    Button(ProviderKeyEdit.edit) { editing = key }
+                    Button(ProviderKeyEdit.edit(l10n)) { editing = key }
                 }
             } header: {
-                SettingsHeader(DeepSeekBalance.keyHeader)
+                SettingsHeader(DeepSeekBalance.keyHeader(l10n))
             } footer: {
-                if let note = DeepSeekBalance.turnOffNote(key) { Text(note) }
+                if let note = DeepSeekBalance.turnOffNote(key, l10n: l10n) { Text(note) }
             }
             if delete != nil {
                 Section {
@@ -1787,7 +1800,7 @@ struct DeepSeekKeyPageView: View {
                         confirmingDelete = true
                     } label: {
                         HStack {
-                            Text(ProviderKeyEdit.delete)
+                            Text(ProviderKeyEdit.delete(l10n))
                             if deleting {
                                 Spacer()
                                 ProgressView()
@@ -1796,7 +1809,7 @@ struct DeepSeekKeyPageView: View {
                     }
                     .disabled(deleting)
                 } header: {
-                    Text(SettingsCopy.dangerZone).foregroundStyle(.red)
+                    Text(l10n.t(OrbitL10n.Settings.dangerZone)).foregroundStyle(.red)
                 } footer: {
                     if let deleteFailure {
                         Text(deleteFailure).foregroundStyle(.red)
@@ -1807,8 +1820,8 @@ struct DeepSeekKeyPageView: View {
         .navigationTitle(key.label)
         .navigationBarTitleDisplayMode(.inline)
         .providerKeyEditSheet($editing) { _ in edit }
-        .orbitConfirmation(ProviderKeyEdit.deleteTitle(key), isPresented: $confirmingDelete) {
-            Button(ProviderKeyEdit.delete, role: .destructive) {
+        .orbitConfirmation(ProviderKeyEdit.deleteTitle(key, l10n: l10n), isPresented: $confirmingDelete) {
+            Button(ProviderKeyEdit.delete(l10n), role: .destructive) {
                 guard let delete else { return }
                 deleting = true
                 deleteFailure = nil
@@ -1817,9 +1830,9 @@ struct DeepSeekKeyPageView: View {
                     deleting = false
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
         } message: {
-            Text(ProviderKeyEdit.deleteDetail)
+            Text(ProviderKeyEdit.deleteDetail(l10n))
         }
     }
 
@@ -1828,24 +1841,24 @@ struct DeepSeekKeyPageView: View {
         case .loading:
             HStack(spacing: 10) {
                 ProgressView()
-                Text(DeepSeekBalance.checking)
+                Text(DeepSeekBalance.checking(l10n))
                     .foregroundStyle(.secondary)
             }
         case .read(let balances, let low, let fetchedAt, _):
             if low {
-                BalanceAlert(icon: "exclamationmark.circle.fill", tone: .danger, title: DeepSeekBalance.lowTitle,
-                             detail: DeepSeekBalance.lowDetail)
+                BalanceAlert(icon: "exclamationmark.circle.fill", tone: .danger, title: DeepSeekBalance.lowTitle(l10n),
+                             detail: DeepSeekBalance.lowDetail(l10n))
             }
             ForEach(Array(balances.enumerated()), id: \.element.currency) { index, amount in
                 BalanceAmountRow(amount: amount, first: index == 0, low: low)
             }
             TimelineView(.everyMinute) { context in
-                LabeledContent(DeepSeekBalance.updated, value: DeepSeekBalance.ago(fetchedAt, now: context.date))
+                LabeledContent(DeepSeekBalance.updated(l10n), value: DeepSeekBalance.ago(fetchedAt, now: context.date, l10n: l10n))
             }
-            refreshButton(DeepSeekBalance.refresh)
+            refreshButton(DeepSeekBalance.refresh(l10n))
             if low {
                 Link(destination: DeepSeekBalance.topUpURL) {
-                    Text("\(DeepSeekBalance.topUp) ↗")
+                    Text("\(DeepSeekBalance.topUp(l10n)) ↗")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
@@ -1854,19 +1867,19 @@ struct DeepSeekKeyPageView: View {
                 .buttonBorderShape(.roundedRectangle(radius: 14))
             } else {
                 Link(destination: DeepSeekBalance.topUpURL) {
-                    Label(DeepSeekBalance.topUp, systemImage: "arrow.up.right.square")
+                    Label(DeepSeekBalance.topUp(l10n), systemImage: "arrow.up.right.square")
                 }
             }
         case .failed(let failure, let message, let triedAt):
-            BalanceAlert(icon: "exclamationmark.triangle.fill", tone: .warning, title: DeepSeekBalance.failedTitle,
-                         detail: DeepSeekBalance.detail(failure, message: message))
-            LabeledContent(DeepSeekBalance.balance, value: DeepSeekBalance.unknown)
+            BalanceAlert(icon: "exclamationmark.triangle.fill", tone: .warning, title: DeepSeekBalance.failedTitle(l10n),
+                         detail: DeepSeekBalance.detail(failure, message: message, l10n: l10n))
+            LabeledContent(DeepSeekBalance.balance(l10n), value: DeepSeekBalance.unknown(l10n))
             if let triedAt {
                 TimelineView(.everyMinute) { context in
-                    LabeledContent(DeepSeekBalance.lastTried, value: DeepSeekBalance.ago(triedAt, now: context.date))
+                    LabeledContent(DeepSeekBalance.lastTried(l10n), value: DeepSeekBalance.ago(triedAt, now: context.date, l10n: l10n))
                 }
             }
-            refreshButton(DeepSeekBalance.retry)
+            refreshButton(DeepSeekBalance.retry(l10n))
         }
     }
 
@@ -1897,14 +1910,14 @@ struct DeepSeekKeyPageView: View {
         case .loading:
             EmptyView()
         case .failed:
-            Text(DeepSeekBalance.noAmountYet)
+            Text(DeepSeekBalance.noAmountYet(l10n))
         case .read(let balances, let low, _, let sharedWith):
             VStack(alignment: .leading, spacing: 10) {
-                Text(low ? "\(DeepSeekBalance.opensInSafari) \(DeepSeekBalance.note)" : DeepSeekBalance.note)
+                Text(low ? "\(DeepSeekBalance.opensInSafari(l10n)) \(DeepSeekBalance.note(l10n))" : DeepSeekBalance.note(l10n))
                 if balances.count > 1 {
-                    Text(DeepSeekBalance.multiCurrency)
+                    Text(DeepSeekBalance.multiCurrency(l10n))
                 }
-                if let same = DeepSeekBalance.sameAccount(sharedWith) {
+                if let same = DeepSeekBalance.sameAccount(sharedWith, l10n: l10n) {
                     Text(same.lead) + Text(same.names).bold() + Text(same.tail)
                 }
             }
@@ -1914,6 +1927,7 @@ struct DeepSeekKeyPageView: View {
 
 /// One currency of the balance: its total, then how much of it was granted and how much topped up.
 private struct BalanceAmountRow: View {
+    @Environment(\.l10n) private var l10n
     let amount: ProviderBalanceAmount
     let first: Bool
     let low: Bool
@@ -1922,7 +1936,7 @@ private struct BalanceAmountRow: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 0) {
                 if first {
-                    Text(DeepSeekBalance.total)
+                    Text(DeepSeekBalance.total(l10n))
                         .font(.orbitListSubtitle)
                         .foregroundStyle(.secondary)
                 }
@@ -1938,10 +1952,10 @@ private struct BalanceAmountRow: View {
             }
             BalanceSplitBar(split: DeepSeekBalance.split(amount))
             HStack {
-                BalanceLegend(tint: Color.accentColor.opacity(0.35), label: DeepSeekBalance.granted,
+                BalanceLegend(tint: Color.accentColor.opacity(0.35), label: DeepSeekBalance.granted(l10n),
                               value: DeepSeekBalance.amount(amount.grantedBalance, currency: amount.currency))
                 Spacer(minLength: 8)
-                BalanceLegend(tint: Color.accentColor, label: DeepSeekBalance.toppedUp,
+                BalanceLegend(tint: Color.accentColor, label: DeepSeekBalance.toppedUp(l10n),
                               value: DeepSeekBalance.amount(amount.toppedUpBalance, currency: amount.currency))
             }
         }
@@ -2128,6 +2142,7 @@ private struct WideButton: View {
 /// it runs on, what Cursor answered the last time one of the owner's runners checked it — with Check
 /// Again — and the key itself. Keys are added and changed on the web.
 struct CursorKeyPageView: View {
+    @Environment(\.l10n) private var l10n
     let key: ConfiguredProvider
     /// The model a session on it starts on: Cursor CLI's Auto, by its catalogue's name.
     let model: String
@@ -2143,7 +2158,7 @@ struct CursorKeyPageView: View {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(CursorRuntime.name)
-                        Text(CursorRuntime.keyRunsLine)
+                        Text(CursorRuntime.Words(l10n).keyRunsLine)
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                     }
@@ -2152,14 +2167,14 @@ struct CursorKeyPageView: View {
                                  label: CursorRuntime.name)
                 }
             } header: {
-                SettingsHeader(DeepSeekBalance.worksWith)
+                SettingsHeader(DeepSeekBalance.worksWith(l10n))
             } footer: {
-                Text(CursorRuntime.keyRunsFooter)
+                Text(CursorRuntime.Words(l10n).keyRunsFooter)
             }
             Section {
                 TimelineView(.everyMinute) { context in
-                    LabeledContent("Last check") {
-                        Text(CursorRuntime.lastCheck(check, at: key.keyCheckedAt, now: context.date))
+                    LabeledContent(l10n.t(OrbitL10n.Projects.runnerKeyLastCheck)) {
+                        Text(CursorRuntime.lastCheck(check, at: key.keyCheckedAt, now: context.date, l10n: l10n))
                             .foregroundStyle(check == .rejected ? Color.orange : Color.secondary)
                     }
                 }
@@ -2173,7 +2188,7 @@ struct CursorKeyPageView: View {
                         }
                     } label: {
                         HStack {
-                            Text("Check Again")
+                            Text(l10n.t(OrbitL10n.Sessions.composerCheckAgain))
                             if checking {
                                 Spacer()
                                 ProgressView()
@@ -2186,18 +2201,18 @@ struct CursorKeyPageView: View {
                     Text(notice).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             } header: {
-                SettingsHeader("Check")
+                SettingsHeader(l10n.t(OrbitL10n.Projects.projectFactCheck))
             } footer: {
-                Text(CursorRuntime.checkFooter(check))
+                Text(CursorRuntime.checkFooter(check, l10n: l10n))
             }
             Section {
-                LabeledContent(DeepSeekBalance.protocolLabel, value: SessionProviderChoices.runtimeSummary(key.runtime))
-                LabeledContent(DeepSeekBalance.defaultModel, value: model)
-                LabeledContent(DeepSeekBalance.endpoint, value: DeepSeekBalance.endpointHost(key) ?? CursorRuntime.keyEndpoint)
+                LabeledContent(DeepSeekBalance.protocolLabel(l10n), value: SessionProviderChoices.runtimeSummary(key.runtime))
+                LabeledContent(DeepSeekBalance.defaultModel(l10n), value: model)
+                LabeledContent(DeepSeekBalance.endpoint(l10n), value: DeepSeekBalance.endpointHost(key) ?? CursorRuntime.keyEndpoint)
             } header: {
-                SettingsHeader(DeepSeekBalance.keyHeader)
+                SettingsHeader(DeepSeekBalance.keyHeader(l10n))
             } footer: {
-                Text(CursorRuntime.keyPageFooter)
+                Text(CursorRuntime.Words(l10n).keyPageFooter)
             }
         }
         .navigationTitle(key.label)

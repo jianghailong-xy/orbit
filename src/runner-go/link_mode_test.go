@@ -447,10 +447,11 @@ func TestLinkDaemonRoutesAreTheControllersGuardedRoutes(t *testing.T) {
 	// return (docs/runner-update-drain-design.md §7.3), and since 2026-12-01 the reply-file wake
 	// (reply_attachments.go requestReplyFileSelfFix), and since 2026-12-12 a sandboxed landing step's sandbox
 	// (landing_step_sandbox.go), since 2026-12-18 the acceptance tool preflight (acceptance_preflight.go) and the
-	// guide's machine checks' answer (guide_probe.go), and since 2026-12-22 the record of a carried landing candidate
+	// guide's machine checks' answer (guide_probe.go), since 2026-12-20 the worktree reclaim result
+	// (worktree_reclaim.go), and since 2026-12-22 the record of a carried landing candidate
 	// (landing_fast_carry.go); less /complete, since the cleanup after the cut-over.
-	if n := len(guarded) + len(open); n != 65 {
-		t.Errorf("the controller has %d routes; 65 since the acceptance tool preflight, the guide's machine checks and a carried landing candidate", n)
+	if n := len(guarded) + len(open); n != 66 {
+		t.Errorf("the controller has %d routes; 66 since the acceptance tool preflight, the guide's machine checks, worktree reclaim result and a carried landing candidate", n)
 	}
 }
 
@@ -469,11 +470,11 @@ func TestLinkDaemonRouteMatchesAsTheControllerRoutes(t *testing.T) {
 		"POST /runner/notify":                               "",
 		"GET /runner/providers":                             "",
 		"GET /runner/agents":                                "",
-		"GET /runner/workspaces/w/machines":                  "",
-		"POST /runner/workspaces/w/machines":                 "",
-		"PATCH /runner/workspaces/w/machines/m":              "",
-		"DELETE /runner/workspaces/w/machines/m":             "",
-		"POST /runner/workspaces/w/machines/reorder":         "",
+		"GET /runner/workspaces/w/machines":                 "",
+		"POST /runner/workspaces/w/machines":                "",
+		"PATCH /runner/workspaces/w/machines/m":             "",
+		"DELETE /runner/workspaces/w/machines/m":            "",
+		"POST /runner/workspaces/w/machines/reorder":        "",
 		"POST /runner/tasks/abc/comments":                   "",
 		"GET /runner/release?latest=1":                      "",
 		"POST /runner/register":                             "",

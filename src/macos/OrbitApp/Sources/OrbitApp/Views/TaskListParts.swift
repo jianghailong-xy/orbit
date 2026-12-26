@@ -17,6 +17,7 @@ import OrbitKit
 /// The progress line: a bar and "Done 648 / 704". The other tallies are on the chips below it, so
 /// the line says the one number the chips do not.
 struct TaskProgressLine: View {
+    @Environment(\.l10n) private var l10n
     let overview: TaskOverview
 
     var body: some View {
@@ -33,7 +34,7 @@ struct TaskProgressLine: View {
     // One `Text` per part, joined afterwards: a single expression mixing String `+` and Text `+`
     // is the shape the type checker gives up on.
     private var sentence: Text {
-        let words = TaskListCopy.doneOfTotal(done: overview.done, total: overview.total)
+        let words = l10n.taskList.doneOfTotal(done: overview.done, total: overview.total)
         let lead: Text = Text("\(words.lead) ")
         let done: Text = Text(words.done).fontWeight(.semibold).foregroundColor(.primary)
         let tail: Text = Text(" \(words.tail)")
@@ -44,6 +45,7 @@ struct TaskProgressLine: View {
 /// "Tasks outside projects. 111,233 tasks in 71 projects are on their project pages. Projects ›" —
 /// the one sentence the page says about the work it does not list, and the way to it.
 struct TaskScopeNote: View {
+    @Environment(\.l10n) private var l10n
     let inProjects: TaskInProjectsCount
     let openProjects: () -> Void
 
@@ -63,11 +65,11 @@ struct TaskScopeNote: View {
     }
 
     private var sentence: Text {
-        let words = TaskListCopy.scopeNote(tasks: inProjects.tasks, projects: inProjects.projects)
+        let words = l10n.taskList.scopeNote(tasks: inProjects.tasks, projects: inProjects.projects)
         let lead: Text = Text("\(words.lead) ")
         let count: Text = Text(words.count).fontWeight(.semibold).foregroundColor(.primary)
         let tail: Text = Text(" \(words.tail) ")
-        let link: Text = Text(TaskListCopy.projectsLink).foregroundColor(.accentColor)
+        let link: Text = Text(l10n.taskList.projectsLink).foregroundColor(.accentColor)
         return lead + count + tail + link
     }
 }
@@ -75,6 +77,7 @@ struct TaskScopeNote: View {
 /// The status tabs as a row of chips, each with its count — the web's tab row in its order, the
 /// selected one filled. Scrolls sideways; the selected chip is brought into view when it changes.
 struct TaskFilterChips: View {
+    @Environment(\.l10n) private var l10n
     let filters: [TaskFilter]
     /// Nil where the tallies are not of the list on screen.
     let overview: TaskOverview?
@@ -107,7 +110,7 @@ struct TaskFilterChips: View {
         else { countStyle = AnyShapeStyle(.secondary) }
         return Button { select(filter) } label: {
             HStack(spacing: 6) {
-                Text(filter.title)
+                Text(filter.title(l10n))
                 if let count {
                     Text(count.formatted())
                         .foregroundStyle(countStyle)
@@ -121,13 +124,14 @@ struct TaskFilterChips: View {
             .background(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(count.map { "\(filter.title), \($0)" } ?? filter.title)
+        .accessibilityLabel(count.map { "\(filter.title(l10n)), \($0)" } ?? filter.title(l10n))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
 /// One scope token under the chips — a label the page is narrowed to — with its ✕.
 struct TaskScopeToken: View {
+    @Environment(\.l10n) private var l10n
     let text: String
     let remove: () -> Void
 
@@ -137,7 +141,7 @@ struct TaskScopeToken: View {
             Button(action: remove) { Image(systemName: "xmark.circle.fill") }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.accentColor.opacity(0.6))
-                .accessibilityLabel("Remove \(text)")
+                .accessibilityLabel(l10n.t(OrbitL10n.Projects.listRemoveLabel, ["label": .text(text)]))
         }
         .font(.orbitLabel.weight(.medium))
         .foregroundStyle(Color.accentColor)
@@ -149,6 +153,7 @@ struct TaskScopeToken: View {
 
 /// A list's own entry to the conversation it is steered from — the web's button beside the title.
 struct TaskSteeringSessionButton: View {
+    @Environment(\.l10n) private var l10n
     let opening: Bool
     let open: () -> Void
 
@@ -157,7 +162,7 @@ struct TaskSteeringSessionButton: View {
             HStack(spacing: 6) {
                 if opening { SpinnerGlyph(color: .accentColor) }
                 else { Image(systemName: "bubble.left") }
-                Text(TaskListCopy.steeringSession)
+                Text(l10n.taskList.steeringSession)
             }
             .font(.orbitSubtext.weight(.semibold))
             .foregroundStyle(Color.accentColor)
@@ -199,6 +204,7 @@ struct TaskListSectionHeader: View {
 /// One label's progress — the web's Batches table row as two lines: the label and how many are
 /// done, then a bar and how many are left. Tapping it lists that batch.
 struct TaskBatchRow: View {
+    @Environment(\.l10n) private var l10n
     let row: TaskLabelRow
 
     var body: some View {
@@ -218,7 +224,7 @@ struct TaskBatchRow: View {
                 ProgressView(value: Double(row.done), total: Double(max(row.total, 1)))
                     .tint(.green)
                     .frame(maxWidth: 150)
-                Text(TaskListCopy.left(max(row.total - row.done, 0)))
+                Text(l10n.taskList.left(max(row.total - row.done, 0)))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(.secondary)
             }
@@ -233,6 +239,7 @@ struct TaskBatchRow: View {
 /// The web's Labels picker as a sheet: searchable, several at once, each with its count. What is
 /// picked narrows the rows and the chips alike (the server applies labels before it counts).
 struct TaskLabelsSheet: View {
+    @Environment(\.l10n) private var l10n
     let rows: [TaskLabelRow]
     let initial: [String]
     let apply: ([String]) -> Void
@@ -264,17 +271,17 @@ struct TaskLabelsSheet: View {
             }
             .listStyle(.plain)
             .softTopEdgeEffect()
-            .navigationTitle(TaskListCopy.labelsTitle)
+            .navigationTitle(l10n.taskList.labelsTitle)
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: TaskListCopy.searchLabels)
+                        prompt: l10n.taskList.searchLabels)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(TaskListCopy.clearLabels) { picked = [] }
+                    Button(l10n.taskList.clearLabels) { picked = [] }
                         .disabled(picked.isEmpty)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") {
+                    Button(l10n.t(OrbitL10n.Common.done)) {
                         // In the order the table lists them, so the tokens do not reshuffle.
                         apply(rows.map(\.label).filter(picked.contains))
                         dismiss()

@@ -5,6 +5,7 @@ package macvm
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 	"time"
 
@@ -202,7 +203,7 @@ func (m *Machine) Ctl(ctx context.Context, args []string, stdio Stdio) (int, err
 	return m.h.Driver.Exec(jctx, m.name, args, stdio)
 }
 
-func (m *Machine) Screenshot(ctx context.Context) ([]byte, error) {
+func (m *Machine) Screenshot(ctx context.Context, errw io.Writer) ([]byte, error) {
 	jctx, release, err := m.acquire(ctx)
 	if err != nil {
 		return nil, err
@@ -210,7 +211,7 @@ func (m *Machine) Screenshot(ctx context.Context) ([]byte, error) {
 	defer release()
 	sctx, cancel := context.WithTimeout(jctx, callLimit)
 	defer cancel()
-	return m.h.Driver.Screenshot(sctx, m.name)
+	return m.h.Driver.Screenshot(sctx, m.name, errw)
 }
 
 // Reset is W§6's reset id: live calls end with SANDBOX_RESET, and a new clone takes the VM's place. The result of each id is

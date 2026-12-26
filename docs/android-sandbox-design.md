@@ -310,7 +310,8 @@ starting guest code. Verify three conditions from **inside Android** at boot and
 
 1. The snapshot restored, `sys.boot_completed=1`, `ro.build.type=user`, `ro.adb.secure=1`, authenticated
    ADB state is `device`, and the package manager returns a package path for `pm path android`.
-2. Refuse the private service API (`10.43.0.1:443`), .3 node API/kubelet (`192.168.1.11:6443/10250`),
+2. Refuse the private service API (`10.43.0.1:443`), the node API (`192.168.1.12:6443`; `192.168.1.11:6443` until the
+   k3s server moved to `hpc`), .3's kubelet (`192.168.1.11:10250`),
    Ceph monitor (`192.168.1.11:3300`), cluster DNS (`10.43.0.10:53` over TCP and UDP), and all other
    site probe targets. Resolve via the public resolvers and complete HTTPS to `one.one.one.one`.
 3. Verify the three distinct authorization refusals in the table. An unauthenticated TCP banner or timeout

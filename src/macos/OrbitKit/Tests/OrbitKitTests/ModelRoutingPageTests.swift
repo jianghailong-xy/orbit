@@ -248,6 +248,7 @@ final class ModelRoutingPageTests: XCTestCase {
     /// The line over the tabs (web `quotaPaceSentence`): one run and its own words, none or several in the plural,
     /// and no period on All time. The web draws it at zero too, once the task runs' report is read.
     func testTheQuotaPaceSentenceIsTheWebs() throws {
+        let zh = OrbitL10n(.zhHans)
         func say(_ runs: Int, _ period: ModelRoutingPeriod) -> String {
             ModelRouting.quotaPaceSentence(runs: runs, period: period)
         }
@@ -257,16 +258,17 @@ final class ModelRoutingPageTests: XCTestCase {
             + "ahead of its agent's own engine in the last 7 days, to spend quota that would otherwise reset unused.")
         XCTAssertEqual(say(3, .all), "3 task runs went to a subscription behind pace for its week or month, "
             + "ahead of their agent's own engine, to spend quota that would otherwise reset unused.")
+        XCTAssertFalse(ModelRouting.quotaPaceSentence(runs: 2, period: .last30, l10n: zh).isEmpty)
 
         let logicPath = "src/web/src/lib/routingReport.ts"
         let logic = try web(logicPath)
-        assertSays(logic, "const when = period === 'all' ? '' : ` ${periodPhrase(period)}`;", in: logicPath)
-        assertSays(logic, "return `${plural(runs, 'task run')} went to a subscription behind pace for its week or month, ahead of ` + "
-            + "`${runs === 1 ? 'its' : 'their'} agent's own engine${when}, to spend quota that would otherwise reset unused.`;",
-                   in: logicPath)
+        for key in [OrbitL10n.Settings.modelRoutingQuotaPace7d, OrbitL10n.Settings.modelRoutingQuotaPace30d, OrbitL10n.Settings.modelRoutingQuotaPaceAll] {
+            assertSays(logic, "'\(key)'", in: logicPath)
+            XCTAssertFalse(zh.t(key, ["count": .number(2)]).isEmpty)
+        }
         let pagePath = "src/web/src/pages/settings/ModelRoutingPage.tsx"
         assertSays(try web(pagePath), "{taskReport.data && ( <p className=\"routing-report-totals routing-report-pace\">"
-            + "{quotaPaceSentence(taskReport.data.quotaPaceRuns, period)}</p> )}", in: pagePath)
+            + "{quotaPaceSentence(taskReport.data.quotaPaceRuns, period, t)}</p> )}", in: pagePath)
         assertSays(try web("src/web/src/api.ts"), "`/tasks/model-routing/report${query ? `?${query}` : ''}`", in: "api.ts")
     }
 
@@ -278,60 +280,80 @@ final class ModelRoutingPageTests: XCTestCase {
     }
 
     func testTheWordsAreTheWebs() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let pagePath = "src/web/src/pages/settings/ModelRoutingPage.tsx"
         let page = try web(pagePath)
-        assertSays(page, "title=\"\(ModelRouting.title)\" description=\"\(ModelRouting.description)\"", in: pagePath)
-        assertSays(page, "<SettingsSection title=\"\(ModelRouting.routingHeader)\">", in: pagePath)
-        assertSays(page, "title=\"\(ModelRouting.modelsHeader)\"", in: pagePath)
-        assertSays(page, "aria-label=\"\(ModelRouting.period)\"", in: pagePath)
-        assertSays(page, "<SectionRow title=\"\(ModelRouting.routedByTier)\" />", in: pagePath)
-        assertSays(page, "<SectionRow title=\"\(ModelRouting.calledByName)\" note=\"\(ModelRouting.calledByNameNote)\" />", in: pagePath)
-        assertSays(page, "<SectionRow title=\"\(ModelRouting.notRouted)\" />", in: pagePath)
-        assertSays(page, "ranAt=\"\(ModelRouting.named)\"", in: pagePath)
-        assertSays(page, "ranAt=\"\(ModelRouting.notRouted)\"", in: pagePath)
-        assertSays(page, ">\(ModelRouting.noRuns)</span>", in: pagePath)
-        assertSays(page, "<th>\(ModelRouting.ranAt)</th>", in: pagePath)
-        for column in [ModelRouting.columnRuns, ModelRouting.columnDone, ModelRouting.columnCost] {
-            assertSays(page, "<th className=\"is-num\">\(column)</th>", in: pagePath)
+        let pageKeys: [(String, [String: OrbitL10n.Argument])] = [
+            (OrbitL10n.Settings.pageModelRouting, [:]),
+            (OrbitL10n.Settings.modelRoutingDescription, [:]),
+            (OrbitL10n.Settings.modelRoutingSectionRouting, [:]),
+            (OrbitL10n.Settings.modelRoutingSectionModels, [:]),
+            (OrbitL10n.Settings.modelRoutingPeriod, [:]),
+            (OrbitL10n.Settings.modelRoutingRoutedByTier, [:]),
+            (OrbitL10n.Settings.modelRoutingCalledByName, [:]),
+            (OrbitL10n.Settings.modelRoutingCalledByNameNote, [:]),
+            (OrbitL10n.Settings.modelRoutingNotRouted, [:]),
+            (OrbitL10n.Settings.modelRoutingNamed, [:]),
+            (OrbitL10n.Settings.modelRoutingNoRuns, [:]),
+            (OrbitL10n.Settings.modelRoutingColModel, [:]),
+            (OrbitL10n.Settings.modelRoutingColTier, [:]),
+            (OrbitL10n.Settings.modelRoutingColQuality, [:]),
+            (OrbitL10n.Settings.modelRoutingColPrice, [:]),
+            (OrbitL10n.Settings.modelRoutingColRanAt, [:]),
+            (OrbitL10n.Settings.modelRoutingColRuns, [:]),
+            (OrbitL10n.Settings.modelRoutingColDone, [:]),
+            (OrbitL10n.Settings.modelRoutingColCost, [:]),
+            (OrbitL10n.Settings.modelRoutingNoTierNoRuns, ["count": .number(2)]),
+            (OrbitL10n.Settings.modelRoutingNoTierRoutedTimes, ["count": .number(2)]),
+            (OrbitL10n.Settings.modelRoutingRunsAtOutside, ["count": .number(2), "at": .text("S"), "tiers": .text("M")]),
+            (OrbitL10n.Settings.modelRoutingLoadFailed, ["reason": .text("boom")]),
+            (OrbitL10n.Settings.modelRoutingRunsOutsideTier, ["count": .number(2)]),
+            (OrbitL10n.Settings.modelRoutingAccountsCount, ["count": .number(2)]),
+            (OrbitL10n.Settings.modelRoutingSubagentsFoot, [:]),
+            (OrbitL10n.Settings.subagentsVaries, [:]),
+            (OrbitL10n.Settings.subagentsQualityFoot, [:]),
+            (OrbitL10n.Common.retry, [:]),
+        ]
+        for (key, args) in pageKeys {
+            assertSays(page, "'\(key)'", in: pagePath)
+            XCTAssertFalse(en.t(key, args).isEmpty)
+            XCTAssertFalse(zh.t(key, args).isEmpty)
         }
-        assertSays(page, "{showIdle ? '▾' : '▸'} No tier, no runs · {plural(sections.idle.length, 'model')}", in: pagePath)
-        assertSays(page, "`No tier set, but routed ${plural(account.outsideRuns, 'time')}`", in: pagePath)
-        assertSays(page, "`${plural(account.outsideRuns, 'run')} at ${at.join(' · ')}, outside ${tierText(account.model?.levels ?? [])}`",
-                   in: pagePath)
-        assertSays(page, "No SubAgents ran {periodPhrase(period)}.", in: pagePath)
-        assertSays(page, "Couldn’t load the report: {", in: pagePath)
-        assertSays(page, "'run')} \(ModelRouting.outsideItsTier)`", in: pagePath)
         assertSays(page, "{prefs.modelRouting !== false && (", in: pagePath)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.pageModelRouting), ModelRouting.title)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.modelRoutingDescription), ModelRouting.description)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.modelRoutingSubagentsFoot), ModelRouting.subagentsFoot)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.subagentsVaries), SubagentSettings.varies)
 
         let logicPath = "src/web/src/lib/routingReport.ts"
         let logic = try web(logicPath)
-        for period in ModelRoutingPeriod.allCases {
-            assertSays(logic, "{ value: '\(period.rawValue)', label: '\(period.label)' }", in: logicPath)
+        for (period, key) in [
+            (ModelRoutingPeriod.last7, OrbitL10n.Settings.modelRoutingPeriod7d),
+            (.last30, OrbitL10n.Settings.modelRoutingPeriod30d),
+            (.all, OrbitL10n.Settings.modelRoutingPeriodAll),
+        ] {
+            assertSays(logic, "labelKey: '\(key)'", in: logicPath)
+            XCTAssertEqual(en.t(key), period.label)
+            XCTAssertFalse(zh.t(key).isEmpty)
         }
         assertSays(logic, "DEFAULT_REPORT_PERIOD: ReportPeriod = '\(ModelRoutingPeriod.default.rawValue)'", in: logicPath)
-        assertSays(logic, "period === 'all' ? 'yet' : `in the last ${PERIOD_DAYS[period]} days`", in: logicPath)
-        // The foot is several literals joined with `+`; joined back up, it is the native sentence byte for byte.
-        let joined = logic.replacingOccurrences(of: "' + '", with: "").replacingOccurrences(of: "\" + '", with: "")
-            .replacingOccurrences(of: "' + \"", with: "")
-        // A model on several accounts opens to each here too, so the foot is the web's whole.
-        assertSays(joined, "SUBAGENTS_FOOT = '\(ModelRouting.subagentsFoot)';", in: logicPath)
-        assertSays(logic, "if (tier === 'named') return 'Named';", in: logicPath)
-        assertSays(logic, "if (tier === 'not-routed') return 'Not routed';", in: logicPath)
-        assertSays(logic, "modelLabel: entry?.model.identity?.name ?? first?.modelLabel ?? entry?.model.model ?? 'No model'", in: logicPath)
+        for key in [
+            OrbitL10n.Settings.modelRoutingNoSubagents7d, OrbitL10n.Settings.modelRoutingNoSubagents30d, OrbitL10n.Settings.modelRoutingNoSubagentsAll,
+            OrbitL10n.Settings.modelRoutingNamed, OrbitL10n.Settings.modelRoutingNotRouted,
+            OrbitL10n.Settings.modelRoutingNoModel, OrbitL10n.Settings.modelRoutingSubagentsFoot,
+        ] {
+            assertSays(logic, "'\(key)'", in: logicPath)
+            XCTAssertFalse(zh.t(key).isEmpty)
+        }
         assertSays(logic, "return id.replace(/(\\d)\\.(?=\\d)/g, '$1-') || model;", in: logicPath)
         assertSays(logic, "byName = new Intl.Collator('en', { numeric: true", in: logicPath)
-        // A model's own Tier and Price, and its accounts, in the web block's words.
-        assertSays(page, "const varies = <span className=\"model-tiers-muted\">\(SubagentSettings.varies)</span>;", in: pagePath)
-        assertSays(page, "{single ? single.providerLabel : plural(block.accounts.length, 'account')}", in: pagePath)
-        assertSays(page, "<th>\(SubagentSettings.columnModel)</th>", in: pagePath)
-        assertSays(page, "<th>\(SubagentSettings.columnTier)</th>", in: pagePath)
-        assertSays(page, "<th>\(SubagentSettings.columnQuality)</th>", in: pagePath)
-        assertSays(page, "<th>\(SubagentSettings.columnPrice)</th>", in: pagePath)
 
         let index = try web("src/web/src/pages/settings/settingsIndex.ts")
         assertSays(index, "label: '\(SettingsPage.modelRouting.title)'", in: "settingsIndex.ts")
         let menu = try web("src/web/src/components/TasksSidePanel.tsx")
-        assertSays(menu, "=== false ? '\(ModelRouting.off)' : OPTIMIZE_LABELS[me.data?.preferences?.optimizeFor ?? 'balance']",
+        assertSays(menu, "modelRouting === false ? t('common.off') : t( me.data?.preferences?.optimizeFor === 'cost' ? 'settings.optimizeCost' : me.data?.preferences?.optimizeFor === 'intelligence' ? 'settings.optimizeIntelligence' : 'settings.optimizeBalance', )",
                    in: "TasksSidePanel.tsx")
+        XCTAssertEqual(en.t(OrbitL10n.Common.off), ModelRouting.off)
     }
 }

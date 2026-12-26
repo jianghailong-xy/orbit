@@ -1,6 +1,6 @@
 /**
  * Migrations 2344 to 2353 (docs/team-design.md §3, §8.1), which point every `owner_id` foreign key at "account" instead
- * of "user", 2382, which does it for the table main's 2329 made meanwhile, and 2430, which does it for the one owner key
+ * of "user", 2382, which does it for the table main's 2329 made meanwhile, and 2449, which does it for the one owner key
  * of another name, `managed_sandbox.account_id`, against PostgreSQL, on a database of its own holding every migration
  * before 2344 and two users who each own a row in every table such a key is on:
  *
@@ -38,7 +38,7 @@ import { assertOnePersonalAccountPerUser } from '../test-support/personal-accoun
 const URL_ = process.env.COORDINATOR_PG_URL;
 const API = join(__dirname, '..', '..');
 const MIGRATIONS = join(API, 'prisma', 'migrations');
-const isOne = (migration: string) => (migration >= '2344_' && migration < '2354_') || /^(2382|2430)_/.test(migration);
+const isOne = (migration: string) => (migration >= '2344_' && migration < '2354_') || /^(2382|2449)_/.test(migration);
 const THE_TWELVE = readdirSync(MIGRATIONS).filter(isOne).sort();
 
 /**
@@ -248,7 +248,7 @@ async function ownerKeysOnUser(db: Client): Promise<Array<{ table: string; owner
   return rows;
 }
 
-test('2344 to 2353, 2382 and 2430 point every owner key at account', { skip: !URL_, concurrency: 1, timeout: 900_000 }, async (t) => {
+test('2344 to 2353, 2382 and 2449 point every owner key at account', { skip: !URL_, concurrency: 1, timeout: 900_000 }, async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL_!);
   const run = randomUUID().slice(0, 8);
   const open = new Set<Client>();

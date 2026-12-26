@@ -33,14 +33,30 @@ run) echo $$ > "$vm/pid"; [ -e "$vm/refuse" ] && { echo 'Error: VZErrorDomain Co
 suspend) echo state > "$vm/state.vzvmsave"; touch "$vm/stop" ;;
 stop) [ -e "$vm/pid" ] || { echo "VM \"$2\" is not running" >&2; exit 2; }; touch "$vm/stop" ;;
 ip) echo 192.168.64.2 ;;
-clone) echo "prune ${TART_NO_AUTO_PRUNE-on}" >> "$TART_HOME/calls"; mkdir -p "$TART_HOME/vms/$3"; at="$TART_HOME/cache/OCIs/${2%@*}"
+clone) echo "prune ${TART_NO_AUTO_PRUNE-on}" >> "$TART_HOME/calls"; mkdir -p "$TART_HOME/vms/$3"; at="$TART_HOME/cache/OCIs/$(echo "${2%@*}" | sed s/:/%3A/)"
   mkdir -p "$at/sha256:real"; [ "${2#*@}" = sha256:real ] || ln -s sha256:real "$at/${2#*@}" ;;
-exec) shift 5; case "$1" in
-  kill) cat; echo "err $1 $2" >&2; exit 7 ;;
-  screenshot) printf '\211PNG\r\n\032\nrest' ;;
-  attach) sleep 600 ;;
-  status) exit 0 ;;
-  esac ;;
+exec) shift; [ "$1" = -i ] && { interactive=1; shift; }; shift
+  for a; do shift; [ "$a" = /usr/local/bin/orbit-mac-agent ] && a="$TART_HOME/agent"; set -- "$@" "$a"; done
+  [ -n "$interactive" ] || exec "$@" </dev/null
+  # As Tart's guest agent: it passes stdin on, and a command that exits before the end of it fails, whatever its own code.
+  at=$(mktemp -d "$TART_HOME/exec.XXXXXX"); mkfifo "$at/in"; exec 3<&0
+  (cat <&3 && sleep 0.1 && : > "$at/ended") >"$at/in" 2>/dev/null &
+  "$@" <"$at/in" 3<&-; code=$?
+  [ -e "$at/ended" ] || { echo 'Error: unknown (2): close |1: file already closed' >&2; exit 1; }
+  exit $code ;;
+esac
+`
+
+// fakeAgentScript is orbit-mac-agent in the guest.
+const fakeAgentScript = `#!/bin/sh
+shift; case "$1" in
+tar-in) cat; echo "err $1 $2" >&2; exit 7 ;;
+run) head -c 5; printf partial >&2; exit 3 ;;
+check-network) echo '{"ok":true}' ;;
+screenshot) [ ! -e "$TART_HOME/screenshot-fails" ] || { echo 'capture could not create an image' >&2; echo 'the screenshot failed' >&2; exit 125; }
+  echo 'it may be incomplete' >&2; printf '\211PNG\r\n\032\nrest' ;;
+attach) sleep 600 ;;
+status) echo '{"utc":"2026-12-25T00:00:00Z"}' ;;
 esac
 `
 
@@ -72,6 +88,7 @@ func newFakeTart(t *testing.T) *fakeTart {
 	bin := write("tart", strings.ReplaceAll(fakeTartScript, "VERSION", TartVersion))
 	execBin := write("tart-exec", strings.ReplaceAll(fakeTartScript, "VERSION", TartExecVersion))
 	filter := write("filter", fakeFilterScript)
+	write("agent", fakeAgentScript)
 	if _, err := NewTart(context.Background(), execBin, execBin, filter, home); err == nil || !strings.Contains(err.Error(), "not the pinned 2.43.0") {
 		t.Fatalf("another version was taken: %v", err)
 	}
@@ -292,26 +309,79 @@ func TestTartExec(t *testing.T) {
 	t.Parallel()
 	f, ctx := newFakeTart(t), context.Background()
 	var out, errw bytes.Buffer
-	code, err := f.Exec(ctx, "m1", []string{"kill", "id"}, Stdio{In: strings.NewReader("input"), Out: &out, Err: &errw})
-	if code != 7 || err != nil || out.String() != "input" || errw.String() != "err kill id\n" {
+	code, err := f.Exec(ctx, "m1", []string{"tar-in", "/x"}, Stdio{In: strings.NewReader("input"), Out: &out, Err: &errw})
+	if code != 7 || err != nil || out.String() != "input" || errw.String() != "err tar-in /x\n" {
 		t.Errorf("code %d, %v, out %q, err %q", code, err, out.String(), errw.String())
-	}
-	if want := "2.42.0 exec -i m1 /usr/local/bin/orbit-mac-agent ctl kill id\n"; !strings.Contains(f.calls(), want) {
-		t.Errorf("no %q in %s", want, f.calls())
-	}
-	// A client whose stdin never ends does not hold a call that has.
-	pr, pw := io.Pipe()
-	defer pw.Close()
-	if code, err := f.Exec(ctx, "m1", []string{"status"}, Stdio{In: pr}); code != 0 || err != nil {
-		t.Errorf("code %d, %v", code, err)
 	}
 	cctx, cancel := context.WithCancelCause(ctx)
 	time.AfterFunc(50*time.Millisecond, func() { cancel(Fenced{"SANDBOX_RESET"}) })
 	if _, err := f.Exec(cctx, "m1", []string{"attach"}, Stdio{}); !errors.Is(err, Fenced{"SANDBOX_RESET"}) {
 		t.Errorf("a call cut short: %v", err)
 	}
-	if png, err := f.Screenshot(ctx, "m1"); err != nil || !bytes.HasPrefix(png, pngMagic) {
-		t.Errorf("screenshot %q, %v", png, err)
+	errw.Reset()
+	if png, err := f.Screenshot(ctx, "m1", &errw); err != nil || !bytes.HasPrefix(png, pngMagic) || errw.String() != "it may be incomplete\n" {
+		t.Errorf("screenshot %q, %v, err %q", png, err, errw.String())
+	}
+	if err := os.WriteFile(filepath.Join(f.home, "screenshot-fails"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Screenshot(ctx, "m1", nil); err == nil ||
+		!strings.Contains(err.Error(), "capture could not create an image") || !strings.Contains(err.Error(), "exited 125") {
+		t.Errorf("the capture's own error did not reach the client: %v", err)
+	}
+}
+
+// Tart's guest agent can fail a command that worked when it exits before the end of its stdin. So a call without input has
+// no stdin, and one with input exits after its end.
+func TestTartExecStdinEnd(t *testing.T) {
+	t.Parallel()
+	f, ctx := newFakeTart(t), context.Background()
+	h := NewHost(f.Tart, "", Clean{}, f.home, nil)
+	if _, _, err := h.status(ctx, "m1"); err != nil {
+		t.Errorf("status: %v", err)
+	}
+	if want := "2.42.0 exec m1 /usr/local/bin/orbit-mac-agent ctl status\n"; !strings.Contains(f.calls(), want) {
+		t.Errorf("no %q in %s", want, f.calls())
+	}
+	var ck struct{ OK bool }
+	if err := h.ask(ctx, "m1", []byte("{}"), &ck, "check-network"); err != nil || !ck.OK {
+		t.Errorf("a command that reads no input: %v, %+v", err, ck)
+	}
+	if want := "2.42.0 exec -i m1 "; !strings.Contains(f.calls(), want) {
+		t.Errorf("no %q in %s", want, f.calls())
+	}
+	pr, pw := io.Pipe() // a client whose stdin never ends
+	defer pw.Close()
+	go func() { _, _ = pw.Write([]byte("hello")) }()
+	for name, in := range map[string]io.Reader{"endless": pr, "long": strings.NewReader("hello" + strings.Repeat("x", 1<<20))} {
+		var out, errw bytes.Buffer
+		code, err := f.Exec(ctx, "m1", []string{"run", "--frames"}, Stdio{In: in, Out: &out, Err: &errw})
+		if code != 3 || err != nil || out.String() != "hello" || errw.String() != "partial" {
+			t.Errorf("%s stdin: code %d, %v, out %q, err %q", name, code, err, out.String(), errw.String())
+		}
+	}
+}
+
+func TestEndMark(t *testing.T) {
+	const mark = "<end>"
+	for _, tc := range []struct {
+		in, want string
+		ends     int
+	}{{"", "", 0}, {"text", "text", 0}, {mark, "", 1}, {"text" + mark, "text", 1}, {"a<e<<end>", "a<e<", 1}, {"cut <en", "cut <en", 0}} {
+		for size := 1; size <= len(tc.in)+1; size++ {
+			var out bytes.Buffer
+			ends := 0
+			m := &endMark{w: &out, mark: []byte(mark), end: func() { ends++ }}
+			for rest := []byte(tc.in); len(rest) > 0; rest = rest[min(size, len(rest)):] {
+				if _, err := m.Write(rest[:min(size, len(rest))]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.flush()
+			if out.String() != tc.want || ends != tc.ends {
+				t.Errorf("%q by %d: %q, ended %d times", tc.in, size, out.String(), ends)
+			}
+		}
 	}
 }
 

@@ -3,7 +3,8 @@ import { answeredBy } from '../owner-requests/request-deciders';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Injectable, Logger } from '@nestjs/common';
-import { uuidToBase62, type FeishuMessageDetail, type FeishuPlatform } from '@orbit/shared';
+import { uuidToBase62, type FeishuMessageDetail, type FeishuPlatform, type UiLanguage } from '@orbit/shared';
+import { uiTranslator } from '../common/ui-language';
 import {
   approvalClass,
   renderFeishuCard,
@@ -16,6 +17,7 @@ import {
 } from '../feishu/cards/feishu-cards';
 import { FeishuAppService } from '../feishu/feishu-app.service';
 import { feishuOpenIdOf } from '../feishu/feishu-member';
+import { resolveFeishuLocale } from '../feishu/feishu-locale';
 import type { FeishuAppCredentials } from '../feishu/feishu-open-platform';
 import { FeishuOutbound, feishuDedupeUuid, type FeishuSendResult } from '../feishu/feishu-outbound';
 import { feishuTiming, type FeishuTiming } from '../feishu/feishu-timing';
@@ -38,6 +40,8 @@ export interface FeishuTarget {
   showOrbit: boolean;
   /** "Send alerts to Feishu": off, PushService sends this owner no alert card (PushService.channels). */
   alertsInFeishu: boolean;
+  /** Resolved UI locale for card chrome and buttons (owner uiLanguage -> ClientVersion.locale -> platform); defaults to `'en'`. */
+  locale?: UiLanguage;
 }
 
 /** The kind column of `feishu_message` (§6.1). */
@@ -79,22 +83,49 @@ function clock(at: Date): string {
 export function approvalOutcome(
   listed: { toolName: string; status: string | null; decidedAt: Date | null; decidedCredentialKind: string | null }[],
   now: Date,
+  locale: UiLanguage = 'en',
 ): string {
+  const { t } = uiTranslator(locale);
   const decided = listed.filter((a) => a.status === 'ALLOWED' || a.status === 'DENIED');
   const at = decided.reduce<Date | null>((latest, a) => (a.decidedAt && (!latest || a.decidedAt > latest) ? a.decidedAt : latest), null) ?? now;
-  if (listed.length === 0 || decided.length < listed.length) return `No longer waiting in Orbit · ${clock(now)}`;
+  const time = clock(at);
+  if (listed.length === 0 || decided.length < listed.length) return t('server.feishuOutcomeNoLongerWaiting', { time: clock(now) });
   const inFeishu = decided.filter((a) => a.decidedCredentialKind === 'FEISHU').length;
-  const place = inFeishu === decided.length ? ' in Feishu' : inFeishu === 0 ? ' in Orbit' : '';
+  const where = inFeishu === decided.length ? 'feishu' : inFeishu === 0 ? 'orbit' : 'mixed';
   const questions = listed.some((a) => approvalClass(a.toolName) !== 'tool');
-  if (!questions && decided.every((a) => a.status === 'ALLOWED')) return `Allowed${place} · ${clock(at)}`;
-  if (decided.every((a) => a.status === 'DENIED')) return `Denied${place} · ${clock(at)}`;
-  return `Answered${place} · ${clock(at)}`;
+  if (!questions && decided.every((a) => a.status === 'ALLOWED')) {
+    return where === 'feishu'
+      ? t('server.feishuOutcomeAllowedInFeishu', { time })
+      : where === 'orbit'
+        ? t('server.feishuOutcomeAllowedInOrbit', { time })
+        : t('server.feishuOutcomeAllowed', { time });
+  }
+  if (decided.every((a) => a.status === 'DENIED')) {
+    return where === 'feishu'
+      ? t('server.feishuOutcomeDeniedInFeishu', { time })
+      : where === 'orbit'
+        ? t('server.feishuOutcomeDeniedInOrbit', { time })
+        : t('server.feishuOutcomeDenied', { time });
+  }
+  return where === 'feishu'
+    ? t('server.feishuOutcomeAnsweredInFeishu', { time })
+    : where === 'orbit'
+      ? t('server.feishuOutcomeAnsweredInOrbit', { time })
+      : t('server.feishuOutcomeAnswered', { time });
 }
 
 /** What an owner item's card says once the item is no longer open. */
-export function ownerItemOutcome(item: { resolution: string | null; resolvedAt: Date | null } | null, now: Date): string {
-  if (!item) return `No longer waiting in Orbit · ${clock(now)}`;
-  return `${item.resolution === 'ANSWERED' ? 'Answered' : 'Resolved'} in Orbit · ${clock(item.resolvedAt ?? now)}`;
+export function ownerItemOutcome(
+  item: { resolution: string | null; resolvedAt: Date | null } | null,
+  now: Date,
+  locale: UiLanguage = 'en',
+): string {
+  const { t } = uiTranslator(locale);
+  if (!item) return t('server.feishuOutcomeNoLongerWaiting', { time: clock(now) });
+  const time = clock(item.resolvedAt ?? now);
+  return item.resolution === 'ANSWERED'
+    ? t('server.feishuOutcomeAnsweredInOrbit', { time })
+    : t('server.feishuOutcomeResolvedInOrbit', { time });
 }
 
 /**
@@ -122,7 +153,7 @@ export async function feishuStartedBy(prisma: PrismaService, target: FeishuTarge
         select: { chatName: true },
       })
       : null;
-    return startedByLine(first.externalSenderName, route ? { group: route.chatName } : 'direct-message');
+    return startedByLine(first.externalSenderName, route ? { group: route.chatName } : 'direct-message', target.locale ?? 'en');
   } catch {
     return null;
   }
@@ -159,7 +190,7 @@ export function orbitUrl(to: { sessionId?: string | null; projectId?: string | n
 
 /** The app's settings a card is drawn with, and where its Open in Orbit goes when it has one. */
 function cardContext(target: FeishuTarget, openUrl: string): FeishuCardContext {
-  return { detail: target.detail, approvalsInFeishu: target.approvalsInFeishu, showOrbit: target.showOrbit, openUrl };
+  return { detail: target.detail, approvalsInFeishu: target.approvalsInFeishu, showOrbit: target.showOrbit, openUrl, locale: target.locale ?? 'en' };
 }
 
 /** Worth trying again: Feishu was not reached, or failed on its side. A refusal (a 4xx, a Feishu code) is the answer. */
@@ -222,6 +253,7 @@ export class FeishuTransport {
       } catch {
         return null; // secretUnreadable (§4.1): the settings page says so.
       }
+      const locale = await resolveFeishuLocale(this.prisma, ownerId, app.platform);
       return {
         ownerId,
         appId: app.appId,
@@ -232,6 +264,7 @@ export class FeishuTransport {
         approvalsInFeishu: app.approvalsInFeishu,
         showOrbit: app.showOrbit,
         alertsInFeishu: app.alertsInFeishu,
+        locale,
       };
     } catch (err) {
       this.log.warn(`feishu target lookup failed: ${(err as Error).message}`);
@@ -328,7 +361,10 @@ export class FeishuTransport {
           const langs = await translationLanguages(this.prisma, target.personId);
           for (const card of visible) card.translation = (translationInto(card.translation, langs?.owner) ?? null) as typeof card.translation;
         }
-        return { kind: 'approval', sessionTitle: `${coordinatorFallback || visible.some(a => a.coordinatorFallback) ? 'Not reviewed by the coordinator · ' : ''}${session.title ?? ''}`, approvals: visible as FeishuApprovalItem[], ...(startedBy ? { startedBy } : {}) };
+        const fallbackPrefix = coordinatorFallback || visible.some((a) => a.coordinatorFallback)
+          ? uiTranslator(target.locale ?? 'en').t('server.feishuCoordinatorFallbackPrefix')
+          : '';
+        return { kind: 'approval', sessionTitle: `${fallbackPrefix}${session.title ?? ''}`, approvals: visible as FeishuApprovalItem[], ...(startedBy ? { startedBy } : {}) };
       },
     };
   }
@@ -392,11 +428,11 @@ export class FeishuTransport {
             if (pending < rows.length) await this.redraw(card, target);
             continue;
           }
-          outcome = approvalOutcome(rows, now);
+          outcome = approvalOutcome(rows, now, target.locale ?? 'en');
         } else {
           const item = card.open_item_id ? itemById.get(card.open_item_id) ?? null : null;
           if (item?.state === 'OPEN') continue;
-          outcome = ownerItemOutcome(item, now);
+          outcome = ownerItemOutcome(item, now, target.locale ?? 'en');
           openUrl = orbitUrl({ sessionId: card.session_id, projectId: item?.projectId });
         }
         const result = await this.close(card.id, target, outcome, openUrl);
@@ -451,6 +487,7 @@ export class FeishuTransport {
               return { toolName: a.toolName, status: row?.status ?? null, decidedAt: row?.decidedAt ?? null, decidedCredentialKind: row?.decidedCredentialKind ?? null };
             }),
             new Date(),
+            target.locale ?? 'en',
           );
           drawn = { card: renderFeishuTerminalCard(held.alert, ctx, outcome), alert: held.alert, closed: true };
         }

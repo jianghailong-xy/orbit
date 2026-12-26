@@ -30,6 +30,7 @@ struct SessionMessageCardView: View {
     var revealed: Bool = false
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
     /// The app's own link door: the sender's session and its task are pushed over a phone's
     /// conversation (see `opensPagesOverConsole`), so the back swipe returns to it.
     @Environment(AppModel.self) private var app: AppModel?
@@ -44,6 +45,7 @@ struct SessionMessageCardView: View {
     @State private var bodyHeight: CGFloat = 0
     @State private var lineHeight: CGFloat = 0
 
+    private var words: SessionMessageCard.Words { SessionMessageCard.Words(l10n) }
     private var queued: Bool { onCancelQueued != nil }
     private var tall: Bool { SessionMessageCard.folds(height: bodyHeight, lineHeight: lineHeight) }
     private var clamped: Bool { tall && !expanded && !revealed }
@@ -64,7 +66,7 @@ struct SessionMessageCardView: View {
             }
             if undelivered {
                 // Amber, not red: the message was handed to a session that has not confirmed it.
-                Text(SessionMessageCard.undelivered)
+                Text(words.undelivered)
                     .font(.orbitMeta).foregroundStyle(.orange)
             }
             if let onCancelQueued { queuedFoot(onCancelQueued) }
@@ -79,7 +81,7 @@ struct SessionMessageCardView: View {
                 messageBody
             }
             if tall && !revealed {
-                Button(expanded ? SessionMessageCard.showLess : SessionMessageCard.showMore) { expanded.toggle() }
+                Button(expanded ? words.showLess : words.showMore) { expanded.toggle() }
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
             }
         }
@@ -93,7 +95,7 @@ struct SessionMessageCardView: View {
                 style: StrokeStyle(lineWidth: 1, dash: queued ? [4, 3] : []))
         )
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(SessionMessageCard.notYou))
+        .accessibilityLabel(Text(words.notYou))
         // The paragraphs fill what they are offered on macOS; this offers them only their own width.
         .hugWidth()
     }
@@ -118,7 +120,7 @@ struct SessionMessageCardView: View {
     private func queuedFoot(_ cancel: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             QueuedWord()
-            Button("Cancel") { cancel() }
+            Button(l10n.t(OrbitL10n.Common.cancel)) { cancel() }
                 .buttonStyle(.plain)
                 .font(.orbitMeta)
                 .foregroundStyle(.tint)
@@ -144,28 +146,28 @@ struct SessionMessageCardView: View {
         }
         .font(.orbitLabel)
         .foregroundStyle(.secondary)
-        .help(SessionMessageCard.notYou)
+        .help(words.notYou)
         .accessibilityLabel(Text(headLabel))
     }
 
     private var headText: Text {
         let agent = card.fromAgentName.isEmpty ? Text("") : Text(" · \(card.fromAgentName)").foregroundStyle(.tertiary)
         return Text(Image(systemName: "bubble.left.and.bubble.right")).foregroundStyle(.tertiary)
-            + Text(" \(SessionMessageCard.from) ")
-            + Text(SessionMessageCard.title(card)).fontWeight(.semibold)
+            + Text(" \(words.from) ")
+            + Text(SessionMessageCard.title(card, l10n: l10n)).fontWeight(.semibold)
             + agent
     }
 
     private var headLabel: String {
-        var label = "\(SessionMessageCard.from) \(SessionMessageCard.title(card))"
+        var label = "\(words.from) \(SessionMessageCard.title(card, l10n: l10n))"
         if !card.fromAgentName.isEmpty { label += " · \(card.fromAgentName)" }
-        return "\(label). \(SessionMessageCard.notYou)"
+        return "\(label). \(words.notYou)"
     }
 
     /// One grey line under the bubble: "2m ago · Its task ↗ · Asked for a reply · Replied",
     /// each item that applies, wrapping between items when the column is narrow.
     private var foot: some View {
-        let time = SessionMessageCard.meta(ts: ts)
+        let time = SessionMessageCard.meta(ts: ts, l10n: l10n)
         let task = SessionMessageCard.taskLink(card)
         let request = card.requestId != nil
         return FlowLayout(spacing: 0) {
@@ -174,7 +176,7 @@ struct SessionMessageCardView: View {
             }
             if let url = task {
                 footItem(more: request) {
-                    Button(SessionMessageCard.openTask) { openLink(url) }
+                    Button(words.openTask) { openLink(url) }
                         .buttonStyle(.plain)
                 }
             }

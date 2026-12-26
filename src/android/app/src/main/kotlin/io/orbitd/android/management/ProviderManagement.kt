@@ -34,6 +34,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.composer.ProviderEngines
+import io.orbitd.android.composer.ComposerWords
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
 import kotlinx.coroutines.CancellationException
@@ -73,9 +81,15 @@ internal fun poolTitle(id: String): String? = poolNames[ObjectId.canonical(id) ?
  * subscription token, which runs on Claude Code alone. A key is never named after one of its engines.
  */
 internal object KeyEngines {
-    const val WORKS_WITH_FOOTER = "Pick it for a session on any of these in the composer's model menu → Provider."
-    const val KEY = "Key"
-    const val PROTOCOL = "Protocol"
+    private val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+
+    fun worksWithFooter(l10n: io.orbitd.android.core.i18n.OrbitL10n = en) = l10n.t(io.orbitd.android.core.i18n.generated.Settings.providersWorksWithFooter)
+    fun keyHeader(l10n: io.orbitd.android.core.i18n.OrbitL10n = en) = l10n.t(io.orbitd.android.core.i18n.generated.Settings.providersKeyHeader)
+    fun protocolLabel(l10n: io.orbitd.android.core.i18n.OrbitL10n = en) = l10n.t(io.orbitd.android.core.i18n.generated.Settings.providersProtocol)
+
+    val WORKS_WITH_FOOTER = worksWithFooter()
+    val KEY = keyHeader()
+    val PROTOCOL = protocolLabel()
 
     /** The engines [key] runs on, its default first. */
     fun engines(key: JsonObject): List<String> = ProviderEngines.providerEngines(key.str("slug"), listOf(key))
@@ -86,8 +100,8 @@ internal object KeyEngines {
         ProviderEngines.keyDialect(key.str("runtime")) == "anthropic" && engines(key) == listOf(ProviderEngines.CLAUDE)
 
     /** The line under a key's default model: `Claude Code · OpenCode · DeepSeek Harness`, `Claude Code · subscription token`. */
-    fun line(key: JsonObject): String? = engines(key).takeIf { it.isNotEmpty() }
-        ?.let { engines -> engines.map(ProviderEngines::cliName) + listOfNotNull(DeepSeekBalance.SUBSCRIPTION_TOKEN.takeIf { subscriptionToken(key) }) }
+    fun line(key: JsonObject, l10n: OrbitL10n = en): String? = engines(key).takeIf { it.isNotEmpty() }
+        ?.let { engines -> engines.map(ProviderEngines::cliName) + listOfNotNull(DeepSeekBalance.subscriptionToken(l10n).takeIf { subscriptionToken(key) }) }
         ?.joinToString(RunnerCopy.SEP)
 
     /** The protocol a key's endpoint speaks, its row's `runtime` — not an engine: a key runs on several. */
@@ -98,11 +112,12 @@ internal object KeyEngines {
     }
 
     /** A key's page footer: where it changes, and that turning it off there stops it on every engine it runs on. */
-    fun footer(engines: List<String>) = if (engines.isEmpty()) DeepSeekBalance.EDIT_ON_WEB
-        else "${DeepSeekBalance.EDIT_ON_WEB} Turning it off there stops it on ${andList(engines)}."
+    fun footer(engines: List<String>, l10n: OrbitL10n = en) = if (engines.isEmpty()) DeepSeekBalance.editOnWeb(l10n)
+        else l10n.t(Sessions.pickerCursorKeyPage, mapOf("cli" to andList(engines)))
 
     /** A key's page footer where the page edits the key: turning it off stops it on every engine it runs on. */
-    fun turnOffNote(engines: List<String>) = if (engines.isEmpty()) null else "Turning it off stops it on ${andList(engines)}."
+    fun turnOffNote(engines: List<String>, l10n: io.orbitd.android.core.i18n.OrbitL10n = en) =
+        if (engines.isEmpty()) null else l10n.t(io.orbitd.android.core.i18n.generated.Settings.providersTurnOffNote, mapOf("engines" to andList(engines)))
 
     private fun andList(names: List<String>) = if (names.size == 1) names.single() else names.dropLast(1).joinToString(", ") + " and " + names.last()
 
@@ -143,6 +158,7 @@ private fun FactLine(fact: Fact) {
 /** One pool's page: an own Claude account pool, an own Codex pool, or a Codex pool shared with this account. */
 @Composable
 private fun PoolScreen(api: ManagementApi, revision: Long, ownId: String?, sharedId: String?, back: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val now = rememberNow(30_000)
     val scope = rememberCoroutineScope()
     val notice = remember { Notice() }
@@ -172,9 +188,9 @@ private fun PoolScreen(api: ManagementApi, revision: Long, ownId: String?, share
         }
     }
     rememberReload(rememberResumed(), revision) { load() }
-    val ownPool = own?.let { ProviderPools.own(it, now) }
+    val ownPool = own?.let { ProviderPools.own(it, now, l10n) }
     // Re-read the server's next selection as each pause expires while the page is open.
-    val pauses = (ownPool?.members.orEmpty() + (access?.let { ProviderPools.shared(it, now).members }.orEmpty())).mapNotNull { isoMs(it.pausedUntil) }.filter { it > now }
+    val pauses = (ownPool?.members.orEmpty() + (access?.let { ProviderPools.shared(it, now, l10n).members }.orEmpty())).mapNotNull { isoMs(it.pausedUntil) }.filter { it > now }
     LaunchedEffect(pauses.minOrNull()) { pauses.minOrNull()?.let { delay(maxOf(0, it - System.currentTimeMillis())); load() } }
     suspend fun press(done: String? = null, action: suspend () -> Unit) {
         try { action(); load(); done?.let(notice::show) } catch (e: CancellationException) { throw e } catch (e: Exception) { notice.show(personalFailure(e)) }
@@ -183,19 +199,19 @@ private fun PoolScreen(api: ManagementApi, revision: Long, ownId: String?, share
         // A later read that failed: the page stays as last read, and says so.
         (error ?: accessError).takeIf { loaded && !gone }?.let { failure ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Couldn’t refresh this pool: $failure", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.red)
-                TextButton(onClick = { scope.launch { load() } }) { Text("Retry") }
+                Text(l10n.t(Settings.poolRefreshFailed, mapOf("reason" to failure)), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.red)
+                TextButton(onClick = { scope.launch { load() } }) { Text(l10n.t(Common.retry)) }
             }
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
-                gone -> Text("That pool no longer exists.", Modifier.padding(24.dp), color = Ink.muted)
-                !loaded -> Text(error ?: "Loading…", Modifier.padding(24.dp), color = if (error != null) Ink.red else Ink.muted)
+                gone -> Text(l10n.t(Settings.providersPoolGone), Modifier.padding(24.dp), color = Ink.muted)
+                !loaded -> Text(error ?: l10n.t(Common.loading), Modifier.padding(24.dp), color = if (error != null) Ink.red else Ink.muted)
                 ownPool != null && !CodexLogins.isLoginPool(ownPool) && ownPool.engine != "codex" -> AccountPoolPage(api, ownPool, now) { member, minutes ->
                     pauseMember(api, ownPool.id, member.id, minutes) { load() }
                 }
                 else -> {
-                    val view = CodexPoolView(ownPool, access, now, peopleUnread = ownPool != null && access == null && accessError != null)
+                    val view = CodexPoolView(ownPool, access, now, peopleUnread = ownPool != null && access == null && accessError != null, l10n = l10n)
                     CodexPoolPage(api, view, now, notice, reload = { load() }, press = { done, action -> scope.launch { press(done, action) } },
                         pause = { member, minutes -> pauseMember(api, view.pool.id, member.id, minutes) { load() } },
                         exit = {
@@ -220,36 +236,38 @@ private suspend fun pauseMember(api: ManagementApi, poolId: String, memberId: St
 /** AccountPoolPageView: a Claude account pool — its accounts, which is next, their quota, pause. */
 @Composable
 private fun AccountPoolPage(api: ManagementApi, pool: Pool, now: Long, pause: suspend (PoolMember, Int?) -> String?) {
+    val l10n = LocalOrbitL10n.current
+    val words = ComposerWords(l10n)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(Modifier.padding(vertical = 8.dp)) {
             Text(pool.label, style = MaterialTheme.typography.titleLarge)
-            Text("Account pool", style = MaterialTheme.typography.titleMedium)
-            Text(ProviderPools.availability(pool, now), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Text(l10n.t(Settings.poolAccountPoolTitle), style = MaterialTheme.typography.titleMedium)
+            Text(ProviderPools.availability(pool, now, l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
-        PoolHeader("Accounts", null, ProviderPools.headline(pool, now), ProviderPools.headGauge(pool, now))
-        FormSection(footer = ProviderPools.accountsFooter + " Adding or changing a key happens on the web.") {
+        PoolHeader(l10n.t(Settings.poolAccountsHeader), null, ProviderPools.headline(pool, now, l10n = l10n), ProviderPools.headGauge(pool, now, l10n))
+        FormSection(footer = ProviderPools.accountsFooter(l10n) + " " + DeepSeekBalance.editOnWeb(l10n)) {
             pool.members.forEachIndexed { index, member ->
                 if (index > 0) HorizontalDivider()
-                val status = ProviderPools.memberStatus(member, now)
+                val status = ProviderPools.memberStatus(member, now, l10n = l10n)
                 val quota = ProviderPools.memberQuota(member, now)
                 Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(member.label, style = MaterialTheme.typography.titleMedium, maxLines = 1); if (member.next) Chip("NEXT")
+                                Text(member.label, style = MaterialTheme.typography.titleMedium, maxLines = 1); if (member.next) Chip(l10n.t(Settings.poolChipNext))
                             }
                             Text(status.label, style = MaterialTheme.typography.bodySmall, color = poolTone(status.tone))
                         }
                         quota?.let { row ->
                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(row.reading, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                                Text(words.reading(row), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                                 Gauge(row.percent / 100f, if (row.percent >= 90) Ink.amber else MaterialTheme.colorScheme.primary, Modifier.width(96.dp))
-                                Text(row.label, style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+                                Text(words.window(row.label), style = MaterialTheme.typography.labelSmall, color = Ink.muted)
                             }
                         }
                     }
                     AccountHealthProviderLine(api, member.id)
-                    AccountPauseControls(member.label, member.pausedUntil, "Pool account · This pool", member.planUsage?.let(::usageRows).orEmpty()) { minutes -> pause(member, minutes) }
+                    AccountPauseControls(member.label, member.pausedUntil, l10n.t(Projects.runnerPoolPauseScope), member.planUsage?.let(::usageRows).orEmpty()) { minutes -> pause(member, minutes) }
                 }
             }
         }
@@ -283,9 +301,10 @@ private sealed interface PoolSheet {
 @Composable
 private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, notice: Notice, reload: suspend () -> Unit,
                           press: (String?, suspend () -> Unit) -> Unit, pause: suspend (PoolMember, Int?) -> String?, exit: suspend () -> String?) {
+    val l10n = LocalOrbitL10n.current
     val pool = page.pool
     val access = page.access
-    val card = access?.let { WhoCanUseIt(it, page.accounts) }
+    val card = access?.let { WhoCanUseIt(it, page.accounts, l10n) }
     val scope = rememberCoroutineScope()
     var sheet by remember { mutableStateOf<PoolSheet?>(null) }
     var signingOut by remember { mutableStateOf<JsonObject?>(null) }
@@ -298,7 +317,7 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(pool.label, style = MaterialTheme.typography.titleLarge)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Codex pool", style = MaterialTheme.typography.titleMedium); if (page.people) Chip("SHARED", brand = true)
+                Text(l10n.t(Settings.poolCodexPoolTitle), style = MaterialTheme.typography.titleMedium); if (page.people) Chip(l10n.t(Settings.poolChipSharedUpper), brand = true)
             }
             Text(buildAnnotatedString {
                 page.who?.let { who -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(who) }; append(page.subtitleRest(now)) }
@@ -309,8 +328,8 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                     Modifier.fillMaxWidth()) { Text(page.addLabel) }
             }
         }
-        PoolHeader("Accounts", page.accountsCount, ProviderPools.headline(pool, now), ProviderPools.headGauge(pool, now))
-        FormSection(footer = page.howSentence + " Paused accounts are skipped for everyone in this pool.") {
+        PoolHeader(l10n.t(Settings.poolAccountsHeader), page.accountsCount, ProviderPools.headline(pool, now, l10n = l10n), ProviderPools.headGauge(pool, now, l10n))
+        FormSection(footer = page.howSentence + " " + l10n.t(Settings.poolPausedSkippedFooter)) {
             page.emptyNote?.let { Text(it, Modifier.padding(vertical = 8.dp), color = Ink.muted) }
             pool.members.forEachIndexed { index, member ->
                 if (index > 0) HorizontalDivider()
@@ -321,32 +340,32 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                     val canSignOut = access?.let { PoolPage.canSignOut(login, it) } ?: page.mine
                     val contributor = access?.let { a -> login.str("userId")?.let { id -> PoolPage.people(a).firstOrNull { ObjectId.same(it.str("userId"), id) }?.text("name") } }
                     val signedOutNote = when {
-                        canSignInAgain -> CodexLogins.signedOutReason
-                        access != null && PoolPage.signedIn(login, access) -> CodexLogins.signedOutReasonNoRule
-                        else -> CodexLogins.signedOutReasonNotYours(contributor)
+                        canSignInAgain -> CodexLogins.signedOutReason(l10n)
+                        access != null && PoolPage.signedIn(login, access) -> CodexLogins.signedOutReasonNoRule(l10n)
+                        else -> CodexLogins.signedOutReasonNotYours(contributor, l10n)
                     }
                     CodexAccountRow(member, login, CodexLogins.showsNext(member, pool), page.tagged, canSignInAgain, signedOutNote, canSignOut, contributor, now,
                         signInAgain = { sheet = PoolSheet.SignIn(login) }, signOut = { signingOut = login })
                     AccountHealthLoginLine(api, pool.id, member.id)
-                    AccountPauseControls(member.label, member.pausedUntil, if (page.people) "Pool account · Paused for everyone in this pool" else "Pool account · This pool",
+                    AccountPauseControls(member.label, member.pausedUntil, l10n.t(if (page.people) Projects.runnerPoolPauseScopeShared else Projects.runnerPoolPauseScope),
                         windows = member.planUsage?.let(::usageRows).orEmpty(),
                         canManage = canSignOut) { minutes -> pause(member, minutes) }
                 } else if (key != null && access != null) {
                     PoolKeyRow(key, access, member.next, page.tagged, replace = { sheet = PoolSheet.Replace(key) }, remove = { removingKey = key },
                         switch = { press(null) { api.patch("$accessPath/keys/${key.text("id")}", buildJsonObject { put("enabled", key.bool("enabled") != true) }) } })
                     AccountHealthProviderLine(api, member.id)
-                    AccountPauseControls(member.label, member.pausedUntil, if (page.people) "Pool account · Paused for everyone in this pool" else "Pool account · This pool",
+                    AccountPauseControls(member.label, member.pausedUntil, l10n.t(if (page.people) Projects.runnerPoolPauseScopeShared else Projects.runnerPoolPauseScope),
                         windows = member.planUsage?.let(::usageRows).orEmpty(),
                         canManage = PoolPage.canRemove(key, access)) { minutes -> pause(member, minutes) }
                 }
             }
         }
         if (card != null) {
-            PoolHeader(WhoCanUseIt.header, card.count, card.note, null)
+            PoolHeader(WhoCanUseIt.header(l10n), card.count, card.note, null)
             FormSection {
                 if (card.showsMode) Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf(false to CodexPoolView.justMe, true to WhoCanUseIt.withPeopleLabel).forEachIndexed { index, (people, label) ->
+                        listOf(false to CodexPoolView.justMe(l10n), true to WhoCanUseIt.withPeopleLabel(l10n)).forEachIndexed { index, (people, label) ->
                             SegmentedButton(selected = card.people == people, shape = SegmentedButtonDefaults.itemShape(index, 2), onClick = {
                                 if (people != card.people) { if (people) sheet = PoolSheet.Share else confirmingJustMine = true }
                             }) { Text(label) }
@@ -360,12 +379,12 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                         manages = card.manages(person), offersRoles = card.offersRoles, remove = { removingPerson = person },
                         setRole = { role -> press(null) { api.patch("$accessPath/people/${person.text("userId")}", buildJsonObject { put("role", role) }) } })
                 }
-                if (card.addsPeople) TextButton(onClick = { sheet = PoolSheet.Share }) { Text(WhoCanUseIt.addPeople) }
+                if (card.addsPeople) TextButton(onClick = { sheet = PoolSheet.Share }) { Text(WhoCanUseIt.addPeople(l10n)) }
             }
             if (card.showsRule) {
-                FormSection(footer = WhoCanUseIt.ruleHint + "\n\n" + WhoCanUseIt.ruleAccountsHint +
-                    if (card.showsFoot) "\n\n" + WhoCanUseIt.footLead + WhoCanUseIt.footRest else "") {
-                    listOf("membersCanAdd" to WhoCanUseIt.ruleTitle, "membersCanAddAccounts" to WhoCanUseIt.ruleAccountsTitle).forEach { (field, title) ->
+                FormSection(footer = WhoCanUseIt.ruleHint(l10n) + "\n\n" + WhoCanUseIt.ruleAccountsHint(l10n) +
+                    if (card.showsFoot) "\n\n" + WhoCanUseIt.footLead(l10n) + WhoCanUseIt.footRest(l10n) else "") {
+                    listOf("membersCanAdd" to WhoCanUseIt.ruleTitle(l10n), "membersCanAddAccounts" to WhoCanUseIt.ruleAccountsTitle(l10n)).forEach { (field, title) ->
                         val on = access.bool(field) == true
                         Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { value -> press(null) { api.patch(accessPath, buildJsonObject { put(field, value) }) } }
                             .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -378,12 +397,12 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
                 Surface(Modifier.fillMaxWidth().padding(top = 16.dp), RoundedCornerShape(12.dp), color = Ink.amber.copy(alpha = .14f)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FactLine(warning)
-                        Button(onClick = { sheet = PoolSheet.AddKey }) { Text(WhoCanUseIt.addAPIKey) }
+                        Button(onClick = { sheet = PoolSheet.AddKey }) { Text(WhoCanUseIt.addAPIKey(l10n)) }
                     }
                 }
             }
         }
-        FormSection(DANGER_ZONE, headerColor = Ink.red, footer = page.exitBlocked ?: page.outNote) {
+        FormSection(l10n.t(Settings.dangerZone), headerColor = Ink.red, footer = page.exitBlocked ?: page.outNote) {
             TextButton(onClick = { confirmingExit = true }, Modifier.fillMaxWidth(), enabled = page.exitBlocked == null) {
                 Text(page.exitLabel, color = if (page.exitBlocked == null) Ink.red else Ink.muted)
             }
@@ -391,21 +410,21 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
         Spacer(Modifier.height(48.dp))
     }
     signingOut?.let { login ->
-        ConfirmDialog(CodexLogins.signOutTitle(login), CodexLogins.signOutNote(pool), "Sign out", { signingOut = null }) {
-            press(CodexLogins.signedOut(login)) { api.delete("providers/pools/${pool.id}/codex-login/account", listOf("fingerprint" to login.text("fingerprint"))) }
+        ConfirmDialog(CodexLogins.signOutTitle(login, l10n), CodexLogins.signOutNote(pool, l10n), l10n.t(Settings.poolSignOut), { signingOut = null }) {
+            press(CodexLogins.signedOut(login, l10n)) { api.delete("providers/pools/${pool.id}/codex-login/account", listOf("fingerprint" to login.text("fingerprint"))) }
         }
     }
     removingKey?.let { key ->
-        ConfirmDialog("Remove ${key.text("label")}?", PoolPage.removeKeyNote, "Remove", { removingKey = null }) {
-            press("${key.text("label")} is out of the pool") { api.delete("$accessPath/keys/${key.text("id")}") }
+        ConfirmDialog(l10n.t(Settings.poolRemoveKeyTitle, mapOf("label" to key.text("label"))), PoolPage.removeKeyNote(l10n), l10n.t(Settings.poolRemove), { removingKey = null }) {
+            press(l10n.t(Settings.poolRemovedKeyToast, mapOf("label" to key.text("label")))) { api.delete("$accessPath/keys/${key.text("id")}") }
         }
     }
     removingPerson?.let { person ->
-        ConfirmDialog("Remove ${person.text("name")} from ${access?.text("label").orEmpty()}?", PoolPage.removePersonNote, "Remove", { removingPerson = null }) {
+        ConfirmDialog(l10n.t(Settings.poolRemovePersonTitle, mapOf("name" to person.text("name"), "pool" to access?.text("label").orEmpty())), PoolPage.removePersonNote(l10n), l10n.t(Settings.poolRemove), { removingPerson = null }) {
             press(null) { api.delete("$accessPath/people/${person.text("userId")}") }
         }
     }
-    if (confirmingJustMine && access != null) ConfirmDialog(JustMine.title(access), JustMine.cost(access, page.accounts), JustMine.confirm, { confirmingJustMine = false }) {
+    if (confirmingJustMine && access != null) ConfirmDialog(JustMine.title(access, l10n), JustMine.cost(access, page.accounts, l10n), JustMine.confirm(l10n), { confirmingJustMine = false }) {
         // One person at a time, stopping at the first that fails (SharedPoolsModel.keepToSelf).
         press(null) { PoolPage.people(access).filter { it.bool("creator") != true }.forEach { api.delete("$accessPath/people/${it.text("userId")}") } }
     }
@@ -428,50 +447,54 @@ private fun CodexPoolPage(api: ManagementApi, page: CodexPoolView, now: Long, no
 
 @Composable
 private fun ConfirmDialog(title: String, message: String, confirm: String, dismiss: () -> Unit, action: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { Text(message) },
         confirmButton = { TextButton(onClick = { dismiss(); action() }) { Text(confirm, color = Ink.red) } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+        dismissButton = { TextButton(onClick = dismiss) { Text(l10n.t(Common.cancel)) } })
 }
 
 /** A row's second line; “Everyone here” is green and wraps with the rest as one line of text. */
 @Composable
 private fun SharedLine(line: String, tagged: Boolean) {
+    val l10n = LocalOrbitL10n.current
     val green = Ink.green
     Text(buildAnnotatedString {
         append(line)
-        if (tagged) { append(" · "); withStyle(SpanStyle(color = green)) { append("Everyone here") } }
+        if (tagged) { append(" · "); withStyle(SpanStyle(color = green)) { append(l10n.t(Settings.poolEveryoneHere)) } }
     }, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
 }
 
 @Composable
 private fun CodexAccountRow(member: PoolMember, login: JsonObject, next: Boolean, tagged: Boolean, canSignInAgain: Boolean, signedOutNote: String,
                             canSignOut: Boolean, contributor: String?, now: Long, signInAgain: () -> Unit, signOut: () -> Unit) {
-    val status = ProviderPools.memberStatus(member, now)
+    val l10n = LocalOrbitL10n.current
+    val status = ProviderPools.memberStatus(member, now, l10n = l10n)
     val windows = CodexLogins.windows(login, now)
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(member.label, style = MaterialTheme.typography.titleMedium, maxLines = 1); if (next) Chip("NEXT")
+                    Text(member.label, style = MaterialTheme.typography.titleMedium, maxLines = 1); if (next) Chip(l10n.t(Settings.poolChipNext))
                 }
                 SharedLine(CodexLogins.line(login, contributor), tagged)
-                Text(if (RunnerPage.isPaused(member.pausedUntil, now) && CodexLogins.active(login)) "Signed in" else status.label,
+                Text(if (RunnerPage.isPaused(member.pausedUntil, now) && CodexLogins.active(login)) l10n.t(Settings.poolSignedIn) else status.label,
                     style = MaterialTheme.typography.bodySmall, color = poolTone(status.tone))
                 if (member.state == "SIGNED_OUT") {
                     Text(signedOutNote, style = MaterialTheme.typography.labelMedium, color = Ink.red)
-                    if (canSignInAgain) Button(onClick = signInAgain) { Text("Sign in again") }
+                    if (canSignInAgain) Button(onClick = signInAgain) { Text(l10n.t(Settings.poolSignInAgain)) }
                 }
             }
-            if (canSignOut) TextButton(onClick = signOut, modifier = Modifier.semantics { contentDescription = "Sign out ${CodexLogins.name(login)}" }) { Text("Sign out") }
+            if (canSignOut) TextButton(onClick = signOut, modifier = Modifier.semantics { contentDescription = l10n.t(Settings.poolSignOutLabel, mapOf("label" to CodexLogins.name(login, l10n))) }) { Text(l10n.t(Settings.poolSignOut)) }
         }
-        if (windows.isEmpty()) Text(CodexLogins.noQuota, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
-        else windows.forEach { row -> UsageWindowRow(row, CodexLogins.resets(row, now)) }
+        if (windows.isEmpty()) Text(CodexLogins.noQuota(l10n), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+        else windows.forEach { row -> UsageWindowRow(row, CodexLogins.resets(row, now, l10n = l10n)) }
     }
 }
 
 @Composable
 private fun PoolKeyRow(key: JsonObject, pool: JsonObject, next: Boolean, tagged: Boolean, replace: () -> Unit, remove: () -> Unit, switch: () -> Unit) {
-    val status = PoolPage.status(key, pool)
+    val l10n = LocalOrbitL10n.current
+    val status = PoolPage.status(key, pool, l10n)
     val contributor = PoolPage.contributor(key)
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -479,22 +502,22 @@ private fun PoolKeyRow(key: JsonObject, pool: JsonObject, next: Boolean, tagged:
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(key.text("label"), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                if (contributor.bool("you") == true) Text("you", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
-                if (next) Chip("NEXT")
+                if (contributor.bool("you") == true) Text(l10n.t(Settings.poolYou), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                if (next) Chip(l10n.t(Settings.poolChipNext))
             }
             SharedLine(PoolPage.keyLine(key), tagged)
             Text(status.label, style = MaterialTheme.typography.bodySmall, color = poolTone(status.tone))
-            PoolPage.invalidReason(key, pool)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
-            if (key.str("state") == "INVALID" && PoolPage.canReplace(key, pool)) Button(onClick = replace) { Text("Replace key") }
+            PoolPage.invalidReason(key, pool, l10n)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.red) }
+            if (key.str("state") == "INVALID" && PoolPage.canReplace(key, pool)) Button(onClick = replace) { Text(l10n.t(Settings.poolReplaceKey)) }
         }
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(PoolPage.money(key), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+            Text(PoolPage.money(key, l10n), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
             PoolPage.capPercent(key)?.let { Gauge(it / 100f, if (it >= 90) Ink.amber else MaterialTheme.colorScheme.primary, Modifier.width(96.dp)) }
             if (PoolPage.canRemove(key, pool) || PoolPage.canSwitch(key)) Box {
-                TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for ${key.text("label")}" }) }
+                TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = l10n.t(Common.actions) + ": ${key.text("label")}" }) }
                 OrbitDropdownMenu(menu, { menu = false }) {
-                    if (PoolPage.canSwitch(key)) DropdownMenuItem(text = { Text(if (key.bool("enabled") == true) "Disable" else "Enable") }, onClick = { menu = false; switch() })
-                    if (PoolPage.canRemove(key, pool)) DropdownMenuItem(text = { Text("Remove", color = Ink.red) }, onClick = { menu = false; remove() })
+                    if (PoolPage.canSwitch(key)) DropdownMenuItem(text = { Text(l10n.t(if (key.bool("enabled") == true) Settings.poolDisable else Settings.poolEnable)) }, onClick = { menu = false; switch() })
+                    if (PoolPage.canRemove(key, pool)) DropdownMenuItem(text = { Text(l10n.t(Settings.poolRemove), color = Ink.red) }, onClick = { menu = false; remove() })
                 }
             }
         }
@@ -504,14 +527,15 @@ private fun PoolKeyRow(key: JsonObject, pool: JsonObject, next: Boolean, tagged:
 @Composable
 private fun PersonRow(person: JsonObject, pool: JsonObject, line: WhoCanUseIt.PersonLine, share: Int?, manages: Boolean, offersRoles: Boolean,
                       remove: () -> Unit, setRole: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Avatar(person.text("name"), PoolPage.avatarColor(person.text("userId"), pool))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(person.text("name"), maxLines = 1)
-                if (person.bool("you") == true) Text("you", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
-                if (person.bool("creator") == true) Chip("OWNER") else if (person.str("role") == "ADMIN") Chip("ADMIN")
+                if (person.bool("you") == true) Text(l10n.t(Settings.poolYou), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                if (person.bool("creator") == true) Chip(l10n.t(Settings.poolChipOwner)) else if (person.str("role") == "ADMIN") Chip(l10n.t(Settings.poolChipAdmin))
             }
             Text(listOfNotNull(line.runs, line.rest).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
@@ -522,12 +546,12 @@ private fun PersonRow(person: JsonObject, pool: JsonObject, line: WhoCanUseIt.Pe
             }
         }
         if (manages) Box {
-            TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = "More for ${person.text("name")}" }) }
+            TextButton(onClick = { menu = true }) { Text("⋯", Modifier.clearAndSetSemantics { contentDescription = l10n.t(Common.actions) + ": ${person.text("name")}" }) }
             OrbitDropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = { Text("Remove from pool", color = Ink.red) }, onClick = { menu = false; remove() })
+                DropdownMenuItem(text = { Text(l10n.t(Settings.poolRemoveFromPool), color = Ink.red) }, onClick = { menu = false; remove() })
                 if (offersRoles) {
                     val admin = person.str("role") == "ADMIN"
-                    DropdownMenuItem(text = { Text(if (admin) "Make member" else "Make admin") }, onClick = { menu = false; setRole(if (admin) "MEMBER" else "ADMIN") })
+                    DropdownMenuItem(text = { Text(l10n.t(if (admin) Settings.poolMakeMember else Settings.poolMakeAdmin)) }, onClick = { menu = false; setRole(if (admin) "MEMBER" else "ADMIN") })
                 }
             }
         }
@@ -536,12 +560,13 @@ private fun PersonRow(person: JsonObject, pool: JsonObject, line: WhoCanUseIt.Pe
 
 @Composable
 private fun SheetFrame(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = onDismiss) { Text("Close") }
+                    TextButton(onClick = onDismiss) { Text(l10n.t(Common.close)) }
                 }
                 content()
             }
@@ -564,9 +589,10 @@ private fun FactsCard(facts: List<Fact>, risk: Fact?) {
 
 @Composable
 private fun AddAccountSheet(pool: Pool, accounts: Int, mine: Boolean, onDismiss: () -> Unit, onContinue: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var kind by remember { mutableStateOf("chatGPT") }
-    SheetFrame("Add an account to ${pool.label}", onDismiss) {
-        CodexPoolView.kinds(accounts, mine).forEach { option ->
+    SheetFrame(l10n.t(Settings.poolAddAccountModalTitle, mapOf("label" to pool.label)), onDismiss) {
+        CodexPoolView.kinds(accounts, mine, l10n).forEach { option ->
             Row(Modifier.fillMaxWidth().selectable(kind == option.id, role = Role.RadioButton) { kind = option.id }.padding(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 RadioButton(selected = kind == option.id, onClick = null)
@@ -577,13 +603,14 @@ private fun AddAccountSheet(pool: Pool, accounts: Int, mine: Boolean, onDismiss:
                 }
             }
         }
-        Button(onClick = { onContinue(kind) }, Modifier.fillMaxWidth()) { Text("Continue") }
+        Button(onClick = { onContinue(kind) }, Modifier.fillMaxWidth()) { Text(l10n.t(Settings.poolContinue)) }
     }
 }
 
 /** CodexSignInSheet: consent, a code to approve, then the account in the pool — or why not. Leaving gives the attempt up. */
 @Composable
 private fun CodexSignInSheet(api: ManagementApi, pool: Pool, mine: Boolean, again: JsonObject?, onDismiss: () -> Unit, refresh: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     val context = LocalContext.current
@@ -612,53 +639,53 @@ private fun CodexSignInSheet(api: ManagementApi, pool: Pool, mine: Boolean, agai
         if (waiting == null) return@LaunchedEffect
         while (true) {
             delay(2_000)
-            val next = try { CodexSignInText.after(api.get(path).jsonObject) } catch (e: CancellationException) { throw e } catch (e: Exception) { CodexSignInText.afterPollFailure(e) }
+            val next = try { CodexSignInText.after(api.get(path).jsonObject, l10n) } catch (e: CancellationException) { throw e } catch (e: Exception) { CodexSignInText.afterPollFailure(e, l10n) }
             if (next != null) { live = false; if (next is CodexSignInText.Step.Done) refresh(); step = next; return@LaunchedEffect }
         }
     }
-    SheetFrame(CodexSignInText.title, ::close) {
+    SheetFrame(CodexSignInText.title(l10n), ::close) {
         when (val current = step) {
             CodexSignInText.Step.Consent -> {
-                val (prefix, label, suffix) = CodexSignInText.lead(pool, again)
+                val (prefix, label, suffix) = CodexSignInText.lead(pool, again, l10n)
                 Text(buildAnnotatedString { append(prefix); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(label) }; append(suffix) })
-                FactsCard(CodexSignInText.facts(pool, mine, another), CodexSignInText.risk(mine, another))
-                Button(onClick = ::start, enabled = !starting, modifier = Modifier.fillMaxWidth()) { Text(if (starting) "Starting…" else "Get a code") }
+                FactsCard(CodexSignInText.facts(pool, mine, another, l10n), CodexSignInText.risk(mine, another, l10n))
+                Button(onClick = ::start, enabled = !starting, modifier = Modifier.fillMaxWidth()) { Text(l10n.t(if (starting) Settings.codexSignInStarting else Settings.codexSignInGetCode)) }
             }
             is CodexSignInText.Step.Code -> {
-                if (current.url.startsWith("https://")) Button(onClick = { runCatching { uri.openUri(current.url) } }, Modifier.fillMaxWidth()) { Text("Open the sign-in page") }
+                if (current.url.startsWith("https://")) Button(onClick = { runCatching { uri.openUri(current.url) } }, Modifier.fillMaxWidth()) { Text(l10n.t(Settings.codexSignInOpenPage)) }
                 SelectionContainer { Text(current.url, style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
-                Text(again?.str("email")?.let { email -> buildAnnotatedString { append("Sign in there as "); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(email) }; append(", then enter this one-time code:") } }
-                    ?: buildAnnotatedString { append("Sign in there, then enter this one-time code:") }, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                Surface(Modifier.fillMaxWidth().clickable { copyText(context, "Sign-in code", current.code); copied = true }, RoundedCornerShape(18.dp),
+                Text(again?.str("email")?.let { email -> buildAnnotatedString { append(l10n.t(Settings.codexSignInEnterCodeAsPrefix)); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(email) }; append(l10n.t(Settings.codexSignInEnterCodeAsSuffix)) } }
+                    ?: buildAnnotatedString { append(l10n.t(Settings.codexSignInEnterCode)) }, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                Surface(Modifier.fillMaxWidth().clickable { copyText(context, l10n.t(Settings.codexSignInCopyCode), current.code); copied = true }, RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant) {
                     Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(current.code, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.headlineMedium)
-                        Text(if (copied) "Copied" else "Copy code", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                        Text(l10n.t(if (copied) Settings.codexSignInCopied else Settings.codexSignInCopyCode), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("Waiting for you to approve it…")
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text(l10n.t(Settings.codexSignInWaiting))
                 }
-                CodexSignInText.expiry(current.expiresAt, System.currentTimeMillis())?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
-                TextButton(onClick = ::close, Modifier.fillMaxWidth()) { Text("Cancel") }
+                CodexSignInText.expiry(current.expiresAt, System.currentTimeMillis(), l10n)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
+                TextButton(onClick = ::close, Modifier.fillMaxWidth()) { Text(l10n.t(Common.cancel)) }
             }
             is CodexSignInText.Step.Done -> {
-                Text("✓ " + CodexSignInText.doneTitle(current.account, pool), style = MaterialTheme.typography.titleMedium, color = Ink.green)
-                Text(CodexSignInText.doneDetail(pool, current.logins), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                current.account?.let { Text(CodexSignInText.doneRow(it), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
-                Button(onClick = onDismiss, Modifier.fillMaxWidth()) { Text("Done") }
+                Text("✓ " + CodexSignInText.doneTitle(current.account, pool, l10n), style = MaterialTheme.typography.titleMedium, color = Ink.green)
+                Text(CodexSignInText.doneDetail(pool, current.logins, l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                current.account?.let { Text(CodexSignInText.doneRow(it, l10n), style = MaterialTheme.typography.labelMedium, color = Ink.muted) }
+                Button(onClick = onDismiss, Modifier.fillMaxWidth()) { Text(l10n.t(Common.done)) }
             }
             else -> {
                 val (title, detail, retry) = when (current) {
-                    CodexSignInText.Step.Expired -> Triple("The code expired", "It wasn’t approved in time. Get a new code to try again.", "Get a new code")
-                    is CodexSignInText.Step.Failed -> Triple("The sign-in didn’t finish", CodexSignInText.sentence(current.reason), "Try again")
-                    is CodexSignInText.Step.Duplicate -> Triple(CodexSignInText.duplicateTitle(pool), CodexSignInText.duplicateDetail(current.email), "Get a new code")
+                    CodexSignInText.Step.Expired -> Triple(l10n.t(Settings.codexSignInExpiredTitle), l10n.t(Settings.codexSignInExpiredDetail), l10n.t(Settings.codexSignInNewCode))
+                    is CodexSignInText.Step.Failed -> Triple(l10n.t(Settings.codexSignInFailedTitle), CodexSignInText.sentence(current.reason), l10n.t(Settings.codexSignInTryAgain))
+                    is CodexSignInText.Step.Duplicate -> Triple(CodexSignInText.duplicateTitle(pool, l10n), CodexSignInText.duplicateDetail(current.email, l10n), l10n.t(Settings.codexSignInNewCode))
                     else -> Triple("", "", "")
                 }
                 Text(title, style = MaterialTheme.typography.titleMedium, color = Ink.amber)
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 Button(onClick = ::start, enabled = !starting, modifier = Modifier.fillMaxWidth()) { Text(retry) }
-                TextButton(onClick = ::close, Modifier.fillMaxWidth()) { Text("Close") }
+                TextButton(onClick = ::close, Modifier.fillMaxWidth()) { Text(l10n.t(Common.close)) }
             }
         }
     }
@@ -667,6 +694,7 @@ private fun CodexSignInSheet(api: ManagementApi, pool: Pool, mine: Boolean, agai
 /** AddPoolKeySheet: consent, then name, key and monthly limit; or, replacing a refused key, only the key. */
 @Composable
 private fun AddPoolKeySheet(api: ManagementApi, pool: JsonObject, path: String, replacing: JsonObject?, onDismiss: () -> Unit, replaced: (String) -> Unit = {}) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     var step by remember { mutableStateOf(if (replacing == null) "consent" else "form") }
     var name by remember { mutableStateOf("") }
@@ -688,7 +716,7 @@ private fun AddPoolKeySheet(api: ManagementApi, pool: JsonObject, path: String, 
                     key = ""; done = (added?.text("label") ?: label) to (added?.text("fingerprint") ?: AddPoolKeyText.fingerprint(typed)); step = "done"
                 } else {
                     api.put("$path/keys/${replacing.text("id")}/secret", buildJsonObject { put("apiKey", typed) })
-                    replaced(AddPoolKeyText.replaced(replacing, pool)); onDismiss()
+                    replaced(AddPoolKeyText.replaced(replacing, pool, l10n)); onDismiss()
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
@@ -696,53 +724,53 @@ private fun AddPoolKeySheet(api: ManagementApi, pool: JsonObject, path: String, 
                 when {
                     by == null -> failure = personalFailure(e)
                     replacing == null -> { duplicate = by; step = "duplicate" }
-                    else -> failure = AddPoolKeyText.replaceDuplicate(by.first, by.second, pool)
+                    else -> failure = AddPoolKeyText.replaceDuplicate(by.first, by.second, pool, l10n)
                 }
             } finally { sending = false }
         }
     }
-    SheetFrame(replacing?.let(AddPoolKeyText::replaceTitle) ?: AddPoolKeyText.title, onDismiss) {
+    SheetFrame(replacing?.let { AddPoolKeyText.replaceTitle(it, l10n) } ?: AddPoolKeyText.title(l10n), onDismiss) {
         when (step) {
             "consent" -> {
-                Text(buildAnnotatedString { append("Paste an OpenAI API key to put in "); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(pool.text("label")) }; append(".") })
-                FactsCard(AddPoolKeyText.facts(pool), AddPoolKeyText.risk)
-                Button(onClick = { step = "form" }, Modifier.fillMaxWidth()) { Text("Continue") }
-                Text(AddPoolKeyText.consentNext, style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                Text(buildAnnotatedString { append(l10n.t(Settings.poolAddKeyLeadNativePrefix)); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(pool.text("label")) }; append(".") })
+                FactsCard(AddPoolKeyText.facts(pool, l10n), AddPoolKeyText.risk(l10n))
+                Button(onClick = { step = "form" }, Modifier.fillMaxWidth()) { Text(l10n.t(Settings.poolContinue)) }
+                Text(AddPoolKeyText.consentNext(l10n), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
             }
             "form" -> {
-                Text(replacing?.let(AddPoolKeyText::replaceLead) ?: AddPoolKeyText.formLead)
-                if (replacing == null) OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
-                OutlinedTextField(key, { key = it; failure = null }, Modifier.fillMaxWidth(), label = { Text("Key") }, placeholder = { Text("sk-…") },
+                Text(replacing?.let { AddPoolKeyText.replaceLead(it, l10n) } ?: AddPoolKeyText.formLead(l10n))
+                if (replacing == null) OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Settings.name)) }, singleLine = true)
+                OutlinedTextField(key, { key = it; failure = null }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Settings.providersKeyHeader)) }, placeholder = { Text("sk-…") },
                     singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
                 Text(failure ?: buildAnnotatedString {
-                    append("Checked once, then only its fingerprint ("); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(AddPoolKeyText.fingerprint(key)) }
-                    append(") is shown — the key itself stays on the Orbit server.")
+                    append(l10n.t(Settings.poolKeyFieldHintPrefix)); withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(AddPoolKeyText.fingerprint(key)) }
+                    append(l10n.t(Settings.poolKeyFieldHintSuffix))
                 }.text, style = MaterialTheme.typography.labelMedium, color = if (failure != null) Ink.red else Ink.muted)
                 if (replacing == null) {
-                    OutlinedTextField(limit, { typed -> limit = typed.filter { it in '0'..'9' } }, Modifier.fillMaxWidth(), label = { Text("Limit") },
-                        placeholder = { Text("No limit") }, prefix = { Text("$") }, suffix = { Text("a month") }, singleLine = true,
+                    OutlinedTextField(limit, { typed -> limit = typed.filter { it in '0'..'9' } }, Modifier.fillMaxWidth(), label = { Text(l10n.t(Settings.poolLimitLabel)) },
+                        placeholder = { Text(l10n.t(Settings.poolNoLimit)) }, prefix = { Text("$") }, suffix = { Text(l10n.t(Settings.poolLimitSuffix)) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    Text(AddPoolKeyText.limitHint(pool), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                    Text(AddPoolKeyText.limitHint(pool, l10n), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
                 }
                 val canSend = if (replacing == null) name.isNotBlank() && key.isNotBlank() else key.isNotBlank()
                 Button(onClick = ::send, enabled = canSend && !sending, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (sending) "…" else if (replacing == null) "Add key" else "Replace key")
+                    Text(if (sending) "…" else l10n.t(if (replacing == null) Settings.poolAddKeyButton else Settings.poolReplaceKey))
                 }
             }
             "done" -> done?.let { (label, fingerprint) ->
-                Text("✓ " + AddPoolKeyText.doneTitle(label, pool), style = MaterialTheme.typography.titleMedium, color = Ink.green)
-                Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(fingerprint) }; append(AddPoolKeyText.doneDetail) },
+                Text("✓ " + AddPoolKeyText.doneTitle(label, pool, l10n), style = MaterialTheme.typography.titleMedium, color = Ink.green)
+                Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(fingerprint) }; append(AddPoolKeyText.doneDetail(l10n)) },
                     style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 PoolPage.people(pool).firstOrNull { it.bool("you") == true }?.let { me ->
-                    Text("${me.text("name")} · $fingerprint · only its fingerprint is ever shown", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                    Text(l10n.t(Settings.poolAddKeyDoneRow, mapOf("name" to me.text("name"), "fingerprint" to fingerprint)), style = MaterialTheme.typography.labelMedium, color = Ink.muted)
                 }
-                Button(onClick = onDismiss, Modifier.fillMaxWidth()) { Text("Done") }
+                Button(onClick = onDismiss, Modifier.fillMaxWidth()) { Text(l10n.t(Common.done)) }
             }
             else -> duplicate?.let { (byName, you) ->
-                Text(AddPoolKeyText.duplicateTitle(pool), style = MaterialTheme.typography.titleMedium, color = Ink.amber)
-                Text(AddPoolKeyText.duplicateDetail(byName, you), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                Button(onClick = { key = ""; step = "form" }, Modifier.fillMaxWidth()) { Text("Add another key") }
-                TextButton(onClick = onDismiss, Modifier.fillMaxWidth()) { Text("Close") }
+                Text(AddPoolKeyText.duplicateTitle(pool, l10n), style = MaterialTheme.typography.titleMedium, color = Ink.amber)
+                Text(AddPoolKeyText.duplicateDetail(byName, you, l10n), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                Button(onClick = { key = ""; step = "form" }, Modifier.fillMaxWidth()) { Text(l10n.t(Settings.poolAddAnotherKey)) }
+                TextButton(onClick = onDismiss, Modifier.fillMaxWidth()) { Text(l10n.t(Common.close)) }
             }
         }
     }
@@ -751,6 +779,7 @@ private fun AddPoolKeySheet(api: ManagementApi, pool: JsonObject, path: String, 
 /** SharePoolSheet: one or more Orbit emails, what they get, and whether they may add keys of their own. */
 @Composable
 private fun SharePoolSheet(api: ManagementApi, pool: JsonObject, path: String, accounts: Int?, onDismiss: () -> Unit, addKeyFirst: () -> Unit, shared: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     var typed by remember { mutableStateOf("") }
     var canAdd by remember { mutableStateOf(pool.bool("membersCanAdd") == true) }
@@ -764,7 +793,7 @@ private fun SharePoolSheet(api: ManagementApi, pool: JsonObject, path: String, a
                 try { api.post("$path/people", buildJsonObject { put("email", email) }) }
                 catch (e: CancellationException) { throw e } catch (e: Exception) { missed += "$email (${personalFailure(e)})" }
             }
-            var outcome = SharePool.outcome(pool, missed)
+            var outcome = SharePool.outcome(pool, missed, l10n)
             if (!SharePool.noKey(pool) && canAdd != (pool.bool("membersCanAdd") == true)) {
                 try { api.patch(path, buildJsonObject { put("membersCanAdd", canAdd) }) }
                 catch (e: CancellationException) { throw e } catch (e: Exception) { outcome = personalFailure(e) }
@@ -773,19 +802,19 @@ private fun SharePoolSheet(api: ManagementApi, pool: JsonObject, path: String, a
             shared(outcome)
         }
     }
-    SheetFrame(SharePool.title(pool), onDismiss) {
-        OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth(), label = { Text(SharePool.emailsLabel) },
+    SheetFrame(SharePool.title(pool, l10n), onDismiss) {
+        OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth(), label = { Text(SharePool.emailsLabel(l10n)) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false))
         if (SharePool.empty(pool, accounts)) {
-            FactsCard(emptyList(), SharePool.risk(pool, accounts))
-            Button(onClick = addKeyFirst, Modifier.fillMaxWidth()) { Text("Add an API key first") }
-            TextButton(onClick = ::send, enabled = emails.isNotEmpty() && !sending, modifier = Modifier.fillMaxWidth()) { Text("Share anyway") }
+            FactsCard(emptyList(), SharePool.risk(pool, accounts, l10n))
+            Button(onClick = addKeyFirst, Modifier.fillMaxWidth()) { Text(l10n.t(Settings.poolAddApiKeyFirst)) }
+            TextButton(onClick = ::send, enabled = emails.isNotEmpty() && !sending, modifier = Modifier.fillMaxWidth()) { Text(l10n.t(Settings.poolShareAnyway)) }
         } else {
-            FactsCard(SharePool.facts(pool, accounts), null)
+            FactsCard(SharePool.facts(pool, accounts, l10n), null)
             Row(Modifier.fillMaxWidth().toggleable(canAdd, role = Role.Switch) { canAdd = it }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(WhoCanUseIt.ruleTitle, Modifier.weight(1f)); Switch(checked = canAdd, onCheckedChange = null)
+                Text(WhoCanUseIt.ruleTitle(l10n), Modifier.weight(1f)); Switch(checked = canAdd, onCheckedChange = null)
             }
-            Button(onClick = ::send, enabled = emails.isNotEmpty() && !sending, modifier = Modifier.fillMaxWidth()) { Text(if (sending) "…" else "Share") }
+            Button(onClick = ::send, enabled = emails.isNotEmpty() && !sending, modifier = Modifier.fillMaxWidth()) { Text(if (sending) "…" else l10n.t(Settings.poolShareAction)) }
         }
     }
 }

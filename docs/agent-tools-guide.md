@@ -409,10 +409,12 @@ Try asking: *"Run the database tests as root on a clean Linux machine."* · *"Ch
 | 3? | `sandbox_wake` | `orbit sandbox wake` | none | Bring a stopped sandbox back as it was; the wake does not reseed /work and does not restart its services. |
 | 4? | `sandbox_mount` | `orbit sandbox mount` | none | Expose this session's worktree at /mnt/worktree for the run. Choose readOnly, or use bg_run with mount for one command. |
 | 5 | `bg_run` | — | none | Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL. |
-| 6? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
-| 7? | `sandbox_unmount` | `orbit sandbox unmount` | none | End the mount while the sandbox keeps running. |
-| 8 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done. Linux files are kept until the purge date. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Android apps and data are discarded. |
-| 9? | `sandbox_delete` | `orbit sandbox delete` | none | Delete it and its storage when nothing in it is worth keeping. |
+| 6? | `sandbox_expose` | `orbit sandbox expose` | none | Expose a port (1024-65535) of a running Linux sandbox on an HTTPS preview URL; bind any address including 127.0.0.1 and verify with `orbit sandbox exec <id> -- curl localhost:<port>`. |
+| 7? | `sandbox_unexpose` | `orbit sandbox unexpose` | none | Close an exposed preview port and tear down its active connections. |
+| 8? | `sandbox_extend` | `orbit sandbox extend` | none | A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run. |
+| 9? | `sandbox_unmount` | `orbit sandbox unmount` | none | End the mount while the sandbox keeps running. |
+| 10 | `sandbox_stop` | `orbit sandbox stop` | none | Stop it when you are done. Linux files are kept until the purge date. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Android apps and data are discarded. |
+| 11? | `sandbox_delete` | `orbit sandbox delete` | none | Delete it and its storage when nothing in it is worth keeping. |
 
 **Done when:** bg_run returned a job id for the check inside the sandbox, and the sandbox is stopped.
 
@@ -441,6 +443,25 @@ With a healthy link, watched changes are visible within 2 s on Linux. Unwatched 
 A runner update or restart, a dead daemon or a relay outage longer than 60 s ends the mount. Programs with open files can get `EIO` or `ENOTCONN` and must reopen the files. While the run and session still live, a standing mount can recover up to three times in ten minutes. A per-call mount ends when its last holder exits and has no automatic recovery. A run stop, the mounting session ending or an explicit unmount also ends the mount.
 
 Locks stay on the side that took them. Run a package manager on only one side at a time. Extended attributes, new hard links, writes to multiply linked files, `fallocate`, `O_TMPFILE` and `RENAME_EXCHANGE` are refused. `RENAME_NOREPLACE` checks the sandbox's view, so a name recently created on the runner can still be replaced. Engine configuration, git hooks, hook managers' files and CI files are read-only. The worktree's own `.git` is read-only; nested repositories are hidden.
+
+### `service` — Run a persistent Orbit Cloud hosted service with its own HTTPS URL, write-only secrets, and redacted logs
+
+Try asking: *"Deploy this web app as a persistent hosted service."* · *"Check the logs or restart my hosted service."*
+
+| Step | MCP | CLI | Approval | Why |
+| --- | --- | --- | --- | --- |
+| 1? | `service_list` | `orbit service list` | none | Check existing hosted services first (an account is capped at 3 hosted services). |
+| 2 | `service_create` | `orbit service create` | card | Create the service from a running Linux sandbox or a public OCI image. Always files an owner confirmation card in every permission mode (standing compute cost). |
+| 3? | `service_secret_request` | `orbit service secret-request` | owner | When the service needs credentials, file a write-only SECRET owner card; values go straight into ManagedServiceSecret and supervisor RAM, and agents see names and set/missing only. |
+| 4? | `service_get` | `orbit service get` | none | Inspect state, URL, visibility, and whether required secrets are set or missing. |
+| 5? | `service_logs` | `orbit service logs` | none | Read bounded, secret-redacted stdout/stderr logs from the service's rotated ring buffer. |
+| 6? | `service_deploy` | `orbit service deploy` | card | Deploy a new release onto the single chrooted volume (recreate cutover with brief 503 + Retry-After). |
+| 7? | `service_restart` | `orbit service restart` | card | Restart on a fresh Pod (e.g. to pick up updated secrets). |
+| 8? | `service_stop` | `orbit service stop` | card | Stop compute metering while keeping the volume and secrets. |
+| 9? | `service_start` | `orbit service start` | card | Start a stopped, failed, or crash-looped service again. |
+| 10? | `service_delete` | `orbit service delete` | card | Permanently delete the service, its volume, route, and stored secrets. Always files an owner confirmation card in every permission mode. |
+
+**Done when:** service_get reports state RUNNING (or the requested stop/delete/secret-request completed) and service_logs confirms healthy startup.
 
 ### `owner-request` — Ask the account owner for something only they can provide or do, such as a credential or a change to a runner's capacity, and get the outcome back as a turn
 
@@ -537,11 +558,12 @@ Agent tools on a session counts each family as that session's engine lists it. T
 | Questions for you (7) | `ask_owner`, `notify`, `request_owner_action`, `settings_get`, `settings_propose`, `task_request_confirmation`, `withdraw_owner_request` |
 | Wiki (6) | `wiki_draft`, `wiki_get`, `wiki_note`, `wiki_propose`, `wiki_read`, `wiki_search` |
 | Orbit Cloud browser (4) | `browser_clear_logins`, `browser_open`, `browser_request_sign_in`, `browser_status` |
-| Orbit Cloud sandboxes (8) | `sandbox_create`, `sandbox_delete`, `sandbox_extend`, `sandbox_list`, `sandbox_mount`, `sandbox_stop`, `sandbox_unmount`, `sandbox_wake` |
+| Orbit Cloud sandboxes (10) | `sandbox_create`, `sandbox_delete`, `sandbox_expose`, `sandbox_extend`, `sandbox_list`, `sandbox_mount`, `sandbox_stop`, `sandbox_unexpose`, `sandbox_unmount`, `sandbox_wake` |
+| Orbit Cloud services (10) | `service_create`, `service_delete`, `service_deploy`, `service_get`, `service_list`, `service_logs`, `service_restart`, `service_secret_request`, `service_start`, `service_stop` |
 | Providers (7) | `model_tier_add`, `model_tier_list`, `provider_create`, `provider_delete`, `provider_list`, `provider_test`, `provider_update` |
 | Merge receipts (3) | `merge_receipt`, `merge_receipts`, `project_merge_evidence` |
 | Guide (1) | `guide` |
-| Sessions, agents and runners (29) | `agent_create`, `agent_delete`, `agent_list`, `agent_machine_attach`, `agent_machine_detach`, `agent_machine_list`, `agent_machine_reorder`, `agent_machine_update`, `agent_update`, `project_ensure_coordinator`, `project_send`, `runner_delete`, `runner_engine_install`, `runner_engine_install_status`, `runner_list`, `session_await`, `session_complete`, `session_create`, `session_delete`, `session_end`, `session_get`, `session_interrupt`, `session_list`, `session_merge`, `session_move`, `session_reply`, `session_search`, `session_send`, `session_turns` |
+| Sessions, agents and runners (30) | `agent_create`, `agent_delete`, `agent_list`, `agent_machine_attach`, `agent_machine_detach`, `agent_machine_list`, `agent_machine_reorder`, `agent_machine_update`, `agent_update`, `project_ensure_coordinator`, `project_send`, `runner_delete`, `runner_engine_install`, `runner_engine_install_status`, `runner_list`, `runner_worktree_reclaim`, `session_await`, `session_complete`, `session_create`, `session_delete`, `session_end`, `session_get`, `session_interrupt`, `session_list`, `session_merge`, `session_move`, `session_reply`, `session_search`, `session_send`, `session_turns` |
 
 ## The playbooks skill
 

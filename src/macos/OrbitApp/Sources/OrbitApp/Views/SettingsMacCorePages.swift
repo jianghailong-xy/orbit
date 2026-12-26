@@ -16,6 +16,7 @@ import OrbitKit
 /// account's own value so seeding on appear writes nothing.
 struct SettingsMacGeneralPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     @State private var permMode: PermissionMode = .default
     /// The account's one orchestration switch. Absent on the server means on.
@@ -110,37 +111,37 @@ struct SettingsMacGeneralPage: View {
 
     @ViewBuilder
     private var newSessionsSection: some View {
-        SettingsMacSection(title: "New sessions") {
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sectionNewSessions)) {
             SettingsMacCard {
                 // The web's rows carry its one-line hints (`PERSONAL_SETTINGS`); the longer one is the tooltip.
                 settingRowBlock("defaultPermissionMode") {
-                    SettingsMacRow(title: "Default permission mode",
-                                   description: SettingsMacCopy.defaultPermissionModeLine,
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.defaultPermissionMode),
+                                   description: l10n.t(OrbitL10n.Settings.defaultPermissionModeShort),
                                    first: true) {
-                        MacWebSelect(label: "Default permission mode", options: Self.permissionModeOptions,
+                        MacWebSelect(label: l10n.t(OrbitL10n.Settings.defaultPermissionMode), options: Self.permissionModeOptions,
                                      selection: $permMode, width: 200)
                     }
-                    .help(SettingsMacCopy.defaultPermissionModeFull)
+                    .help(l10n.t(OrbitL10n.Settings.defaultPermissionModeFull))
                 }
 
                 settingRowBlock("promptSuggestions") {
-                    SettingsMacRow(title: SettingsCopy.suggestedReplies,
-                                   description: SettingsMacCopy.suggestedRepliesLine) {
-                        SettingsMacSwitch(label: SettingsCopy.suggestedReplies, isOn: $promptSuggestions)
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.suggestedReplies),
+                                   description: l10n.t(OrbitL10n.Settings.suggestedRepliesShort)) {
+                        SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.suggestedReplies), isOn: $promptSuggestions)
                     }
-                    .help(SettingsCopy.suggestedRepliesHint)
+                    .help(l10n.t(OrbitL10n.Settings.suggestedRepliesFull))
                 }
 
                 // Prompt optimizer (board frame 1): under Suggested replies, on by default; a server
                 // without a DeepSeek key draws it disabled with frame 1b's notice.
                 VStack(alignment: .leading, spacing: 0) {
-                    SettingsMacRow(title: PromptOptimizerCopy.title,
-                                   description: PromptOptimizerCopy.hint) {
-                        SettingsMacSwitch(label: PromptOptimizerCopy.title, isOn: $promptOptimizer)
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.promptOptimizer),
+                                   description: l10n.t(OrbitL10n.Settings.promptOptimizerDescription)) {
+                        SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.promptOptimizer), isOn: $promptOptimizer)
                             .accessibilityIdentifier(PromptOptimizerCopy.toggleIdentifier)
                     }
                     if PromptOptimizer.unavailable(model.user) {
-                        SettingsMacGeneralNotice(text: PromptOptimizerCopy.unavailable)
+                        SettingsMacGeneralNotice(text: l10n.t(OrbitL10n.Settings.promptOptimizerUnavailable))
                     }
                     if model.user?.changedBy?["promptOptimizer"] != nil {
                         SettingChangedLineView(key: "promptOptimizer")
@@ -151,11 +152,11 @@ struct SettingsMacGeneralPage: View {
                 .disabled(PromptOptimizer.unavailable(model.user))
 
                 settingRowBlock("recaps") {
-                    SettingsMacRow(title: SettingsCopy.sessionRecaps,
-                                   description: SettingsMacCopy.sessionRecapsLine) {
-                        SettingsMacSwitch(label: SettingsCopy.sessionRecaps, isOn: $recaps)
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.sessionRecaps),
+                                   description: l10n.t(OrbitL10n.Settings.sessionRecapsShort)) {
+                        SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.sessionRecaps), isOn: $recaps)
                     }
-                    .help(SettingsCopy.sessionRecapsHint)
+                    .help(l10n.t(OrbitL10n.Settings.sessionRecapsFull))
                 }
             }
         }
@@ -165,19 +166,19 @@ struct SettingsMacGeneralPage: View {
     private var translationSection: some View {
         // Settings › Translation (board frames 1, 2 and 7): account-wide, written the moment it
         // changes. A server without a DeepSeek key draws it disabled with frame 2's notice.
-        SettingsMacSection(title: TranslationCopy.title) {
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sectionTranslation)) {
             // The web's footnote is 8 under the card.
             VStack(alignment: .leading, spacing: 8) {
                 SettingsMacCard {
                     VStack(alignment: .leading, spacing: 0) {
-                        SettingsMacRow(title: TranslationCopy.translateConversations,
-                                       description: TranslationCopy.translateConversationsHint(translationAgentLanguage),
+                        SettingsMacRow(title: l10n.t(OrbitL10n.Settings.translateConversations),
+                                       description: l10n.t(OrbitL10n.Settings.translateConversationsDescription, ["language": .text(translationAgentLanguage.name)]),
                                        first: true) {
-                            SettingsMacSwitch(label: TranslationCopy.translateConversations, isOn: $translation)
+                            SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.translateConversations), isOn: $translation)
                                 .accessibilityIdentifier(TranslationCopy.toggleIdentifier)
                         }
                         if SessionTranslation.unavailable(model.user) {
-                            SettingsMacGeneralNotice(text: TranslationCopy.unavailable)
+                            SettingsMacGeneralNotice(text: l10n.t(OrbitL10n.Settings.translationUnavailable))
                         }
                         if model.user?.changedBy?["translationEnabled"] != nil {
                             SettingChangedLineView(key: "translationEnabled")
@@ -187,9 +188,9 @@ struct SettingsMacGeneralPage: View {
                     .settingRow("translationEnabled")
 
                     settingRowBlock("translationLanguage") {
-                        SettingsMacRow(title: TranslationCopy.yourLanguage,
-                                       description: TranslationCopy.yourLanguageHint) {
-                            MacWebSelect(label: TranslationCopy.yourLanguage,
+                        SettingsMacRow(title: l10n.t(OrbitL10n.Settings.yourLanguage),
+                                       description: l10n.t(OrbitL10n.Settings.yourLanguageDescription)) {
+                            MacWebSelect(label: l10n.t(OrbitL10n.Settings.yourLanguage),
                                          options: Self.translationLanguageOptions,
                                          selection: $translationLanguage, width: 200)
                                 .accessibilityIdentifier(TranslationCopy.languageIdentifier)
@@ -197,9 +198,9 @@ struct SettingsMacGeneralPage: View {
                     }
 
                     settingRowBlock("translationAgentLanguage") {
-                        SettingsMacRow(title: TranslationCopy.agentsWorkIn,
-                                       description: TranslationCopy.agentsWorkInHint) {
-                            MacWebSelect(label: TranslationCopy.agentsWorkIn,
+                        SettingsMacRow(title: l10n.t(OrbitL10n.Settings.agentsWorkIn),
+                                       description: l10n.t(OrbitL10n.Settings.agentsWorkInDescription)) {
+                            MacWebSelect(label: l10n.t(OrbitL10n.Settings.agentsWorkIn),
                                          options: Self.translationLanguageOptions,
                                          selection: $translationAgentLanguage, width: 200)
                                 .accessibilityIdentifier(TranslationCopy.agentLanguageIdentifier)
@@ -209,8 +210,8 @@ struct SettingsMacGeneralPage: View {
                     // Only while translation is on (mark A).
                     if translation {
                         settingRowBlock("translationBilingual") {
-                            SettingsMacRow(title: TranslationCopy.showBothLanguages) {
-                                SettingsMacSwitch(label: TranslationCopy.showBothLanguages, isOn: $bilingual)
+                            SettingsMacRow(title: l10n.t(OrbitL10n.Settings.showBothLanguages)) {
+                                SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.showBothLanguages), isOn: $bilingual)
                                     .accessibilityIdentifier(TranslationCopy.bilingualIdentifier)
                             }
                         }
@@ -219,7 +220,7 @@ struct SettingsMacGeneralPage: View {
                 .disabled(SessionTranslation.unavailable(model.user))
 
                 // The web's `.settings-translation-footnote`: 12 px text-3 at a 19 pt line, 2 in from the card's edge.
-                Text(TranslationCopy.bilingualFootnote + " " + TranslationCopy.footnote)
+                Text(l10n.t(OrbitL10n.Settings.translationBilingualFootnote) + " " + l10n.t(OrbitL10n.Settings.translationFootnote))
                     .font(.orbitLabel)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .lineSpacing(4)
@@ -234,22 +235,22 @@ struct SettingsMacGeneralPage: View {
     private var orchestrationSection: some View {
         // One switch for the whole account, not one per workspace: the server reads it live on
         // every claim, spawn and call, so turning it off takes the tools away everywhere at once.
-        SettingsMacSection(title: "Orchestration") {
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sectionOrchestration)) {
             SettingsMacCard {
                 settingRowBlock("enableOrchestration") {
-                    SettingsMacRow(title: SettingsCopy.letSessionsOrchestrate,
-                                   description: SettingsMacCopy.letSessionsOrchestrateLine,
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.letSessionsOrchestrate),
+                                   description: l10n.t(OrbitL10n.Settings.letSessionsOrchestrateShort),
                                    first: true) {
-                        SettingsMacSwitch(label: SettingsCopy.letSessionsOrchestrate, isOn: $orchestration)
+                        SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.letSessionsOrchestrate), isOn: $orchestration)
                     }
-                    .help(SettingsCopy.letSessionsOrchestrateHint)
+                    .help(l10n.t(OrbitL10n.Settings.letSessionsOrchestrateFull))
                 }
 
                 settingRowBlock("cardFreeTaskCreates") {
-                    SettingsMacRow(title: SettingsCopy.cardFreeTaskCreatesTitle,
-                                   description: SettingsCopy.cardFreeTaskCreatesShortHint) {
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.cardFreeTaskCreates),
+                                   description: l10n.t(OrbitL10n.Settings.cardFreeTaskCreatesShort)) {
                         SettingsMacNumberStepper(
-                            label: SettingsCopy.cardFreeTaskCreatesTitle,
+                            label: l10n.t(OrbitL10n.Settings.cardFreeTaskCreates),
                             value: cardFreeTaskCreates,
                             range: 0...50
                         ) { next in
@@ -258,7 +259,7 @@ struct SettingsMacGeneralPage: View {
                             saveCardFreeTaskCreates(next)
                         }
                     }
-                    .help(SettingsCopy.cardFreeTaskCreatesFullHint)
+                    .help(l10n.t(OrbitL10n.Settings.cardFreeTaskCreatesFull))
                 }
 
                 // Mac only, after the web's rows: Route by tier and Optimize For live on Model routing under
@@ -266,7 +267,7 @@ struct SettingsMacGeneralPage: View {
                 Button {
                     model.openModelRouting()
                 } label: {
-                    SettingsMacRow(title: ModelRouting.title, description: ModelRouting.description) {
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.pageModelRouting), description: ModelRouting.description) {
                         HStack(spacing: 6) {
                             Text(ModelRouting.rowValue(model.user?.preferences))
                                 .font(.orbitTableCell)
@@ -287,13 +288,13 @@ struct SettingsMacGeneralPage: View {
     /// on the web. It also decides this Mac app's Sparkle channel (`UpdaterModel`), so the app has no switch of its own.
     @ViewBuilder
     private var updatesSection: some View {
-        SettingsMacSection(title: SettingsCopy.updates) {
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.updates)) {
             SettingsMacCard {
                 settingRowBlock("acceptBetaUpdates") {
-                    SettingsMacRow(title: SettingsCopy.betaUpdates,
-                                   description: SettingsCopy.betaUpdatesHint,
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.betaUpdates),
+                                   description: l10n.t(OrbitL10n.Settings.betaUpdatesDescription),
                                    first: true) {
-                        SettingsMacSwitch(label: SettingsCopy.betaUpdates, isOn: $betaUpdates)
+                        SettingsMacSwitch(label: l10n.t(OrbitL10n.Settings.betaUpdates), isOn: $betaUpdates)
                             .accessibilityIdentifier("settings-beta-updates")
                     }
                 }
@@ -469,6 +470,7 @@ private struct SettingsMacNumberStepper: View {
 /// Settings → Profile (web `ProfilePage.tsx`): the account's photo, name and email, and its password.
 struct SettingsMacProfilePage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
 
     /// The account's name as it is being edited; written only by Save.
     @State private var name = ""
@@ -499,16 +501,16 @@ struct SettingsMacProfilePage: View {
 
     @ViewBuilder
     private var basicInformationSection: some View {
-        SettingsMacSection(title: "Basic information") {
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.sectionBasicInfo)) {
             SettingsMacCard {
                 if let u = model.user {
-                    SettingsMacRow(title: "Photo", first: true) {
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.photo), first: true) {
                         HStack(spacing: 10) {
                             AccountAvatar(name: u.name ?? u.email, diameter: 40)
-                            Button(SettingsCopy.choosePhoto) { choosingPhoto = true }
+                            Button(l10n.t(OrbitL10n.Settings.choosePhoto)) { choosingPhoto = true }
                                 .buttonStyle(MacWebButtonStyle())
                             if u.avatarUpdatedAt != nil {
-                                Button(SettingsCopy.removePhoto) {
+                                Button(l10n.t(OrbitL10n.Settings.removePhoto)) {
                                     Task { accountMessage = await model.removeAvatar() }
                                 }
                                 .buttonStyle(MacWebButtonStyle())
@@ -517,13 +519,13 @@ struct SettingsMacProfilePage: View {
                     }
 
                     VStack(alignment: .leading, spacing: 0) {
-                        SettingsMacRow(title: SettingsCopy.nameLabel, description: SettingsCopy.nameCaption) {
+                        SettingsMacRow(title: l10n.t(OrbitL10n.Settings.name), description: l10n.t(OrbitL10n.Settings.nameCaption)) {
                             HStack(spacing: 8) {
-                                TextField(SettingsCopy.namePlaceholder, text: $name)
+                                TextField(l10n.t(OrbitL10n.Settings.namePlaceholder), text: $name)
                                     .textFieldStyle(.roundedBorder)
                                     .frame(width: 220)
                                     .onSubmit(saveName)
-                                Button("Save", action: saveName)
+                                Button(l10n.t(OrbitL10n.Common.save), action: saveName)
                                     .buttonStyle(MacWebButtonStyle(kind: .primary))
                                     .disabled(!ProfileEdit.canSave(name, saved: u.name))
                             }
@@ -537,7 +539,7 @@ struct SettingsMacProfilePage: View {
                     }
 
                     // The web's Basic information ends at Email (14 px, text 2): it shows no role.
-                    SettingsMacRow(title: "Email") {
+                    SettingsMacRow(title: l10n.t(OrbitL10n.Settings.email)) {
                         Text(u.email)
                             .font(.orbitListTitle)
                             .foregroundStyle(OrbitTokens.Palette.text2)
@@ -554,23 +556,23 @@ struct SettingsMacProfilePage: View {
     private var signInMethodsSection: some View {
         let signIn = model.user?.signInMethods ?? AccountSignInMethods(password: true, google: nil)
         let googleOn = model.signInMethods.google
-        SettingsMacSection(title: "Sign-in methods") {
+        SettingsMacSection(title: l10n.t(OrbitL10n.Settings.signInMethods)) {
             SettingsMacCard {
                 VStack(alignment: .leading, spacing: 0) {
                     signInMethodRow(
-                        "Password",
+                        l10n.t(OrbitL10n.Settings.passwordLabel),
                         detail: Text(signIn.password
-                            ? "You can sign in with your email and password."
-                            : "No password is set: you sign in with Google. An administrator can set one for you."),
+                            ? l10n.t(OrbitL10n.Settings.passwordSetDetail)
+                            : l10n.t(OrbitL10n.Settings.passwordNotSetDetail)),
                         note: nil
                     ) {
                         HStack(spacing: 8) {
-                            SettingsMacMachineBadge(text: signIn.password ? "Set" : "Not set",
+                            SettingsMacMachineBadge(text: signIn.password ? l10n.t(OrbitL10n.Settings.statusSet) : l10n.t(OrbitL10n.Settings.statusNotSet),
                                                     tone: signIn.password ? .success : .neutral)
                             if signIn.password {
                                 // The web's button is 82 pt here: its words sit 16 in (15 padding, 1 border), 2 more
                                 // than MacWebButtonStyle's 14, which would leave the button 78 and the badge 4 right.
-                                Button { changingPassword = true } label: { Text("Change").padding(.horizontal, 2) }
+                                Button { changingPassword = true } label: { Text(l10n.t(OrbitL10n.Settings.changeAction)).padding(.horizontal, 2) }
                                     .buttonStyle(MacWebButtonStyle())
                             }
                         }
@@ -595,16 +597,21 @@ struct SettingsMacProfilePage: View {
     }
 
     private func googleDetail(_ signIn: AccountSignInMethods) -> Text {
-        guard let google = signIn.google else { return Text("Not connected") }
-        return Text("Connected as \(Text(google.email).bold())")
+        guard let google = signIn.google else { return Text(l10n.t(OrbitL10n.Settings.notConnected)) }
+        return l10n.segments(OrbitL10n.Settings.googleConnectedAs, ["email": .text(google.email)]).reduce(Text("")) { acc, seg in
+            switch seg {
+            case .text(let s): return acc + Text(s)
+            case .tag(_, let children): return acc + Text(children.map { if case .text(let s) = $0 { return s } else { return "" } }.joined()).bold()
+            }
+        }
     }
 
     /// The web's note under the Google row: none until the server has said whether Google sign-in is on.
     private func googleNote(_ signIn: AccountSignInMethods, googleOn: Bool) -> String? {
         guard loadedSignInMethods else { return nil }
-        if !googleOn { return "Google sign-in is turned off on this server." }
+        if !googleOn { return l10n.t(OrbitL10n.Settings.googleOff) }
         if signIn.google != nil && !signIn.password {
-            return "Google is the only way you sign in. Ask an administrator to set a password before disconnecting it."
+            return l10n.t(OrbitL10n.Settings.googleOnlyWayIn)
         }
         return nil
     }
@@ -642,7 +649,7 @@ struct SettingsMacProfilePage: View {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let jpeg = NSImage(contentsOf: url)?.orbitAvatarJPEG() else {
-            accountMessage = SettingsCopy.photoNotSaved("that file isn't an image this Mac can read")
+            accountMessage = SettingsCopy.photoNotSaved(l10n.t(OrbitL10n.Settings.photoUnreadableMac), l10n: l10n)
             return
         }
         Task { accountMessage = await model.saveAvatar(jpeg) }
@@ -663,6 +670,7 @@ private struct SettingsMacChangePasswordSheet: View {
     let close: () -> Void
 
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var current = ""
     @State private var fresh = ""
     @State private var confirm = ""
@@ -673,7 +681,7 @@ private struct SettingsMacChangePasswordSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Change password")
+            Text(l10n.t(OrbitL10n.Settings.changePassword))
                 .font(.orbitCardTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
             if let failure {
@@ -682,18 +690,18 @@ private struct SettingsMacChangePasswordSheet: View {
                     .foregroundStyle(OrbitTokens.Palette.errorSolid)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            field("Current password") { SecureField("", text: $current) }
-            field("New password", extra: "At least 6 characters") { SecureField("", text: $fresh) }
-            field("Confirm new password", extra: mismatch ? "The two passwords don't match" : nil) {
+            field(l10n.t(OrbitL10n.Settings.currentPassword)) { SecureField("", text: $current) }
+            field(l10n.t(OrbitL10n.Settings.newPassword), extra: l10n.t(OrbitL10n.Settings.passwordRule)) { SecureField("", text: $fresh) }
+            field(l10n.t(OrbitL10n.Settings.confirmNewPassword), extra: mismatch ? l10n.t(OrbitL10n.Settings.passwordsDoNotMatch) : nil) {
                 SecureField("", text: $confirm)
             }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                Button("Cancel", action: close)
+                Button(l10n.t(OrbitL10n.Common.cancel), action: close)
                     .buttonStyle(MacWebButtonStyle())
                     .keyboardShortcut(.cancelAction)
                     .disabled(pending)
-                Button("Change password", action: submit)
+                Button(l10n.t(OrbitL10n.Settings.changePassword), action: submit)
                     .buttonStyle(MacWebButtonStyle(kind: .primary))
                     .keyboardShortcut(.defaultAction)
                     .disabled(pending || current.isEmpty || fresh.count < 6 || confirm != fresh)
@@ -732,6 +740,7 @@ struct SettingsMacGithubPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.l10n) private var l10n
 
     @State private var connecting = false
     @State private var disconnecting = false
@@ -747,7 +756,7 @@ struct SettingsMacGithubPage: View {
                 SettingsMacCard {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(GithubCopy.LOAD_FAILED)
+                            Text(GithubCopy.loadFailed(l10n))
                                 .font(.orbitListTitle)
                                 .foregroundStyle(OrbitTokens.Palette.errorSolid)
                             Text(why)
@@ -755,7 +764,7 @@ struct SettingsMacGithubPage: View {
                                 .foregroundStyle(OrbitTokens.Palette.text2)
                         }
                         Spacer(minLength: 0)
-                        Button(GithubCopy.RETRY) { Task { await model.loadGithub() } }
+                        Button(GithubCopy.retry(l10n)) { Task { await model.loadGithub() } }
                             .buttonStyle(MacWebButtonStyle(small: true))
                     }
                     .padding(.vertical, 12)
@@ -774,7 +783,7 @@ struct SettingsMacGithubPage: View {
         .onChange(of: model.github?.usable) { _, usable in
             guard awaitingConnect, usable == true else { return }
             awaitingConnect = false
-            model.showToast(GithubCopy.CONNECTED_TOAST)
+            model.showToast(GithubCopy.connectedToast(l10n))
         }
     }
 
@@ -805,7 +814,7 @@ struct SettingsMacGithubPage: View {
                 .font(.orbitListTitle)
                 .foregroundStyle(SettingsMacNoticeInk.alertIcon)
                 .frame(width: 14, height: 14)
-            Text(GithubCopy.GITHUB_NOT_SET_UP)
+            Text(GithubCopy.notSetUp(l10n))
                 .font(.orbitListTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .fixedSize(horizontal: false, vertical: true)
@@ -820,7 +829,7 @@ struct SettingsMacGithubPage: View {
 
     private func accountSection(_ view: GithubIntegration) -> some View {
         let badge: AnyView? = view.connected ? AnyView(
-            Text(view.needsReconnect ? GithubCopy.BADGE_SIGN_IN_AGAIN : GithubCopy.BADGE_CONNECTED)
+            Text(view.needsReconnect ? GithubCopy.badgeSignInAgain(l10n) : GithubCopy.badgeConnected(l10n))
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(view.needsReconnect ? SetupInk.warn : SetupInk.found)
                 .padding(.horizontal, 8)
@@ -828,7 +837,7 @@ struct SettingsMacGithubPage: View {
                 .background((view.needsReconnect ? SetupInk.warn : SetupInk.found).opacity(0.12), in: Capsule())
         ) : nil
 
-        return SettingsMacSection(title: GithubCopy.ACCOUNT, action: badge) {
+        return SettingsMacSection(title: GithubCopy.account(l10n), action: badge) {
             SettingsMacCard {
                 if view.connected {
                     HStack(alignment: .center, spacing: 12) {
@@ -843,8 +852,8 @@ struct SettingsMacGithubPage: View {
                             Text(verbatim: "@\(view.login ?? "")")
                                 .font(.orbitListTitle)
                                 .foregroundStyle(OrbitTokens.Palette.text1)
-                            Text(view.needsReconnect ? GithubCopy.needsSignInAgain(login: view.login ?? "")
-                                 : GithubCopy.connectedSince(view.connectedAt))
+                            Text(view.needsReconnect ? GithubCopy.needsSignInAgain(login: view.login ?? "", l10n: l10n)
+                                 : GithubCopy.connectedSince(view.connectedAt, l10n: l10n))
                                 .font(.orbitNote)
                                 .foregroundStyle(view.needsReconnect ? SetupInk.warn : OrbitTokens.Palette.text2)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -853,11 +862,11 @@ struct SettingsMacGithubPage: View {
                         Spacer(minLength: 12)
 
                         if view.needsReconnect, view.available {
-                            connectButton(GithubCopy.RECONNECT, kind: .primary)
+                            connectButton(GithubCopy.reconnect(l10n), kind: .primary)
                         }
                         Button { confirmingDisconnect = true } label: {
                             HStack(spacing: 6) {
-                                Text(GithubCopy.DISCONNECT)
+                                Text(GithubCopy.disconnect(l10n))
                                 if disconnecting { ProgressView().controlSize(.small) }
                             }
                         }
@@ -868,7 +877,7 @@ struct SettingsMacGithubPage: View {
                 } else {
                     // The web's lead: 12 px text 3 on a 19 pt line, 18 over and under it.
                     HStack(alignment: .center, spacing: 16) {
-                        Text(GithubCopy.CONNECT_LEAD)
+                        Text(GithubCopy.connectLead(l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(OrbitTokens.Palette.text3)
                             .lineSpacing(4.5)
@@ -876,32 +885,32 @@ struct SettingsMacGithubPage: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if view.available {
-                            connectButton(GithubCopy.CONNECT, kind: .primary)
+                            connectButton(GithubCopy.connect(l10n), kind: .primary)
                         }
                     }
                     .padding(.vertical, 18)
                 }
             }
-            .orbitConfirmation(GithubCopy.DISCONNECT_TITLE, isPresented: $confirmingDisconnect) {
-                Button(GithubCopy.DISCONNECT, role: .destructive) { disconnect() }
-                Button("Cancel", role: .cancel) {}
+            .orbitConfirmation(GithubCopy.disconnectTitle(l10n), isPresented: $confirmingDisconnect) {
+                Button(GithubCopy.disconnect(l10n), role: .destructive) { disconnect() }
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: {
-                Text(view.workspaceCount > 0 ? GithubCopy.disconnectWarning(workspaceCount: view.workspaceCount)
-                     : GithubCopy.DISCONNECT_NO_WORKSPACES)
+                Text(view.workspaceCount > 0 ? GithubCopy.disconnectWarning(workspaceCount: view.workspaceCount, l10n: l10n)
+                     : GithubCopy.disconnectNoWorkspaces(l10n))
             }
         }
     }
 
     private func installationsSection(_ view: GithubIntegration) -> some View {
-        SettingsMacSection(title: GithubCopy.INSTALLED_WHERE) {
+        SettingsMacSection(title: GithubCopy.installedWhere(l10n)) {
             SettingsMacCard {
                 if let installations = view.installations {
                     ForEach(Array(installations.enumerated()), id: \.element.id) { index, installation in
                         SettingsMacRow(title: installation.account,
-                                       description: GithubCopy.installationText(installation),
+                                       description: GithubCopy.installationText(installation, l10n: l10n),
                                        first: index == 0) {
                             if let url = GithubCopy.installationSettingsURL(installation) {
-                                externalLink(GithubCopy.CONFIGURE_ON_GITHUB, url)
+                                externalLink(GithubCopy.configureOnGithub(l10n), url)
                             }
                         }
                     }
@@ -910,7 +919,7 @@ struct SettingsMacGithubPage: View {
                             Spacer(minLength: 0)
                             Button { openURL(url) } label: {
                                 HStack(spacing: 5) {
-                                    Text(installations.isEmpty ? GithubCopy.INSTALL_ON_GITHUB : GithubCopy.INSTALL_ON_ANOTHER)
+                                    Text(installations.isEmpty ? GithubCopy.installOnGithub(l10n) : GithubCopy.installOnAnother(l10n))
                                     Image(systemName: "arrow.up.right.square")
                                         .font(.orbitMeta)
                                 }
@@ -925,7 +934,7 @@ struct SettingsMacGithubPage: View {
                         }
                     }
                 } else {
-                    Text(GithubCopy.NO_ANSWER)
+                    Text(GithubCopy.noAnswer(l10n))
                         .font(.orbitSubtext)
                         .foregroundStyle(OrbitTokens.Palette.text3)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -936,7 +945,7 @@ struct SettingsMacGithubPage: View {
     }
 
     private func workspacesSection(_ workspaces: [GithubWorkspace]) -> some View {
-        SettingsMacSection(title: GithubCopy.WORKSPACES_FROM_GITHUB) {
+        SettingsMacSection(title: GithubCopy.workspacesFromGithub(l10n)) {
             SettingsMacCard {
                 ForEach(Array(workspaces.enumerated()), id: \.element.id) { index, workspace in
                     HStack(alignment: .center, spacing: 16) {
@@ -946,7 +955,7 @@ struct SettingsMacGithubPage: View {
                                     .font(.orbitListTitle)
                                     .foregroundStyle(OrbitTokens.Palette.text1)
                                 if let machine = workspace.machine {
-                                    Text(GithubCopy.onMachine(machine))
+                                    Text(GithubCopy.onMachine(machine, l10n: l10n))
                                         .font(.orbitNote)
                                         .foregroundStyle(OrbitTokens.Palette.text2)
                                 }
@@ -959,7 +968,7 @@ struct SettingsMacGithubPage: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                        Text(GithubCopy.credentialText(credential: workspace.credential, cloneState: workspace.cloneState))
+                        Text(GithubCopy.credentialText(credential: workspace.credential, cloneState: workspace.cloneState, l10n: l10n))
                             .font(.orbitBadge)
                             .foregroundStyle(OrbitTokens.Palette.text2)
                             .padding(.horizontal, 8)
@@ -986,7 +995,7 @@ struct SettingsMacGithubPage: View {
                     openURL(try await model.githubSignInURL())
                     awaitingConnect = true
                 } catch {
-                    model.showToast(GithubCopy.CONNECT_FAILED, detail: APIClient.failureReason(error), tone: .error)
+                    model.showToast(GithubCopy.connectFailed(l10n), detail: APIClient.failureReason(error), tone: .error)
                 }
                 connecting = false
             }
@@ -1016,9 +1025,9 @@ struct SettingsMacGithubPage: View {
         disconnecting = true
         Task {
             if let why = await model.disconnectGithub() {
-                model.showToast(GithubCopy.DISCONNECT_FAILED, detail: why, tone: .error)
+                model.showToast(GithubCopy.disconnectFailed(l10n), detail: why, tone: .error)
             } else {
-                model.showToast(GithubCopy.DISCONNECTED_TOAST)
+                model.showToast(GithubCopy.disconnectedToast(l10n))
             }
             disconnecting = false
         }
@@ -1032,6 +1041,7 @@ struct SettingsMacGithubPage: View {
 /// alone (docs/personal-access-token-design.md §9).
 struct SettingsMacAccessTokensPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
 
     @State private var tab: AccessTokensList.Tab = .active
@@ -1042,10 +1052,19 @@ struct SettingsMacAccessTokensPage: View {
     /// The web's columns (`AccessTokenTable`) and the share of the table each takes, from the cells' boxes on parity run
     /// 49020469961: at 1100 the table is as wide as its content (140/178/129/109/98/111 pt in 772), and at 1600 it has
     /// the room to widen (168/213/154/132/116/133 in 1032). The Revoke column takes the rest at both sizes.
-    private static func columns(for table: CGFloat) -> [(String, CGFloat)] {
-        table >= 900
-            ? [("Name", 0.1628), ("Access", 0.2064), ("Workspaces", 0.1492), ("Expires", 0.1279), ("Last used", 0.1124), ("Created", 0.1289)]
-            : [("Name", 0.1813), ("Access", 0.2306), ("Workspaces", 0.1671), ("Expires", 0.1412), ("Last used", 0.1270), ("Created", 0.1438)]
+    private static func columns(for table: CGFloat, l10n: OrbitL10n) -> [(String, CGFloat)] {
+        let headers = [
+            l10n.t(OrbitL10n.Settings.accessTokensColName),
+            l10n.t(OrbitL10n.Settings.accessTokensColAccess),
+            l10n.t(OrbitL10n.Settings.accessTokensColWorkspaces),
+            l10n.t(OrbitL10n.Settings.accessTokensColExpires),
+            l10n.t(OrbitL10n.Settings.accessTokensColLastUsed),
+            l10n.t(OrbitL10n.Settings.accessTokensColCreated),
+        ]
+        let widths: [CGFloat] = table >= 900
+            ? [0.1628, 0.2064, 0.1492, 0.1279, 0.1124, 0.1289]
+            : [0.1813, 0.2306, 0.1671, 0.1412, 0.1270, 0.1438]
+        return Array(zip(headers, widths))
     }
 
     var body: some View {
@@ -1056,7 +1075,7 @@ struct SettingsMacAccessTokensPage: View {
             VStack(alignment: .leading, spacing: 14) {
                 SettingsMacTabs(
                     tabs: AccessTokensList.Tab.allCases.map {
-                        (value: $0, label: $0.label, count: AccessTokensList.tokens(tokens, in: $0).count)
+                        (value: $0, label: $0.label(l10n: l10n), count: AccessTokensList.tokens(tokens, in: $0).count)
                     },
                     selection: $tab
                 )
@@ -1069,8 +1088,9 @@ struct SettingsMacAccessTokensPage: View {
                         .padding(.vertical, 32)
                 case .failed:
                     HStack(spacing: 8) {
-                        Text(model.accessTokens?.errorText ?? AccessTokensList.couldNotLoad)
-                        Button(SharePanelCopy.retry) { Task { await model.accessTokens?.load() } }
+                        Text(model.accessTokens?.errorReason.map { "\(l10n.t(OrbitL10n.Settings.accessTokensCouldNotLoad)) \($0)" }
+                             ?? l10n.t(OrbitL10n.Settings.accessTokensCouldNotLoad))
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await model.accessTokens?.load() } }
                             .buttonStyle(MacWebButtonStyle(small: true))
                     }
                     .font(.orbitSubtext)
@@ -1097,16 +1117,16 @@ struct SettingsMacAccessTokensPage: View {
     /// The web's head: the title, its line, and New token at its end. Issuing is the web's alone, so New token opens
     /// the web's Access tokens page, and says so.
     private var head: some View {
-        SettingsMacHead(title: SettingsMacPage.accessTokens.title, subtitle: SettingsMacPage.accessTokens.subtitle) {
+        SettingsMacHead(title: SettingsMacPage.accessTokens.title(l10n: l10n), subtitle: SettingsMacPage.accessTokens.subtitle(l10n: l10n)) {
             Button {
                 if let url = model.baseURL?.appendingPathComponent("settings/access-tokens") { openURL(url) }
             } label: {
                 // The web's 16 px sides (its 15 and the 1 px border): 101 wide.
-                Text("New token").padding(.horizontal, 2)
+                Text(l10n.t(OrbitL10n.Settings.accessTokensNewButton)).padding(.horizontal, 2)
             }
             .buttonStyle(MacWebButtonStyle(kind: .primary))
             .disabled(model.baseURL == nil)
-            .help(Text(AccessTokensList.issuedOnTheWeb))
+            .help(Text(l10n.t(OrbitL10n.Settings.accessTokensIssuedOnWeb)))
             // The web's button is 101 wide with 16 before it; the line beside it wraps where the web's does.
             .padding(.leading, 4)
         }
@@ -1116,12 +1136,12 @@ struct SettingsMacAccessTokensPage: View {
     /// per column for each token, or the tab's empty line, in a 1 pt frame on 12 pt corners. A GeometryReader gives
     /// every cell the same width without feeding its own size back into that width (a loop that stalled the app).
     private func table(_ shown: [AccessToken]) -> some View {
-        let contentHeight = 54 + 1 + (shown.isEmpty ? 54 : shown.reduce(CGFloat(0)) { $0 + Self.rowHeight($1) })
+        let contentHeight = 54 + 1 + (shown.isEmpty ? 54 : shown.reduce(CGFloat(0)) { $0 + Self.rowHeight($1, l10n: l10n) })
         return GeometryReader { geometry in
             let content = max(0, geometry.size.width - 2)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
-                    ForEach(Array(Self.columns(for: content).enumerated()), id: \.offset) { _, column in
+                    ForEach(Array(Self.columns(for: content, l10n: l10n).enumerated()), id: \.offset) { _, column in
                         Text(column.0)
                             .font(.orbitListTitle.weight(.semibold))
                             .foregroundStyle(OrbitTokens.Palette.text1)
@@ -1138,7 +1158,7 @@ struct SettingsMacAccessTokensPage: View {
                 Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
 
                 if shown.isEmpty {
-                    Text(tab.empty)
+                    Text(tab.empty(l10n: l10n))
                         .font(.orbitListTitle)
                         .foregroundStyle(Color.primary.opacity(0.25))
                         .frame(maxWidth: .infinity, minHeight: 54)
@@ -1158,9 +1178,9 @@ struct SettingsMacAccessTokensPage: View {
 
     /// A row's height: the tallest cell — the name (22 pt a line plus its 19 pt hint), the workspaces line(s), or the
     /// 22/19 pt Expires and Created cells — plus the web's 16 pt above and below.
-    private static func rowHeight(_ token: AccessToken) -> CGFloat {
+    private static func rowHeight(_ token: AccessToken, l10n: OrbitL10n) -> CGFloat {
         let name = 22 * (token.name.count > 22 ? 2 : 1) + 19
-        let workspaces = 22 * (AccessTokensList.workspacesLine(token).count > 24 ? 2 : 1)
+        let workspaces = 22 * (AccessTokensList.workspacesLine(token, l10n: l10n).count > 24 ? 2 : 1)
         return max(CGFloat(max(name, workspaces)), 41) + 32
     }
 
@@ -1173,7 +1193,7 @@ struct SettingsMacAccessTokensPage: View {
     /// Created — then Revoke for one that still works.
     private func row(_ token: AccessToken, first: Bool, width: CGFloat) -> some View {
         let ink = token.state == .active ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3
-        let cols = Self.columns(for: width)
+        let cols = Self.columns(for: width, l10n: l10n)
         return HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(token.name)
@@ -1190,7 +1210,7 @@ struct SettingsMacAccessTokensPage: View {
             .padding(.horizontal, 16)
             .frame(width: Self.width(cols[0].1, of: width), alignment: .leading)
 
-            Text(AccessTokensList.scopeSummary(token.scopes))
+            Text(AccessTokensList.scopeSummary(token.scopes, l10n: l10n))
                 .font(.orbitListTitle)
                 .foregroundStyle(ink)
                 .lineLimit(1)
@@ -1199,7 +1219,7 @@ struct SettingsMacAccessTokensPage: View {
                 .padding(.horizontal, 16)
                 .frame(width: Self.width(cols[1].1, of: width), alignment: .leading)
 
-            Text(AccessTokensList.workspacesLine(token))
+            Text(AccessTokensList.workspacesLine(token, l10n: l10n))
                 .font(.orbitListTitle)
                 .foregroundStyle(ink)
                 .lineLimit(2)
@@ -1218,15 +1238,15 @@ struct SettingsMacAccessTokensPage: View {
 
             Spacer(minLength: 8)
             if AccessTokensList.canRevoke(token) {
-                Button(AccessTokensList.revoke) { pendingRevoke = token }
+                Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke)) { pendingRevoke = token }
                     .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
                     .disabled(model.accessTokens?.revokingID == token.id)
                     // On the row that asked, so only its own token's question is ever up.
-                    .orbitConfirmation(AccessTokensList.revokeTitle(token), isPresented: revokeAsked(token)) {
-                        Button(AccessTokensList.revoke, role: .destructive) { Task { await revoke(token) } }
-                        Button(SharePanelCopy.cancel, role: .cancel) {}
+                    .orbitConfirmation(AccessTokensList.revokeTitle(token, l10n: l10n), isPresented: revokeAsked(token)) {
+                        Button(l10n.t(OrbitL10n.Settings.accessTokensRevoke), role: .destructive) { Task { await revoke(token) } }
+                        Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
                     } message: {
-                        Text(AccessTokensList.revokeDetail)
+                        Text(l10n.t(OrbitL10n.Settings.accessTokensRevokeDetail))
                     }
                     .padding(.trailing, 16)
             }
@@ -1243,22 +1263,22 @@ struct SettingsMacAccessTokensPage: View {
     @ViewBuilder private func expiryCell(_ token: AccessToken, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if token.state != .active {
-                Text(AccessTokensList.endedLine(token))
+                Text(AccessTokensList.endedLine(token, l10n: l10n))
                     .font(.orbitListTitle)
                     .foregroundStyle(ink)
                     .lineLimit(2)
                     .frame(minHeight: 22, alignment: .leading)
             } else if let expiresAt = token.expiresAt {
-                Text(AccessTokensList.fullDate(expiresAt) ?? expiresAt)
+                Text(AccessTokensList.fullDate(expiresAt, l10n: l10n) ?? expiresAt)
                     .font(.orbitListTitle)
                     .foregroundStyle(ink)
                     .frame(minHeight: 22, alignment: .leading)
-                if let until = AccessTokensList.untilLine(expiresAt, now: Date()) {
+                if let until = AccessTokensList.untilLine(expiresAt, now: Date(), l10n: l10n) {
                     Text(until).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
                         .frame(minHeight: 19, alignment: .leading)
                 }
             } else {
-                Text(AccessTokensList.neverExpires)
+                Text(l10n.t(OrbitL10n.Settings.accessTokensNeverExpires))
                     .font(.orbitLabel.weight(.semibold))
                     .foregroundStyle(Color.orange)
                     .padding(.horizontal, 6)
@@ -1273,17 +1293,17 @@ struct SettingsMacAccessTokensPage: View {
     @ViewBuilder private func lastUsedCell(_ token: AccessToken, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let lastUsedAt = token.lastUsedAt {
-                Text(RelativeTime.ago(lastUsedAt, now: Date()) ?? "unknown")
+                Text(RelativeTime.ago(lastUsedAt, now: Date()) ?? l10n.t(OrbitL10n.Common.unknown))
                     .font(.orbitListTitle)
                     .foregroundStyle(ink)
                     .frame(minHeight: 22, alignment: .leading)
-                Text(token.lastUsedIp ?? AccessTokensList.addressUnknown)
+                Text(token.lastUsedIp ?? l10n.t(OrbitL10n.Settings.accessTokensAddressUnknown))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .frame(minHeight: 19, alignment: .leading)
                     .help(token.lastUsedUserAgent ?? "")
             } else {
-                Text(AccessTokensList.neverUsed)
+                Text(l10n.t(OrbitL10n.Settings.accessTokensNeverUsed))
                     .font(.orbitNote)
                     .foregroundStyle(OrbitTokens.Palette.text3)
                     .frame(minHeight: 19, alignment: .leading)
@@ -1295,11 +1315,13 @@ struct SettingsMacAccessTokensPage: View {
     /// The web's Created cell: the day, and where it was issued (`CREATED_VIA`).
     @ViewBuilder private func createdCell(_ token: AccessToken, ink: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(AccessTokensList.fullDate(token.createdAt) ?? token.createdAt)
+            Text(AccessTokensList.fullDate(token.createdAt, l10n: l10n) ?? token.createdAt)
                 .font(.orbitListTitle)
                 .foregroundStyle(ink)
                 .frame(minHeight: 22, alignment: .leading)
-            Text(token.createdVia == "CLI_DEVICE" ? "by orbit login" : "in Settings")
+            Text(token.createdVia == "CLI_DEVICE"
+                 ? l10n.t(OrbitL10n.Settings.accessTokensCreatedCli)
+                 : l10n.t(OrbitL10n.Settings.accessTokensCreatedWeb))
                 .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .frame(minHeight: 19, alignment: .leading)
@@ -1313,7 +1335,8 @@ struct SettingsMacAccessTokensPage: View {
 
     private func revoke(_ token: AccessToken) async {
         guard let accessTokens = model.accessTokens else { return }
-        outcome = await accessTokens.revoke(token).map(AccessTokensList.notRevoked) ?? AccessTokensList.revoked
+        outcome = await accessTokens.revoke(token).map { AccessTokensList.notRevoked($0, l10n: l10n) }
+            ?? l10n.t(OrbitL10n.Settings.accessTokensRevoked)
     }
 }
 

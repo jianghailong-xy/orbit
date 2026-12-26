@@ -72,6 +72,7 @@ func TestTransportDeclaresDirProbeAndCreateWorkDir(t *testing.T) {
 	}
 	for _, c := range []struct{ name, token string }{
 		{"DIR_PROBE_CAPABILITY", dirProbeCapabilityV1},
+		{"WORKTREE_RECLAIM_CAPABILITY", worktreeReclaimCapabilityV1},
 		{"CREATE_WORKDIR_CAPABILITY", createWorkDirCapabilityV1},
 		{"CREATE_WORKDIR_HOME_CAPABILITY", createWorkDirCapabilityV2},
 	} {
@@ -90,7 +91,7 @@ func TestTransportDeclaresDirProbeAndCreateWorkDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	hello := strings.Join(linkHello("process-a").GetCapabilities(), ",")
-	for _, token := range []string{dirProbeCapabilityV1, createWorkDirCapabilityV1, createWorkDirCapabilityV2} {
+	for _, token := range []string{dirProbeCapabilityV1, worktreeReclaimCapabilityV1, createWorkDirCapabilityV1, createWorkDirCapabilityV2} {
 		if !strings.Contains(","+header+",", ","+token+",") {
 			t.Errorf("the capability header %q omits %s", header, token)
 		}

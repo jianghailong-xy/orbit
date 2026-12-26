@@ -102,7 +102,7 @@ test('Feishu: a group session asks the owner in private and answers the group wi
 
   const ownerId = randomUUID();
   await db.user.create({
-    data: { id: ownerId, email: `feishu-group-boundary-${RUN}@feishu-group-boundary.invalid`, name: 'owner', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' },
+    data: { id: ownerId, email: `feishu-group-boundary-${RUN}@feishu-group-boundary.invalid`, name: 'owner', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER', preferences: { uiLanguage: 'en' } },
   });
   const runnerId = randomUUID();
   await db.runner.create({

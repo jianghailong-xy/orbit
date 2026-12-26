@@ -3,7 +3,9 @@ import { ACCOUNT_ENGINES as SHARED_ACCOUNT_ENGINES, codexAccountSnapshot, isAcco
 import type { Runner } from '../components/TasksSidePanel';
 import { CURSOR_ACCOUNT_LOGIN_CAPABILITY } from './cursorRuntime';
 import { planUsageSnapshotForProvider } from './planUsage';
-import { RUNNER_ACCOUNT_FORMER_DEFAULT } from './runnerAccountCopy';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The engines whose CLI keeps one login per config directory, so one machine can sign in several
@@ -75,20 +77,23 @@ export function runsOnEnvKey(
  *  renamed in Orbit — else "Default"; a former Default (the account a Set as default moved out of
  *  ~/.claude) by its email, else "Former default"; or the slot's own id when the name it was added
  *  under is gone. The apiserver's accountLabel names it the same way in a session's transcript. */
-export function accountNameOf(account: Pick<RunnerEngineAccount, 'id' | 'name' | 'formerDefault' | 'email'>): string {
+export function accountNameOf(
+  account: Pick<RunnerEngineAccount, 'id' | 'name' | 'formerDefault' | 'email'>,
+  t: TranslateFn = englishT,
+): string {
   if (account.name) return account.name;
-  if (account.id === 'default') return 'Default';
-  if (account.formerDefault) return account.email || RUNNER_ACCOUNT_FORMER_DEFAULT;
-  return `Account ${account.id}`;
+  if (account.id === 'default') return t('projects.runnerAccountDefault');
+  if (account.formerDefault) return account.email || t('settings.runnerAccountFormerDefault');
+  return t('projects.runnerAccountNumbered', { id: account.id });
 }
 
 /** What "+ Account" calls a new account until the user names it: its number on the machine, Default
  *  being the first — or the next number free, so it never takes a name an account already goes by. */
-export function defaultAccountName(accounts: Pick<RunnerEngineAccount, 'id' | 'name'>[]): string {
-  const taken = new Set(accounts.map(accountNameOf));
+export function defaultAccountName(accounts: Pick<RunnerEngineAccount, 'id' | 'name'>[], t: TranslateFn = englishT): string {
+  const taken = new Set(accounts.map((account) => accountNameOf(account, t)));
   let n = Math.max(accounts.length, 1) + 1;
-  while (taken.has(`Account ${n}`)) n++;
-  return `Account ${n}`;
+  while (taken.has(t('projects.runnerAccountNumbered', { id: String(n) }))) n++;
+  return t('projects.runnerAccountNumbered', { id: String(n) });
 }
 
 /** The directory one account's login lives in — a CODEX_HOME, a CLAUDE_CONFIG_DIR, an Antigravity

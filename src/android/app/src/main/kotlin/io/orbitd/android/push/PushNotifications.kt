@@ -1,5 +1,6 @@
 package io.orbitd.android.push
 
+import io.orbitd.android.core.i18n.generated.Notifications
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -14,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.AtomicFile
 import io.orbitd.android.EXTRA_ACCOUNT
+import io.orbitd.android.i18n.OrbitL10nStore
 import io.orbitd.android.MainActivity
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.OwnerRequests
@@ -36,11 +38,20 @@ class PushNotifications(private val context: Context) {
         else { if (legacy != null) manager.deleteNotificationChannel(LEGACY_NEEDS_YOU); NEEDS_YOU }
     }
 
-    init {
-        listOfNotNull(Triple(NEEDS_YOU, "Needs your reply", NotificationManager.IMPORTANCE_HIGH).takeIf { needsYou == NEEDS_YOU },
-            Triple(SESSIONS, "Sessions", NotificationManager.IMPORTANCE_DEFAULT),
-            Triple(UPDATES, "Project and account updates", NotificationManager.IMPORTANCE_DEFAULT)).forEach { (id, title, importance) ->
-            manager.createNotificationChannel(NotificationChannel(id, title, importance))
+    init { updateLocale() }
+
+    fun updateLocale() {
+        val l10n = OrbitL10nStore.of(context).l10n
+        val channels = listOf(
+            Triple(needsYou, l10n.t(Notifications.needsReplyChannel), NotificationManager.IMPORTANCE_HIGH),
+            Triple(SESSIONS, l10n.t(Notifications.sessionsChannel), NotificationManager.IMPORTANCE_DEFAULT),
+            Triple(UPDATES, l10n.t(Notifications.updatesChannel), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        for ((id, title, importance) in channels) {
+            // Keep the channel's id and user-chosen settings; Android allows its name to be updated.
+            val channel = manager.getNotificationChannel(id) ?: NotificationChannel(id, title, importance)
+            channel.name = title
+            manager.createNotificationChannel(channel)
         }
     }
 
@@ -93,13 +104,14 @@ class PushNotifications(private val context: Context) {
      * SECRET has no inline reply: a key is typed only into its card. */
     private fun ownerRequestActions(message: PushMessage, data: Map<String, String>, tag: String): List<Notification.Action> {
         val link = message.payload.ownerRequestLink ?: return emptyList()
-        val primary = message.payload.ownerRequestKind?.let(OwnerRequests::pushAction)?.let { label ->
+        val l10n = OrbitL10nStore.of(context).l10n
+        val primary = message.payload.ownerRequestKind?.let { OwnerRequests.pushAction(it, l10n) }?.let { label ->
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link), context, MainActivity::class.java)
                 .putExtra(EXTRA_ACCOUNT, message.payload.accountId).setIdentifier("$tag:open").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_notification), label,
                 PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build()
         }
-        val later = Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_clock), OwnerRequests.later,
+        val later = Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_clock), l10n.t(Notifications.later),
             OwnerRequestLaterReceiver.pending(context, OwnerRequestLaterReceiver.LATER, data, "$tag:later")).build()
         return listOfNotNull(primary, later)
     }

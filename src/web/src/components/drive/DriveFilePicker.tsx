@@ -5,6 +5,7 @@ import { CheckOutlined, FileOutlined, FolderFilled, RightOutlined } from '@ant-d
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { driveFolderQuery, driveSearchQuery, formatSize, messageOf, useSettled } from '../../lib/drive';
+import { useLocale } from '../../lib/locale';
 
 /** Where the drive is mounted for an agent (design §4.5): a file's path in a message is this plus its place in Files. */
 export const DRIVE_MOUNT = '/home/orbit/Drive';
@@ -37,6 +38,7 @@ export function DriveFilePicker({
   onClose: () => void;
   onPick: (files: PickedDriveFile[]) => void;
 }) {
+  const { t } = useLocale();
   const [moved, setMoved] = useState<Crumb[] | null>(null);
   const [picked, setPicked] = useState<ReadonlyMap<string, PickedDriveFile>>(new Map());
   const [search, setSearch] = useState('');
@@ -49,7 +51,7 @@ export function DriveFilePicker({
         root.data.entries.find((e) => e.kind === 'FOLDER' && e.name.startsWith(`${wanted}-`) && projectFolder!.id.startsWith(e.name.slice(wanted.length + 1))) ??
         null)
       : null;
-  const trail: Crumb[] = moved ?? [{ id: null, name: 'Drive' }, ...(projectCrumb ? [{ id: projectCrumb.id, name: projectCrumb.name }] : [])];
+  const trail: Crumb[] = moved ?? [{ id: null, name: t('drive.title') }, ...(projectCrumb ? [{ id: projectCrumb.id, name: projectCrumb.name }] : [])];
   const here = trail[trail.length - 1]!;
   const listing = useQuery({ ...driveFolderQuery(here.id), enabled: root.isSuccess || root.isError });
   const folderPath = [DRIVE_MOUNT, ...trail.slice(1).map((c) => c.name)].join('/');
@@ -70,12 +72,12 @@ export function DriveFilePicker({
     });
 
   return (
-    <div className="drive-picker" aria-label="Add from Files" role="dialog">
+    <div className="drive-picker" aria-label={t('drive.addFromFiles')} role="dialog">
       <div className="drive-picker-head">
-        <b>Add from Files</b>
-        <Input size="small" aria-label="Search Files" placeholder="Search all of Files" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <b>{t('drive.addFromFiles')}</b>
+        <Input size="small" aria-label={t('drive.searchFiles')} placeholder={t('drive.searchAllOfFiles')} value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
-      <nav className="drive-picker-crumbs" aria-label="Folder">
+      <nav className="drive-picker-crumbs" aria-label={t('drive.folder')}>
         {trail.map((crumb, i) => (
           <button
             key={crumb.id ?? 'root'}
@@ -86,15 +88,15 @@ export function DriveFilePicker({
               setSearch('');
             }}
           >
-            {crumb.name}
+            {crumb.id === null ? t('drive.title') : crumb.name}
           </button>
         ))}
       </nav>
-      <div className="drive-picker-list" role="listbox" aria-label="Drive" aria-multiselectable="true">
+      <div className="drive-picker-list" role="listbox" aria-label={t('drive.title')} aria-multiselectable="true">
         {source.isError && <div role="alert">{messageOf(source.error)}</div>}
-        {(searching ? needle !== search.trim() || found.isPending : listing.isPending) && <div>Loading…</div>}
+        {(searching ? needle !== search.trim() || found.isPending : listing.isPending) && <div>{t('common.loading')}</div>}
         {source.data && !(searching && needle !== search.trim()) && entries.length === 0 && (
-          <div>{searching ? 'Nothing matches.' : 'This folder is empty.'}</div>
+          <div>{searching ? t('drive.nothingMatches') : t('drive.folderEmpty')}</div>
         )}
         {entries.map((entry) =>
           entry.kind === 'FOLDER' ? (
@@ -123,7 +125,7 @@ export function DriveFilePicker({
               {picked.has(entry.id) ? <CheckOutlined aria-hidden="true" /> : <FileOutlined aria-hidden="true" />}
               <span className="drive-picker-name">
                 {entry.name}
-                {searching && <span className="drive-picker-folder"> · {entry.folderPath === '/' ? 'Drive' : `Drive${entry.folderPath}`}</span>}
+                {searching && <span className="drive-picker-folder"> · {entry.folderPath === '/' ? t('drive.title') : `${t('drive.title')}${entry.folderPath}`}</span>}
               </span>
               <span className="drive-picker-size">{formatSize(entry.sizeBytes)}</span>
             </div>
@@ -131,10 +133,10 @@ export function DriveFilePicker({
         )}
       </div>
       <div className="drive-picker-foot">
-        <span>Puts the file's path in your message; nothing is uploaded again.</span>
-        <Button onClick={onClose}>Cancel</Button>
+        <span>{t('drive.pickerFootWeb')}</span>
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button variant="primary" disabled={picked.size === 0} onClick={() => onPick([...picked.values()])}>
-          {picked.size ? `Add ${picked.size}` : 'Add'}
+          {picked.size ? t('drive.pickerAddCount', { count: String(picked.size) }) : t('drive.pickerAdd')}
         </Button>
       </div>
     </div>

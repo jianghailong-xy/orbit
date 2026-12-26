@@ -37,11 +37,25 @@
   font-size: 16px; font-weight: 700; margin: 0 0 2px; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle);
   color: var(--text-1); display: flex; gap: 8px; align-items: baseline;
 }
-/* The days above Today. The page keeps the scroll itself when rows are added above, so the browser must not as well. */
-.sched-list-body { overflow-anchor: none; }
-.sched-past-edge { display: block; margin: 6px auto 0; font-size: 13px; line-height: 20px; color: var(--text-3); text-align: center; }
-.sched-past > .sched-group:last-child { padding-bottom: 8px; }
-.sched-back-today { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); box-shadow: 0 4px 14px rgb(0 0 0 / 14%); }
+/* The days above Today (lib/usePastPull). The page keeps the scroll itself when a day is added above. */
+.sched-list-body { overflow-anchor: none; overscroll-behavior-y: contain; }
+/* Its first margin stays inside it, so the air above the first heading is the same with days above and without. */
+.sched-slide { position: relative; display: flow-root; }
+/* The hint sits in the air above the first heading and takes no room: at rest nothing is drawn. */
+.sched-past-edge {
+  position: absolute; top: -8px; left: 0; right: 0; z-index: 1; height: 28px; padding: 0; border: 0; background: none; font: inherit;
+  font-size: 12.5px; color: var(--text-3); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: pointer; opacity: 0; transition: opacity 140ms ease;
+}
+.sched-past-edge b { font-weight: 600; color: var(--text-2); }
+.sched-list-body[data-hint] .sched-past-edge, .sched-past-edge:focus-visible, .sched-past-edge[data-asked] { opacity: 1; }
+.sched-past-edge[data-past-next='failed'], .sched-past-failed { color: var(--error); }
+.sched-past-edge[data-past-next='end'] { cursor: default; }
+/* Its margins are its own, so its height is all it adds. */
+.sched-past-day { display: flow-root; }
+.sched-past-gap { margin: 10px 4px 0; font-size: 12.5px; color: var(--text-3); }
+/* The conversation's scroll-to-bottom button (index.css), without its room for the composer's fade. */
+.scroll-to-bottom.sched-back-today { bottom: 16px; }
 .sched-group > h2 small { color: var(--text-3); font-weight: 400; font-size: 13px; }
 .sched-group[data-group='PAUSED'] > h2 { color: var(--text-3); }
 
@@ -260,7 +274,7 @@
   display: block; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; background: var(--fill-muted);
   border-radius: 6px; padding: 6px 10px; margin: 0 0 6px; color: var(--text-1); white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.sched-waiting-list { display: flex; flex-direction: column; }
+.sched-waiting-list { display: flex; flex-direction: column; margin-top: 20px; }
 
 @media (max-width: 900px) {
   .sched-page { flex-direction: column; height: auto; }
@@ -268,6 +282,8 @@
   .sched-list-body { padding: 8px 16px 30px; }
   .sched-inspector { width: auto; border-left: 0; border-top: 1px solid var(--border); }
   .sched-resizer { display: none; }
+  /* The page scrolls here, not the list. */
+  .scroll-to-bottom.sched-back-today { position: fixed; z-index: 2; }
 }
 
 /* ---- A run's session where the run did not get under way (board scheduled-run-not-started ②③④) ---- */

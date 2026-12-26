@@ -1,0 +1,443 @@
+/**
+ * The owner's direct messages to their DingTalk bot (docs/design/dingtalk-bot.md §4, §5; migration 2440), against a real
+ * PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty, the production apiserver (`build/main.js`) and the fake
+ * DingTalk (test-support/). Every message goes down the app's connection, through the inbox and the router. What it is held to:
+ *
+ *   (1) a code binds whoever sends it by their senderStaffId, once; without one nobody is bound and the code still works;
+ *       an expired code and one posted in a group bind nobody;
+ *   (2) a stranger's message gets one line and writes nothing beyond the inbox row; so does one before there is an owner;
+ *   (3) rule 5: with no current session an unquoted message starts one, in the default workspace or the only one;
+ *   (4) rule 4: the next one continues it;
+ *   (5) rule 3: /new starts another, which becomes the current one;
+ *   (6) rule 1: a quote goes to the quoted message's session, which becomes the current one;
+ *   (7) rule 2: a quote without an id, or with one that is unknown or another chat's, goes nowhere and is answered so;
+ *   (8) rules 4 and 6: after two sessions posted in turn an unquoted message reaches neither; nor does one written within
+ *       seconds of another session's post, or while such a post is being sent;
+ *   (9) rule 5 again: with the current session ended a message starts one, unless a session posted since; a quote of an ended
+ *       session revives it, and one of a session in Trash is refused;
+ *   (10) a message routed twice has one session, one turn, one binding and one answer;
+ *   (11) nothing a message names reaches another account's;
+ *   (12) a message that is not text, one over the quota and one of an app switched off reach no session; no log line has a
+ *       message's words or a code;
+ *   (13) with Settings › Translation on, a message that starts a session (with and without /new) reaches the agent in the
+ *       agent's language with the owner's words kept beside it; one that cannot be translated starts nothing and is
+ *       refused in the chat; each handled twice does it once; with Translation off it goes as written.
+ *
+ *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-direct.pg.spec.ts
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { uuidToBase62 } from '@orbit/shared';
+import { call } from '../auth/pat-test-apiserver';
+import { sha256 } from '../common/crypto.util';
+import { startDeepSeekStub } from '../test-support/deepseek-stub';
+import { DINGTALK_DIRECT_REPLIES as SAYS, dingtalkSessionId } from './dingtalk-direct.service';
+import { DINGTALK_OWNER_REPLIES as OWNER } from './dingtalk-owner.service';
+import { directChat, type ChatAccount } from './test-support/direct-chat';
+
+const URL = process.env.COORDINATOR_PG_URL;
+const RUN = randomUUID().slice(0, 8);
+
+test('DingTalk: the owner starts and continues sessions by direct message, and an ambiguous message reaches none', {
+  skip: !URL, concurrency: 1, timeout: 600_000,
+}, async (t) => {
+  // The translator, for (13): what it answers a message with, or the status it fails with. Nothing else is answered.
+  const translations = new Map<string, string>();
+  const translator = await startDeepSeekStub(({ body }) => {
+    const [system, message] = body.messages ?? [];
+    const text = message?.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1') ?? '';
+    return system?.content.startsWith('You are a translator.') ? translations.get(text) ?? 400 : 500;
+  });
+  t.after(() => translator.stop());
+  const translatorCalls = () => translator.calls.filter((c) => c.body.messages?.[0].content.startsWith('You are a translator.')).length;
+  const chat = await directChat(t, URL!, 20);
+  const { db, sql, fake, dm, again, post, age, session, turns, sessions } = chat;
+  const alice = await chat.account('alice', null);
+  const other = await chat.account('other');
+  const third = await chat.account('third');
+  await chat.start({ DEEPSEEK_API_KEY: 'stub-key', DEEPSEEK_BASE_URL: translator.url });
+  const codes: string[] = [];
+  const newCode = async (a: ChatAccount): Promise<string> => {
+    const reply = await chat.settings(a, 'POST', undefined, '/connect-codes');
+    assert.equal(reply.status, 201, reply.text);
+    codes.push(reply.json.code);
+    return reply.json.code;
+  };
+  const said = (a: ChatAccount, where = a.chat) => fake.answersIn(where).at(-1);
+  /** An unquoted or quoting message reaches no session, and the bot says `words`. */
+  const nowhere = async (row: Awaited<ReturnType<typeof dm>>, words: string, before: number) => {
+    assert.deepEqual([row.decision, row.sessionId, row.answer, row.answerState], ['ANSWER', null, words, 'SENT']);
+    assert.equal(await db.conversationTurn.count(), before, 'no session got a turn');
+  };
+
+  await t.test('(1) a code binds by senderStaffId, once; without one, expired, or posted in a group it binds nobody', async () => {
+    const code = await newCode(alice);
+    assert.equal((await dm(alice, code, { staffId: null })).answer, OWNER.publishFirst);
+    assert.equal((await chat.app(alice)).ownerStaffId, null, 'the encrypted senderId is no substitute');
+
+    const bound = await dm(alice, ` ${code.slice(0, 4)}-${code.slice(4).toLowerCase()} `);
+    assert.equal(said(alice), OWNER.connected);
+    const row = await chat.app(alice);
+    assert.deepEqual([row.ownerStaffId, row.ownerCorpId, row.ownerName], [alice.staff, 'corp-1', 'Alice Example']);
+    assert.equal(await db.dingTalkConnectCode.count({ where: { appId: alice.appId } }), 0);
+    assert.equal(bound.payload !== null && (await db.session.count()), 0);
+    assert.equal((await dm(alice, code, { staffId: 'staff-mallory', chat: 'chat-mallory' })).answer, OWNER.invalid, 'a code works once');
+    assert.equal((await chat.app(alice)).ownerStaffId, alice.staff);
+
+    const expired = await newCode(alice);
+    await sql.query(`UPDATE dingtalk_connect_code SET expires_at = now() - interval '1 second' WHERE app_id = $1`, [alice.appId]);
+    assert.equal((await dm(alice, expired, { staffId: 'staff-mallory', chat: 'chat-mallory' })).answer, OWNER.expired);
+
+    const replaced = await newCode(alice);
+    const inGroup = await newCode(alice);
+    assert.equal((await dm(alice, replaced, { staffId: 'staff-mallory', chat: 'chat-mallory' })).answer, OWNER.invalid, 'another code drops it');
+    assert.equal((await dm(alice, inGroup, { group: true, chat: 'group-1' })).answer, OWNER.group);
+    assert.equal((await dm(alice, inGroup, { staffId: 'staff-mallory', chat: 'chat-mallory' })).answer, OWNER.invalid);
+    assert.equal((await chat.app(alice)).ownerStaffId, alice.staff);
+  });
+
+  await t.test('(2) a stranger’s message is answered with one line and writes nothing beyond the inbox row', async () => {
+    const TABLES = ['session', 'conversation_turn', 'run_event', 'activity', 'dingtalk_connect_code', 'dingtalk_thread', 'dingtalk_message', 'dingtalk_outbox'];
+    const state = async () => {
+      const { lastMessageAt: _at, updatedAt: _updated, ...app } = await chat.app(alice);
+      const counts = await Promise.all(TABLES.map(async (name) => (await sql.query(`SELECT count(*)::int AS n FROM "${name}"`)).rows[0].n));
+      return { app, counts };
+    };
+    const before = await state();
+    for (const [text, o] of [['Fix the export bug', {}], ['/new Fix it', {}], ['yes', { quote: 'sent-unknown' }], ['hello', { staffId: null }]] as const) {
+      const at = fake.answersIn('chat-stranger').length;
+      const row = await dm(alice, text, { staffId: 'staff-stranger', chat: 'chat-stranger', ...o });
+      assert.deepEqual([row.decision, row.answer], ['ANSWER', OWNER.stranger], text);
+      assert.deepEqual(fake.answersIn('chat-stranger').slice(at), [OWNER.stranger], 'one line');
+    }
+    assert.equal((await dm(alice, 'hello', { group: true, chat: 'group-1' })).answer, SAYS.groups);
+    assert.deepEqual(await state(), before);
+
+    await sql.query('UPDATE dingtalk_app SET owner_staff_id = NULL WHERE id = $1', [third.appId]);
+    assert.equal((await dm(third, 'hello')).answer, OWNER.noOwner);
+    await sql.query('UPDATE dingtalk_app SET owner_staff_id = $2 WHERE id = $1', [third.appId, third.staff]);
+    assert.equal((await sessions(third)).length, 0);
+  });
+
+  let a = '';
+  let b = '';
+  await t.test('(3) rule 5: with no current session, an unquoted message starts one', async () => {
+    const row = await dm(alice, 'Fix the export bug');
+    const [made, ...more] = await sessions(alice);
+    a = made.id;
+    assert.equal(more.length, 0);
+    assert.deepEqual([row.decision, row.sessionId, row.answer], ['START', a, null]);
+    assert.equal(a, dingtalkSessionId(alice.appId, row.msgId));
+    assert.deepEqual([made.prompt, made.workspaceId, made.openedBy, made.openingSenderClient], ['Fix the export bug', alice.workspaceId, 'DINGTALK', 'dingtalk']);
+    const [activity] = await db.activity.findMany({ where: { credentialKind: 'DINGTALK' } });
+    assert.deepEqual([activity.type, activity.actorId, (activity.payload as { sessionId: string }).sessionId], ['dingtalk.session.created', alice.ownerId, a]);
+    const thread = await db.dingTalkThread.findFirstOrThrow({ where: { sessionId: a } });
+    assert.equal(thread.lastSpokenAt!.getTime(), (row.payload as { createAt: number }).createAt);
+
+    // Two workspaces and none chosen: Orbit does not pick one.
+    const second = await db.workspace.create({ data: { ownerId: third.ownerId, runnerId: third.runnerId, name: 'second', enabled: true } });
+    assert.equal((await dm(third, 'Start here')).answer, SAYS.chooseWorkspace);
+    assert.equal(await db.dingTalkThread.count({ where: { appId: third.appId } }), 0);
+    assert.equal((await chat.settings(third, 'PATCH', { defaultWorkspaceId: second.id })).status, 200);
+    await dm(third, 'Start here');
+    assert.deepEqual((await sessions(third)).map((s) => s.workspaceId), [second.id]);
+  });
+
+  await t.test('(4) rule 4: an unquoted message continues the live current session', async () => {
+    await post(alice, a);
+    const row = await dm(alice, 'yes, go ahead');
+    assert.deepEqual([row.decision, row.sessionId], ['CURRENT', a]);
+    const [turn] = await turns(a);
+    assert.deepEqual([turn.content, turn.senderClient], ['yes, go ahead', 'dingtalk']);
+    assert.equal((await sessions(alice)).length, 1);
+    assert.equal(await db.activity.count({ where: { type: 'dingtalk.session.turn', actorId: alice.ownerId } }), 1);
+  });
+
+  await t.test('(5) rule 3: /new starts a session, which becomes the current one', async () => {
+    const before = await db.conversationTurn.count();
+    await nowhere(await dm(alice, '/new  '), SAYS.newUsage, before);
+    // a last posted a minute ago, so what follows cannot be about that.
+    await age(alice, 60);
+    const row = await dm(alice, '/new Write the release notes');
+    assert.equal(row.decision, 'START');
+    b = row.sessionId!;
+    assert.notEqual(b, a);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: b } })).prompt, 'Write the release notes');
+    assert.equal((await dm(alice, 'keep them short')).sessionId, b);
+  });
+
+  await t.test('(6) rule 1: a quote goes to its message’s session, which becomes the current one', async () => {
+    const key = await post(alice, a);
+    await post(alice, b);
+    const row = await dm(alice, 'use the second option', { quote: key });
+    assert.deepEqual([row.decision, row.sessionId], ['QUOTED', a]);
+    assert.equal((await turns(a)).at(-1)!.content, 'use the second option');
+    // As though it had all been said a while ago: b has not posted since.
+    await age(alice, 60);
+    assert.deepEqual([(await dm(alice, 'and the third')).sessionId, (await turns(b)).length], [a, 1]);
+  });
+
+  await t.test('(7) rule 2: a quote with no id, or one that names nothing Orbit sent in this chat, goes nowhere', async () => {
+    const key = await post(alice, a);
+    const before = await db.conversationTurn.count();
+    for (const [quote, where] of [[null, alice.chat], ['sent-unknown', alice.chat], [key, 'another-chat']] as const) {
+      await nowhere(await dm(alice, 'yes', { quote, chat: where }), SAYS.unknownQuote, before);
+      assert.equal(said(alice, where), SAYS.unknownQuote);
+    }
+  });
+
+  await t.test('(8) rules 4 and 6: an unquoted message another session’s post makes ambiguous reaches neither', async () => {
+    // The owner spoke to a; then both posted, one after the other.
+    await age(alice, 60);
+    await post(alice, a);
+    await post(alice, b);
+    let before = await db.conversationTurn.count();
+    await nowhere(await dm(alice, 'yes, go ahead'), SAYS.whichSession, before);
+    await nowhere(await dm(alice, 'yes!'), SAYS.whichSession, before);
+
+    // b posted, the owner quoted a a second later and wrote on: they may not have seen b's post.
+    const key = await post(alice, a);
+    await post(alice, b);
+    await dm(alice, 'this one', { quote: key });
+    before = await db.conversationTurn.count();
+    await nowhere(await dm(alice, 'and another thing'), SAYS.whichSession, before);
+    // The same words written a minute after that post are for a.
+    await sql.query(`UPDATE dingtalk_message SET posted_at = posted_at - interval '1 minute' WHERE app_id = $1`, [alice.appId]);
+    assert.deepEqual([(await dm(alice, 'and another thing')).sessionId, await db.conversationTurn.count()], [a, before + 1]);
+    // It is the message's own time that counts, not when it was handled: this one was written just after b's post.
+    await age(alice, 120);
+    const [{ at }] = (await sql.query('SELECT max(posted_at) AS at FROM dingtalk_message WHERE session_id = $1', [b])).rows;
+    await sql.query('UPDATE dingtalk_thread SET last_spoken_at = $2 WHERE session_id = $1', [a, new Date(at.getTime() + 1_000)]);
+    await nowhere(await dm(alice, 'late', { createAt: at.getTime() + 2_000 }), SAYS.whichSession, before + 1);
+
+    // A post still on its way counts: whether it is in the chat already is not known.
+    await age(alice, 60);
+    const under = await db.dingTalkMessage.create({ data: { id: randomUUID(), appId: alice.appId, conversationId: alice.chat, sessionId: b } });
+    await nowhere(await dm(alice, 'go on'), SAYS.whichSession, before + 1);
+    await db.dingTalkMessage.delete({ where: { id: under.id } });
+    assert.equal((await dm(alice, 'go on')).sessionId, a);
+  });
+
+  await t.test('(9) an ended current session is not continued unquoted; a quote revives it, but not from Trash', async () => {
+    const ended = await session(other, 'an ended session', { ended: true });
+    const started = await dm(other, 'something else');
+    assert.equal(started.decision, 'START');
+    assert.equal((await turns(ended)).length, 0);
+
+    const endedLater = await session(other, 'ended after it posted', { ended: true, spokenAgo: 0 });
+    const key = await post(other, endedLater);
+    const before = await db.conversationTurn.count();
+    const count = (await sessions(other)).length;
+    await nowhere(await dm(other, 'thanks'), SAYS.whichSession, before);
+    assert.equal((await sessions(other)).length, count, 'nor was one started');
+
+    assert.deepEqual((await dm(other, 'one more thing', { quote: key })).sessionId, endedLater);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: endedLater } })).finishedAt, null, 'revived');
+    assert.deepEqual((await turns(endedLater)).map((x) => x.content), ['one more thing']);
+
+    const trashed = await session(other, 'in Trash', { ended: true });
+    const trashedKey = await post(other, trashed);
+    await sql.query('UPDATE session SET deleted_at = now() WHERE id = $1', [trashed]);
+    const refused = await dm(other, 'hello?', { quote: trashedKey });
+    assert.equal(refused.answer, SAYS.notSent('the session is in Trash; restore it before sending a message'));
+    assert.equal(said(other), refused.answer);
+    assert.equal((await turns(trashed)).length, 0);
+  });
+
+  await t.test('(10) a message routed twice has one session, one turn, one binding and one answer', async () => {
+    const d = await chat.account('dave', null);
+    const code = await newCode(d);
+    const bound = await dm(d, code);
+    await sql.query('UPDATE dingtalk_app SET owner_name = $2 WHERE id = $1', [d.appId, 'Renamed']);
+    const opened = await dm(d, 'Start something');
+    const key = await post(d, opened.sessionId!);
+    const quoted = await dm(d, 'continue', { quote: key });
+    const unquoted = await dm(d, 'and more');
+    const asked = await dm(d, 'what?', { quote: null });
+    const rows = [bound, opened, quoted, unquoted, asked];
+    const state = async () => ({
+      sessions: (await sessions(d)).map((s) => s.id),
+      turns: (await turns(opened.sessionId!)).map((x) => x.content),
+      activities: await db.activity.count({ where: { actorId: d.ownerId, credentialKind: 'DINGTALK' } }),
+      threads: await db.dingTalkThread.findMany({ where: { appId: d.appId } }),
+      owner: (await chat.app(d)).ownerName,
+      answers: fake.answersIn(d.chat),
+    });
+    const once = await state();
+    assert.deepEqual([once.turns, once.activities, once.answers], [['continue', 'and more'], 3, [OWNER.connected, SAYS.unknownQuote]]);
+    // A session posts in between, so deciding afresh would come out otherwise.
+    const second = await session(d, 'another', { spokenAgo: 600 });
+    await post(d, second);
+    const { threads, ...after } = await state();
+    for (const row of rows) {
+      const routed = await again(d, row.msgId);
+      assert.deepEqual([routed.decision, routed.sessionId, routed.answer, routed.answerState], [row.decision, row.sessionId, row.answer, row.answerState]);
+    }
+    const { threads: threadsAfter, ...twice } = await state();
+    assert.deepEqual(twice, after);
+    assert.deepEqual(threadsAfter, threads);
+    // Another push of the same message is not a second row either.
+    const connection = fake.open(d.clientId)[0];
+    assert.equal((await fake.message(connection, unquoted.payload)).code, 200);
+    assert.equal(await db.dingTalkInboundEvent.count({ where: { appId: d.appId } }), rows.length);
+  });
+
+  await t.test('(11) nothing a message names reaches another account', async () => {
+    const theirs = await session(other, 'theirs');
+    const theirKey = await post(other, theirs);
+    const theirsBefore = { sessions: (await sessions(other)).length, turns: await db.conversationTurn.count({ where: { session: { ownerId: other.ownerId } } }) };
+
+    // [isolation:connect-code] another account's code is no code for this bot, and still works for its own.
+    const code = await newCode(other);
+    assert.equal((await dm(alice, code, { staffId: 'staff-mallory', chat: 'chat-mallory' })).answer, OWNER.invalid);
+    assert.equal((await chat.app(alice)).ownerStaffId, alice.staff);
+    // [isolation:group-code] nor is it dropped when it is seen in a group of this bot's.
+    assert.equal((await dm(alice, code, { group: true, chat: 'group-1' })).answer, SAYS.groups);
+    assert.equal(await db.dingTalkConnectCode.count({ where: { appId: other.appId } }), 1);
+
+    // [isolation:continue] the id of a message another account's bot sent, even in a chat of the same name.
+    const before = await db.conversationTurn.count();
+    await nowhere(await dm(alice, 'yes', { quote: theirKey, chat: other.chat }), SAYS.unknownQuote, before);
+    // A row that names their session under this app reaches nothing either: the turn is written as the app's account.
+    await db.dingTalkMessage.create({ data: { id: randomUUID(), appId: alice.appId, conversationId: alice.chat, sessionId: theirs, messageKey: `forged-${RUN}`, postedAt: new Date(0) } });
+    const forged = await dm(alice, 'yes', { quote: `forged-${RUN}` });
+    assert.match(forged.answer ?? '', /^Your message was not sent: /);
+
+    // [isolation:start] a default workspace that is another account's is not used, and cannot be chosen.
+    assert.equal((await chat.settings(alice, 'PATCH', { defaultWorkspaceId: other.workspaceId })).status, 404);
+    await sql.query('UPDATE dingtalk_app SET default_workspace_id = $2 WHERE id = $1', [alice.appId, other.workspaceId]);
+    const row = await dm(alice, '/new In my own workspace');
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: row.sessionId! } })).workspaceId, alice.workspaceId);
+
+    assert.deepEqual({ sessions: (await sessions(other)).length, turns: await db.conversationTurn.count({ where: { session: { ownerId: other.ownerId } } }) }, theirsBefore);
+  });
+
+  await t.test('(12) no text, over the quota or switched off: no session; and no words or codes in the log', async () => {
+    const before = await db.conversationTurn.count();
+    await nowhere(await dm(alice, '', { over: { msgtype: 'picture', text: undefined, content: { downloadCode: 'x' } } }), SAYS.unsupported, before);
+    const at = fake.requests.length;
+    const quota = await dm(alice, '', { over: { text: undefined, errorCode: 20001 } });
+    assert.equal(quota.decision, null);
+    assert.equal(fake.requests.length, at, 'and no call is spent on it');
+    // Off, the app's connection goes; what it had already delivered is dropped.
+    const id = await chat.push(alice, 'words for the log');
+    await chat.processed(alice, id);
+    const turnsNow = await db.conversationTurn.count();
+    await sql.query('UPDATE dingtalk_app SET enabled = false WHERE id = $1', [alice.appId]);
+    await sql.query(`UPDATE dingtalk_inbound_event SET processed_at = NULL, lease_until = NULL, decision = NULL, session_id = NULL, msg_id = msg_id || '-off' WHERE app_id = $1 AND msg_id = $2`, [alice.appId, id]);
+    assert.equal((await chat.processed(alice, `${id}-off`, 2)).decision, null);
+    assert.equal(await db.conversationTurn.count(), turnsNow);
+
+    const logs = chat.logs();
+    for (const words of [...codes, 'words for the log', 'Fix the export bug', 'and another thing', alice.clientSecret, ...fake.credentials]) {
+      assert.ok(!logs.includes(words), 'the log has a message’s words, a code or a credential');
+    }
+  });
+
+  await t.test('(13) Translation: an opening reaches the agent translated, or is refused in the chat and starts nothing', async () => {
+    const z = await chat.account('zoe');
+    const translation = (translationEnabled: boolean) => db.user.update({
+      where: { id: z.ownerId }, data: { preferences: { translationEnabled, translationLanguage: 'zh-Hans' } },
+    });
+    const token = `dingtalk-zoe-${randomUUID()}`;
+    await db.runner.update({ where: { id: z.runnerId }, data: { tokenHash: sha256(token) } });
+    const runner = async (method: string, path: string, body?: unknown) => {
+      const reply = await call(chat.server(), method, `/api/runner/sessions/${path}`, token, body);
+      assert.equal(reply.status, 200, reply.text);
+      return reply.json;
+    };
+    /** What the runner is handed for the session's first turn, by the real claim and inbox. */
+    const handed = async (sessionId: string): Promise<string> => {
+      const id = uuidToBase62(sessionId);
+      assert.equal((await runner('GET', 'claim')).sessionId, sessionId);
+      const leaseOwner = randomUUID();
+      const leaseGeneration = randomUUID();
+      await runner('POST', `${id}/takeover-leases`, { leaseOwner, expectedLeaseOwner: null });
+      await runner('POST', `${id}/activate-leases`, { leaseOwner, leaseGeneration });
+      return (await runner('GET', `${id}/inbox?leaseGeneration=${leaseGeneration}`)).content;
+    };
+    const opening = async (sessionId: string) => {
+      const all = await db.conversationTurn.findMany({ where: { sessionId } });
+      return all.map((x) => [x.clientTurnId, x.content, x.displayPrompt, x.translationState, x.translationLang]);
+    };
+    const state = async () => ({
+      sessions: (await sessions(z)).map((s) => s.id),
+      turns: await db.conversationTurn.count({ where: { session: { ownerId: z.ownerId } } }),
+      threads: await db.dingTalkThread.findMany({ where: { appId: z.appId }, orderBy: { createdAt: 'asc' } }),
+      activities: await db.activity.count({ where: { actorId: z.ownerId } }),
+      answers: fake.answersIn(z.chat),
+      translatorCalls: translatorCalls(),
+    });
+
+    // On: without /new, then with it.
+    await translation(true);
+    translations.set('修复导出的错误', 'Fix the export bug, translated');
+    translations.set('写发布说明', 'Write the release notes, translated');
+    for (const [text, words] of [['修复导出的错误', '修复导出的错误'], ['/new 写发布说明', '写发布说明']] as const) {
+      const row = await dm(z, text);
+      assert.deepEqual([row.decision, row.answer], ['START', null], text);
+      const id = row.sessionId!;
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id } })).prompt, words, 'the owner’s own words');
+      assert.deepEqual(await opening(id), [[`initial-${id}`, translations.get(words), words, 'DONE', 'zh-Hans']]);
+      const once = await state();
+      assert.ok(once.threads.find((x) => x.sessionId === id)?.lastSpokenAt, 'the session belongs to the chat');
+      await again(z, row.msgId);
+      assert.deepEqual(await state(), once, 'handled twice: one session, one turn, one thread, and not translated again');
+      const received = await handed(id);
+      assert.ok(received.includes(translations.get(words)!), received);
+      assert.ok(!received.includes(words), 'the agent is not handed the untranslated words');
+      assert.equal((await opening(id)).length, 1, 'the claim lays no second opening down');
+    }
+    // A worker that died after the session was written and before it was the chat's: the next one completes it.
+    translations.set('检查构建', 'Check the build, translated');
+    const cut = await dm(z, '/new 检查构建');
+    const whole = await state();
+    await sql.query('UPDATE dingtalk_thread SET last_spoken_at = NULL WHERE session_id = $1', [cut.sessionId]);
+    await sql.query(`DELETE FROM activity WHERE payload->>'messageId' = $1`, [cut.msgId]);
+    await again(z, cut.msgId);
+    assert.deepEqual(await state(), whole);
+
+    // A failure is said in the chat, once, and leaves nothing for an agent.
+    const refusal = SAYS.notStarted("Couldn't translate, so it wasn't sent");
+    for (const text of ['/new 翻译不了这一条', '翻译不了这一条']) {
+      // Without /new a message starts a session only when the chat has no live one.
+      if (!text.startsWith('/new')) await sql.query('DELETE FROM dingtalk_thread WHERE app_id = $1', [z.appId]);
+      const before = await state();
+      const row = await dm(z, text);
+      assert.deepEqual([row.decision, row.answer, row.answerState], ['START', refusal, 'SENT'], text);
+      const refused = await state();
+      assert.deepEqual(refused, { ...before, answers: [...before.answers, refusal], translatorCalls: before.translatorCalls + 1 });
+      // Even once the translator is back, the message the owner was told was not sent is not sent.
+      translations.set('翻译不了这一条', 'Translated too late');
+      await again(z, row.msgId);
+      translations.delete('翻译不了这一条');
+      assert.deepEqual(await state(), refused);
+    }
+    // A worker that died before it kept the refusal told nobody: handled again, the message may start its session, in this chat.
+    const untold = await dm(z, '/new 稍后再试');
+    assert.equal(untold.answer, refusal);
+    await sql.query('UPDATE dingtalk_inbound_event SET answer = NULL, answer_state = NULL WHERE app_id = $1 AND msg_id = $2', [z.appId, untold.msgId]);
+    translations.set('稍后再试', 'Try again later, translated');
+    assert.equal((await again(z, untold.msgId)).answer, null);
+    assert.equal((await opening(untold.sessionId!))[0][1], 'Try again later, translated');
+    assert.ok((await db.dingTalkThread.findFirstOrThrow({ where: { sessionId: untold.sessionId! } })).lastSpokenAt);
+
+    // Off: as written, and the translator is not asked.
+    await translation(false);
+    const calls = translatorCalls();
+    const plain = await dm(z, '/new 原样发送');
+    const made = await db.session.findUniqueOrThrow({ where: { id: plain.sessionId! } });
+    assert.deepEqual([made.prompt, await opening(made.id), translatorCalls()], ['原样发送', [], calls]);
+
+    const logs = chat.logs();
+    for (const words of [...translations.keys(), ...translations.values(), '翻译不了这一条', '原样发送']) assert.ok(!logs.includes(words), 'the log has a message’s words');
+  });
+
+  await t.test('(14) the answers to an unknown quote and to an ambiguous message say whose message to quote', () => {
+    for (const words of [SAYS.unknownQuote, SAYS.whichSession]) {
+      assert.match(words, /Quote (one of this bot's replies|the bot's reply)/);
+      assert.match(words, /not a message of your own/);
+    }
+  });
+});

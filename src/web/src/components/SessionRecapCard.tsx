@@ -1,22 +1,19 @@
 import { AlignLeftOutlined, CloseOutlined } from '@ant-design/icons';
+import type { UiLanguage } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { Tooltip } from './ui/Tooltip';
-
-/** The card's words. The native clients say the same ones (OrbitKit `RecapCard`, Android's
- *  `RecapCard`), and OrbitKit's copy-parity test holds them to this file. */
-export const RECAP_CARD_COPY = {
-  word: 'Recap',
-  hide: 'Hide recap',
-} as const;
 
 /** When the recap was written: "5:38 PM" today, "Wed, Aug 6, 5:38 PM" beyond it, because a bare
  *  clock time on another day misleads. Null for a recap with no stamp (an older control plane). */
-export function recapWhen(recapAt?: string | null, now: Date = new Date()): string | null {
+export function recapWhen(recapAt?: string | null, now: Date = new Date(), language: UiLanguage = 'en'): string | null {
   const at = recapAt ? new Date(recapAt) : null;
   if (!at || Number.isNaN(at.getTime())) return null;
-  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  return at.toDateString() === now.toDateString()
-    ? time
-    : `${at.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
+  const locales = dateLocales(language);
+  const time = at.toLocaleTimeString(locales, { hour: 'numeric', minute: '2-digit' });
+  if (at.toDateString() === now.toDateString()) return time;
+  const day = at.toLocaleDateString(locales, { weekday: 'short', month: 'short', day: 'numeric' });
+  return language === 'en' ? `${day}, ${time}` : `${day} ${time}`;
 }
 
 /** What a recap this device hid is remembered by (the owner, 2026-11-01,
@@ -56,6 +53,9 @@ export function rememberHiddenRecap(sessionId: string, key: string): void {
  * (07-last-line B) hides this recap in this conversation on this device (06-hide; the conversation
  * remembers that). It had a ⋯ menu with Refresh too; the owner, 2026-11-16: no menu, no refresh,
  * just the ×. The × shows under the pointer and on keyboard focus (always, on a screen with no hover).
+ *
+ * The native clients say the same words by the same catalog keys (OrbitKit `RecapCard`, Android's
+ * `RecapCard`); OrbitKit's copy-parity test holds them to this file.
  */
 export function SessionRecapCard({
   text,
@@ -66,20 +66,21 @@ export function SessionRecapCard({
   recapAt?: string | null;
   onHide: () => void;
 }) {
-  const when = recapWhen(recapAt);
+  const { t, resolved } = useLocale();
+  const when = recapWhen(recapAt, undefined, resolved);
   return (
     <div className="chat-recap">
       <p className="chat-recap-line">
         <span className="chat-recap-head">
           <AlignLeftOutlined aria-hidden="true" />
-          <span className="chat-recap-word">{RECAP_CARD_COPY.word}</span>
+          <span className="chat-recap-word">{t('sessions.listRecap')}</span>
           {when && <span className="chat-recap-when">· {when}</span>}
         </span>
         <span className="chat-recap-text">{text}</span>
       </p>
       <span className="chat-recap-actions">
-        <Tooltip content={RECAP_CARD_COPY.hide} align="end">
-          <button type="button" className="chat-recap-hide" aria-label={RECAP_CARD_COPY.hide} onClick={onHide}>
+        <Tooltip content={t('sessions.listHideRecap')} align="end">
+          <button type="button" className="chat-recap-hide" aria-label={t('sessions.listHideRecap')} onClick={onHide}>
             <CloseOutlined />
           </button>
         </Tooltip>

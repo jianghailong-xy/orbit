@@ -1,5 +1,8 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,16 +60,17 @@ internal object RunnerResources {
     private fun pct(used: Double, total: Double) = Math.round(used / total * 100).toInt().coerceIn(0, 100)
 
     /** `8 cores · load 3.0`, either part left out when the machine gave none. */
-    fun cpuDetail(cores: Int?, load1: Double?): String = listOfNotNull(
-        cores?.takeIf { it > 0 }?.let { if (it == 1) RunnerCopy.CPU_ONE_CORE else RunnerCopy.cpuCores("$it") },
-        load1?.let { RunnerCopy.cpuLoad(String.format(java.util.Locale.ROOT, "%.1f", it)) },
+    fun cpuDetail(cores: Int?, load1: Double?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = listOfNotNull(
+        cores?.takeIf { it > 0 }?.let { if (it == 1) l10n.t(Settings.runnerCpuOneCore) else RunnerCopy.cpuCores("$it", l10n) },
+        load1?.let { RunnerCopy.cpuLoad(String.format(java.util.Locale.ROOT, "%.1f", it), l10n) },
     ).joinToString(" · ")
 
     /** The three tiles, in order. `workspaceDisk` is the disk the workspaces' probes measured (RunnerPage.runnerDisk). */
-    fun tiles(runner: JsonObject, answer: Answer, workspaceDisk: RunnerDisk?, online: Boolean): List<Tile> {
+    fun tiles(runner: JsonObject, answer: Answer, workspaceDisk: RunnerDisk?, online: Boolean,
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<Tile> {
         val reports = reports(runner)
         val latest = if (reports) answer.latest else null
-        val noReading = if (reports) RunnerCopy.RESOURCES_NO_READING else ""
+        val noReading = if (reports) l10n.t(Settings.runnerResourcesNoReading) else ""
         val cpu = latest?.num("cpuPercent")
         val memTotal = latest?.num("memTotalBytes")?.takeIf { it > 0 }
         val memAvail = latest?.num("memAvailableBytes")
@@ -80,33 +84,34 @@ internal object RunnerResources {
         val memFull = mem != null && mem >= FULL_PERCENT
         return listOf(
             Tile(
-                Figure.CPU, RunnerCopy.RESOURCES_CPU, cpu?.let { Math.round(it).toInt() },
-                latest?.let { cpuDetail(it.num("cpuCores")?.toInt(), it.num("load1")) }?.ifEmpty { null } ?: noReading,
-                warn = false, update = if (reports) null else RunnerCopy.resourcesPredates("CPU"),
+                Figure.CPU, l10n.t(Settings.runnerResourcesCpu), cpu?.let { Math.round(it).toInt() },
+                latest?.let { cpuDetail(it.num("cpuCores")?.toInt(), it.num("load1"), l10n) }?.ifEmpty { null } ?: noReading,
+                warn = false, update = if (reports) null else RunnerCopy.resourcesPredates(l10n.t(Settings.runnerResourcesCpu), l10n),
             ),
             Tile(
-                Figure.MEM, RunnerCopy.RESOURCES_MEMORY, mem,
+                Figure.MEM, l10n.t(Settings.runnerResourcesMemory), mem,
                 if (memTotal != null && memAvail != null) {
-                    RunnerCopy.diskUsed(RunnerPage.formatDiskGb((memTotal - memAvail).toLong()), RunnerPage.formatDiskGb(memTotal.toLong()))
+                    RunnerCopy.diskUsed(RunnerPage.formatDiskGb((memTotal - memAvail).toLong()), RunnerPage.formatDiskGb(memTotal.toLong()), l10n)
                 } else noReading,
-                warn = memFull, note = if (memFull && online) RunnerCopy.RESOURCES_MEMORY_FULL else null,
-                update = if (reports) null else RunnerCopy.resourcesPredates("memory"),
+                warn = memFull, note = if (memFull && online) l10n.t(Settings.runnerResourcesMemoryFull) else null,
+                update = if (reports) null else RunnerCopy.resourcesPredates(l10n.t(Settings.runnerResourcesMemory).lowercase(java.util.Locale.ROOT), l10n),
             ),
             Tile(
-                Figure.DISK, RunnerCopy.DISK, disk?.usedPercent,
-                disk?.let { "${RunnerPage.diskUsedLine(it)}${RunnerCopy.SEP}${RunnerCopy.diskFree(RunnerPage.formatDiskGb(it.freeBytes))}" } ?: noReading,
+                Figure.DISK, l10n.t(Settings.runnerDisk), disk?.usedPercent,
+                disk?.let { "${RunnerPage.diskUsedLine(it, l10n)}${l10n.t(Settings.runnerLineSeparator)}${RunnerCopy.diskFree(RunnerPage.formatDiskGb(it.freeBytes), l10n)}" } ?: noReading,
                 warn = disk != null && RunnerPage.diskIsTight(disk, runner.int("minFreeDiskMb")),
             ),
         )
     }
 
     /** The section's trailing note, and whether it carries a dot: green online, grey offline, none for a runner that reads only disk. */
-    fun header(runner: JsonObject, answer: Answer, online: Boolean, nowMs: Long): Pair<String, Boolean?> = when {
+    fun header(runner: JsonObject, answer: Answer, online: Boolean, nowMs: Long,
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): Pair<String, Boolean?> = when {
         !online -> (if (reports(runner) && answer.atMs != null) {
-            RunnerCopy.resourcesLastReading(RunnerPage.ago(java.time.Instant.ofEpochMilli(answer.atMs).toString(), nowMs))
-        } else RunnerCopy.RESOURCES_OFFLINE) to false
-        reports(runner) -> RunnerCopy.RESOURCES_LIVE to true
-        else -> RunnerCopy.RESOURCES_DISK_ONLY to null
+            RunnerCopy.resourcesLastReading(RunnerPage.ago(java.time.Instant.ofEpochMilli(answer.atMs).toString(), nowMs, l10n), l10n)
+        } else l10n.t(Settings.runnerResourcesOffline)) to false
+        reports(runner) -> l10n.t(Settings.runnerResourcesLive) to true
+        else -> l10n.t(Settings.runnerResourcesDiskOnly) to null
     }
 
     /**

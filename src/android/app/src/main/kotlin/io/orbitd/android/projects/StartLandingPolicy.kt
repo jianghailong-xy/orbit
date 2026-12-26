@@ -25,6 +25,12 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.core.landing.HardGuardrailSpec
 import io.orbitd.android.core.landing.LandingAuthorities
 import io.orbitd.android.core.landing.LandingPolicyCopy
+import io.orbitd.android.core.landing.LandingPolicyWords
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.landing.ProjectLandingPolicyInput
 import io.orbitd.android.reader.AgentTone
 
@@ -41,15 +47,14 @@ data class LandingPolicyDraft(
     val isAutomatic: Boolean get() = authority == LandingAuthorities.AUTOMATIC
     val isCustomized: Boolean get() = policyText.trim() != proposedPolicyText.trim()
 
-    val rowValue: String
-        get() = when {
-            policyText.isBlank() -> LandingPolicyCopy.none
-            proposedPolicyText.isNotBlank() && !isCustomized -> LandingPolicyCopy.startPolicyProposed
-            else -> LandingPolicyCopy.startPolicyCustom
-        }
+    fun rowValue(copy: LandingPolicyWords = LandingPolicyCopy): String = when {
+        policyText.isBlank() -> copy.none
+        proposedPolicyText.isNotBlank() && !isCustomized -> copy.startPolicyProposed
+        else -> copy.startPolicyCustom
+    }
 
-    val authorityRowValue: String
-        get() = if (isAutomatic) LandingPolicyCopy.startAutomaticWhenPolicyPasses else LandingPolicyCopy.startAskMeBeforeMerging
+    fun authorityRowValue(copy: LandingPolicyWords = LandingPolicyCopy): String =
+        if (isAutomatic) copy.startAutomaticWhenPolicyPasses else copy.startAskMeBeforeMerging
 
     fun toInput(upstream: String?): ProjectLandingPolicyInput = ProjectLandingPolicyInput(
         upstreamRef = upstream?.takeIf { it.isNotBlank() }?.let(RunSettings::mainBranchRef),
@@ -74,24 +79,32 @@ object StartLandingPolicy {
         add(Row.AT_MOST)
     }
 
-    fun rowLabelAndValue(row: Row, draft: StartProjectCopy.Draft, policy: LandingPolicyDraft): Pair<String, String> = when (row) {
-        Row.LANDS_INTO -> LandingPolicyCopy.startLandsInto to draft.main
-        Row.INTO_MAIN -> LandingPolicyCopy.intoTarget(draft.main) to policy.authorityRowValue
-        Row.LANDING_POLICY -> LandingPolicyCopy.landingPolicyLabel to policy.rowValue
-        Row.AT_MOST -> RunSettings.atMost to "${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks)}"
+    fun rowLabelAndValue(row: Row, draft: StartProjectCopy.Draft, policy: LandingPolicyDraft, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): Pair<String, String> {
+        val copy = LandingPolicyWords(l10n)
+        return when (row) {
+            Row.LANDS_INTO -> copy.startLandsInto to draft.main
+            Row.INTO_MAIN -> copy.intoTarget(draft.main) to policy.authorityRowValue(copy)
+            Row.LANDING_POLICY -> l10n.t(Projects.landingStartLandingPolicy) to policy.rowValue(copy)
+            Row.AT_MOST -> l10n.t(Projects.startRunAtMost) to l10n.t(Projects.startRunCountAtATime, mapOf("count" to draft.maxConcurrentTasks))
+        }
     }
 
     /** Pinned footer caption retaining `start-card-system.md` §2 structure while naming the landing policy seal. */
-    fun barCaption(opensCoordinator: Boolean, startsNow: List<String>, criteria: Int, seal: String): String {
+    fun barCaption(opensCoordinator: Boolean, startsNow: List<String>, criteria: Int, seal: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
         val parts = buildList {
-            if (opensCoordinator) add("opens a coordinator")
-            if (startsNow.isNotEmpty()) add("starts ${StartProjectCopy.joinAnd(startsNow)} now")
-            add(LandingPolicyCopy.startFooterCriteriaAndPolicy(criteria))
-            if (!opensCoordinator) add("seal $seal")
+            if (opensCoordinator) add(l10n.t(Projects.startBarOpensCoordinator))
+            if (startsNow.isNotEmpty()) add(l10n.t(Projects.startBarStartsNow, mapOf("tasks" to joinAnd(startsNow, l10n))))
+            add(LandingPolicyWords(l10n).startFooterCriteriaAndPolicy(criteria))
+            if (!opensCoordinator) add(l10n.t(Projects.startBarSeal, mapOf("seal" to seal)))
         }
         val line = parts.joinToString(" · ")
         return line.take(1).uppercase() + line.drop(1)
     }
+
+    /** `A`, `A and B`, `A, B and C` (web `joinAnd` in `projectStart.ts`). */
+    private fun joinAnd(words: List<String>, l10n: OrbitL10n): String =
+        if (words.size <= 1) words.firstOrNull().orEmpty()
+        else words.dropLast(1).joinToString(l10n.t(Sessions.ownerRequestListSeparator)) + l10n.t(Sessions.ownerRequestListLast) + words.last()
 }
 
 /**
@@ -115,6 +128,8 @@ internal fun StartLandingPolicySettings(
     lastChoice: ProjectMainBranch.LastChoice?,
 ) {
     var openRow by rememberSaveable { mutableStateOf<String?>(null) }
+    val l10n = LocalOrbitL10n.current
+    val copy = remember(l10n.language) { LandingPolicyWords(l10n) }
     val main = draft.main
     val accent = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -134,7 +149,7 @@ internal fun StartLandingPolicySettings(
             if (!hasCoordinator) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("✦", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = muted)
-                    Text(StartProjectCopy.opensCoordinator, Modifier.testTag("$tag-opens"), style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text(l10n.t(Projects.startOpensCoordinator), Modifier.testTag("$tag-opens"), style = MaterialTheme.typography.bodySmall, color = muted)
                 }
             }
             Column(
@@ -146,13 +161,13 @@ internal fun StartLandingPolicySettings(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    StartProjectCopy.comesToYou.uppercase(),
+                    l10n.t(Projects.startComesToYou).uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = accent,
                 )
                 Text(
-                    LandingPolicyCopy.startComesToYou,
+                    copy.startComesToYou,
                     Modifier.testTag("$tag-comes-to-you-text"),
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -160,13 +175,13 @@ internal fun StartLandingPolicySettings(
                     Text(
                         buildAnnotatedString {
                             append("• ${task.label} · ${task.title}")
-                            withStyle(SpanStyle(color = muted)) { append(" · ${StartProjectCopy.youConfirm}") }
+                            withStyle(SpanStyle(color = muted)) { append(" · " + l10n.t(Projects.startYouConfirm)) }
                         },
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 if (plan.ownerConfirmed.size > 3) {
-                    Text("• ${StartProjectCopy.tasksYouConfirm(plan.ownerConfirmed.size)}", style = MaterialTheme.typography.bodySmall)
+                    Text("• " + l10n.t(Projects.startTasksYouConfirm, mapOf("count" to plan.ownerConfirmed.size.toString())), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -174,7 +189,7 @@ internal fun StartLandingPolicySettings(
         // Single-row settings (one editor open at a time)
         StartLandingPolicy.rows(hasTarget = true).forEach { row ->
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
-            val (name, value) = StartLandingPolicy.rowLabelAndValue(row, draft, policy)
+            val (name, value) = StartLandingPolicy.rowLabelAndValue(row, draft, policy, l10n)
             val key = row.name
             val isOpen = openRow == key
             val rowTag = when (row) {
@@ -236,7 +251,7 @@ internal fun StartLandingPolicySettings(
                                 }
                                 if (lastChoice != null && main == lastChoice.branch) {
                                     Text(
-                                        RunSettings.lastChoiceFor(lastChoice.repository),
+                                        l10n.t(Projects.startRunLastChoiceFor, mapOf("repository" to lastChoice.repository)),
                                         Modifier.testTag("$tag-main-branch-last"),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = muted,
@@ -245,8 +260,8 @@ internal fun StartLandingPolicySettings(
                             }
                             StartLandingPolicy.Row.INTO_MAIN -> {
                                 val choices = listOf(
-                                    Triple(LandingAuthorities.AUTOMATIC, LandingPolicyCopy.startAutomaticWhenPolicyPasses, LandingPolicyCopy.automaticHint),
-                                    Triple(LandingAuthorities.ASK_OWNER, LandingPolicyCopy.startAskMeBeforeMerging, LandingPolicyCopy.askMeHint),
+                                    Triple(LandingAuthorities.AUTOMATIC, copy.startAutomaticWhenPolicyPasses, copy.automaticHint),
+                                    Triple(LandingAuthorities.ASK_OWNER, copy.startAskMeBeforeMerging, copy.askMeHint),
                                 )
                                 choices.forEach { (authValue, title, hint) ->
                                     val chosen = policy.authority == authValue
@@ -283,7 +298,7 @@ internal fun StartLandingPolicySettings(
                                     ) {
                                         Text("✦", style = MaterialTheme.typography.labelSmall, color = AgentTone)
                                         Text(
-                                            LandingPolicyCopy.groundedInWikiGuides(policy.verifiedWikiCount),
+                                            copy.groundedInWikiGuides(policy.verifiedWikiCount),
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = AgentTone,
                                         )
@@ -296,12 +311,12 @@ internal fun StartLandingPolicySettings(
                                     },
                                     modifier = Modifier.fillMaxWidth().testTag("$tag-landing-policy-input"),
                                     enabled = editable,
-                                    placeholder = { Text(LandingPolicyCopy.policyPlaceholder) },
+                                    placeholder = { Text(copy.policyPlaceholder) },
                                     minLines = 4,
                                     maxLines = 12,
                                 )
                                 Text(
-                                    LandingPolicyCopy.startPolicyEditorHint,
+                                    copy.startPolicyEditorHint,
                                     Modifier.testTag("$tag-landing-policy-hint"),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = muted,
@@ -310,7 +325,7 @@ internal fun StartLandingPolicySettings(
                             StartLandingPolicy.Row.AT_MOST -> {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "${draft.maxConcurrentTasks} ${RunSettings.tasksAtATime(draft.maxConcurrentTasks)}",
+                                        l10n.t(Projects.startRunCountAtATime, mapOf("count" to draft.maxConcurrentTasks)),
                                         Modifier.weight(1f),
                                         color = muted,
                                     )

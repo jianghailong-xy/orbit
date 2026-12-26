@@ -643,6 +643,7 @@ TestCursorACPMidTurnMessages | engines | fails on Windows: completions = [], wan
 TestCursorACPProviderRuntimeDeclaresNoSteer | engines | fails on Windows: completions = [], want the steer refused and the turn settled [cursor_acp_test.go]
 TestCursorACPResume | engines | fails on Windows: run = (FAILED, ended=true) [cursor_acp_lifecycle_test.go]
 TestCursorACPRuntimeSessionIDPersisted | engines | fails on Windows: job.RuntimeSessionID = "" [cursor_acp_test.go]
+TestCursorACPSeededMove | engines | fails on Windows: the fake Cursor CLI is a #!/bin/sh file, which Windows does not start, so received.jsonl is never written [cursor_acp_test.go]
 TestCursorACPSettlement | engines | fails on Windows: turn-1: completions [], turn_ends [], want one of each [cursor_acp_lifecycle_test.go]
 TestCursorACPShellTurns | engines | fails on Windows: completions = [] [cursor_acp_test.go]
 TestCursorACPToolNameNormalization | engines | fails on Windows: cards = null [cursor_acp_test.go]

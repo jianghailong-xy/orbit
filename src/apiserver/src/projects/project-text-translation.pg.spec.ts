@@ -70,7 +70,7 @@ test('a project\'s title and criteria are translated, served while current, re-q
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     if (!String(input).startsWith('https://api.deepseek.com/')) return realFetch(input, init);
     const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
-    const text = body.messages.find((m) => m.role === 'user')!.content;
+    const text = body.messages.find((m) => m.role === 'user')!.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1');
     const system = body.messages.find((m) => m.role === 'system')?.content ?? '';
     asked.push(text);
     if (failing) return { ok: false, status: 500, body: null } as Response;

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { queryOptions } from '@tanstack/react-query';
+import { formatUiDate, formatUiNumber, type UiLanguage } from '@orbit/shared';
 import { api, ApiError, authedFetch, type ShareLink } from '../api';
+import { englishTranslator, type Translator } from './locale';
 
 /**
  * Drive: the account's drive as the owner's routes answer it (docs/drive-technical-design.md §4.1,
@@ -120,8 +122,8 @@ export function sortDriveEntries(entries: readonly DriveEntry[]): DriveEntry[] {
 }
 
 /** A folder's Size column once its listing is read, as the Mac app says it: "1 item", "18 items". */
-export function driveItemCount(n: number): string {
-  return `${n.toLocaleString('en-US')} ${n === 1 ? 'item' : 'items'}`;
+export function driveItemCount(n: number, t: Translator['t'] = englishTranslator.t, locale: UiLanguage = 'en'): string {
+  return t('drive.itemCount', { count: n, formatted: formatUiNumber(n, locale) });
 }
 
 export const driveFolderQuery = (parentId: string | null) =>
@@ -308,15 +310,21 @@ export function formatBinarySize(bytes: number): string {
  * (the reader's time, with the day when it is not today) once it is over 10 minutes old, or when reading it again failed
  * and it stays on screen; both on one line; null otherwise. OrbitKit and the Android core say the same.
  */
-export function storageFreshness(usage: { asOf?: string; stale?: boolean }, now = new Date(), refreshFailed = false): string | null {
+export function storageFreshness(
+  usage: { asOf?: string; stale?: boolean },
+  now = new Date(),
+  refreshFailed = false,
+  t: Translator['t'] = englishTranslator.t,
+  locale: UiLanguage = 'en',
+): string | null {
   const parts: string[] = [];
   const at = usage.asOf ? new Date(usage.asOf) : null;
   if (at && (refreshFailed || now.getTime() - at.getTime() > 10 * 60_000)) {
     const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    const day = at.toDateString() === now.toDateString() ? '' : `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, `;
-    parts.push(`as of ${day}${time}`);
+    const day = at.toDateString() === now.toDateString() ? '' : `${formatUiDate(at, locale, { month: 'short', day: 'numeric' })}, `;
+    parts.push(t('settings.storageAsOf', { when: `${day}${time}` }));
   }
-  if (usage.stale) parts.push('Updating…');
+  if (usage.stale) parts.push(t('settings.storageUpdating'));
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
@@ -324,21 +332,36 @@ export function storageFreshness(usage: { asOf?: string; stale?: boolean }, now 
 export const DRIVE_STORAGE_FULL = 'DRIVE_STORAGE_FULL';
 
 /** What an upload refused for a full Drive says, from the refusal's used and quota bytes. */
-export function driveFullMessage(refusal: { usedBytes?: number; quotaBytes?: number }, name: string, size: number): string {
-  const used = refusal.usedBytes !== undefined && refusal.quotaBytes !== undefined
-    ? `${formatBinarySize(refusal.usedBytes)} of ${formatBinarySize(refusal.quotaBytes)} in use, so `
-    : '';
-  return `Drive is full: ${used}“${name}” (${formatBinarySize(size)}) was not uploaded. Empty Trash or delete files to make room, or ask your administrator for a larger quota.`;
+export function driveFullMessage(
+  refusal: { usedBytes?: number; quotaBytes?: number },
+  name: string,
+  size: number,
+  t: Translator['t'] = englishTranslator.t,
+): string {
+  if (refusal.usedBytes !== undefined && refusal.quotaBytes !== undefined) {
+    return t('drive.fullUploadWithUsage', {
+      used: formatBinarySize(refusal.usedBytes),
+      quota: formatBinarySize(refusal.quotaBytes),
+      name,
+      size: formatBinarySize(size),
+    });
+  }
+  return t('drive.fullUploadNoUsage', { name, size: formatBinarySize(size) });
 }
 
 /** "14:02" today, "Yesterday", "Nov 16" this year, "Nov 16, 2025" before. */
-export function formatWhen(iso: string, now = new Date()): string {
+export function formatWhen(
+  iso: string,
+  now = new Date(),
+  t: Translator['t'] = englishTranslator.t,
+  locale: UiLanguage = 'en',
+): string {
   const at = new Date(iso);
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(now) - day(at)) / 86_400_000);
   if (days === 0) return at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  if (days === 1) return 'Yesterday';
-  return at.toLocaleDateString('en-US', {
+  if (days === 1) return t('drive.yesterday');
+  return formatUiDate(at, locale, {
     month: 'short',
     day: 'numeric',
     ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),

@@ -79,6 +79,7 @@ extension EnvironmentValues {
 
 /// One compact transcript preview and a scrolling review with its decisions always in reach.
 struct ApprovalReviewLayout<Content: View, Actions: View>: View {
+    @Environment(\.l10n) private var l10n
     @Environment(\.inApprovalReview) private var inReview
     @Environment(\.dismissApprovalReview) private var dismissReview
     @Environment(\.reviewRecord) private var record
@@ -158,7 +159,7 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
                     HStack(spacing: 8) {
                         ApprovalHeader(symbol: symbol, title: record?.title ?? title, tone: tone)
                         Spacer(minLength: 8)
-                        Button("Close", systemImage: "xmark") { dismissReview() }
+                        Button(l10n.t(OrbitL10n.Common.close), systemImage: "xmark") { dismissReview() }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
                             .keyboardShortcut(.cancelAction)
@@ -214,7 +215,8 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
                     if let answerer { AnswersToStrip(answerer: answerer) }
                     Divider()
                     HStack {
-                        Text(dimmed || answerer != nil ? "View details" : "View details & act")
+                        Text(l10n.t(dimmed || answerer != nil ? OrbitL10n.Sessions.approvalCoordinatorViewDetails
+                                           : OrbitL10n.Sessions.approvalViewAndAct))
                         Spacer(minLength: 8)
                         Image(systemName: "chevron.right")
                     }
@@ -240,15 +242,17 @@ struct ApprovalReviewLayout<Content: View, Actions: View>: View {
 /// is decided yet. A state of its own rather than the fallback below, because the answer has NOT
 /// gone away — it is on its way, and a refusal has to leave the reader here with the card back.
 private struct ApprovalAnswerUnderWay: View {
+    @Environment(\.l10n) private var l10n
+
     var body: some View {
         VStack(spacing: 10) {
             ProgressView()
-            Text("Sending your answer…")
+            Text(l10n.t(OrbitL10n.Sessions.approvalSending))
                 .font(.orbitProse).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
-        .navigationTitle("Sending")
+        .navigationTitle(l10n.t(OrbitL10n.Sessions.approvalSendingTitle))
     }
 }
 
@@ -296,17 +300,18 @@ private struct ReviewAnswered: View {
 /// filled button, which made a second blue yes beside the card's own. The Mac draws that placement
 /// plainly, so it keeps it.
 struct ApprovalReviewCloseButton: ToolbarContent {
+    @Environment(\.l10n) private var l10n
     let close: () -> Void
 
     var body: some ToolbarContent {
         #if os(iOS)
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Close", systemImage: "xmark", action: close)
+            Button(l10n.t(OrbitL10n.Common.close), systemImage: "xmark", action: close)
                 .labelStyle(.iconOnly)
         }
         #else
         ToolbarItem(placement: .confirmationAction) {
-            Button("Close", systemImage: "xmark", action: close)
+            Button(l10n.t(OrbitL10n.Common.close), systemImage: "xmark", action: close)
                 .labelStyle(.iconOnly)
         }
         #endif
@@ -323,6 +328,7 @@ struct ApprovalReviewOwnHeaderKey: PreferenceKey {
 /// Presented by ConsoleView, outside the transcript's recyclable rows.
 struct ApprovalReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     let target: ApprovalReviewTarget
     @State private var reviewStatusMessage: String?
@@ -367,14 +373,14 @@ struct ApprovalReviewSheet: View {
                         // and who gave it where its buttons were.
                         case .sent(let answered):
                             ApprovalCard(console: console, approval: answered.approval)
-                                .environment(\.reviewRecord, answered.record)
+                                .environment(\.reviewRecord, answered.record(l10n))
                         }
                     } else {
-                        Text("This request is no longer waiting for an answer.")
+                        Text(l10n.t(OrbitL10n.Sessions.approvalRequestNotWaiting))
                             .font(.orbitProse).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding()
-                            .navigationTitle("Request closed")
+                            .navigationTitle(l10n.t(OrbitL10n.Sessions.approvalRequestClosed))
                     }
                 case .delivered(let card):
                     if console.answeredHere(card) {
@@ -637,17 +643,34 @@ struct WindowRoomReader: UIViewRepresentable {
 extension ConsoleModel.AnsweredApproval {
     /// The record the review draws this approval as: the sheet's title, and the line where its
     /// buttons were. A question ticks what it sent rather than dimming; the rest dim.
-    var record: ReviewRecord {
+    func record(_ l10n: OrbitL10n) -> ReviewRecord {
+        let title = l10n.t(OrbitL10n.Sessions.ownerRequestAnswered)
         switch approval.kind {
         case .question:
-            return ReviewRecord(title: ReviewRecords.answeredTitle, footer: ReviewRecords.question(at: at),
+            return ReviewRecord(title: title,
+                                footer: footer(.done, OrbitL10n.Sessions.approvalRecordAnswered,
+                                               OrbitL10n.Sessions.approvalSentToAgent, l10n),
                                 answers: answers ?? [:], dimsContent: false)
         case .plan:
-            return ReviewRecord(title: ReviewRecords.answeredTitle,
-                                footer: ReviewRecords.plan(approved: behavior == .allow, at: at))
+            return ReviewRecord(title: title, footer: behavior == .allow
+                                ? footer(.done, OrbitL10n.Sessions.approvalRecordApproved,
+                                         OrbitL10n.Sessions.approvalRunningPlan, l10n)
+                                : footer(.keptOpen, OrbitL10n.Sessions.approvalRecordKept,
+                                         OrbitL10n.Sessions.approvalGoesOnPlanning, l10n))
         case .tool:
             // Only Orbit's own asks are answered in a review, and their no goes to the composer.
-            return ReviewRecord(title: ReviewRecords.answeredTitle, footer: ReviewRecords.toolAsk(at: at))
+            return ReviewRecord(title: title, footer: footer(.done, OrbitL10n.Sessions.approvalRecordApproved,
+                                                             OrbitL10n.Sessions.approvalSentToAgent, l10n))
         }
+    }
+
+    /// `ReviewRecords`' footers from their catalog keys. A time this client cannot say is left out with its separator.
+    private func footer(_ mark: ReviewRecordFooter.Mark, _ line: String, _ detail: String,
+                        _ l10n: OrbitL10n) -> ReviewRecordFooter {
+        let time = ReviewRecords.time(at)
+        let said = l10n.t(line, ["time": .text(time ?? "")])
+        return ReviewRecordFooter(mark: mark,
+                                  line: time == nil ? said.replacingOccurrences(of: " · $", with: "", options: .regularExpression) : said,
+                                  detail: l10n.t(detail))
     }
 }

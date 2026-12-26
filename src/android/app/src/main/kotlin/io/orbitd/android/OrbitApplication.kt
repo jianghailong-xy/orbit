@@ -36,6 +36,7 @@ import io.orbitd.android.toast.OrbitToasts
 
 /** One process-wide session owns all HTTP requests and token rotations, across activity recreation. */
 open class OrbitApplication : Application() {
+    val l10nStore by lazy { io.orbitd.android.i18n.OrbitL10nStore(this) }
     val session: AuthSession by lazy { createSession() }
     /** The Google sign-in this process started, if any: its verifier is in memory only. */
     val googleSignIn = GoogleSignIn()
@@ -127,7 +128,23 @@ open class OrbitApplication : Application() {
         realtime // Register lifecycle/network callbacks before the first Activity starts.
         // D09 P03: each window's frames, while `log.tag.OrbitPerf` is D; otherwise one property read per Activity callback.
         registerActivityLifecycleCallbacks(io.orbitd.android.perf.WindowFrames)
+        processScope.launch {
+            session.state.collect { state ->
+                when (state) {
+                    is AuthState.SignedIn -> l10nStore.activate(state.handle.account)
+                    is AuthState.SignedOut, is AuthState.SigningIn -> l10nStore.activate(null)
+                    else -> Unit
+                }
+            }
+        }
         push.start()
+        processScope.launch {
+            l10nStore.language.collect {
+                push.notifications.updateLocale()
+                io.orbitd.android.drive.DriveUploads.channel(this@OrbitApplication, createIfMissing = false)
+                push.registration.updateLocale()
+            }
+        }
         updates.start()
         clearAttachmentHandoffs(this)
         OrbitToasts.clear()
@@ -169,6 +186,11 @@ open class OrbitApplication : Application() {
         // The server says the reader is not in the team this app acts in: they left it, or were removed.
         processScope.launch { session.lostAccount.collect { it?.let { handle -> accounts.lost(handle) } } }
     }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        l10nStore.refreshSystem()
+    }
+
     /** Google Analytics, when the build carries a measurement ID and an API secret; otherwise nothing is sent. */
     private fun startUsageAnalytics() {
         if (BuildConfig.GA_MEASUREMENT_ID.isEmpty() || BuildConfig.GA_API_SECRET.isEmpty()) return
@@ -181,7 +203,7 @@ open class OrbitApplication : Application() {
     }
 
     protected open fun createSession() = AuthSession(
-        OkHttpTransport(), AndroidCredentialStore(this), AndroidInstanceStore(this),
+        OkHttpTransport { l10nStore.language.value }, AndroidCredentialStore(this), AndroidInstanceStore(this),
         AndroidSessionDataStore(this), BuildConfig.VERSION_NAME,
         emails = AndroidEmailStore(this), lastAccounts = AndroidLastAccountStore(this), log = { Log.i("OrbitAuth", it) },
     )

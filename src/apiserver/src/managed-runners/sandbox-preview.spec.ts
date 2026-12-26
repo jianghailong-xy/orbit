@@ -1,0 +1,167 @@
+/**
+ * A sandbox preview's policy and its bounds, without a database (sandbox-preview.ts, managed-runner-admission.ts;
+ * docs/cloud-services-design.md §2.3, §3.3): the `expose-<id>` policy an expose writes, the admission webhook's
+ * decision on it, which routes are open, and the preview kit's Pod labels held to what the policy lets in. The routes,
+ * the wake, the sweep and the webhook against a real database are sandbox-preview.pg.spec.ts.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+import type { ManagedSandboxRoute } from '@prisma/client';
+
+import type { NetworkPolicy } from './kube-client';
+import { decideExposePolicyAdmission, type ExposePolicyRow } from './managed-runner-admission';
+import { SANDBOX_NAMESPACE } from './managed-runner-profile';
+import type { PolicyAdmissionRequest } from './sandbox-mount-direct';
+import { accountPreviewsEnabled, buildExposePolicy, previewHost, previewView, sandboxOfExposePolicy } from './sandbox-preview';
+
+const REPO = path.resolve(__dirname, '../../../..');
+const json = (relative: string) => JSON.parse(readFileSync(path.join(REPO, relative), 'utf8'));
+const SANDBOX = '0196a3c4-1b2d-7e3f-8a4b-5c6d7e8f9a0b';
+const OTHER_SANDBOX = '0196a3c4-1b2d-7e3f-8a4b-000000000000';
+const POD_UID = '6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+const DEPLOYMENT = 'sbx-test';
+const MANAGER = 'system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager';
+const EDGE = 'orbit-cloud-ingress';
+
+const peer = { namespace: SANDBOX_NAMESPACE, deploymentId: DEPLOYMENT, sandboxId: SANDBOX, runPodUid: POD_UID, edgeNamespace: EDGE };
+const policyOf = (over: Partial<typeof peer> = {}) => buildExposePolicy({ ...peer, ...over });
+const rules = { namespace: SANDBOX_NAMESPACE, managerUsername: MANAGER, deploymentId: DEPLOYMENT, edgeNamespace: EDGE as string | null, on: true };
+const live: ExposePolicyRow = { deploymentId: DEPLOYMENT, kind: 'LINUX', state: 'RUNNING', accountPreviews: true, routes: 1 };
+
+function request(operation: string, policy: NetworkPolicy | null, over: Partial<PolicyAdmissionRequest> = {}): PolicyAdmissionRequest {
+  return {
+    uid: 'review-uid',
+    resource: { group: 'networking.k8s.io', version: 'v1', resource: 'networkpolicies' },
+    operation,
+    namespace: SANDBOX_NAMESPACE,
+    name: policy?.metadata.name,
+    userInfo: { username: MANAGER },
+    object: operation === 'DELETE' ? null : policy,
+    oldObject: operation === 'CREATE' ? null : policy,
+    ...over,
+  } as PolicyAdmissionRequest;
+}
+
+const refusedWith = (decision: ReturnType<typeof decideExposePolicyAdmission>, code: string, label: string) => {
+  assert.equal(decision.allowed, false, `${label}: admitted`);
+  assert.equal((decision as { code: string }).code, code, `${label}: ${JSON.stringify(decision)}`);
+};
+
+test("the expose policy: the run Pod's TCP 7421, from the edge's Pods and nothing else, and no word on egress", () => {
+  assert.deepEqual(policyOf(), {
+    apiVersion: 'networking.k8s.io/v1',
+    kind: 'NetworkPolicy',
+    metadata: {
+      name: `expose-${SANDBOX}`,
+      namespace: 'orbit-cloud-sandboxes',
+      labels: { 'app.kubernetes.io/name': 'orbit-sandbox', 'orbit.dev/deployment': DEPLOYMENT, 'orbit.dev/sandbox': SANDBOX },
+      ownerReferences: [{ apiVersion: 'v1', kind: 'Pod', name: `sandbox-${SANDBOX}-run`, uid: POD_UID }],
+    },
+    spec: {
+      podSelector: { matchLabels: { 'orbit.dev/sandbox': SANDBOX, 'orbit.dev/sandbox-pod': 'run' } },
+      policyTypes: ['Ingress'],
+      ingress: [{
+        from: [{
+          namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': EDGE } },
+          podSelector: { matchLabels: { 'app.kubernetes.io/name': 'orbit-preview-edge', 'orbit.dev/preview-edge': 'true' } },
+        }],
+        ports: [{ protocol: 'TCP', port: 7421 }],
+      }],
+    },
+  });
+  for (const name of ['sandbox-egress', 'expose-', `expose-${SANDBOX.toUpperCase()}`, `expose-${SANDBOX}x`, `x-expose-${SANDBOX}`, `mount-peer-${SANDBOX}`, undefined]) {
+    assert.equal(sandboxOfExposePolicy(name), null, String(name));
+  }
+  assert.equal(sandboxOfExposePolicy(`expose-${SANDBOX}`), SANDBOX);
+});
+
+test("the policy's peer is the preview kit's edge, and the edge may dial only what the policy opens", () => {
+  const from = policyOf().spec.ingress![0].from![0];
+  const deployment = json('deploy/managed-runner/preview/deployment.template.json');
+  assert.equal(deployment.metadata.namespace, EDGE);
+  for (const [key, value] of Object.entries(from.podSelector!.matchLabels!)) assert.equal(deployment.spec.template.metadata.labels[key], value, key);
+  const egress = json('deploy/managed-runner/preview/network-policy.template.json').spec.egress;
+  assert.equal(egress.length, 1);
+  assert.deepEqual(egress[0].ports, policyOf().spec.ingress![0].ports);
+});
+
+test('admission: exactly the policy of a live route is created, any expose policy is deleted, and nothing else passes', () => {
+  assert.deepEqual(decideExposePolicyAdmission(request('CREATE', policyOf()), live, rules), { allowed: true, reason: 'AUTHORIZED' });
+  // The API server fills in what it does: a uid, a time, fields in its own order.
+  const sent = policyOf();
+  const spec = sent.spec;
+  sent.spec = { ingress: spec.ingress, policyTypes: spec.policyTypes, podSelector: spec.podSelector };
+  Object.assign(sent.metadata, { uid: 'a-uid', creationTimestamp: '2026-12-24T00:00:00Z' });
+  assert.equal(decideExposePolicyAdmission(request('CREATE', sent), live, rules).allowed, true);
+  assert.equal(decideExposePolicyAdmission(request('DELETE', policyOf()), null, rules).allowed, true);
+  assert.deepEqual(decideExposePolicyAdmission(request('DELETE', policyOf(), { userInfo: { username: 'kubernetes-admin' } }), null, rules), { allowed: true, reason: 'NOT_MANAGED' });
+
+  // Unbacked: no row, no route, another deployment, a sandbox that does not run, or a switch that is off.
+  const unbacked: Array<[string, ExposePolicyRow | null, Partial<typeof rules>, string]> = [
+    ['no sandbox', null, {}, 'NO_RUNNING_SANDBOX'],
+    ['no route', { ...live, routes: 0 }, {}, 'NO_LIVE_PREVIEW'],
+    ['another deployment', { ...live, deploymentId: 'sbx-other' }, {}, 'NO_RUNNING_SANDBOX'],
+    ['an Android device', { ...live, kind: 'ANDROID' }, {}, 'NO_RUNNING_SANDBOX'],
+    ...(['STARTING', 'SEEDING', 'STOPPING', 'STOPPED', 'PURGED'] as const).map((state): [string, ExposePolicyRow, object, string] => [state, { ...live, state }, {}, 'NO_RUNNING_SANDBOX']),
+    ["the account's switch off", { ...live, accountPreviews: false }, {}, 'PREVIEWS_OFF'],
+    ["the deployment's switch off", live, { on: false }, 'PREVIEWS_OFF'],
+    ['no edge in the profile', live, { edgeNamespace: null }, 'PREVIEWS_OFF'],
+  ];
+  for (const [what, row, over, code] of unbacked) refusedWith(decideExposePolicyAdmission(request('CREATE', policyOf()), row, { ...rules, ...over }), code, what);
+
+  // Forged: anything but the builder's policy.
+  const forged = (change: (policy: any) => void) => {
+    const policy = policyOf();
+    change(policy);
+    return policy;
+  };
+  const forgeries: Array<[string, NetworkPolicy, string]> = [
+    ['another port', forged((p) => { p.spec.ingress[0].ports[0].port = 22; }), 'NOT_THE_EXPOSE_POLICY'],
+    ['no port, which is every port', forged((p) => { delete p.spec.ingress[0].ports; }), 'NOT_THE_EXPOSE_POLICY'],
+    ['a second port', forged((p) => { p.spec.ingress[0].ports.push({ protocol: 'TCP', port: 7420 }); }), 'NOT_THE_EXPOSE_POLICY'],
+    ['from anywhere', forged((p) => { p.spec.ingress[0].from = [{ ipBlock: { cidr: '0.0.0.0/0' } }]; }), 'NOT_THE_EXPOSE_POLICY'],
+    ['from every Pod of the edge namespace', forged((p) => { delete p.spec.ingress[0].from[0].podSelector; }), 'NOT_THE_EXPOSE_POLICY'],
+    ['from the edge label in any namespace', forged((p) => { p.spec.ingress[0].from[0].namespaceSelector = {}; }), 'NOT_THE_EXPOSE_POLICY'],
+    ['from another namespace', policyOf({ edgeNamespace: 'orbit-cloud' }), 'NOT_THE_EXPOSE_POLICY'],
+    ['a second rule', forged((p) => { p.spec.ingress.push({}); }), 'NOT_THE_EXPOSE_POLICY'],
+    ['an egress rule', forged((p) => { p.spec.policyTypes.push('Egress'); p.spec.egress = [{}]; }), 'NOT_THE_EXPOSE_POLICY'],
+    ['every Pod selected', forged((p) => { p.spec.podSelector = {}; }), 'NOT_THE_EXPOSE_POLICY'],
+    ["another sandbox's Pod selected", forged((p) => { p.spec.podSelector.matchLabels['orbit.dev/sandbox'] = OTHER_SANDBOX; }), 'NOT_THE_EXPOSE_POLICY'],
+    ["another deployment's label", policyOf({ deploymentId: 'sbx-other' }), 'NOT_THE_EXPOSE_POLICY'],
+    ["another sandbox's Pod as owner", forged((p) => { p.metadata.ownerReferences[0].name = `sandbox-${OTHER_SANDBOX}-run`; }), 'NOT_THE_EXPOSE_POLICY'],
+    ['no owner', forged((p) => { delete p.metadata.ownerReferences; }), 'NOT_OWNED_BY_THE_RUN_POD'],
+  ];
+  for (const [what, policy, code] of forgeries) refusedWith(decideExposePolicyAdmission(request('CREATE', policy), live, rules), code, what);
+
+  // The operation, the namespace and the name.
+  refusedWith(decideExposePolicyAdmission(request('UPDATE', policyOf()), live, rules), 'UNEXPECTED_OPERATION', 'an update');
+  refusedWith(decideExposePolicyAdmission(request('CREATE', policyOf(), { namespace: 'orbit-cloud' }), live, rules), 'NOT_THE_SANDBOX_NAMESPACE', 'the runners\' namespace');
+  const egress = json('deploy/managed-runner/sandbox/network-policy.template.json') as NetworkPolicy;
+  assert.equal(egress.metadata.name, 'sandbox-egress');
+  for (const operation of ['CREATE', 'UPDATE', 'DELETE']) refusedWith(decideExposePolicyAdmission(request(operation, egress), live, rules), 'NOT_AN_EXPOSE_POLICY', `sandbox-egress ${operation}`);
+  refusedWith(decideExposePolicyAdmission(request('DELETE', null), live, rules), 'NOT_AN_EXPOSE_POLICY', 'a delete of the whole collection');
+});
+
+test("a route is open only on the run its key is of, and its host survives a client that folds case", () => {
+  const started = new Date('2026-12-24T10:00:00.000Z');
+  const route = {
+    id: OTHER_SANDBOX, sandboxId: SANDBOX, serviceId: null, port: 5173, host: previewHost(SANDBOX, 5173, 'preview.invalid'), visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false,
+    createdBySessionId: null, lastIngressAt: null, revokedAt: null, peerPublicKey: 'a'.repeat(64), peerRunStartedAt: started, createdAt: started,
+  } satisfies ManagedSandboxRoute;
+  const stateOf = (over: Partial<ManagedSandboxRoute>, sandbox: Parameters<typeof previewView>[1]) => previewView({ ...route, ...over }, sandbox).state;
+  assert.equal(stateOf({}, { state: 'RUNNING', runStartedAt: started }), 'LIVE');
+  assert.equal(stateOf({}, { state: 'RUNNING', runStartedAt: new Date(started.getTime() + 1) }), 'STARTING', "an earlier run's key");
+  assert.equal(stateOf({ peerPublicKey: null, peerRunStartedAt: null }, { state: 'RUNNING', runStartedAt: started }), 'STARTING');
+  for (const state of ['STOPPING', 'STOPPED', 'FAILED'] as const) assert.equal(stateOf({}, { state, runStartedAt: started }), 'STOPPED', state);
+  for (const state of ['WAKING', 'QUEUED', 'SEEDING'] as const) assert.equal(stateOf({}, { state, runStartedAt: started }), 'STARTING', state);
+  assert.equal(stateOf({ revokedAt: started }, { state: 'RUNNING', runStartedAt: started }), 'REVOKED');
+
+  const label = previewHost(SANDBOX, 65_535, 'preview.invalid').split('.')[0];
+  assert.match(label, /^[a-z0-9-]{1,63}$/);
+  assert.equal(label, `p-65535-${SANDBOX.replace(/-/g, '')}`);
+  assert.equal(accountPreviewsEnabled({ preferences: {} }), true);
+  assert.equal(accountPreviewsEnabled({ preferences: { previewsEnabled: false } }), false);
+});

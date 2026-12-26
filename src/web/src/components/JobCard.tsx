@@ -8,7 +8,7 @@ import {
   MinusCircleOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import type { BackgroundJobTailResponse, BgShell } from '@orbit/shared';
+import type { BackgroundJobTailResponse, BgShell, createTranslator } from '@orbit/shared';
 import { ApiError, getBackgroundJobTail, stopBackgroundJob } from '../api';
 import { stripAnsi } from '../lib/ansi';
 import {
@@ -20,12 +20,18 @@ import {
   type JobPhase,
   type JobWakeSeen,
 } from '../lib/bgJobCard';
+import { clock, emptyOutput, endedFoot, liveFoot, outputLines, reportedNote, type TailFailure } from '../lib/jobOutput';
+import { useLocale } from '../lib/locale';
+import { spanWords } from '../lib/timeWords';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import { formatSpan } from '../lib/watches';
+import { JobOutput, JobOutputFoot } from './JobOutput';
 import { SubagentWakeQueued } from './SubagentCardEnd';
 import { ExportCtx, Pre } from './ToolBlocks';
 import { Popconfirm } from './ui/Popconfirm';
 import { Tooltip } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A `bg_run` job as one card from start to end (the owner's job-card board, choices A1 B1 C1 D1 E1 F1, rulings
@@ -85,21 +91,43 @@ function useDocumentHidden(): boolean {
   return hidden;
 }
 
+/** What reading a job's output has come to. */
+export interface JobTail {
+  tail: BackgroundJobTailResponse | null;
+  /** Why the latest read failed; null once one succeeds. `tail` keeps the lines read before it. */
+  failure: TailFailure | null;
+  /** The first answer is still to come. */
+  reading: boolean;
+  /** How long the output has not grown, as far as these reads saw. */
+  quietMs: number;
+}
+
+function tailFailure(err: unknown): TailFailure {
+  if (!(err instanceof ApiError)) return 'error';
+  if (err.status === 404) return 'gone';
+  if (err.status === 409) return 'old';
+  return err.code === 'RUNNER_OFFLINE' || err.code === 'RUNNER_DID_NOT_ANSWER' ? 'offline' : 'error';
+}
+
 /**
  * The job's newest lines, read while its card is on screen and the job runs (R2), at the route's pace: at once,
  * then 5 s after each answer, one request at a time; 30 s after a 503/504; never again after a 404/409 (a runner
  * too old to read it, or output that is gone). Once the job ends it is read once more, for its final lines.
+ * `running` may stay true for a job that has ended, to read its output once: an answer that says so stops it.
  */
 export function useJobTail(
   sessionId: string | null,
   jobId: string | null,
   running: boolean,
   ref: React.RefObject<HTMLElement | null>,
-): BackgroundJobTailResponse | null {
+): JobTail {
   const onScreen = useOnScreen(ref);
   const hidden = useDocumentHidden();
   const [tail, setTail] = useState<BackgroundJobTailResponse | null>(null);
-  const [gone, setGone] = useState(false);
+  const [failure, setFailure] = useState<TailFailure | null>(null);
+  const [quietMs, setQuietMs] = useState(0);
+  const grew = useRef({ bytes: -1, at: 0 });
+  const gone = failure === 'gone' || failure === 'old';
   const polled = useRef(false);
   const lastStatus = useRef<string | null>(null);
   const active = !!sessionId && !!jobId && running && onScreen && !hidden && !gone;
@@ -114,14 +142,16 @@ export function useJobTail(
         if (cancelled) return;
         polled.current = true;
         lastStatus.current = answer.status;
+        if (answer.outputBytes !== grew.current.bytes) grew.current = { bytes: answer.outputBytes, at: Date.now() };
+        setQuietMs(Date.now() - grew.current.at);
+        setFailure(null);
         setTail(answer);
         if (answer.status !== 'running') return;
       } catch (err) {
         if (cancelled) return;
-        if (err instanceof ApiError && (err.status === 404 || err.status === 409)) {
-          setGone(true);
-          return;
-        }
+        const why = tailFailure(err);
+        setFailure(why);
+        if (why === 'gone' || why === 'old') return;
         wait = TAIL_RETRY_MS;
       }
       timer = setTimeout(() => void read(), wait);
@@ -141,7 +171,7 @@ export function useJobTail(
     lastStatus.current = null;
     getBackgroundJobTail(sessionId, jobId).then(setTail, () => undefined);
   }, [running, gone, sessionId, jobId]);
-  return tail;
+  return { tail, failure, reading: !!sessionId && !!jobId && running && !tail && !failure, quietMs };
 }
 
 /** Now, every second while `ticking`. */
@@ -155,9 +185,6 @@ function useNow(ticking: boolean): number {
   return now;
 }
 
-const clock = (iso: string): string =>
-  new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
-
 const ms = (iso: string | null | undefined): number | null => {
   const t = iso ? new Date(iso).getTime() : NaN;
   return Number.isFinite(t) ? t : null;
@@ -165,25 +192,27 @@ const ms = (iso: string | null | undefined): number | null => {
 
 /** The row's mark: a spinner while it runs, then how it ended. */
 function JobMark({ phase }: { phase: JobPhase }) {
-  if (phase === 'running') return <LoadingOutlined className="chat-tool-status running" spin aria-label="running" />;
-  if (phase === 'done') return <CheckCircleFilled className="chat-tool-status ok" aria-label="done" />;
-  if (phase === 'failed') return <CloseCircleFilled className="chat-tool-status err" aria-label="failed" />;
-  if (phase === 'killed') return <span className="chat-tool-status stopped" role="img" aria-label="killed" />;
+  const { t } = useLocale();
+  if (phase === 'running') return <LoadingOutlined className="chat-tool-status running" spin aria-label={t('sessions.projectStateRunning')} />;
+  if (phase === 'done') return <CheckCircleFilled className="chat-tool-status ok" aria-label={t('sessions.subagentDone')} />;
+  if (phase === 'failed') return <CloseCircleFilled className="chat-tool-status err" aria-label={t('sessions.subagentFailed')} />;
+  if (phase === 'killed') return <span className="chat-tool-status stopped" role="img" aria-label={t('sessions.transcriptJobKilled')} />;
   return <MinusCircleOutlined className="chat-tool-status pending" />;
 }
 
 /** The Stop control, behind the app's confirm (R3). */
 function StopJob({ onStop, className }: { onStop: () => Promise<unknown>; className: string }) {
+  const { t } = useLocale();
   return (
     <span className={className} onClick={(event) => event.stopPropagation()}>
       <Popconfirm
-        title="Stop this job?"
-        confirmText="Stop"
+        title={t('sessions.transcriptJobStopTitle')}
+        confirmText={t('sessions.transcriptStop')}
         danger
         onConfirm={onStop}
         trigger={
           <button type="button" className="chat-subagent-link chat-job-stop-btn">
-            Stop
+            {t('sessions.transcriptStop')}
           </button>
         }
       />
@@ -191,24 +220,29 @@ function StopJob({ onStop, className }: { onStop: () => Promise<unknown>; classN
   );
 }
 
+/** `quiet 8m`: how long a running job has said nothing. */
+const quietFor = (quietMs: number, t: TranslateFn): string =>
+  t('sessions.transcriptJobQuiet', { span: spanWords(formatSpan(quietMs), t) });
+
 /** One time the job woke its agent: when, what it said, when the agent read it, and what it read. */
 function WakeRow({ wake }: { wake: JobWakeSeen }) {
+  const { t } = useLocale();
   const { job } = wake;
   const what = job.stall
-    ? `quiet ${formatSpan(job.stall.quietForMs ?? 0)}`
+    ? quietFor(job.stall.quietForMs ?? 0, t)
     : !job.ended
-      ? 'new output'
+      ? t('sessions.transcriptJobNewOutput')
       : job.status === 'killed'
-        ? 'killed'
+        ? t('sessions.transcriptJobKilled')
         : job.exitCode !== null
-          ? `exit ${job.exitCode}`
+          ? t('sessions.transcriptJobExit', { code: String(job.exitCode) })
           : job.status;
-  const parts = [wake.ts ? clock(wake.ts) : null, what, wake.readAt ? `read by the agent at ${clock(wake.readAt)}` : null];
+  const parts = [wake.ts ? clock(wake.ts) : null, what, wake.readAt ? t('sessions.subagentReadAt', { time: clock(wake.readAt) }) : null];
   return (
     <li className="chat-job-wake">
       <div>{parts.filter(Boolean).join(' · ')}</div>
       <details className="chat-subagent-end-raw">
-        <summary>What the agent read</summary>
+        <summary>{t('sessions.transcriptWhatAgentRead')}</summary>
         <pre>{wake.text}</pre>
       </details>
     </li>
@@ -230,6 +264,7 @@ export function JobCard({
   startedAt: string | null;
   live?: boolean;
 }) {
+  const { t } = useLocale();
   const exp = useContext(ExportCtx);
   const host = useContext(BgJobHostCtx);
   const shell = useContext(JobShellsCtx).get(jobId ?? '');
@@ -248,7 +283,9 @@ export function JobCard({
 
   // A first guess without the tail read, so the read itself knows whether the job runs.
   const known = jobState({ shell, wakes, live: !!live });
-  const tail = useJobTail(host?.sessionId ?? null, jobId, known.phase === 'running', ref);
+  // An ended job is asked for its lines only when opened with none known: its end's wake carries them otherwise.
+  const wanted = known.phase === 'running' || (open && !exp && jobOutput({ phase: known.phase, shell, wakes }).trim() === '');
+  const { tail, failure, reading, quietMs } = useJobTail(host?.sessionId ?? null, jobId, wanted, ref);
   const state = tail ? jobState({ shell, wakes, tail, live: !!live }) : known;
   const { phase } = state;
   const running = phase === 'running';
@@ -257,32 +294,38 @@ export function JobCard({
   const now = useNow(running);
   const start = ms(startedAt) ?? ms(shell?.startedTs);
   const end = running ? now : ms(state.endedAt);
-  const elapsed = start !== null && end !== null ? elapsedText(end - start) : null;
+  const elapsed = start !== null && end !== null ? spanWords(elapsedText(end - start), t) : null;
 
   const stoppable = running && !!host && !!shell?.stoppable && !!jobId;
   const stop = () => stopBackgroundJob(host!.sessionId, jobId!);
-  const killedBy = phase === 'killed' ? killedByLine(state.reason) : null;
+  const killedBy = phase === 'killed' ? killedByLine(state.reason, t) : null;
   const ended = phase === 'done' || phase === 'failed' || phase === 'killed';
 
   // Folded: the newest line while it runs; the last two once it ended.
   const folded = lastLines(output, running ? 1 : 2);
-  const lines = output.trim() === '' ? [] : output.replace(/\s+$/, '').split('\n');
+  const lines = outputLines(output);
   const shown = allLines || exp ? lines : lines.slice(-OPEN_LINES);
+  const fromRunner = !!tail && output === tail.lines.join('\n');
+  // `lines` is the answer's without its trailing blank ones, so its counts stand at the same places.
+  const counts = fromRunner ? tail.lineCounts?.slice(lines.length - shown.length, lines.length) : undefined;
+  const foot = running
+    ? host && liveFoot({ read: tail?.readAt ?? null, failure, quietMs, where: host.where }, t)
+    : { text: endedFoot({ phase, reason: state.reason, exitCode: state.exitCode, startedAt: start, endedAt: end }, t), warn: false };
 
   const kindChip = <span className="chat-tool-tag chat-job-kind">{kind}</span>;
   const elapsedChip = elapsed && <span className="chat-tool-meta chat-job-elapsed">{elapsed}</span>;
   const quietChip = running && state.quietMs !== null && (
-    <span className="chat-subagent-end-chip chat-job-chip is-quiet">quiet {formatSpan(state.quietMs)}</span>
+    <span className="chat-subagent-end-chip chat-job-chip is-quiet">{quietFor(state.quietMs, t)}</span>
   );
   const endChip =
     phase === 'failed' && state.exitCode !== null ? (
-      <span className="chat-subagent-end-chip is-failed">exit {state.exitCode}</span>
+      <span className="chat-subagent-end-chip is-failed">{t('sessions.transcriptJobExit', { code: String(state.exitCode) })}</span>
     ) : phase === 'killed' ? (
-      <span className="chat-subagent-end-chip is-stopped">killed</span>
+      <span className="chat-subagent-end-chip is-stopped">{t('sessions.transcriptJobKilled')}</span>
     ) : null;
   const showFull = (
     <button type="button" className="chat-subagent-link" onClick={(event) => { event.stopPropagation(); setManualOpen(true); }}>
-      Show full output
+      {t('sessions.transcriptJobShowFull')}
     </button>
   );
   const toggle = () => setManualOpen((prev) => !(prev ?? !!exp));
@@ -341,29 +384,37 @@ export function JobCard({
             {[
               jobId,
               kind,
-              start !== null ? `started ${clock(new Date(start).toISOString())}` : null,
-              ended && elapsed ? `ran ${elapsed}` : null,
-              host?.where ? `on ${host.where}` : null,
+              start !== null ? t('sessions.transcriptJobStarted', { time: clock(start) }) : null,
+              host?.where ? t('sessions.transcriptOnPlace', { place: host.where }) : null,
             ]
               .filter(Boolean)
               .join(' · ')}
           </div>
           {killedBy && <div className="chat-job-ending is-stopped">{killedBy}</div>}
-          {shown.length > 0 && (
-            <div className={`chat-job-output is-${phase}`}>
-              <pre className="chat-pre">{shown.join('\n')}</pre>
+          {(shown.length > 0 || !!host) && (
+            <div className="chat-job-output">
+              <JobOutput
+                lines={shown}
+                counts={counts}
+                empty={emptyOutput({ reading, failure, where: host?.where, running }, t)}
+                note={fromRunner ? null : reportedNote(failure, host?.where, t)}
+                earlier={fromRunner && tail.truncated}
+                tall
+              />
               {shown.length < lines.length && (
                 <button type="button" className="chat-subagent-link" onClick={() => setAllLines(true)}>
-                  Show all {lines.length} lines
+                  {t('sessions.transcriptJobShowAll', { count: String(lines.length) })}
                 </button>
               )}
             </div>
           )}
-          {stoppable && <StopJob onStop={stop} className="chat-job-stop" />}
+          <JobOutputFoot text={foot?.text} warn={foot?.warn}>
+            {stoppable && <StopJob onStop={stop} className="chat-job-stop" />}
+          </JobOutputFoot>
           {wakes.length > 0 && (
             <div className="chat-subagent-end chat-job-wakes">
               <div className="chat-subagent-end-head">
-                Woke the agent {wakes.length} {wakes.length === 1 ? 'time' : 'times'}
+                {t('sessions.transcriptJobWoke', { count: wakes.length })}
               </div>
               <ul className="chat-job-wake-list">
                 {wakes.map((wake, i) => (

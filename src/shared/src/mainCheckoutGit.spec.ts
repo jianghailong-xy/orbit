@@ -17,14 +17,17 @@ import {
   WORKTREE_ISOLATION_DIALOG_COPY,
   mainCheckoutBarStatus,
   mainCheckoutCardHandled,
+  mainCheckoutCardHandledCopy,
   mainCheckoutCardSubtitle,
   mainCheckoutCardTitle,
   mainCheckoutCommitButton,
+  mainCheckoutCopy,
   mainCheckoutDefaultCommitMessage,
   mainCheckoutDiscardBody,
   mainCheckoutDiscardButton,
   mainCheckoutDiscardTitle,
   mainCheckoutIdentityAnswered,
+  mainCheckoutIdentityCopy,
   mainCheckoutIdentityFieldError,
   mainCheckoutIdentityNote,
   mainCheckoutMoveFiles,
@@ -33,6 +36,7 @@ import {
   mainCheckoutSaveAllAndClean,
   mainCheckoutReviewAndCommit,
   mainCheckoutTruncatedNote,
+  worktreeIsolationDialogCopy,
   worktreeIsolationDirtyBody,
   worktreeIsolationOffBody,
   worktreeIsolationStuckBody,
@@ -49,6 +53,7 @@ import {
   type MainCheckoutSnapshot,
 } from './mainCheckoutGit';
 import * as shared from './index';
+import { t as zh } from './i18n/generated/zh-Hans';
 
 /**
  * Pins the main checkout Git contract (docs/main-checkout-git-contract.md). The codes, kinds and
@@ -322,5 +327,26 @@ describe('main checkout Git contract', () => {
     }
     expect(mainCheckoutCardHandled(fixture.changedNotice, [], fixture.heartbeatRepo, 600)).toBeNull();
     expect(mainCheckoutCardHandled(fixture.changedNotice, [], fixture.snapshot, 600)).toBeNull();
+  });
+});
+
+describe('the main checkout’s words in Chinese', () => {
+  it('says every table in Chinese, with the same fields', () => {
+    for (const copy of [mainCheckoutCopy, mainCheckoutIdentityCopy, mainCheckoutCardHandledCopy, worktreeIsolationDialogCopy]) {
+      const chinese = Object.entries(copy(zh));
+      expect(chinese.map(([field]) => field)).toEqual(Object.keys(copy()));
+      for (const [field, words] of chinese) if (typeof words === 'string') expect(words, field).toMatch(/\p{Script=Han}/u);
+    }
+  });
+
+  it('says a move, a title and a button, and keeps the commit message it writes to the repository in English', () => {
+    const line = mainCheckoutResultLine({
+      requestId: 'r1', kind: 'move', status: 'done', root: '/r', finishedAt: '2026-11-12T00:00:00Z', fileCount: 3, remaining: 0,
+      rescueBranch: 'orbit/rescue-1', targetSessionId: 's',
+    }, { sessionId: 's', isolated: true }, zh);
+    expect(line.text).toMatch(/3 个文件/u);
+    expect(line.text.replace('orbit/rescue-1', '')).not.toMatch(/[A-Za-z]/u);
+    expect(mainCheckoutCommitButton(2, 'main', zh)).toMatch(/2 个文件/u);
+    expect(mainCheckoutDiscardTitle(1, zh)).toMatch(/1 个文件/u);
   });
 });

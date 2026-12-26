@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -67,12 +70,14 @@ class ScheduledRunCardTest {
         assertEquals("OPEN_PR", card.accessLevel)
         assertNull(card.firing)
         assertEquals("Check EU-TTP's app_id=55 rows and report.", card.prompt)
-        assertEquals(ScheduledRunCards.label, ScheduledRunCards.head(card))
+        assertEquals(OrbitL10n(UiLanguage.EN).t(ScheduledRunCards.label), ScheduledRunCards.head(card))
+        assertEquals("Scheduled run started", ScheduledRunCards.head(card))
+        assertEquals("定时运行已开始", ScheduledRunCards.head(card, OrbitL10n(UiLanguage.ZH_HANS)))
     }
 
     @Test fun aConditionRunNamesWhatFiredIt() {
         val card = ScheduledRunCards.parse(payload(trigger = "CONDITION", firing = true))!!
-        assertEquals(ScheduledRunCards.firedLabel, ScheduledRunCards.head(card))
+        assertEquals("Condition run started", ScheduledRunCards.head(card))
         assertEquals(ScheduledRunCard.Firing("the queue holds more than 10 waiting", "12 waiting", "3 days"), card.firing)
     }
 
@@ -100,26 +105,40 @@ class ScheduledRunCardTest {
     }
 
     @Test fun theCopyIsTheWebCardWordForWord() {
-        assertEquals("Scheduled run started", ScheduledRunCards.label)
-        assertEquals("Condition run started", ScheduledRunCards.firedLabel)
+        // The copy holds catalog keys (web `SCHEDULED_RUN_COPY`); drawn in English they are the web card's words.
+        val en = OrbitL10n(UiLanguage.EN)
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        assertEquals("Scheduled run started", en.t(ScheduledRunCards.label))
+        assertEquals("Condition run started", en.t(ScheduledRunCards.firedLabel))
+        assertEquals("条件触发的运行已开始", zh.t(ScheduledRunCards.firedLabel))
         assertEquals("Run 17", ScheduledRunCards.run(17))
-        assertEquals("Asked", ScheduledRunCards.asked)
-        assertEquals("Fired because", ScheduledRunCards.firedBecause)
-        assertEquals("held 3 days", ScheduledRunCards.held("3 days"))
-        assertEquals("Last run", ScheduledRunCards.lastRun)
-        assertEquals("None, this is the first", ScheduledRunCards.firstRun)
-        assertEquals("Already reported", ScheduledRunCards.reported)
-        assertEquals("Nothing yet", ScheduledRunCards.nothingReported)
-        assertEquals("baseline", ScheduledRunCards.baseline)
+        assertEquals("Asked: “Watch the releases”", ScheduledRunCards.asked("Watch the releases"))
+        assertEquals("要求：“Watch the releases”", ScheduledRunCards.asked("Watch the releases", zh))
+        assertEquals("Fired because", en.t(ScheduledRunCards.firedBecause))
+        // A hold in units the block does not write ("3 days") is said as it came; "held" is the firing line's word.
+        assertEquals("3 days", ScheduledRunCards.held("3 days"))
+        assertEquals("the queue · 12 waiting, held 3 days",
+            ScheduledRunCards.firingText(ScheduledRunCard.Firing("the queue", "12 waiting", "3 days")))
+        assertEquals("the queue · 12 waiting，已持续 3 days",
+            ScheduledRunCards.firingText(ScheduledRunCard.Firing("the queue", "12 waiting", "3 days"), zh))
+        assertEquals("Last run", en.t(ScheduledRunCards.lastRun))
+        assertEquals("None, this is the first", en.t(ScheduledRunCards.firstRun))
+        assertEquals("无，这是第一次", zh.t(ScheduledRunCards.firstRun))
+        assertEquals("Already reported", en.t(ScheduledRunCards.reported))
+        assertEquals("Nothing yet", en.t(ScheduledRunCards.nothingReported))
+        assertEquals("baseline", en.t(ScheduledRunCards.baseline))
         assertEquals("+2 more", ScheduledRunCards.more(2))
-        assertEquals("Note", ScheduledRunCards.note)
-        assertEquals("Prompt", ScheduledRunCards.prompt)
-        assertEquals("Show details", ScheduledRunCards.showDetails)
-        assertEquals("Hide details", ScheduledRunCards.hideDetails)
-        assertEquals("Open the scheduled task ↗", ScheduledRunCards.openSchedule)
-        assertEquals("planned", ScheduledRunCards.planned)
-        assertEquals("fired", ScheduledRunCards.fired)
-        assertEquals("Show what the agent was handed", ScheduledRunCards.raw)
+        assertEquals("Note", en.t(ScheduledRunCards.note))
+        assertEquals("Prompt", en.t(ScheduledRunCards.prompt))
+        assertEquals("Show details", en.t(ScheduledRunCards.showDetails))
+        assertEquals("Hide details", en.t(ScheduledRunCards.hideDetails))
+        assertEquals("Open the scheduled task ↗", en.t(ScheduledRunCards.openSchedule))
+        // The footnote's "planned" / "fired" are now whole sentences around the run and its time.
+        assertEquals("Run 3 · planned 18:00 Asia/Singapore",
+            en.t(Projects.scheduledRunPlanned, mapOf("run" to ScheduledRunCards.run(3), "at" to "18:00 Asia/Singapore")))
+        assertEquals("Run 3 · fired 03:12 UTC",
+            en.t(Projects.scheduledRunFired, mapOf("run" to ScheduledRunCards.run(3), "at" to "03:12 UTC")))
+        assertEquals("Show what the agent was handed", en.t(ScheduledRunCards.raw))
         assertEquals("No change", ScheduledRunCards.state("NO_CHANGE"))
         assertEquals("Changed", ScheduledRunCards.state("CHANGED"))
         assertEquals("Failed", ScheduledRunCards.state("FAILED"))

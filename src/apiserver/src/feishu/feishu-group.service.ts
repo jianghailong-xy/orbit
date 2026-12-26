@@ -2,16 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { HttpException, Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { hiddenWork } from '../auth/work-visibility';
+import type { UiLanguage } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
 import type { ExternalTurnSender } from '../sessions/session-message';
 import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { FeishuAttachments } from './feishu-attachments';
-import { feishuDerivedUuid } from './feishu-derived-uuid';
-import { feishuTurnKey, refusalWords } from './feishu-direct.service';
-import { FEISHU_GROUP_REPLIES } from './feishu-chat-route.service';
-import { FEISHU_OPEN_REPLIES, openSlotStarted, releaseOpenSlot, reserveOpenSlot } from './feishu-open-limits';
+import { feishuDerivedUuid, feishuTurnKey, refusalWords } from './feishu-direct.service';
+import { feishuGroupReplies } from './feishu-chat-route.service';
+import { resolveFeishuLocale } from './feishu-locale';
+import { feishuOpenReplies, openSlotStarted, releaseOpenSlot, reserveOpenSlot } from './feishu-open-limits';
 import type { FeishuMessageFile } from './feishu-message-content';
 import { FeishuOutbound, feishuDedupeUuid } from './feishu-outbound';
 import { feishuViewerOf } from './feishu-member';
@@ -19,22 +21,26 @@ import { credentialsOf, type FeishuOwnerApp } from './feishu-owner.service';
 import type { FeishuActor } from './feishu-router';
 
 /**
- * What the bot answers in a connected group (§8.2). English, as every word the bot sends (CLAUDE.md §5); and, since
- * everyone in the group reads it, never naming Orbit (§15.1) — the bot's own name aside.
+ * What the bot answers in a connected group (§8.2). Since everyone in the group reads it, never naming Orbit (§15.1) —
+ * the bot's own name aside.
  */
-export const FEISHU_GROUP_WORK_REPLIES = {
-  started: (title: string) => `Started · ${title}`,
-  notAllowed: "This group's connection doesn't take requests from you, so nothing was started. Ask the bot's owner to add you.",
-  empty: (bot: string) => `Say what you want done after @${bot}, for example: @${bot} fix the failing test.`,
-  notLinked: (bot: string) => `This topic isn't linked to a session. To start one, send "@${bot} <request>" in the group, not in a topic.`,
-  notStarted: (reason: string) => `Nothing was started: ${groupReason(reason)}.`,
-  notSent: (reason: string) => `This wasn't sent to the session: ${groupReason(reason)}.`,
-  busy: (limit: number) =>
-    `Nothing was started: this group already has ${sessionsWord(limit)} running, the most its connection allows at a time. Try again when one finishes.`,
-  dailyLimit: (limit: number) =>
-    `Nothing was started: this group has started ${sessionsWord(limit)} today, the most its connection allows in a day. Try again after midnight UTC.`,
-  gone: 'Nothing was started: this group is no longer connected.',
-} as const;
+export function feishuGroupWorkReplies(locale: UiLanguage = 'en') {
+  const { t } = uiTranslator(locale);
+  return {
+    started: (title: string) => t('server.feishuOpenDirectStarted', { title }),
+    notAllowed: t('server.feishuGroupNotAllowed'),
+    empty: (bot: string) => t('server.feishuGroupEmpty', { bot }),
+    notLinked: (bot: string) =>
+      t('server.feishuGroupNotLinked', { bot, example: `<${t('server.feishuGroupRequestWord')}>` }),
+    notStarted: (reason: string) => t('server.feishuOpenDirectNotStarted', { reason: groupReason(reason, locale) }),
+    notSent: (reason: string) => t('server.feishuOpenDirectNotSent', { reason: groupReason(reason, locale) }),
+    busy: (limit: number) => t('server.feishuGroupBusy', { limit }),
+    dailyLimit: (limit: number) => t('server.feishuGroupDailyLimit', { limit }),
+    gone: t('server.feishuGroupGone'),
+  };
+}
+
+export const FEISHU_GROUP_WORK_REPLIES = feishuGroupWorkReplies('en');
 
 /** What a group reads in place of a server's refusal that names Orbit (§15.1). */
 export const FEISHU_GROUP_NEUTRAL_REASON = "the bot's owner needs to look into it";
@@ -43,13 +49,13 @@ export const FEISHU_GROUP_NEUTRAL_REASON = "the bot's owner needs to look into i
  * A server's refusal as the group reads it (§15.1). Refusals are written for the account owner and may name Orbit, its
  * pages or its tools; one that does is replaced whole by a neutral reason rather than edited, so no half-sentence about
  * Orbit reaches the group. So is one of a revive that describes the account's machines, tasks or other sessions.
+ * Callers translate `refusalWords(error, locale)` BEFORE passing here so the scrubber catches both English and
+ * localized refusals that mention Orbit or internal runner/claim/resume details.
  */
-export function groupReason(reason: string): string {
-  return /orbit|managed runner|execution claim|may not be resumed/i.test(reason) ? FEISHU_GROUP_NEUTRAL_REASON : reason;
-}
-
-function sessionsWord(n: number): string {
-  return n === 1 ? '1 session' : `${n} sessions`;
+export function groupReason(reason: string, locale: UiLanguage = 'en'): string {
+  return /orbit|managed runner|execution claim|may not be resumed/i.test(reason)
+    ? uiTranslator(locale).t('server.feishuGroupNeutralReason')
+    : reason;
 }
 
 /**
@@ -123,24 +129,32 @@ export class FeishuGroupService {
     @Inject(forwardRef(() => SessionsService)) private readonly sessions: SessionsService,
   ) {}
 
-  async handleMention(app: FeishuOwnerApp & { botName: string | null }, actor: FeishuActor, route: FeishuGroupRoute, message: FeishuGroupMention): Promise<void> {
+  async handleMention(
+    app: FeishuOwnerApp & { botName: string | null },
+    actor: FeishuActor,
+    route: FeishuGroupRoute,
+    message: FeishuGroupMention,
+    locale?: UiLanguage,
+  ): Promise<void> {
+    const resolvedLocale = locale ?? (await resolveFeishuLocale(this.prisma, app.ownerId, app.platform));
+    const replies = feishuGroupWorkReplies(resolvedLocale);
     const inTopic = message.rootId !== undefined && message.rootId !== message.messageId;
     // In a team every sender here is a member: the list alone says which of them this group takes requests from.
     const allowed = (!app.member && app.ownerOpenId !== null && message.openId === app.ownerOpenId)
       || route.allowedOpenIds.length === 0 || route.allowedOpenIds.includes(message.openId);
     if (!allowed) {
       this.logger.log(`feishu app ${app.appId}: a group request from someone the route does not allow; nothing started`);
-      await this.reply(app, message.messageId, 'not-allowed', FEISHU_GROUP_WORK_REPLIES.notAllowed, inTopic);
+      await this.reply(app, message.messageId, 'not-allowed', replies.notAllowed, inTopic);
       return;
     }
     const bot = app.botName ?? 'bot';
     if (message.text === '' && message.files.length === 0) {
-      await this.reply(app, message.messageId, 'empty', FEISHU_GROUP_WORK_REPLIES.empty(bot), inTopic);
+      await this.reply(app, message.messageId, 'empty', replies.empty(bot), inTopic);
       return;
     }
     const sender = await this.senderOf(app, message.openId);
-    if (inTopic) await this.turn(app, actor, route, message, message.rootId!, bot, sender);
-    else await this.start(app, actor, route, message, sender);
+    if (inTopic) await this.turn(app, actor, route, message, message.rootId!, bot, sender, resolvedLocale);
+    else await this.start(app, actor, route, message, sender, resolvedLocale);
   }
 
   /**
@@ -157,14 +171,20 @@ export class FeishuGroupService {
 
   /** A top-level mention: a session in the route's workspace and mode, answered in a topic. */
   private async start(
-    app: FeishuOwnerApp & { botName: string | null }, actor: FeishuActor, route: FeishuGroupRoute, message: FeishuGroupMention, sender: ExternalTurnSender | undefined,
+    app: FeishuOwnerApp & { botName: string | null },
+    actor: FeishuActor,
+    route: FeishuGroupRoute,
+    message: FeishuGroupMention,
+    sender: ExternalTurnSender | undefined,
+    locale: UiLanguage,
   ): Promise<void> {
+    const replies = feishuGroupWorkReplies(locale);
     const sessionId = feishuDerivedUuid('feishu-group-session', app.appId, message.messageId);
     const open = route.openAccess;
     if (open && !sender) {
       // The app's settings are for other people (§14.2): the owner connects the group to send work from it.
       this.logger.log(`feishu app ${app.appId}: the owner mentioned the bot in a group that is not connected; nothing started`);
-      await this.reply(app, message.messageId, 'not-connected', FEISHU_GROUP_REPLIES.notConnected(app.botName ?? 'bot'), false);
+      await this.reply(app, message.messageId, 'not-connected', feishuGroupReplies(locale).notConnected(app.botName ?? 'bot'), false);
       return;
     }
     const slot = { appId: app.appId, chatId: message.chatId, rootMessageId: message.messageId, sessionId };
@@ -172,8 +192,8 @@ export class FeishuGroupService {
     let session = await find();
     if (!session) {
       const refusal = await withTransactionRetry(this.prisma, (tx) => open
-        ? this.reserveOpen(tx, app, route, message, sessionId, open, sender!)
-        : this.reserve(tx, app, route, message.chatId, message.messageId, sessionId),
+        ? this.reserveOpen(tx, app, route, message, sessionId, open, sender!, locale)
+        : this.reserve(tx, app, route, message.chatId, message.messageId, sessionId, locale),
       loggedRetry(this.logger, 'feishuGroup.reserve'));
       if (refusal) {
         this.logger.log(`feishu app ${app.appId}: a group session was not started (over the route's limits)`);
@@ -198,7 +218,7 @@ export class FeishuGroupService {
           else await this.release(app, message.chatId, message.messageId, sessionId);
           await this.attachments.discard(app, message, null);
           this.logger.log(`feishu app ${app.appId}: a group session was not started (${error.getStatus()})`);
-          await this.reply(app, message.messageId, 'not-started', FEISHU_GROUP_WORK_REPLIES.notStarted(refusalWords(error)), true);
+          await this.reply(app, message.messageId, 'not-started', replies.notStarted(refusalWords(error, locale)), true);
           return;
         }
       }
@@ -214,21 +234,28 @@ export class FeishuGroupService {
     }, loggedRetry(this.logger, 'feishuGroup.start'));
     this.logger.log(`feishu app ${app.appId}: session ${opened.id} started from a group`);
     // Keyed on the message alone, not the words: the title may have been renamed before a second handling.
-    await this.reply(app, message.messageId, 'started', FEISHU_GROUP_WORK_REPLIES.started(opened.title), true);
+    await this.reply(app, message.messageId, 'started', replies.started(opened.title), true);
   }
 
   /** A mention inside a topic: a turn of the topic's session. */
   private async turn(
-    app: FeishuOwnerApp, actor: FeishuActor, route: FeishuGroupRoute, message: FeishuGroupMention, root: string, bot: string,
+    app: FeishuOwnerApp,
+    actor: FeishuActor,
+    route: FeishuGroupRoute,
+    message: FeishuGroupMention,
+    root: string,
+    bot: string,
     sender: ExternalTurnSender | undefined,
+    locale: UiLanguage,
   ): Promise<void> {
+    const replies = feishuGroupWorkReplies(locale);
     const thread = await this.prisma.feishuThread.findFirst({
       where: { appId: app.appId, ownerId: route.ownerId, chatId: message.chatId, rootMessageId: root },
       select: { sessionId: true },
     });
     // In a team, a topic whose session another member keeps to themselves is not there for the sender.
     if (!thread || (await hiddenWork(this.prisma, feishuViewerOf(actor), [thread.sessionId])).has(thread.sessionId)) {
-      await this.reply(app, message.messageId, 'not-linked', FEISHU_GROUP_WORK_REPLIES.notLinked(bot), true);
+      await this.reply(app, message.messageId, 'not-linked', replies.notLinked(bot), true);
       return;
     }
     const sessionId = thread.sessionId;
@@ -257,7 +284,7 @@ export class FeishuGroupService {
       if (!(error instanceof HttpException)) throw error;
       await this.attachments.discard(app, message, sessionId);
       this.logger.log(`feishu app ${app.appId}: a group message was not sent to session ${sessionId} (${error.getStatus()})`);
-      await this.reply(app, message.messageId, 'not-sent', FEISHU_GROUP_WORK_REPLIES.notSent(refusalWords(error)), true);
+      await this.reply(app, message.messageId, 'not-sent', replies.notSent(refusalWords(error, locale)), true);
       return;
     }
     this.logger.log(`feishu app ${app.appId}: a group message went to session ${sessionId} as a turn`);
@@ -275,14 +302,21 @@ export class FeishuGroupService {
    * A reservation of this very request (the same event handled again) passes as it is. Null when the slot is held.
    */
   private async reserve(
-    tx: Prisma.TransactionClient, app: FeishuOwnerApp, route: FeishuGroupRoute, chatId: string, root: string, sessionId: string,
+    tx: Prisma.TransactionClient,
+    app: FeishuOwnerApp,
+    route: FeishuGroupRoute,
+    chatId: string,
+    root: string,
+    sessionId: string,
+    locale: UiLanguage,
   ): Promise<string | null> {
+    const replies = feishuGroupWorkReplies(locale);
     const [limits] = await tx.$queryRaw<Array<{ max: number; perDay: number }>>`
       SELECT "max_concurrent_sessions" AS "max", "sessions_per_day" AS "perDay" FROM "feishu_chat_route"
       WHERE "app_id" = ${app.appId} AND "chat_id" = ${chatId} AND "owner_id" = ${route.ownerId}::uuid
         AND "enabled" AND "confirmed_at" IS NOT NULL
       FOR UPDATE`;
-    if (!limits) return FEISHU_GROUP_WORK_REPLIES.gone;
+    if (!limits) return replies.gone;
     const [mine] = await tx.$queryRaw<Array<{ one: number }>>`
       SELECT 1 AS "one" FROM "feishu_thread"
       WHERE "app_id" = ${app.appId} AND "chat_id" = ${chatId} AND "root_message_id" = ${root} AND "session_id" = ${sessionId}::uuid`;
@@ -296,8 +330,8 @@ export class FeishuGroupService {
       FROM "feishu_thread" t
       LEFT JOIN "session" s ON s."id" = t."session_id" AND s."owner_id" = t."owner_id"
       WHERE t."app_id" = ${app.appId} AND t."chat_id" = ${chatId} AND t."owner_id" = ${route.ownerId}::uuid`;
-    if (held!.running >= limits.max) return FEISHU_GROUP_WORK_REPLIES.busy(limits.max);
-    if (held!.today >= limits.perDay) return FEISHU_GROUP_WORK_REPLIES.dailyLimit(limits.perDay);
+    if (held!.running >= limits.max) return replies.busy(limits.max);
+    if (held!.today >= limits.perDay) return replies.dailyLimit(limits.perDay);
     await tx.$executeRaw`
       INSERT INTO "feishu_thread" ("id", "owner_id", "app_id", "chat_id", "root_message_id", "session_id", "last_spoken_at")
       VALUES (${feishuDerivedUuid('feishu-thread', app.appId, chatId, root)}::uuid, ${route.ownerId}::uuid, ${app.appId}, ${chatId}, ${root},
@@ -321,18 +355,26 @@ export class FeishuGroupService {
    *     settings. A row already an implicit route, or confirmed, is left as it is, so a replay writes nothing more.
    */
   private async reserveOpen(
-    tx: Prisma.TransactionClient, app: FeishuOwnerApp & { botName: string | null }, route: FeishuGroupRoute, message: FeishuGroupMention,
-    sessionId: string, open: NonNullable<FeishuGroupRoute['openAccess']>, sender: ExternalTurnSender,
+    tx: Prisma.TransactionClient,
+    app: FeishuOwnerApp & { botName: string | null },
+    route: FeishuGroupRoute,
+    message: FeishuGroupMention,
+    sessionId: string,
+    open: NonNullable<FeishuGroupRoute['openAccess']>,
+    sender: ExternalTurnSender,
+    locale: UiLanguage,
   ): Promise<string | null> {
     const [row] = await tx.$queryRaw<Array<{ enabled: boolean; source: string; confirmed: boolean }>>`
       SELECT "enabled", "source", "confirmed_at" IS NOT NULL AS "confirmed" FROM "feishu_chat_route"
       WHERE "app_id" = ${app.appId} AND "chat_id" = ${message.chatId} AND "owner_id" = ${route.ownerId}::uuid
       FOR UPDATE`;
-    if (row && row.source === 'OPEN_ACCESS' && !row.enabled && !row.confirmed) return FEISHU_OPEN_REPLIES.switchedOff;
-    const slot = await reserveOpenSlot(tx, {
-      appId: app.appId, ownerId: route.ownerId, chatId: message.chatId, rootMessageId: message.messageId, sessionId, openId: message.openId,
-    });
-    if (!slot.ok) return slot.limit === 'NOT_OPEN' ? FEISHU_GROUP_REPLIES.notConnected(app.botName ?? 'bot') : slot.words;
+    if (row && row.source === 'OPEN_ACCESS' && !row.enabled && !row.confirmed) return feishuOpenReplies(locale).switchedOff;
+    const slot = await reserveOpenSlot(
+      tx,
+      { appId: app.appId, ownerId: route.ownerId, chatId: message.chatId, rootMessageId: message.messageId, sessionId, openId: message.openId },
+      locale,
+    );
+    if (!slot.ok) return slot.limit === 'NOT_OPEN' ? feishuGroupReplies(locale).notConnected(app.botName ?? 'bot') : slot.words;
     await tx.$executeRaw`
       INSERT INTO "feishu_chat_route"
         ("id", "owner_id", "app_id", "chat_id", "chat_name", "source", "enabled", "first_used_by_open_id", "first_used_by_name", "first_used_at", "updated_at")

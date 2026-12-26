@@ -43,7 +43,11 @@ import io.orbitd.android.toast.ToastTone
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
-import io.orbitd.android.directory.WorkspaceMachinesCopy
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.ui.OrbitDropdownMenu
 import androidx.compose.foundation.selection.selectable
@@ -94,6 +98,7 @@ internal fun MachineSetupCard(
     /** From a machine's Connect a machine: the Machines page. */
     onConnectMachine: () -> Unit = {},
 ) {
+    val l10n = LocalOrbitL10n.current
     val initialId = runner.text("id").orEmpty()
     val choices = remember(runners, runner) { if (runners.any { ObjectId.same(it.text("id"), initialId) }) runners else listOf(runner) + runners }
     val managedStatus = LocalManagedRunnerStatus.current
@@ -122,7 +127,7 @@ internal fun MachineSetupCard(
         ?.takeUnless { ObjectId.same(it.text("id"), initialId) } ?: runner
     val runnerId = current.text("id") ?: initialId
     val isInitial = ObjectId.same(runnerId, initialId)
-    val machine = RunnerPage.displayName(current)
+    val machine = RunnerPage.displayName(current, l10n = l10n)
     val setup = if (isInitial) managedSetup else ManagedRunner.managedSetupState(runnerId, managedStatus)
     val nowMs = System.currentTimeMillis()
     val offline = !(if (isInitial) online else !RunnerPage.isOffline(current, nowMs))
@@ -170,16 +175,16 @@ internal fun MachineSetupCard(
 
     val followed = if (fromGithub) (repository as? PickedFolder.Github)?.pick?.name.orEmpty() else MachineSetup.followedName(folder)
     val shownName = MachineSetup.shownName(editedName, followed)
-    val (nameLine, nameBad) = MachineSetup.nameLine(editedName)
+    val (nameLine, nameBad) = MachineSetup.nameLine(editedName, l10n)
     val canCreate = MachineSetup.canCreate(candidate, shownName, usable = !locked, creating = creating) && runOn.isNotEmpty()
     val create = { if (canCreate && candidate != null) onCreate(candidate, shownName.trim(), if (fromGithub) runOn else listOf(runnerId)) }
 
     val notice = when {
-        setup != null -> if (fromGithub && setup == "preparing") null else ManagedRunner.Setup.NOTICE.getValue(setup)
+        setup != null -> if (fromGithub && setup == "preparing") null else ManagedRunner.Setup.notice(setup, l10n)
         // Never heard from is a machine still coming up, not one gone away, nor one too old to check folders.
-        offline -> if (MachineSetup.isConnecting(current)) MachineSetupCopy.setupConnectingCreate(machine) else MachineSetupCopy.setupOfflineCreate(machine)
-        !fromGithub && !usable -> if (MachineSetup.updatesItself(current)) MachineSetupCopy.setupUpdatingCreate(machine)
-            else MachineSetupCopy.setupNeedsUpdate(machine)
+        offline -> if (MachineSetup.isConnecting(current)) MachineSetupCopy.setupConnectingCreate(machine, l10n) else MachineSetupCopy.setupOfflineCreate(machine, l10n)
+        !fromGithub && !usable -> if (MachineSetup.updatesItself(current)) MachineSetupCopy.setupUpdatingCreate(machine, l10n)
+            else MachineSetupCopy.setupNeedsUpdate(machine, l10n)
         else -> null
     }
 
@@ -194,15 +199,15 @@ internal fun MachineSetupCard(
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
             if (welcome) WelcomeHead(welcomeName)
             else if (!addsWorkspace) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(WorkspaceMachinesCopy.CREATE_TITLE, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(WorkspaceMachinesCopy.CREATE_LEAD, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(l10n.t(Settings.machineSetupCreate), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(l10n.t(Projects.machineSetupChooseStart), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             if (offered != null) {
                 ChoicePair(
-                    label = WorkspaceMachinesCopy.SOURCE,
-                    first = Choice(MachineSetupCopy.SETUP_FROM_GITHUB, R.drawable.ic_github, "setup-source-github"),
-                    second = Choice(WorkspaceMachinesCopy.FROM_MACHINE, R.drawable.ic_runner, "setup-source-machine"),
+                    label = l10n.t(Projects.machineSetupSource),
+                    first = Choice(MachineSetupCopy.fromGithub(l10n = l10n), R.drawable.ic_github, "setup-source-github"),
+                    second = Choice(l10n.t(Projects.machineSetupFromMachine), R.drawable.ic_runner, "setup-source-machine"),
                     firstOn = fromGithub,
                     enabled = !creating,
                     modifier = Modifier.padding(top = 12.dp),
@@ -211,7 +216,7 @@ internal fun MachineSetupCard(
                     if (!github) repository = null
                 }
             }
-            Text(if (fromGithub) WorkspaceMachinesCopy.GITHUB_HELP else WorkspaceMachinesCopy.MACHINE_HELP,
+            Text(if (fromGithub) l10n.t(Projects.machineSetupGithubSub) else l10n.t(Projects.machineSetupLocalSub),
                 Modifier.padding(top = 8.dp).testTag("setup-source-help"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
 
@@ -228,12 +233,12 @@ internal fun MachineSetupCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (notice == null) {
-                        Text(WorkspaceMachinesCopy.CLOUD_PREPARING, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Ink.amber)
-                        Text(WorkspaceMachinesCopy.CLOUD_PREPARING_DETAIL, style = MaterialTheme.typography.bodySmall, color = Ink.amber)
+                        Text(l10n.t(Projects.machineSetupCloudReady), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Ink.amber)
+                        Text(l10n.t(Projects.machineSetupCloudReadySub), style = MaterialTheme.typography.bodySmall, color = Ink.amber)
                     } else Text(notice, style = MaterialTheme.typography.bodySmall, color = Ink.amber)
                     if (!fromGithub && setup == null && !offline && !usable && !MachineSetup.updatesItself(current)) {
                         Text(
-                            MachineSetupCopy.SETUP_OPEN_MACHINE,
+                            MachineSetupCopy.openMachine(l10n = l10n),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.clickable(role = Role.Button, onClick = onOpenMachine),
@@ -259,9 +264,9 @@ internal fun MachineSetupCard(
                 )
             } else Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 ChoicePair(
-                    label = WorkspaceMachinesCopy.FOLDER,
-                    first = Choice(WorkspaceMachinesCopy.EXISTING_FOLDER, null, "setup-folder-existing"),
-                    second = Choice(WorkspaceMachinesCopy.NEW_FOLDER, null, "setup-folder-new"),
+                    label = l10n.t(Settings.machineSetupFolder),
+                    first = Choice(l10n.t(Projects.machineSetupExistingFolder), null, "setup-folder-existing"),
+                    second = Choice(l10n.t(Sessions.folderDialogNew), null, "setup-folder-new"),
                     firstOn = fullPath,
                     enabled = !creating,
                     modifier = Modifier.padding(bottom = 6.dp),
@@ -269,7 +274,7 @@ internal fun MachineSetupCard(
                     existingFolder = existing
                     typed = ""
                 }
-                Text(if (fullPath) MachineSetupCopy.SETUP_FOLDER else WorkspaceMachinesCopy.FOLDER_NAME, fontWeight = FontWeight.SemiBold)
+                Text(if (fullPath) MachineSetupCopy.folder(l10n = l10n) else l10n.t(Sessions.folderDialogName), fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = typed,
                     onValueChange = { typed = it },
@@ -284,7 +289,7 @@ internal fun MachineSetupCard(
                             modifier = Modifier.widthIn(max = 160.dp),
                         )
                     }),
-                    placeholder = { Text(if (existingFolder) "/path/to/folder" else MachineSetupCopy.SETUP_NEW_FOLDER_NAME) },
+                    placeholder = { Text(if (existingFolder) "/path/to/folder" else MachineSetupCopy.newFolderName(l10n = l10n)) },
                     singleLine = true,
                     enabled = !disabled && !creating,
                     isError = notAPath && folder.isNotEmpty() || folder.isNotEmpty() && !fullPath && !MachineSetup.isValidNewFolder(folder),
@@ -297,14 +302,14 @@ internal fun MachineSetupCard(
                     keyboardActions = KeyboardActions(onDone = { create() }),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = MachineSetupCopy.SETUP_FOLDER }
+                        .semantics { contentDescription = MachineSetupCopy.folder(l10n = l10n) }
                         .testTag("setup-new-folder-name"),
                 )
                 when {
-                    createError == null && notAPath && folder.isEmpty() -> MetaText(WorkspaceMachinesCopy.EXISTING_PATH_HINT)
-                    createError == null && notAPath -> VerdictText(WorkspaceMachinesCopy.EXISTING_PATH_HINT, FolderVerdict.Tone.BAD)
+                    createError == null && notAPath && folder.isEmpty() -> MetaText(l10n.t(Projects.machineSetupFullPath))
+                    createError == null && notAPath -> VerdictText(l10n.t(Projects.machineSetupFullPath), FolderVerdict.Tone.BAD)
                     else -> when (val line = MachineSetup.folderLine(folder, createError, found, unanswered = outcome != null && found == null, machine,
-                        setup, pathHintRoot = root.takeIf { addsWorkspace })) {
+                        setup, pathHintRoot = root.takeIf { addsWorkspace }, l10n = l10n)) {
                         is MachineSetup.FolderLine.Meta -> MetaText(line.text)
                         is MachineSetup.FolderLine.Verdict -> VerdictText(line.text, line.tone)
                         MachineSetup.FolderLine.NoAnswer -> NoAnswerRow(machine) { attempt++ }
@@ -314,11 +319,11 @@ internal fun MachineSetupCard(
             }
 
             Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(WorkspaceMachinesCopy.WORKSPACE_NAME, fontWeight = FontWeight.SemiBold)
+                Text(l10n.t(Settings.machineSetupCreatedRenameLabel), fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = shownName,
                     onValueChange = { editedName = it },
-                    placeholder = { Text(followed.ifEmpty { MachineSetupCopy.SETUP_NAME_PLACEHOLDER }) },
+                    placeholder = { Text(followed.ifEmpty { MachineSetupCopy.namePlaceholder(l10n = l10n) }) },
                     singleLine = true,
                     enabled = !locked && !creating,
                     isError = nameBad,
@@ -326,7 +331,7 @@ internal fun MachineSetupCard(
                     keyboardActions = KeyboardActions(onDone = { create() }),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .semantics { contentDescription = MachineSetupCopy.SETUP_NAME }
+                        .semantics { contentDescription = MachineSetupCopy.name(l10n = l10n) }
                         .testTag("setup-workspace-name"),
                 )
                 if (nameBad) VerdictText(nameLine, FolderVerdict.Tone.BAD) else MetaText(nameLine)
@@ -344,7 +349,7 @@ internal fun MachineSetupCard(
                     CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(MachineSetupCopy.SETUP_CREATE)
+                Text(MachineSetupCopy.create(l10n = l10n))
             }
         }
     }
@@ -386,11 +391,12 @@ private fun ChoicePair(label: String, first: Choice, second: Choice, firstOn: Bo
 @Composable
 private fun MachinePicker(choices: List<JsonObject>, current: JsonObject, managed: ManagedRunner.Status?, nowMs: Long, enabled: Boolean,
                           onConnect: () -> Unit, onPick: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var open by remember { mutableStateOf(false) }
-    fun line(r: JsonObject) = "${RunnerPage.displayName(r)} · ${ManagedRunner.row(r.text("id"), managed)?.label
-        ?: if (RunnerPage.isOffline(r, nowMs)) WorkspaceMachinesCopy.OFFLINE else WorkspaceMachinesCopy.ONLINE}"
+    fun line(r: JsonObject) = "${RunnerPage.displayName(r, l10n = l10n)} · ${ManagedRunner.row(r.text("id"), managed, l10n)?.label
+        ?: if (RunnerPage.isOffline(r, nowMs)) l10n.t(Settings.runnerOffline) else l10n.t(Settings.runnerOnline)}"
     Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(WorkspaceMachinesCopy.MACHINE, fontWeight = FontWeight.SemiBold)
+        Text(l10n.t(Settings.secretsColMachine), fontWeight = FontWeight.SemiBold)
         Box {
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
@@ -409,7 +415,7 @@ private fun MachinePicker(choices: List<JsonObject>, current: JsonObject, manage
                         trailingIcon = if (ObjectId.same(r.text("id"), current.text("id"))) { { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(18.dp)) } } else null,
                         onClick = { open = false; r.text("id")?.let(onPick) })
                 }
-                DropdownMenuItem(text = { Text("${WorkspaceMachinesCopy.CONNECT_MACHINE}…", color = MaterialTheme.colorScheme.primary) },
+                DropdownMenuItem(text = { Text("${l10n.t(Projects.machineSetupConnect)}…", color = MaterialTheme.colorScheme.primary) },
                     onClick = { open = false; onConnect() })
             }
         }
@@ -419,8 +425,9 @@ private fun MachinePicker(choices: List<JsonObject>, current: JsonObject, manage
 /** From GitHub's Run on (board `github` frame): the machines the clone goes to, ticked in priority order, only when there is a choice. */
 @Composable
 private fun RunOn(choices: List<JsonObject>, ticked: List<String>, enabled: Boolean, onChange: (List<String>) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("setup-run-on"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(WorkspaceMachinesCopy.RUN_ON, fontWeight = FontWeight.SemiBold)
+        Text(l10n.t(Projects.machineSetupRunOn), fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             choices.forEach { r ->
                 val id = r.text("id") ?: return@forEach
@@ -433,11 +440,11 @@ private fun RunOn(choices: List<JsonObject>, ticked: List<String>, enabled: Bool
                 ) {
                     Checkbox(checked = on, onCheckedChange = null, enabled = enabled)
                     Spacer(Modifier.width(6.dp))
-                    Text(RunnerPage.displayName(r), style = MaterialTheme.typography.bodyMedium)
+                    Text(RunnerPage.displayName(r, l10n = l10n), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
-        MetaText(WorkspaceMachinesCopy.RUN_ON_MORE)
+        MetaText(l10n.t(Projects.machineSetupAddMore))
     }
 }
 
@@ -456,8 +463,9 @@ private fun GithubFolderStep(
     onEnter: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(MachineSetupCopy.SETUP_FOLDER, fontWeight = FontWeight.SemiBold)
+        Text(MachineSetupCopy.folder(l10n = l10n), fontWeight = FontWeight.SemiBold)
         GithubFolderOption(
             runner = runner,
             integration = integration,
@@ -470,16 +478,16 @@ private fun GithubFolderStep(
         )
         val clone = (repository as? PickedFolder.Github)?.pick
         when {
-            createError != null -> VerdictText(MachineSetupCopy.setupCreateFailed(createError), FolderVerdict.Tone.BAD)
+            createError != null -> VerdictText(MachineSetupCopy.setupCreateFailed(createError, l10n), FolderVerdict.Tone.BAD)
             clone != null -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    MachineSetupCopy.setupGithubDonePath(clone.repository, MachineSetup.homeShortPath(clone.path)),
+                    MachineSetupCopy.setupGithubDonePath(clone.repository, MachineSetup.homeShortPath(clone.path), l10n),
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
                 )
-                MetaText(MachineSetupCopy.SETUP_GITHUB_DONE)
+                MetaText(MachineSetupCopy.githubDone(l10n = l10n))
             }
         }
     }
@@ -524,15 +532,16 @@ internal fun MetaText(text: String) {
 }
 
 @Composable
-internal fun CheckingText(machine: String) = MetaText(MachineSetupCopy.setupChecking(machine))
+internal fun CheckingText(machine: String) = MetaText(MachineSetupCopy.setupChecking(machine, LocalOrbitL10n.current))
 
 /** A check the machine gave no answer to, and the way to ask it again. */
 @Composable
 internal fun NoAnswerRow(machine: String, onAgain: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        VerdictText(MachineSetupCopy.setupNoAnswer(machine), FolderVerdict.Tone.BAD)
+        VerdictText(MachineSetupCopy.setupNoAnswer(machine, l10n), FolderVerdict.Tone.BAD)
         Text(
-            MachineSetupCopy.SETUP_CHECK_AGAIN,
+            MachineSetupCopy.checkAgain(l10n = l10n),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.clickable(role = Role.Button, onClick = onAgain),
@@ -566,6 +575,7 @@ internal fun CreatedWorkspaceLineView(
     /** Retry: `POST /workspaces/:id/clone/retry`, then PENDING heard here and the session read again. Throws what refused it. */
     onRetry: suspend () -> Unit = {},
 ) {
+    val l10n = LocalOrbitL10n.current
     val repository = line.repository?.takeIf { clone != null }
     if (clone != null && repository != null && line.live && clone.state != CloneState.READY) {
         CloneStatusLine(line, repository, clone, settingsEnabled, onOpenSettings, github, onRetry)
@@ -586,11 +596,11 @@ internal fun CreatedWorkspaceLineView(
     ) {
         Text(
             buildAnnotatedString {
-                append("${MachineSetupCopy.CREATED_WORKSPACE} ")
+                append("${MachineSetupCopy.createdWorkspace(l10n = l10n)} ")
                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) {
                     append(line.name)
                 }
-                append(" ${MachineSetupCopy.CREATED_ON} ${line.machine}")
+                append(" ${MachineSetupCopy.createdOn(l10n = l10n)} ${line.machine}")
                 if (!line.path.isNullOrEmpty()) {
                     append(" · ${line.path}")
                 }
@@ -615,7 +625,7 @@ internal fun CreatedWorkspaceLineView(
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    label = { Text(MachineSetupCopy.CREATED_RENAME_LABEL) },
+                    label = { Text(MachineSetupCopy.createdRenameLabel(l10n = l10n)) },
                     singleLine = true,
                     modifier = Modifier.widthIn(min = 160.dp, max = 240.dp).testTag("created-workspace-rename-input"),
                 )
@@ -623,8 +633,8 @@ internal fun CreatedWorkspaceLineView(
                     val next = draft.trim()
                     renaming = false
                     if (next.isNotEmpty() && next != line.name) onRename(next)
-                }) { Text("Save") }
-                TextButton(onClick = { renaming = false }) { Text("Cancel") }
+                }) { Text(l10n.t(Common.save)) }
+                TextButton(onClick = { renaming = false }) { Text(l10n.t(Common.cancel)) }
             }
         } else if (line.live) {
             Row(
@@ -632,7 +642,7 @@ internal fun CreatedWorkspaceLineView(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    MachineSetupCopy.CREATED_RENAME,
+                    MachineSetupCopy.createdRename(l10n = l10n),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable(role = Role.Button) {
@@ -642,7 +652,7 @@ internal fun CreatedWorkspaceLineView(
                 )
                 Text("·", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    MachineSetupCopy.CREATED_SETTINGS,
+                    MachineSetupCopy.createdSettings(l10n = l10n),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
@@ -669,6 +679,7 @@ private fun CloneStatusLine(
     github: GithubSource?,
     onRetry: suspend () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     val failure = if (clone.state == CloneState.FAILED) WorkspaceClone.failureOf(line.cloneError) else null
@@ -687,7 +698,7 @@ private fun CloneStatusLine(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
-                OrbitToasts.show(MachineSetupCopy.CLONE_RETRY_FAILED, detail = githubWhy(e), tone = ToastTone.ERROR)
+                OrbitToasts.show(MachineSetupCopy.cloneRetryFailed(l10n = l10n), detail = githubWhy(e, l10n), tone = ToastTone.ERROR)
             } finally {
                 retrying = false
             }
@@ -701,7 +712,7 @@ private fun CloneStatusLine(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
-                OrbitToasts.show(MachineSetupCopy.setupGithubConnectFailed(githubWhy(e)), tone = ToastTone.ERROR)
+                OrbitToasts.show(MachineSetupCopy.setupGithubConnectFailed(githubWhy(e, l10n), l10n), tone = ToastTone.ERROR)
             }
         }
     }
@@ -721,9 +732,9 @@ private fun CloneStatusLine(
     ) {
         if (failure != null) {
             val reason = when (failure) {
-                CloneFailure.APP_REMOVED -> MachineSetupCopy.cloneAppRemoved(repository)
-                CloneFailure.SIGN_IN_EXPIRED -> MachineSetupCopy.CLONE_SIGN_IN_EXPIRED
-                else -> MachineSetupCopy.cloneCouldNot(repository, WorkspaceClone.reason(line.cloneError))
+                CloneFailure.APP_REMOVED -> MachineSetupCopy.cloneAppRemoved(repository, l10n)
+                CloneFailure.SIGN_IN_EXPIRED -> MachineSetupCopy.cloneSignInExpired(l10n = l10n)
+                else -> MachineSetupCopy.cloneCouldNot(repository, WorkspaceClone.reason(line.cloneError), l10n)
             }
             Text(
                 buildAnnotatedString {
@@ -737,28 +748,28 @@ private fun CloneStatusLine(
             )
             when (failure) {
                 CloneFailure.APP_REMOVED -> installUrl?.let { url ->
-                    ChangeLink("${MachineSetupCopy.CLONE_INSTALL_ON_GITHUB} ↗", enabled = true, tag = "clone-install") { uri.openUri(url) }
+                    ChangeLink("${MachineSetupCopy.cloneInstallOnGithub(l10n = l10n)} ↗", enabled = true, tag = "clone-install") { uri.openUri(url) }
                     sep()
                 }
                 CloneFailure.SIGN_IN_EXPIRED -> {
-                    ChangeLink(MachineSetupCopy.CLONE_RECONNECT, enabled = github != null, tag = "clone-reconnect", onClick = ::reconnect)
+                    ChangeLink(MachineSetupCopy.cloneReconnect(l10n = l10n), enabled = github != null, tag = "clone-reconnect", onClick = ::reconnect)
                     sep()
                 }
                 else -> Unit
             }
-            ChangeLink(MachineSetupCopy.CLONE_RETRY, enabled = !retrying, tag = "clone-retry", onClick = ::retry)
+            ChangeLink(MachineSetupCopy.cloneRetry(l10n = l10n), enabled = !retrying, tag = "clone-retry", onClick = ::retry)
             if (failure != CloneFailure.APP_REMOVED && failure != CloneFailure.SIGN_IN_EXPIRED) {
                 sep()
-                ChangeLink(MachineSetupCopy.CREATED_SETTINGS, enabled = settingsEnabled, tag = "clone-settings", onClick = onOpenSettings)
+                ChangeLink(MachineSetupCopy.createdSettings(l10n = l10n), enabled = settingsEnabled, tag = "clone-settings", onClick = onOpenSettings)
             }
         } else {
             CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
             Text(
                 buildAnnotatedString {
-                    append(if (clone.state == CloneState.CLONING) MachineSetupCopy.CLONE_CLONING else MachineSetupCopy.CLONE_WAITING)
+                    append(if (clone.state == CloneState.CLONING) MachineSetupCopy.cloneCloning(l10n = l10n) else MachineSetupCopy.cloneWaiting(l10n = l10n))
                     append(" ")
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) { append(repository) }
-                    append(" ${MachineSetupCopy.CREATED_ON} ")
+                    append(" ${MachineSetupCopy.createdOn(l10n = l10n)} ")
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)) { append(line.machine) }
                 },
                 style = MaterialTheme.typography.labelSmall,
@@ -770,7 +781,7 @@ private fun CloneStatusLine(
                     modifier = Modifier
                         .width(72.dp)
                         .height(4.dp)
-                        .semantics { contentDescription = "${MachineSetupCopy.CLONE_CLONING} $repository" }
+                        .semantics { contentDescription = "${MachineSetupCopy.cloneCloning(l10n = l10n)} $repository" }
                         .testTag("created-workspace-clone-bar"),
                     drawStopIndicator = {},
                     gapSize = 0.dp,

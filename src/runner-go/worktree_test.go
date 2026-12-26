@@ -187,6 +187,18 @@ func initRepo(t *testing.T) string {
 	return repo
 }
 
+func writeUnder(t *testing.T, path, rel, content string) string {
+	t.Helper()
+	file := filepath.Join(path, rel)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return file
+}
+
 // commitFile writes content to repo/name, stages it, and commits with msg.
 func commitFile(t *testing.T, repo, name, content, msg string) {
 	t.Helper()
@@ -1993,15 +2005,9 @@ func TestWorktreeRefusesToFallBackWhenThePinCannotBeCheckedOut(t *testing.T) {
 	})
 	t.Run("git worktree add fails", func(t *testing.T) {
 		job := pinnedJob(repo, "s-add-fails", head)
-		// A non-empty directory where the checkout has to go, which `git worktree add` refuses.
-		occupied := filepath.Join(worktreesDir(), job.SessionID)
-		if err := os.MkdirAll(occupied, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(occupied, "squatter.txt"), []byte("x\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		assertRefusedWithoutCheckout(t, job, setupWorktree(job, repo), sourceRefusalWorktreeRequired)
+		// A ref D/F conflict keeps branchExists(job.Branch) false while making `git worktree add -b` fail.
+		mustGit(t, repo, "branch", job.Branch+"/conflict")
+		assertRefusedWithoutCheckout(t, job, setupWorktree(job, repo), sourceRefusalCheckoutFailed)
 		if _, err := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(job.SessionID)); err == nil {
 			t.Error("a refused checkout left its base ref behind")
 		}

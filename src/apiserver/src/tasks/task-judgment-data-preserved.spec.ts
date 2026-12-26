@@ -4060,6 +4060,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
       '2320_source_work_dir_not_git',
+      // Catalog-only widening of the same constraint with CHECKOUT_FAILED. Written as 2319, renumbered above
+      // main's 2320 when the project line synced main in.
+      '2321_checkout_failed_refusal_code',
       // 2322 records acceptance end reasons and retry state, widens the open item kind check and adds a default-false
       // session flag. It leaves legacy exit codes, the task's declaration, preserved triggers and the DONE fence intact.
       // Written as 2320, renumbered to 2322 because the help-ask project's candidates already use 2319 to 2321.
@@ -4081,6 +4084,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
       // preserved relation or DONE fence changes, and no row is written.
       '2331_session_non_live_trigger_fast_path',
+      // 2332 adds nullable `locale` columns to `client_version`, `device_token`, and `email_outbox`. Catalog only: no row
+      // is written, and no `task`, ledger table or preserved trigger/function is named.
+      '2332_client_device_email_locale',
       // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2335_attachment_image_size',
@@ -4210,9 +4216,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2410_added_runner',
       // 2411 is one index on `session`, built CONCURRENTLY. No row is written.
       '2411_session_requester_claimed_idx',
-      // 2412 adds one nullable column to `main_checkout_request`, who asked for it. No row is written, and
-      // `main_checkout_request` is none of the preserved relations.
-      '2412_main_checkout_asked_by',
+      // 2412 creates the DingTalk bot's five tables, three of them keyed to a new dingtalk_app row that references
+      // "user" alone. No `task`, ledger table or preserved trigger/function is named, and no existing table changes.
+      '2412_dingtalk_app',
       // 2413 replaces four acquisition guards of `session` (Cursor, DSH, Grok, Pi) with their own bodies without the
       // comparison of the runner's account. No trigger is added or dropped, and no row is written.
       '2413_engine_guards_added_runner',
@@ -4221,11 +4227,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // row is written, and no preserved relation, trigger, function or DONE fence is named.
       '2420_managed_sandbox_kind_macos',
       '2421_managed_sandbox_macos_profile',
-      // 2422 is one index on `activity`, built CONCURRENTLY. No row is written.
-      '2422_team_audit_idx',
-      // 2430 is 2382 again for `managed_sandbox`.`account_id`: one foreign key references `account`(id) where it
-      // referenced `user`(id). No row is written, and no `task` or ledger table is touched.
-      '2430_managed_sandbox_account_key',
+      // 2422 adds `managed_sandbox_route` and `managed_sandbox_route_auth_code`, two new tables, and one enum type. No row
+      // is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2422_managed_sandbox_route',
+      // 2423 adds two nullable columns to `managed_sandbox_route`, and names nothing else.
+      '2423_managed_sandbox_route_peer_key',
+      // 2424 adds a default-false sandbox setting, widens owner_request kind/payload checks for PUBLIC_PREVIEW, and adds
+      // its partial pending index. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2424_public_preview_controls',
+      // Adds nullable runner.worktree_reclaim_* columns with no judgment or ledger change.
+      '2430_runner_worktree_reclaim',
       // 2431 makes `runner_login`, whose login each one on a team's runner is, and adds a nullable column to `runner`. No
       // row is written, no trigger is added, and no `task` or ledger table is touched.
       '2431_runner_login',
@@ -4235,7 +4246,29 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2433 adds nullable spend/member caps, sandbox allowance hold and per-actor attribution columns across account,
       // account_member, drive_*, usage and managed_sandbox*, with three NOT VALID + VALIDATE CHECKs. Pure catalog addition;
       // no row is written, and no `task`, `project_acceptance_*` or DONE fence object is touched.
-      '2433_team_seats_and_usage'],
+      '2433_team_seats_and_usage',
+      // 2440 creates four tables keyed to dingtalk_app and adds nullable columns to dingtalk_app and
+      // dingtalk_inbound_event. 2441 admits DINGTALK in three closed CHECKs: "session".opened_by, "activity".credential_kind
+      // and "approval".decided_credential_kind; 2442 validates them. 2443 and 2444 replace one partial index
+      // of "conversation_turn". No row is written, `task` and its ledger tables are not named, and no preserved trigger, function
+      // or DONE fence changes: a decision's credential kind is a record, not an authority.
+      '2440_dingtalk_direct_messages',
+      '2441_dingtalk_credential_kinds',
+      '2442_dingtalk_credential_kinds_validate',
+      '2443_dingtalk_person_waiting_idx',
+      '2444_drop_person_pending_idx',
+      // 2445 adds four new hosted service tables (`managed_service`, `managed_service_release`, `managed_service_secret`,
+      // `managed_service_run`) and generalizes `managed_sandbox_route` to accept nullable `sandbox_id` or `service_id`.
+      // No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2445_managed_services', '2446_service_reconcile',
+      // 2447 adds one nullable column to `main_checkout_request`, who asked for it. No row is written, and
+      // `main_checkout_request` is none of the preserved relations.
+      '2447_main_checkout_asked_by',
+      // 2448 is one index on `activity`, built CONCURRENTLY. No row is written.
+      '2448_team_audit_idx',
+      // 2449 is 2382 again for `managed_sandbox`.`account_id`: one foreign key references `account`(id) where it
+      // referenced `user`(id). No row is written, and no `task` or ledger table is touched.
+      '2449_managed_sandbox_account_key'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -25,8 +25,9 @@ import type {
   RunnerLoginState,
   SlashCommandInfo,
   RunnerUpdateTurn,
+  WorktreeReclaimAnswer,
 } from '@orbit/shared';
-import { acceptsBetaUpdates, CLAUDE_REGION_UNSUPPORTED, CLAUDE_REGION_V1, SELF_UPDATE_NOW_V1, SELF_UPDATE_POSTPONE_V1 } from '@orbit/shared';
+import { acceptsBetaUpdates, CLAUDE_REGION_UNSUPPORTED, CLAUDE_REGION_V1, SELF_UPDATE_NOW_V1, SELF_UPDATE_POSTPONE_V1, WORKTREE_RECLAIM_CAPABILITY } from '@orbit/shared';
 import { loginStateOf } from './login-state';
 import type {
   RunnerSelfUpdateNowRequest,
@@ -36,6 +37,7 @@ import type {
 } from '@orbit/shared';
 import { type AccountRole, Prisma } from '@prisma/client';
 import { generateToken, sha256 } from '../common/crypto.util';
+import { randomUUID } from 'crypto';
 import { agentFixesOf } from './attention-fix';
 import { namedRunnerEngines, sanitizeEngineUpdateDismissals, sanitizeFormerDefaults, sanitizeRunnerEngines, usedPlanUsage, usedRunnerEngines } from '../common/runner-engines';
 import {
@@ -88,6 +90,7 @@ import {
 } from './runner-capacity';
 import { runnerResourcesAnswerOf } from './runner-resources';
 import { DIR_PROBE_MAX_PATH, dirProbeAnswerOf } from './dir-probe';
+import { worktreeReclaimAnswerOf } from './worktree-reclaim';
 import { isInternalAddress } from '../shared/public-surface.guard';
 import { blockedRunnerRegion, claudeRegionSignInRefusal, regionMachineName, runnerRegionView } from './runner-region';
 import { activeSessionsOn, engineHealthWithActiveSessions } from '../providers/active-sessions';
@@ -1755,6 +1758,66 @@ export class RunnersService {
     });
     if (!runner) throw new NotFoundException('runner not found');
     return dirProbeAnswerOf(runner, path);
+  }
+
+  async requestWorktreeReclaim(ownerId: string, id: string, includeIdle: boolean): Promise<WorktreeReclaimAnswer> {
+    const runner = await this.prisma.runner.findFirst({
+      where: { id, ownerId },
+      select: {
+        status: true, capabilities: true, ...RUNNER_BEATS,
+        worktreeReclaimId: true, worktreeReclaimStatus: true, worktreeReclaimIncludeIdle: true,
+        worktreeReclaimAt: true, worktreeReclaimResult: true,
+      },
+    });
+    if (!runner) throw new NotFoundException('runner not found');
+    if (!runnerIsOnline(runner)) throw new BadRequestException('Runner is offline — it can only reclaim checkouts while connected');
+    if (!runner.capabilities.includes(WORKTREE_RECLAIM_CAPABILITY)) {
+      throw new BadRequestException('This runner is too old to reclaim worktrees on request — update it, then try again.');
+    }
+    const current = worktreeReclaimAnswerOf(runner);
+    if (current?.status === 'pending') {
+      if (current.includeIdle === includeIdle) return current;
+      throw new ConflictException('A worktree reclaim is already running on this runner');
+    }
+
+    const operationId = randomUUID();
+    const requestedAt = new Date();
+    const written = await this.prisma.runner.updateMany({
+      where: {
+        id, ownerId,
+        OR: [{ worktreeReclaimStatus: null }, { worktreeReclaimStatus: { in: ['done', 'failed'] } }],
+      },
+      data: {
+        worktreeReclaimId: operationId,
+        worktreeReclaimStatus: 'pending',
+        worktreeReclaimIncludeIdle: includeIdle,
+        worktreeReclaimAt: requestedAt,
+        worktreeReclaimResult: Prisma.DbNull,
+      },
+    });
+    if (written.count === 0) {
+      const raced = await this.getWorktreeReclaim(ownerId, id);
+      if (raced.status === 'pending' && raced.includeIdle === includeIdle) return raced;
+      throw new ConflictException('A worktree reclaim is already running on this runner');
+    }
+    this.realtime?.notifyRunnerWake(id);
+    return { operationId, status: 'pending', includeIdle, requestedAt: requestedAt.toISOString() };
+  }
+
+  async getWorktreeReclaim(ownerId: string, id: string, operationId?: string): Promise<WorktreeReclaimAnswer> {
+    const runner = await this.prisma.runner.findFirst({
+      where: { id, ownerId },
+      select: {
+        worktreeReclaimId: true, worktreeReclaimStatus: true, worktreeReclaimIncludeIdle: true,
+        worktreeReclaimAt: true, worktreeReclaimResult: true,
+      },
+    });
+    if (!runner) throw new NotFoundException('runner not found');
+    const answer = worktreeReclaimAnswerOf(runner);
+    if (!answer || (operationId && answer.operationId !== operationId)) {
+      throw new NotFoundException('worktree reclaim operation not found');
+    }
+    return answer;
   }
 
   /** The machine's resources as its presence row keeps them (runner-resources.ts). */

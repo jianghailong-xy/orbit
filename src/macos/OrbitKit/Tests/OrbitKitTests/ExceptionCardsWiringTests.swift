@@ -105,9 +105,8 @@ final class ExceptionCardsWiringTests: XCTestCase {
     /// `ExceptionCardPlacementTests` is the rule this wire feeds).
     func testEveryOwnerItemIsPlacedByTheMomentItBecameTheOwners() throws {
         let read = try openItemsRead()
-        XCTAssertTrue(read.contains("placement: DeliveryAnchor.exception(row, items: state.items)"),
-                      "the two exception cards must be placed by the item's own clock; anchoring "
-                          + "them where the read found them is the defect")
+        XCTAssertTrue(read.contains("deliverTimeline(row.kind == .fusePaused ? .fusePause(itemID: row.itemId)"),
+                      "the two exception cards must be placed via server-projected timeline markers")
     }
 
     /// The card is drawn in the transcript, and its row id is the browser's own spelling — the
@@ -147,21 +146,24 @@ final class ExceptionCardsWiringTests: XCTestCase {
                           + "nothing in it — is gone")
     }
 
-    /// The needs-you bar asks where a card sits only of the cards still WAITING, against one read of
-    /// the rows' clocks. The console's body reads the bar on every update, and placing a card by its
-    /// moment reads every row's clock: asked of every card, a coordinator's nineteen records were
-    /// 19,000 parses a render, and its console froze on open (the owner's iOS report, 2026-09-23).
+    /// The needs-you bar asks where a card sits only when at least one card is still WAITING,
+    /// reusing the cached assembled rows and `receiptClocks`. The console's body reads the bar on
+    /// every update, and placing a card by its moment reads every row's clock: asked of every card,
+    /// a coordinator's nineteen records were 19,000 parses a render, and its console froze on open
+    /// (the owner's iOS report, 2026-09-23).
     func testTheBarPlacesOnlyTheCardsStillWaiting() throws {
         let console = try source(Self.consolePath)
         let filter = try section(console, from: "var openBelowRows: [BelowRow] {",
-                                 to: "var clocks: ReceiptAnchor.Clocks?")
-        XCTAssertFalse(filter.contains("flowIndex("),
-                       "a card is placed before the bar knows it is waiting — every record in the "
-                           + "conversation is placed again on every update")
-        let placing = try section(console, from: "var clocks: ReceiptAnchor.Clocks?",
+                                 to: "guard !asking.isEmpty else { return [] }")
+        XCTAssertFalse(filter.contains("assembledWaitingRows("),
+                       "rows are assembled before the bar knows any card is waiting — every record "
+                           + "in the conversation would be placed again on every update")
+        let placing = try section(console, from: "guard !asking.isEmpty else { return [] }",
                                   to: "var waitingBelow: WaitingBelow? {")
-        XCTAssertTrue(placing.contains("flowIndex(of: entry.card, clocks: &clocks)"),
-                      "the waiting cards share one read of the rows' clocks")
+        XCTAssertTrue(placing.contains("assembledWaitingRows()"),
+                      "waiting cards are ordered against assembled [TranscriptRow] indices")
+        XCTAssertTrue(placing.contains("NeedsYouLogic.orderBelowRows(candidates, rowIndices: rowIndices"),
+                      "unrendered cards are omitted and ties break by moment before delivery offset")
     }
 
     // MARK: the card is honest
@@ -205,7 +207,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
         XCTAssertTrue(handoff.contains("console.startOwnerItemReply(row, isPause: isPause)"),
                       "the press must hand the reply to the composer with the row it was drawn for; "
                           + "without the row there is no item to talk about")
-        XCTAssertTrue(handoff.contains("Text(Approvals.chatAction).approvalActionLabel()"),
+        XCTAssertTrue(handoff.contains("Text(l10n.t(OrbitL10n.Sessions.ownerRequestChat)).approvalActionLabel()"),
                       "and it wears the word every other composer handoff wears")
         XCTAssertTrue(handoff.contains(".buttonStyle(.bordered)"),
                       "the handoff is the secondary control, beside the one write")
@@ -227,7 +229,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
     /// be the second rendering of one fact the browser's own head comment warns about.
     func testTheCardDrawsTheFactBlockFromTheRowsAndNotFromTheSentence() throws {
         let card = try card()
-        XCTAssertTrue(card.contains("switch ExceptionCards.facts(row, review: Self.drawsReview)"),
+        XCTAssertTrue(card.contains("switch ExceptionCards.facts(row, review: Self.drawsReview, l10n: l10n)"),
                       "the block is the model's rows, chosen by the payload")
         XCTAssertTrue(card.contains("case .rows(let block):") && card.contains("ForEach(block.rows"),
                       "a payload this build reads draws its rows")
@@ -255,9 +257,9 @@ final class ExceptionCardsWiringTests: XCTestCase {
     /// neither, so the browser's own words cannot be paraphrased on the way to the screen.
     func testTheCardSaysWhatHasToHappenNextAndEveryDoorSaysWhatItDoes() throws {
         let card = try card()
-        XCTAssertTrue(card.contains("Text(ExceptionCards.requiredAction(row))"),
+        XCTAssertTrue(card.contains("Text(ExceptionCards.requiredAction(row, l10n: l10n))"),
                       "the decision block opens on the model's own sentence")
-        XCTAssertTrue(card.contains("if let fixing = ExceptionCards.handledByLine(row)"),
+        XCTAssertTrue(card.contains("if let fixing = ExceptionCards.handledByLine(row, l10n: l10n)"),
                       "and names the tasks already filed as this item's fixes, when there are any")
         XCTAssertTrue(card.contains("nextBlock(row)") && card.contains("factBlock(row)"),
                       "the decision comes before the facts — the browser's own reading order")
@@ -300,7 +302,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
                       "and the press re-reads the item list, where the rerun shows itself")
         XCTAssertTrue(doors.contains("statusMessage = \"\\(headline) — "),
                       "a refusal says so, in the browser's own headline for whichever door failed")
-        XCTAssertTrue(doors.contains("ExceptionCards.notRunAgain"),
+        XCTAssertTrue(doors.contains("cardWords.notRunAgain"),
                       "the run-again refusal wears its own headline, which is the third door")
     }
 
@@ -308,7 +310,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
     /// nothing here decides WHICH presses exist or which of them leads.
     func testThePressesComeFromTheModelInItsOwnWeights() throws {
         let card = try card()
-        XCTAssertTrue(card.contains("ExceptionCards.presses(row, mergeCard: console.mergeCardPromotionID)"),
+        XCTAssertTrue(card.contains("ExceptionCards.presses(row, mergeCard: console.mergeCardPromotionID, l10n: l10n)"),
                       "the doors and their order are `ExceptionCards.presses` — the browser's own "
                           + "rule, told the one thing only this console knows, so the two cards "
                           + "cannot disagree about what leads")
@@ -342,14 +344,14 @@ final class ExceptionCardsWiringTests: XCTestCase {
                               to: "/// The washed panel what has to happen next")
         XCTAssertTrue(row.contains("markHandledButton()"),
                       "and it comes after the handoff, at the end of the action row")
-        XCTAssertTrue(row.contains("doorRow(ExceptionCards.markHandledConsequence)"),
+        XCTAssertTrue(row.contains("doorRow(cardWords.markHandledConsequence)"),
                       "drawn as a DOOR like every other one here: the browser gives it the same one "
                           + "line of consequence, and a quiet link with no line is the one control on "
                           + "the card that would say nothing about what it ends")
 
         let button = try section(card, from: "private func markHandledButton() -> some View {",
                                  to: "/// The reason the ending requires,")
-        XCTAssertTrue(button.contains("Text(ExceptionCards.markHandled)"),
+        XCTAssertTrue(button.contains("Text(cardWords.markHandled)"),
                       "it wears the browser's own word")
         XCTAssertTrue(button.contains(".buttonStyle(.plain)"),
                       "drawn in the quiet weight, not as a third button (方案 B)")
@@ -367,10 +369,10 @@ final class ExceptionCardsWiringTests: XCTestCase {
         let card = try card()
         let panel = try section(card, from: "private func markHandledPanel() -> some View {",
                                 to: "/// The ending holds the same line the door does")
-        XCTAssertTrue(panel.contains("Text(ExceptionCards.markHandledTitle)")
-                      && panel.contains("Text(ExceptionCards.markHandledBody)"),
+        XCTAssertTrue(panel.contains("Text(cardWords.markHandledTitle)")
+                      && panel.contains("Text(cardWords.markHandledBody)"),
                       "the dialog's two sentences are the browser's, through the model")
-        XCTAssertTrue(panel.contains("TextField(ExceptionCards.markHandledReason"),
+        XCTAssertTrue(panel.contains("TextField(cardWords.markHandledReason"),
                       "and it asks for what the browser's dialog asks for")
         XCTAssertTrue(panel.contains(".disabled(sending || ExceptionCards.markHandledRequest(reason) == nil)"),
                       "empty is not a press: the confirm waits for a reason, which is the door's own rule")
@@ -402,7 +404,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
                       "and the press goes through the console, which owns the credential")
         XCTAssertTrue(submit.contains("case .open(let row) = standing"),
                       "re-read against the standing it was drawn from, like every other press here")
-        XCTAssertTrue(card.contains("TextField(ExceptionCards.markHandledReason"),
+        XCTAssertTrue(card.contains("TextField(cardWords.markHandledReason"),
                       "the field asks for what the browser's dialog asks for")
 
         let doors = try section(try source(Self.consolePath),
@@ -415,7 +417,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
                       "the ending is `POST /projects/:id/open-items/:itemId/resolve`")
         XCTAssertTrue(doors.contains("await refreshRulerQuestions(force: true)"),
                       "and it re-reads the item list the card is derived from")
-        XCTAssertTrue(doors.contains("statusMessage = \"\\(ExceptionCards.notMarkedHandled)"),
+        XCTAssertTrue(doors.contains("statusMessage = \"\\(cardWords.notMarkedHandled)"),
                       "a refused ending says so, in the browser's own headline")
     }
 
@@ -472,7 +474,7 @@ final class ExceptionCardsWiringTests: XCTestCase {
                       "it re-reads the item list the card is derived from, so the card cannot keep "
                           + "offering a press it has already made")
         // A refusal is drawn where the press was made, in the notice the rest of the app uses.
-        XCTAssertTrue(doors.contains("statusMessage = \"\\(ExceptionCards.notResumed)"),
+        XCTAssertTrue(doors.contains("statusMessage = \"\\(cardWords.notResumed)"),
                       "a refused resume says so, in the browser's own headline")
     }
 }

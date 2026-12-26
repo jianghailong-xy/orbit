@@ -262,63 +262,68 @@ final class WikiHealthCopyParityTests: XCTestCase {
 
     // MARK: the web's declarations
 
-    /// Every word the line says is the web's own declaration, looked up where `lib/wikiHealth.ts` makes it.
+    /// Every word the line says is backed by the same shared catalog key in both en and zh-Hans.
     func testEveryWordIsTheWebsDeclaration() throws {
         let lib = try web(Self.lib)
-        let constants: [(String, String)] = [
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let re = try NSRegularExpression(pattern: #"export const (\w+) = enT\('([a-zA-Z0-9_.]+)'\);"#)
+        var webKeys: [String: String] = [:]
+        for m in re.matches(in: lib, range: NSRange(lib.startIndex..., in: lib)) {
+            webKeys[String(lib[Range(m.range(at: 1), in: lib)!])] = String(lib[Range(m.range(at: 2), in: lib)!])
+        }
+        let constants: [(String, (OrbitL10n) -> String)] = [
             ("WIKI_MAINTENANCE_OFF", WikiHealthCopy.maintenanceOff),
             ("WIKI_MAINTENANCE_SET_UP", WikiHealthCopy.setUp),
             ("WIKI_MAINTENANCE_ON", WikiHealthCopy.maintenanceOn),
             ("WIKI_MAINTENANCE_BEHIND", WikiHealthCopy.maintenanceBehind),
             ("WIKI_DAILY_LIMIT_REACHED", WikiHealthCopy.dailyLimitReached),
             ("WIKI_REVIEW_QUEUE_FULL", WikiHealthCopy.reviewQueueFull),
+            ("WIKI_REPO_FOLDER", WikiHealthCopy.repoFolder),
+            ("WIKI_REPO_FOLDER_SHORT", WikiHealthCopy.repoFolderShort),
+            ("WIKI_REPO_PAUSED", WikiHealthCopy.repoPaused),
+            ("WIKI_REPO_WRONG_SHORT", WikiHealthCopy.repoWrongShort),
+            ("WIKI_REPO_FIX", WikiHealthCopy.repoFix),
+            ("WIKI_REPO_COMMIT_ANCHORS", WikiHealthCopy.repoCommitAnchors),
         ]
-        for (name, value) in constants {
-            XCTAssertTrue(lib.contains("export const \(name) = '\(value)';"),
-                          "\(name) drifted: \(Self.lib) no longer declares it as \(value.debugDescription)")
+        for (name, fn) in constants {
+            let key = try XCTUnwrap(webKeys[name], "\(name) is not declared via enT(...) in \(Self.lib)")
+            XCTAssertEqual(fn(en), en.t(key), "\(name) en mismatch for \(key)")
+            XCTAssertEqual(fn(zh), zh.t(key), "\(name) zh-Hans mismatch for \(key)")
+            XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans for \(key)")
         }
-        // The templates, each the web's arrow with its argument where Swift interpolates it.
-        let templates: [(String, String, String)] = [
-            ("wikiMaintained", "(ago: string): string => `Maintained ${ago}`", WikiHealthCopy.maintained("{}")),
-            ("wikiMaintainingNow", "(ago: string): string => `Maintaining now · started ${ago}`", WikiHealthCopy.maintainingNow("{}")),
-            ("wikiToCatchUp", "(count: number): string => `${wikiCount(count)} to catch up`", WikiHealthCopy.toCatchUp(1_234)),
-            ("wikiBehindBy", "(count: number, lag: string): string => `${wikiCount(count)} to catch up, oldest ${lag}`",
-             WikiHealthCopy.behindBy(1_234, lag: "{}")),
-            ("wikiLastRun", "(ago: string): string => `last run ${ago}`", WikiHealthCopy.lastRun("{}")),
-            ("wikiLastSuccess", "(ago: string): string => `last success ${ago}`", WikiHealthCopy.lastSuccess("{}")),
-        ]
-        for (name, arrow, said) in templates {
-            XCTAssertTrue(lib.contains("export const \(name) = \(arrow);"), "\(name) drifted in \(Self.lib)")
-            let body = arrow.components(separatedBy: "=> `").last!.dropLast()
-            let expected = body
-                .replacingOccurrences(of: "${ago}", with: "{}")
-                .replacingOccurrences(of: "${lag}", with: "{}")
-                .replacingOccurrences(of: "${wikiCount(count)}", with: "1,234")
-            XCTAssertEqual(said, expected, "\(name) says what the web says")
+        for key in [
+            OrbitL10n.Wiki.maintained,
+            OrbitL10n.Wiki.maintainingNow,
+            OrbitL10n.Wiki.toCatchUp,
+            OrbitL10n.Wiki.behindBy,
+            OrbitL10n.Wiki.lastRun,
+            OrbitL10n.Wiki.lastSuccess,
+            OrbitL10n.Wiki.maintenanceFailed,
+            OrbitL10n.Wiki.repoPausedDetail,
+            OrbitL10n.Wiki.repoFolderHintDetail,
+            OrbitL10n.Wiki.repoFolderHint,
+        ] {
+            XCTAssertTrue(lib.contains("'\(key)'"), "\(Self.lib) no longer references \(key)")
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "zh-Hans missing for \(key)")
         }
-        XCTAssertTrue(lib.contains("count === 1 ? 'Maintenance failed' : `Maintenance failed ${count} times`"))
+        XCTAssertEqual(WikiHealthCopy.maintained("{}"), "Maintained {}")
+        XCTAssertEqual(WikiHealthCopy.maintainingNow("{}"), "Maintaining now · started {}")
+        XCTAssertEqual(WikiHealthCopy.toCatchUp(1_234), "1,234 to catch up")
+        XCTAssertEqual(WikiHealthCopy.behindBy(1_234, lag: "{}"), "1,234 to catch up, oldest {}")
+        XCTAssertEqual(WikiHealthCopy.lastRun("{}"), "last run {}")
+        XCTAssertEqual(WikiHealthCopy.lastSuccess("{}"), "last success {}")
         XCTAssertEqual(WikiHealthCopy.failed(1), "Maintenance failed")
         XCTAssertEqual(WikiHealthCopy.failed(3), "Maintenance failed 3 times")
-        // The repository's part (design §7.2): its words and its two templates.
-        for (name, value) in [("WIKI_REPO_FOLDER", WikiHealthCopy.repoFolder), ("WIKI_REPO_FOLDER_SHORT", WikiHealthCopy.repoFolderShort),
-                              ("WIKI_REPO_PAUSED", WikiHealthCopy.repoPaused), ("WIKI_REPO_WRONG_SHORT", WikiHealthCopy.repoWrongShort),
-                              ("WIKI_REPO_FIX", WikiHealthCopy.repoFix), ("WIKI_REPO_COMMIT_ANCHORS", WikiHealthCopy.repoCommitAnchors)] {
-            XCTAssertTrue(lib.contains("export const \(name) = '\(value)';"),
-                          "\(name) drifted: \(Self.lib) no longer declares it as \(value.debugDescription)")
-        }
-        XCTAssertTrue(lib.contains("export const wikiRepoPaused = (detail: string): string => `${WIKI_REPO_PAUSED}: ${detail}`;"),
-                      "wikiRepoPaused drifted in \(Self.lib)")
+        XCTAssertNotEqual(WikiHealthCopy.failed(3, l10n: zh), WikiHealthCopy.failed(3))
         XCTAssertEqual(WikiHealthCopy.repoPaused("{}"), "Code checks paused: {}")
-        XCTAssertTrue(lib.contains("export const wikiRepoFolderHint = (detail: string | null | undefined): string => "
-                                   + "detail ? `${WIKI_REPO_COMMIT_ANCHORS}: ${detail}.` : `${WIKI_REPO_COMMIT_ANCHORS}.`;"),
-                      "wikiRepoFolderHint drifted in \(Self.lib)")
         XCTAssertEqual(WikiHealthCopy.repoFolderHint("{}"), "Commit anchors are not checked: {}.")
         XCTAssertEqual(WikiHealthCopy.repoFolderHint(nil), "Commit anchors are not checked.")
         XCTAssertEqual(WikiHealthCopy.repoFolderHint(""), "Commit anchors are not checked.")
         // The server's reason gives way to the repository's part said for the same reason.
-        XCTAssertTrue(lib.contains("if (wikiRepoParts(health, false).length > 0 && repo.reason === repo.look) return null;"))
-        // View run is the run page's own word, already the web's (`WIKI_VIEW_RUN`).
-        XCTAssertTrue(lib.contains("import { WIKI_VIEW_RUN } from './wikiReviewMode';"))
+        XCTAssertTrue(lib.contains("if (wikiRepoParts(health, false, t).length > 0 && repo.reason === repo.look) return null;"))
+        // View run is the run page's own word, already the web's (`wiki.viewRun`).
+        XCTAssertTrue(lib.contains("'\(OrbitL10n.Wiki.viewRun)'"))
         XCTAssertEqual(WikiModeCopy.viewRun, "View run")
     }
 
@@ -378,9 +383,9 @@ final class WikiHealthCopyParityTests: XCTestCase {
                     "View run opens a server run's log, else the run's session")
 
         let logic = try swift(Self.kit + "App/WikiLogic.swift")
-        let parts = try slice(logic, from: "public func statusParts(now: Date, narrow: Bool = false) -> [WikiStatusPart] {", to: "return parts")
-        assertOrder(parts, ["let count = health?.entries ?? entries.count", "WikiCopy.entryNoun(count)",
-                            "WikiCopy.anchorsVerified(", "WikiHealthLogic.parts(health, now: now, narrow: narrow)"],
+        let parts = try slice(logic, from: "public func statusParts(now: Date, narrow: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> [WikiStatusPart] {", to: "return parts")
+        assertOrder(parts, ["let count = health?.entries ?? entries.count", "WikiCopy.entryNoun(count, l10n: l10n)",
+                            "WikiCopy.anchorsVerified(", "WikiHealthLogic.parts(health, now: now, narrow: narrow, l10n: l10n)"],
                     "the native line's parts")
 
         // The line is Activity's now (design §12.3.2): the home says what the space holds instead.
@@ -388,7 +393,7 @@ final class WikiHealthCopyParityTests: XCTestCase {
         let line = try slice(activity, from: "private var statusLine: some View {", to: "private struct WikiActivityBannerRow: View {")
         // A phone says the repository's short words; a Mac the whole sentence, the folder's cost as the line's help.
         assertOrder(line, ["#if os(iOS)", "let narrow = true", "#else", "let narrow = false", "#endif",
-                           "let parts = content.statusParts(now: now, narrow: narrow)", "Text(wikiStatusText(parts))",
+                           "let parts = content.statusParts(now: now, narrow: narrow, l10n: l10n)", "Text(wikiStatusText(parts))",
                            ".help(parts.compactMap(\\.hint).joined(separator: \" \"))"], "the native line's width")
         assertOrder(line, ["case wikiStatusSettingsURL:", "actions.openSettings()", "case wikiStatusRunURL:",
                            "content.health?.maintenance.lastRun?.jobId", "actions.openJob(job)",

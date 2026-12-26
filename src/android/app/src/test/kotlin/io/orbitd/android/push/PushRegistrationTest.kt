@@ -1,6 +1,7 @@
 package io.orbitd.android.push
 
 import io.orbitd.android.core.auth.*
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.net.*
 import io.orbitd.android.core.protocol.Wire
 import java.io.IOException
@@ -70,6 +71,38 @@ class PushRegistrationTest {
             assertEquals(token, removal["token"]!!.jsonPrimitive.content)
             assertEquals("android", removal["platform"]!!.jsonPrimitive.content)
         }
+    }
+
+    @Test fun localeChangePatchesExistingBindingWithoutRotation() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val key = UUID.randomUUID().toString()
+        val calls = mutableListOf<HttpRequest>()
+        val session = session(HttpTransport { request ->
+            when (request.api.path) {
+                listOf("auth", "login") -> response(login)
+                listOf("push", "register") -> { calls += request; response(registered(key)) }
+                else -> { calls += request; response("{\"ok\":true}") }
+            }
+        }, dispatcher)
+        session.login(address, "fixture@example.test", "password")
+        var language = UiLanguage.EN
+        var cleared = 0
+        val storage = PushStorage(temporary.newFolder())
+        val registration = PushRegistration(session, storage, "io.orbitd.android.debug", { cleared++ }, dispatcher, locale = { language })
+        registration.updateToken(token)
+        val clearsBefore = cleared
+        language = UiLanguage.ZH_HANS
+        registration.updateLocale()
+        registration.updateLocale()
+        registration.ensureRegistered()
+        assertEquals(listOf(listOf("push", "register"), listOf("push", "locale")), calls.map { it.api.path })
+        assertEquals(HttpMethod.PATCH, calls.last().api.method)
+        val body = Wire.json.parseToJsonElement(calls.last().api.body!!.decodeToString()).jsonObject
+        assertEquals(key, body["registrationKey"]!!.jsonPrimitive.content)
+        assertEquals("zh-Hans", body["locale"]!!.jsonPrimitive.content)
+        assertTrue(registration.accepts(key))
+        assertEquals(key, storage.binding()!!.registrationKey)
+        assertEquals(clearsBefore, cleared)
     }
 
     @Test fun refreshSerializesRequestsPreservesInstallationAndInvalidatesOldKey() = runTest {

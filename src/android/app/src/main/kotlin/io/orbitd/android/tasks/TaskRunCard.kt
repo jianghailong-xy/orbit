@@ -1,6 +1,10 @@
 package io.orbitd.android.tasks
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.*
 import java.time.Instant
@@ -12,13 +16,19 @@ import java.time.Instant
 
 /** Why a task's run ended the way it did, as the status pill says it: `Failed · check exited 1`. */
 sealed interface TaskStatusReason {
-    val text: String
-    data class CheckExited(val exitCode: Int) : TaskStatusReason { override val text get() = "check exited $exitCode" }
-    data object RunStopped : TaskStatusReason { override val text = "run stopped" }
-    data object RunInterrupted : TaskStatusReason { override val text = "run interrupted" }
-    data object OverBudget : TaskStatusReason { override val text = "over budget" }
-    data object RunnerLost : TaskStatusReason { override val text = "runner lost" }
-    data object RunFailed : TaskStatusReason { override val text = "run failed" }
+    /** The shared table's key (`TASK_STATUS_REASON_COPY`). */
+    val key: String
+    val text: String get() = text(ENGLISH_TASK_WORDS)
+    fun text(l10n: OrbitL10n): String = l10n.t(key)
+    data class CheckExited(val exitCode: Int) : TaskStatusReason {
+        override val key get() = Projects.taskReasonCheckExited
+        override fun text(l10n: OrbitL10n) = l10n.t(key, mapOf("code" to "$exitCode"))
+    }
+    data object RunStopped : TaskStatusReason { override val key = Projects.taskReasonRunStopped }
+    data object RunInterrupted : TaskStatusReason { override val key = Projects.taskReasonRunInterrupted }
+    data object OverBudget : TaskStatusReason { override val key = Projects.taskReasonOverBudget }
+    data object RunnerLost : TaskStatusReason { override val key = Projects.taskReasonRunnerLost }
+    data object RunFailed : TaskStatusReason { override val key = Projects.taskReasonRunFailed }
 
     companion object {
         /** What the runner reports for a command that returned no code of its own. */
@@ -49,52 +59,60 @@ sealed interface TaskStatusReason {
     }
 }
 
-/** The card's words, the web column's. */
-object TaskRunCardCopy {
-    const val KICKER = "Task"
-    const val FAILED = "Failed"
-    const val NEEDS_YOU = "Needs you"
-    fun needsYouEvidence(revision: String) = "Needs you · evidence r$revision"
-    const val REVIEW_THE_EVIDENCE = "Review the evidence"
-    const val ACCEPT = "Accept"
-    const val SEND_BACK = "Send back"
-    const val DELIVERED = "Delivered"
-    fun evidenceAccepted(revision: String, time: String) = "Evidence r$revision accepted · $time"
-    fun checkExited(code: Int, time: String) = "Check exited $code · $time"
-    const val DONE = "Done"
-    const val WHY_IT_FAILED = "Why it failed"
-    fun round(exit: Int?, expected: Int, time: String) = "Acceptance check · exit ${exit?.toString() ?: "none"}, expected $expected · $time"
-    const val OUTPUT = "Output"
-    const val PRINTED_NOTHING = "It printed nothing."
-    fun latestNote(author: String, day: String) = "Latest note ($author, $day): "
-    const val READ = "Read"
-    const val SHOW_LESS = "Show less"
-    const val RERUN_THE_CHECK = "Re-run the check"
-    const val RETRY_THE_TASK = "Retry the task"
-    const val CLOSE_AS_NOT_NEEDED = "Close as not needed"
-    const val BRANCH = "Branch"
-    fun versus(main: String) = "vs $main"
-    fun inMain(main: String) = "In $main"
-    fun ahead(count: Int) = "$count ahead"
-    const val LEFT = "Left"
-    fun more(count: Int) = "$count more"
-    const val LANDING = "Landing"
-    fun mergedInto(target: String) = "Merged into $target"
-    const val NOT_LANDED = "Not landed"
-    const val AFTER_YOU_ACCEPT = "After you accept"
-    const val AFTER_ITS_DONE = "After it's done"
-    const val DONE_MEANS = "Done means"
-    const val CRITERIA_TEXT_BRIEF = "Criteria text · Brief"
-    const val SHOW = "Show"
-    const val HIDE = "Hide"
-    const val RUNS = "Runs"
-    fun run(number: Int) = "Run $number"
-    const val THIS_CONVERSATION = "this conversation"
-    const val EDIT = "Edit"
-    fun activity(count: Int) = "Activity · $count"
-    fun filedFrom(title: String) = " · Filed from $title"
-    const val UNTITLED_SESSION = "Untitled session"
+/** The card's words, the web column's, in [l10n]'s language; [TaskRunCardCopy] is the English set. */
+open class TaskRunCardWords(val l10n: OrbitL10n = ENGLISH_TASK_WORDS) {
+    private fun t(key: String, vararg args: Pair<String, Any>) = l10n.t(key, args.toMap())
+    val KICKER get() = t(Sessions.ownerRequestTask)
+    val FAILED get() = t(Common.statusFailed)
+    /** `Failed · check exited 1`. */
+    fun failed(reason: String) = t(Projects.taskPillFailed, "reason" to reason)
+    val NEEDS_YOU get() = t(Common.needsYou)
+    fun needsYouEvidence(revision: String) = t(Projects.taskPillNeedsYouEvidence, "revision" to revision)
+    val REVIEW_THE_EVIDENCE get() = t(Projects.taskReviewEvidence)
+    val ACCEPT get() = t(Sessions.approvalAccept)
+    val SEND_BACK get() = t(Projects.evidenceDecisionSendBack)
+    val DELIVERED get() = t(Projects.taskDelivered)
+    fun evidenceAccepted(revision: String, time: String) = t(Projects.taskEvidenceAcceptedAt, "revision" to revision, "time" to time)
+    fun checkExited(code: Int, time: String) = t(Projects.taskCheckExitedAt, "code" to "$code", "time" to time)
+    val DONE get() = t(Common.statusDone)
+    val WHY_IT_FAILED get() = t(Projects.taskWhyFailed)
+    fun round(exit: Int?, expected: Int, time: String) =
+        t(Projects.taskRound, "code" to (exit?.toString() ?: t(Projects.taskRoundNone)), "expected" to "$expected", "time" to time)
+    val OUTPUT get() = t(Sessions.transcriptOutput)
+    val PRINTED_NOTHING get() = t(Projects.taskRoundNoOutput)
+    fun latestNote(author: String, day: String) = t(Projects.taskLatestNote, "author" to author, "date" to day)
+    val READ get() = t(Projects.taskReadNote)
+    val SHOW_LESS get() = t(Common.showLess)
+    val RERUN_THE_CHECK get() = t(Projects.taskRerunCheck)
+    val RETRY_THE_TASK get() = t(Projects.taskRetry)
+    val CLOSE_AS_NOT_NEEDED get() = t(Projects.taskCloseNotNeeded)
+    val BRANCH get() = t(Sessions.approvalMergeBranch)
+    fun versus(main: String) = t(Projects.taskVsMain, "branch" to main)
+    fun inMain(main: String) = t(Projects.taskInMain, "branch" to main)
+    fun ahead(count: Int) = t(Projects.taskAhead, "count" to "$count")
+    val LEFT get() = t(Projects.taskCommitsLeft)
+    fun more(count: Int) = t(Projects.taskMoreCommits, "count" to "$count")
+    val LANDING get() = t(Sessions.projectJobLanding)
+    fun mergedInto(target: String) = t(Projects.taskMergedInto, "branch" to target)
+    val NOT_LANDED get() = t(Projects.taskNotLanded)
+    val AFTER_YOU_ACCEPT get() = t(Projects.taskLandsAfterAccept)
+    val AFTER_ITS_DONE get() = t(Projects.taskLandsAfterDone)
+    val DONE_MEANS get() = t(Projects.taskDoneMeans)
+    val CRITERIA_TEXT_BRIEF get() = t(Projects.taskCriteriaAndBrief)
+    val SHOW get() = t(Sessions.optimizerShow)
+    val HIDE get() = t(Sessions.optimizerHide)
+    val RUNS get() = t(Projects.taskRuns)
+    fun run(number: Int) = t(Projects.taskRunNumber, "number" to "$number")
+    /** ` · this conversation`, after the run it was opened over. */
+    val HERE_SUFFIX get() = t(Projects.taskHereSuffix)
+    val EDIT get() = t(Common.edit)
+    fun activity(count: Int) = t(Projects.taskActivityCount, "count" to "$count")
+    fun activityFiledFrom(count: Int, title: String) = t(Projects.taskActivityFiledFrom, "count" to "$count", "session" to title)
+    val UNTITLED_SESSION get() = t(Sessions.listUntitled)
+    val OPEN_FULL_PAGE get() = t(Projects.taskOpenFullPage)
 }
+
+object TaskRunCardCopy : TaskRunCardWords()
 
 /** Which state block the card draws first (`compactTaskState`). */
 enum class TaskRunCardState { FAILED, RUNNING, NEEDS_YOU, DONE }
@@ -137,13 +155,16 @@ object TaskRunCardLogic {
 
     /** The status pill, carrying its reason: `Failed · check exited 1`, `Needs you · evidence r1`, or the page's own pill.
      * Needs you draws amber, a queued pill's colour. */
-    fun pill(task: JsonObject, state: TaskRunCardState?, run: JsonObject?, evidenceRevision: String?, now: Instant = Instant.now()): TaskPill =
-        when (state) {
+    fun pill(task: JsonObject, state: TaskRunCardState?, run: JsonObject?, evidenceRevision: String?, now: Instant = Instant.now(),
+        l10n: OrbitL10n = ENGLISH_TASK_WORDS): TaskPill {
+        val words = TaskRunCardWords(l10n)
+        return when (state) {
             TaskRunCardState.FAILED -> TaskPill(PillKind.FAILED,
-                listOfNotNull(TaskRunCardCopy.FAILED, TaskStatusReason.failure(run)?.text).joinToString(" · "))
-            TaskRunCardState.NEEDS_YOU -> TaskPill(PillKind.QUEUED, evidenceRevision?.let(TaskRunCardCopy::needsYouEvidence) ?: TaskRunCardCopy.NEEDS_YOU)
-            else -> TaskDetailLogic.headPill(task, now)
+                TaskStatusReason.failure(run)?.text(l10n)?.let(words::failed) ?: words.FAILED)
+            TaskRunCardState.NEEDS_YOU -> TaskPill(PillKind.QUEUED, evidenceRevision?.let(words::needsYouEvidence) ?: words.NEEDS_YOU)
+            else -> TaskDetailLogic.headPill(task, now, l10n)
         }
+    }
 
     /** The line beside the pill: the run's date. A running task's pill already carries its elapsed time. */
     fun meta(state: TaskRunCardState?, run: JsonObject?, day: (String?) -> String?): String? =
@@ -187,18 +208,25 @@ object TaskRunCardLogic {
     }
 
     /** The Branch block's Landing line: the landing's own badge, a merge the conversation made, or what landing waits on. */
-    fun landingLine(landing: String?, mergeStatus: String?, mergeTarget: String?, main: String, state: TaskRunCardState?): String = when {
-        landing != null -> landing
-        mergeStatus == "merged" -> TaskRunCardCopy.mergedInto(mergeTarget ?: main)
-        state == TaskRunCardState.DONE || state == TaskRunCardState.FAILED -> TaskRunCardCopy.NOT_LANDED
-        state == TaskRunCardState.NEEDS_YOU -> TaskRunCardCopy.AFTER_YOU_ACCEPT
-        else -> TaskRunCardCopy.AFTER_ITS_DONE
+    fun landingLine(landing: String?, mergeStatus: String?, mergeTarget: String?, main: String, state: TaskRunCardState?,
+        l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+        val words = TaskRunCardWords(l10n)
+        return when {
+            landing != null -> landing
+            mergeStatus == "merged" -> words.mergedInto(mergeTarget ?: main)
+            state == TaskRunCardState.DONE || state == TaskRunCardState.FAILED -> words.NOT_LANDED
+            state == TaskRunCardState.NEEDS_YOU -> words.AFTER_YOU_ACCEPT
+            else -> words.AFTER_ITS_DONE
+        }
     }
 
     /** The first line of a comment, for the Why it failed note. */
     fun firstLine(body: String): String = body.split("\n").map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
 
     /** The Activity line: how many entries, and the conversation the task was filed from. */
-    fun activityLine(count: Int, filedFrom: JsonObject?): String =
-        TaskRunCardCopy.activity(count) + (filedFrom?.let { TaskRunCardCopy.filedFrom(it.text("title")?.takeIf(String::isNotEmpty) ?: TaskRunCardCopy.UNTITLED_SESSION) } ?: "")
+    fun activityLine(count: Int, filedFrom: JsonObject?, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+        val words = TaskRunCardWords(l10n)
+        return filedFrom?.let { words.activityFiledFrom(count, it.text("title")?.takeIf(String::isNotEmpty) ?: words.UNTITLED_SESSION) }
+            ?: words.activity(count)
+    }
 }

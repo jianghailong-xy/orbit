@@ -95,21 +95,29 @@ public enum SessionRecordLink {
         return nil
     }
 
-    /// The record a URL's query names, in its public spelling, or nil when it names none or names
-    /// something that is not an id — a malformed link opens the session at its latest message.
+    /// The record, timeline marker id (`<kind>:<refId>`), or ISO 8601 timestamp a URL's query
+    /// names, or nil when it names none or names an invalid token — a malformed link opens the
+    /// session at its latest message.
     public static func record(in url: URL) -> String? {
         guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               let raw = items.first(where: { $0.name == parameter })?.value?
                   .trimmingCharacters(in: .whitespaces),
-              !raw.isEmpty, PublicID.toUUID(raw) != nil else { return nil }
-        return PublicID.toPublic(raw)
+              !raw.isEmpty else { return nil }
+        if PublicID.toUUID(raw) != nil {
+            return PublicID.toPublic(raw)
+        }
+        if TimelineMarker.parseID(raw) != nil || TimelineMarker.isIsoTimestamp(raw) {
+            return raw
+        }
+        return nil
     }
 
-    /// `orbit://session/<id>?at=<record>`, both ids in their public spelling.
+    /// `orbit://session/<id>?at=<record|markerId|timestamp>`.
     public static func url(session: String, record: String) -> URL {
         var components = URLComponents(url: DeepLink.url(for: .session(PublicID.toPublic(session))),
                                        resolvingAgainstBaseURL: false)!
-        components.queryItems = [URLQueryItem(name: parameter, value: PublicID.toPublic(record))]
+        let normalized = PublicID.toUUID(record) != nil ? PublicID.toPublic(record) : record
+        components.queryItems = [URLQueryItem(name: parameter, value: normalized)]
         return components.url!
     }
 }

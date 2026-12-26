@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShareLink } from '../api';
+import previewPayloads from '../test/sandboxPreviewPayloads.json';
 
 /**
  * Settings → Shared links (docs/share-links-design.md §3, §8; mocks 06-manage-and-entry, 13-row-buttons), in a real
@@ -404,5 +405,34 @@ describe('Settings → Shared links', { timeout: 60_000 }, () => {
     );
     await click(again, 'Share again');
     expect(putShareLink).toHaveBeenCalledWith('SESSION', EXPIRED.root.id, { include: EXPIRED.include });
+  });
+
+  it('Active: includes public previews returned by ?kind=...,PREVIEW and turns them off', async () => {
+    const previewLink = previewPayloads.shareLinksWithPreview.links[0] as unknown as ShareLink;
+    serve([previewLink]);
+    await open();
+
+    expect(rows()).toEqual([
+      {
+        title: previewLink.root.title,
+        where: 'Preview · Port 8080',
+        chips: ['Port 8080'],
+        updates: expect.stringMatching(/^Live · until /),
+        actions: ['Copy link', '⋯'],
+        opens: false,
+      },
+    ]);
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await click(page().querySelector('.shared-link-actions button[aria-label="Copy link"]'), 'Copy link');
+    expect(writeText).toHaveBeenCalledWith(previewLink.root.url);
+    expect(toast.success).toHaveBeenCalledWith('Link copied');
+
+    await pressMenu(previewLink.root.title, 'Turn off…');
+    await click(
+      [...document.body.querySelectorAll('.orbit-popconfirm button')].find((b) => b.textContent === 'Turn off') ?? null,
+      'Turn off',
+    );
+    expect(turnOffShareLinks).toHaveBeenCalledWith([previewLink.id]);
   });
 });

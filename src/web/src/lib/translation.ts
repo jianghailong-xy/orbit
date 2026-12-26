@@ -6,51 +6,67 @@ import {
   isTranslationFailureReason,
   isTranslationLanguage,
   TRANSLATION_FAILED_CODE,
-  TRANSLATION_LANGUAGE_NAMES,
+  t as englishT,
+  translationLanguageName,
+  translationLanguageShortName,
   type ApprovalTranslation,
+  type createTranslator,
+  type MessageKey,
   type ReplyTranslation,
   type TranslationEventPayload,
   type TranslationFailureReason,
   type TranslationLanguage,
   type TurnTranslation,
-  TRANSLATION_UNAVAILABLE_TAG,
   type ProjectTextTranslation,
 } from '@orbit/shared';
 import { useEffect, useState } from 'react';
 import type { Me } from './queries';
 
-/** The copy every client shows, kept identical across Web, iOS/macOS and Android. */
-export const TRANSLATION_COPY = {
-  translated: 'Translated',
-  showOriginal: 'Show original',
-  hideOriginal: 'Hide original',
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
+/** The catalog keys of the conversation's translation words: the same `sessions.translation*` keys
+ *  OrbitKit's `TranslationCopy.Words` and Android's `TranslationCopy` read. */
+export const TRANSLATION_COPY_KEYS = {
+  translated: 'sessions.translationTranslated',
+  showOriginal: 'sessions.translationShowOriginal',
+  hideOriginal: 'sessions.translationHideOriginal',
   // Not "Show original": that one swaps the translation for the original.
-  showBoth: 'Show both',
+  showBoth: 'sessions.translationShowBoth',
   // Its mirror with both languages on: leaves one reply's original alone (docs/mocks/translation-original-only).
-  hideTranslation: 'Hide translation',
-  showTranslation: 'Show translation',
-  original: 'Original',
-  translating: 'Translating…',
-  sendFailed: "Couldn't translate, so it wasn't sent",
-  retry: 'Retry',
-  sendAsWritten: 'Send as written',
-  cancel: 'Cancel',
-  replyPending: 'Translates when the reply is done',
-  replyFailed: "Couldn't translate this reply",
-  // "Show both languages" (docs/mocks/session-translation/02-bilingual.png).
-  sentToAgent: 'Sent to the agent in',
-  show: 'Show',
-  lines: 'lines',
-} as const;
+  hideTranslation: 'sessions.translationHideTranslation',
+  showTranslation: 'sessions.translationShowTranslation',
+  original: 'sessions.translationOriginal',
+  translating: 'sessions.translationTranslating',
+  sendFailed: 'sessions.translationFailGenericMessage',
+  retry: 'sessions.translationRetry',
+  sendAsWritten: 'sessions.translationSendAsWritten',
+  cancel: 'sessions.translationCancel',
+  replyPending: 'sessions.translationReplyPending',
+  replyFailed: 'sessions.translationReplyFailed',
+} as const satisfies Record<string, MessageKey>;
+
+export type TranslationCopy = { readonly [K in keyof typeof TRANSLATION_COPY_KEYS]: string };
+
+/** The conversation's translation words in the UI language of `t` (English when omitted). */
+export function translationCopy(t: TranslateFn = englishT): TranslationCopy {
+  const copy = {} as Record<keyof typeof TRANSLATION_COPY_KEYS, string>;
+  for (const [name, key] of Object.entries(TRANSLATION_COPY_KEYS) as [keyof typeof TRANSLATION_COPY_KEYS, MessageKey][]) {
+    copy[name] = t(key as 'sessions.translationTranslated');
+  }
+  return copy;
+}
+
+/** The English words, for code that runs outside a rendered tree (and tests that read them). */
+export const TRANSLATION_COPY: TranslationCopy = translationCopy();
 
 /** Under the owner's bilingual message: "Sent to the agent in English", naming the agent language. */
-export function sentToAgentLabel(agentLang: TranslationLanguage): string {
-  return `${TRANSLATION_COPY.sentToAgent} ${TRANSLATION_LANGUAGE_NAMES[agentLang]}`;
+export function sentToAgentLabel(agentLang: TranslationLanguage, t: TranslateFn = englishT): string {
+  return t('sessions.translationSentToAgent', { language: translationLanguageName(agentLang, t) });
 }
 
 /** The collapsed original's press (board frame 3): "Show English · 9 lines", naming the agent language. */
-export function showEnglishLabel(lines: number, agentLang: TranslationLanguage): string {
-  return `${TRANSLATION_COPY.show} ${TRANSLATION_LANGUAGE_NAMES[agentLang]} · ${lines} ${TRANSLATION_COPY.lines}`;
+export function showEnglishLabel(lines: number, agentLang: TranslationLanguage, t: TranslateFn = englishT): string {
+  return t('sessions.translationShowAgentOriginal', { language: translationLanguageName(agentLang, t), count: String(lines) });
 }
 
 /** The language the account writes and reads in, absent = the default pick. */
@@ -121,8 +137,12 @@ export function useTranslationUnavailable(me: Me | undefined): boolean {
 }
 
 /** The composer tag while translation is unavailable (frame 6): "Chinese → English · unavailable, messages will wait". */
-export function unavailableTranslationTag(lang: TranslationLanguage, agentLang: TranslationLanguage = DEFAULT_AGENT_LANGUAGE): string {
-  return `${translationTag(lang, agentLang)} · ${TRANSLATION_UNAVAILABLE_TAG}`;
+export function unavailableTranslationTag(
+  lang: TranslationLanguage,
+  agentLang: TranslationLanguage = DEFAULT_AGENT_LANGUAGE,
+  t: TranslateFn = englishT,
+): string {
+  return t('sessions.translationTagUnavailable', { tag: translationTag(lang, agentLang, t) });
 }
 
 /** Whether the owner's messages are being translated now: switched on, and the server able to. */
@@ -136,14 +156,16 @@ export function bilingualOn(me: Me | undefined): boolean {
   return me?.preferences?.translationEnabled === true && me.preferences.translationBilingual === true;
 }
 
-/** A language's name without its parenthesis: "Chinese (Simplified)" → "Chinese". */
-function shortLanguageName(lang: TranslationLanguage): string {
-  return TRANSLATION_LANGUAGE_NAMES[lang].replace(/\s*\(.*\)$/, '');
-}
-
 /** The composer tag (6A): "<Language> → <Agent language>", both without their parenthesis. */
-export function translationTag(lang: TranslationLanguage, agentLang: TranslationLanguage = DEFAULT_AGENT_LANGUAGE): string {
-  return `${shortLanguageName(lang)} → ${shortLanguageName(agentLang)}`;
+export function translationTag(
+  lang: TranslationLanguage,
+  agentLang: TranslationLanguage = DEFAULT_AGENT_LANGUAGE,
+  t: TranslateFn = englishT,
+): string {
+  return t('sessions.translationTag', {
+    from: translationLanguageShortName(lang, t),
+    to: translationLanguageShortName(agentLang, t),
+  });
 }
 
 /** A `user` event's or a turn row's `translation`, when it is one. */

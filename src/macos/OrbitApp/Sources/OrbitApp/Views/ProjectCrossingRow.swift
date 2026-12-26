@@ -28,6 +28,7 @@ struct ProjectCrossingRow: View {
     /// The crossing as the list published it; `row` below is what the row draws.
     let source: ProjectCrossing
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.l10n) private var l10n
     /// Settings › Translation: the title and reason flip back to the asker's words.
     @State private var showOriginal = false
     private var owner: TranslationLanguage? { OwnerCardTranslations.ownerLanguage(app?.user) }
@@ -47,7 +48,7 @@ struct ProjectCrossingRow: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 tag(row.state)
-                Text(ProjectCrossings.label(row.state))
+                Text(ProjectCrossings.label(row.state, l10n: l10n))
                     .font(.orbitLabel.weight(.semibold))
                 tag(row.kind)
             }
@@ -59,13 +60,13 @@ struct ProjectCrossingRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             ends
-            Text(ProjectCrossings.meaning(row))
+            Text(ProjectCrossings.meaning(row, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if row.isMove { moveCriteria }
             if let reason = row.reason {
-                Text(ProjectCrossings.reasonGiven(reason))
+                Text(ProjectCrossings.Words(l10n).reasonGiven(reason))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -76,7 +77,7 @@ struct ProjectCrossingRow: View {
             if let refusal { refused(refusal) }
             if ProjectCrossings.isAnswerable(row.state) {
                 if let confirming {
-                    secondPress(ProjectCrossings.prompt(row, confirming), decision: confirming)
+                    secondPress(ProjectCrossings.prompt(row, confirming, l10n: l10n), decision: confirming)
                 } else {
                     firstPress
                 }
@@ -89,7 +90,7 @@ struct ProjectCrossingRow: View {
 
     /// A move: the task that already exists and is asked to move, by title and by id.
     private var moveSubject: some View {
-        (Text(ProjectCrossings.moveSubjectLabel + ": ").font(.orbitLabel).foregroundColor(.secondary)
+        (Text(ProjectCrossings.Words(l10n).moveSubjectLabel + ": ").font(.orbitLabel).foregroundColor(.secondary)
             + Text(ProjectCrossings.subjectTitle(row)).bold()
             + Text(ProjectCrossings.subjectID(row).map { " \($0)" } ?? "").font(.orbitMonoFine)
                 .foregroundColor(.secondary))
@@ -102,15 +103,15 @@ struct ProjectCrossingRow: View {
     private var ends: some View {
         (end(row.fromProject, id: ProjectCrossings.fromID(row))
             + Text(ProjectCrossings.arrow).foregroundColor(.secondary)
-            + (row.isToNoProject ? Text(ProjectCrossings.noProject).bold()
-                : end(row.toProject, id: ProjectCrossings.toID(row))))
+            + (row.isToNoProject ? Text(ProjectCrossings.Words(l10n).noProject).bold()
+                : end(row.toProject, id: ProjectCrossings.toID(row, l10n: l10n))))
             .font(.orbitLabel)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private func end(_ project: ProjectCrossing.ProjectEnd?, id: String) -> Text {
-        let title = Text(project?.title ?? ProjectCrossings.unnamedProject).bold()
+        let title = Text(project?.title ?? ProjectCrossings.Words(l10n).unnamedProject).bold()
         let code = Text(" \(id)").font(.orbitMonoFine).foregroundColor(.secondary)
         guard let status = project?.status else { return title + code }
         return title + code + Text(" · \(status)").foregroundColor(.secondary)
@@ -121,12 +122,12 @@ struct ProjectCrossingRow: View {
     @ViewBuilder
     private var moveCriteria: some View {
         if let requested = row.requestedCriterion {
-            criterion(ProjectCrossings.moveRequestedCriterionLabel,
-                      text: requested.text ?? ProjectCrossings.moveCriterionGone, key: requested.key)
+            criterion(ProjectCrossings.Words(l10n).moveRequestedCriterionLabel,
+                      text: requested.text ?? ProjectCrossings.Words(l10n).moveCriterionGone, key: requested.key)
         }
         if let withdrawn = row.withdrawnCriterion {
-            criterion(ProjectCrossings.moveWithdrawnCriterionLabel, text: withdrawn.text ?? "",
-                      key: withdrawn.key, note: ProjectCrossings.moveWithdrawnCriterionNote)
+            criterion(ProjectCrossings.Words(l10n).moveWithdrawnCriterionLabel, text: withdrawn.text ?? "",
+                      key: withdrawn.key, note: ProjectCrossings.Words(l10n).moveWithdrawnCriterionNote)
         }
     }
 
@@ -144,11 +145,11 @@ struct ProjectCrossingRow: View {
     private var firstPress: some View {
         ApprovalActions {
             Button { onAsk(.approve) } label: {
-                Text(ProjectCrossings.approveAsk).approvalActionLabel()
+                Text(ProjectCrossings.Words(l10n).approveAsk).approvalActionLabel()
             }
             .buttonStyle(.bordered)
             Button(role: .destructive) { onAsk(.deny) } label: {
-                Text(ProjectCrossings.refuseAsk).approvalActionLabel()
+                Text(ProjectCrossings.Words(l10n).refuseAsk).approvalActionLabel()
             }
             .buttonStyle(.bordered)
         }
@@ -163,21 +164,21 @@ struct ProjectCrossingRow: View {
     private func secondPress(_ prompt: ProjectCrossings.Prompt,
                              decision: ProjectCrossingDecision) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(ProjectCrossings.question(prompt))
+            Text(ProjectCrossings.question(prompt, l10n: l10n))
                 .font(.orbitSubtext.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
             Text(prompt.consequence)
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            (Text(ProjectCrossings.crossingKeyLabel + " ").foregroundColor(.secondary)
+            (Text(ProjectCrossings.Words(l10n).crossingKeyLabel + " ").foregroundColor(.secondary)
                 + Text(ProjectCrossings.shortKey(row.crossingKey)).font(.orbitMonoFine))
                 .font(.orbitLabel)
             ApprovalActions {
                 Button(role: decision == .deny ? ButtonRole.destructive : nil) { onAnswer(decision) } label: {
                     HStack(spacing: 6) {
                         if busy { ProgressView().controlSize(.small) }
-                        Text(ProjectCrossings.confirmLabel(prompt))
+                        Text(ProjectCrossings.confirmLabel(prompt, l10n: l10n))
                     }
                     .approvalActionLabel()
                 }
@@ -185,7 +186,7 @@ struct ProjectCrossingRow: View {
                 .tint(decision == .deny ? Color.red : Color.accentColor)
                 .disabled(busy || locked)
                 Button { onCancel() } label: {
-                    Text(ProjectCrossings.cancel).approvalActionLabel()
+                    Text(ProjectCrossings.Words(l10n).cancel).approvalActionLabel()
                 }
                 .buttonStyle(.bordered)
                 .disabled(busy)
@@ -203,7 +204,7 @@ struct ProjectCrossingRow: View {
     /// The door's refusal: its code when it sent one, and its reason.
     private func refused(_ refusal: ProjectCrossings.Refusal) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(ProjectCrossings.notRecorded, systemImage: "exclamationmark.circle.fill")
+            Label(ProjectCrossings.Words(l10n).notRecorded, systemImage: "exclamationmark.circle.fill")
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(.red)
             (Text(refusal.code.map { "\($0) " } ?? "").font(.orbitMonoFine)

@@ -8,6 +8,7 @@ import OrbitKit
 /// actions. With a task open the table stays, beside the task's panel (`MacPagePanel`), its open row tinted and its
 /// Assignee column hidden, as the web's. Batches is the web's per-label progress table in place of the rows.
 struct MacTasksTable<Banners: View>: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let tasks: TasksModel
     /// The row's actions and menu, as the narrow list attaches them.
@@ -51,7 +52,7 @@ struct MacTasksTable<Banners: View>: View {
         .orbitConfirmation({ title($0) }, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
                            presenting: asking) { action in
             buttons(action)
-            Button("Cancel", role: .cancel) { asking = nil }
+            Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) { asking = nil }
         } message: { action in
             Text(message(action))
         }
@@ -70,7 +71,7 @@ struct MacTasksTable<Banners: View>: View {
             HStack(spacing: 10) {
                 scopeMenu
                 if case .list(let listID) = tasks.scope, tasks.creatorFilter == nil {
-                    Button(TaskListCopy.steeringSession) {
+                    Button(l10n.taskList.steeringSession) {
                         Task {
                             if let sessionID = await tasks.openListConsole(listID) {
                                 model.route(to: .session(sessionID))
@@ -125,7 +126,7 @@ struct MacTasksTable<Banners: View>: View {
                     tasks.viewMode = mode
                     if mode == .batches { Task { await tasks.loadLabelSummary() } }
                 } label: {
-                    Text(mode == .tasks ? TaskListCopy.tasksView : TaskListCopy.batchesView)
+                    Text(mode == .tasks ? l10n.taskList.tasksView : l10n.taskList.batchesView)
                         .font(.orbitSubtext)
                         .foregroundStyle(on ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
                         .padding(.horizontal, 8)
@@ -151,9 +152,9 @@ struct MacTasksTable<Banners: View>: View {
     private var scopeMenu: some View {
         OrbitMenu(align: .leading, minWidth: 260, maxWidth: 420) {
             OrbitMenuSection {
-                scopeAction("All tasks", .all)
+                scopeAction(l10n.taskList.allTasks, .all)
                 if tasks.unlistedCount > 0 || tasks.scope == .unlisted {
-                    scopeAction("No list", .unlisted, count: tasks.unlistedCount)
+                    scopeAction(l10n.taskList.noList, .unlisted, count: tasks.unlistedCount)
                 }
             }
             // A project's lists are reached from that project's page: their tasks are not here.
@@ -167,7 +168,7 @@ struct MacTasksTable<Banners: View>: View {
             }
         } label: { _ in
             HStack(spacing: 6) {
-                Text(tasks.scopeTitle)
+                Text(tasks.scopeTitle(l10n))
                     .font(.orbitPageTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1)
@@ -178,7 +179,7 @@ struct MacTasksTable<Banners: View>: View {
             .contentShape(Rectangle())
         }
         .fixedSize()
-        .help("Choose which tasks to show")
+        .help(l10n.t(OrbitL10n.Projects.listChooseScope))
         .accessibilityAddTraits(.isHeader)
     }
 
@@ -209,14 +210,15 @@ struct MacTasksTable<Banners: View>: View {
             .accessibilityHidden(true)
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
-                    Text("Done")
-                    Text(overview.done.formatted()).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text1)
-                    Text("/ \(overview.total.formatted())")
+                    let words = l10n.taskList.doneOfTotal(done: overview.done, total: overview.total)
+                    Text(words.lead)
+                    Text(words.done).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text1)
+                    Text(words.tail)
                 }
-                tally("Open", overview.open + overview.inProgress)
-                if overview.running > 0 { tally("Running", overview.running) }
-                if overview.queued > 0 { tally("Queued", overview.queued) }
-                if overview.failed > 0 { tally("Failed", overview.failed) }
+                tally(OrbitL10n.Projects.listOpenCount, overview.open + overview.inProgress)
+                if overview.running > 0 { tally(OrbitL10n.Projects.listRunningCount, overview.running) }
+                if overview.queued > 0 { tally(OrbitL10n.Projects.listQueuedCount, overview.queued) }
+                if overview.failed > 0 { tally(OrbitL10n.Projects.listFailedCount, overview.failed) }
             }
             .font(.orbitSubtext)
             .foregroundStyle(OrbitTokens.Palette.text2)
@@ -224,15 +226,15 @@ struct MacTasksTable<Banners: View>: View {
         }
     }
 
-    private func tally(_ label: String, _ count: Int) -> some View {
+    private func tally(_ key: String, _ count: Int) -> some View {
         HStack(spacing: 8) {
             Text("·").foregroundStyle(OrbitTokens.Palette.border)
-            Text("\(label) \(count.formatted())")
+            Text(l10n.t(key, ["count": .text(count.formatted())]))
         }
     }
 
     private func scopeNote(_ inProjects: TaskInProjectsCount) -> some View {
-        let words = TaskListCopy.scopeNote(tasks: inProjects.tasks, projects: inProjects.projects)
+        let words = l10n.taskList.scopeNote(tasks: inProjects.tasks, projects: inProjects.projects)
         // One run of words that wraps in a narrow list (beside an open task), the link beside it, as the web's.
         return HStack(spacing: 7) {
             Image(systemName: "square.grid.2x2")
@@ -245,7 +247,7 @@ struct MacTasksTable<Banners: View>: View {
                 .frame(minWidth: 72, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
-            Button(TaskListCopy.projectsLink) {
+            Button(l10n.taskList.projectsLink) {
                 model.selectedSection = .projects
                 model.selectedProjectID = nil
             }
@@ -302,7 +304,7 @@ struct MacTasksTable<Banners: View>: View {
                         Spacer(minLength: 0)
                     }
                     VStack(alignment: .leading, spacing: 12) {
-                        MacSearchField(prompt: "Search tasks", text: searchText, height: 24)
+                        MacSearchField(prompt: l10n.taskList.searchTasks, text: searchText, height: 24)
                         labelMenu(fill: true)
                     }
                 }
@@ -317,7 +319,7 @@ struct MacTasksTable<Banners: View>: View {
         var filters: [TaskFilter] = [.all, .ongoing, .runnable, .running, .failed, .done]
         if tasks.filter == .cancelled { filters.append(.cancelled) }
         return MacSegmented(options: filters.map { filter in
-            MacSegmented<TaskFilter>.Option(value: filter, label: filter.title, count: tasks.showsTallies ? overview.count(for: filter) : nil,
+            MacSegmented<TaskFilter>.Option(value: filter, label: filter.title(l10n), count: tasks.showsTallies ? overview.count(for: filter) : nil,
                                             alarm: tasks.showsTallies && filter == .failed && overview.count(for: filter) > 0)
         }, selection: tasks.filter) { tasks.selectFilter($0) }
         .fixedSize()
@@ -328,7 +330,7 @@ struct MacTasksTable<Banners: View>: View {
     }
 
     private var searchField: some View {
-        MacSearchField(prompt: "Search tasks", text: searchText, height: 24)
+        MacSearchField(prompt: l10n.taskList.searchTasks, text: searchText, height: 24)
             .frame(minWidth: 120, maxWidth: 200)
     }
 
@@ -352,7 +354,7 @@ struct MacTasksTable<Banners: View>: View {
                 }
             } label: { isOpen in
                 HStack(spacing: 6) {
-                    Text(tasks.labelFilter.isEmpty ? "Labels" : tasks.labelFilter.joined(separator: ", "))
+                    Text(tasks.labelFilter.isEmpty ? l10n.taskList.labelsTitle : tasks.labelFilter.joined(separator: ", "))
                         .foregroundStyle(tasks.labelFilter.isEmpty ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text1)
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -379,10 +381,10 @@ struct MacTasksTable<Banners: View>: View {
         HStack(spacing: 8) {
             if let creator = tasks.creatorFilter {
                 chip {
-                    Text(SessionCreatedTasksCopy.createdIn(creator.sessionTitle)).lineLimit(1)
+                    Text(l10n.t(OrbitL10n.Projects.listCreatedIn, ["title": .text(creator.sessionTitle)])).lineLimit(1)
                     Button { tasks.clearCreatorFilter() } label: { Image(systemName: "xmark") }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Remove this filter")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Projects.listRemoveFilter))
                 }
             }
             if let name = shared {
@@ -421,11 +423,11 @@ struct MacTasksTable<Banners: View>: View {
                 .buttonStyle(MacWebButtonStyle(kind: .primary, small: true))
             Button { asking = .stop } label: { Label(TaskListCopy.stop, systemImage: "stop.circle") }
                 .buttonStyle(MacWebButtonStyle(small: true))
-            Button { asking = .assign } label: { Label(TaskListCopy.setAssignee, systemImage: "person") }
+            Button { asking = .assign } label: { Label(l10n.taskList.setAssignee, systemImage: "person") }
                 .buttonStyle(MacWebButtonStyle(small: true))
-            Button { asking = .delete } label: { Label(TaskListCopy.delete, systemImage: "trash") }
+            Button { asking = .delete } label: { Label(l10n.taskList.delete, systemImage: "trash") }
                 .buttonStyle(MacWebButtonStyle(kind: .danger, small: true))
-            Button("Clear") { picked.removeAll() }
+            Button(l10n.t(OrbitL10n.Common.clear)) { picked.removeAll() }
                 .buttonStyle(MacWebButtonStyle(kind: .text, small: true))
             Spacer(minLength: 0)
         }
@@ -443,7 +445,7 @@ struct MacTasksTable<Banners: View>: View {
         VStack(spacing: 0) {
             Divider().overlay(OrbitTokens.Palette.borderSubtle)
             HStack(spacing: 12) {
-                Toggle("Select all", isOn: Binding(
+                Toggle(l10n.t(OrbitL10n.Sessions.consoleSelectAll), isOn: Binding(
                     get: { allPicked },
                     set: { on in
                         picked = on ? Set((tasks.visiblePinned + tasks.visibleRest).map(\.id)) : []
@@ -451,10 +453,10 @@ struct MacTasksTable<Banners: View>: View {
                     .toggleStyle(.checkbox)
                     .labelsHidden()
                     .frame(width: Self.checkWidth)
-                sortHead("Status", .status).frame(width: Self.statusWidth, alignment: .leading)
-                sortHead("Task", .title).frame(maxWidth: .infinity, alignment: .leading)
+                sortHead(l10n.t(OrbitL10n.Sessions.approvalMergeStatus), .status).frame(width: Self.statusWidth, alignment: .leading)
+                sortHead(l10n.t(OrbitL10n.Sessions.ownerRequestTask), .title).frame(maxWidth: .infinity, alignment: .leading)
                 if showsAssigneeColumn {
-                    sortHead("Assignee", .assignee).frame(width: Self.assigneeWidth, alignment: .leading)
+                    sortHead(l10n.t(OrbitL10n.Projects.taskAssignee), .assignee).frame(width: Self.assigneeWidth, alignment: .leading)
                 }
             }
             .padding(.horizontal, 12)
@@ -486,15 +488,15 @@ struct MacTasksTable<Banners: View>: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 if !tasks.visiblePinned.isEmpty {
-                    sectionHead(TaskListCopy.happeningNow, count: tasks.pinnedTotal)
+                    sectionHead(l10n.taskList.happeningNow, count: tasks.pinnedTotal)
                     ForEach(tasks.visiblePinned) { task in row(task) }
                     if !tasks.visibleRest.isEmpty {
-                        sectionHead(TaskListCopy.restHeader(sort: tasks.sort, descending: tasks.descending), count: nil)
+                        sectionHead(l10n.taskList.restHeader(sort: tasks.sort, descending: tasks.descending), count: nil)
                     }
                 }
                 ForEach(tasks.visibleRest) { task in row(task) }
                 if tasks.hasMore {
-                    Button(tasks.loadingMore ? "Loading…" : "Load more") { Task { await tasks.loadMore() } }
+                    Button(tasks.loadingMore ? l10n.t(OrbitL10n.Common.loading) : l10n.t(OrbitL10n.Projects.listLoadMorePlain)) { Task { await tasks.loadMore() } }
                         .buttonStyle(MacWebButtonStyle(kind: .text, small: true))
                         .disabled(tasks.loadingMore)
                         .padding(16)
@@ -526,13 +528,13 @@ struct MacTasksTable<Banners: View>: View {
             ProgressView()
         } else if tasks.items.isEmpty, tasks.errorText != nil {
             VStack(spacing: 10) {
-                Text("Tasks couldn't be loaded")
-                Button("Retry") { Task { await tasks.load() } }.buttonStyle(MacWebButtonStyle())
+                Text(l10n.t(OrbitL10n.Projects.listLoadFailedTitle))
+                Button(l10n.t(OrbitL10n.Common.retry)) { Task { await tasks.load() } }.buttonStyle(MacWebButtonStyle())
             }
         } else {
             let query = tasks.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             Text(query.isEmpty ? emptyTitle
-                               : TaskListCopy.noneMatch(query))
+                               : l10n.taskList.noneMatch(query))
                 .font(.orbitSubtext)
                 .foregroundStyle(OrbitTokens.Palette.text3)
         }
@@ -565,20 +567,20 @@ struct MacTasksTable<Banners: View>: View {
     private func title(_ action: Batch?) -> String {
         let n = picked.count
         switch action {
-        case .run?:    return "Run \(n) selected task\(n == 1 ? "" : "s")?"
-        case .stop?:   return "Stop selected tasks?"
-        case .assign?: return TaskListCopy.setAssignee
-        case .delete?: return "Delete \(n) selected task\(n == 1 ? "" : "s")?"
+        case .run?:    return l10n.t(OrbitL10n.Projects.listRunTitle, ["count": .number(n)])
+        case .stop?:   return l10n.t(OrbitL10n.Projects.listStopTitle)
+        case .assign?: return l10n.taskList.setAssignee
+        case .delete?: return l10n.t(OrbitL10n.Projects.listDeleteTitle, ["count": .number(n)])
         case nil:      return ""
         }
     }
 
     private func message(_ action: Batch) -> String {
         switch action {
-        case .run:    return "At most \(concurrency) run at once; the rest queue and start as slots free up."
-        case .stop:   return "Cancels each selected task's running or queued run."
-        case .assign: return "Set the assignee (responsible workspace) for \(picked.count) selected task(s)."
-        case .delete: return "Runs still in flight are stopped. This action cannot be undone."
+        case .run:    return l10n.t(OrbitL10n.Projects.listRunMessage, ["count": .text(String(concurrency))])
+        case .stop:   return l10n.t(OrbitL10n.Projects.listStopBody)
+        case .assign: return l10n.t(OrbitL10n.Projects.listAssignBody, ["count": .text(String(picked.count))])
+        case .delete: return l10n.t(OrbitL10n.Projects.listDeleteBody)
         }
     }
 
@@ -586,16 +588,16 @@ struct MacTasksTable<Banners: View>: View {
         let ids = Array(picked)
         switch action {
         case .run:
-            Button(TaskListCopy.run) { finish { await tasks.batchRun(ids, maxConcurrent: concurrency) } }
+            Button(l10n.taskList.run) { finish { await tasks.batchRun(ids, maxConcurrent: concurrency) } }
         case .stop:
-            Button(TaskListCopy.stop, role: .destructive) { finish { await tasks.batchStop(ids) } }
+            Button(l10n.taskList.stop, role: .destructive) { finish { await tasks.batchStop(ids) } }
         case .assign:
             ForEach(model.orderedAgents) { agent in
                 Button(agent.name) { finish { await tasks.batchAssign(ids, assigneeId: agent.id) } }
             }
-            Button(TaskListCopy.unassigned) { finish { await tasks.batchAssign(ids, assigneeId: nil) } }
+            Button(l10n.taskList.unassigned) { finish { await tasks.batchAssign(ids, assigneeId: nil) } }
         case .delete:
-            Button(TaskListCopy.delete, role: .destructive) { finish { await tasks.batchDelete(ids) } }
+            Button(l10n.taskList.delete, role: .destructive) { finish { await tasks.batchDelete(ids) } }
         }
     }
 
@@ -607,6 +609,7 @@ struct MacTasksTable<Banners: View>: View {
 
 /// One 44pt table row. Opening is the row's press; the checkbox and Run are their own.
 private struct MacTaskRow: View {
+    @Environment(\.l10n) private var l10n
     let task: TaskItem
     let checked: Bool
     /// The task open in the panel beside the table: tinted as the web's selected row.
@@ -621,18 +624,18 @@ private struct MacTaskRow: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Toggle("Select \(task.title)", isOn: Binding(get: { checked }, set: { _ in toggle() }))
+                Toggle(l10n.t(OrbitL10n.Projects.taskSelectNamed, ["title": .text(task.title)]), isOn: Binding(get: { checked }, set: { _ in toggle() }))
                     .toggleStyle(.checkbox)
                     .labelsHidden()
                     .frame(width: 28)
                 Button(action: open) {
                     HStack(spacing: 12) {
-                        TaskStatusPill(pill: TaskListLogic.pill(task))
+                        TaskStatusPill(pill: TaskListLogic.pill(task, l10n: l10n))
                             .frame(width: 180, alignment: .leading)
                         title
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if showsAssignee {
-                            Text(task.assignee?.name ?? TaskListCopy.unassigned)
+                            Text(task.assignee?.name ?? l10n.taskList.unassigned)
                                 .font(.orbitSubtext)
                                 .foregroundStyle(OrbitTokens.Palette.text2)
                                 .lineLimit(1)
@@ -654,7 +657,7 @@ private struct MacTaskRow: View {
                     }
                     .buttonStyle(MacWebButtonStyle(small: true))
                     .disabled(busy)
-                    .help(TaskRunHandoff.entry(for: task).label)
+                    .help(TaskRunHandoff.entry(for: task, l10n: l10n).label)
                     .padding(.trailing, 8)
                 }
             }
@@ -677,8 +680,8 @@ private struct MacTaskRow: View {
                         .font(.orbitLabel)
                         .foregroundStyle(task.dependencyState == "BLOCKED_FAILED" ? OrbitTokens.Palette.errorSolid : OrbitTokens.Palette.text3)
                         .help(task.dependencyState == "BLOCKED_FAILED"
-                              ? "A prerequisite failed or was cancelled"
-                              : "Waiting for prerequisites")
+                              ? l10n.t(OrbitL10n.Projects.taskBlockedFailedTip)
+                              : l10n.taskList.waitingForPrerequisites)
                 }
                 note
             }
@@ -696,11 +699,11 @@ private struct MacTaskRow: View {
     @ViewBuilder private var note: some View {
         switch TaskListLogic.rowPhrase(task) {
         case .waitingForConfirmation? where task.standing == nil:
-            Text(OwnerConfirmations.waitingForConfirmation).font(.orbitLabel).foregroundStyle(.orange)
+            Text(OwnerConfirmations.Words(l10n).waitingForConfirmation).font(.orbitLabel).foregroundStyle(.orange)
         case .underReview?:
-            Text(OwnerConfirmations.underReview).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+            Text(OwnerConfirmations.Words(l10n).underReview).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
         case .starts(let local)?:
-            Text(TaskListCopy.startsPrefix + local).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
+            Text(l10n.taskList.starts(local)).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
         default:
             EmptyView()
         }
@@ -711,6 +714,7 @@ private struct MacTaskRow: View {
 /// and Left — in label order, or by most done or most left from a press on that head. A row's press shows that label's
 /// tasks under Tasks.
 private struct MacBatchesTable: View {
+    @Environment(\.l10n) private var l10n
     let tasks: TasksModel
 
     private enum Sort { case label, done, remaining }
@@ -724,7 +728,7 @@ private struct MacBatchesTable: View {
             if tasks.labelSummary == nil {
                 ProgressView().frame(maxWidth: .infinity).padding(48)
             } else if rows.isEmpty {
-                Text(TaskListCopy.noLabels)
+                Text(l10n.taskList.noLabels)
                     .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3)
                     .padding(.horizontal, 16).padding(.vertical, 24)
             } else {
@@ -733,7 +737,7 @@ private struct MacBatchesTable: View {
                     LazyVStack(spacing: 0) {
                         ForEach(sorted(rows), id: \.label) { row in rowView(row) }
                         if let summary = tasks.labelSummary, summary.truncated {
-                            Text(TaskListCopy.showingLargest(rows.count, of: summary.labelTotal))
+                            Text(l10n.taskList.showingLargest(rows.count, of: summary.labelTotal))
                                 .font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text3)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 16).padding(.vertical, 10)
@@ -759,11 +763,11 @@ private struct MacBatchesTable: View {
 
     private var head: some View {
         HStack(spacing: 12) {
-            sortHead("Label", .label).frame(minWidth: 150, idealWidth: 220, maxWidth: 220, alignment: .leading)
-            Text("Progress").frame(minWidth: 120, idealWidth: 460, maxWidth: 460, alignment: .leading)
-            sortHead("Done", .done).frame(width: Self.number, alignment: .trailing)
-            Text("Total").frame(width: Self.number, alignment: .trailing)
-            sortHead("Left", .remaining).frame(width: Self.number, alignment: .trailing)
+            sortHead(l10n.t(OrbitL10n.Projects.listLabelColumn), .label).frame(minWidth: 150, idealWidth: 220, maxWidth: 220, alignment: .leading)
+            Text(l10n.t(OrbitL10n.Projects.listProgress)).frame(minWidth: 120, idealWidth: 460, maxWidth: 460, alignment: .leading)
+            sortHead(l10n.t(OrbitL10n.Common.statusDone), .done).frame(width: Self.number, alignment: .trailing)
+            Text(l10n.t(OrbitL10n.Settings.deepseekTotal)).frame(width: Self.number, alignment: .trailing)
+            sortHead(l10n.t(OrbitL10n.Projects.taskCommitsLeft), .remaining).frame(width: Self.number, alignment: .trailing)
             Spacer(minLength: 0)
         }
         .font(.orbitLabel)
@@ -813,7 +817,7 @@ private struct MacBatchesTable: View {
         }
         .buttonStyle(MacBatchRowStyle())
         .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
-        .help("Show the \(row.total.formatted()) tasks labelled \(row.label)")
+        .help(l10n.t(OrbitL10n.Projects.listLabelHint, ["count": .text(row.total.formatted()), "label": .text(row.label)]))
     }
 
     /// The page header's meter at 6pt: done in green, then in progress in the brand's blue.

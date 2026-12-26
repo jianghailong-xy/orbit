@@ -414,7 +414,7 @@ test('a transport that throws costs the devices nothing', async () => {
   const config = { get: (key: string) => ({ APNS_KEY_ID: 'k', APNS_TEAM_ID: 't', APNS_KEY: Buffer.from('x').toString('base64') })[key] } as unknown as ConfigService;
   const { transport } = fakeFeishu(prisma);
   const push = new PushService(prisma as never, config, transport);
-  (push as unknown as { deliver: (t: unknown, body: string) => Promise<number> }).deliver = async (_t, body) => { sent.push(body); return 1; };
+  (push as unknown as { deliver: (t: unknown, body: string | ((locale: 'en' | 'zh-Hans') => string)) => Promise<number> }).deliver = async (_t, body) => { sent.push(typeof body === 'function' ? body('en') : body); return 1; };
   await push.notifySessionSettled(sessionId);
   await push.feishuIdle();
   assert.equal(sent.length, 1, 'the banner went out');
@@ -434,7 +434,7 @@ test('an alert whose caller awaits it is not held by Feishu: the devices are, Fe
     post: async () => { started += 1; await never; return true; },
   } as unknown as FeishuTransport;
   const push = new PushService(prisma as never, config, transport);
-  (push as unknown as { deliver: (t: unknown, body: string) => Promise<number> }).deliver = async (_t, body) => { sent.push(body); return 1; };
+  (push as unknown as { deliver: (t: unknown, body: string | ((locale: 'en' | 'zh-Hans') => string)) => Promise<number> }).deliver = async (_t, body) => { sent.push(typeof body === 'function' ? body('en') : body); return 1; };
   const outcome = await Promise.race([
     push.notifyWatchMatched({ ownerId: OWNER, watchId: 'w', generation: 1, reason: 'TASK_DONE' }).then(() => 'resolved'),
     new Promise((resolve) => setTimeout(() => resolve('held'), 1_000)),

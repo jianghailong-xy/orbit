@@ -1,10 +1,11 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type {
-  GuideCheck, GuideCheckCollectBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck, HelpAskStuckBody,
+  GuideCheck, GuideCheckCollectBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck, HelpAskStuckBody, UiLanguage,
 } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
 import { AuthCredential, AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { humanErrorBody, resolveRequestLocale, withErrorKey } from '../common/human-error';
 import { PublicIdPipe } from '../common/public-id';
 import { ownerRequestClient } from '../owner-requests/owner-requests.service';
 import { actingSession } from '../wiki/wiki.controller';
@@ -36,11 +37,20 @@ function mayGetCards(credential: AuthCredential | undefined, headers: Headers): 
  */
 function refuseActingSession(headers: Headers): void {
   if (actingSession(headers) !== null) {
-    throw new ForbiddenException({
+    throw new ForbiddenException(withErrorKey({
       code: GUIDE_OWNER_CHANNEL_ONLY,
       message: 'Only the account owner, signed in, can do this; a request on a session\'s behalf cannot.',
-    });
+    }, 'server.errGuideOwnerChannel'));
   }
+}
+
+type RequestWithHeaders = { headers?: Record<string, unknown> };
+
+function explicitRequestLocale(req: RequestWithHeaders): UiLanguage | undefined {
+  const raw = req?.headers?.['x-orbit-locale'];
+  if (typeof raw === 'string' && raw.trim().length > 0) return resolveRequestLocale(req);
+  if (Array.isArray(raw) && raw.some((v) => typeof v === 'string' && v.trim().length > 0)) return resolveRequestLocale(req);
+  return undefined;
 }
 
 /**
@@ -59,21 +69,21 @@ export class HelpAskController {
   // Typed, and carrying no id: HelpAsk reads it by hand all the same, as a client may send anything.
   @Reads('actorId', 'ownerId')
   create(@CurrentUser() user: AuthUser, @Body() body: HelpAskCreateBody, @Req() request: { headers: Headers }): Promise<{ id: string }> {
-    return this.ask.create(user.actorId, body, viewerOf(user), mayGetCards(user.credential, request.headers));
+    return this.ask.create(user.actorId, body, viewerOf(user), mayGetCards(user.credential, request.headers), explicitRequestLocale(request));
   }
 
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('conversations')
   @Reads('actorId')
-  list(@CurrentUser() user: AuthUser): Promise<HelpAskList> {
-    return this.ask.list(user.actorId);
+  list(@CurrentUser() user: AuthUser, @Req() req: RequestWithHeaders): Promise<HelpAskList> {
+    return this.ask.list(user.actorId, explicitRequestLocale(req));
   }
 
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id')
   @Reads('actorId')
-  get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<HelpAskConversation> {
-    return this.ask.get(user.actorId, id);
+  get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Req() req: RequestWithHeaders): Promise<HelpAskConversation> {
+    return this.ask.get(user.actorId, id, explicitRequestLocale(req));
   }
 
   /** A follow-up question in the same Ask. */
@@ -86,7 +96,7 @@ export class HelpAskController {
     @Body() body: HelpAskFollowUpBody,
     @Req() request: { headers: Headers },
   ): Promise<HelpAskConversation> {
-    return this.ask.followUp(user.actorId, id, body, viewerOf(user), mayGetCards(user.credential, request.headers));
+    return this.ask.followUp(user.actorId, id, body, viewerOf(user), mayGetCards(user.credential, request.headers), explicitRequestLocale(request));
   }
 
   // ── Machine checks (docs/guide-in-ask-design.md §4.4, board 02 ②) ───────────────────────────────────────────────
@@ -121,7 +131,7 @@ export class HelpAskController {
     @Req() request: { headers: Headers },
   ): Promise<HelpAskConversation> {
     refuseActingSession(request.headers);
-    return this.ask.sendCheck(user.actorId, id, checkId, viewerOf(user));
+    return this.ask.sendCheck(user.actorId, id, checkId, viewerOf(user), explicitRequestLocale(request));
   }
 
   /** Discard: what the machine collected is deleted, unsent. */
@@ -161,7 +171,7 @@ export class HelpAskController {
   ): Promise<HelpAskConversation> {
     refuseActingSession(request.headers);
     await this.actions.approve(user.actorId, id, actionId, ownerRequestClient(request.headers['x-orbit-client']), viewerOf(user));
-    return this.ask.get(user.actorId, id);
+    return this.ask.get(user.actorId, id, explicitRequestLocale(request));
   }
 
   /** Dismiss: the card is declined and nothing is carried out. The guide does not propose it again in this Ask. */
@@ -178,7 +188,7 @@ export class HelpAskController {
   ): Promise<HelpAskConversation> {
     refuseActingSession(request.headers);
     await this.actions.dismiss(user.actorId, id, actionId, ownerRequestClient(request.headers['x-orbit-client']));
-    return this.ask.get(user.actorId, id);
+    return this.ask.get(user.actorId, id, explicitRequestLocale(request));
   }
 
   /** Still stuck (board 02 ② right frame): who Ask your admin sends to, and what a GitHub report carries. */
@@ -196,7 +206,7 @@ export class HelpAskController {
   @Reads('actorId')
   recordStuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: HelpAskStuckBody): Promise<void> {
     const choice = (body as Partial<HelpAskStuckBody> | null)?.choice;
-    if (choice !== 'github' && choice !== 'retry') throw new BadRequestException('Choose github or retry.');
+    if (choice !== 'github' && choice !== 'retry') throw new BadRequestException(humanErrorBody('Choose github or retry.', 'server.errHelpAskStuckChoice'));
     return this.ask.recordStuck(user.actorId, id, choice);
   }
 

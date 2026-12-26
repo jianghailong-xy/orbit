@@ -1,36 +1,8 @@
 import { useState, type JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
-import {
-  MOVE_AND_ONE_OPEN_TASK,
-  MOVE_AND_OPEN_TASKS,
-  MOVE_BACK,
-  MOVE_CANCEL,
-  MOVE_CONFIRM_ACTION,
-  MOVE_CONFIRM_EXISTING,
-  MOVE_CONFIRM_NEW,
-  MOVE_CONFIRM_RECORD,
-  MOVE_CONFIRM_THIS_ALL_MET,
-  MOVE_CONFIRM_TITLE,
-  MOVE_EXISTING_PROJECT,
-  MOVE_FOLLOW_UP_GOAL,
-  MOVE_FOLLOW_UP_TITLE,
-  MOVE_KEEPS,
-  MOVE_KEEPS_ALL_MET,
-  MOVE_MOVES,
-  MOVE_NEW_HINT,
-  MOVE_NEW_PROJECT,
-  MOVE_NEXT,
-  MOVE_NO_OPEN_PROJECTS,
-  MOVE_NOT_MOVED,
-  MOVE_OPEN_ONLY,
-  MOVE_PROJECT_TASKS,
-  MOVE_SEARCH,
-  MOVE_STAYS,
-  MOVE_TITLE,
-  MOVE_TO,
-  moveCriterion,
-} from '../lib/projectDone';
+import { useLocale } from '../lib/locale';
+import { moveCriterion } from '../lib/projectDone';
 import { Alert } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -55,10 +27,6 @@ type Target = 'NEW' | 'EXISTING';
 
 interface ProjectRow { id: string; title: string; status: string; _count?: { tasks?: number } }
 
-function tasksPhrase(n: number): string {
-  return n === 1 ? MOVE_AND_ONE_OPEN_TASK : MOVE_AND_OPEN_TASKS.replace('{n}', String(n));
-}
-
 /**
  * "Move to a follow-up…" (board 02 ⑥): one dialog, two steps. The first says what moves, what stays
  * and where to; the second says what each project becomes, and its press is the move. The owner's
@@ -75,10 +43,11 @@ export function MoveCriterionDialog({
   onClose: () => void;
   onMoved?: () => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const [step, setStep] = useState<'pick' | 'confirm'>('pick');
   const [target, setTarget] = useState<Target>('NEW');
-  const [title, setTitle] = useState(MOVE_FOLLOW_UP_TITLE.replace('{title}', subject.projectTitle));
+  const [title, setTitle] = useState(t('projects.criteriaMoveFollowUpTitle', { title: subject.projectTitle }));
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   const projects = useQuery({
@@ -99,7 +68,7 @@ export function MoveCriterionDialog({
         ? {
           newProject: {
             title: title.trim(),
-            goal: MOVE_FOLLOW_UP_GOAL.replace('{title}', subject.projectTitle).replace('{n}', String(subject.ordinal)),
+            goal: t('projects.criteriaMoveFollowUpGoal', { title: subject.projectTitle, n: String(subject.ordinal) }),
           },
         }
         : { toProjectId: picked! },
@@ -114,18 +83,17 @@ export function MoveCriterionDialog({
   const ready = target === 'NEW' ? title.trim().length > 0 : picked !== null;
   const destination = target === 'NEW' ? title.trim() : pickedRow?.title ?? '';
   const ordinal = String(subject.ordinal);
-  const tasks = tasksPhrase(subject.openTasks.length);
 
   const footer = step === 'pick' ? (
     <>
-      <Button onClick={onClose}>{MOVE_CANCEL}</Button>
-      <Button variant="primary" disabled={!ready} onClick={() => setStep('confirm')}>{MOVE_NEXT}</Button>
+      <Button onClick={onClose}>{t('common.cancel')}</Button>
+      <Button variant="primary" disabled={!ready} onClick={() => setStep('confirm')}>{t('projects.criteriaMoveNext')}</Button>
     </>
   ) : (
     <>
-      <Button onClick={() => setStep('pick')} disabled={move.isPending}>{MOVE_BACK}</Button>
+      <Button onClick={() => setStep('pick')} disabled={move.isPending}>{t('common.back')}</Button>
       <Button variant="primary" loading={move.isPending} onClick={() => move.mutate()}>
-        {MOVE_CONFIRM_ACTION.replace('{n}', ordinal)}
+        {t('projects.criteriaMoveConfirmAction', { n: ordinal })}
       </Button>
     </>
   );
@@ -138,46 +106,46 @@ export function MoveCriterionDialog({
       width={560}
       className="move-criterion-dialog"
       title={step === 'pick'
-        ? MOVE_TITLE
-        : MOVE_CONFIRM_TITLE.replace('{n}', ordinal).replace('{project}', destination)}
+        ? t('projects.criteriaMoveTitle')
+        : t('projects.criteriaMoveConfirmTitle', { n: ordinal, project: destination })}
       footer={footer}
     >
       {step === 'pick' ? (
         <div className="move-criterion-body">
-          <div className="move-criterion-label">{MOVE_MOVES}</div>
+          <div className="move-criterion-label">{t('projects.criteriaMoveMoves')}</div>
           <div className="move-criterion-moves">
             <b>{ordinal} · {subject.text}</b>{' '}
             {subject.openTasks.length > 0 ? (
               <>
-                {tasks}
+                {t('projects.criteriaMoveOpenTasks', { count: subject.openTasks.length })}
                 {': '}
                 {subject.openTasks.map((task) => task.title).join(', ')}
               </>
             ) : null}
           </div>
           <div className="move-criterion-stays">
-            {MOVE_STAYS}{' '}
-            {(subject.keepsAllMet ? MOVE_KEEPS_ALL_MET : MOVE_KEEPS).replace('{n}', String(subject.keeps))}
+            {t('projects.criteriaMoveStays')}{' '}
+            {t(subject.keepsAllMet ? 'projects.criteriaMoveKeepsAllMet' : 'projects.criteriaMoveKeeps', { n: String(subject.keeps) })}
           </div>
-          <div className="move-criterion-label">{MOVE_TO}</div>
+          <div className="move-criterion-label">{t('projects.criteriaMoveTo')}</div>
           <RadioGroup<Target>
             className="move-criterion-target"
-            aria-label={MOVE_TO}
+            aria-label={t('projects.criteriaMoveTo')}
             value={target}
             onValueChange={(value) => setTarget(value)}
           >
-            <Radio value="NEW">{MOVE_NEW_PROJECT}</Radio>
-            <Radio value="EXISTING">{MOVE_EXISTING_PROJECT}</Radio>
+            <Radio value="NEW">{t('projects.criteriaMoveNewProject')}</Radio>
+            <Radio value="EXISTING">{t('projects.criteriaMoveExistingProject')}</Radio>
           </RadioGroup>
           {target === 'NEW' ? (
             <div className="move-criterion-new">
-              <Input value={title} aria-label={MOVE_NEW_PROJECT} onChange={(event) => setTitle(event.target.value)} />
-              <div className="move-criterion-hint">{MOVE_NEW_HINT}</div>
+              <Input value={title} aria-label={t('projects.criteriaMoveNewProject')} onChange={(event) => setTitle(event.target.value)} />
+              <div className="move-criterion-hint">{t('projects.criteriaMoveNewHint')}</div>
             </div>
           ) : (
             <div className="move-criterion-existing">
-              <Input value={search} placeholder={MOVE_SEARCH} aria-label={MOVE_SEARCH} onChange={(event) => setSearch(event.target.value)} />
-              <ul className="move-criterion-projects" role="listbox" aria-label={MOVE_EXISTING_PROJECT}>
+              <Input value={search} placeholder={t('projects.criteriaMoveSearch')} aria-label={t('projects.criteriaMoveSearch')} onChange={(event) => setSearch(event.target.value)} />
+              <ul className="move-criterion-projects" role="listbox" aria-label={t('projects.criteriaMoveExistingProject')}>
                 {candidates.map((row) => (
                   <li
                     key={row.id}
@@ -187,12 +155,12 @@ export function MoveCriterionDialog({
                     onClick={() => setPicked(row.id)}
                   >
                     <span>{row.title}</span>
-                    {row._count?.tasks != null ? <span className="move-criterion-meta">{MOVE_PROJECT_TASKS.replace('{n}', String(row._count.tasks))}</span> : null}
+                    {row._count?.tasks != null ? <span className="move-criterion-meta">{t('projects.criteriaMoveProjectTasks', { n: String(row._count.tasks) })}</span> : null}
                   </li>
                 ))}
               </ul>
               <div className="move-criterion-hint">
-                {projects.isSuccess && candidates.length === 0 ? MOVE_NO_OPEN_PROJECTS : MOVE_OPEN_ONLY}
+                {projects.isSuccess && candidates.length === 0 ? t('projects.criteriaMoveNoOpenProjects') : t('projects.criteriaMoveOpenOnly')}
               </div>
             </div>
           )}
@@ -201,19 +169,18 @@ export function MoveCriterionDialog({
         <div className="move-criterion-body">
           <p>
             {subject.keepsAllMet
-              ? MOVE_CONFIRM_THIS_ALL_MET.replace('{n}', String(subject.keeps))
-              : MOVE_KEEPS.replace('{n}', String(subject.keeps))}
+              ? t('projects.criteriaMoveConfirmThisAllMet', { n: String(subject.keeps) })
+              : t('projects.criteriaMoveKeeps', { n: String(subject.keeps) })}
           </p>
           <p>
-            {(target === 'NEW' ? MOVE_CONFIRM_NEW : MOVE_CONFIRM_EXISTING)
-              .replace('{project}', destination)
-              .replace('{n}', ordinal)
-              .replace('{tasks}', subject.openTasks.length > 0 ? tasks : '')
-              .replace(' ,', ',')
-              .replace(' .', '.')}
+            {t(target === 'NEW' ? 'projects.criteriaMoveConfirmNew' : 'projects.criteriaMoveConfirmExisting', {
+              project: destination,
+              n: ordinal,
+              count: subject.openTasks.length,
+            })}
           </p>
-          <p className="move-criterion-hint">{MOVE_CONFIRM_RECORD}</p>
-          {move.error ? <Alert type="error" title={MOVE_NOT_MOVED} description={move.error.message} /> : null}
+          <p className="move-criterion-hint">{t('projects.criteriaMoveConfirmRecord')}</p>
+          {move.error ? <Alert type="error" title={t('projects.criteriaMoveNotMoved')} description={move.error.message} /> : null}
         </div>
       )}
     </Dialog>

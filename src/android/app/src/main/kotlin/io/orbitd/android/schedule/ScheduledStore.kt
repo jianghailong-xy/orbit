@@ -1,5 +1,7 @@
 package io.orbitd.android.schedule
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.auth.AuthSession
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
@@ -142,15 +144,18 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
         /** The draft the panel's conversation produced, once its agent has drafted it. */
         fun draft(forSession: String): ScheduleCard? = drafts.firstOrNull { ObjectId.same(it.askedBySessionId, forSession) }
 
-        fun timeline(now: Instant, timezone: String): List<ScheduleDisplay.TimelineGroup> {
+        fun timeline(now: Instant, timezone: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<ScheduleDisplay.TimelineGroup> {
             val shown = shownSchedules
             val ids = shown.map { key(it.id) }.toSet()
             val runs = listedRuns.filter { key(it.scheduleId) in ids }
-            return ScheduleDisplay.timeline(shown, runs, listedDrafts, now, timezone, shownWaitingTasks)
+            return ScheduleDisplay.timeline(shown, runs, listedDrafts, now, timezone, shownWaitingTasks, l10n)
         }
     }
 
     private val mutable = MutableStateFlow(State())
+
+    /** The language a refusal is said in: the reader's, set by the views that draw this store. */
+    @Volatile var l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)
     val state: StateFlow<State> = mutable.asStateFlow()
 
     private fun live() = (auth.state.value as? AuthState.SignedIn)?.handle === handle
@@ -210,7 +215,7 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
     suspend fun answerCondition(item: ConditionWaitingItem, option: Int): String? = try {
         api.answerConditionItem(item.id, option)
         null
-    } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { ScheduleApi.refusal(error) }
+    } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { ScheduleApi.refusal(error, l10n) }
 
     fun loadCard(id: String) {
         scope.launch {
@@ -274,7 +279,7 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
         return try {
             api.openChange(id, text)
         } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) {
-            mutable.update { it.copy(errorText = ScheduleApi.refusal(error)) }
+            mutable.update { it.copy(errorText = ScheduleApi.refusal(error, l10n)) }
             null
         }
     }
@@ -321,7 +326,7 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
     /** One press on a schedule's door: null when it was recorded, else what to say. The list and the detail are read again. */
     private suspend fun control(id: String, press: suspend () -> Unit): String? {
         mutable.update { it.copy(errorText = null) }
-        val said = try { press(); null } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { ScheduleApi.refusal(error) }
+        val said = try { press(); null } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { ScheduleApi.refusal(error, l10n) }
         if (said != null) mutable.update { it.copy(errorText = said) }
         loadNow()
         loadDetailNow(id)
@@ -344,9 +349,9 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
                     outcome.card?.let { answered -> mutable.update { it.copy(cards = it.cards + (key(card.id) to answered)) } }
                     PressResult.Done
                 }
-                is ScheduleDecisionOutcome.Stale -> PressResult.Withdrawn(outcome.message.ifEmpty { ScheduleApi.WITHDRAWN })
+                is ScheduleDecisionOutcome.Stale -> PressResult.Withdrawn(outcome.message.ifEmpty { ScheduleApi.withdrawn(l10n) })
             }
-        } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { PressResult.Refused(ScheduleApi.refusal(error)) }
+        } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { PressResult.Refused(ScheduleApi.refusal(error, l10n)) }
         loadNow()
         loadCard(card.id)
         card.askedBySessionId?.let { loadSessionNow(it) }
@@ -362,7 +367,7 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
             openDraftPanel(session, text)
             true
         } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) {
-            mutable.update { it.copy(errorText = ScheduleApi.refusal(error)) }
+            mutable.update { it.copy(errorText = ScheduleApi.refusal(error, l10n)) }
             false
         }
     }
@@ -377,7 +382,7 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
                 body = Wire.json.encodeToString(ApprovalDecision.serializer(), body).encodeToByteArray())).requireSuccess()
             mutable.update { it.copy(approvals = it.approvals - key(approvalId)) }
             null
-        } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { ScheduleApi.refusal(error) }
+        } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { ScheduleApi.refusal(error, l10n) }
     }
 
     /** SCHEDULE_FAILED's Pause schedule: pausing is how the owner answers a failure, so the item is theirs to dismiss with it
@@ -387,7 +392,7 @@ class ScheduledStore internal constructor(private val auth: AuthSession, val han
         return try {
             auth.request(handle, ApiRequest(listOf("owner-requests", ownerRequestId, "done"), method = HttpMethod.POST, body = "{}".encodeToByteArray())).requireSuccess()
             null
-        } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { ScheduleApi.refusal(error) }
+        } catch (cancel: CancellationException) { throw cancel } catch (error: Exception) { ScheduleApi.refusal(error, l10n) }
     }
 
     companion object {

@@ -26,7 +26,10 @@ public enum SessionDelta {
     public static func diff(previous: [Session], current: [Session],
                             focusedSessionID: String? = nil,
                             filed: Set<String> = [],
-                            finishedDepartures: Set<String> = []) -> [NotificationEvent] {
+                            finishedDepartures: Set<String> = [],
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> [NotificationEvent] {
+        // A row with no title yet is named in the UI language (`notifications.untitledSession`).
+        let untitled = l10n.t(OrbitL10n.Notifications.untitledSession)
         let prevByID = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let curByID = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let silent = filed.union([focusedSessionID].compactMap { $0 })
@@ -39,7 +42,7 @@ public enum SessionDelta {
             let before = prevByID[s.id].map(announcedCount) ?? 0
             let after = announcedCount(s)
             if before == 0 && after > 0 {
-                events.append(.needsApproval(sessionID: s.id, title: s.title ?? "Session", count: after))
+                events.append(.needsApproval(sessionID: s.id, title: s.title ?? untitled, count: after))
             }
             // Settling, not merely reaching a terminal status: a failure the server has armed a
             // retry for is an interruption it is about to undo by itself. `prev.retryAt` is what
@@ -47,15 +50,15 @@ public enum SessionDelta {
             // armed retry clearing turns it into the outcome worth announcing.
             if let prev = prevByID[s.id], wasHeld(prev) || prev.retryAt != nil,
                let outcome = settledOutcome(s) {
-                events.append(.finished(sessionID: s.id, title: s.title ?? "Session",
+                events.append(.finished(sessionID: s.id, title: s.title ?? untitled,
                                         status: outcome))
             }
         }
         for p in previous where curByID[p.id] == nil && !silent.contains(p.id) {
             if finishedDepartures.contains(p.id) && (wasHeld(p) || p.retryAt != nil) {
-                events.append(.finished(sessionID: p.id, title: p.title ?? "Session", status: .succeeded))
+                events.append(.finished(sessionID: p.id, title: p.title ?? untitled, status: .succeeded))
             } else if p.released == nil && p.effectiveRunStatus.isLive {
-                events.append(.finished(sessionID: p.id, title: p.title ?? "Session", status: nil))
+                events.append(.finished(sessionID: p.id, title: p.title ?? untitled, status: nil))
             }
         }
         return events
@@ -111,7 +114,8 @@ public enum WatchDelta {
     /// heard every one of them, because `PushService.notifyWatchMatched` pushes per Match whatever the
     /// mode. The alert's own identifier is already `watch-<id>-<generation>`, the key the server
     /// collapses its push under, so a device that gets both still shows one alert per Match.
-    public static func matched(previous: [Watch], current: [Watch]) -> [NotificationEvent] {
+    public static func matched(previous: [Watch], current: [Watch],
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> [NotificationEvent] {
         let before = Dictionary(previous.map { (PublicID.storageKey($0.id), $0) },
                                 uniquingKeysWith: { a, _ in a })
         return current.compactMap { watch in
@@ -121,7 +125,7 @@ public enum WatchDelta {
                   watch.generation > was.generation
             else { return nil }
             let condition = WatchProjection.condition(watch.predicate,
-                                                      targetCount: WatchProgress(watch.targets).live)
+                                                      targetCount: WatchProgress(watch.targets).live, l10n: l10n)
             return .watchMatched(watchID: watch.id, generation: watch.generation, condition: condition)
         }
     }
@@ -194,31 +198,38 @@ public enum Notifications {
 
     /// The first action's title on an owner request's alert. Each opens the card on its input.
     public static func ownerRequestActionTitle(_ kind: OwnerRequestKind) -> String {
+        ownerRequestActionTitle(kind, l10n: OrbitL10n(.en))
+    }
+
+    public static func ownerRequestActionTitle(_ kind: OwnerRequestKind, l10n: OrbitL10n) -> String {
         switch kind {
-        case .secret:     return "Provide key"
-        case .decision:   return "Answer"
-        case .manualStep: return "Mark done"
-        case .confirm:    return "Review"
-        case .wikiCreate: return "Review"
-        case .settingsChange: return "Review"
-        case .browserSignIn: return BrowserSignInCopy.action
-        case .change: return "Review"
-        case .projectReopen: return "Review"
-        case .gitIdentity: return "Review"
-        case .landingPolicyChange: return "Review"
+        case .secret:     return l10n.t(OrbitL10n.Notifications.provideKey)
+        case .decision:   return l10n.t(OrbitL10n.Notifications.answer)
+        case .manualStep: return l10n.t(OrbitL10n.Notifications.markDone)
+        case .confirm:    return l10n.t(OrbitL10n.Notifications.review)
+        case .wikiCreate: return l10n.t(OrbitL10n.Notifications.review)
+        case .settingsChange: return l10n.t(OrbitL10n.Notifications.review)
+        case .browserSignIn: return l10n.t(OrbitL10n.Notifications.signIn)
+        case .change: return l10n.t(OrbitL10n.Notifications.review)
+        case .projectReopen: return l10n.t(OrbitL10n.Notifications.review)
+        case .gitIdentity: return l10n.t(OrbitL10n.Notifications.review)
+        case .landingPolicyChange: return l10n.t(OrbitL10n.Notifications.review)
         }
     }
 
-    public static let ownerRequestLaterTitle = "Later"
+    /// An owner request's Later action (`notifications.later`), in English for existing callers.
+    public static var ownerRequestLaterTitle: String { localizedOwnerRequestLaterTitle(OrbitL10n(.en)) }
+
+    public static func localizedOwnerRequestLaterTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Notifications.later) }
 
     /// The reminder a push's Later brings back an hour on: the request's own words, its card one tap away.
     public static func ownerRequestReminder(requestID: String, kind: OwnerRequestKind, title: String,
-                                            sessionID: String) -> NotificationContent {
+                                            sessionID: String, l10n: OrbitL10n = OrbitL10n(.en)) -> NotificationContent {
         let key = PublicID.storageKey(requestID)
         return NotificationContent(
             identifier: "owner-request-\(key)",
-            title: "\(OwnerRequests.waitingOnYou): \(title)",
-            body: "You asked to be reminded.",
+            title: l10n.t(OrbitL10n.Notifications.reminderTitle, ["title": .text(title)]),
+            body: l10n.t(OrbitL10n.Notifications.reminded),
             categoryIdentifier: ownerRequestCategory(kind),
             threadIdentifier: "owner-request-\(sessionID)",
             route: .session(sessionID),
@@ -263,8 +274,8 @@ public enum Notifications {
 
     /// An alert this app raises itself, as a person in more than one account hears it: named for its account, as the
     /// server's are, and opening there.
-    public static func content(for event: NotificationEvent, account: AccountSummary?) -> NotificationContent {
-        let plain = content(for: event)
+    public static func content(for event: NotificationEvent, account: AccountSummary?, l10n: OrbitL10n = OrbitL10n(.en)) -> NotificationContent {
+        let plain = content(for: event, l10n: l10n)
         guard let account else { return plain }
         return NotificationContent(
             identifier: plain.identifier, title: plain.title, subtitle: account.name, body: plain.body,
@@ -272,13 +283,13 @@ public enum Notifications {
             userInfo: plain.userInfo.merging([keyAccount: account.id]) { _, new in new })
     }
 
-    public static func content(for event: NotificationEvent) -> NotificationContent {
+    public static func content(for event: NotificationEvent, l10n: OrbitL10n = OrbitL10n(.en)) -> NotificationContent {
         switch event {
         case let .needsApproval(sid, title, count):
             return NotificationContent(
                 identifier: "approval-\(sid)",
-                title: "Needs your approval",
-                body: count > 1 ? "\(title) — \(count) pending" : title,
+                title: l10n.t(OrbitL10n.Notifications.needsApproval),
+                body: count > 1 ? l10n.t(OrbitL10n.Notifications.pending, ["title": .text(title), "count": .number(count)]) : title,
                 categoryIdentifier: approvalCategory,
                 threadIdentifier: sid,
                 route: .session(sid),
@@ -287,7 +298,7 @@ public enum Notifications {
             let failed = status == .failed
             return NotificationContent(
                 identifier: "finished-\(sid)",
-                title: failed ? "Session failed" : "Session finished",
+                title: l10n.t(failed ? OrbitL10n.Notifications.sessionFailed : OrbitL10n.Notifications.sessionFinished),
                 body: title,
                 categoryIdentifier: sessionCategory,
                 threadIdentifier: sid,
@@ -300,7 +311,7 @@ public enum Notifications {
             let key = PublicID.storageKey(wid)
             return NotificationContent(
                 identifier: "watch-\(key)-\(generation)",
-                title: "Watch matched",
+                title: l10n.t(OrbitL10n.Notifications.watchMatched),
                 body: condition,
                 categoryIdentifier: "",
                 threadIdentifier: "watch-\(key)",

@@ -141,6 +141,58 @@ final class ProjectGraphLayoutTests: XCTestCase {
         XCTAssertFalse(ProjectGraph.canOpen(motif))
     }
 
+    /// The same words in Simplified Chinese, from the keys the web's graph draws.
+    func testTheGraphsWordsRenderInSimplifiedChinese() throws {
+        let zh = OrbitL10n(.zhHans)
+        let folded = ProjectGraph.prepare(realShape, expanded: [])
+        XCTAssertEqual(ProjectGraph.summary(taskCount: 13, marks: folded.marks, l10n: zh), [
+            zh.t(OrbitL10n.Projects.projectGraphTasks, ["count": "13"]),
+            zh.t(OrbitL10n.Projects.projectGraphReady, ["count": "7"]),
+            zh.t(OrbitL10n.Projects.projectCopyDone, ["count": "5"]),
+            zh.t(OrbitL10n.Projects.projectGraphFolded),
+        ].joined(separator: " · "))
+        let blocked = ProjectGraphMark.task(id: "b", title: "b", status: "OPEN", workState: "BLOCKED")
+        XCTAssertEqual(ProjectGraph.meta(of: blocked, waitingOn: 2, l10n: zh),
+                       zh.t(OrbitL10n.Projects.projectNodeWaitingOn, ["count": "2"]))
+        XCTAssertEqual(ProjectGraph.meta(of: ready("a"), waitingOn: 0, l10n: zh), zh.t(OrbitL10n.Projects.projectNodeReadyToRun))
+        let cancelled = ProjectGraphMark.task(id: "c", title: "c", status: "CANCELLED")
+        XCTAssertEqual(ProjectGraph.meta(of: cancelled, waitingOn: 0, l10n: zh), zh.t(OrbitL10n.Common.statusCancelled))
+        let fold = try XCTUnwrap(folded.marks.first { $0.kind == .settled })
+        XCTAssertEqual(ProjectGraph.foldTitle(fold, l10n: zh), zh.t(OrbitL10n.Projects.projectCopyDone, ["count": "5"]))
+        XCTAssertEqual(ProjectGraph.foldLegend(fold, l10n: zh), zh.t(OrbitL10n.Projects.projectNativeFoldFinishedTap))
+        let truncated = ProjectGraph.truncatedNotice(maxTasks: 2000, l10n: zh)
+        XCTAssertEqual(truncated.title, zh.t(OrbitL10n.Projects.projectGraphTruncatedAt, ["count": "2,000"]))
+        XCTAssertEqual(ProjectGraph.truncatedNotice(maxTasks: 2000).title,
+                       "This project is larger than one graph request reads (2,000 tasks).")
+        XCTAssertEqual(ProjectGraph.truncatedNotice(maxTasks: nil).detail,
+                       "The task list below has all of them, in dependency order.")
+        for (chinese, english) in [(ProjectGraph.summary(taskCount: 13, marks: folded.marks, l10n: zh),
+                                    ProjectGraph.summary(taskCount: 13, marks: folded.marks)),
+                                   (ProjectGraph.foldLegend(fold, l10n: zh), ProjectGraph.foldLegend(fold)),
+                                   (ProjectGraph.emptyNotice(zh), ProjectGraph.emptyNotice),
+                                   (truncated.detail, ProjectGraph.truncatedNotice(maxTasks: nil).detail)] {
+            XCTAssertNotEqual(chinese, english)
+        }
+    }
+
+    /// The web's graph names the same keys this end draws.
+    func testTheGraphsWordsAreTheWebsKeys() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let web = try String(contentsOf: root.appendingPathComponent("src/web/src/components/ProjectDependencyGraph.tsx"), encoding: .utf8)
+        let swift = try String(contentsOf: root.appendingPathComponent("src/macos/OrbitKit/Sources/OrbitKit/App/ProjectGraphLayout.swift"), encoding: .utf8)
+        for key in ["projectVerificationFailed", "projectVerifierMissing", "projectAwaitingVerifierRunning",
+                    "projectAwaitingVerifierBlocked", "projectAwaitingApplyingResult", "projectAwaitingVerification",
+                    "projectNodeReadyToRun", "projectNodeWaitingOn", "projectWorkBlocked", "projectCopyDone",
+                    "projectCopyRunning", "projectCopyFailed", "projectCopyCancelled", "projectLegendOpen",
+                    "projectGraphTasks", "projectGraphReady", "projectGraphFolded", "projectGraphEmpty",
+                    "projectGraphTruncatedAt", "projectGraphTruncated", "projectGraphTruncatedBody"] {
+            XCTAssertTrue(web.contains("'projects.\(key)'"), "ProjectDependencyGraph.tsx no longer says projects.\(key)")
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), "ProjectGraphLayout.swift no longer says projects.\(key)")
+        }
+    }
+
     func testWaitingCountsOnlyPrerequisitesThatHaveNotReleasedTheTask() {
         let marks = [done("a"), ready("b"), ProjectGraphMark.task(id: "c", title: "c", status: "OPEN", workState: "BLOCKED")]
         let waiting = ProjectGraph.waitingOn(marks: marks, edges: [edge("a", "c"), edge("b", "c")])

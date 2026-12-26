@@ -46,9 +46,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.BackgroundRow
 import io.orbitd.android.core.cards.BgJob
+import io.orbitd.android.core.cards.SpanWords
 import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.cards.transcriptCards
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.tasks.TaskTime
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.watch.WatchIcons
@@ -57,6 +62,8 @@ import kotlinx.serialization.json.JsonObject
 
 /** The Background row's reading of the session, and how its names move (board v2, project 34yq7HVPsPDGBiMEm8sL2; iOS `BackgroundTrayView`). */
 internal object BackgroundTrayLogic {
+    private val en = OrbitL10n(UiLanguage.EN)
+
     /** How one name gives way to the next: pushed up from below, or — with animations removed — a crossfade in place. */
     enum class Change { PUSH, CROSSFADE }
 
@@ -92,9 +99,10 @@ internal object BackgroundTrayLogic {
     }
 
     /** The open list's header count (iOS `countText`): "N running · N total". */
-    fun countText(procs: List<JsonObject>, sessionLive: Boolean): String {
+    fun countText(procs: List<JsonObject>, sessionLive: Boolean, l10n: OrbitL10n = en): String {
         val running = procs.count { status(it, sessionLive) == "running" }
-        return (if (running > 0) "$running running · " else "") + "${procs.size} total"
+        return listOfNotNull(l10n.t(Sessions.displayCountRunning, mapOf("count" to running)).takeIf { running > 0 },
+            l10n.t(Sessions.transcriptBackgroundTotal, mapOf("count" to procs.size))).joinToString(" · ")
     }
 
     /** A row's status in the list: a running one on a session that is no longer live is stale, so unknown. */
@@ -108,18 +116,20 @@ internal object BackgroundTrayLogic {
         proc.text("kind") == "job" && status(proc, sessionLive) == "running" && proc["stoppable"] == kotlinx.serialization.json.JsonPrimitive(true)
 
     /** A list row's name: its description, else its command (iOS `BackgroundRow`). */
-    fun name(proc: JsonObject): String =
-        proc.text("description")?.takeIf { it.isNotBlank() } ?: proc.text("command")?.takeIf { it.isNotBlank() } ?: "Background process"
+    fun name(proc: JsonObject, l10n: OrbitL10n = en): String =
+        proc.text("description")?.takeIf { it.isNotBlank() } ?: proc.text("command")?.takeIf { it.isNotBlank() }
+            ?: l10n.t(Sessions.transcriptBackgroundProcess)
 
     /** Agents and workflows wear a small kind label; a shell and a bg_run job are drawn alike. */
-    fun kindLabel(proc: JsonObject): String? = when (proc.text("kind")) { "agent" -> "Agent"; "workflow" -> "Workflow"; else -> null }
+    fun kindLabel(proc: JsonObject, l10n: OrbitL10n = en): String? = when (proc.text("kind")) {
+        "agent" -> l10n.t(Sessions.approvalAgent)
+        "workflow" -> l10n.t(Sessions.transcriptToolWorkflow)
+        else -> null
+    }
 
     /** What the folded row shows now and how its names change, for tests: the screen reader reads neither. */
     val ShownName = SemanticsPropertyKey<String>("BackgroundShownName")
     val NameChange = SemanticsPropertyKey<Change>("BackgroundNameChange")
-
-    const val TITLE = "Background processes"
-    const val NO_OUTPUT = "No output captured yet — either the process hasn't written any, or the agent hasn't read its .output file."
 }
 
 /**
@@ -131,7 +141,8 @@ internal object BackgroundTrayLogic {
 @Composable
 internal fun BackgroundTray(procs: List<JsonObject>, clearedAt: String?, sessionLive: Boolean, folded: Boolean = false,
     jumpToJob: (String) -> (() -> Unit)? = { null }) {
-    val row = remember(procs, clearedAt, sessionLive) { BackgroundRow.rowOf(procs, clearedAt, sessionLive) } ?: return
+    val l10n = LocalOrbitL10n.current
+    val row = remember(procs, clearedAt, sessionLive, l10n) { BackgroundRow.rowOf(procs, clearedAt, sessionLive, l10n) } ?: return
     var open by rememberSaveable { mutableStateOf(false) }
     // Which rotating name shows: kept here, above the folded row, so a pause holds it and it goes on from there.
     val names = (row.name as? BackgroundRow.Name.Rotate)?.items?.takeIf { it.size > 1 }
@@ -253,13 +264,14 @@ internal fun StatusIcon(status: String) {
 
 @Composable
 private fun OpenHeader(procs: List<JsonObject>, sessionLive: Boolean, close: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Hide background processes", onClick = close)
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = l10n.t(Sessions.transcriptBackgroundHide), onClick = close)
         .heightIn(min = 30.dp).padding(horizontal = 10.dp, vertical = 3.dp).testTag("background-tray:header"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(14.dp), tint = secondary)
-        Text(BackgroundTrayLogic.TITLE, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
-        Text(BackgroundTrayLogic.countText(procs, sessionLive), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
+        Text(l10n.t(Sessions.transcriptBackgroundTitle), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+        Text(BackgroundTrayLogic.countText(procs, sessionLive, l10n), Modifier.weight(1f), style = MaterialTheme.typography.labelSmall,
             color = secondary, maxLines = 1)
         Icon(WatchIcons.chevronDown, null, Modifier.size(14.dp), tint = secondary)
     }
@@ -268,16 +280,17 @@ private fun OpenHeader(procs: List<JsonObject>, sessionLive: Boolean, close: () 
 /** One process: status · name · age, opening to its command (when a description names it) and its output tail. */
 @Composable
 private fun ProcRow(proc: JsonObject, sessionLive: Boolean, expanded: Boolean, goToCard: (() -> Unit)? = null, toggle: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val id = proc.text("shellId").orEmpty()
     val status = BackgroundTrayLogic.status(proc, sessionLive)
-    val kindLabel = BackgroundTrayLogic.kindLabel(proc)
+    val kindLabel = BackgroundTrayLogic.kindLabel(proc, l10n)
     val isTask = kindLabel != null
     val progress = if (isTask) LocalTaskActivity.current?.progress(proc.text("toolUseId")) ?: TaskProgress.from(proc["progress"]) else null
     var confirming by remember { mutableStateOf(false) }
     if (confirming) StopJobDialog(id) { confirming = false }
     Column(Modifier.fillMaxWidth().testTag("background-proc:$id")) {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (expanded) "Hides the output" else "Shows the output", onClick = toggle)
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = l10n.t(if (expanded) Sessions.transcriptHidesOutput else Sessions.transcriptShowsOutput), onClick = toggle)
             .heightIn(min = 31.dp).padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatusIcon(status)
@@ -285,21 +298,21 @@ private fun ProcRow(proc: JsonObject, sessionLive: Boolean, expanded: Boolean, g
                 Text(it, Modifier.background(secondary.copy(alpha = 0.14f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = secondary, maxLines = 1)
             }
-            Text(BackgroundTrayLogic.name(proc), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            Text(BackgroundTrayLogic.name(proc, l10n), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             proc.text("startedTs")?.let { TaskTime.relative(it) }?.let {
-                Text(it, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
+                Text(SpanWords.ago(it, l10n), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
             }
             // A running bg_run job its runner can stop (R3): Stop, behind the Job card's own confirmation (iOS `.buttonStyle(.plain).font(.orbitMeta).foregroundStyle(.tint)`).
             if (BackgroundTrayLogic.stoppable(proc, sessionLive) && LocalJobCards.current.stop != null) {
-                Text(BgJob.stop, Modifier.clickable(role = Role.Button) { confirming = true }
+                Text(l10n.t(Sessions.transcriptStop), Modifier.clickable(role = Role.Button) { confirming = true }
                     .padding(horizontal = 4.dp, vertical = 2.dp).testTag("background-proc:$id:stop"),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             Icon(if (expanded) WatchIcons.chevronDown else WatchIcons.chevronRight, null, Modifier.size(12.dp), tint = secondary.copy(alpha = 0.6f))
         }
         // Where a running workflow is, or what a running agent is on — the row's second line (iOS `BackgroundRow`).
-        if (isTask && status == "running") progress?.let(TaskProgressCopy::trayLine)?.let { line ->
+        if (isTask && status == "running") progress?.let { TaskProgressCopy.trayLine(it, l10n) }?.let { line ->
             Text(line, Modifier.padding(start = 38.dp, end = 12.dp, bottom = 5.dp),
                 style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -307,17 +320,17 @@ private fun ProcRow(proc: JsonObject, sessionLive: Boolean, expanded: Boolean, g
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (isTask) {
                 if (progress != null) TaskProgressView(progress)
-                else Text("No progress reported yet.", style = MaterialTheme.typography.labelSmall, color = secondary)
+                else Text(l10n.t(Sessions.transcriptNoProgress), style = MaterialTheme.typography.labelSmall, color = secondary)
             } else {
                 val command = proc.text("command")?.takeIf { it.isNotBlank() }
                 if (!proc.text("description").isNullOrBlank() && command != null) Text("$ $command", style = MaterialTheme.typography.labelSmall
                     .copy(fontFamily = FontFamily.Monospace), color = secondary)
                 val tail = proc.text("latestOutput").orEmpty()
-                if (tail.isEmpty()) Text(BackgroundTrayLogic.NO_OUTPUT, style = MaterialTheme.typography.labelSmall, color = secondary)
+                if (tail.isEmpty()) Text(l10n.t(Sessions.transcriptBackgroundNoOutput), style = MaterialTheme.typography.labelSmall, color = secondary)
                 else Text(tail.lines().takeLast(16).joinToString("\n"), Modifier.fillMaxWidth()
                     .background(secondary.copy(alpha = 0.08f), RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 6.dp),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
-                if (goToCard != null) Text("Go to card", Modifier.clickable(role = Role.Button, onClick = goToCard)
+                if (goToCard != null) Text(l10n.t(Sessions.transcriptGoToCard), Modifier.clickable(role = Role.Button, onClick = goToCard)
                     .padding(vertical = 2.dp).testTag("background-proc:$id:go-to-card"),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }

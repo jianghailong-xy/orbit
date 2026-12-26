@@ -10,6 +10,7 @@ import OrbitKit
 /// whenever the sidebar is collapsed outside Settings (board docs/mocks/macos-collapsed-rail Ⓐ).
 struct CollapsedSidebarRail: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     /// The web's 56pt, windowed and fullscreen alike (`MacChromeLayout.railWidth`).
     var width: CGFloat = OrbitTokens.Sidebar.collapsedWidth
     /// The workspace whose settings its avatar's right-click menu opened.
@@ -76,9 +77,9 @@ struct CollapsedSidebarRail: View {
                     }
 
                     ForEach(workspaces) { agent in
-                        let runnerLabel = agent.machineCountLabel ?? agents?.runnerLabel(agent.recommendedRunnerID) ?? ""
+                        let runnerLabel = agent.machineCountLabel(l10n) ?? agents?.runnerLabel(agent.recommendedRunnerID) ?? ""
                         let managed = ManagedRunnerLogic.row(runnerID: agent.recommendedRunnerID,
-                                                             status: model.managedRunner?.status)
+                                                             status: model.managedRunner?.status, l10n: l10n)
                         let mark = CollapsedRailLogic.workspaceMark(
                             managed: managed,
                             offline: agents?.runnerIsOffline(agent.recommendedRunnerID) ?? false,
@@ -142,22 +143,22 @@ struct CollapsedSidebarRail: View {
         ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
             switch item {
             case .wakeMachine:
-                Button("Wake Machine") { Task { await model.managedRunner?.wake(for: agent) } }
+                Button(l10n.t(OrbitL10n.Common.wakeMachine)) { Task { await model.managedRunner?.wake(for: agent) } }
                     .disabled(model.managedRunner?.acting == true)
             case .newSession:
-                Button("New Session") {
+                Button(l10n.t(OrbitL10n.Macos.newSession)) {
                     openWorkspace(agent.id)
                     model.newSessionInCurrentAgent()
                 }
             case .divider:
                 Divider()
             case .addMachine:
-                Button("Add Machine…") {
+                Button(l10n.t(OrbitL10n.Common.addMachineEllipsis)) {
                     opensAddMachine = true
                     editingWorkspace = agent
                 }
             case .settings:
-                Button("Settings…") {
+                Button(l10n.t(OrbitL10n.Macos.settings)) {
                     opensAddMachine = false
                     editingWorkspace = agent
                 }
@@ -169,6 +170,7 @@ struct CollapsedSidebarRail: View {
 /// One fixed section icon button in the collapsed rail (`.tp-rail-item`), with its top-right amber
 /// needs-you badge when items wait on the user.
 struct CollapsedRailSectionItem: View {
+    @Environment(\.l10n) private var l10n
     let row: SidebarSectionRow
     let selected: Bool
     let action: () -> Void
@@ -203,16 +205,16 @@ struct CollapsedRailSectionItem: View {
                         .overlay(Circle().stroke(OrbitTokens.Palette.canvas, lineWidth: 1.5))
                         .padding(.trailing, OrbitTextScale.points(4))
                         .padding(.bottom, OrbitTextScale.points(4))
-                        .accessibilityLabel("A scheduled run is running")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Common.scheduledRunRunning))
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .orbitTooltip(row.section.title, side: .trailing)
+        .orbitTooltip(row.section.title(l10n: l10n), side: .trailing)
         .accessibilityIdentifier("rail-\(row.section.rawValue)")
-        .accessibilityLabel(row.waiting > 0 ? "\(row.section.title), \(row.waiting) waiting on you" : row.section.title)
+        .accessibilityLabel(row.waiting > 0 ? "\(row.section.title(l10n: l10n)), \(l10n.t(OrbitL10n.Common.waitingOnYou, ["count": .number(row.waiting)]))" : row.section.title(l10n: l10n))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -220,6 +222,7 @@ struct CollapsedRailSectionItem: View {
 /// One workspace monogram avatar button in the collapsed rail (`.tp-rail-item` + `.tp-rail-avatar`),
 /// with its top-right amber needs-you pill and bottom-right activity/exceptional mark.
 struct CollapsedRailWorkspaceItem: View {
+    @Environment(\.l10n) private var l10n
     let name: String
     let runnerLabel: String
     let selected: Bool
@@ -277,7 +280,7 @@ struct CollapsedRailWorkspaceItem: View {
                 .overlay(Circle().stroke(OrbitTokens.Palette.canvas, lineWidth: 1.5))
                 .padding(.trailing, OrbitTextScale.points(4))
                 .padding(.bottom, OrbitTextScale.points(4))
-                .accessibilityLabel("Session running")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.sessionRunning))
         case .offline:
             Image(systemName: "wifi.slash")
                 .font(.orbitMicroLabel.weight(.semibold))
@@ -286,7 +289,7 @@ struct CollapsedRailWorkspaceItem: View {
                 .background(OrbitTokens.Palette.canvas, in: Circle())
                 .padding(.trailing, 1)
                 .padding(.bottom, 1)
-                .accessibilityLabel(runnerLabel.isEmpty ? "Runner offline" : "\(runnerLabel) is offline")
+                .accessibilityLabel(runnerLabel.isEmpty ? l10n.t(OrbitL10n.Common.runnerOffline) : l10n.t(OrbitL10n.Common.runnerIsOffline, ["name": .text(runnerLabel)]))
         case .diskHeld:
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.orbitLabel.weight(.semibold))
@@ -294,7 +297,7 @@ struct CollapsedRailWorkspaceItem: View {
                 .background(OrbitTokens.Palette.canvas, in: Circle())
                 .padding(.trailing, OrbitTextScale.points(2))
                 .padding(.bottom, OrbitTextScale.points(2))
-                .accessibilityLabel(QueuedDiskLow.title)
+                .accessibilityLabel(QueuedDiskLow.title(l10n))
         case .managed(let tone):
             let fill: Color = {
                 switch tone {
@@ -317,6 +320,7 @@ struct CollapsedRailWorkspaceItem: View {
 
 /// Solid amber count pill tucked into a collapsed rail item's top-right corner (`.tp-rail-badge.needs-you`).
 struct CollapsedRailNeedsYouBadge: View {
+    @Environment(\.l10n) private var l10n
     let count: Int
 
     var body: some View {
@@ -327,7 +331,7 @@ struct CollapsedRailNeedsYouBadge: View {
             .padding(.horizontal, OrbitTextScale.points(4))
             .frame(minWidth: OrbitTextScale.points(16), minHeight: OrbitTextScale.points(16))
             .background(OrbitTokens.Palette.warningSolid, in: Capsule())
-            .accessibilityLabel("\(count) waiting on you")
+            .accessibilityLabel(l10n.t(OrbitL10n.Common.waitingOnYou, ["count": .number(count)]))
     }
 }
 #endif

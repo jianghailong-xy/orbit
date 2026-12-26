@@ -1,3 +1,4 @@
+import { renderSegments, useLocale } from '../lib/locale';
 import { HelpForError, WhyFailure } from './help/HelpLearnMore';
 import {
   ApartmentOutlined,
@@ -41,6 +42,7 @@ import { rehypeCodeWords } from '../lib/codeWords';
 import { ReferenceLink, gapClass, loneSettingsPlace, referenceUrlTransform, rehypeReferenceGaps } from '../lib/markdownLinks';
 import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft';
 import { checkDuration } from '../lib/checkDuration';
+import { dateLocales, spanWords } from '../lib/timeWords';
 import { quotaWindowKind } from '../lib/quotaWindow';
 import { Fragment, createContext, isValidElement, memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ComponentProps, ContextType, CSSProperties, ReactNode } from 'react';
@@ -70,7 +72,6 @@ import {
   orbitWorkflowLaunchReceipt,
   progressBadge,
   COORDINATOR_HANDOFF_PROMPT_HEAD,
-  QUESTION_RECORD_COPY,
   questionAnswerLine,
   questionLead,
   questionOutcome,
@@ -87,16 +88,14 @@ import {
   type ToolReceiptError,
   FREE_MODEL_UNAVAILABLE,
   openCodeFreeModelFallback,
+  t as englishT,
+  type createTranslator,
+  type UiLanguage,
 } from '@orbit/shared';
 import { DELEGATE_TOOL, delegateResultText, delegateRunId, delegateStatusesOf, subagentIsQueued, subagentMeta, subagentWhy, subagentWhyDetails } from '../lib/subagentRuns';
 import type { LoginEngine } from '@orbit/shared';
 import { contentDispositionFileName, fetchAttachment, fetchSessionArtifactObjectUrl, type AttachmentFolder } from '../api';
-import {
-  EVIDENCE_FILE_EXPIRED,
-  ExpiredAttachmentError,
-  evidenceExpiryDate,
-  evidenceFileExpiredLine,
-} from '../lib/evidenceFiles';
+import { ExpiredAttachmentError, evidenceExpiryDate } from '../lib/evidenceFiles';
 import { isRasterImage, playableVideoUrl, saveUserFile, userFileUrl } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
@@ -105,7 +104,6 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 export { ExportCtx, Pre, relPath, type ExportMode };
 import { copyText } from '../lib/clipboard';
 import { PENDING_SEND_DELIVERY } from '../lib/acceptedUserTurn';
-import { FREE_TRIAL_NOT_SENT_YET } from '../lib/freeModelTrial';
 import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
 import { FailureCardFrame, FailureCardShownCtx, type FailureCardFacts, type FailureCardPresses } from './FailureCardFrame';
@@ -125,7 +123,7 @@ import {
 } from './HtmlFileView';
 import { closeHtmlFile, openHtmlFile, useHtmlFilePanelAvailable, useOpenHtmlFile } from '../lib/htmlFilePanel';
 import { sandboxFixView } from '../lib/agentFix';
-import { AGENT_FIX_BUTTON, AGENT_FIX_OPEN_SESSION, agentFixFixed, agentFixFixing } from '../lib/runnerCopy';
+import { agentFixFixed, agentFixFixing, runnerUpdateInterruptedTo } from '../lib/runnerCopy';
 import type { RunnerAgentFix } from '@orbit/shared';
 import { SameOriginLink } from './SameOriginLink';
 import { TaskRunHandoffNotice } from './TaskRunHandoffNotice';
@@ -168,9 +166,9 @@ import { EMPTY_LIVE_TASK_PROGRESS, endedTaskProgress, type LiveTaskProgress } fr
 import { TaskProgressBlock } from './TaskProgressBlock';
 import { parseWatchWake } from '../lib/watches';
 import { resolutionTurnLabel } from '../lib/ownerRequests';
-import { RUNNER_UPDATE_INTERRUPT_REASON, RUNNER_UPDATE_RESUME_NOTE } from '@orbit/shared';
+import { RUNNER_UPDATE_INTERRUPT_REASON } from '@orbit/shared';
 import { eventImageSizes, type ImageSize } from '@orbit/shared';
-import { isRunnerUpdateResume, runnerUpdateInterruptedLine } from '../lib/runnerUpdateNow';
+import { isRunnerUpdateResume } from '../lib/runnerUpdateNow';
 import { parseBackgroundWake } from '../lib/backgroundWake';
 import { BG_RUN_TOOL, bgRunReceipt, isRunnerJobLaunch, jobWakesOf, wakeupsOnly } from '../lib/bgJobCard';
 import { deriveBackgroundShells, mergeBackgroundShells, type BgShell } from '../lib/backgroundShells';
@@ -297,6 +295,7 @@ import {
  *  the plugins written into its literal cannot narrow its element type and refuse the next one. */
 type RemarkPlugins = NonNullable<ComponentProps<typeof Markdown>['remarkPlugins']>;
 type MarkdownComponents = NonNullable<ComponentProps<typeof Markdown>['components']>;
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 // One normalized run event (subset the transcript cares about). Mirrors the SSE
 // payload the runner emits; see src/runner-go/claude.go + @orbit/shared enums.
@@ -466,6 +465,7 @@ function OrbitWrittenNoticeLine({
   steer?: string;
   queued?: ReactNode;
 }) {
+  const { t, resolved } = useLocale();
   const sandboxes = useContext(SessionSandboxesCtx);
   const now = useNow(60_000);
   // A notice names its sandbox by the id the agent was told, the list by its public id.
@@ -478,7 +478,7 @@ function OrbitWrittenNoticeLine({
     text,
     (iso) => {
       const at = new Date(iso);
-      return Number.isNaN(at.getTime()) ? '' : decisionReceiptTime(iso);
+      return Number.isNaN(at.getTime()) ? '' : decisionReceiptTime(iso, undefined, dateLocales(resolved));
     },
     sandboxes.size > 0
       ? (id) => {
@@ -488,7 +488,7 @@ function OrbitWrittenNoticeLine({
       : undefined,
     now,
   );
-  const fallbackName = parsed ? undefined : orbitWrittenName(text);
+  const fallbackName = parsed ? undefined : orbitWrittenName(text, t);
   return (
     <OrbitEventLine
       note={note ? `${text}${note}` : text}
@@ -513,6 +513,7 @@ function OrbitWrittenNoticeLine({
 
 /** The action under the sandbox warning: the agent at work, the one that finished, or the button. */
 function SandboxFixAction({ seq }: { seq: number }) {
+  const { t } = useLocale();
   const help = useContext(SandboxFixCtx);
   if (!help) return null;
   const view = sandboxFixView(help.fix);
@@ -522,8 +523,8 @@ function SandboxFixAction({ seq }: { seq: number }) {
       <div className={`chat-sandbox-fix ${view.state}`} data-seq={seq}>
         <div className="chat-sandbox-fix-line">
           {view.state === 'fixing' && <span className="agent-fix-dot" aria-hidden />}
-          {view.state === 'fixing' ? agentFixFixing(view.workspaceName) : agentFixFixed(view.workspaceName)}
-          <AppLink to={`/sessions/${encodeURIComponent(view.sessionId)}`}>{AGENT_FIX_OPEN_SESSION}</AppLink>
+          {view.state === 'fixing' ? agentFixFixing(view.workspaceName, t) : agentFixFixed(view.workspaceName, t)}
+          <AppLink to={`/sessions/${encodeURIComponent(view.sessionId)}`}>{t('settings.agentFixOpenSession')}</AppLink>
         </div>
       </div>
     );
@@ -536,7 +537,7 @@ function SandboxFixAction({ seq }: { seq: number }) {
         loading={help.starting}
         onClick={help.start}
       >
-        {AGENT_FIX_BUTTON}
+        {t('settings.agentFixButton')}
       </Button>
       {view.line ? <div className="chat-sandbox-fix-line">{view.line}</div> : null}
     </div>
@@ -552,7 +553,8 @@ export type AntigravityRepair = 'needsKey' | 'updateRunner' | 'notInstalled';
  * machine (dshRepair says which).
  */
 export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: AuthErrorHelp; seq?: number }) {
-  const machine = help.runnerName || 'this runner';
+  const { t } = useLocale();
+  const machine = help.runnerName || t('sessions.transcriptThisRunner');
   const keyProblem = repair === 'needsKey' || repair === 'invalidKey';
   const helpError = repair === 'invalidKey' ? 'provider.key-invalid'
     : repair === 'updateRunner' ? 'runner.outdated' : repair === 'notInstalled' ? 'engine.not-installed' : undefined;
@@ -568,41 +570,44 @@ export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: 
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">
           {repair === 'needsKey'
-            ? 'DeepSeek Harness needs a DeepSeek key'
+            ? t('sessions.transcriptDshNeedsKeyTitle')
             : repair === 'invalidKey'
-              ? 'DeepSeek rejected this API key'
+              ? t('sessions.transcriptDshInvalidKeyTitle')
               : repair === 'updateRunner'
-                ? 'Waiting for a newer runner'
+                ? t('sessions.transcriptWaitingNewerRunner')
                 : repair === 'notInstalled'
-                  ? `DeepSeek Harness isn't installed on ${machine}`
-                  : `DeepSeek Harness can't run on ${machine}`}
+                  ? t('sessions.transcriptDshNotInstalledTitle', { machine })
+                  : t('sessions.transcriptDshCantRunTitle', { machine })}
         </div>
       </div>
       <div className="chat-authfix-desc">
         {repair === 'needsKey'
-          ? 'This session has no DeepSeek key to run on. Add or re-enable a DeepSeek key on the Machines & models page, then send your message again.'
+          ? t('sessions.transcriptDshNeedsKeyDesc')
           : repair === 'invalidKey'
-            ? `Update ${help.keyName ?? 'the DeepSeek key'} on the Machines & models page, then send your message again.`
+            ? t('sessions.transcriptDshInvalidKeyDesc', { key: help.keyName ?? t('sessions.transcriptDshTheKey') })
             : repair === 'updateRunner'
-              ? `${machine} runs Orbit runner ${help.runnerVersion || 'an unknown version'}, which predates DeepSeek Harness. The runner updates itself when no session is running on it.`
+              ? t('sessions.transcriptDshOldRunnerDesc', {
+                  machine,
+                  version: help.runnerVersion || t('sessions.transcriptUnknownVersion'),
+                })
               : repair === 'notInstalled'
-                ? 'Install it from the Machines & models page, then send your message again.'
-                : 'DeepSeek Harness 0.2.0-rc.2 runs on Linux, macOS and Windows runners with Node 26 only. Move this work to a runner that can.'}
+                ? t('sessions.transcriptInstallFromMachines')
+                : t('sessions.transcriptDshUnsupportedDesc')}
       </div>
       <div className="chat-authfix-actions">
         {keyProblem && help.onEditDshKey && (
           <button className="chat-authfix-go" type="button" onClick={help.onEditDshKey}>
-            Update the API key
+            {t('sessions.transcriptUpdateApiKey')}
           </button>
         )}
         {repair === 'notInstalled' && help.onInstallDsh && (
           <button className="chat-authfix-go" type="button" onClick={help.onInstallDsh} disabled={help.installDisabled}>
-            Install
+            {t('sessions.transcriptInstall')}
           </button>
         )}
         {keyProblem && help.onRetry && (
           <button className="chat-authfix-retry" type="button" onClick={help.onRetry} disabled={help.retryDisabled}>
-            Retry — re-send my last message
+            {t('sessions.transcriptRetryResend')}
           </button>
         )}
       </div>
@@ -669,7 +674,8 @@ export function AntigravityRepairCard({ repair, help, seq, ts }: {
   seq?: number;
   ts?: string;
 }) {
-  const machine = help.runnerName || 'this runner';
+  const { t } = useLocale();
+  const machine = help.runnerName || t('sessions.transcriptThisRunner');
   const helpError = repair === 'updateRunner' ? 'runner.outdated'
     : repair === 'notInstalled' ? 'engine.not-installed' : 'engine.signed-out';
   const needsRetryText = repair === 'needsKey' && !!help.onNeedRetryText && help.retryWordsAreTheReaders === false;
@@ -683,33 +689,36 @@ export function AntigravityRepairCard({ repair, help, seq, ts }: {
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">
-          {repair === 'needsKey' ? 'Antigravity needs authentication'
-            : repair === 'updateRunner' ? 'Waiting for a newer runner'
-              : `Antigravity CLI isn't installed on ${machine}`}
+          {repair === 'needsKey' ? t('sessions.transcriptAgyNeedsAuthTitle')
+            : repair === 'updateRunner' ? t('sessions.transcriptWaitingNewerRunner')
+              : t('sessions.transcriptAgyNotInstalledTitle', { machine })}
         </div>
       </div>
       <div className="chat-authfix-desc">
         {repair === 'needsKey'
-          ? 'Sign in with Google on this runner, or connect a Gemini API key on the Machines & models page.'
+          ? t('sessions.transcriptAgyNeedsKeyDesc')
           : repair === 'updateRunner'
-            ? `${machine} runs Orbit runner ${help.runnerVersion || 'an unknown version'}; Antigravity needs 0.1.209 or newer. The runner updates itself when no session is running on it, and this session starts then.`
-            : 'Install it from the Machines & models page, then send your message again.'}
+            ? t('sessions.transcriptAgyOldRunnerDesc', {
+                machine,
+                version: help.runnerVersion || t('sessions.transcriptUnknownVersion'),
+              })
+            : t('sessions.transcriptInstallFromMachines')}
       </div>
       {repair === 'needsKey' && help.provider === 'antigravity' && (
         help.googleLogin === 'available' && help.runnerId
           ? <RunnerSignIn runnerId={help.runnerId} engine="antigravity" since={ts ?? help.failedAt} onDone={help.onRetry} />
-          : <div className="chat-authfix-desc">Update this runner to sign in with Google.</div>
+          : <div className="chat-authfix-desc">{t('sessions.transcriptAgyUpdateToSignIn')}</div>
       )}
       <div className="chat-authfix-actions">
         {repair === 'needsKey' ? (
           <>
-            {help.onConnectGemini && <button className="chat-authfix-go" type="button" onClick={help.onConnectGemini}>Connect Gemini</button>}
-            <button className="chat-authfix-retry" type="button" onClick={help.onSwitchToGemini} disabled={!help.onSwitchToGemini}>Switch to Gemini</button>
+            {help.onConnectGemini && <button className="chat-authfix-go" type="button" onClick={help.onConnectGemini}>{t('sessions.transcriptConnectGemini')}</button>}
+            <button className="chat-authfix-retry" type="button" onClick={help.onSwitchToGemini} disabled={!help.onSwitchToGemini}>{t('sessions.transcriptSwitchToGemini')}</button>
           </>
         ) : (
           <>
-            {repair === 'notInstalled' && help.onInstall && <button className="chat-authfix-go" type="button" onClick={help.onInstall} disabled={help.installDisabled}>Install</button>}
-            {help.onOpenProviders && <button className="chat-authfix-retry" type="button" onClick={help.onOpenProviders}>Open in Machines & models</button>}
+            {repair === 'notInstalled' && help.onInstall && <button className="chat-authfix-go" type="button" onClick={help.onInstall} disabled={help.installDisabled}>{t('sessions.transcriptInstall')}</button>}
+            {help.onOpenProviders && <button className="chat-authfix-retry" type="button" onClick={help.onOpenProviders}>{t('sessions.transcriptOpenInMachines')}</button>}
           </>
         )}
       </div>
@@ -1066,6 +1075,8 @@ type NoticeNode = {
   mainCheckout?: MainCheckoutChangedNotice | MainCheckoutResultNotice;
   /** An account switch the session has since moved past (see `settleAccountSwitches`). */
   settled?: boolean;
+  /** How many of a runner's per-file "diff withheld" notices this row stands for (`legacyWithheldMessage`). */
+  withheldFiles?: number;
   /** The owner's own yes, reported back (a trusted .agents/hooks.json): drawn with a check, not a warning. */
   confirmed?: boolean;
   /** A session this one created, which the line is about: linked after it (@orbit/shared AGY_REFUSAL_NOTICE_KINDS). */
@@ -1237,7 +1248,7 @@ type ToolFailureSummary = { tool: string; path?: string; reason: string };
 // Tool failures arrive on stderr because the runner could not persist a normal tool result. Keep
 // the first screen useful by extracting the small part a reader needs, while leaving the complete
 // line (including any continuation lines) behind the disclosure control.
-function parseToolFailureSummary(message: string): ToolFailureSummary | undefined {
+function parseToolFailureSummary(message: string, t: TranslateFn = englishT): ToolFailureSummary | undefined {
   const clean = stripAnsi(message);
   const text = parseEngineLogLine(clean)?.text ?? clean;
   const marker = /error=/i.exec(text);
@@ -1274,11 +1285,13 @@ function parseToolFailureSummary(message: string): ToolFailureSummary | undefine
       .replace(/\s+/g, ' ')
       .trim()
       .replace(/[.:]+$/, '');
-    reason = tail ? `Invalid patch: ${tail}` : 'Invalid patch';
+    reason = tail
+      ? t('sessions.transcriptInvalidPatchDetail', { detail: tail })
+      : t('sessions.transcriptInvalidPatch');
   } else if (lower.startsWith('failed to find expected lines')) {
-    reason = 'Expected lines not found';
+    reason = t('sessions.transcriptExpectedLinesNotFound');
   } else {
-    reason = 'Patch verification failed';
+    reason = t('sessions.transcriptPatchVerificationFailed');
   }
   return { tool: match[1], path, reason };
 }
@@ -1318,12 +1331,11 @@ function linkifyLogText(text: string): ReactNode[] {
  * What the transcript says for a turn that ended without answering.
  *
  * The engine's own word for it (`error_during_execution`) is a diagnosis, not something to show a
- * reader — so this says what happened and what to do about it. Kept in step BY CONVENTION with
- * OrbitKit's `TurnOutcome.endedWithoutReply` (there is no shared string table across the three
- * clients); `TranscriptReducerTests.testTheMarkerSaysTheSameWordsOnWeb` reads this line to catch a
- * one-sided edit, so keep it a single-quoted one-liner.
+ * reader — so this says what happened and what to do about it. The words are the catalog's, which
+ * OrbitKit's `TurnOutcome.endedWithoutReply` and Android read too; a node carries the English ones, and
+ * NodeView draws them in the reader's language.
  */
-export const TURN_ENDED_WITHOUT_REPLY = 'This turn ended without a reply — send the message again to retry.';
+export const TURN_ENDED_WITHOUT_REPLY = englishT('sessions.transcriptTurnEndedWithoutReply');
 
 // Stated the way round that survives a failure nobody has thought of yet: these are the four
 // runners' words for a turn that FINISHED — `success` (claude/anthropic/deepseek/opencode) and
@@ -1430,10 +1442,8 @@ export function unreadSteersOf(events: RunEvent[], turnImages?: Record<string, T
 }
 
 /** One row for a run of legacy per-file "diff withheld while a removal scan ran" notices. */
-function legacyWithheldMessage(count: number): string {
-  return count === 1
-    ? 'Orbit held back the diff of 1 file while it checked this runner for a removed secret. No secret was found in it.'
-    : `Orbit held back the diffs of ${count} files while it checked this runner for a removed secret. No secret was found in them.`;
+function legacyWithheldMessage(count: number, t: TranslateFn = englishT): string {
+  return t('sessions.transcriptDiffsWithheld', { count });
 }
 
 /** The runner's key for a Claude workflow agent's call: `<Workflow call id>:workflow-agent:<agent id>`
@@ -2129,6 +2139,7 @@ function buildTranscript(
           if (legacyWithheld) {
             legacyWithheld.count++;
             legacyWithheld.node.message = legacyWithheldMessage(legacyWithheld.count);
+            legacyWithheld.node.withheldFiles = legacyWithheld.count;
             break;
           }
           const notice: NoticeNode = {
@@ -2141,6 +2152,7 @@ function buildTranscript(
           };
           if (legacy) {
             notice.message = legacyWithheldMessage(1);
+            notice.withheldFiles = 1;
             legacyWithheld = { node: notice, count: 1, turn: ev.turnId };
           }
           if (p.noticeKind === 'pool-member-switched') openSwitches.push(notice);
@@ -2304,6 +2316,7 @@ function ThinkingStream({
   open: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useLocale();
   const port = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useEffect(() => {
@@ -2325,11 +2338,11 @@ function ThinkingStream({
           onToggle();
         }}
       >
-        {open ? <DownOutlined /> : <RightOutlined />} 💭 <span className="chat-think-live-word">Thinking…</span>
+        {open ? <DownOutlined /> : <RightOutlined />} 💭 <span className="chat-think-live-word">{t('sessions.transcriptThinking')}</span>
         <span className="chat-think-meta">
           <LiveSeconds startedAt={startedAt} />
           {startedAt !== undefined ? ' · ' : ''}
-          {formatThinkingSize(text.length)}
+          {thinkingSize(text.length, t)}
         </span>
       </button>
       {open && (
@@ -2349,8 +2362,13 @@ function ThinkingStream({
   );
 }
 
+/** How much a stretch of reasoning holds: `640 chars`, `1.2k chars`. */
+const thinkingSize = (chars: number, t: TranslateFn): string =>
+  t('sessions.transcriptThinkingSize', { size: formatThinkingSize(chars).replace(/ chars$/, '') });
+
 /** The running clock on a stretch still being written, ticking once a second. */
 function LiveSeconds({ startedAt }: { startedAt?: number }) {
+  const { t } = useLocale();
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     if (startedAt === undefined) return;
@@ -2358,7 +2376,7 @@ function LiveSeconds({ startedAt }: { startedAt?: number }) {
     return () => clearInterval(timer);
   }, [startedAt]);
   if (startedAt === undefined) return null;
-  return <>{formatThinkingDuration(Date.now() - startedAt)}</>;
+  return <>{spanWords(formatThinkingDuration(Date.now() - startedAt), t)}</>;
 }
 
 // `live` indicates the session is still streaming, so a tool_use without a
@@ -2438,11 +2456,18 @@ export const Transcript = memo(function Transcript({
       },
     };
   }, [activity, ended, subagentRuns, delegateStatuses]);
-  // Where each insert goes: after the last top-level card at or before its seq, keyed by that
-  // card's seq. Whichever half of the split holds the card draws it, so nothing is drawn twice,
-  // and an insert older than every loaded card is not drawn at all — UNLESS it says `head`, which
-  // is the record whose moment is above this whole window: it leads, above everything.
+  // Where each insert goes: strictly by its server-projected `afterSeq` (`anchor: number | 'head'`),
+  // placed after the last top-level card at or before `anchor`. Whichever half of the streaming split
+  // holds the card draws it, so nothing is drawn twice. An insert at a seq within the loaded `events`
+  // slice that precedes the first rendered top-level `Node` (e.g. a leading non-rendering `system`
+  // event) leads at `head` rather than being dropped.
   const { head, at: placed } = useMemo(() => {
+    let minEventSeq: number | null = null;
+    for (const ev of events) {
+      if (Number.isFinite(ev.seq) && (minEventSeq === null || ev.seq < minEventSeq)) {
+        minEventSeq = ev.seq;
+      }
+    }
     const at = new Map<number, TranscriptInsert[]>();
     const head: TranscriptInsert[] = [];
     for (const insert of inserts ?? []) {
@@ -2454,13 +2479,26 @@ export const Transcript = memo(function Transcript({
       for (const node of nodes) {
         if (Number.isFinite(node.seq) && node.seq <= insert.anchor) seq = node.seq;
       }
-      if (seq !== null) at.set(seq, [...(at.get(seq) ?? []), insert]);
+      if (seq !== null) {
+        at.set(seq, [...(at.get(seq) ?? []), insert]);
+      } else if (minEventSeq !== null && insert.anchor >= minEventSeq) {
+        head.push(insert);
+      }
     }
-    // Oldest first, because the head of a conversation reads top-down in the order things
-    // happened, and these are its oldest rows (native: `ReceiptAnchor.ascending`).
-    head.sort((a, b) => Date.parse(a.moment) - Date.parse(b.moment));
+    // Prologue inserts (`moment === ''`) lead in insertion order, followed by timestamped `'head'`
+    // markers ordered oldest-first so page 1's head reads top-down in chronological order.
+    head.sort((a, b) => {
+      const timeA = Date.parse(a.moment);
+      const timeB = Date.parse(b.moment);
+      const validA = Number.isFinite(timeA);
+      const validB = Number.isFinite(timeB);
+      if (!validA && !validB) return 0;
+      if (!validA) return -1;
+      if (!validB) return 1;
+      return timeA - timeB;
+    });
     return { head, at };
-  }, [nodes, inserts]);
+  }, [events, nodes, inserts]);
   const artifactResolve = useMemo(
     () =>
       artifactSessionId ? (artifactPath: string) => fetchSessionArtifactObjectUrl(artifactSessionId, artifactPath) : null,
@@ -2563,19 +2601,22 @@ function subagentWakesOf(nodes: Node[]): ReadonlyMap<string, SubagentWakeSeen> {
 }
 
 /**
- * Something drawn into the conversation that is not an event: it has a moment but no seq of its
- * own, like a decision recorded from this session.
+ * Something drawn into the conversation that is not a `run_event`: a server-projected timeline
+ * marker (`page.markers`) or session prologue row.
  *
- * `anchor` is where it goes — after the row holding that seq, or `'head'` when the moment is older
- * than every loaded row, which `decisionReceiptAnchor` answers for `moment`. The caller works both
- * out from the events' clocks; this component only draws the answer.
+ * `anchor` is the server-computed `afterSeq` (`number | 'head'`) — after the row holding that seq,
+ * or `'head'` on page 1 when the marker precedes the first event.
  */
 export interface TranscriptInsert {
   anchor: number | 'head';
+  /** An actionable card remains available when its original page is not loaded. */
+  live?: boolean;
   /** The door's clock. Read only to order the inserts that all lead at the head — oldest first. */
   moment: string;
   key: string;
   element: ReactNode;
+  /** True when this insert is an open/actionable card that needs the reader and must not fold. */
+  needsReader?: boolean;
 }
 
 type NodeListItem =
@@ -2598,6 +2639,7 @@ function NodeList({
   const items = useMemo(() => groupToolRuns(nodes, chat), [nodes, chat]);
   const exporting = useContext(ExportCtx) !== null;
   const wakeName = useContext(WatchWakeNamesCtx);
+  const { t } = useLocale();
   const renderItem = (item: NodeListItem) => {
     const seqs = item.kind === 'node' ? [item.node.seq] : item.nodes.map((node) => node.seq);
     // The row a turn opens with, under its message and over everything the turn writes. A message
@@ -2625,8 +2667,8 @@ function NodeList({
   };
   // A static export has no way to open a fold, so it draws every turn as it always has.
   const blocks = useMemo(
-    () => (exporting ? items.map((item) => ({ kind: 'item' as const, item })) : foldOrbitExchanges(items, wakeName)),
-    [items, exporting, wakeName],
+    () => (exporting ? items.map((item) => ({ kind: 'item' as const, item })) : foldOrbitExchanges(items, wakeName, t, placed)),
+    [items, exporting, wakeName, t, placed],
   );
   return (
     <>
@@ -2669,6 +2711,7 @@ const LOUD_DELIVERIES: ReadonlySet<string> = new Set(['TASK_DISPATCH_REFUSED', '
 function orbitTurnOf(
   node: Node,
   wakeName: WakeName,
+  t: TranslateFn,
 ): Omit<OrbitExchangeSummary, 'seq' | 'lastSeq' | 'reply'> | null {
   if (node.kind !== 'user' || !node.turnHead || node.steer) return null;
   if (node.delivery === 'failed' || node.delivery === 'unconfirmed') return null;
@@ -2682,8 +2725,8 @@ function orbitTurnOf(
     const task = card.fromTaskId ? card.fromTitle.replace(/^Task: /, '') : null;
     return {
       ts,
-      what: `Message from ${task ?? card.fromTitle}`,
-      whatInTask: 'Message',
+      what: t('sessions.exchangeMessageFrom', { title: task ?? card.fromTitle }),
+      whatInTask: t('sessions.exchangeMessage'),
       category: 'message',
       target: card.fromTaskId
         ? { kind: 'TASK', id: card.fromTaskId, title: task ?? undefined }
@@ -2695,8 +2738,8 @@ function orbitTurnOf(
   if (notice) {
     return {
       ts,
-      what: notice.taskTitle ? `Run notice: ${notice.taskTitle}` : 'Run notice',
-      whatInTask: 'Run notice',
+      what: notice.taskTitle ? t('sessions.exchangeRunNoticeNamed', { title: notice.taskTitle }) : t('sessions.exchangeRunNotice'),
+      whatInTask: t('sessions.exchangeRunNotice'),
       category: 'notice',
       target: notice.taskId ? { kind: 'TASK', id: notice.taskId, title: notice.taskTitle ?? undefined } : null,
     };
@@ -2706,7 +2749,7 @@ function orbitTurnOf(
     const reply = node.sessionReplies[0];
     return {
       ts,
-      what: `Reply from ${reply.fromTitle}`,
+      what: t('sessions.exchangeReplyFrom', { title: reply.fromTitle }),
       category: 'reply',
       target: { kind: 'SESSION', id: reply.fromSessionId, title: reply.fromTitle },
     };
@@ -2726,10 +2769,10 @@ function orbitTurnOf(
   }
   const wake = parseWatchWake(node.text);
   if (wake) {
-    if (wake.changedTargets.some((t) => t.status === 'FAILED')) return null;
+    if (wake.changedTargets.some((target) => target.status === 'FAILED')) return null;
     const one = wake.changedTargets.length === 1 ? wake.changedTargets[0] : null;
     const name = one ? wakeName?.(wake.watchId, one) : undefined;
-    const title = watchWakeTitle(wake.kind);
+    const title = watchWakeTitle(wake.kind, t);
     return {
       ts,
       what: name ? `${title}: ${name}` : title,
@@ -2751,15 +2794,18 @@ function orbitTurnOf(
   const subagent = parseSubagentFinished(node.note);
   const background = wakeupsOnly(parseBackgroundWake(subagent ? subagent.rest : node.note));
   if (background) {
-    const title = backgroundWakeTitle(background);
+    const title = backgroundWakeTitle(background, t);
     const name = backgroundWakeName(background);
     return { ts, what: name ? `${title}: ${name}` : title, category: 'job', target: null };
   }
   return null;
 }
 
-/** A turn that asks the reader something, submits a landing candidate, or went wrong, stays in view whatever opened it. */
-export function turnNeedsReader(items: NodeListItem[]): boolean {
+/** A turn that asks the reader something, submits a landing candidate, has a live actionable insert, or went wrong, stays in view whatever opened it. */
+export function turnNeedsReader(
+  items: NodeListItem[],
+  placed?: ReadonlyMap<number, TranscriptInsert[]>,
+): boolean {
   return items.some((item) =>
     (item.kind === 'node' ? [item.node] : item.nodes).some(
       (node) =>
@@ -2768,7 +2814,8 @@ export function turnNeedsReader(items: NodeListItem[]): boolean {
         || (node.kind === 'tool' && (
           /(^|__|\.)(ask_owner|request_owner_action)$/.test(node.name)
           || isLandingSubmitCandidateTool(node.name)
-        )),
+        ))
+        || (placed?.get(node.seq)?.some((insert) => insert.needsReader) ?? false),
     ),
   );
 }
@@ -2781,6 +2828,8 @@ export function turnNeedsReader(items: NodeListItem[]): boolean {
 function foldOrbitExchanges(
   items: NodeListItem[],
   wakeName: WakeName,
+  t: TranslateFn,
+  placed?: ReadonlyMap<number, TranscriptInsert[]>,
 ): FoldBlock[] {
   const turns: NodeListItem[][] = [];
   for (const item of items) {
@@ -2796,7 +2845,7 @@ function foldOrbitExchanges(
   };
   turns.forEach((turn, i) => {
     const first = turn[0];
-    const orbit = i < turns.length - 1 && first.kind === 'node' ? orbitTurnOf(first.node, wakeName) : null;
+    const orbit = i < turns.length - 1 && first.kind === 'node' ? orbitTurnOf(first.node, wakeName, t) : null;
     const replies = turn.flatMap((item) =>
       item.kind === 'node' && item.node.kind === 'assistant' && item.node.text.trim() ? [item.node.text] : [],
     );
@@ -2804,7 +2853,7 @@ function foldOrbitExchanges(
     // single line its card draws, and folding it would only take that line away. An answer long
     // enough to say something stays drawn too (`foldsAtLength`).
     const answered = replies.reduce((n, text) => n + text.length, 0);
-    if (orbit && replies.length > 0 && foldsAtLength(orbit.category, answered) && !turnNeedsReader(turn)) {
+    if (orbit && replies.length > 0 && foldsAtLength(orbit.category, answered) && !turnNeedsReader(turn, placed)) {
       const seqs = turn.flatMap((item) => (item.kind === 'node' ? [item.node] : item.nodes).map((node) => node.seq));
       run.push({
         summary: {
@@ -2972,6 +3021,7 @@ const sameFailure = (line: string, error: string): boolean => {
 };
 
 function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?: ReactNode }) {
+  const { t } = useLocale();
   const carded = useContext(FailureCardShownCtx);
   const authHelp = useContext(AuthErrorCtx);
   const withdrawal = useContext(SteerWithdrawCtx);
@@ -2993,7 +3043,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       // beside the echo (lib/sessionMessage), so it is asked first — before anything is read out of
       // the words themselves, which are the sending agent's to choose. No payload, the old reading.
       if (node.sessionMessage) {
-        const narrower = parseSessionMessageNarrower(node.note);
+        const narrower = parseSessionMessageNarrower(node.note, t);
         return (
           <SessionMessageCard
             card={node.sessionMessage}
@@ -3063,9 +3113,9 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         );
       }
       if (isRunnerUpdateResume(node.text)) {
-        return <Tooltip content={node.text} delay={TEXT_TOOLTIP_DELAY_MS}><div className="chat-note runner-update-resume" data-seq={seq}>{RUNNER_UPDATE_RESUME_NOTE}</div></Tooltip>;
+        return <Tooltip content={node.text} delay={TEXT_TOOLTIP_DELAY_MS}><div className="chat-note runner-update-resume" data-seq={seq}>{t('sessions.transcriptRunnerUpdateResume')}</div></Tooltip>;
       }
-      const ownerRequestEnding = resolutionTurnLabel(node.text);
+      const ownerRequestEnding = resolutionTurnLabel(node.text, t);
       if (ownerRequestEnding) {
         return <div className="owner-request-turn-divider"><span>{ownerRequestEnding}</span></div>;
       }
@@ -3282,7 +3332,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
                 seq={seq}
                 ts={node.ts}
                 undelivered={undelivered}
-                steer={node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined}
+                steer={node.steer && !undelivered ? steerDeliveryState(node.delivery, t).label : undefined}
                 queued={queued}
               />
             )}
@@ -3305,7 +3355,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
               seq={seq}
               ts={node.ts}
               undelivered={undelivered}
-              steer={node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined}
+              steer={node.steer && !undelivered ? steerDeliveryState(node.delivery, t).label : undefined}
               queued={queued}
             />
             {node.text.trim() !== '' && <UserBubble node={{ ...node, note: undefined }} />}
@@ -3323,7 +3373,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
             seq={seq}
             ts={node.ts}
             undelivered={undelivered}
-            steer={node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined}
+            steer={node.steer && !undelivered ? steerDeliveryState(node.delivery, t).label : undefined}
             queued={queued}
           />
         );
@@ -3337,7 +3387,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
             seq={seq}
             ts={node.ts}
             undelivered={undelivered}
-            steer={node.steer && !undelivered ? steerDeliveryState(node.delivery).label : undefined}
+            steer={node.steer && !undelivered ? steerDeliveryState(node.delivery, t).label : undefined}
             queued={queued}
           />
         );
@@ -3362,8 +3412,10 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       return (
         <div className="chat-note" data-seq={node.seq}>
           {node.runnerUpdate !== undefined
-            ? runnerUpdateInterruptedLine(node.runnerUpdate)
-            : node.runnerRestart ? '⊘ interrupted — the runner restarted' : '⊘ interrupted'}
+            ? node.runnerUpdate
+              ? runnerUpdateInterruptedTo(node.runnerUpdate, t)
+              : t('settings.runnerUpdateInterrupted')
+            : `⊘ ${node.runnerRestart ? t('sessions.transcriptInterruptedRestart') : t('sessions.transcriptInterrupted')}`}
         </div>
       );
     case 'diagnostic': {
@@ -3371,7 +3423,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       const log = parseEngineLogLine(node.message);
       const level = node.severity?.toUpperCase() || log?.level;
       const label = [
-        node.phase?.toLowerCase() === 'startup' ? 'Startup' : node.phase,
+        node.phase?.toLowerCase() === 'startup' ? t('sessions.transcriptDiagnosticStartup') : node.phase,
         node.component,
         node.code,
       ]
@@ -3417,7 +3469,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       if (repair && authHelp && (authHelp.runtime ?? authHelp.provider) === 'antigravity') {
         return <AntigravityRepairCard repair={repair} help={authHelp} seq={node.seq} />;
       }
-      const failure = parseToolFailureSummary(node.message);
+      const failure = parseToolFailureSummary(node.message, t);
       if (failure) return <ToolFailureCard node={node} summary={failure} />;
       // An engine's own log line is its running commentary — often advice that ends in "…in the
       // meantime", not this turn dying. Shown at the level the engine itself logged, with the
@@ -3430,7 +3482,13 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
             <span className="chat-error-mark">
               {!log || log.level === 'ERROR' ? '✖' : log.level === 'WARN' ? '⚠' : '·'}
             </span>
-            <span className="chat-error-text">{log ? linkifyLogText(log.text) : node.message}</span>
+            <span className="chat-error-text">
+              {log
+                ? linkifyLogText(log.text)
+                : node.message === TURN_ENDED_WITHOUT_REPLY
+                  ? t('sessions.transcriptTurnEndedWithoutReply')
+                  : node.message}
+            </span>
             {!log && <WhyFailure error={null} />}
             {(node.repeats ?? 1) > 1 && <span className="chat-error-repeat">×{node.repeats}</span>}
           </div>
@@ -3446,11 +3504,11 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
       }
       return (
         <div className={node.settled || node.confirmed ? 'chat-notice chat-notice-settled' : 'chat-notice'} data-seq={node.seq}>
-          {node.confirmed ? '✓' : '⚠'} {node.message}
+          {node.confirmed ? '✓' : '⚠'} {node.withheldFiles ? legacyWithheldMessage(node.withheldFiles, t) : node.message}
           {node.childSessionId && (
             <>
               {' '}
-              <SameOriginLink href={`/sessions/${encodeId(node.childSessionId)}`}>Open session</SameOriginLink>
+              <SameOriginLink href={`/sessions/${encodeId(node.childSessionId)}`}>{t('sessions.transcriptOpenSession')}</SameOriginLink>
             </>
           )}
         </div>
@@ -3481,6 +3539,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
  * the line's tooltip.
  */
 function FreeModelCard({ node }: { node: FreeModelNode }) {
+  const { t } = useLocale();
   const help = useContext(FreeModelCtx);
   const live = !node.stale && !!help?.onTry;
   const needsRetryText = !node.stale && !!help?.onNeedRetryText && help.retryWordsAreTheReaders === false;
@@ -3494,7 +3553,7 @@ function FreeModelCard({ node }: { node: FreeModelNode }) {
       <Tooltip content={node.message} delay={TEXT_TOOLTIP_DELAY_MS}>
         <div className="chat-quota-head">
           <WarningFilled className="chat-quota-icon" />
-          <div className="chat-quota-title">The free model is unavailable right now.</div>
+          <div className="chat-quota-title">{t('sessions.transcriptFreeModelUnavailable')}</div>
         </div>
       </Tooltip>
       {next && (
@@ -3506,7 +3565,7 @@ function FreeModelCard({ node }: { node: FreeModelNode }) {
             disabled={help?.disabled}
             onClick={() => help?.onTry?.(next.id)}
           >
-            Try {next.label}
+            {t('sessions.transcriptTryModel', { model: next.label })}
           </button>
         </div>
       )}
@@ -3521,6 +3580,7 @@ function ToolFailureCard({
   node: ErrorNode;
   summary: ToolFailureSummary;
 }) {
+  const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="chat-error-card" data-seq={node.seq}>
@@ -3543,8 +3603,8 @@ function ToolFailureCard({
         <span className="chat-tool-icon chat-error-card-icon">
           <ToolOutlined />
         </span>
-        <strong className="chat-tool-name">{summary.tool || 'Tool call'}</strong>
-        <span className="chat-tool-summary chat-error-card-status">Failed</span>
+        <strong className="chat-tool-name">{summary.tool || t('sessions.transcriptToolCall')}</strong>
+        <span className="chat-tool-summary chat-error-card-status">{t('sessions.transcriptFailed')}</span>
         <CloseCircleFilled className="chat-tool-status err" />
         {(node.repeats ?? 1) > 1 && <span className="chat-error-repeat">×{node.repeats}</span>}
       </div>
@@ -3565,7 +3625,7 @@ function ToolFailureCard({
           }}
         >
           <RightOutlined rotate={expanded ? 90 : 0} />
-          {expanded ? 'Hide full log' : 'Show full log'}
+          {expanded ? t('sessions.transcriptHideFullLog') : t('sessions.transcriptShowFullLog')}
         </button>
       </div>
       {expanded && <pre className="chat-error-card-log">{node.message}</pre>}
@@ -3613,6 +3673,7 @@ function AuthErrorCard({
   ts?: string;
   settled?: 'resolved' | 'superseded';
 }) {
+  const { t, segments } = useLocale();
   const help = useContext(AuthErrorCtx);
   const [signedInHere, setSignedInHere] = useState(false);
   // A press that would be the server's own re-send is a promise only the server makes, and the
@@ -3630,13 +3691,23 @@ function AuthErrorCard({
   // A session on Pi's own configuration that holds no key (the runner's "Pi has no API key for …"): no key
   // of Orbit's was rejected, so the remedy is a key to run on, not an update to one.
   const piKeyless = provider === 'pi' && message.includes('Pi has no API key');
+  const machine = help?.runnerName;
+  const account = help?.accountLabel;
   const title = !help
-    ? 'Authentication failed'
+    ? t('sessions.transcriptAuthFailed')
     : piKeyless
-      ? `Pi has no API key${help.runnerName ? ` on “${help.runnerName}”` : ''}`
-      : local
-        ? `Sign-in expired${help.accountLabel ? ` for ${help.accountLabel}` : ''}${help.runnerName ? ` on “${help.runnerName}”` : ''}`
-        : 'Provider authentication failed';
+      ? machine
+        ? t('sessions.transcriptPiNoKeyOn', { machine })
+        : t('sessions.transcriptPiNoKey')
+      : !local
+        ? t('sessions.transcriptProviderAuthFailed')
+        : account
+          ? machine
+            ? t('sessions.transcriptSignInExpiredForOn', { account, machine })
+            : t('sessions.transcriptSignInExpiredFor', { account })
+          : machine
+            ? t('sessions.transcriptSignInExpiredOn', { machine })
+            : t('sessions.transcriptSignInExpired');
   // The session moved past it: one muted line, the runtime's words a click away, and no actions —
   // signing in or re-sending from here would act on a failure that is over.
   if (settled) {
@@ -3644,7 +3715,7 @@ function AuthErrorCard({
       <details className="chat-authfix-settled" data-seq={seq} data-settled={settled}>
         <summary>
           {settled === 'resolved' ? <span className="chat-authfix-settled-ok">✓</span> : <span>⚠</span>}
-          <span>{settled === 'resolved' ? `${title} — resolved` : title}</span>
+          <span>{settled === 'resolved' ? t('sessions.transcriptAuthResolved', { title }) : title}</span>
         </summary>
         <div className="chat-authfix-msg">{message}</div>
       </details>
@@ -3657,7 +3728,13 @@ function AuthErrorCard({
   const signedIn = local && (signedInHere || !!help?.isSignedIn?.(failureAt, message));
   const engineLabel = provider && provider in ENGINE_NAME ? ENGINE_NAME[provider as LoginEngine] : 'OpenCode';
   const signedInAccount = help?.accountLabel ?? help?.readyAccountLabel;
-  const signedInTitle = `Signed in to ${engineLabel}${signedInAccount ? ` (${signedInAccount})` : ''}${help?.runnerName ? ` on “${help.runnerName}”` : ''}`;
+  const signedInTitle = signedInAccount
+    ? machine
+      ? t('sessions.transcriptSignedInToAccountOn', { engine: engineLabel, account: signedInAccount, machine })
+      : t('sessions.transcriptSignedInToAccount', { engine: engineLabel, account: signedInAccount })
+    : machine
+      ? t('sessions.transcriptSignedInToOn', { engine: engineLabel, machine })
+      : t('sessions.transcriptSignedInTo', { engine: engineLabel });
   const continues = !help?.retryText && !!help?.nothingToResend;
   // Signed back in, the card reports no failure, so it offers no help for one either.
   const helpError = signedIn ? undefined : local ? 'engine.signed-out' : provider ? 'provider.key-invalid' : undefined;
@@ -3675,9 +3752,7 @@ function AuthErrorCard({
       {signedIn ? (
         <>
           <div className="chat-authfix-desc">
-            {continues
-              ? 'This runner is ready — nothing to re-send, so continue where it left off.'
-              : 'This runner is ready.'}
+            {continues ? t('sessions.transcriptRunnerReadyContinue') : t('sessions.transcriptRunnerReady')}
           </div>
           {relayable && help?.runnerId && (
             <RunnerSignIn
@@ -3696,12 +3771,11 @@ function AuthErrorCard({
           {piKeyless ? (
             <>
               <div className="chat-authfix-desc">
-                Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu,
-                or add one to <code>~/.pi/agent</code> on that machine, then send your message again.
+                {renderSegments(segments('sessions.transcriptPiNoKeyDesc'), { 0: (c) => <code>{c}</code> })}
               </div>
               {help?.onUseApiKey && (
                 <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
-                  Use an API key
+                  {t('sessions.transcriptUseApiKey')}
                 </button>
               )}
             </>
@@ -3720,8 +3794,7 @@ function AuthErrorCard({
               )
             ) : (
               <div className="chat-authfix-desc">
-                Run <code>opencode auth login</code> on that machine and choose the provider there —
-                OpenCode's sign-in is provider-specific, so it can't be driven from here.
+                {renderSegments(segments('sessions.transcriptOpenCodeSignInDesc'), { 0: (c) => <code>{c}</code> })}
               </div>
             )
           ) : help ? (
@@ -3729,12 +3802,15 @@ function AuthErrorCard({
               {/* The key by its vendor and its own name — the same key may run on Claude Code, OpenCode and
                   DeepSeek Harness, so the engine is no way to name it, and its slug is nobody's. */}
               <div className="chat-authfix-desc">
-                {help.keyName ? `${help.keyName.charAt(0).toUpperCase()}${help.keyName.slice(1)}` : 'The API key'} was
-                rejected. Update it on the Machines & models page, then send your message again.
+                {t('sessions.transcriptKeyRejected', {
+                  key: help.keyName
+                    ? `${help.keyName.charAt(0).toUpperCase()}${help.keyName.slice(1)}`
+                    : t('sessions.transcriptTheApiKey'),
+                })}
               </div>
               {help.onUseApiKey && (
                 <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
-                  Update the API key
+                  {t('sessions.transcriptUpdateApiKey')}
                 </button>
               )}
             </>
@@ -3755,9 +3831,13 @@ function AuthErrorCard({
               disabled={help.retryDisabled}
               type="button"
             >
-              {continues ? 'Continue' : 'Retry — re-send my last message'}
+              {continues ? t('sessions.transcriptContinue') : t('sessions.transcriptRetryResend')}
             </button>
-            {continues && <span className="chat-authfix-note">Sends “{CONTINUE_MESSAGE}”</span>}
+            {continues && (
+              <span className="chat-authfix-note">
+                {t('sessions.transcriptSendsMessage', { message: CONTINUE_MESSAGE })}
+              </span>
+            )}
           </div>
         </>
       )}
@@ -3883,41 +3963,71 @@ const MAX_ATTEMPTS: Record<AutoRetryVariant, number> = {
  *  The runtime calls its 5-hour window a "session limit", but here that reads as a limit on the
  *  Orbit session the card is sitting in — the one noun this product uses for something else
  *  entirely. Titled by its length instead; the runtime's own phrasing survives in the body. */
-function quotaWindow(message: string): { title: string; what: string; model?: string } {
+function quotaWindow(message: string, t: TranslateFn): { title: string; what: string; model?: string } {
   // A model's own limit ("You've hit your Fable limit") leaves the account's other models running.
   const model = quotaLimitModel(message);
-  if (model) return { title: `${model} limit reached`, what: `The ${model} quota`, model };
+  if (model) {
+    return {
+      title: t('sessions.transcriptQuotaModelTitle', { model }),
+      what: t('sessions.transcriptQuotaModelWhat', { model }),
+      model,
+    };
+  }
   const kind = quotaWindowKind(message);
   if (kind === 'FIVE_HOUR')
-    return { title: '5-hour limit reached', what: 'The 5-hour quota' };
+    return { title: t('sessions.transcriptQuotaFiveHourTitle'), what: t('sessions.transcriptQuotaFiveHourWhat') };
   if (kind === 'WEEKLY')
-    return { title: 'Weekly limit reached', what: 'The weekly quota' };
-  return { title: 'Usage limit reached', what: 'The quota' };
+    return { title: t('sessions.transcriptQuotaWeeklyTitle'), what: t('sessions.transcriptQuotaWeeklyWhat') };
+  return { title: t('sessions.transcriptQuotaTitle'), what: t('sessions.transcriptQuotaWhat') };
 }
 
 /** "Oct 24": the day a plan's usage comes back. */
-function formatDay(iso: string): string {
+function formatDay(iso: string, language: UiLanguage): string {
   const at = new Date(iso);
-  return Number.isNaN(at.getTime()) ? iso : at.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return Number.isNaN(at.getTime())
+    ? iso
+    : at.toLocaleDateString(dateLocales(language), { month: 'short', day: 'numeric' });
 }
 
 /** "6:20 PM" today, "Wed, Aug 6, 1:00 PM" beyond it — a bare time on another day misleads. */
-export function formatClock(at: Date): string {
-  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+export function formatClock(at: Date, language: UiLanguage = 'en'): string {
+  const locales = dateLocales(language);
+  const time = at.toLocaleTimeString(locales, { hour: 'numeric', minute: '2-digit' });
   const sameDay = at.toDateString() === new Date().toDateString();
-  return sameDay ? time : `${at.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${time}`;
+  if (sameDay) return time;
+  const day = at.toLocaleDateString(locales, { weekday: 'short', month: 'short', day: 'numeric' });
+  return language === 'en' ? `${day}, ${time}` : `${day} ${time}`;
 }
 
 /** "in 27 sec" / "in 11 min" / "in 2 hr" / "in 2 days" — the felt distance, next to the absolute
  *  time. Seconds matter: a provider-error retry is 30 seconds out, and rounding that up to
  *  "in 1 min" reads as a countdown that isn't moving. */
-export function formatCountdown(ms: number): string {
-  if (ms < 60_000) return `in ${Math.max(1, Math.ceil(ms / 1000))} sec`;
+export function formatCountdown(ms: number, t: TranslateFn = englishT): string {
+  if (ms < 60_000) return t('sessions.transcriptInSeconds', { count: String(Math.max(1, Math.ceil(ms / 1000))) });
   const min = Math.ceil(ms / 60_000);
-  if (min < 60) return `in ${min} min`;
+  if (min < 60) return t('sessions.transcriptInMinutes', { count: String(min) });
   const hr = Math.round(min / 60);
-  if (hr < 36) return `in ${hr} hr`;
-  return `in ${Math.round(hr / 24)} days`;
+  if (hr < 36) return t('sessions.transcriptInHours', { count: String(hr) });
+  return t('sessions.transcriptInDays', { count: String(Math.round(hr / 24)) });
+}
+
+/** What Cursor answered, and whose plan has nothing left until when: its Free plan runs out of requests, any
+ *  other plan of its included usage. */
+function cursorAnswer(cursor: CursorQuotaHelp, answer: string, t: TranslateFn, language: UiLanguage): string {
+  if (!cursor.plan && !cursor.resetsAt) return t('sessions.transcriptCursorAnswered', { answer });
+  const args = {
+    answer,
+    account: cursor.account,
+    plan: cursor.plan
+      ? t('sessions.transcriptCursorPlanNamed', { plan: cursor.plan })
+      : t('sessions.transcriptCursorPlan'),
+  };
+  const free = cursor.plan === 'Free';
+  if (!cursor.resetsAt) {
+    return free ? t('sessions.transcriptCursorNoRequests', args) : t('sessions.transcriptCursorNoUsage', args);
+  }
+  const until = { ...args, date: formatDay(cursor.resetsAt, language) };
+  return free ? t('sessions.transcriptCursorNoRequestsUntil', until) : t('sessions.transcriptCursorNoUsageUntil', until);
 }
 
 /**
@@ -3951,6 +4061,7 @@ export function AutoRetryCard({
   ts?: string;
   variant: AutoRetryVariant;
 }) {
+  const { t, segments, resolved } = useLocale();
   const help = useContext(AutoRetryCtx);
   const live = !stale && !!help;
   // Only a card with context can be taken over: a stale one and the share page's are history.
@@ -3960,8 +4071,8 @@ export function AutoRetryCard({
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!retryAt) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
   }, [retryAt?.getTime()]);
 
   // Asked once, and only by a card that cannot promise alone: the window has no words of the
@@ -3984,7 +4095,7 @@ export function AutoRetryCard({
   // before it. The card says that, and every verb it offers is Continue — by hand, or at the reset
   // through the switch. Read once: the body, the countdown and the two controls all branch on it.
   const continues = live && !!help?.nothingToResend;
-  const window = quotaWindow(message);
+  const window = quotaWindow(message, t);
   // Cursor CLI's card names the account and quotes Cursor; its sentence comes after the runner's lead.
   const cursor = quota && live ? help?.cursor : null;
   const cursorSaid = /Cursor said: "(.+?)\.?"/.exec(message)?.[1] ?? 'Upgrade your plan to continue';
@@ -4025,13 +4136,18 @@ export function AutoRetryCard({
   const runnerLocal = dropped || unreachable || exited || checkoutInspect;
   const onNextModel = !quota && !runnerLocal ? (help?.retryOnNextModel ?? null) : null;
   const canResend = !takenOver && live && !firing && !!help?.onRetry && (!!help.retryText || continues);
+  const attempts = String(help?.attempts);
+  const theRunner = runner ?? t('sessions.transcriptTheRunner');
+  const whose = cursor
+    ? `${cursor.account} (${ENGINE_CLI_NAMES[AgentProvider.CURSOR]})`
+    : (help?.provider ?? t('sessions.transcriptThisProvider'));
   // Quoted for the same reason as the sign-in card's: by now it has scrolled away, and on a
   // first-turn limit it was never in the transcript at all. When the bubble is the line directly
   // above, it is neither — see `afterUserMsg`. Never for a continue: the platform's sentence is not
   // something the reader wrote.
   const willResend = !afterUserMsg && !!help?.retryText && (
     <>
-      <div className="chat-quota-lastl">Will re-send:</div>
+      <div className="chat-quota-lastl">{t('sessions.transcriptWillResend')}</div>
       <div className="chat-quota-last">{help.retryText}</div>
     </>
   );
@@ -4066,18 +4182,18 @@ export function AutoRetryCard({
         )}
         <div className="chat-quota-title">
           {gaveUp
-            ? 'Auto-retry gave up'
+            ? t('sessions.transcriptGaveUpTitle')
             : quota
               ? window.title
               : dropped
-                ? 'Connection dropped'
+                ? t('sessions.transcriptDroppedTitle')
                 : unreachable
-                  ? 'Can’t reach Google'
+                  ? t('sessions.transcriptUnreachableTitle')
                   : exited
-                    ? 'Antigravity exited unexpectedly'
+                    ? t('sessions.transcriptExitedTitle')
                     : checkoutInspect
-                      ? 'Couldn’t read the checkout'
-                      : 'Provider unavailable'}
+                      ? t('sessions.transcriptCheckoutTitle')
+                      : t('sessions.transcriptProviderUnavailableTitle')}
         </div>
       </div>
       <div className="chat-quota-msg">
@@ -4087,49 +4203,50 @@ export function AutoRetryCard({
             is true either way, and the reason is visible in what they just did. */}
         {gaveUp
           ? quota
-            ? `Tried ${help?.attempts} times — the quota still reports as spent. Over to you.`
+            ? t('sessions.transcriptGaveUpQuota', { attempts })
             : dropped
-              ? `Tried ${help?.attempts} times — the connection to Google still drops. Check ${runner ? `${runner}’s` : 'the runner’s'} network, then retry.`
+              ? t('sessions.transcriptGaveUpDropped', { attempts, runner: theRunner })
               : unreachable
-                ? `Tried ${help?.attempts} times — ${runner ?? 'the runner'} still can’t reach Google. Check its network, then retry.`
+                ? t('sessions.transcriptGaveUpUnreachable', { attempts, runner: theRunner })
                 : exited
-                  ? `Tried ${help?.attempts} times — Antigravity keeps exiting on ${runner ?? 'the runner'}. Check its memory and disk space, then retry.`
+                  ? t('sessions.transcriptGaveUpExited', { attempts, runner: theRunner })
                   : checkoutInspect
-                    ? `Tried ${help?.attempts} times — ${runner ?? 'the runner'} still can’t read the checkout. Check its disk, then retry.`
-                    : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
+                    ? t('sessions.transcriptGaveUpCheckout', { attempts, runner: theRunner })
+                    : t('sessions.transcriptGaveUpApi', { attempts })
           : quota
-            ? `${window.what} for ${cursor ? `${cursor.account} (${ENGINE_CLI_NAMES[AgentProvider.CURSOR]})` : (help?.provider ?? 'this provider')}${
-                help?.runnerName ? ` on “${help.runnerName}”` : ''
-              } is used up.${window.model ? ' Other models still have quota.' : ''}${continues
-                ? ` Nothing to re-send — the limit landed on a turn that wasn’t yours.`
-                : needsYou && !window.model ? ' Auto-retry is off.' : ''}`
+            ? `${help?.runnerName
+                ? t('sessions.transcriptQuotaUsedUpOn', { what: window.what, who: whose, machine: help.runnerName })
+                : t('sessions.transcriptQuotaUsedUp', { what: window.what, who: whose })
+              }${window.model ? t('sessions.transcriptOtherModelsHaveQuota') : ''}${continues
+                ? t('sessions.transcriptNothingToResendQuota')
+                : needsYou && !window.model ? t('sessions.transcriptAutoRetryOff') : ''}`
             : `${dropped
-                ? `The connection from ${runner ?? 'this runner'} to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.`
+                ? t('sessions.transcriptDroppedDesc', { runner: runner ?? t('sessions.transcriptThisRunner') })
                 : unreachable
-                  ? `${runner ?? 'This runner'} couldn’t reach Google’s server — nothing about your message caused it. If this keeps happening, check that machine’s proxy or VPN.`
+                  ? t('sessions.transcriptUnreachableDesc', { runner: runner ?? t('sessions.transcriptThisRunnerCap') })
                   : exited
-                    ? `Antigravity stopped on ${runner ?? 'this runner'} before finishing the turn — nothing about your message caused it. If this keeps happening, check that machine’s memory and disk space.`
+                    ? t('sessions.transcriptExitedDesc', { runner: runner ?? t('sessions.transcriptThisRunner') })
                     : checkoutInspect
-                      ? `${runner ?? 'This runner'} hit a filesystem error while checking the checkout before starting — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk.`
-                      : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
-                 ? ` Nothing to re-send — the failure landed on a turn that wasn’t yours.`
-                 : needsYou ? ' Auto-retry is off.' : ''}`}
+                      ? t('sessions.transcriptCheckoutDesc', { runner: runner ?? t('sessions.transcriptThisRunnerCap') })
+                      : t('sessions.transcriptApiNoAnswer', {
+                          provider: help?.provider ?? t('sessions.transcriptProviderWord'),
+                        })}${continues
+                 ? t('sessions.transcriptNothingToResendFailure')
+                 : needsYou ? t('sessions.transcriptAutoRetryOff') : ''}`}
       </div>
       {cursor && (
         <div className="chat-quota-msg">
-          Cursor answered “{cursorSaid}”
-          {cursor.plan || cursor.resetsAt
-            ? `: ${cursor.account}’s ${cursor.plan ? `${cursor.plan} plan` : 'plan'} has no ${
-                cursor.plan === 'Free' ? 'requests' : 'included usage'
-              } left${cursor.resetsAt ? ` until ${formatDay(cursor.resetsAt)}` : ''}.`
-            : '.'}
+          {cursorAnswer(cursor, cursorSaid, t, resolved)}
           {cursor.elsewhere && (
             <>
-              {' '}This conversation can’t move to {cursor.elsewhere.label} yet —{' '}
-              <button type="button" className="chat-quota-link" onClick={cursor.elsewhere.start}>
-                start a new session on {cursor.elsewhere.label}
-              </button>
-              .
+              {' '}
+              {renderSegments(segments('sessions.transcriptCursorElsewhere', { account: cursor.elsewhere.label }), {
+                0: (c) => (
+                  <button type="button" className="chat-quota-link" onClick={cursor.elsewhere!.start}>
+                    {c}
+                  </button>
+                ),
+              })}
             </>
           )}
         </div>
@@ -4144,22 +4261,31 @@ export function AutoRetryCard({
       )}
       {!armed && !firing && !gaveUp && live && window.model && rearmAt() && (
         <div className="chat-quota-when">
-          Resets <b>{formatClock(rearmAt()!)}</b>{' '}
-          <span className="chat-quota-in">· {formatCountdown(rearmAt()!.getTime() - Date.now())}</span>
+          {renderSegments(
+            segments('sessions.transcriptResetsAt', {
+              time: formatClock(rearmAt()!, resolved),
+              countdown: formatCountdown(rearmAt()!.getTime() - Date.now(), t),
+            }),
+            { 0: (c) => <b>{c}</b>, 1: (c) => <span className="chat-quota-in">{c}</span> },
+          )}
         </div>
       )}
       {armed && (
         <div className="chat-quota-when">
-          {quota ? (
-            <>
-              {continues ? 'Continues' : 'Resets'} <b>{formatClock(retryAt!)}</b>{' '}
-              <span className="chat-quota-in">· {formatCountdown(msLeft)}</span>
-            </>
-          ) : (
-            <>
-              {continues ? 'Continuing' : 'Retrying'} <b>{formatCountdown(msLeft)}</b>
-            </>
-          )}
+          {quota
+            ? renderSegments(
+                segments(continues ? 'sessions.transcriptContinuesAt' : 'sessions.transcriptResetsAt', {
+                  time: formatClock(retryAt!, resolved),
+                  countdown: formatCountdown(msLeft, t),
+                }),
+                { 0: (c) => <b>{c}</b>, 1: (c) => <span className="chat-quota-in">{c}</span> },
+              )
+            : renderSegments(
+                segments(continues ? 'sessions.transcriptContinuingIn' : 'sessions.transcriptRetryingIn', {
+                  countdown: formatCountdown(msLeft, t),
+                }),
+                { 0: (c) => <b>{c}</b> },
+              )}
         </div>
       )}
       {/* Above the switch: carrying on with another model is the answer here, and waiting the alternative.
@@ -4176,12 +4302,14 @@ export function AutoRetryCard({
                 disabled={help?.retryDisabled}
                 type="button"
               >
-                {continues ? 'Continue' : 'Retry'} on {onModel.label}
+                {continues
+                  ? t('sessions.transcriptContinueOn', { model: onModel.label })
+                  : t('sessions.transcriptRetryOn', { model: onModel.label })}
               </button>
             )}
             {help?.onOtherModel && (
               <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
-                Other model…
+                {t('sessions.transcriptOtherModel')}
               </button>
             )}
           </div>
@@ -4192,17 +4320,23 @@ export function AutoRetryCard({
           <div className="chat-quota-auto-txt">
             <div className="chat-quota-auto-l">
               {window.model && quota
-                ? `Or wait: ${continues ? 'continue' : 'retry'} on ${window.model} when it resets`
+                ? continues
+                  ? t('sessions.transcriptOrWaitContinue', { model: window.model })
+                  : t('sessions.transcriptOrWaitRetry', { model: window.model })
                 : continues
-                  ? quota ? 'Continue when the quota resets' : 'Continue — this usually clears'
-                  : quota ? 'Auto-retry when the quota resets' : 'Auto-retry — this usually clears'}
+                  ? quota
+                    ? t('sessions.transcriptContinueWhenQuotaResets')
+                    : t('sessions.transcriptContinueUsuallyClears')
+                  : quota
+                    ? t('sessions.transcriptAutoRetryWhenQuotaResets')
+                    : t('sessions.transcriptAutoRetryUsuallyClears')}
             </div>
             <div className="chat-quota-auto-d">
               {armed
-                ? 'Runs on the server — you can close this tab.'
+                ? t('sessions.transcriptRunsOnServerTab')
                 : continues
-                  ? 'Off — nothing will continue until you do.'
-                  : 'Off — nothing will re-send until you do.'}
+                  ? t('sessions.transcriptOffContinue')
+                  : t('sessions.transcriptOffResend')}
             </div>
           </div>
           {/* A real two-state switch: off is rendered, not just implied by the row disappearing,
@@ -4220,7 +4354,7 @@ export function AutoRetryCard({
                 if (at) help?.onArmAuto?.(at);
               }}
               type="button"
-              aria-label="Auto-retry"
+              aria-label={t('sessions.transcriptAutoRetry')}
             />
           )}
         </div>
@@ -4228,8 +4362,8 @@ export function AutoRetryCard({
       {firing && !takenOver && (
         <div className="chat-quota-run">
           <span className="spin" /> {continues
-            ? 'Continuing — picking up where it left off…'
-            : 'Retrying — re-sending your message…'}
+            ? t('sessions.transcriptContinuingNow')
+            : t('sessions.transcriptRetryingNow')}
         </div>
       )}
       {/* Once the task has moved on, the card stops offering to re-send and says what happened
@@ -4250,25 +4384,25 @@ export function AutoRetryCard({
               type="button"
             >
               {armed
-                ? continues ? 'Continue now anyway' : 'Retry now anyway'
-                : continues ? 'Continue' : 'Retry now'}
+                ? continues ? t('sessions.transcriptContinueAnyway') : t('sessions.transcriptRetryAnyway')
+                : continues ? t('sessions.transcriptContinue') : t('sessions.transcriptRetryNow')}
             </button>
             {armed ? (
               <span className="chat-quota-note">
                 {quota
-                  ? 'The quota hasn’t reset yet — this will likely fail again.'
+                  ? t('sessions.transcriptRetryNoteQuota')
                   : dropped || unreachable
-                    ? 'The connection may still drop — this could fail again.'
+                    ? t('sessions.transcriptRetryNoteConnection')
                     : exited
-                      ? 'The runner may still be under load — this could fail again.'
+                      ? t('sessions.transcriptRetryNoteExited')
                       : checkoutInspect
-                        ? 'The disk error may not have cleared — this could fail again.'
-                        : 'The API may still be failing — this could fail again.'}
+                        ? t('sessions.transcriptRetryNoteCheckout')
+                        : t('sessions.transcriptRetryNoteApi')}
               </span>
             ) : continues ? (
               // Said here rather than left to the transcript: the sentence is the platform's, and
               // this is the one place the reader is told which words the press sends in their name.
-              <span className="chat-quota-note">Sends “{CONTINUE_MESSAGE}”</span>
+              <span className="chat-quota-note">{t('sessions.transcriptSendsMessage', { message: CONTINUE_MESSAGE })}</span>
             ) : null}
           </div>
           )}
@@ -4277,15 +4411,17 @@ export function AutoRetryCard({
             // same words go out on it, and the session stays on that model. A row of its own, so the note
             // beside Retry ("this could fail again") is not read as said of the other model.
             <div className="chat-quota-actions">
-              <span className="chat-quota-note">Or another model:</span>
+              <span className="chat-quota-note">{t('sessions.transcriptOrAnotherModel')}</span>
               {onNextModel && (
                 <button className="chat-quota-retry" onClick={onNextModel.run} disabled={help.retryDisabled} type="button">
-                  {continues ? 'Continue' : 'Retry'} on {onNextModel.label}
+                  {continues
+                    ? t('sessions.transcriptContinueOn', { model: onNextModel.label })
+                    : t('sessions.transcriptRetryOn', { model: onNextModel.label })}
                 </button>
               )}
               {help.onOtherModel && (
                 <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
-                  Other model…
+                  {t('sessions.transcriptOtherModel')}
                 </button>
               )}
             </div>
@@ -4307,6 +4443,7 @@ export const USER_BUBBLE_TRUNCATE = 6000;
 // from "quietly dropped". While nothing has read it, on an engine that can drop it unread, the way to
 // take it back sits beside the state it would undo — the same link "Put back in the composer" is.
 function SteerState({ node, typed }: { node: TextNode; typed: string }) {
+  const { t } = useLocale();
   const withdrawal = useContext(SteerWithdrawCtx);
   const exporting = useContext(ExportCtx);
   const turnId = node.turnId;
@@ -4315,14 +4452,14 @@ function SteerState({ node, typed }: { node: TextNode; typed: string }) {
     !exporting && withdrawal != null && turnId != null && !asking && offersSteerWithdraw(node.delivery, node.withdrawable);
   return (
     <div className="chat-steer-state">
-      {asking ? 'Withdrawing…' : steerDeliveryState(node.delivery).label}
+      {asking ? t('sessions.trayWithdrawing') : steerDeliveryState(node.delivery, t).label}
       {offer && (
         <button
           type="button"
           className="chat-undelivered-retry"
           onClick={() => withdrawal.withdraw(turnId, typed, node.attachmentRefs)}
         >
-          Withdraw
+          {t('sessions.trayWithdraw')}
         </button>
       )}
     </div>
@@ -4345,6 +4482,7 @@ function SteerState({ node, typed }: { node: TextNode; typed: string }) {
 // with that line at its foot — so a message does not change shape when the runner picks it up — and
 // no seq, being no event yet. A queued `!cmd` shows the command verbatim.
 function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
+  const { t } = useLocale();
   const exp = useContext(ExportCtx);
   const putBack = useContext(UndeliveredCtx);
   const pendingSend = useContext(PendingSendCtx);
@@ -4407,14 +4545,17 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   const sending = node.delivery === PENDING_SEND_DELIVERY.sending;
   const status =
     sending ? (
-      <div className="chat-steer-state">Sending…</div>
+      <div className="chat-steer-state">{t('sessions.trayStateSending')}</div>
     ) : node.delivery === PENDING_SEND_DELIVERY.held ? (
       // Held for the free-model card under it (board free-model-trial/01): waiting for an answer, not failed.
-      <div className="chat-steer-state">{FREE_TRIAL_NOT_SENT_YET}</div>
+      <div className="chat-steer-state">{t('sessions.messageNotSentYet')}</div>
     ) : node.delivery === PENDING_SEND_DELIVERY.notSent ? (
-      <Tooltip content={node.deliveryReason} delay={TEXT_TOOLTIP_DELAY_MS}>
+      <Tooltip
+        content={node.deliveryReason === englishT('sessions.messageNotAnswered') ? t('sessions.messageNotAnswered') : node.deliveryReason}
+        delay={TEXT_TOOLTIP_DELAY_MS}
+      >
         <div className="chat-undelivered">
-          ⚠ Not sent
+          ⚠ {t('sessions.messageNotSent')}
           {pendingSend && node.turnId && (
             <>
               <button
@@ -4422,14 +4563,14 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
                 className="chat-undelivered-retry"
                 onClick={() => pendingSend.retry(node.turnId as string)}
               >
-                Retry
+                {t('common.retry')}
               </button>
               <button
                 type="button"
                 className="chat-undelivered-retry"
                 onClick={() => pendingSend.putBack(node.turnId as string)}
               >
-                Put back in the composer
+                {t('sessions.trayPutBack')}
               </button>
             </>
           )}
@@ -4438,14 +4579,14 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
     ) : node.delivery === 'failed' || node.delivery === 'unconfirmed' ? (
       <Tooltip content={node.deliveryReason} delay={TEXT_TOOLTIP_DELAY_MS}>
         <div className="chat-undelivered">
-          ⚠ {steerDeliveryState(node.delivery).label}
+          ⚠ {steerDeliveryState(node.delivery, t).label}
           {node.delivery === 'failed' && putBack && (typed || !!node.attachmentRefs?.length) && (
             <button
               type="button"
               className="chat-undelivered-retry"
               onClick={() => putBack(typed, node.attachmentRefs)}
             >
-              Put back in the composer
+              {t('sessions.trayPutBack')}
             </button>
           )}
         </div>
@@ -4460,8 +4601,8 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
     : undefined;
   return (
     <div className="chat-user-wrap">
-      {node.externalSender && <div className="chat-user-from">{externalSenderLabel(node.externalSender)}</div>}
-      {node.sentByReader && <div className="chat-user-from">You</div>}
+      {node.externalSender && <div className="chat-user-from">{externalSenderLabel(node.externalSender, t)}</div>}
+      {node.sentByReader && <div className="chat-user-from">{t('sessions.lineYou')}</div>}
       <div
         className={queued ? 'chat-msg chat-user chat-queued' : sending ? 'chat-msg chat-user chat-sending' : 'chat-msg chat-user'}
         data-seq={queued ? undefined : node.seq}
@@ -4482,8 +4623,8 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
       {longText && !exp && (
         <button className="chat-more" onClick={() => setExpanded((e) => !e)}>
           {expanded
-            ? 'Show less'
-            : `Show ${(typed.length - USER_BUBBLE_TRUNCATE).toLocaleString()} more characters`}
+            ? t('common.showLess')
+            : t('sessions.messageShowMoreCharacters', { count: (typed.length - USER_BUBBLE_TRUNCATE).toLocaleString() })}
         </button>
       )}
       {(typed || status || held || translationFoot || cancelAccepted) && (
@@ -4494,30 +4635,30 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
           {flipFoot && translationFoot}
           {flipFoot && typed && <span className="chat-meta-sep">·</span>}
           {typed && (
-            <Tooltip content={copied ? 'Copied' : 'Copy message'}>
+            <Tooltip content={copied ? t('sessions.transcriptCopied') : t('sessions.messageCopy')}>
               <button
                 type="button"
                 className="chat-copy"
                 onClick={copy}
-                aria-label={copied ? 'Copied' : 'Copy message'}
+                aria-label={copied ? t('sessions.transcriptCopied') : t('sessions.messageCopy')}
               >
                 {copied ? <CheckOutlined /> : <CopyOutlined />}
               </button>
             </Tooltip>
           )}
           {typed && !queued && onReply && (
-            <Tooltip content="Reply">
+            <Tooltip content={t('sessions.messageReply')}>
               <button
                 type="button"
                 className="chat-copy chat-reply-btn"
                 onClick={() => onReply({ text: shownText, author: node.sentByReader ? 'You' : (node.externalSender?.name ?? undefined) })}
-                aria-label="Reply to message"
+                aria-label={t('sessions.messageReplyTo')}
               >
                 ↩
               </button>
             </Tooltip>
           )}
-          {typed && node.ts && <span className="chat-time">{relTime(node.ts)}</span>}
+          {typed && node.ts && <span className="chat-time">{relTime(node.ts, t)}</span>}
           {typed && node.ts && (status || held || (!flipFoot && translationFoot)) && (
             <span className="chat-meta-sep">·</span>
           )}
@@ -4528,7 +4669,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
             <>
               {((typed && node.ts) || (!flipFoot && translationFoot)) && <span className="chat-meta-sep">·</span>}
               <button type="button" className="chat-accepted-cancel" onClick={cancelAccepted}>
-                Cancel
+                {t('common.cancel')}
               </button>
             </>
           )}
@@ -4541,6 +4682,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
 // The message a Feishu reply answers, at the top of the reply's bubble: two lines, and a press shows the rest
 // when there is more. Plain text, as a session row previews a message; the message itself is in the transcript.
 function RepliedToQuote({ text }: { text: string }) {
+  const { t } = useLocale();
   const exp = useContext(ExportCtx);
   const [open, setOpen] = useState(!!exp);
   const box = useRef<HTMLSpanElement>(null);
@@ -4554,7 +4696,7 @@ function RepliedToQuote({ text }: { text: string }) {
       aria-expanded={hides || open ? open : undefined}
       onClick={() => setOpen((was) => !was)}
     >
-      <span className="chat-replied-to-head">Replying to</span>
+      <span className="chat-replied-to-head">{t('sessions.repliedToHeading')}</span>
       <span ref={box} className={open ? 'chat-replied-to-text is-open' : 'chat-replied-to-text'}>{shown}</span>
     </button>
   );
@@ -4617,6 +4759,7 @@ function TurnAttachments({ node }: { node: TextNode }) {
 // at rest, since it is also what marks where one turn ends; the user bubble's meta row waits for
 // hover. A turn with nothing to copy keeps its time; one with neither is the old blank divider.
 function TurnFoot({ node }: { node: DividerNode }) {
+  const { t, resolved } = useLocale();
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
   const copiedReset = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -4639,18 +4782,18 @@ function TurnFoot({ node }: { node: DividerNode }) {
   return (
     <div className="chat-turn-divider chat-turn-foot" data-seq={seq}>
       {reply && (
-        <Tooltip content={copied ? 'Copied' : 'Copy reply'}>
+        <Tooltip content={copied ? t('sessions.transcriptCopied') : t('sessions.transcriptCopyReply')}>
           <button
             type="button"
             className="chat-copy"
             onClick={copy}
-            aria-label={copied ? 'Copied' : 'Copy reply'}
+            aria-label={copied ? t('sessions.transcriptCopied') : t('sessions.transcriptCopyReply')}
           >
             {copied ? <CheckOutlined /> : <CopyOutlined />}
           </button>
         </Tooltip>
       )}
-      {ts && <span className="chat-time">{formatClock(new Date(ts))}</span>}
+      {ts && <span className="chat-time">{formatClock(new Date(ts), resolved)}</span>}
     </div>
   );
 }
@@ -4664,6 +4807,7 @@ function TurnFoot({ node }: { node: DividerNode }) {
  * neither ended nor is still running states nothing at all.
  */
 function TurnHead({ startTs, endTs, live }: { startTs?: string; endTs?: string; live?: boolean }) {
+  const { t } = useLocale();
   const start = startTs ? Date.parse(startTs) : NaN;
   const end = endTs ? Date.parse(endTs) : NaN;
   const ended = Number.isFinite(start) && Number.isFinite(end) && end >= start;
@@ -4675,29 +4819,34 @@ function TurnHead({ startTs, endTs, live }: { startTs?: string; endTs?: string; 
     return () => clearInterval(timer);
   }, [ticking]);
   // A turn is never under a second: "Worked for 0s" reads as a bug, not as a measurement.
-  const span = (ms: number) => checkDuration(Math.max(1000, ms));
-  if (ended) return <div className="chat-turn-head">Worked for {span(end - start)}</div>;
+  const span = (ms: number) => spanWords(checkDuration(Math.max(1000, ms)), t);
+  if (ended) return <div className="chat-turn-head">{t('sessions.transcriptWorkedFor', { duration: span(end - start) })}</div>;
   if (!live) return null;
-  return <div className="chat-turn-head">{ticking ? `Working for ${span(Date.now() - start)}` : 'Working…'}</div>;
+  return (
+    <div className="chat-turn-head">
+      {ticking ? t('sessions.transcriptWorkingFor', { duration: span(Date.now() - start) }) : t('sessions.transcriptWorking')}
+    </div>
+  );
 }
 
 // Relative timestamp under a user bubble ("just now", "5m ago", "3h ago", "2d ago",
 // "1w ago"); older than ~4 weeks falls back to a short absolute month/day.
 // Exported for ⌘F's result rows, so a hit is dated the same way the bubble it points at is.
-export function relTime(iso: string): string {
-  const t = new Date(iso).getTime();
-  if (!Number.isFinite(t)) return '';
-  const diff = Date.now() - t;
+export function relTime(iso: string, t: TranslateFn = englishT): string {
+  const at = new Date(iso).getTime();
+  if (!Number.isFinite(at)) return '';
+  const diff = Date.now() - at;
   const min = 60_000;
   const hour = 60 * min;
   const day = 24 * hour;
   const week = 7 * day;
-  if (diff < min) return 'just now';
-  if (diff < hour) return `${Math.floor(diff / min)}m ago`;
-  if (diff < day) return `${Math.floor(diff / hour)}h ago`;
-  if (diff < week) return `${Math.floor(diff / day)}d ago`;
-  if (diff < 4 * week) return `${Math.floor(diff / week)}w ago`;
-  return new Date(t).toLocaleDateString([], { month: 'numeric', day: 'numeric' });
+  const ago = (span: string) => t('sessions.ownerRequestAgo', { span });
+  if (diff < min) return t('sessions.ownerRequestJustNow');
+  if (diff < hour) return ago(t('sessions.ownerRequestSpanMinutes', { count: String(Math.floor(diff / min)) }));
+  if (diff < day) return ago(t('sessions.ownerRequestSpanHours', { count: String(Math.floor(diff / hour)) }));
+  if (diff < week) return ago(t('sessions.ownerRequestSpanDays', { count: String(Math.floor(diff / day)) }));
+  if (diff < 4 * week) return ago(t('sessions.transcriptSpanWeeks', { count: String(Math.floor(diff / week)) }));
+  return new Date(at).toLocaleDateString([], { month: 'numeric', day: 'numeric' });
 }
 
 // Renders a past turn's image from its attachment id. The download endpoint is
@@ -4716,12 +4865,13 @@ export function AttachmentImage({
   /** Whether its placeholder takes the picture's stored size (ImageSizesContext) while the bytes load. */
   reserve?: boolean;
 }) {
+  const { t } = useLocale();
   const className = variant === 'chip' ? 'composer-attach-thumb' : variant === 'tray' ? 'pending-tray-thumb' : 'chat-image';
   return (
     <ResolvedAttachmentImage
       id={id}
       className={className}
-      alt="Image sent by user"
+      alt={t('sessions.transcriptImageSentByUser')}
       loadingClassName={`${className} chat-image-loading`}
       // A chip and a tray's row are too small to say it, and hold what a person just sent.
       saysExpired={variant === 'transcript'}
@@ -4804,16 +4954,25 @@ function useAnnounceSized(url: string | null): void {
   }, [url]);
 }
 
+/** The day a file's bytes went, with the year when it is not this one. */
+function expiryDay(at: string, language: UiLanguage): string {
+  if (language === 'en') return evidenceExpiryDate(at);
+  const date = new Date(at);
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  return date.toLocaleDateString(dateLocales(language), { month: 'short', day: 'numeric', year });
+}
+
 /** What a file whose bytes have gone leaves in a conversation: the grey a card's tile has, in the card's words. */
 function AttachmentExpiredTile({ at, name }: { at: string | null; name: string }) {
+  const { t, resolved } = useLocale();
   return (
     <Tooltip content={name} delay={TEXT_TOOLTIP_DELAY_MS}>
       <span className="chat-expired">
-        {EVIDENCE_FILE_EXPIRED}
+        {t('sessions.transcriptExpired')}
         {at === null ? null : (
           <>
             <br />
-            {evidenceExpiryDate(at)}
+            {expiryDay(at, resolved)}
           </>
         )}
       </span>
@@ -4898,6 +5057,7 @@ export function ReservedImagePlaceholder({ className, size }: { className: strin
 // image's (the endpoint is bearer-guarded). Whatever it cannot play (an export, which embeds no video;
 // bytes that have gone or would not load; a format this browser can't decode) is the download chip.
 export function AttachmentVideo({ id, mime, name }: { id: string; mime: string; name?: string }) {
+  const { t } = useLocale();
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
   const [url, setUrl] = useState<string | null>(null);
@@ -4942,7 +5102,7 @@ export function AttachmentVideo({ id, mime, name }: { id: string; mime: string; 
       controls
       preload="metadata"
       playsInline
-      aria-label={name || 'Video sent by user'}
+      aria-label={name || t('sessions.transcriptVideoSentByUser')}
       onError={() => setFailed(true)}
     />
   );
@@ -4988,6 +5148,7 @@ export function AttachmentFile({
   card?: boolean;
   inline?: boolean;
 }) {
+  const { t, resolved: language } = useLocale();
   const resolve = useContext(AttachmentResolverContext);
   const exp = useContext(ExportCtx);
   const panel = useHtmlFilePanelAvailable();
@@ -5005,7 +5166,9 @@ export function AttachmentFile({
   } | null>(null);
   const hit = resolved?.id === id ? resolved : null;
   const baseLabel = name || (card ? UNTITLED_FILE : 'file');
-  const label = hit ? hit.label : baseLabel;
+  const known = hit ? hit.label : baseLabel;
+  // A file with no name of its own is drawn as one in the interface's words; the logic keeps the English one.
+  const label = !name && known === baseLabel ? t(card ? 'sessions.transcriptUntitledFile' : 'sessions.transcriptFileWord') : known;
   const effectiveName = hit ? hit.name : baseLabel;
   const effectiveMime = hit ? hit.mime : mime;
   const kind = card ? fileKind(effectiveName, effectiveMime) : null;
@@ -5031,14 +5194,18 @@ export function AttachmentFile({
   }
   // Its bytes have gone, so there is nothing to press or to try again.
   if (expired) {
+    const expiredLine =
+      expired.at === null
+        ? t('sessions.transcriptExpired')
+        : t('sessions.transcriptExpiredOn', { date: expiryDay(expired.at, language) });
     return (
       <Tooltip content={label} truncatedOnly>
         <span className={`chat-file is-expired${surfaceClass}`}>
-          {kind ? cardFace(evidenceFileExpiredLine(expired.at)) : (
+          {kind ? cardFace(expiredLine) : (
             <>
               <PaperClipOutlined />
               <span className="chat-file-name">{label}</span>
-              <span className="chat-file-expired">{`· ${evidenceFileExpiredLine(expired.at)}`}</span>
+              <span className="chat-file-expired">{`· ${expiredLine}`}</span>
             </>
           )}
         </span>
@@ -5135,8 +5302,8 @@ export function AttachmentFile({
     }
   };
   const actionLabel = unknownKind
-    ? (failed ? `Retry opening ${label}` : `Open ${label}`)
-    : (failed ? `Retry download ${label}` : `Download ${label}`);
+    ? t(failed ? 'sessions.transcriptRetryOpening' : 'sessions.transcriptOpenNamed', { name: label })
+    : t(failed ? 'sessions.transcriptRetryDownload' : 'sessions.transcriptDownloadNamed', { name: label });
   return (
     <Tooltip content={actionLabel}>
       <button
@@ -5147,7 +5314,7 @@ export function AttachmentFile({
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
       >
         {kind ? cardFace(
-          busy ? <><LoadingOutlined spin />Downloading…</> : failed ? <><CloseCircleFilled />Couldn't download · Click to retry</> : kind.kind,
+          busy ? <><LoadingOutlined spin />{t('sessions.transcriptDownloading')}</> : failed ? <><CloseCircleFilled />{t('sessions.transcriptDownloadFailedRetry')}</> : kind.kind,
         ) : (
           <>
             {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
@@ -5166,6 +5333,7 @@ const FOLDER_PICTURES_SHOWN = 8;
 // the transcript's preview pager, because a reader who linked a folder of screenshots meant them to be seen: downloading
 // it gives only its manifest. Until the read says it is a folder, and wherever it cannot be read, it is the file chip.
 function AttachmentLink({ id, name }: { id: string; name?: string }) {
+  const { t } = useLocale();
   const readFolder = useContext(AttachmentFolderContext);
   const exp = useContext(ExportCtx);
   const [folder, setFolder] = useState<AttachmentFolder | null>(null);
@@ -5182,21 +5350,21 @@ function AttachmentLink({ id, name }: { id: string; name?: string }) {
     };
   }, [id, readFolder, exp]);
   if (!folder || exp) return <AttachmentFile id={id} name={name} inline />;
-  return <AttachmentFolderView folder={folder} title={name || folder.label || folder.name || 'Folder'} />;
+  return <AttachmentFolderView folder={folder} title={name || folder.label || folder.name || t('sessions.folderFolder')} />;
 }
 
 function AttachmentFolderView({ folder, title }: { folder: AttachmentFolder; title: string }) {
+  const { t } = useLocale();
   const [all, setAll] = useState(false);
   const pictures = folder.files.filter((file) => !file.expiredAt && isRasterImage(file.mimeType));
   const others = folder.files.filter((file) => !pictures.includes(file));
   const shown = all ? pictures : pictures.slice(0, FOLDER_PICTURES_SHOWN);
-  const count = folder.files.length;
   return (
     <span className="md-folder" data-folder-id={folder.id}>
       <span className="md-folder-head">
         <FolderOutlined />
         <span className="md-folder-title">{title}</span>
-        <span className="md-folder-count">{count === 1 ? '1 file' : `${count} files`}</span>
+        <span className="md-folder-count">{t('sessions.trayFiles', { count: folder.files.length })}</span>
       </span>
       {shown.length > 0 && (
         <span className="md-folder-grid">
@@ -5217,7 +5385,7 @@ function AttachmentFolderView({ folder, title }: { folder: AttachmentFolder; tit
       )}
       {pictures.length > shown.length && (
         <button type="button" className="md-folder-more" onClick={() => setAll(true)}>
-          {`Show all ${pictures.length} pictures`}
+          {t('sessions.transcriptShowAllPictures', { count: String(pictures.length) })}
         </button>
       )}
       {others.length > 0 && (
@@ -5238,12 +5406,14 @@ function AttachmentFolderView({ folder, title }: { folder: AttachmentFolder; tit
 export function ChatImage({
   src,
   className = 'chat-image',
-  alt = 'Image sent by user',
+  alt: given,
 }: {
   src: string;
   className?: string;
   alt?: string;
 }) {
+  const { t } = useLocale();
+  const alt = given ?? t('sessions.transcriptImageSentByUser');
   const exp = useContext(ExportCtx);
   const registry = useContext(ImagePreviewContext);
   // Static export: the preview is JS-driven and inert in a saved file — render a
@@ -5259,7 +5429,7 @@ export function ChatImage({
       alt={alt}
       cover={
         <span className="chat-image-mask">
-          <EyeOutlined /> Preview
+          <EyeOutlined /> {t('common.preview')}
         </span>
       }
     />
@@ -5280,6 +5450,7 @@ function GroupedChatImage({
   className: string;
   alt: string;
 }) {
+  const { t } = useLocale();
   const key = useId();
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -5290,7 +5461,7 @@ function GroupedChatImage({
     <button ref={button} type="button" className="chat-image-btn" onClick={() => registry.open(key)}>
       <img className={className} src={src} alt={alt} />
       <span className="chat-image-mask">
-        <EyeOutlined /> Preview
+        <EyeOutlined /> {t('common.preview')}
       </span>
     </button>
   );
@@ -5346,6 +5517,7 @@ function mermaidSourceFromPre(node: unknown): string | null {
 // toggles to view source or expand into a zoomable dialog, and falling back to `<pre>` if it
 // cannot draw.
 function CodeBlock({ node, children }: any) {
+  const { t } = useLocale();
   const preRef = useRef<HTMLPreElement>(null);
   const renderDiagrams = useContext(MdDiagramCtx);
   const diagramSource = renderDiagrams ? mermaidSourceFromPre(node) : null;
@@ -5374,35 +5546,35 @@ function CodeBlock({ node, children }: any) {
     <div className="md-codeblock">
       <div className="md-codeblock-actions">
         {showDiagramControls && !showSource && (
-          <Tooltip content="Expand diagram">
+          <Tooltip content={t('sessions.transcriptExpandDiagram')}>
             <button
               type="button"
               className="md-copy"
               onClick={() => { setZoom(1); setExpanded(true); }}
-              aria-label="Expand diagram"
+              aria-label={t('sessions.transcriptExpandDiagram')}
             >
               <ExpandOutlined />
             </button>
           </Tooltip>
         )}
         {showDiagramControls && (
-          <Tooltip content={showSource ? 'View diagram' : 'View code'}>
+          <Tooltip content={showSource ? t('sessions.transcriptViewDiagram') : t('sessions.transcriptViewCode')}>
             <button
               type="button"
               className="md-copy"
               onClick={() => setShowSource((v) => !v)}
-              aria-label={showSource ? 'View diagram' : 'View code'}
+              aria-label={showSource ? t('sessions.transcriptViewDiagram') : t('sessions.transcriptViewCode')}
             >
               {showSource ? <ApartmentOutlined /> : <CodeOutlined />}
             </button>
           </Tooltip>
         )}
-        <Tooltip content={copied ? 'Copied' : 'Copy code'}>
+        <Tooltip content={copied ? t('sessions.transcriptCopied') : t('sessions.transcriptCopyCode')}>
           <button
             type="button"
             className="md-copy"
             onClick={copy}
-            aria-label={copied ? 'Copied' : 'Copy code'}
+            aria-label={copied ? t('sessions.transcriptCopied') : t('sessions.transcriptCopyCode')}
           >
             {copied ? <CheckOutlined /> : <CopyOutlined />}
           </button>
@@ -5422,20 +5594,20 @@ function CodeBlock({ node, children }: any) {
         <Dialog
           open={expanded}
           onClose={() => setExpanded(false)}
-          title="Diagram"
+          title={t('sessions.transcriptDiagram')}
           width="min(1200px, 94vw)"
           className="md-diagram-dialog"
           footer={
             <div className="md-diagram-dialog-foot">
               <div className="md-diagram-zoom">
-                <Button size="small" icon={<ZoomOutOutlined />} disabled={zoom <= 0.5} onClick={zoomOut} aria-label="Zoom out" />
-                <button type="button" className="md-diagram-zoom-pct" onClick={() => setZoom(1)} aria-label="Reset zoom">
+                <Button size="small" icon={<ZoomOutOutlined />} disabled={zoom <= 0.5} onClick={zoomOut} aria-label={t('settings.zoomOut')} />
+                <button type="button" className="md-diagram-zoom-pct" onClick={() => setZoom(1)} aria-label={t('sessions.transcriptResetZoom')}>
                   {Math.round(zoom * 100)}%
                 </button>
-                <Button size="small" icon={<ZoomInOutlined />} disabled={zoom >= 2} onClick={zoomIn} aria-label="Zoom in" />
+                <Button size="small" icon={<ZoomInOutlined />} disabled={zoom >= 2} onClick={zoomIn} aria-label={t('settings.zoomIn')} />
               </div>
               <Button size="small" icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={copy}>
-                {copied ? 'Copied' : 'Copy code'}
+                {copied ? t('sessions.transcriptCopied') : t('sessions.transcriptCopyCode')}
               </Button>
             </div>
           }
@@ -5552,6 +5724,7 @@ function fileLabel(src: string): string {
 }
 
 export function MarkdownImage({ node: _node, src, alt, className: _className, ...rest }: any) {
+  const { t } = useLocale();
   const driveOff = useDriveSaidOff();
   const driveId = !driveOff ? driveIdFromHref(src) : null;
   if (driveId) return <DriveFileCard id={driveId} label={typeof alt === 'string' ? alt : undefined} />;
@@ -5561,7 +5734,7 @@ export function MarkdownImage({ node: _node, src, alt, className: _className, ..
       <ResolvedAttachmentImage
         id={id}
         className="md-image"
-        alt={typeof alt === 'string' ? alt : 'Image'}
+        alt={typeof alt === 'string' ? alt : t('sessions.transcriptImage')}
         loadingClassName="md-image md-image-loading"
         reserve
       />
@@ -5570,7 +5743,7 @@ export function MarkdownImage({ node: _node, src, alt, className: _className, ..
   if (typeof src === 'string' && isLegacyArtifactSrc(src)) {
     const artifactPath = artifactPathFromLink(src);
     if (looksLikeImagePath(artifactPath)) {
-      return <LocalArtifactImage artifactPath={artifactPath} alt={typeof alt === 'string' ? alt : 'Image'} />;
+      return <LocalArtifactImage artifactPath={artifactPath} alt={typeof alt === 'string' ? alt : t('sessions.transcriptImage')} />;
     }
     return <LocalArtifactFile artifactPath={artifactPath} label={fileLabel(artifactPath)} />;
   }
@@ -5585,7 +5758,7 @@ export function MarkdownImage({ node: _node, src, alt, className: _className, ..
     );
   }
   if (typeof src === 'string' && isCheckoutRelativeImageSrc(src)) {
-    return <LocalArtifactImage artifactPath={src} alt={typeof alt === 'string' ? alt : 'Image'} />;
+    return <LocalArtifactImage artifactPath={src} alt={typeof alt === 'string' ? alt : t('sessions.transcriptImage')} />;
   }
   return <img {...rest} className="md-image" src={src} alt={alt ?? ''} />;
 }
@@ -5599,6 +5772,7 @@ export function MarkdownImage({ node: _node, src, alt, className: _className, ..
 // click retries it. Static export falls back too — the route is a live fetch and those bytes were
 // never embedded.
 function LocalArtifactImage({ artifactPath, alt }: { artifactPath: string; alt: string }) {
+  const { t } = useLocale();
   const resolve = useContext(ArtifactResolverContext);
   const exp = useContext(ExportCtx);
   const [url, setUrl] = useState<string | null>(null);
@@ -5629,7 +5803,7 @@ function LocalArtifactImage({ artifactPath, alt }: { artifactPath: string; alt: 
     return <LocalArtifactFile artifactPath={artifactPath} label={alt || fileLabel(artifactPath)} />;
   }
   if (!url) return <span className="md-image md-image-loading" />;
-  return <ChatImage src={url} className="md-image" alt={alt || 'Image'} />;
+  return <ChatImage src={url} className="md-image" alt={alt || t('sessions.transcriptImage')} />;
 }
 
 function LocalArtifactFile({
@@ -5643,6 +5817,7 @@ function LocalArtifactFile({
   downloadName?: string;
   inline?: boolean;
 }) {
+  const { t } = useLocale();
   const resolve = useContext(ArtifactResolverContext);
   const exp = useContext(ExportCtx);
   const [busy, setBusy] = useState(false);
@@ -5690,13 +5865,14 @@ function LocalArtifactFile({
       />
     );
   }
+  const actionLabel = t(failed ? 'sessions.transcriptRetryDownload' : 'sessions.transcriptDownloadNamed', { name: filename });
   return (
-    <Tooltip content={failed ? `Retry download ${filename}` : `Download ${filename}`}>
+    <Tooltip content={actionLabel}>
       <button
         type="button"
         className={`chat-file${failed ? ' is-error' : ''}${inline ? ' is-inline' : ''}`}
         onClick={download}
-        aria-label={failed ? `Retry download ${filename}` : `Download ${filename}`}
+        aria-label={actionLabel}
         data-download-state={busy ? 'loading' : failed ? 'error' : 'idle'}
       >
         {busy ? <LoadingOutlined spin /> : failed ? <CloseCircleFilled /> : <PaperClipOutlined />}
@@ -5738,6 +5914,7 @@ function PreviewFileChip({
   load: () => Promise<string>;
   onError?: (error: unknown) => void;
 }) {
+  const { t } = useLocale();
   const panel = useHtmlFilePanelAvailable();
   const shown = useOpenHtmlFile();
   const inPanel = panel && shown?.key === fileKey;
@@ -5750,9 +5927,9 @@ function PreviewFileChip({
   };
   return (
     <>
-      <Tooltip content={inPanel ? `Close ${name}` : `Preview ${name}`}>
+      <Tooltip content={t(inPanel ? 'sessions.transcriptCloseNamed' : 'sessions.transcriptPreviewNamed', { name })}>
         <button type="button" className={`chat-file${inPanel ? ' is-open' : ''}${cardClass}`} onClick={press}
-          aria-label={`Preview ${name}`} aria-pressed={panel ? inPanel : undefined}>
+          aria-label={t('sessions.transcriptPreviewNamed', { name })} aria-pressed={panel ? inPanel : undefined}>
           {face ?? (
             <>
               <PaperClipOutlined />
@@ -5769,7 +5946,7 @@ function PreviewFileChip({
         className="chat-html-preview"
         footer={
           <Button icon={<DownloadOutlined />} disabled={data == null} onClick={() => data != null && savePreviewFile(data.blob, name)}>
-            Download
+            {t('sessions.transcriptDownload')}
           </Button>
         }
       >
@@ -5784,13 +5961,13 @@ function PreviewFileChip({
           />
         ) : failed ? (
           <div className="chat-html-preview-state">
-            Couldn't load {name}.{' '}
+            {t('sessions.transcriptCouldNotLoad', { name })}{' '}
             <Button size="small" onClick={retry}>
-              Try again
+              {t('sessions.transcriptTryAgain')}
             </Button>
           </div>
         ) : (
-          <div className="chat-html-preview-state">Loading preview…</div>
+          <div className="chat-html-preview-state">{t('sessions.transcriptLoadingPreview')}</div>
         )}
       </Dialog>
     </>
@@ -5996,6 +6173,7 @@ export function AssistantBubble({
   seq?: number;
   tail?: ReactNode;
 }) {
+  const { t } = useLocale();
   const onReply = useContext(TranscriptReplyCtx);
   const body = (
     <div
@@ -6010,14 +6188,14 @@ export function AssistantBubble({
     <div className="chat-assistant-reply-wrap">
       {body}
       <div className="chat-assistant-meta">
-        <Tooltip content="Reply">
+        <Tooltip content={t('sessions.messageReply')}>
           <button
             type="button"
             className="chat-copy chat-reply-btn"
             onClick={() => onReply({ text, author: 'agent' })}
-            aria-label="Reply to message"
+            aria-label={t('sessions.messageReplyTo')}
           >
-            ↩ Reply
+            ↩ {t('sessions.messageReply')}
           </button>
         </Tooltip>
       </div>
@@ -6193,6 +6371,7 @@ function InterleavedReply({ pairs: blocks, seq, tail }: { pairs: BilingualPair[]
 // A tail (a reply's "Translated · Hide original") ends its last line; while collapsed, that line is out
 // of sight, so the tail follows "Show English · N lines" instead.
 function BilingualEnglish({ text, collapsible = false, tail }: { text: string; collapsible?: boolean; tail?: ReactNode }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const agentLanguage = useContext(TranslationCtx)?.agentLanguage ?? DEFAULT_AGENT_LANGUAGE;
   const english = bilingualEnglish(text);
@@ -6207,7 +6386,7 @@ function BilingualEnglish({ text, collapsible = false, tail }: { text: string; c
       {collapsed && (
         <div className="chat-bilingual-more">
           <button type="button" className="chat-translate-action" onClick={() => setOpen(true)}>
-            {showEnglishLabel(lines, agentLanguage)}
+            {showEnglishLabel(lines, agentLanguage, t)}
           </button>
           {tail}
         </div>
@@ -6248,6 +6427,10 @@ function useThrottled(value: string, ms: number): string {
 }
 
 // ── thinking (collapsible) ──────────────────────────────────────────────────
+/** `Thought for 15s`, or `Thought` where nothing timed it. */
+const thoughtFor = (ms: number | undefined, t: TranslateFn): string =>
+  ms ? t('sessions.transcriptThoughtFor', { duration: spanWords(formatThinkingDuration(ms), t) }) : t('sessions.transcriptThought');
+
 /**
  * A settled stretch of reasoning, folded. What the row says while shut is the whole question: a
  * bare "Thinking" told a reader nothing about whether opening it was worth it, and a turn stacks
@@ -6256,16 +6439,17 @@ function useThrottled(value: string, ms: number): string {
  * than nothing.
  */
 function Thinking({ text, seq, ms, blocks }: { text: string; seq?: number; ms?: number; blocks?: number }) {
+  const { t } = useLocale();
   const exp = useContext(ExportCtx);
   const [open, setOpen] = useState(!!exp);
-  const meta = [blocks && blocks > 1 ? `${blocks} blocks` : null, formatThinkingSize(text.length)]
+  const meta = [blocks && blocks > 1 ? t('sessions.transcriptThinkingBlocks', { count: String(blocks) }) : null, thinkingSize(text.length, t)]
     .filter(Boolean)
     .join(' · ');
   return (
     <div className="chat-think" data-seq={seq}>
       <div className="chat-think-head" onClick={() => setOpen((o) => !o)}>
         {open ? <DownOutlined /> : <RightOutlined />} 💭{' '}
-        {ms ? `Thought for ${formatThinkingDuration(ms)}` : 'Thought'} <span className="chat-think-meta">· {meta}</span>
+        {thoughtFor(ms, t)} <span className="chat-think-meta">· {meta}</span>
       </div>
       {open && (
         <div className="chat-think-body">
@@ -6366,6 +6550,7 @@ function isLaunchReceipt(node: ToolNode): boolean {
 // clicking expands to show the call body, any sub-workspace transcript, and the
 // result.
 function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; startOpen?: boolean }) {
+  const { t, segments } = useLocale();
   // A `!`-shell command the user ran (runner tags its tool_use id `shell-…`) renders as a
   // distinct "Shell" card, not Claude's Bash tool — see describeTool's isShell branch.
   const isShell = node.id.startsWith('shell-');
@@ -6460,8 +6645,8 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // body/icon — and the <Diff>/<MD>/<KeyVals> elements inside it — stable instead of rebuilding
   // on each append.
   const { label, summary, summaryMono, body, icon, tone, path, meta: toolMeta, tag } = useMemo(
-    () => describeTool(node.name, input, isShell, outcome, shown),
-    [node.name, input, isShell, outcome, shown],
+    () => describeTool(node.name, input, isShell, outcome, shown, t),
+    [node.name, input, isShell, outcome, shown, t],
   );
   // A SubAgent's tier, model, time and cost, and its Why, come from its run rather than its call.
   const isDelegate = node.name === DELEGATE_TOOL;
@@ -6476,7 +6661,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   const why = isDelegate ? subagentWhy(run) : null;
   const waitingFor = useContext(SubagentWaitingCtx).get(node.id);
   const waitingLine = isDelegate && waitingFor ? (
-    <div className="chat-subagent-waiting">Waiting for approval · {waitingFor}</div>
+    <div className="chat-subagent-waiting">{t('sessions.subagentWaitingForApproval', { action: waitingFor })}</div>
   ) : null;
   const isSubWorkspace = node.name === 'Task' || node.name === 'Agent' || isDelegate;
   const isBackgroundTask = isBackgroundTaskCall(node.name);
@@ -6578,7 +6763,7 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
       )}
       {body && (node.name === 'Workflow' || node.name === ORBIT_WORKFLOW_TOOL ? (
         <details className="chat-workflow-source" open={exp ? true : undefined}>
-          <summary>Workflow source</summary>
+          <summary>{t('sessions.transcriptWorkflowSource')}</summary>
           <div className="chat-tool-body">{body}</div>
         </details>
       ) : <div className="chat-tool-body">{body}</div>)}
@@ -6672,8 +6857,20 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
         </div>
         {isDelegate && run?.syncBaseSha && (
           <div className="chat-subagent-sync">
-            <Badge tone="info" title={run.syncBaseSha}>{run.targetMachineName ?? 'Removed machine'} · synced <code>{run.syncBaseSha.slice(0, 7)}</code></Badge>
-            {run.syncResultSha && <Badge tone="success" title={run.syncResultSha}>returned <code>{run.syncResultSha.slice(0, 7)}</code></Badge>}
+            <Badge tone="info" title={run.syncBaseSha}>
+              {renderSegments(
+                segments('sessions.subagentSynced', {
+                  machine: run.targetMachineName ?? t('sessions.subagentRemovedMachine'),
+                  sha: run.syncBaseSha.slice(0, 7),
+                }),
+                { 0: (sha) => <code>{sha}</code> },
+              )}
+            </Badge>
+            {run.syncResultSha && (
+              <Badge tone="success" title={run.syncResultSha}>
+                {renderSegments(segments('sessions.subagentReturned', { sha: run.syncResultSha.slice(0, 7) }), { 0: (sha) => <code>{sha}</code> })}
+              </Badge>
+            )}
           </div>
         )}
         {isBackgroundTask &&
@@ -6715,9 +6912,7 @@ function WorkflowCallCard({ node, live }: { node: ToolNode; live?: boolean }) {
 }
 
 /** What one kind of call adds to a steps line, as a verb phrase for `n` of them. */
-type StepVerb = { key: string; phrase: (n: number) => string };
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+type StepVerb = { key: string; phrase: (n: number, t: TranslateFn) => string };
 
 function stepVerb(node: ToolNode): StepVerb {
   const i = node.input ?? {};
@@ -6725,29 +6920,29 @@ function stepVerb(node: ToolNode): StepVerb {
     case 'Bash': {
       const word = shellCommandSummary(String(i.command ?? '')).split(/\s+/)[0];
       if (['ls', 'tree', 'find'].includes(word)) {
-        return { key: 'list', phrase: (n) => `listed ${plural(n, 'directory', 'directories')}` };
+        return { key: 'list', phrase: (count, t) => t('sessions.transcriptStepListed', { count }) };
       }
-      return { key: 'shell', phrase: (n) => `ran ${plural(n, 'shell command', 'shell commands')}` };
+      return { key: 'shell', phrase: (count, t) => t('sessions.transcriptStepRan', { count }) };
     }
     case 'Read':
-      return { key: 'read', phrase: (n) => `read ${plural(n, 'file', 'files')}` };
+      return { key: 'read', phrase: (count, t) => t('sessions.transcriptStepRead', { count }) };
     case 'Grep':
     case 'Glob':
-      return { key: 'search', phrase: (n) => `searched ${plural(n, 'time', 'times')}` };
+      return { key: 'search', phrase: (count, t) => t('sessions.transcriptStepSearched', { count }) };
     case 'Edit':
     case 'MultiEdit':
     case 'apply_patch':
-      return { key: 'edit', phrase: (n) => `edited ${plural(n, 'file', 'files')}` };
+      return { key: 'edit', phrase: (count, t) => t('sessions.transcriptStepEdited', { count }) };
     case 'Write':
-      return { key: 'write', phrase: (n) => `wrote ${plural(n, 'file', 'files')}` };
+      return { key: 'write', phrase: (count, t) => t('sessions.transcriptStepWrote', { count }) };
     case 'WebFetch':
-      return { key: 'fetch', phrase: (n) => `fetched ${plural(n, 'page', 'pages')}` };
+      return { key: 'fetch', phrase: (count, t) => t('sessions.transcriptStepFetched', { count }) };
     case 'WebSearch':
-      return { key: 'web', phrase: (n) => `searched the web ${plural(n, 'time', 'times')}` };
+      return { key: 'web', phrase: (count, t) => t('sessions.transcriptStepWebSearched', { count }) };
     case 'TodoWrite':
-      return { key: 'todo', phrase: () => 'updated the plan' };
+      return { key: 'todo', phrase: (_, t) => t('sessions.transcriptStepPlan') };
     default:
-      return { key: 'other', phrase: (n) => `used ${plural(n, 'tool', 'tools')}` };
+      return { key: 'other', phrase: (count, t) => t('sessions.transcriptStepTools', { count }) };
   }
 }
 
@@ -6758,7 +6953,7 @@ function stepFile(node: ToolNode): string | null {
 }
 
 /** The steps line's words for `nodes`: the thinking first, then each kind of call in the order it came. */
-export function stepsSummary(nodes: Node[]): string {
+export function stepsSummary(nodes: Node[], t: TranslateFn = englishT): string {
   let thought = false;
   let thinkMs = 0;
   const kinds = new Map<string, { verb: StepVerb; calls: number; files: Set<string>; unnamed: number }>();
@@ -6778,10 +6973,10 @@ export function stepsSummary(nodes: Node[]): string {
     else kind.unnamed += 1;
   }
   const parts = [...kinds.values()].map(({ verb, calls, files, unnamed }) =>
-    verb.phrase(['read', 'edit', 'write'].includes(verb.key) ? files.size + unnamed : calls),
+    verb.phrase(['read', 'edit', 'write'].includes(verb.key) ? files.size + unnamed : calls, t),
   );
-  if (thought) parts.unshift(thinkMs ? `Thought for ${formatThinkingDuration(thinkMs)}` : 'Thought');
-  const line = parts.join(', ');
+  if (thought) parts.unshift(thoughtFor(thinkMs, t));
+  const line = parts.join(t('sessions.transcriptListSeparator'));
   return line && line[0].toUpperCase() + line.slice(1);
 }
 
@@ -6795,6 +6990,7 @@ export const REVEAL_EVENT = 'orbit:reveal';
  * says how many failed, in red, and the reader opens it.
  */
 function StepsLine({ nodes, live }: { nodes: Node[]; live?: boolean }) {
+  const { t } = useLocale();
   const exp = useContext(ExportCtx);
   const [open, setOpen] = useState(!!exp);
   const ref = useRef<HTMLDivElement>(null);
@@ -6807,14 +7003,14 @@ function StepsLine({ nodes, live }: { nodes: Node[]; live?: boolean }) {
   }, []);
   const running = live ? nodes.filter((node): node is ToolNode => node.kind === 'tool' && !node.result) : [];
   const settled = running.length ? nodes.filter((node) => !running.includes(node as ToolNode)) : nodes;
-  const line = stepsSummary(settled);
+  const line = stepsSummary(settled, t);
   const failed = settled.filter((node) => node.kind === 'tool' && node.result?.isError).length;
   return (
     <div ref={ref} className={`chat-steps${open ? ' is-open' : ''}`} data-seq={nodes[0].seq}>
       {line && (
         <div className="chat-steps-line" onClick={() => setOpen((o) => !o)}>
           {line}
-          {failed > 0 && <span className="chat-steps-failed">{` · ${failed} failed`}</span>}
+          {failed > 0 && <span className="chat-steps-failed">{` · ${t('sessions.displayCountFailed', { count: String(failed) })}`}</span>}
           <span className="chat-steps-caret">{open ? <DownOutlined /> : <RightOutlined />}</span>
         </div>
       )}
@@ -6833,7 +7029,8 @@ function StepsLine({ nodes, live }: { nodes: Node[]; live?: boolean }) {
 
 /** A call in flight under its steps line: what it is doing, then the command it runs. */
 function StepLive({ node }: { node: ToolNode }) {
-  const desc = describeTool(node.name, node.input, false);
+  const { t } = useLocale();
+  const desc = describeTool(node.name, node.input, false, null, undefined, t);
   const what = leadToolSummary(desc);
   const command = node.name === 'Bash' && node.input?.description ? shellCommandSummary(String(node.input?.command ?? '')) : '';
   return (
@@ -6914,17 +7111,18 @@ function TaskBadgeAndStatus({
  * every candidate it removed are behind it — in its tooltip, and in the list `Details` opens.
  */
 function SubagentWhy({ why, run }: { why: string; run: SubagentRunView | undefined }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const { reasons, removed } = subagentWhyDetails(run);
   const more = reasons.length > 0 || removed.length > 0;
   const tooltip = more
-    ? [...reasons, ...(removed.length ? ['Removed:', ...removed.map((line) => `- ${line}`)] : [])].join('\n')
+    ? [...reasons, ...(removed.length ? [t('sessions.subagentRemovedHeading'), ...removed.map((line) => `- ${line}`)] : [])].join('\n')
     : undefined;
   return (
     <>
       <Tooltip content={tooltip} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
         <div className="chat-subagent-why">
-          <b>Why</b> · {why}
+          <b>{t('sessions.subagentWhy')}</b> · {why}
           {more && (
             <button
               type="button"
@@ -6935,7 +7133,7 @@ function SubagentWhy({ why, run }: { why: string; run: SubagentRunView | undefin
                 setOpen((v) => !v);
               }}
             >
-              {open ? 'Hide' : 'Details'}
+              {open ? t('sessions.transcriptHide') : t('sessions.transcriptDetails')}
             </button>
           )}
         </div>
@@ -6947,7 +7145,7 @@ function SubagentWhy({ why, run }: { why: string; run: SubagentRunView | undefin
           ))}
           {removed.map((line, i) => (
             <li key={`x${i}`} className="chat-subagent-why-removed">
-              Removed · {line}
+              {t('sessions.subagentRemovedLine', { line })}
             </li>
           ))}
         </ul>
@@ -6957,16 +7155,17 @@ function SubagentWhy({ why, run }: { why: string; run: SubagentRunView | undefin
 }
 
 function SubagentLiveLine({ node, live }: { node: ToolNode; live?: boolean }) {
+  const { t } = useLocale();
   const lookup = useContext(TaskLookupCtx);
   if (!lookup.running(node.id) && !(live && !node.result)) return null;
   for (let i = node.children.length - 1; i >= 0; i--) {
     const child = node.children[i];
     let text: string | undefined;
     if (child.kind === 'tool') {
-      const d = describeTool(child.name, child.input);
+      const d = describeTool(child.name, child.input, false, null, undefined, t);
       text = d.path ? `${d.label} ${splitPath(d.path).base}` : d.summary ? `${d.label} ${d.summary}` : d.label;
     } else if (child.kind === 'thinking') {
-      text = 'Thinking…';
+      text = t('sessions.transcriptThinking');
     } else if (child.kind === 'assistant') {
       text = child.text.split('\n').find((line) => line.trim());
     }
@@ -7078,6 +7277,7 @@ function describeTool(
   isShell?: boolean,
   outcome?: QuestionOutcome | null,
   questions?: AskedQuestion[],
+  t: TranslateFn = englishT,
 ): ToolDesc {
   const i = input ?? {};
   // A user-run `!`-shell command (not Claude's Bash tool): show the command inline in the
@@ -7143,7 +7343,7 @@ function describeTool(
         icon: <EditOutlined />,
         tone: 'write',
         path: files[0],
-        meta: files.length > 1 ? `${files.length} files` : undefined,
+        meta: files.length > 1 ? t('sessions.trayFiles', { count: files.length }) : undefined,
         body: patch
           ? <Pre text={patch} threshold={16} />
           : files.length
@@ -7159,7 +7359,7 @@ function describeTool(
         icon: <EditOutlined />,
         tone: 'write',
         path: i.file_path,
-        meta: `${i.edits?.length ?? 0} edits`,
+        meta: t('sessions.transcriptToolEdits', { count: String(i.edits?.length ?? 0) }),
         body: (
           <>
             {(i.edits ?? []).map((e: any, k: number) => (
@@ -7173,7 +7373,7 @@ function describeTool(
     case 'Grep':
       return { label: 'Grep', icon: <SearchOutlined />, tone: 'read', summary: [i.pattern, i.path, i.glob].filter(Boolean).join('  ·  '), summaryMono: true };
     case 'TodoWrite':
-      return { label: 'Todos', icon: <CheckSquareOutlined />, body: <Todos todos={i.todos ?? []} /> };
+      return { label: t('sessions.transcriptToolTodos'), icon: <CheckSquareOutlined />, body: <Todos todos={i.todos ?? []} /> };
     case 'WebFetch':
       return { label: 'WebFetch', icon: <GlobalOutlined />, tone: 'read', summary: i.url, summaryMono: true };
     case 'WebSearch':
@@ -7199,11 +7399,11 @@ function describeTool(
     // and cost come from its run (ToolView); opened, it is the child's steps and the result — no prompt.
     case DELEGATE_TOOL:
       return {
-        label: 'Agent',
+        label: t('sessions.approvalAgent'),
         icon: <span className="chat-subagent-icon">✦</span>,
         tone: 'agent',
         summary: [i.type || 'general', i.description].filter(Boolean).join(' · '),
-        tag: i.background === true ? 'Background' : undefined,
+        tag: i.background === true ? t('sessions.transcriptToolBackground') : undefined,
       };
     case 'Workflow':
       // A team of agents the runtime runs in the background. Named by the script's own meta
@@ -7211,7 +7411,7 @@ function describeTool(
       // no script at all). Its progress, not its script, is what the card opens to — the script
       // is kept below it, folded.
       return {
-        label: 'Workflow',
+        label: t('sessions.transcriptToolWorkflow'),
         icon: <ApartmentOutlined />,
         tone: 'agent',
         summary: workflowTitle(i, null),
@@ -7221,7 +7421,7 @@ function describeTool(
       // Orbit's own workflow (docs/subagent-workflow-design.md): drawn as the runtime's Workflow card is, named by
       // its script's meta and the call's description. Its agent() calls nest under it as SubAgent cards.
       return {
-        label: 'Workflow',
+        label: t('sessions.transcriptToolWorkflow'),
         icon: <ApartmentOutlined />,
         tone: 'agent',
         summary: [orbitWorkflowName(i.script), typeof i.description === 'string' ? i.description.trim() : '']
@@ -7233,7 +7433,7 @@ function describeTool(
       // The plan is Markdown meant to be read — render it like Task's prompt,
       // not as a raw key/value blob via the default branch.
       return {
-        label: 'Plan',
+        label: t('sessions.transcriptToolPlan'),
         icon: <FileTextOutlined />,
         tone: 'agent',
         body: i.plan ? (
@@ -7248,7 +7448,7 @@ function describeTool(
       // as a raw JSON blob; folded, ToolView draws the record under the row (`QuestionFolded`).
       const qs = questions ?? askedQuestions(i);
       return {
-        label: 'Question',
+        label: t('sessions.approvalQuestion'),
         icon: <QuestionCircleOutlined />,
         tone: 'agent',
         summary: qs.map((q) => q.header).filter(Boolean).join('  ·  ') || undefined,
@@ -7269,7 +7469,7 @@ function describeTool(
       const title = typeof i.title === 'string' ? i.title : undefined;
       const prose = project ? i.goal : i.description;
       return {
-        label: project ? 'Create project' : 'Create task',
+        label: project ? t('sessions.approvalCreateProject') : t('sessions.approvalCreateTask'),
         icon: project ? <FolderAddOutlined /> : <CheckSquareOutlined />,
         tone: 'agent',
         summary: title,
@@ -7284,9 +7484,9 @@ function describeTool(
       const rawTasks = Array.isArray(i.tasks) ? i.tasks : [];
       const tasks = validBatchTasks(rawTasks);
       const graph = buildBatchGraph(tasks);
-      const shape = describeShape(graph);
+      const shape = describeShape(graph, t);
       return {
-        label: 'Create tasks',
+        label: t('sessions.approvalCreateTasks'),
         icon: <ApartmentOutlined />,
         tone: 'agent',
         meta: `${rawTasks.length}`,
@@ -7297,10 +7497,10 @@ function describeTool(
                 leaves nothing in its place when it does not. */}
             <BatchGraph tasks={tasks} fallback={null} />
             <ul className="dag-approval-ops">
-              {tasks.map((t, n) => (
+              {tasks.map((task, n) => (
                 <li key={n} className="dag-op">
                   <span className="dag-op-verb">+</span>
-                  <span className="dag-op-text">{typeof t.title === 'string' ? t.title : ''}</span>
+                  <span className="dag-op-text">{typeof task.title === 'string' ? task.title : ''}</span>
                 </li>
               ))}
             </ul>
@@ -7312,11 +7512,11 @@ function describeTool(
       const ops: any[] = Array.isArray(i.ops) ? i.ops : [];
       const added = ops.filter((o) => o?.op === 'add').length;
       return {
-        label: 'Restructure dependencies',
+        label: t('sessions.transcriptToolRestructure'),
         icon: <ApartmentOutlined />,
         tone: 'agent',
         meta: `${ops.length}`,
-        summary: typeof i.note === 'string' && i.note ? i.note : `+${added} / −${ops.length - added} edges`,
+        summary: typeof i.note === 'string' && i.note ? i.note : t('sessions.transcriptToolEdges', { added: String(added), removed: String(ops.length - added) }),
         body: hasKeys(i) ? <KeyVals obj={i} /> : undefined,
       };
     }
@@ -7355,6 +7555,7 @@ function ToolResult({
   // like Claude Code Web, rather than raw monospace. Raw tool output stays monospace.
   markdown?: boolean;
 }) {
+  const { t } = useLocale();
   const text = resultText(content);
   const receiptError = useMemo(() => parseToolReceiptError(text), [text]);
   const images = resultImages(content);
@@ -7371,7 +7572,7 @@ function ToolResult({
       className={`chat-result${isError ? ' is-error' : ''}${compact ? ' compact' : ''}`}
     >
       {imagePending && (
-        <div className="chat-result-image-loading" aria-label="loading image">
+        <div className="chat-result-image-loading" aria-label={t('sessions.transcriptLoadingImage')}>
           <LoadingOutlined spin />
         </div>
       )}
@@ -7384,14 +7585,14 @@ function ToolResult({
       )}
       {!text ? (
         // Image-only success shows just the image above; only a no-output error needs text here.
-        isError && <div className="chat-result-empty">✖ error</div>
+        isError && <div className="chat-result-empty">✖ {t('sessions.transcriptResultError')}</div>
       ) : receiptError ? (
         <ReceiptErrorBody receiptError={receiptError} rawText={text} compact={compact} isError={isError} />
       ) : markdown && !isError ? (
         <MD>{text}</MD>
       ) : (
         <>
-          {compact && <div className="chat-result-label">{isError ? 'error' : 'output'}</div>}
+          {compact && <div className="chat-result-label">{isError ? t('sessions.transcriptResultError') : t('sessions.transcriptResultOutput')}</div>}
           <Pre text={text} threshold={12} muted />
         </>
       )}
@@ -7411,13 +7612,14 @@ function ReceiptErrorBody({
   compact?: boolean;
   isError?: boolean;
 }) {
+  const { t } = useLocale();
   const exp = useContext(ExportCtx);
   const [showRaw, setShowRaw] = useState(!!exp);
   return (
     <>
       {compact ? (
         <div className="chat-result-head">
-          <span className="chat-result-label">{isError ? 'error' : 'output'}</span>
+          <span className="chat-result-label">{isError ? t('sessions.transcriptResultError') : t('sessions.transcriptResultOutput')}</span>
           {receiptError.code && <span className="chat-result-code">{receiptError.code}</span>}
         </div>
       ) : (
@@ -7425,7 +7627,7 @@ function ReceiptErrorBody({
       )}
       <div className="chat-result-reason">{receiptError.message}</div>
       <button type="button" className="chat-more" onClick={() => setShowRaw((o) => !o)}>
-        {showRaw ? 'Hide raw receipt' : 'Show raw receipt'}
+        {showRaw ? t('sessions.transcriptHideRawReceipt') : t('sessions.transcriptShowRawReceipt')}
       </button>
       {showRaw && <Pre text={rawText} threshold={12} muted />}
     </>
@@ -7469,6 +7671,7 @@ function QuestionFolded({
   outcome: QuestionOutcome | null;
   onOpen: () => void;
 }) {
+  const { t } = useLocale();
   const several = questions.length > 1;
   return (
     <div className="chat-q-folded" onClick={onOpen}>
@@ -7491,7 +7694,7 @@ function QuestionFolded({
           <MessageFilled />
           <span>
             <span className="chat-q-answer-words">{questionReplyLine(outcome.words)}</span>
-            <span className="chat-q-answer-note">{QUESTION_RECORD_COPY.repliedInChat}</span>
+            <span className="chat-q-answer-note">{t('sessions.approvalQuestionReplied')}</span>
           </span>
         </div>
       )}
@@ -7503,6 +7706,7 @@ function QuestionFolded({
 // option with its description — with the option(s) picked highlighted, then the words typed
 // instead of an option, or the reply given in the conversation instead of any.
 function QuestionReplay({ questions, outcome }: { questions: AskedQuestion[]; outcome: QuestionOutcome | null }) {
+  const { t } = useLocale();
   return (
     <div className="chat-questions">
       {questions.map((q, k) => {
@@ -7521,17 +7725,17 @@ function QuestionReplay({ questions, outcome }: { questions: AskedQuestion[]; ou
             </div>
             {answer?.typed && (
               <div className="chat-q-words">
-                <span className="chat-q-words-label">{QUESTION_RECORD_COPY.yourAnswer}</span>
+                <span className="chat-q-words-label">{t('sessions.ownerRequestYourAnswer')}</span>
                 {answer.typed}
               </div>
             )}
-            {q.multiSelect && <div className="chat-q-multi">{QUESTION_RECORD_COPY.multipleChoice}</div>}
+            {q.multiSelect && <div className="chat-q-multi">{t('sessions.approvalQuestionMultiple')}</div>}
           </div>
         );
       })}
       {outcome?.kind === 'replied' && (
         <div className="chat-q-words">
-          <span className="chat-q-words-label">{QUESTION_RECORD_COPY.repliedInChat}</span>
+          <span className="chat-q-words-label">{t('sessions.approvalQuestionReplied')}</span>
           {outcome.words}
         </div>
       )}
@@ -7544,6 +7748,7 @@ function QuestionReplay({ questions, outcome }: { questions: AskedQuestion[]; ou
 // the session was at creation; inside a conversation view the card also asks the view's link
 // previews (`OrbitLinkCardsProvider`) for the session as it is now, so a rename or a run shows.
 function SessionCreateCard({ result }: { result: any }) {
+  const { t } = useLocale();
   const nav = useContext(SessionNavCtx);
   const cards = useContext(OrbitLinkCardsCtx);
   const s = useMemo(() => {
@@ -7564,7 +7769,7 @@ function SessionCreateCard({ result }: { result: any }) {
   if (!s) return null;
   const preview = link ? cards?.previewFor(link) : undefined;
   const live = preview?.state === 'ok' && preview.kind === 'session' ? preview.session : undefined;
-  const title = live?.title || s.title || 'New session';
+  const title = live?.title || s.title || t('sessions.transcriptNewSession');
   const status = live ? cards!.stateWord(live) : s.status ? String(s.status) : '';
   const clickable = !!nav;
   return (
@@ -7588,7 +7793,7 @@ function SessionCreateCard({ result }: { result: any }) {
       </span>
       {clickable && (
         <span className="chat-session-card-open">
-          Open <RightOutlined />
+          {t('sessions.transcriptOpen')} <RightOutlined />
         </span>
       )}
     </div>

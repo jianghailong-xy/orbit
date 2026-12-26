@@ -4,15 +4,17 @@ import { useQuery } from '@tanstack/react-query';
 import { copyText } from '../lib/clipboard';
 import { taskAttributionQuery } from '../lib/queries';
 import {
-  ABSENT_REASON_LABEL,
-  CROSSING_STATE_LABEL,
-  CROSSING_STATE_MEANING,
-  labelFor,
+  ABSENT_REASON_KEY,
+  CROSSING_STATE_LABEL_KEY,
+  CROSSING_STATE_MEANING_KEY,
+  MOVE_TASK_STATE_MEANING_KEY,
   publicIdOf,
+  wordsFor,
   type AttributionProjectRef,
   type TaskAttribution,
 } from '../lib/attribution';
-import { MOVE_TASK_STATE_MEANING } from './ProjectCrossingsCard';
+import { renderSegments, useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { Alert } from './ui/Alert';
 import { Badge } from './ui/Badge';
 import { Card } from './ui/Card';
@@ -58,6 +60,7 @@ const COPIED_MS = 3000;
 /** The id, in code, with its copy mark inside the code box after it: a link-coloured icon that says
  *  what it does on hover, and turns into a check for a few seconds once the id is on the clipboard. */
 function CopyableId({ id }: { id: string }) {
+  const { t } = useLocale();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -68,7 +71,7 @@ function CopyableId({ id }: { id: string }) {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), COPIED_MS);
     });
-  const label = copied ? 'Copied' : 'Copy';
+  const label = copied ? t('sessions.ownerRequestStepCopied') : t('sessions.ownerRequestStepCopy');
   return (
     <span className="orbit-typography">
       <code>
@@ -96,11 +99,12 @@ function CopyableId({ id }: { id: string }) {
  * AC1 asks for the pair before anything is submitted.
  */
 export function ProjectIdentity({ project }: { project: AttributionProjectRef }) {
+  const { t } = useLocale();
   return (
     <span>
       <span className="orbit-typography"><strong>{project.title}</strong></span>{' '}
       <CopyableId id={publicIdOf(project)} />{' '}
-      <Badge aria-label={`Project status ${project.status}`} title={`Project status ${project.status}`}>
+      <Badge aria-label={t('projects.taskAttrProjectStatus', { status: project.status })} title={t('projects.taskAttrProjectStatus', { status: project.status })}>
         {project.status}
       </Badge>
     </span>
@@ -110,18 +114,20 @@ export function ProjectIdentity({ project }: { project: AttributionProjectRef })
 /** Why a section is empty, in a sentence. Falls back to the raw reason so a code this build has
  *  never heard of is still visible rather than silently rendering as nothing at all. */
 function Absent({ reason }: { reason: string | null }) {
+  const { t } = useLocale();
   return (
     <span className="orbit-typography orbit-typography-secondary">
-      {reason ? labelFor(ABSENT_REASON_LABEL, reason) : 'Not reported by this server build.'}
+      {reason ? wordsFor(ABSENT_REASON_KEY, reason, t) : t('projects.taskAttrNotReported')}
     </span>
   );
 }
 
 /** The body, split out so a test can render it against a fixture without a query client. */
 export function TaskAttributionBody({ view }: { view: TaskAttribution }) {
+  const { t, segments, resolved } = useLocale();
   return (
     <div>
-      <Row label="Counts towards">
+      <Row label={t('projects.taskAttrCountsTowards')}>
         {view.owning ? (
           <ProjectIdentity project={view.owning} />
         ) : (
@@ -129,15 +135,15 @@ export function TaskAttributionBody({ view }: { view: TaskAttribution }) {
         )}
       </Row>
 
-      <Row label="Noticed in">
+      <Row label={t('projects.taskAttrNoticedIn')}>
         {view.discovery.recorded ? (
           <div>
             {/* SC7, on the screen and not only in the payload: this is where the work was
                 FOUND, and finding it grants nothing about where it may be filed. The chip is
                 rendered from the server's own `authority` value so it cannot be dropped by a
                 client that forgets the rule. */}
-            <Badge aria-label="Evidence only — this does not decide where the work is filed">
-              {view.discovery.authority === 'EVIDENCE_ONLY' ? 'EVIDENCE ONLY' : view.discovery.authority}
+            <Badge aria-label={t('projects.taskAttrEvidenceOnlyHint')}>
+              {view.discovery.authority === 'EVIDENCE_ONLY' ? t('projects.taskAttrEvidenceOnly') : view.discovery.authority}
             </Badge>
             {view.discovery.project ? (
               <div style={{ marginTop: 4 }}>
@@ -146,13 +152,15 @@ export function TaskAttributionBody({ view }: { view: TaskAttribution }) {
             ) : null}
             {view.discovery.triggerEvent ? (
               <div>
-                <span className="orbit-typography orbit-typography-secondary">Trigger </span>
-                <span className="orbit-typography"><code>{view.discovery.triggerEvent}</code></span>
+                {renderSegments(segments('projects.taskAttrTriggerEvent', { event: view.discovery.triggerEvent }), {
+                  0: (children) => <span className="orbit-typography orbit-typography-secondary">{children}</span>,
+                  1: (children) => <span className="orbit-typography"><code>{children}</code></span>,
+                })}
               </div>
             ) : null}
-            {view.discovery.task ? <div>Task: {view.discovery.task.title}</div> : null}
+            {view.discovery.task ? <div>{t('projects.taskAttrTask', { title: view.discovery.task.title })}</div> : null}
             {view.discovery.session ? (
-              <div>Session: {view.discovery.session.title ?? 'untitled'}</div>
+              <div>{t('projects.taskAttrSession', { title: view.discovery.session.title ?? t('projects.taskAttrUntitled') })}</div>
             ) : null}
           </div>
         ) : (
@@ -160,12 +168,12 @@ export function TaskAttributionBody({ view }: { view: TaskAttribution }) {
         )}
       </Row>
 
-      <Row label="Crossing">
+      <Row label={t('projects.taskAttrCrossing')}>
         {view.crossing ? (
           <div>
-            <Badge aria-label={`Crossing ${view.crossing.state}`}>{view.crossing.state}</Badge>
+            <Badge aria-label={t('projects.taskAttrCrossingState', { state: view.crossing.state })}>{view.crossing.state}</Badge>
             <span className="orbit-typography">
-              <strong>{labelFor(CROSSING_STATE_LABEL, view.crossing.state)}</strong>
+              <strong>{wordsFor(CROSSING_STATE_LABEL_KEY, view.crossing.state, t)}</strong>
             </span>
             <div>
               {/* A request to MOVE a task that already exists is read as a move: the task stays
@@ -173,9 +181,10 @@ export function TaskAttributionBody({ view }: { view: TaskAttribution }) {
                   "not filed anywhere" would be false of it. The crossings card's own words, so
                   the two places that show the same request say the same thing. */}
               <span className="orbit-typography orbit-typography-secondary">
-                {labelFor(
-                  view.crossing.kind === 'MOVE_TASK' ? MOVE_TASK_STATE_MEANING : CROSSING_STATE_MEANING,
+                {wordsFor(
+                  view.crossing.kind === 'MOVE_TASK' ? MOVE_TASK_STATE_MEANING_KEY : CROSSING_STATE_MEANING_KEY,
                   view.crossing.state,
+                  t,
                 )}
               </span>
             </div>
@@ -198,15 +207,15 @@ export function TaskAttributionBody({ view }: { view: TaskAttribution }) {
         )}
       </Row>
 
-      <Row label="Blocked by">
+      <Row label={t('projects.taskAttrBlockedBy')}>
         {view.blocker ? (
           <div>
-            <Badge aria-label={`Blocker ${view.blocker.kind}`}>{view.blocker.kind}</Badge>
+            <Badge aria-label={t('projects.taskAttrBlocker', { kind: view.blocker.kind })}>{view.blocker.kind}</Badge>
             <span className="orbit-typography"><code>{view.blocker.code ?? 'UNKNOWN'}</code></span>{' '}
-            <span className="orbit-typography orbit-typography-secondary">owner {view.blocker.owner}</span>
+            <span className="orbit-typography orbit-typography-secondary">{t('projects.taskAttrOwner', { owner: view.blocker.owner })}</span>
             <div>{view.blocker.requiredAction}</div>
             <span className="orbit-typography orbit-typography-secondary">
-              Next checked {new Date(view.blocker.nextCheckAt).toLocaleString()}
+              {t('projects.taskAttrNextChecked', { time: new Date(view.blocker.nextCheckAt).toLocaleString(dateLocales(resolved)) })}
             </span>
           </div>
         ) : (
@@ -225,15 +234,16 @@ export function TaskAttributionBody({ view }: { view: TaskAttribution }) {
  * make a task page look broken (AC3).
  */
 export function TaskAttributionCard({ taskId }: { taskId: string }) {
+  const { t } = useLocale();
   const attribution = useQuery({ ...taskAttributionQuery(taskId), enabled: Boolean(taskId) });
   return (
-    <Card title="Attribution" size="small" style={{ marginTop: 16 }}>
+    <Card title={t('projects.taskAttrCard')} size="small" style={{ marginTop: 16 }}>
       {attribution.isPending ? (
         <Skeleton rows={3} />
       ) : attribution.isError ? (
         <Alert
           type="warning"
-          title="Attribution boundary could not be loaded"
+          title={t('projects.taskAttrLoadFailed')}
           description={
             attribution.error instanceof Error ? attribution.error.message : undefined
           }
@@ -261,10 +271,11 @@ export function attributionNeedsCard(view: TaskAttribution, projectId: string | 
  * card; while it loads, or if it fails, nothing is drawn, because the quiet case is the usual one.
  */
 export function TaskAttributionNotice({ taskId, projectId }: { taskId: string; projectId: string | null | undefined }) {
+  const { t } = useLocale();
   const attribution = useQuery({ ...taskAttributionQuery(taskId), enabled: Boolean(taskId) });
   if (!attribution.data || !attributionNeedsCard(attribution.data, projectId)) return null;
   return (
-    <Card title="Attribution" size="small" style={{ marginTop: 16 }}>
+    <Card title={t('projects.taskAttrCard')} size="small" style={{ marginTop: 16 }}>
       <TaskAttributionBody view={attribution.data} />
     </Card>
   );

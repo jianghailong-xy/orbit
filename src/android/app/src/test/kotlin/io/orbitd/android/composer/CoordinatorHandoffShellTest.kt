@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiResponse
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -248,12 +249,12 @@ class CoordinatorHandoffShellTest : ComposerShellTest() {
             val locks = state == "WRITING" || state == "HANDING_OVER"
             await { if (locks) has(hasTestTag("handoff-progress")) else has(hasTestTag("composer-input") and isEnabled()) }
             val inBar = { text: String -> has(hasText(text) and hasAnyAncestor(hasTestTag("app-bar")), unmerged = true) }
-            assertEquals("$state: the bar's Handing over", locks, inBar(CoordinatorHandoffCopy.BADGE_HANDING_OVER))
+            assertEquals("$state: the bar's Handing over", locks, inBar(ENGLISH.t(Sessions.consoleHandoffBadge)))
             assertEquals("$state: in its capsule", locks,
                 has(hasTestTag("handing-over-capsule") and hasAnyAncestor(hasTestTag("app-bar")), unmerged = true))
             assertFalse("$state: the bar draws no run word", inBar("Running"))
             assertFalse("$state: the bar has no second line", has(hasTestTag("page-bar-subtitle"), unmerged = true))
-            val composerSays = has(hasText(CoordinatorHandoffCopy.HANDING_OVER), unmerged = true)
+            val composerSays = has(hasText(ENGLISH.t(Sessions.consoleHandoffHandingOver)), unmerged = true)
             assertEquals("$state: the composer says it is handing over", locks, composerSays)
             if (locks) shot(state!!.lowercase())
         }

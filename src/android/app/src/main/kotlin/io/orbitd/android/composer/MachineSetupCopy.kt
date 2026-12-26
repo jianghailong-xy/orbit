@@ -1,150 +1,232 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Settings
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
 /**
  * Every sentence of a machine's first workspace: the setup card, the message waiting under it, the line a created workspace opens its
- * conversation with, and the entries that lead there. Names and words match iOS's `MachineSetupCopy.swift` and the web's
- * `src/web/src/lib/machineSetupCopy.ts`; `MachineSetupCopyParityTest` holds each one to `MachineSetupCopy.swift`.
+ * conversation with, and the entries that lead there.
+ * Backed by shared `Settings.machineSetup*` catalog keys across Web, macOS/iOS, and Android (`MachineSetupCopyParityTest`).
  */
 object MachineSetupCopy {
-    fun setupTitle(machine: String): String = "Set up $machine"
+    private val en = OrbitL10n(UiLanguage.EN)
 
-    fun setupNeedsUpdate(machine: String): String =
-        "$machine can’t check folders on this version, and it can’t update itself."
-    const val SETUP_OPEN_MACHINE = "Open machine"
+    fun setupTitle(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupTitle, mapOf("machine" to machine))
+    fun setupNeedsUpdate(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupNeedsUpdate, mapOf("machine" to machine))
+    fun openMachine(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupOpenMachine)
+    val SETUP_OPEN_MACHINE: String get() = openMachine()
 
-    const val SETUP_FOLDER = "Folder"
-    const val SETUP_NEW_FOLDER_NAME = "name"
-    const val SETUP_FOLDER_HINT = "Uses this folder if it exists, otherwise creates it."
-    const val SETUP_NEW_FOLDER_META = "New folder · created as the session starts."
-    const val SETUP_NEW_FOLDER_DONE = "new folder · created as the session starts"
-    const val SETUP_NEW_FOLDER_INVALID = "Use letters, digits, dots, dashes and underscores, up to 64 characters."
-    fun setupNewFolderIsFile(machine: String): String =
-        "There’s already a file with this name on $machine. Pick another name."
-    // From GitHub (docs/mocks/github-workspace, board 01 P1–P4; board 04 A): a row under the folder's name field, behind an "or"
-    // rule, that swaps the step to the repository picker; the link under the picker swaps it back.
-    const val SETUP_OR = "or"
-    const val SETUP_FOLDER_NAME_INSTEAD = "Type a folder name instead"
-    const val SETUP_FROM_GITHUB = "From GitHub"
-    const val SETUP_NEW_TAG = "NEW"
-    const val SETUP_GITHUB_META =
-        "Clone a repository you can reach on GitHub. Orbit signs in for the clone and when it lands your work — nothing is saved on the machine."
-    const val SETUP_CONNECT_GITHUB = "Connect GitHub"
-    const val SETUP_CONNECT_GITHUB_META = "Opens GitHub, then comes back here."
-    fun setupGithubSignInAgain(login: String): String = "@$login needs to sign in again."
-    const val SETUP_RECONNECT_GITHUB = "Reconnect GitHub"
-    fun setupGithubConnectFailed(why: String): String = "Couldn’t start connecting GitHub: $why"
-    /** The web's one GitHub template with a condition in it: the count is left out when GitHub wasn't asked. */
-    fun setupGithubAccount(login: String, repositories: Int?): String =
-        if (repositories == null) "Signed in to GitHub as @$login"
-        else "Signed in to GitHub as @$login · $repositories ${if (repositories == 1) "repository" else "repositories"}"
-    const val SETUP_GITHUB_SEARCH = "Search your repositories"
-    const val SETUP_GITHUB_NOT_LISTED = "Not listed?"
-    const val SETUP_GITHUB_ADD_REPOSITORIES = "Add repositories on GitHub"
-    const val SETUP_GITHUB_LOADING = "Loading your repositories…"
-    const val SETUP_GITHUB_NONE = "No repository matches."
-    fun setupGithubListFailed(why: String): String = "Couldn’t list your repositories: $why"
-    const val SETUP_GITHUB_PRIVATE = "Private"
-    const val SETUP_GITHUB_CLONED_META = "Cloned before the session starts. Work lands back on GitHub."
-    const val SETUP_OTHER_BRANCH = "Other branch"
-    const val SETUP_DEFAULT_BRANCH = "Default branch"
-    const val SETUP_BRANCH = "Branch"
-    fun setupGithubFolderExists(machine: String): String = "This folder already exists on $machine. Pick another name."
-    const val SETUP_GITHUB_DONE = "cloned before the session starts"
-    fun setupGithubDonePath(repository: String, path: String): String = "$repository → $path"
-    fun setupCloneUpdating(machine: String): String = "$machine updates itself first: this version can’t clone yet."
-    fun setupCloneNeedsUpdate(machine: String): String = "$machine can’t clone on this version, and it can’t update itself."
-    /** When a repository was last pushed, as the picker's row says it: minutes, hours, yesterday, then the date. */
-    fun pushedAgo(pushedAt: String?, nowMs: Long = System.currentTimeMillis()): String {
-        val at = pushedAt?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: return ""
+    fun folder(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupFolder)
+    val SETUP_FOLDER: String get() = folder()
+    fun newFolderName(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNewFolderName)
+    val SETUP_NEW_FOLDER_NAME: String get() = newFolderName()
+    fun folderHint(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupFolderHint)
+    val SETUP_FOLDER_HINT: String get() = folderHint()
+    fun newFolderMeta(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNewFolderMeta)
+    val SETUP_NEW_FOLDER_META: String get() = newFolderMeta()
+    fun newFolderDone(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNewFolderDone)
+    val SETUP_NEW_FOLDER_DONE: String get() = newFolderDone()
+    fun newFolderInvalid(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNewFolderInvalid)
+    val SETUP_NEW_FOLDER_INVALID: String get() = newFolderInvalid()
+    fun setupNewFolderIsFile(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupNewFolderIsFile, mapOf("machine" to machine))
+
+    fun orWord(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupOr)
+    val SETUP_OR: String get() = orWord()
+    fun folderNameInstead(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupFolderNameInstead)
+    val SETUP_FOLDER_NAME_INSTEAD: String get() = folderNameInstead()
+    fun fromGithub(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupFromGithub)
+    val SETUP_FROM_GITHUB: String get() = fromGithub()
+    fun newTag(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNewTag)
+    val SETUP_NEW_TAG: String get() = newTag()
+    fun githubMeta(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupGithubMeta)
+    val SETUP_GITHUB_META: String get() = githubMeta()
+    fun connectGithub(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupConnectGithub)
+    val SETUP_CONNECT_GITHUB: String get() = connectGithub()
+    fun connectGithubMeta(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupConnectGithubMeta)
+    val SETUP_CONNECT_GITHUB_META: String get() = connectGithubMeta()
+    fun setupGithubSignInAgain(login: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupGithubSignInAgain, mapOf("login" to login))
+    fun reconnectGithub(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupReconnectGithub)
+    val SETUP_RECONNECT_GITHUB: String get() = reconnectGithub()
+    fun setupGithubConnectFailed(why: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupGithubConnectFailed, mapOf("why" to why))
+    fun setupGithubAccount(login: String, repositories: Int?, l10n: OrbitL10n = en): String =
+        if (repositories == null) l10n.t(Settings.machineSetupGithubAccount, mapOf("login" to login))
+        else l10n.t(Settings.machineSetupGithubAccountWithRepos, mapOf("login" to login, "count" to repositories))
+    fun githubSearch(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupGithubSearch)
+    val SETUP_GITHUB_SEARCH: String get() = githubSearch()
+    fun githubNotListed(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupGithubNotListed)
+    val SETUP_GITHUB_NOT_LISTED: String get() = githubNotListed()
+    fun githubAddRepositories(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupGithubAddRepositories)
+    val SETUP_GITHUB_ADD_REPOSITORIES: String get() = githubAddRepositories()
+    fun githubLoading(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupGithubLoading)
+    val SETUP_GITHUB_LOADING: String get() = githubLoading()
+    fun githubNone(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupGithubNone)
+    val SETUP_GITHUB_NONE: String get() = githubNone()
+    fun setupGithubListFailed(why: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupGithubListFailed, mapOf("why" to why))
+    fun githubPrivate(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupGithubPrivate)
+    val SETUP_GITHUB_PRIVATE: String get() = githubPrivate()
+    fun githubClonedMeta(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupGithubClonedMeta)
+    val SETUP_GITHUB_CLONED_META: String get() = githubClonedMeta()
+    fun otherBranch(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupOtherBranch)
+    val SETUP_OTHER_BRANCH: String get() = otherBranch()
+    fun defaultBranch(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupDefaultBranch)
+    val SETUP_DEFAULT_BRANCH: String get() = defaultBranch()
+    fun branch(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupBranch)
+    val SETUP_BRANCH: String get() = branch()
+    fun setupGithubFolderExists(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupGithubFolderExists, mapOf("machine" to machine))
+    fun githubDone(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupGithubDone)
+    val SETUP_GITHUB_DONE: String get() = githubDone()
+    fun setupGithubDonePath(repository: String, path: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupGithubDonePath, mapOf("repository" to repository, "path" to path))
+    fun setupCloneUpdating(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupCloneUpdating, mapOf("machine" to machine))
+    fun setupCloneNeedsUpdate(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupCloneNeedsUpdate, mapOf("machine" to machine))
+
+    fun pushedAgo(pushedAt: String?, nowMs: Long = System.currentTimeMillis(), l10n: OrbitL10n = en): String {
+        val at = pushedAt?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: return ""
         val minutes = maxOf(0L, Math.floorDiv(nowMs - at.toEpochMilli(), 60_000L))
-        if (minutes < 1) return "pushed just now"
-        if (minutes < 60) return "pushed $minutes ${if (minutes == 1L) "minute" else "minutes"} ago"
+        if (minutes < 1) return l10n.t(Settings.machineSetupPushedJustNow)
+        if (minutes < 60) return l10n.t(Settings.machineSetupPushedMinutesAgo, mapOf("count" to minutes))
         val hours = minutes / 60
-        if (hours < 24) return "pushed $hours ${if (hours == 1L) "hour" else "hours"} ago"
-        if (hours < 48) return "pushed yesterday"
-        val zone = java.time.ZoneId.systemDefault()
+        if (hours < 24) return l10n.t(Settings.machineSetupPushedHoursAgo, mapOf("count" to hours))
+        if (hours < 48) return l10n.t(Settings.machineSetupPushedYesterday)
+        val zone = ZoneId.systemDefault()
         val date = at.atZone(zone)
-        val sameYear = date.year == java.time.Instant.ofEpochMilli(nowMs).atZone(zone).year
-        val pattern = if (sameYear) "MMM d" else "MMM d, yyyy"
-        return "pushed " + java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.US).format(date)
+        val sameYear = date.year == Instant.ofEpochMilli(nowMs).atZone(zone).year
+        val pattern = l10n.t(if (sameYear) Settings.machineSetupDateSameYearPattern else Settings.machineSetupDateOtherYearPattern)
+        val locale = Locale.forLanguageTag(l10n.language.tag)
+        val formatted = DateTimeFormatter.ofPattern(pattern, locale).format(date)
+        return l10n.t(Settings.machineSetupPushedOnDate, mapOf("date" to formatted))
     }
-    /** Board 03 draws it in the platform's title case; the words are the web's. */
-    const val SETUP_CHANGE = "Change"
 
-    fun setupChecking(machine: String): String = "Checking on $machine…"
-    fun setupNoSuchDirectory(machine: String): String = "No such directory on $machine."
-    const val SETUP_FOUND_PREFIX = "Found · "
-    const val SETUP_NOT_GIT = "not a git repository — sessions will share it instead of isolating."
-    fun setupGit(branch: String?): String = "git repository" + (branch?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
-    fun setupNotADirectory(machine: String): String = "That isn’t a directory on $machine."
-    fun setupNoAnswer(machine: String): String = "$machine didn’t answer."
-    fun setupCouldNotCheck(machine: String, why: String): String = "Couldn’t check on $machine: $why"
-    const val SETUP_CHECK_AGAIN = "Check again"
+    fun change(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupChange)
+    val SETUP_CHANGE: String get() = change()
 
-    const val SETUP_ON_A_KEY = "API key"
-    const val SETUP_ON_A_POOL = "account pool"
+    fun setupChecking(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupChecking, mapOf("machine" to machine))
+    fun setupNoSuchDirectory(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupNoSuchDirectory, mapOf("machine" to machine))
+    fun foundPrefix(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupFoundPrefix)
+    val SETUP_FOUND_PREFIX: String get() = foundPrefix()
+    fun notGit(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNotGit)
+    val SETUP_NOT_GIT: String get() = notGit()
+    fun setupGit(branch: String?, l10n: OrbitL10n = en): String =
+        if (!branch.isNullOrEmpty()) l10n.t(Settings.machineSetupGitBranch, mapOf("branch" to branch))
+        else l10n.t(Settings.machineSetupGit)
+    fun setupNotADirectory(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupNotADirectory, mapOf("machine" to machine))
+    fun setupNoAnswer(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupNoAnswer, mapOf("machine" to machine))
+    fun setupCouldNotCheck(machine: String, why: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupCouldNotCheck, mapOf("machine" to machine, "why" to why))
+    fun checkAgain(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCheckAgain)
+    val SETUP_CHECK_AGAIN: String get() = checkAgain()
 
+    fun onAKey(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupOnAKey)
+    val SETUP_ON_A_KEY: String get() = onAKey()
+    fun onAPool(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupOnAPool)
+    val SETUP_ON_A_POOL: String get() = onAPool()
 
-    // The card alone on a machine with no workspace (owner 2026-11-16, docs/mocks/new-folder-in-home/workspace-card-with-name): it
-    // makes the workspace from a folder and a name, and asks no sign-in.
-    fun setupNewWorkspaceTitle(machine: String): String = "New workspace on $machine"
-    fun setupNewWorkspaceLead(machine: String): String =
-        "Pick the folder on $machine this workspace works in. Its sessions can read and change everything in it."
-    const val SETUP_NEW_FOLDER_WITH_WORKSPACE = "New folder · created with the workspace."
-    const val SETUP_NAME = "Name"
-    const val SETUP_NAME_PLACEHOLDER = "Same as the folder"
-    const val SETUP_NAME_HINT = "Same as the folder unless you change it. Shown in the sidebar."
-    const val SETUP_NAME_EDITED = "Shown in the sidebar. You can rename it later."
-    const val SETUP_NAME_EMPTY = "Give the workspace a name."
-    fun setupOfflineCreate(machine: String): String = "$machine is offline. It can’t check folders until it’s back."
-    fun setupConnectingCreate(machine: String): String =
-        "Waiting for $machine to connect. It can check folders as soon as it does."
-    fun setupUpdatingCreate(machine: String): String =
-        "$machine updates itself first: this version can’t check folders yet."
-    // The folder field takes a full path too (docs/mocks/new-workspace-form, decision 2 A). The hint is said where the screen names
-    // the machine already (New workspace on a machine that has one); a bare machine's card keeps SETUP_FOLDER_HINT.
-    fun setupFolderOrPathHint(root: String): String =
-        "A name in $root, or a full path. Uses the folder if it exists, otherwise creates it."
-    fun setupPathUnchecked(machine: String): String = "$machine checks a full path once it’s up."
-    const val SETUP_CREATE = "Create workspace"
-    fun setupCreateFailed(why: String): String = "Couldn’t create the workspace: $why"
+    fun setupNewWorkspaceTitle(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupNewWorkspaceTitle, mapOf("machine" to machine))
+    fun setupNewWorkspaceLead(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupNewWorkspaceLead, mapOf("machine" to machine))
+    fun newFolderWithWorkspace(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNewFolderWithWorkspace)
+    val SETUP_NEW_FOLDER_WITH_WORKSPACE: String get() = newFolderWithWorkspace()
+    fun name(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupName)
+    val SETUP_NAME: String get() = name()
+    fun namePlaceholder(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNamePlaceholder)
+    val SETUP_NAME_PLACEHOLDER: String get() = namePlaceholder()
+    fun nameHint(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNameHint)
+    val SETUP_NAME_HINT: String get() = nameHint()
+    fun nameEdited(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNameEdited)
+    val SETUP_NAME_EDITED: String get() = nameEdited()
+    fun nameEmpty(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNameEmpty)
+    val SETUP_NAME_EMPTY: String get() = nameEmpty()
+    fun setupOfflineCreate(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupOfflineCreate, mapOf("machine" to machine))
+    fun setupConnectingCreate(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupConnectingCreate, mapOf("machine" to machine))
+    fun setupUpdatingCreate(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupUpdatingCreate, mapOf("machine" to machine))
+    fun setupFolderOrPathHint(root: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupFolderOrPathHint, mapOf("root" to root))
+    fun setupPathUnchecked(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupPathUnchecked, mapOf("machine" to machine))
+    fun create(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCreate)
+    val SETUP_CREATE: String get() = create()
+    fun setupCreateFailed(why: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupCreateFailed, mapOf("why" to why))
 
-    fun composerPlaceholderFor(machine: String): String = "Send $machine a task…"
+    fun composerPlaceholderFor(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupComposerPlaceholder, mapOf("machine" to machine))
+    fun heldWaiting(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupHeldWaiting, mapOf("machine" to machine))
 
-    fun heldWaiting(machine: String): String = "Waiting for $machine — sends once both steps are done"
+    fun createdWorkspace(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCreatedWorkspace)
+    val CREATED_WORKSPACE: String get() = createdWorkspace()
+    fun createdOn(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCreatedOn)
+    val CREATED_ON: String get() = createdOn()
+    fun createdRename(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCreatedRename)
+    val CREATED_RENAME: String get() = createdRename()
+    fun createdSettings(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCreatedSettings)
+    val CREATED_SETTINGS: String get() = createdSettings()
+    fun createdRenameLabel(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCreatedRenameLabel)
+    val CREATED_RENAME_LABEL: String get() = createdRenameLabel()
+    fun createdRenameFailed(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCreatedRenameFailed)
+    val CREATED_RENAME_FAILED: String get() = createdRenameFailed()
 
-    const val CREATED_WORKSPACE = "Created workspace"
-    const val CREATED_ON = "on"
-    const val CREATED_RENAME = "Rename"
-    const val CREATED_SETTINGS = "Settings"
-    const val CREATED_RENAME_LABEL = "Workspace name"
-    const val CREATED_RENAME_FAILED = "Couldn’t rename the workspace"
+    fun cloneCloning(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCloneCloning)
+    val CLONE_CLONING: String get() = cloneCloning()
+    fun cloneWaiting(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCloneWaiting)
+    val CLONE_WAITING: String get() = cloneWaiting()
+    fun cloneCouldNot(repository: String, why: String, l10n: OrbitL10n = en): String =
+        if (why.isEmpty()) l10n.t(Settings.machineSetupCloneCouldNot, mapOf("repository" to repository))
+        else l10n.t(Settings.machineSetupCloneCouldNotWhy, mapOf("repository" to repository, "why" to why))
+    fun cloneAppRemoved(repository: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupCloneAppRemoved, mapOf("repository" to repository))
+    fun cloneInstallOnGithub(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCloneInstallOnGithub)
+    val CLONE_INSTALL_ON_GITHUB: String get() = cloneInstallOnGithub()
+    fun cloneSignInExpired(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCloneSignInExpired)
+    val CLONE_SIGN_IN_EXPIRED: String get() = cloneSignInExpired()
+    fun cloneReconnect(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCloneReconnect)
+    val CLONE_RECONNECT: String get() = cloneReconnect()
+    fun cloneRetry(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCloneRetry)
+    val CLONE_RETRY: String get() = cloneRetry()
+    fun cloneRetryFailed(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCloneRetryFailed)
+    val CLONE_RETRY_FAILED: String get() = cloneRetryFailed()
+    fun cloneStartsWhenDone(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupCloneStartsWhenDone)
+    val CLONE_STARTS_WHEN_DONE: String get() = cloneStartsWhenDone()
 
-    // A workspace cloned from GitHub: the same first line while its clone runs, once it is done, and when it failed (board 01, P5).
-    const val CLONE_CLONING = "Cloning"
-    const val CLONE_WAITING = "Waiting to clone"
-    /** The reason arrives with the session's next read, a moment after the frame that says the clone failed: until then the sentence
-     *  ends at the repository, with no colon left hanging. */
-    fun cloneCouldNot(repository: String, why: String): String =
-        if (why.isEmpty()) "Couldn’t clone $repository." else "Couldn’t clone $repository: $why"
-    fun cloneAppRemoved(repository: String): String = "Orbit’s GitHub App is no longer installed on $repository."
-    const val CLONE_INSTALL_ON_GITHUB = "Install on GitHub"
-    const val CLONE_SIGN_IN_EXPIRED = "Your GitHub sign-in expired."
-    const val CLONE_RECONNECT = "Reconnect GitHub"
-    const val CLONE_RETRY = "Retry"
-    const val CLONE_RETRY_FAILED = "Couldn’t retry the clone"
-    const val CLONE_STARTS_WHEN_DONE = "Starts when the clone is done"
-
-    const val START_A_SESSION = "Start a session"
-    const val REGISTER_NEXT =
-        "It's now on the Machines & models page, under Machines. Next, start a session on it — you pick the folder it works in and sign in a coding CLI there."
+    fun startASession(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupStartASession)
+    val START_A_SESSION: String get() = startASession()
+    fun registerNext(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupRegisterNext)
+    val REGISTER_NEXT: String get() = registerNext()
 
     // Client's own
-    const val SETUP_USE_API_KEY = "Use an API Key"
-    const val SETUP_PAGE_TITLE = "New session"
-    fun machineEmptyHere(machine: String): String =
-        "No workspaces on $machine yet. Start a session and pick the folder it works in as you go."
-    const val RUNNER_WORKSPACES_TAP = "Tap a workspace to open its sessions."
-    const val NO_WORKSPACES_YET = "No workspaces yet"
-    const val NO_WORKSPACES_DETAIL = "A session makes its workspace as it starts."
+    fun useApiKey(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupUseApiKey)
+    val SETUP_USE_API_KEY: String get() = useApiKey()
+    fun pageTitle(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupPageTitle)
+    val SETUP_PAGE_TITLE: String get() = pageTitle()
+    fun machineEmptyHere(machine: String, l10n: OrbitL10n = en): String =
+        l10n.t(Settings.machineSetupMachineEmptyHere, mapOf("machine" to machine))
+    fun runnerWorkspacesTap(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupRunnerWorkspacesTap)
+    val RUNNER_WORKSPACES_TAP: String get() = runnerWorkspacesTap()
+    fun noWorkspacesYet(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNoWorkspacesYet)
+    val NO_WORKSPACES_YET: String get() = noWorkspacesYet()
+    fun noWorkspacesDetail(l10n: OrbitL10n = en) = l10n.t(Settings.machineSetupNoWorkspacesDetail)
+    val NO_WORKSPACES_DETAIL: String get() = noWorkspacesDetail()
 }

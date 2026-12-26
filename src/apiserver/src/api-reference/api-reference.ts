@@ -7,6 +7,7 @@ import {
   ROUTE_ARGS_METADATA,
 } from '@nestjs/common/constants';
 import { AppModule } from '../app.module';
+import { PREVIEW_PREFIX_EXCLUSIONS } from '../preview/preview.controller';
 
 /**
  * The external HTTP API reference (docs/api-reference.md), generated from the controllers this
@@ -69,6 +70,8 @@ const GUARD_CALLERS: Record<string, Caller> = {
   // The sandbox switch admits nobody by itself (it only answers 404 while off): the credential guard beside it, the
   // owner's login or a runner's, says who.
   SandboxesAvailableGuard: 'public',
+  // The hosted services switch admits nobody by itself (404 while off): the credential guard beside it says who.
+  ServicesAvailableGuard: 'public',
 };
 
 const REQUEST_METHODS: Record<number, string> = {
@@ -214,6 +217,9 @@ export async function collectApiRoutes(): Promise<ApiRoute[]> {
         }
         for (const basePath of basePaths) {
           for (const methodPath of methodPaths) {
+            // This reference is for the control plane's /api surface; the preview host's own callbacks are excluded in main.ts.
+            const routePath = joinPath(basePath, methodPath);
+            if (PREVIEW_PREFIX_EXCLUSIONS.some((route) => route.method === requestMethod && joinPath(route.path) === routePath)) continue;
             routes.push({
               method: REQUEST_METHODS[requestMethod] ?? `METHOD_${requestMethod}`,
               path: joinPath('api', basePath, methodPath),

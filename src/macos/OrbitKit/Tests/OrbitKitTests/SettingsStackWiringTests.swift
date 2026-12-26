@@ -118,7 +118,7 @@ final class SettingsStackWiringTests: XCTestCase {
                        "Settings… does not host a second SettingsView window")
         let appSettings = try slice(app, from: "CommandGroup(replacing: .appSettings) {",
                                     to: "CommandGroup(replacing: .sidebar)")
-        assertOrder(appSettings, ["Button(\"Settings…\")", "model.openSettings(page: .general)",
+        assertOrder(appSettings, ["Button(model.l10n.t(OrbitL10n.Macos.settings))", "model.openSettings(page: .general)",
                                   "summonMainWindow()", ".keyboardShortcut(\",\", modifiers: .command)",
                                   ".disabled(!model.signedIn)"])
         let shell = code(try appSource("Views/SettingsMacShell.swift"))
@@ -240,7 +240,7 @@ final class SettingsStackWiringTests: XCTestCase {
                                   from: "struct SettingsHomeView: View {", to: "private struct SettingsRowLabel: View {"))
         XCTAssertTrue(list.contains("ForEach(SettingsHome.Group.allCases, id: \\.self)"))
         XCTAssertTrue(list.contains("SettingsHome.rows(group)"))
-        XCTAssertTrue(list.contains("else if let header = SettingsHome.header(group) { SettingsHeader(header) }"),
+        XCTAssertTrue(list.contains("if let header = SettingsHome.header(group, l10n: l10n) { SettingsHeader(header) }"),
                       "a group without a header draws none")
         XCTAssertFalse(list.contains("versionLine"), "the web's Settings has no build line")
         let rows = try slice(list, from: "@ViewBuilder private func row(_ row: SettingsHome.Row) -> some View {",
@@ -262,8 +262,8 @@ final class SettingsStackWiringTests: XCTestCase {
                                    to: "private struct SettingsWorkspacePage: View {")
         for piece in ["SettingsHome.workspacesByRecentUse(",
                       "SettingsLink(NavNode.workspaceSettings(workspaceID: workspace.id))",
-                      "Label(NewWorkspaceCopy.NEW_WORKSPACE, systemImage: \"plus\")",
-                      "SettingsHome.header(.workspaces)"] {
+                      "Label(l10n.t(OrbitL10n.Settings.newWorkspace), systemImage: \"plus\")",
+                      "SettingsHome.header(.workspaces, l10n: l10n)"] {
             XCTAssertTrue(workspaces.contains(piece), "the Workspaces group draws \(piece)")
         }
         let compact = code(try appSource("Views/CompactShell.swift"))
@@ -275,9 +275,9 @@ final class SettingsStackWiringTests: XCTestCase {
         for piece in ["ManagedRunnerBanner(display: onboarding",
                       "ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID))",
                       "SettingsLink(NavNode.runnerDetail(runnerID: r.id))", "RunnerRow(runner: r",
-                      "Label(MachinesAndModels.addMachine, systemImage: \"plus\")",
+                      "Label(MachinesAndModels.addMachine(l10n), systemImage: \"plus\")",
                       ".sheet(isPresented: $addingRunner) { AddRunnerSheet() }",
-                      "SettingsHeader(MachinesAndModels.machines)"] {
+                      "SettingsHeader(MachinesAndModels.machines(l10n))"] {
             XCTAssertTrue(machines.contains(piece), "the Machines group draws \(piece)")
         }
         XCTAssertTrue(rows.contains("SettingsLink(NavNode.settingsPage(page))"))
@@ -286,9 +286,9 @@ final class SettingsStackWiringTests: XCTestCase {
         // and their people included.
         XCTAssertTrue(rows.contains(".foregroundStyle(value.needsYou ? RunnerInk.amber : Color.secondary)"))
         // The Machines header counts a machine's own lines; a pool's are Providers'.
-        XCTAssertTrue(list.contains("let needsYou = lists.attention.filter(\\.isMachine).count"))
-        XCTAssertTrue(list.contains("SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners)"))
-        XCTAssertTrue(list.contains("SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count)"))
+        XCTAssertTrue(list.contains("let needsYou = lists.attention(l10n: l10n).filter(\\.isMachine).count"))
+        XCTAssertTrue(list.contains("SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners, l10n: l10n)"))
+        XCTAssertTrue(list.contains("SettingsHome.needsYouValue(lists.attention.filter { !$0.isMachine }.count, l10n: l10n)"))
         for read in [".task { await model.runners?.load() }", ".task { await model.agents?.reloadPools() }",
                      ".task { await model.agents?.loadOwnKeys() }",
                      ".task { await model.sharedPools?.load() }", "await model.sharedPools?.loadAccess(id)"] {
@@ -299,15 +299,15 @@ final class SettingsStackWiringTests: XCTestCase {
         for control in ["$permMode", "$orchestration", "$modelRouting", "$promptSuggestions", "$recaps"] {
             XCTAssertFalse(list.contains(control), "the list still draws \(control)")
         }
-        XCTAssertTrue(rows.contains("case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github,"))
+        XCTAssertTrue(rows.contains("case .general, .notifications, .appearance, .storage, .profile, .sharedLinks, .accessTokens, .github,"))
         // Signing out asks first, in the shape the width calls for — `ConfirmationStyle` asks a phone
         // for an alert and a tablet for the anchored panel, and every confirmation in the app goes
         // through it rather than naming one of the two itself.
         XCTAssertTrue(list.contains("Button(role: .destructive) { confirmingSignOut = true }"))
-        XCTAssertTrue(list.contains("Button(SettingsCopy.signOut, role: .destructive) { model.logout() }"))
-        XCTAssertTrue(list.contains(".orbitConfirmation(SettingsCopy.signOutTitle, isPresented: $confirmingSignOut)"),
+        XCTAssertTrue(list.contains("Button(l10n.t(OrbitL10n.Auth.signOut), role: .destructive) { model.logout() }"))
+        XCTAssertTrue(list.contains(".orbitConfirmation(l10n.t(OrbitL10n.Settings.signOutTitle), isPresented: $confirmingSignOut)"),
                       "the question goes through the width-aware confirmation")
-        XCTAssertTrue(list.contains("Button(SharePanelCopy.cancel, role: .cancel)"),
+        XCTAssertTrue(list.contains("Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel)"),
                       "with Cancel beside the destructive press")
     }
 
@@ -325,12 +325,12 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(page.contains("case .translation:"), "Translation is drawn where groups puts it")
         XCTAssertEqual(page.components(separatedBy: "translationSection").count - 1, 2,
                        "Translation is drawn once, from the groups, and defined once")
-        XCTAssertTrue(page.contains("Text(SessionSettings.footer(row))"), "each row's hint is its footer")
+        XCTAssertTrue(page.contains("Text(SessionSettings.footer(row, l10n: l10n))"), "each row's hint is its footer")
         // Route by tier and Optimize For moved to Model routing (`testModelRoutingHoldsTheRoutingSwitchesAndTheModels`).
         for gone in ["$modelRouting", "$optimizeFor", "UpdatePreferencesRequest(modelRouting:", "UpdatePreferencesRequest(optimizeFor:"] {
             XCTAssertFalse(page.contains(gone), "General still draws \(gone)")
         }
-        XCTAssertTrue(page.contains(".navigationTitle(SettingsPage.general.title)"))
+        XCTAssertTrue(page.contains(".navigationTitle(SettingsPage.general.title(l10n: l10n))"))
         let controls = try slice(page, from: "@ViewBuilder private func control(_ row: SessionSettings.Row) -> some View {",
                                  to: "private func seed()")
         for row in SessionSettings.Row.allCases {
@@ -348,14 +348,14 @@ final class SettingsStackWiringTests: XCTestCase {
              "promptSuggestions = p?.suggestedReplies ?? true"),
             ("Toggle(title, isOn: $recaps)", "UpdatePreferencesRequest(recaps: value)", "recaps = p?.showRecaps ?? true"),
             // Settings › Translation: absent is off, and a server without a key draws it off.
-            ("Toggle(TranslationCopy.translateConversations, isOn: $translation)",
+            ("Toggle(l10n.t(OrbitL10n.Settings.translateConversations), isOn: $translation)",
              "UpdatePreferencesRequest(translationEnabled: value)",
              "translation = !SessionTranslation.unavailable(model.user) && p?.translationEnabled == true"),
             // Settings › Prompt optimizer: absent is on, and a server without a key draws it off.
-            ("Toggle(PromptOptimizerCopy.title, isOn: $promptOptimizer)", "UpdatePreferencesRequest(promptOptimizer: value)",
+            ("Toggle(l10n.t(OrbitL10n.Settings.promptOptimizer), isOn: $promptOptimizer)", "UpdatePreferencesRequest(promptOptimizer: value)",
              "promptOptimizer = !PromptOptimizer.unavailable(model.user) && PromptOptimizer.switchedOn(p)"),
             // Show both languages (02-bilingual.png, mark A): absent is off.
-            ("Toggle(TranslationCopy.showBothLanguages, isOn: $bilingual)",
+            ("Toggle(l10n.t(OrbitL10n.Settings.showBothLanguages), isOn: $bilingual)",
              "UpdatePreferencesRequest(translationBilingual: value)",
              "bilingual = p?.translationBilingual == true"),
         ] {
@@ -378,20 +378,20 @@ final class SettingsStackWiringTests: XCTestCase {
         let page = code(try slice(try appSource("Views/ModelRoutingViews.swift"),
                                   from: "struct ModelRoutingPage: View {", to: "private enum ModelRoutingColumns {"))
         for line in [
-            "Toggle(SettingsCopy.smartModelSelection, isOn: $modelRouting)", ".settingRow(\"modelRouting\")",
-            "SettingChangedLineView(key: \"modelRouting\")", "Text(SettingsCopy.smartModelSelectionHint)",
-            "if modelRouting {", "Picker(SettingsCopy.optimizeFor, selection: $optimizeFor)", ".settingRow(\"optimizeFor\")",
-            "SettingChangedLineView(key: \"optimizeFor\")", "Text(SettingsCopy.optimizeForHint)",
+            "Toggle(l10n.t(OrbitL10n.Settings.routeByTier), isOn: $modelRouting)", ".settingRow(\"modelRouting\")",
+            "SettingChangedLineView(key: \"modelRouting\")", "Text(l10n.t(OrbitL10n.Settings.routeByTierFull))",
+            "if modelRouting {", "Picker(l10n.t(OrbitL10n.Settings.optimizeFor), selection: $optimizeFor)", ".settingRow(\"optimizeFor\")",
+            "SettingChangedLineView(key: \"optimizeFor\")", "Text(l10n.t(OrbitL10n.Settings.optimizeForDescription))",
             "guard (model.user?.preferences?.smartModelSelection ?? true) != value else { return }",
             "UpdatePreferencesRequest(modelRouting: value)",
             "guard OptimizeFor(stored: model.user?.preferences?.optimizeFor) != value else { return }",
             "UpdatePreferencesRequest(optimizeFor: value.rawValue)",
             "modelRouting = p?.smartModelSelection ?? true", "optimizeFor = OptimizeFor(stored: p?.optimizeFor)",
-            ".navigationTitle(ModelRouting.title)", ".settingsAnchorScroll()",
+            ".navigationTitle(l10n.t(OrbitL10n.Settings.pageModelRouting))", ".settingsAnchorScroll()",
             "ModelRouting.sections(model.agents?.subagentTiers?.providers ?? [], report?.subagents ?? [])",
             ".task(id: period) { await loadReport() }",
-            "RunnerSectionHeader(ModelRouting.routedByTier)", "RunnerSectionHeader(ModelRouting.calledByName)",
-            "RunnerSectionHeader(ModelRouting.notRouted)", "ModelRouting.noTierNoRuns(rows.idle.count, open: showsIdle)",
+            "RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingRoutedByTier))", "RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingCalledByName))",
+            "RunnerSectionHeader(l10n.t(OrbitL10n.Settings.modelRoutingNotRouted))", "ModelRouting.noTierNoRuns(rows.idle.count, open: showsIdle, l10n: l10n)",
             // One row per model, as Model tiers drew it (a12d59ff51); several accounts open, closed at first, to a row each.
             "ModelRoutingBlockRow(agents: agents, block: block, kind: kind, isOpen: isOpen)",
             "if block.single == nil, isOpen {", "ForEach(block.accounts) { ModelRoutingAccountRow(",
@@ -400,11 +400,11 @@ final class SettingsStackWiringTests: XCTestCase {
         }
         let row = code(try slice(try appSource("Views/ModelRoutingViews.swift"),
                                  from: "struct ModelRoutingBlockRow: View {", to: "struct ModelTierCell: View {"))
-        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(block) {"), "a run outside its tier is flagged")
-        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(account) {"), "and on each account")
+        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(block, l10n: l10n) {"), "a run outside its tier is flagged")
+        XCTAssertTrue(row.contains("if kind == .tiers, let flag = ModelRouting.flag(account, l10n: l10n) {"), "and on each account")
         XCTAssertTrue(row.contains("ModelRoutingFigures(runs: block, kind: kind)"), "a model's runs, summed over its accounts")
         XCTAssertTrue(row.contains("ModelRoutingFigures(runs: account, kind: kind)"), "an account's own runs")
-        for cell in ["Text(ModelRouting.accountsText(block))", "ModelRouting.blockTierText(block)", "ModelRouting.blockPriceText(block)",
+        for cell in ["Text(ModelRouting.accountsText(block, l10n: l10n))", "ModelRouting.blockTierText(block, l10n: l10n)", "ModelRouting.blockPriceText(block, l10n: l10n)",
                      "ModelQualityCell(quality: quality)"] {
             XCTAssertTrue(row.contains(cell), "a model's row lost \(cell)")
         }
@@ -416,7 +416,7 @@ final class SettingsStackWiringTests: XCTestCase {
         let cell = code(try slice(try appSource("Views/ModelRoutingViews.swift"),
                                   from: "struct ModelTierCell: View {", to: "struct ModelLearnedMarks: View {"))
         XCTAssertTrue(cell.contains("#if !os(iOS)\n            ModelLearnedMarks(model: model)\n            #endif"))
-        XCTAssertTrue(code(try appSource("Views/ModelRoutingViews.swift")).contains("let texts = SubagentSettings.learnedTexts(model)"))
+        XCTAssertTrue(code(try appSource("Views/ModelRoutingViews.swift")).contains("let texts = SubagentSettings.learnedTexts(model, l10n: l10n)"))
 
         let pages = code(try slice(try appSource("Views/SettingsSheet.swift"),
                                    from: "private struct SettingsPageView: View {", to: "// MARK: - The list"))
@@ -427,7 +427,7 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertFalse(list.contains("InfrastructureModelTiersSection"), "the tiers are Model routing's now")
         XCTAssertTrue(list.contains("model.push(.settingsPage(.modelRouting))"))
         XCTAssertTrue(list.contains("model.nav.replaceTop(with: .settingsPage(.modelRouting))"))
-        XCTAssertTrue(list.contains("Text(ModelRouting.rowValue(model.user?.preferences))"))
+        XCTAssertTrue(list.contains("Text(ModelRouting.rowValue(model.user?.preferences, l10n: l10n))"))
         XCTAssertTrue(code(runners).contains("case .settingsPage(.modelRouting)?:\n            ModelRoutingPage()"),
                       "the three-column pane shows the page in place of a record")
         XCTAssertTrue(code(try appSource("Views/CompactShell.swift")).contains("case .settingsPage(.modelRouting): ModelRoutingPage()"))
@@ -454,7 +454,7 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(header.contains("AccountAvatar(name: displayName, diameter: 72,"),
                       "the header draws the account's photo when it has one")
         XCTAssertTrue(header.contains(".overlay(alignment: .bottomTrailing) { EditBadge() }"))
-        XCTAssertTrue(header.contains(".accessibilityLabel(SettingsCopy.editProfile)"))
+        XCTAssertTrue(header.contains(".accessibilityLabel(l10n.t(OrbitL10n.Settings.pageEditProfile))"))
         XCTAssertTrue(code(sheet).contains(".sheet(isPresented: $editingProfile) {"))
 
         let card = code(try slice(sheet, from: "private struct ProfileEditSheet: View {",
@@ -467,13 +467,13 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(card.contains("failed = await model.saveAvatar(jpeg)"))
         XCTAssertTrue(card.contains("failed = await model.removeAvatar()"))
         XCTAssertTrue(card.contains("failed = await model.saveName(name)"))
-        XCTAssertTrue(card.contains("Button(SharePanelCopy.cancel) { dismiss() }"))
+        XCTAssertTrue(card.contains("Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() }"))
 
         let saveName = code(try slice(try appSource("AppModel.swift"),
                                       from: "func saveName(_ name: String) async -> String? {",
                                       to: "func saveAvatar("))
         XCTAssertTrue(saveName.contains("user = try await api.updateProfile(UpdateProfileRequest(name: ProfileEdit.name(name)))"))
-        XCTAssertTrue(saveName.contains("SettingsCopy.nameNotSaved(APIClient.failureReason(error))"))
+        XCTAssertTrue(saveName.contains("SettingsCopy.nameNotSaved(APIClient.failureReason(error), l10n: l10n)"))
     }
 
     /// The photo on iOS, as ChatGPT's card does it: the avatar opens a menu at the avatar — the photo
@@ -483,10 +483,10 @@ final class SettingsStackWiringTests: XCTestCase {
         let sheet = code(try appSource("Views/SettingsSheet.swift"))
         let card = try slice(sheet, from: "private struct ProfileEditSheet: View {", to: "private struct CameraBadge: View {")
         XCTAssertTrue(card.contains("Menu {"))
-        XCTAssertTrue(card.contains("Label(SettingsCopy.photoLibrary, systemImage: \"photo.on.rectangle\")"))
+        XCTAssertTrue(card.contains("Label(l10n.t(OrbitL10n.Settings.photoLibrary), systemImage: \"photo.on.rectangle\")"))
         XCTAssertTrue(card.contains("Button { photoFlow = .camera } label: {"))
-        XCTAssertTrue(card.contains("Label(SettingsCopy.chooseFile, systemImage: \"folder\")"))
-        XCTAssertTrue(card.contains("Label(SettingsCopy.removePhoto, systemImage: \"trash\")"))
+        XCTAssertTrue(card.contains("Label(l10n.t(OrbitL10n.Settings.chooseFile), systemImage: \"folder\")"))
+        XCTAssertTrue(card.contains("Label(l10n.t(OrbitL10n.Settings.removePhoto), systemImage: \"trash\")"))
         XCTAssertTrue(card.contains("avatar.overlay(alignment: .bottomTrailing) { CameraBadge() }"))
         XCTAssertFalse(card.contains("confirmationDialog") || card.contains("orbitConfirmation"),
                        "the photo's actions are a menu at the avatar, not a sheet from the bottom")
@@ -520,7 +520,8 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(avatar.contains("if let photo = model.avatarImage {"))
 
         let model = code(try appSource("AppModel.swift"))
-        XCTAssertTrue(model.contains("AccountReader.userID = user?.id\n            refreshAvatar()"), "a new account fetches its photo")
+        let user = try slice(model, from: "var user: User? {", to: "private(set) var avatarImage: PlatformImage?")
+        XCTAssertTrue(user.contains("didSet {") && user.contains("AccountReader.userID = user?.id") && user.contains("refreshAvatar()"), "a new account fetches its photo")
         let saveAvatar = try slice(model, from: "func saveAvatar(_ jpeg: Data) async -> String? {", to: "func removeAvatar(")
         XCTAssertTrue(saveAvatar.contains("let account = try await api.setAvatar(jpeg: jpeg)"))
         XCTAssertTrue(saveAvatar.contains("avatarImage = PlatformImage(data: jpeg)"), "what was sent is what is shown")
@@ -568,13 +569,14 @@ final class SettingsStackWiringTests: XCTestCase {
     /// on iOS), and the legacy grouped `SettingsView` is gone.
     func testMacOSKeepsTheWholeForm() throws {
         let pages = code(try appSource("Views/SettingsMacCorePages.swift"))
-        for section in ["New sessions", "Orchestration", "Basic information", "Sign-in methods"] {
-            XCTAssertTrue(pages.contains("SettingsMacSection(title: \"\(section)\")"), "SettingsMacCorePages lost its \(section) section")
+        for key in ["sectionNewSessions", "sectionOrchestration", "sectionBasicInfo", "signInMethods"] {
+            XCTAssertTrue(pages.contains("SettingsMacSection(title: l10n.t(OrbitL10n.Settings.\(key)))"),
+                          "SettingsMacCorePages lost its \(key) section")
         }
         // The Mac's own Release channel went with its switch (docs/runner-beta-updates-design.md, D2): General's
         // Updates section, the account's Beta updates, decides the app's channel.
         XCTAssertFalse(pages.contains("Release channel"), "the Mac's own Release channel is gone")
-        XCTAssertTrue(pages.contains("SettingsMacSection(title: SettingsCopy.updates)"), "General ends in Updates")
+        XCTAssertTrue(pages.contains("SettingsMacSection(title: l10n.t(OrbitL10n.Settings.updates))"), "General ends in Updates")
         XCTAssertTrue(pages.contains("#if os(macOS)") && pages.contains("#endif"), "the whole file is macOS's")
         XCTAssertFalse(pages.contains("var category:"), "no categories: nothing splits the pages")
     }

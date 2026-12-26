@@ -2,8 +2,8 @@ import { CodeOutlined, FolderOutlined, SearchOutlined } from '@ant-design/icons'
 import { useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { AgentProvider } from '@orbit/shared';
-import { CLAUDE_REGION_DETAILS, CLAUDE_REGION_USE_ANOTHER_PROVIDER, anthropicUnavailableOn } from '../lib/claudeRegionCopy';
 import { encodeId } from '../lib/idCodec';
+import { renderSegments, useLocale } from '../lib/locale';
 import { PROVIDER_GLYPHS } from '../lib/providerGlyphs';
 import { providerNameOn, type EngineChoice } from '../lib/sessionProviderChoices';
 import { Menu, type MenuItem } from './ui/Menu';
@@ -55,7 +55,7 @@ function hexAlpha(hex: string, alpha: number): string {
 
 /** A machine's name inside a sentence: the line may wrap around it but never inside it, at a hyphen
  *  of `windows-t4-walk`. */
-function MachineName({ name }: { name: string }) {
+function MachineName({ name }: { name: ReactNode }) {
   return <span className="np-machine">{name}</span>;
 }
 
@@ -99,6 +99,7 @@ function PlaceButton({ place, label, ...props }: ComponentPropsWithRef<'button'>
  * any workspace is one pick. A search pinned over the list turns both levels into one list of matches.
  */
 function PlacePill({ place }: { place: NewSessionPlace }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const label = place.folder ? `${place.workspace.name} / ${place.folder.name}` : place.workspace.name;
@@ -115,7 +116,7 @@ function PlacePill({ place }: { place: NewSessionPlace }) {
     textValue: f.name,
     icon: <FolderOutlined />,
     selected: current(f.workspaceId, f.id),
-    label: where ? <>{f.name}<span className="np-place-where">{`in ${where}`}</span></> : f.name,
+    label: where ? <>{f.name}<span className="np-place-where">{t('sessions.pickerPlaceIn', { where })}</span></> : f.name,
     onSelect: () => pick(f.workspaceId, f.id),
   });
   // This workspace first, then the rest in sidebar order.
@@ -127,12 +128,12 @@ function PlacePill({ place }: { place: NewSessionPlace }) {
     const wsHits = workspaces.filter((w) => w.name.toLowerCase().includes(needle));
     const folderHits = place.folders.filter((f) => nameOf.has(f.workspaceId) && f.name.toLowerCase().includes(needle));
     items = wsHits.length + folderHits.length === 0
-      ? [{ key: 'none', label: 'No matches', disabled: true }]
+      ? [{ key: 'none', label: t('sessions.listNoMatches'), disabled: true }]
       : [
-          ...(wsHits.length > 0 ? [{ key: 'ws', type: 'group' as const, label: 'Workspaces', children: wsHits.map((w): MenuItem => ({
+          ...(wsHits.length > 0 ? [{ key: 'ws', type: 'group' as const, label: t('common.navWorkspaces'), children: wsHits.map((w): MenuItem => ({
             key: `w-${w.id}`, textValue: w.name, icon: <CodeOutlined />, selected: current(w.id, null), label: w.name, onSelect: () => pick(w.id, null),
           })) }] : []),
-          ...(folderHits.length > 0 ? [{ key: 'fd', type: 'group' as const, label: 'Folders',
+          ...(folderHits.length > 0 ? [{ key: 'fd', type: 'group' as const, label: t('sessions.pickerPlaceFolders'),
             children: folderHits.map((f) => folderRow(f, nameOf.get(f.workspaceId))) }] : []),
         ];
   } else {
@@ -145,7 +146,7 @@ function PlacePill({ place }: { place: NewSessionPlace }) {
         : {
             key: `w-${w.id}`, textValue: w.name, icon: <CodeOutlined />, selected: here, label: name, popupClassName: 'np-place-level',
             children: [
-              { key: `n-${w.id}`, textValue: 'None', className: 'np-place-none', selected: current(w.id, null), label: 'None', onSelect: () => pick(w.id, null) },
+              { key: `n-${w.id}`, textValue: t('common.none'), className: 'np-place-none', selected: current(w.id, null), label: t('common.none'), onSelect: () => pick(w.id, null) },
               ...folders.map((f) => folderRow(f)),
             ],
           };
@@ -158,7 +159,7 @@ function PlacePill({ place }: { place: NewSessionPlace }) {
           <PlaceButton
             type="button"
             className={`np-place-pill${open ? ' open' : ''}`}
-            aria-label={`Runs in: ${label}`}
+            aria-label={t('sessions.pickerPlaceRunsIn', { place: label })}
             place={place}
             label={label}
           />
@@ -176,8 +177,8 @@ function PlacePill({ place }: { place: NewSessionPlace }) {
           <div className="np-place-search">
             <SearchOutlined aria-hidden />
             <input
-              aria-label="Find a workspace or folder"
-              placeholder="Find a workspace or folder"
+              aria-label={t('sessions.pickerPlaceFind')}
+              placeholder={t('sessions.pickerPlaceFind')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -238,6 +239,7 @@ export function NewSessionProviderHero({
   /** Where the session runs, said and picked under the engine; none before the workspace is known. */
   place?: NewSessionPlace | null;
 }) {
+  const { t, segments } = useLocale();
   const [open, setOpen] = useState(false);
   const displayed = engines.some((engine) => engine.slug === current.slug) ? engines : [current, ...engines];
 
@@ -247,7 +249,6 @@ export function NewSessionProviderHero({
   // of whose accounts can run, a DeepSeek key not connected yet) names its own page instead.
   const fixLink = (choice: Pick<EngineChoice, 'slug' | 'fixEngine' | 'fixHref'>) =>
     choice.fixHref ?? `/settings/machines/${encodeId(runnerId)}?engine=${choice.fixEngine ?? choice.slug}`;
-  const onRunner = (choice: Pick<EngineChoice, 'fixHref'>) => (choice.fixHref ? '' : ' on this runner');
   const modelLabel = currentModelLabel ?? current.provider?.modelLabel ?? '';
 
   // An engine none of whose credentials this runner can run can't start a session, so the row doesn't
@@ -256,7 +257,12 @@ export function NewSessionProviderHero({
   // rather than disappearing and leaving the absence to be explained.
   const row = (engine: EngineChoice) =>
     engine.unavailable || !engine.provider ? (
-      <Tooltip key={engine.slug} content={`${engine.label}: ${engine.unavailable}${onRunner(engine)}${engine.regionBlocked ? '' : ' — fix it on the Machines & models page'}`}>
+      <Tooltip key={engine.slug} content={t(
+        engine.regionBlocked
+          ? engine.fixHref ? 'sessions.pickerReasonNamed' : 'sessions.pickerReasonNamedHere'
+          : engine.fixHref ? 'sessions.pickerReasonNamedFix' : 'sessions.pickerReasonNamedHereFix',
+        { name: engine.label, reason: String(engine.unavailable) },
+      )}>
         <Link
           to={fixLink(engine)}
           className="np-row np-unavailable"
@@ -293,7 +299,7 @@ export function NewSessionProviderHero({
       <div className="np-sep" />
       <Link to="/settings/providers/new" className="np-row np-connect" data-row-focus="" onClick={() => setOpen(false)}>
         <span className="np-plus">+</span>
-        <span className="np-row-name">Connect a provider…</span>
+        <span className="np-row-name">{t('sessions.listConnectProvider')}</span>
       </Link>
     </div>
   );
@@ -305,7 +311,7 @@ export function NewSessionProviderHero({
       disabled={disabled}
       aria-haspopup="menu"
       aria-expanded={open}
-      aria-label={`Engine: ${current.label}`}
+      aria-label={t('sessions.pickerEngineNamed', { engine: current.label })}
     >
       <BrandMark choice={current} size={56} />
       <span className="np-name">
@@ -323,11 +329,10 @@ export function NewSessionProviderHero({
     <div className="np-summary">
       <b>{providerNameOn(current.slug, blocked)}</b>
       <span className="np-dot">·</span>
-      {blocked.unavailable}
-      {onRunner(blocked)}
+      {blocked.fixHref ? blocked.unavailable : t('sessions.pickerReasonHere', { reason: String(blocked.unavailable) })}
       <span className="np-dot">·</span>
       <Link to={fixLink({ slug: current.slug, fixEngine: blocked.fixEngine, fixHref: blocked.fixHref })}>
-        {blocked.regionBlocked ? CLAUDE_REGION_DETAILS : 'Fix it'}
+        {t(blocked.regionBlocked ? 'settings.claudeRegionDetails' : 'sessions.listFixIt')}
       </Link>
     </div>
   );
@@ -337,45 +342,52 @@ export function NewSessionProviderHero({
   // default is read, so the move is never silent. The reason's link is the one the blocked line had.
   const from = fellBackFrom?.provider?.unavailable ? fellBackFrom.provider : null;
   // Only a reason this machine has names it (OrbitKit's `fallbackLine` says the same).
-  const where = !from?.fixEngine ? '' : machine ? <> on <MachineName name={machine} /></> : ' on this runner';
+  const machineName = { 0: (name: ReactNode) => <MachineName name={name} /> };
   const fallbackSummary = fellBackFrom && from && current.provider && (
     <div className="np-summary np-fallback">
       {fellBackFrom.slug === current.slug ? (
         <>
           <span>
-            Using <b>{providerNameOn(current.slug, current.provider)}</b>
+            {renderSegments(segments('sessions.pickerUsing', { provider: providerNameOn(current.slug, current.provider) }), {
+              0: (name) => <b>{name}</b>,
+            })}
           </span>
           <span className="np-dot">·</span>
           {from.regionBlocked && machine ? (
-            <span>
-              {anthropicUnavailableOn('')}
-              <MachineName name={machine} />
-            </span>
+            <span>{renderSegments(segments('sessions.pickerAnthropicUnavailableOn', { machine }), machineName)}</span>
           ) : (
             <span>
-              {`${providerNameOn(fellBackFrom.slug, from)}: ${from.unavailable}`}
-              {where}
+              {!from.fixEngine
+                ? t('sessions.pickerReasonNamed', { name: providerNameOn(fellBackFrom.slug, from), reason: String(from.unavailable) })
+                : machine
+                  ? renderSegments(segments('sessions.pickerReasonNamedOn', {
+                      name: providerNameOn(fellBackFrom.slug, from), reason: String(from.unavailable), machine }), machineName)
+                  : t('sessions.pickerReasonNamedHere', { name: providerNameOn(fellBackFrom.slug, from), reason: String(from.unavailable) })}
             </span>
           )}
         </>
       ) : (
         <span>
-          {`${fellBackFrom.label} can’t run`}
-          {where}
-          {`: ${from.unavailable}`}
+          {!from.fixEngine
+            ? t('sessions.pickerCantRun', { engine: fellBackFrom.label, reason: String(from.unavailable) })
+            : machine
+              ? renderSegments(segments('sessions.pickerCantRunOn', { engine: fellBackFrom.label, reason: String(from.unavailable), machine }), machineName)
+              : t('sessions.pickerCantRunHere', { engine: fellBackFrom.label, reason: String(from.unavailable) })}
         </span>
       )}
       <span className="np-dot">·</span>
       <Link to={fixLink({ slug: fellBackFrom.slug, fixEngine: from.fixEngine, fixHref: from.fixHref })}>
-        {from.regionBlocked ? CLAUDE_REGION_DETAILS : 'Fix it'}
+        {t(from.regionBlocked ? 'settings.claudeRegionDetails' : 'sessions.listFixIt')}
       </Link>
     </div>
   );
   // Nothing here runs it (board ④): another provider's key is the way out on this machine.
   const cantRunNote = cantRun && (
     <div className="np-cant-run">
-      {machine ? <>Nothing on <MachineName name={machine} /> can run a session yet.</> : 'Nothing on this runner can run a session yet.'}{' '}
-      <Link to="/settings/providers">{CLAUDE_REGION_USE_ANOTHER_PROVIDER}</Link>
+      {machine
+        ? renderSegments(segments('sessions.pickerNothingRunsOn', { machine }), machineName)
+        : t('sessions.pickerNothingRunsHere')}{' '}
+      <Link to="/settings/providers">{t('settings.claudeRegionUseAnotherProvider')}</Link>
     </div>
   );
 
@@ -383,10 +395,8 @@ export function NewSessionProviderHero({
     <div className="np-hero">
       {projectIntent && (
         <>
-          <div className="np-title">Start a new project</div>
-          <div className="np-sub">
-            Describe what you want done — define the goal, acceptance criteria, and task breakdown together.
-          </div>
+          <div className="np-title">{t('sessions.listNewProjectTitle')}</div>
+          <div className="np-sub">{t('sessions.listNewProjectDetail')}</div>
         </>
       )}
       {disabled ? (
@@ -413,7 +423,7 @@ export function NewSessionProviderHero({
             <span className="np-dot">·</span>
             {modelLabel}
             <span className="np-dot">·</span>
-            <Link to={`/settings/machines/${encodeId(runnerId)}`}>Manage</Link>
+            <Link to={`/settings/machines/${encodeId(runnerId)}`}>{t('common.menuBarManage')}</Link>
           </div>
         ) : null)}
       {cantRunNote}

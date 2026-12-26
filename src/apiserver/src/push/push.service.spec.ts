@@ -6,7 +6,9 @@ import { SessionEndReason, uuidToBase62 } from '@orbit/shared';
 import { test } from 'node:test';
 import { ConfigService } from '@nestjs/config';
 import { RunStatus } from '@orbit/shared';
-import { PushService } from './push.service';
+import { PushService, type PushPayloadBuilder } from './push.service';
+
+const resolveBody = (body: PushPayloadBuilder) => (typeof body === 'function' ? body('en') : body);
 import { releaseFactsOf } from '../common/session-release-shapes.fixture';
 import { findingCollapseId, findingCopy } from '../schedules/schedule-attention';
 import { turnStateFilter } from '../sessions/session-turn-state';
@@ -179,8 +181,8 @@ test('an approval alerts only when its session row claims the 0 → pending edge
   (service as any).needsYouSessions = async () => ['s-1'];
   // The fixture key isn't a real ES256 key, so signing a provider JWT would throw.
   (service as any).authToken = () => 'auth-token';
-  (service as any).deliver = async (_t: unknown, body: string) => {
-    bodies.push(body);
+  (service as any).deliver = async (_t: unknown, body: PushPayloadBuilder) => {
+    bodies.push(resolveBody(body));
   };
   // The edge is the session row's, held against PostgreSQL in push-claims.pg.spec.ts; modelled here
   // as a stretch the first of its approvals claims and the rest find taken.
@@ -241,12 +243,12 @@ function settleHarness(session: Record<string, unknown> | null) {
   (service as any).authToken = () => 'auth-token';
   (service as any).deliver = async (
     _t: unknown,
-    body: string,
+    body: PushPayloadBuilder,
     _p: unknown,
     _pr: unknown,
     collapseId?: string,
   ) => {
-    sent.push({ body, collapseId });
+    sent.push({ body: resolveBody(body), collapseId });
   };
   return { service, sent, lookups };
 }
@@ -420,8 +422,8 @@ function agentNotifyHarness(opts: {
   };
   const service = new PushService(prisma as any, enabledConfig(), undefined, opts.moduleRef);
   (service as any).authToken = () => 'auth-token';
-  (service as any).deliver = async (_t: unknown, body: string) => {
-    sent.push(body);
+  (service as any).deliver = async (_t: unknown, body: PushPayloadBuilder) => {
+    sent.push(resolveBody(body));
     return opts.devices ?? 1;
   };
   return { service, sent, rang, prisma };
@@ -451,7 +453,7 @@ test('R10 delayed question bypasses the approval stretch claim and labels push a
   (service as any).needsYouSessions = async () => ['s-1'];
   (service as any).channels = async () => ({ tokens: [], feishu: { ownerId: 'owner-1' } });
   (service as any).claimApprovalAlert = () => { assert.fail('fallback is claimed by owner_alerted_at'); };
-  (service as any).deliver = async (_tokens: unknown, body: string) => { bodies.push(body); };
+  (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder) => { bodies.push(resolveBody(body)); };
   await service.notifyApprovalRequest('s-1', 'question-1', 'AskUserQuestion', true);
   assert.match(JSON.parse(bodies[0]).aps.alert.body, /^Not reviewed by the coordinator · /);
   assert.equal(cards[0][3], true, 'Feishu card gets the fallback label as well');
@@ -659,12 +661,12 @@ function ownerItemHarness(
   (service as any).authToken = () => 'auth-token';
   (service as any).deliver = async (
     _t: unknown,
-    body: string,
+    body: PushPayloadBuilder,
     _p: unknown,
     _pr: unknown,
     collapseId?: string,
   ) => {
-    sent.push({ body, collapseId });
+    sent.push({ body: resolveBody(body), collapseId });
   };
   return { service, sent };
 }
@@ -861,8 +863,8 @@ test('an Antigravity sign-out is announced under the name the Providers page giv
   const service = new PushService(prisma as any, enabledConfig());
   (service as any).authToken = () => 'auth-token';
   const sent: any[] = [];
-  (service as any).deliver = async (_tokens: unknown, body: string) => {
-    sent.push(JSON.parse(body));
+  (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder) => {
+    sent.push(JSON.parse(resolveBody(body)));
   };
 
   await service.notifyEngineSignedOut('runner-1', 'antigravity');
@@ -882,8 +884,8 @@ async function claudeRegionPush(runnerId: string, runner: { name: string; displa
   const service = new PushService(prisma as any, enabledConfig());
   (service as any).authToken = () => 'auth-token';
   const sent: { body: string; type: unknown; collapseId?: string }[] = [];
-  (service as any).deliver = async (_tokens: unknown, body: string, type: unknown, _priority: unknown, collapseId?: string) => {
-    sent.push({ body, type, collapseId });
+  (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder, type: unknown, _priority: unknown, collapseId?: string) => {
+    sent.push({ body: resolveBody(body), type, collapseId });
   };
   await service.notifyClaudeRegionBlocked(runnerId, 'mainland China');
   return sent;
@@ -928,8 +930,8 @@ async function runnerPresencePush(runnerId: string, runner: { name: string; disp
   const service = new PushService(prisma as any, enabledConfig());
   (service as any).authToken = () => 'auth-token';
   const sent: { body: string; type: unknown; collapseId?: string }[] = [];
-  (service as any).deliver = async (_tokens: unknown, body: string, type: unknown, _priority: unknown, collapseId?: string) => {
-    sent.push({ body, type, collapseId });
+  (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder, type: unknown, _priority: unknown, collapseId?: string) => {
+    sent.push({ body: resolveBody(body), type, collapseId });
   };
   await service.notifyRunnerPresence(runnerId, presence);
   return sent;
@@ -969,9 +971,9 @@ function deviceAlertHarness(deliver?: () => Promise<void>) {
   const service = new PushService(prisma as any, enabledConfig());
   (service as any).authToken = () => 'auth-token';
   const sent: { payload: any; collapseId?: string }[] = [];
-  (service as any).deliver = async (_tokens: unknown, body: string, _p: unknown, _pr: unknown, collapseId?: string) => {
+  (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder, _p: unknown, _pr: unknown, collapseId?: string) => {
     if (deliver) await deliver();
-    sent.push({ payload: JSON.parse(body), collapseId });
+    sent.push({ payload: JSON.parse(resolveBody(body)), collapseId });
   };
   return { service, sent };
 }
@@ -1208,7 +1210,7 @@ function approvalSwitchHarness(row: Record<string, unknown>, opts: { claim?: boo
   (service as any).needsYouSessions = async () => ['s-1'];
   (service as any).channels = async () => ({ tokens: [{ token: 'device', environment: 'sandbox' }], feishu: { ownerId: 'owner-1' } });
   (service as any).claimApprovalAlert = async (_s: string, approvalId: string) => { claims.push(approvalId); return opts.claim ?? true; };
-  (service as any).deliver = async (_t: unknown, body: string) => { bodies.push(body); };
+  (service as any).deliver = async (_t: unknown, body: PushPayloadBuilder) => { bodies.push(resolveBody(body)); };
   return { service, bodies, cards, joined, claims, lookups };
 }
 

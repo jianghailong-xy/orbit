@@ -27,6 +27,10 @@
  *    rest. A clause's own marker tokens always stay.
  */
 
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 export type PolicyDiffOp = '=' | '+' | '-';
 export interface PolicyDiffRun { op: PolicyDiffOp; text: string }
 /** One clause holding a change: its marker (`(2)`, or `2` for a line numbered `2.`), or null for the opening or a line of a policy without markers. */
@@ -137,32 +141,36 @@ function headingOf(words: string[]): string | null {
 }
 
 /** `a`, `a and b`, `a, b and c`. */
-const listed = (parts: string[]): string =>
-  parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+const listed = (parts: string[], t: TranslateFn): string =>
+  parts.length === 1 ? parts[0] : t('projects.landingDiffAnd', {
+    first: parts.slice(0, -1).join(t('projects.landingDiffComma')), last: parts[parts.length - 1],
+  });
 
 /** Where an unmarked policy's changes are: each changed line's heading, or its number. */
 type Place = { heading: string } | { line: number };
 
-function summaryOf(hunks: PolicyDiffOp[][], labels: (string | null)[], hasMarkers: boolean, places: Place[]): string {
+function summaryOf(hunks: PolicyDiffOp[][], labels: (string | null)[], hasMarkers: boolean, places: Place[], t: TranslateFn): string {
+  const comma = t('projects.landingDiffComma');
   let what: string;
   if (hunks.length === 1) {
     const ops = hunks[0];
-    what = ops.includes('+') && ops.includes('-') ? '1 replacement' : ops.includes('+') ? '1 insertion' : '1 removal';
+    what = t(ops.includes('+') && ops.includes('-') ? 'projects.landingDiffReplacement'
+      : ops.includes('+') ? 'projects.landingDiffInsertion' : 'projects.landingDiffRemoval');
   } else {
-    what = `${hunks.length} changes`;
+    what = t('projects.landingDiffChanges', { count: String(hunks.length) });
   }
   if (!hasMarkers) {
     if (places.length === 0) return what;
-    const headings = [...new Set(places.flatMap((place) => ('heading' in place ? [`“${place.heading}”`] : [])))];
+    const headings = [...new Set(places.flatMap((place) => ('heading' in place ? [t('projects.landingDiffHeading', { heading: place.heading })] : [])))];
     const lines = [...new Set(places.flatMap((place) => ('line' in place ? [place.line] : [])))];
-    const parts = lines.length > 0 ? [...headings, `${lines.length === 1 ? 'line' : 'lines'} ${lines.join(', ')}`] : headings;
-    return `${what} in ${listed(parts)}`;
+    const parts = lines.length > 0 ? [...headings, t(lines.length === 1 ? 'projects.landingDiffLine' : 'projects.landingDiffLines', { list: lines.join(comma) })] : headings;
+    return t('projects.landingDiffIn', { what, where: listed(parts, t) });
   }
   const parts: string[] = [];
-  if (labels.includes(null)) parts.push('the opening');
+  if (labels.includes(null)) parts.push(t('projects.landingDiffOpening'));
   const numbered = labels.filter((label): label is string => label !== null);
-  if (numbered.length > 0) parts.push(`${numbered.length === 1 ? 'clause' : 'clauses'} ${numbered.join(', ')}`);
-  return `${what} in ${parts.join(' and ')}`;
+  if (numbered.length > 0) parts.push(t(numbered.length === 1 ? 'projects.landingDiffClause' : 'projects.landingDiffClauses', { list: numbered.join(comma) }));
+  return t('projects.landingDiffIn', { what, where: listed(parts, t) });
 }
 
 /** A clause's steps with each long stretch of kept tokens cut down to the context beside its changes. */
@@ -193,7 +201,7 @@ function shorten(steps: Step[], lead: number): Step[] {
   return out;
 }
 
-export function landingPolicyDiff(previous: string, proposed: string): PolicyDiff {
+export function landingPolicyDiff(previous: string, proposed: string, t: TranslateFn = englishT): PolicyDiff {
   if (/^[ \t\r\n]*$/.test(previous)) return { state: 'first' };
   const steps = script(tokenize(previous), tokenize(proposed));
 
@@ -259,7 +267,7 @@ export function landingPolicyDiff(previous: string, proposed: string): PolicyDif
   });
   return {
     state: 'changed',
-    summary: summaryOf(hunks, changed.map((clause) => clause.label), hasMarkers, places),
+    summary: summaryOf(hunks, changed.map((clause) => clause.label), hasMarkers, places, t),
     clauses: shown,
   };
 }

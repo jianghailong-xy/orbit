@@ -142,11 +142,13 @@ public enum ModelRoutingPeriod: String, CaseIterable, Identifiable, Sendable {
     public static let `default`: ModelRoutingPeriod = .last30
     public var id: String { rawValue }
 
-    public var label: String {
+    public var label: String { label(l10n: OrbitL10n(.en)) }
+
+    public func label(l10n: OrbitL10n) -> String {
         switch self {
-        case .last7:  return "Last 7 days"
-        case .last30: return "Last 30 days"
-        case .all:    return "All time"
+        case .last7:  return l10n.t(OrbitL10n.Settings.modelRoutingPeriod7d)
+        case .last30: return l10n.t(OrbitL10n.Settings.modelRoutingPeriod30d)
+        case .all:    return l10n.t(OrbitL10n.Settings.modelRoutingPeriodAll)
         }
     }
 
@@ -269,47 +271,65 @@ public struct RoutingSections: Equatable, Sendable {
 }
 
 public enum ModelRouting {
+    private static let en = OrbitL10n(.en)
+
     // MARK: words
 
-    public static let title = "Model routing"
-    public static let description = "Which tier each model takes SubAgent work at, and how that work went."
-    public static let routingHeader = "Routing"
-    public static let modelsHeader = "Models"
-    public static let period = "Period"
-    public static let routedByTier = "Routed by tier"
-    public static let calledByName = "Called by name"
-    public static let calledByNameNote = "The SubAgent named its model, so no tier was picked."
-    public static let notRouted = "Not routed"
-    public static let named = "Named"
-    public static let noRuns = "No runs"
-    public static let ranAt = "Ran at"
-    public static let columnRuns = "Runs"
-    public static let columnDone = "Done"
-    public static let columnCost = "Cost"
-    public static let outsideItsTier = "outside its tier"
-    public static let retry = "Retry"
-    public static let off = "Off"
+    public static var title: String { en.t(OrbitL10n.Settings.pageModelRouting) }
+    public static var description: String { en.t(OrbitL10n.Settings.modelRoutingDescription) }
+    public static var routingHeader: String { en.t(OrbitL10n.Settings.modelRoutingSectionRouting) }
+    public static var modelsHeader: String { en.t(OrbitL10n.Settings.modelRoutingSectionModels) }
+    public static var period: String { en.t(OrbitL10n.Settings.modelRoutingPeriod) }
+    public static var routedByTier: String { en.t(OrbitL10n.Settings.modelRoutingRoutedByTier) }
+    public static var calledByName: String { en.t(OrbitL10n.Settings.modelRoutingCalledByName) }
+    public static var calledByNameNote: String { en.t(OrbitL10n.Settings.modelRoutingCalledByNameNote) }
+    public static var notRouted: String { en.t(OrbitL10n.Settings.modelRoutingNotRouted) }
+    public static var named: String { en.t(OrbitL10n.Settings.modelRoutingNamed) }
+    public static var noRuns: String { en.t(OrbitL10n.Settings.modelRoutingNoRuns) }
+    public static var ranAt: String { en.t(OrbitL10n.Settings.modelRoutingColRanAt) }
+    public static var columnRuns: String { en.t(OrbitL10n.Settings.modelRoutingColRuns) }
+    public static var columnDone: String { en.t(OrbitL10n.Settings.modelRoutingColDone) }
+    public static var columnCost: String { en.t(OrbitL10n.Settings.modelRoutingColCost) }
+    public static var outsideItsTier: String { en.t(OrbitL10n.Settings.modelRoutingOutsideItsTier) }
+    public static var retry: String { en.t(OrbitL10n.Common.retry) }
+    public static var off: String { en.t(OrbitL10n.Common.off) }
 
     /// `▸ No tier, no runs · 3 models`, the folded section's row.
-    public static func noTierNoRuns(_ count: Int, open: Bool) -> String {
-        "\(open ? "▾" : "▸") No tier, no runs · \(plural(count, "model"))"
+    public static func noTierNoRuns(_ count: Int, open: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(open ? "▾" : "▸") \(l10n.t(OrbitL10n.Settings.modelRoutingNoTierNoRuns, ["count": .number(count)]))"
     }
 
-    public static func loadFailed(_ reason: String) -> String { "Couldn’t load the report: \(reason)" }
+    public static func loadFailed(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.modelRoutingLoadFailed, ["reason": .text(reason)])
+    }
 
-    public static func nothingRan(_ period: ModelRoutingPeriod) -> String { "No SubAgents ran \(period.phrase)." }
+    public static func nothingRan(_ period: ModelRoutingPeriod, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let key: String
+        switch period {
+        case .last7:  key = OrbitL10n.Settings.modelRoutingNoSubagents7d
+        case .last30: key = OrbitL10n.Settings.modelRoutingNoSubagents30d
+        case .all:    key = OrbitL10n.Settings.modelRoutingNoSubagentsAll
+        }
+        return l10n.t(key)
+    }
 
-    public static let subagentsFoot =
-        "Each run counts under the model Orbit picked for it, workflow calls included; Ran at splits its runs by the tier they " +
-        "were routed at. Done: ended runs that finished. Moved on: the pick hit a usage limit and the run went on with the " +
-        "next model. No size: the call gave no size, so its type's default tier applied. A model on several accounts opens " +
-        "to each. Preset tiers and prices follow the catalogue. A model with no tier still runs SubAgents, after every model whose tier fits."
+    public static func noWorkflowsRan(_ period: ModelRoutingPeriod, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let key: String
+        switch period {
+        case .last7:  key = OrbitL10n.Settings.modelRoutingNoWorkflows7d
+        case .last30: key = OrbitL10n.Settings.modelRoutingNoWorkflows30d
+        case .all:    key = OrbitL10n.Settings.modelRoutingNoWorkflowsAll
+        }
+        return l10n.t(key)
+    }
+
+    public static var subagentsFoot: String { en.t(OrbitL10n.Settings.modelRoutingSubagentsFoot) }
 
     /// What Settings' row to the page says of it, as the web's account menu does: Off while Route by tier is off, else
     /// the Optimize For it routes by (Balance for an account that never chose).
-    public static func rowValue(_ preferences: UserPreferences?) -> String {
-        guard preferences?.smartModelSelection ?? true else { return off }
-        return OptimizeFor(stored: preferences?.optimizeFor).label
+    public static func rowValue(_ preferences: UserPreferences?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard preferences?.smartModelSelection ?? true else { return l10n.t(OrbitL10n.Common.off) }
+        return OptimizeFor(stored: preferences?.optimizeFor).label(l10n: l10n)
     }
 
     // MARK: figures
@@ -318,10 +338,14 @@ public enum ModelRouting {
 
     /// The line over the tabs: how many task runs went to a subscription behind pace instead of their Agent's own
     /// engine in the period (web `quotaPaceSentence`). A count of none is said too.
-    public static func quotaPaceSentence(runs: Int, period: ModelRoutingPeriod) -> String {
-        let when = period == .all ? "" : " \(period.phrase)"
-        return "\(plural(runs, "task run")) went to a subscription behind pace for its week or month, ahead of "
-            + "\(runs == 1 ? "its" : "their") agent's own engine\(when), to spend quota that would otherwise reset unused."
+    public static func quotaPaceSentence(runs: Int, period: ModelRoutingPeriod, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let key: String
+        switch period {
+        case .last7:  key = OrbitL10n.Settings.modelRoutingQuotaPace7d
+        case .last30: key = OrbitL10n.Settings.modelRoutingQuotaPace30d
+        case .all:    key = OrbitL10n.Settings.modelRoutingQuotaPaceAll
+        }
+        return l10n.t(key, ["count": .number(runs)])
     }
 
     public static func costText(_ usd: Double) -> String { String(format: "$%.2f", usd) }
@@ -332,22 +356,23 @@ public enum ModelRouting {
     }
 
     /// Beside a model's name: its provider when it has one account, else how many.
-    public static func accountsText(_ block: RoutingModelBlock) -> String {
-        block.single.map { $0.providerLabel ?? "—" } ?? plural(block.accounts.count, "account")
+    public static func accountsText(_ block: RoutingModelBlock, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        block.single.map { $0.providerLabel ?? "—" }
+            ?? l10n.t(OrbitL10n.Settings.modelRoutingAccountsCount, ["count": .number(block.accounts.count)])
     }
 
     /// A model's Tier, its accounts' when they all agree, else "Varies"; `—` for an account the list no longer has.
-    public static func blockTierText(_ block: RoutingModelBlock) -> String {
-        let texts = Set(block.accounts.map { $0.model.map(SubagentSettings.modelTierText) ?? "—" })
-        return texts.count == 1 ? texts.first! : SubagentSettings.varies
+    public static func blockTierText(_ block: RoutingModelBlock, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let texts = Set(block.accounts.map { $0.model.map { SubagentSettings.modelTierText($0, l10n: l10n) } ?? "—" })
+        return texts.count == 1 ? texts.first! : l10n.t(OrbitL10n.Settings.subagentsVaries)
     }
 
     /// A model's Price, its accounts' when they all agree, else "Varies"; `—` for an account the list no longer has.
-    public static func blockPriceText(_ block: RoutingModelBlock) -> String {
+    public static func blockPriceText(_ block: RoutingModelBlock, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let texts = Set(block.accounts.map { account in
-            account.provider.flatMap { provider in account.model.map { SubagentSettings.priceText($0, billing: provider.billing) } } ?? "—"
+            account.provider.flatMap { provider in account.model.map { SubagentSettings.priceText($0, billing: provider.billing, l10n: l10n) } } ?? "—"
         })
-        return texts.count == 1 ? texts.first! : SubagentSettings.varies
+        return texts.count == 1 ? texts.first! : l10n.t(OrbitL10n.Settings.subagentsVaries)
     }
 
     /// The Done figure: `75%`, or `—` while none of its runs has ended.
@@ -362,26 +387,32 @@ public enum ModelRouting {
 
     /// A routed model's or account's Ran at: the tiers its runs were routed at with their counts (`S 3 · L 1`), or
     /// `No runs`.
-    public static func ranAtText(_ runs: some RoutingRuns) -> String {
-        runs.figures.runs == 0 || runs.tiers.isEmpty ? noRuns : runs.tiers.map { "\($0.tier) \($0.figures.runs)" }.joined(separator: " · ")
+    public static func ranAtText(_ runs: some RoutingRuns, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        runs.figures.runs == 0 || runs.tiers.isEmpty
+            ? l10n.t(OrbitL10n.Settings.modelRoutingNoRuns)
+            : runs.tiers.map { "\($0.tier) \($0.figures.runs)" }.joined(separator: " · ")
     }
 
     /// The warning under a routed model whose runs went to a tier it is not set to now; nil when none did. One
     /// account's model says what its account does; several say how many runs, each account its own when opened.
-    public static func flag(_ block: RoutingModelBlock) -> String? {
+    public static func flag(_ block: RoutingModelBlock, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard block.outsideRuns > 0 else { return nil }
-        if let single = block.single { return flag(single) }
-        return "\(plural(block.outsideRuns, "run")) \(outsideItsTier)"
+        if let single = block.single { return flag(single, l10n: l10n) }
+        return l10n.t(OrbitL10n.Settings.modelRoutingRunsOutsideTier, ["count": .number(block.outsideRuns)])
     }
 
     /// The warning under a routed account whose runs went to a tier it is not set to now; nil when none did.
-    public static func flag(_ row: RoutingModelRow) -> String? {
+    public static func flag(_ row: RoutingModelRow, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard row.outsideRuns > 0 else { return nil }
         if let model = row.model, model.levels.isEmpty {
-            return "No tier set, but routed \(plural(row.outsideRuns, "time"))"
+            return l10n.t(OrbitL10n.Settings.modelRoutingNoTierRoutedTimes, ["count": .number(row.outsideRuns)])
         }
         let outside = row.tiers.filter(\.outside).map(\.tier).joined(separator: " · ")
-        return "\(plural(row.outsideRuns, "run")) at \(outside), outside \(SubagentSettings.tierText(row.model?.levels ?? []))"
+        return l10n.t(OrbitL10n.Settings.modelRoutingRunsAtOutside, [
+            "count": .number(row.outsideRuns),
+            "at": .text(outside),
+            "tiers": .text(SubagentSettings.tierText(row.model?.levels ?? [], l10n: l10n)),
+        ])
     }
 
     // MARK: the join
@@ -457,7 +488,7 @@ public enum ModelRouting {
             return RoutingModelRow(
                 key: key, provider: entry?.provider, model: entry?.model,
                 // The model's vendor name where the tier list knows it, as web's Model routing names a block.
-                modelLabel: entry?.model.identity?.name ?? first?.modelLabel ?? entry?.model.model ?? "No model",
+                modelLabel: entry?.model.identity?.name ?? first?.modelLabel ?? entry?.model.model ?? en.t(OrbitL10n.Settings.modelRoutingNoModel),
                 providerLabel: entry?.provider.label ?? first?.providerLabel,
                 figures: .sum(picked), tiers: tiers,
                 outsideRuns: tiers.reduce(0) { $0 + ($1.outside ? $1.figures.runs : 0) })

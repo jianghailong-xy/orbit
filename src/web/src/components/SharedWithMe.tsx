@@ -6,6 +6,7 @@ import type { GuestSessionSummary } from '@orbit/shared';
 import { leaveGuestSession, listGuestSessions } from '../api';
 import { copyText } from '../lib/clipboard';
 import { encodeId, routeId } from '../lib/idCodec';
+import { englishTranslator, useLocale, type Translator } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import { sessionStateWord } from '../lib/sessionState';
 import { sessionDisplayText } from '../lib/sessionDisplay';
@@ -36,13 +37,13 @@ export const guestSessionsQuery = () =>
 export const guestSessionPath = (id: string) => `/sessions/${encodeId(id)}`;
 
 /** How long ago, in the list's shortest words: `2m`, `1h`, `2d`. */
-function ago(at: string | null, now = Date.now()): string {
+function ago(at: string | null, t: Translator['t'] = englishTranslator.t, now = Date.now()): string {
   if (!at) return '';
   const min = Math.floor((now - new Date(at).getTime()) / 60_000);
-  if (!Number.isFinite(min) || min < 1) return 'now';
-  if (min < 60) return `${min}m`;
-  if (min < 24 * 60) return `${Math.floor(min / 60)}h`;
-  return `${Math.floor(min / (24 * 60))}d`;
+  if (!Number.isFinite(min) || min < 1) return t('common.sharedWithMeNow');
+  if (min < 60) return t('common.sharedWithMeMinutes', { count: String(min) });
+  if (min < 24 * 60) return t('common.sharedWithMeHours', { count: String(Math.floor(min / 60)) });
+  return t('common.sharedWithMeDays', { count: String(Math.floor(min / (24 * 60))) });
 }
 
 /**
@@ -53,6 +54,7 @@ function ago(at: string | null, now = Date.now()): string {
  * not the guest's. Each row's menu opens it, copies its address or leaves it, which is how a guest clears the list. Nothing of the owner's workspaces or projects is listed. No group while there is none.
  */
 export function SharedWithMeGroup({ onOpen }: { onOpen: (path: string) => void }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(true);
   const q = useQuery(guestSessionsQuery());
   const qc = useQueryClient();
@@ -63,27 +65,27 @@ export function SharedWithMeGroup({ onOpen }: { onOpen: (path: string) => void }
   if (sessions.length === 0) return null;
   const isOpenNow = (s: GuestSessionSummary) => openId != null && routeId(s.id) === openId;
   const menu = (s: GuestSessionSummary): MenuItem[] => [
-    { key: 'open', icon: <ExportOutlined />, label: 'Open', onSelect: () => onOpen(guestSessionPath(s.id)) },
+    { key: 'open', icon: <ExportOutlined />, label: t('common.sharedWithMeOpen'), onSelect: () => onOpen(guestSessionPath(s.id)) },
     {
       key: 'copy',
       icon: <LinkOutlined />,
-      label: 'Copy link',
+      label: t('common.sharedWithMeCopyLink'),
       onSelect: () =>
         void copyText(new URL(guestSessionPath(s.id), window.location.origin).href).then((ok) =>
-          ok ? message.success('Link copied') : message.error("Couldn't copy the link"),
+          ok ? message.success(t('common.sharedWithMeLinkCopied')) : message.error(t('common.sharedWithMeCopyFailed')),
         ),
     },
     { type: 'separator' as const, key: 'divider' },
     {
       key: 'leave',
       icon: <LogoutOutlined />,
-      label: 'Leave…',
+      label: t('common.sharedWithMeLeaveMenu'),
       danger: true,
       onSelect: () =>
         void confirm({
-          title: `Leave “${titleFirstLine(s.title)}”?`,
-          description: `It leaves Shared with me, and you can no longer open it or reply in it. Your messages still waiting to be sent are withdrawn. ${s.ownerName} can invite you again.`,
-          confirmText: 'Leave',
+          title: t('common.sharedWithMeLeaveTitle', { title: titleFirstLine(s.title) }),
+          description: t('common.sharedWithMeLeaveDesc', { owner: s.ownerName }),
+          confirmText: t('common.sharedWithMeLeaveConfirm'),
           danger: true,
           onConfirm: async () => {
             await leaveGuestSession(s.id);
@@ -101,7 +103,7 @@ export function SharedWithMeGroup({ onOpen }: { onOpen: (path: string) => void }
       <div className="tp-divider" />
       <div className="tp-group tp-group-shared-with-me">
       <div className="tp-group-head" onClick={() => setOpen((o) => !o)}>
-        <span className="tp-group-name">Shared with me</span>
+        <span className="tp-group-name">{t('common.sharedWithMeGroup')}</span>
         <span className="tp-count">{sessions.length}</span>
         <CaretDownOutlined className={`tp-caret ${open ? '' : 'collapsed'}`} />
       </div>
@@ -123,9 +125,10 @@ function GuestSessionRow({
   onOpen: () => void;
   menu: MenuItem[];
 }) {
+  const { t } = useLocale();
   const [menuOpen, setMenuOpen] = useState(false);
   const title = titleFirstLine(s.title);
-  const about = `${s.ownerName} · ${sharedWithMeStateText(s)}`;
+  const about = `${s.ownerName} · ${sharedWithMeStateText(s, t)}`;
   return (
     <div
       className={`tp-item tp-guest-session${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}`}
@@ -152,7 +155,7 @@ function GuestSessionRow({
       <Tooltip content={about} delay={TEXT_TOOLTIP_DELAY_MS}>
         <span className="tp-label">{title}</span>
       </Tooltip>
-      <span className="tp-guest-session-time">{ago(s.lastTurnAt ?? s.addedAt)}</span>
+      <span className="tp-guest-session-time">{ago(s.lastTurnAt ?? s.addedAt, t)}</span>
       {/* Inside the row's link: a press or an Enter on the menu is the menu's, and opens no session. */}
       <span className="tp-workspace-actions" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <Menu
@@ -161,9 +164,9 @@ function GuestSessionRow({
           items={menu}
           open={menuOpen}
           onOpenChange={setMenuOpen}
-          tooltip="Actions"
+          tooltip={t('common.actions')}
           trigger={
-            <button type="button" className="tp-workspace-more" aria-label={`${title} actions`}>
+            <button type="button" className="tp-workspace-more" aria-label={t('common.itemActions', { name: title })}>
               <MoreOutlined />
             </button>
           }
@@ -175,6 +178,6 @@ function GuestSessionRow({
 
 /** A guest row's state: from a server that sends the facts, the state word and its marks (lib/sessionDisplay); from
  *  an older one, the shared header's word as before. Never the owner's filing: Completed is theirs, not the guest's. */
-function sharedWithMeStateText(s: Parameters<typeof sessionStateWord>[0]): string {
-  return sessionDisplayText(s) || sessionStateWord({ ...s, lifecycleState: 'OPEN' });
+function sharedWithMeStateText(s: Parameters<typeof sessionStateWord>[0], t: Translator['t'] = englishTranslator.t): string {
+  return sessionDisplayText(s, t) || sessionStateWord({ ...s, lifecycleState: 'OPEN' }, undefined, t);
 }

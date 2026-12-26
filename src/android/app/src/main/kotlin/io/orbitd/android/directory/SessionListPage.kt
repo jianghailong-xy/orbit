@@ -1,5 +1,9 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.schedule.ScheduledChatLogic
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
@@ -56,6 +60,7 @@ import io.orbitd.android.core.teams.WorkScope
 import io.orbitd.android.core.teams.WorkVisibility
 import io.orbitd.android.teams.LocalAccounts
 import io.orbitd.android.teams.TeamRowMark
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.coroutines.flow.MutableStateFlow
 import io.orbitd.android.R
 import io.orbitd.android.management.LocalSessionRecaps
@@ -84,57 +89,96 @@ import io.orbitd.android.core.cards.SessionFailureCopy
 /* A workspace's session list as iOS draws it on a phone (AgentsView `compactRow`, `sessionOptionsMenu`, the bottom search), and what
  * stands in for it before it has rows: the owner's pick of 2026-11-04, docs/mocks/android-cold-start-landing. */
 
-/** The list's words, held to the Swift sources word for word by SessionListCopyParityTest. */
+/** The list's words, off the same catalog keys as the Swift sources (SessionListCopyParityTest). */
 internal object SessionListCopy {
-    const val FILTER_BY_TAG = "Filter by Tag"
-    const val GROUP_BY_TAG = "Group by Tag"
-    const val ALL_TAGS = "All"
-    const val NEW_FOLDER = "New Folder…"
-    const val SETTINGS = "Settings"
-    const val SEARCH = "Search sessions"
-    const val LOADING = "Loading…"
-    const val UPDATING = "Updating…"
-    const val LOADING_SESSIONS = "Loading sessions…"
-    const val CONNECTING = "Connecting…"
-    const val OFFLINE_RETRY = "Offline · Tap to retry"
-    const val OFFLINE_LABEL = "Offline. Showing the saved list"
-    const val OFFLINE_HINT = "Reads the session list again"
-    const val UNTAGGED = "Untagged"
-    const val COORDINATOR = "Coordinator"
-    const val COORDINATOR_LABEL = "Project coordinator"
-    const val PINNED_SHOWS = "Shows the pinned sessions"
-    const val PINNED_HIDES = "Hides the pinned sessions"
-    const val NEEDS_YOU_SHOWS = "Shows the sessions waiting for you"
-    const val NEEDS_YOU_HIDES = "Hides the sessions waiting for you"
-    const val FOLDER_RENAME = "Rename…"
-    const val FOLDER_DELETE = "Delete Folder…"
-    const val FOLDER_TRASH_LEAVES = "Opens the workspace’s Trash"
-    const val FOLDER_EMPTY = "Nothing in this folder"
-    const val FOLDER_RUNNING = "Session running"
-    const val WORKSPACES_FAILED = "Workspaces couldn't be loaded"
-    const val REQUEST_FAILED = "Request failed — check your connection."
-    const val SESSION_EXPIRED = "Session expired — sign in again."
-    const val RETRY = "Retry"
-    const val UNREACHABLE = "Can't reach Orbit"
-    const val UNREACHABLE_DETAIL = "Couldn't load workspaces"
-    fun scope(view: SessionView) = "Session scope, ${view.label}"
-    fun startSession(workspace: String) = "Start a new session with $workspace"
-    fun startSessionIn(folder: String) = "Start a new session in $folder"
-    fun noSessions(view: SessionView) = "No ${view.label.lowercase()} sessions"
-    fun folderSessions(count: Int) = "$count sessions"
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    val FILTER_BY_TAG: String get() = FILTER_BY_TAG(en)
+    fun FILTER_BY_TAG(l10n: OrbitL10n) = l10n.t(Sessions.listFilterByTag)
+    val GROUP_BY_TAG: String get() = GROUP_BY_TAG(en)
+    fun GROUP_BY_TAG(l10n: OrbitL10n) = l10n.t(Sessions.listGroupByTag)
+    val ALL_TAGS: String get() = ALL_TAGS(en)
+    fun ALL_TAGS(l10n: OrbitL10n) = l10n.t(Sessions.listAll)
+    val NEW_FOLDER: String get() = NEW_FOLDER(en)
+    fun NEW_FOLDER(l10n: OrbitL10n) = l10n.t(Sessions.folderNewFolder)
+    val SETTINGS: String get() = SETTINGS(en)
+    fun SETTINGS(l10n: OrbitL10n) = l10n.t(Sessions.listSettings)
+    val SEARCH: String get() = SEARCH(en)
+    fun SEARCH(l10n: OrbitL10n) = l10n.t(Common.searchSessions)
+    val LOADING: String get() = LOADING(en)
+    fun LOADING(l10n: OrbitL10n) = l10n.t(Common.loading)
+    val UPDATING: String get() = UPDATING(en)
+    fun UPDATING(l10n: OrbitL10n) = l10n.t(Sessions.listUpdating)
+    val LOADING_SESSIONS: String get() = LOADING_SESSIONS(en)
+    fun LOADING_SESSIONS(l10n: OrbitL10n) = l10n.t(Sessions.listLoadingSessions)
+    val CONNECTING: String get() = CONNECTING(en)
+    fun CONNECTING(l10n: OrbitL10n) = l10n.t(Sessions.listConnecting)
+    val OFFLINE_RETRY: String get() = OFFLINE_RETRY(en)
+    fun OFFLINE_RETRY(l10n: OrbitL10n) = l10n.t(Sessions.listOfflineRetry)
+    val OFFLINE_LABEL: String get() = OFFLINE_LABEL(en)
+    fun OFFLINE_LABEL(l10n: OrbitL10n) = l10n.t(Sessions.listOfflineLabel)
+    val OFFLINE_HINT: String get() = OFFLINE_HINT(en)
+    fun OFFLINE_HINT(l10n: OrbitL10n) = l10n.t(Sessions.listOfflineHint)
+    val UNTAGGED: String get() = UNTAGGED(en)
+    fun UNTAGGED(l10n: OrbitL10n) = l10n.t(Sessions.listUntagged)
+    val COORDINATOR: String get() = COORDINATOR(en)
+    fun COORDINATOR(l10n: OrbitL10n) = l10n.t(Sessions.listCoordinator)
+    val COORDINATOR_LABEL: String get() = COORDINATOR_LABEL(en)
+    fun COORDINATOR_LABEL(l10n: OrbitL10n) = l10n.t(Sessions.listProjectCoordinator)
+    val PINNED_SHOWS: String get() = PINNED_SHOWS(en)
+    fun PINNED_SHOWS(l10n: OrbitL10n) = l10n.t(Sessions.listPinnedShows)
+    val PINNED_HIDES: String get() = PINNED_HIDES(en)
+    fun PINNED_HIDES(l10n: OrbitL10n) = l10n.t(Sessions.listPinnedHides)
+    val NEEDS_YOU_SHOWS: String get() = NEEDS_YOU_SHOWS(en)
+    fun NEEDS_YOU_SHOWS(l10n: OrbitL10n) = l10n.t(Sessions.listNeedsYouShows)
+    val NEEDS_YOU_HIDES: String get() = NEEDS_YOU_HIDES(en)
+    fun NEEDS_YOU_HIDES(l10n: OrbitL10n) = l10n.t(Sessions.listNeedsYouHides)
+    val FOLDER_RENAME: String get() = FOLDER_RENAME(en)
+    fun FOLDER_RENAME(l10n: OrbitL10n) = l10n.t(Sessions.listRename)
+    val FOLDER_DELETE: String get() = FOLDER_DELETE(en)
+    fun FOLDER_DELETE(l10n: OrbitL10n) = l10n.t(Sessions.folderDelete)
+    val FOLDER_TRASH_LEAVES: String get() = FOLDER_TRASH_LEAVES(en)
+    fun FOLDER_TRASH_LEAVES(l10n: OrbitL10n) = l10n.t(Sessions.folderTrashLeaves)
+    val FOLDER_EMPTY: String get() = FOLDER_EMPTY(en)
+    fun FOLDER_EMPTY(l10n: OrbitL10n) = l10n.t(Sessions.folderNothing)
+    val FOLDER_RUNNING: String get() = FOLDER_RUNNING(en)
+    fun FOLDER_RUNNING(l10n: OrbitL10n) = l10n.t(Common.sessionRunning)
+    val WORKSPACES_FAILED: String get() = WORKSPACES_FAILED(en)
+    fun WORKSPACES_FAILED(l10n: OrbitL10n) = l10n.t(Sessions.listWorkspacesFailed)
+    val REQUEST_FAILED: String get() = REQUEST_FAILED(en)
+    fun REQUEST_FAILED(l10n: OrbitL10n) = l10n.t(Sessions.listRequestFailed)
+    val SESSION_EXPIRED: String get() = SESSION_EXPIRED(en)
+    fun SESSION_EXPIRED(l10n: OrbitL10n) = l10n.t(Sessions.listSessionExpired)
+    val RETRY: String get() = RETRY(en)
+    fun RETRY(l10n: OrbitL10n) = l10n.t(Common.retry)
+    val UNREACHABLE: String get() = UNREACHABLE(en)
+    fun UNREACHABLE(l10n: OrbitL10n) = l10n.t(Sessions.listUnreachable)
+    val UNREACHABLE_DETAIL: String get() = UNREACHABLE_DETAIL(en)
+    fun UNREACHABLE_DETAIL(l10n: OrbitL10n) = l10n.t(Common.couldNotLoadWorkspaces)
+    fun scope(view: SessionView, l10n: OrbitL10n = en) = l10n.t(Sessions.listScopeOf, mapOf("view" to view.localizedLabel(l10n)))
+    fun startSession(workspace: String, l10n: OrbitL10n = en) = l10n.t(Sessions.listStartSessionWith, mapOf("workspace" to workspace))
+    fun startSessionIn(folder: String, l10n: OrbitL10n = en) = l10n.t(Sessions.listStartSessionIn, mapOf("folder" to folder))
+    fun noSessions(view: SessionView, l10n: OrbitL10n = en) = l10n.t(when (view) {
+        SessionView.OPEN -> Sessions.listNoneOpen
+        SessionView.COMPLETED -> Sessions.listNoneCompleted
+        SessionView.TRASH -> Sessions.listNoneTrash
+    })
+    fun folderSessions(count: Int, l10n: OrbitL10n = en) = l10n.t(Sessions.folderSessions, mapOf("count" to count))
     /** The folder clock's words for sessions a full runner holds (OrbitKit `QueuedCapacity.waitingMarkHint`, no machine named). */
-    fun heldByFullRunner(count: Int) = "$count ${if (count == 1) "session" else "sessions"} waiting for a free slot"
+    fun heldByFullRunner(count: Int, l10n: OrbitL10n = en) = l10n.t(Sessions.folderHeldByFullRunner, mapOf("count" to count))
     /** A folder page's ≡ (iOS `SessionFolderPage.folderMenu`). */
-    fun folderMenu(view: SessionView) = "Folder view, filters and actions, ${view.label}"
+    fun folderMenu(view: SessionView, l10n: OrbitL10n = en) = l10n.t(Sessions.folderMenuLabel, mapOf("view" to view.localizedLabel(l10n)))
     /** What an empty folder page says: the folder, and the view or tag that emptied it (iOS `SessionFolderPage.emptyTitle`). */
-    fun folderEmpty(view: SessionView, tag: String?): String {
-        val kind = if (view == SessionView.OPEN) "" else "${view.label.lowercase()} "
-        return when {
-            tag != null -> "No ${kind}sessions tagged \u201C$tag\u201D in this folder"
-            view == SessionView.OPEN -> FOLDER_EMPTY
-            else -> "No ${kind}sessions in this folder"
-        }
-    }
+    fun folderEmpty(view: SessionView, tag: String?, l10n: OrbitL10n = en): String =
+        if (tag != null) l10n.t(when (view) {
+            SessionView.OPEN -> Sessions.folderNoneTagged
+            SessionView.COMPLETED -> Sessions.folderNoneCompletedTagged
+            SessionView.TRASH -> Sessions.folderNoneTrashTagged
+        }, mapOf("tag" to tag)) else l10n.t(when (view) {
+            SessionView.OPEN -> Sessions.folderNothing
+            SessionView.COMPLETED -> Sessions.folderNoneCompleted
+            SessionView.TRASH -> Sessions.folderNoneTrash
+        })
 }
 
 /** The time on a row's first line (OrbitKit `SessionListTime`): how long the turn has run while its working spinner shows, nothing if
@@ -169,6 +213,7 @@ internal object SessionListTime {
 internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () -> Unit,
     deleted: Boolean = false, watching: WatchSessionSummary? = null, mark: SessionProjectMark? = null,
     draft: SessionDraftPreview? = null, onOptions: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val recaps = LocalSessionRecaps.current
     val app = LocalContext.current.applicationContext as? OrbitApplication
@@ -180,24 +225,24 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
     val cloneProgress = session.takeIf { QueuedClone.isCloning(it.queuedGate) }?.workspace?.let { heard[WorkspaceClone.keyOf(it)] }
         ?.takeIf { it.state == CloneState.CLONING }?.progress
     val reader = LocalAccounts.current.reader
-    val line = remember(session, deleted, watching, recaps, machine, cloneProgress, reader) {
+    val line = remember(session, deleted, watching, recaps, machine, cloneProgress, reader, l10n) {
         // In a team, somebody else's to answer: said, and not asked of the reader.
         if (!deleted && session.waitsOnAnother == true && reader != null)
             SessionLine("Waiting on ${reader.name(session.responsibleId) ?: "another member"}", SessionLine.Tone.PREVIEW)
-        else SessionLine.make(session, live = !deleted, watching = watching, recaps = recaps, machine = machine, cloneProgress = cloneProgress)
+        else SessionLine.make(session, live = !deleted, watching = watching, recaps = recaps, machine = machine, cloneProgress = cloneProgress, l10n = l10n)
     }
     // With the session facts, the row's value is the state and its marks ("Idle, Needs you"); from an older server, today's word.
-    val baseWord = remember(session, watching) { SessionDisplay.text(session.displayFacts, ", ") ?: SessionHeader.statusWord(session, watching) }
-    val word = if (draftPreview != null) "$baseWord, ${draftPreview.hint}" else baseWord
+    val baseWord = remember(session, watching, l10n) { SessionDisplay.spoken(session.displayFacts, l10n) ?: SessionHeader.statusWord(session, watching, l10n = l10n) }
+    val word = if (draftPreview != null) "$baseWord, ${SessionLineCopy.sent(l10n.t(Sessions.listDraft), draftPreview.shown(l10n), l10n)}" else baseWord
     // The chips after the line: Needs you alone, the rest being title-line icons.
     val marks = remember(session) { SessionDisplay.rowMarks(session.displayFacts) }
     val rowIcons = remember(session) { SessionDisplay.rowIcons(session.displayFacts) }
     Column(Modifier.fillMaxWidth()
-        .combinedClickable(role = Role.Button, onLongClickLabel = "Options for ${session.name}", onLongClick = onOptions, onClick = onOpen)
+        .combinedClickable(role = Role.Button, onLongClickLabel = l10n.t(Sessions.listOptionsFor, mapOf("name" to session.localizedName(l10n))), onLongClick = onOptions, onClick = onOpen)
         .semantics { stateDescription = word }
         .padding(horizontal = 16.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(session.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(session.localizedName(l10n), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             SessionRowIcons(rowIcons)
             // In a team: only its own people see it, or somebody else is in charge of what everybody sees.
             if (session.standing?.visibility == WorkVisibility.ONLY_ME) Icon(painterResource(R.drawable.ic_lock), "Only you", Modifier.size(14.dp).testTag("session-mark-lock"), tint = muted)
@@ -208,18 +253,18 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             mark?.let { SessionProjectMarkChip(it) }
-            if (session.projectMembership?.isCoordinator == true) Text(SessionListCopy.COORDINATOR,
+            if (session.projectMembership?.isCoordinator == true) Text(SessionListCopy.COORDINATOR(l10n),
                 Modifier.background(muted.copy(alpha = 0.14f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp)
-                    .clearAndSetSemantics { contentDescription = SessionListCopy.COORDINATOR_LABEL },
+                    .clearAndSetSemantics { contentDescription = SessionListCopy.COORDINATOR_LABEL(l10n) },
                 style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-            ScheduledChatLogic.originTag(session.chatOrigin)?.let { tag ->
+            ScheduledChatLogic.originTag(session.chatOrigin, l10n)?.let { tag ->
                 Text(tag, Modifier.background(muted.copy(alpha = 0.14f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp).testTag("session-origin-tag"),
                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
             if (draftPreview != null) {
                 SessionDraftPill(session.id)
                 Text(
-                    draftPreview.text,
+                    draftPreview.shown(l10n),
                     (if (marks.isNullOrEmpty()) Modifier else Modifier.weight(1f)).testTag("session-draft:${session.id}"),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -253,7 +298,7 @@ private fun SessionDraftPill(sessionId: String) {
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(11.dp), tint = muted)
-        Text("Draft", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = muted, maxLines = 1, softWrap = false)
+        Text(LocalOrbitL10n.current.t(Sessions.listDraft), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = muted, maxLines = 1, softWrap = false)
     }
 }
 
@@ -337,19 +382,20 @@ private val IOS_SECONDARY = Color(0xFF8E8E93)
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOpen: () -> Unit, onOptions: (() -> Unit)? = null, isPinned: Boolean = false) {
+    val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val (count, waiting, running, previewTitle, previewTimestamp, previewNeedsYou, held, queued) = summary
     // The grey clock in the running dot's corner while nothing runs (iOS `SessionFolderRowView`, board queue-on-folder-and-workspace ③).
     val clock = !running && (held > 0 || queued)
-    val clockWords = if (!clock) "" else ". " + (if (held > 0) SessionListCopy.heldByFullRunner(held) else SessionLineCopy.queued)
+    val clockWords = if (!clock) "" else ". " + (if (held > 0) SessionListCopy.heldByFullRunner(held, l10n) else SessionLineCopy.queued(l10n))
     val statusWords = when {
-        waiting > 0 -> "${DrawerCopy.waitingForYou(waiting)}. ${SessionListCopy.folderSessions(count)}$clockWords"
-        running -> SessionListCopy.FOLDER_RUNNING
-        else -> SessionListCopy.folderSessions(count) + clockWords
+        waiting > 0 -> "${DrawerCopy.waitingForYou(waiting, l10n)}. ${SessionListCopy.folderSessions(count, l10n)}$clockWords"
+        running -> SessionListCopy.FOLDER_RUNNING(l10n)
+        else -> SessionListCopy.folderSessions(count, l10n) + clockWords
     }
-    val words = if (isPinned) "Pinned. $statusWords" else statusWords
+    val words = if (isPinned) "${l10n.t(Sessions.listSectionPinned)}. $statusWords" else statusWords
     val openFolder = if (onOptions == null) Modifier.clickable(role = Role.Button, onClick = onOpen)
-        else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Options for $name",
+        else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = l10n.t(Sessions.listOptionsFor, mapOf("name" to name)),
             onLongClick = onOptions, onClick = onOpen)
     // iOS's Files-style folder: a top-to-bottom gradient, amber while it waits on you, grey while empty, else blue down to iOS's
     // accent (AccentColor.colorset, one value in light and dark), which the running dot wears too.
@@ -391,7 +437,7 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
             if (previewTitle != null) {
                 if (previewNeedsYou) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Needs you", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = SwipePalette.orange())
+                        Text(l10n.t(Common.needsYou), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = SwipePalette.orange())
                         Text("·", style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.6f))
                         Text(previewTitle, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodySmall, color = muted)
@@ -408,7 +454,7 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
                     }
                 }
             } else {
-                Text("No sessions", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
+                Text(l10n.t(Sessions.listNoSessions), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = muted)
             }
         }
         if (waiting > 0) NeedsYouCount(waiting)
@@ -446,7 +492,7 @@ internal fun FoldHeading(title: String, collapsed: Boolean, shows: String, hides
 /** A tag's section title (iOS `tagSectionHeader`): its colour and its name; "Untagged" when it has none. */
 @Composable
 internal fun TagHeading(tag: Tag?) {
-    if (tag == null) return ListHeading(SessionListCopy.UNTAGGED)
+    if (tag == null) return ListHeading(SessionListCopy.UNTAGGED(LocalOrbitL10n.current))
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(HEADING_PADDING),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(8.dp).background(tagColor(tag.color), CircleShape))
@@ -472,18 +518,19 @@ internal fun rememberSectionCollapsed(key: String): MutableState<Boolean> {
 /** The field at the foot of the list, in a thumb's reach (iOS's bottom toolbar). It searches the server, so its hits take the list's place. */
 @Composable
 internal fun BottomSearchField(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 10.dp).height(50.dp), shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(0.5.dp, muted.copy(alpha = 0.25f)), shadowElevation = 6.dp) {
         Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) Text(SessionListCopy.SEARCH, style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
-                BasicTextField(query, onQuery, Modifier.fillMaxWidth().testTag("session-search").semantics { contentDescription = SessionListCopy.SEARCH },
+                if (query.isEmpty()) Text(SessionListCopy.SEARCH(l10n), style = MaterialTheme.typography.bodyLarge, color = muted, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+                BasicTextField(query, onQuery, Modifier.fillMaxWidth().testTag("session-search").semantics { contentDescription = SessionListCopy.SEARCH(l10n) },
                     singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary))
             }
-            if (query.isNotEmpty()) IconButton({ onQuery("") }, Modifier.size(28.dp)) { Icon(painterResource(R.drawable.ic_clear), "Clear") }
+            if (query.isNotEmpty()) IconButton({ onQuery("") }, Modifier.size(28.dp)) { Icon(painterResource(R.drawable.ic_clear), l10n.t(Common.clear)) }
         }
     }
 }
@@ -517,9 +564,10 @@ internal class FolderMenu(
 internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?, byTag: Boolean,
     onView: (SessionView) -> Unit, onTag: (String?) -> Unit, onByTag: (Boolean) -> Unit, onNewFolder: () -> Unit, onSettings: () -> Unit,
     folder: FolderMenu? = null) {
+    val l10n = LocalOrbitL10n.current
     var open by remember { mutableStateOf(false) }
     var choosingTag by remember { mutableStateOf(false) }
-    val label = if (folder == null) SessionListCopy.scope(view) else SessionListCopy.folderMenu(view)
+    val label = if (folder == null) SessionListCopy.scope(view, l10n) else SessionListCopy.folderMenu(view, l10n)
     Box {
         IconButton(onClick = { open = true; choosingTag = false }) {
             Icon(painterResource(if (tag == null && view == SessionView.OPEN) R.drawable.ic_filter else R.drawable.ic_filter_on), label)
@@ -540,42 +588,42 @@ internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?
                 onClick = { press(); open = false },
             )
             if (choosingTag) {
-                Choice(SessionListCopy.ALL_TAGS, tag == null) { onTag(null) }
+                Choice(SessionListCopy.ALL_TAGS(l10n), tag == null) { onTag(null) }
                 // Choosing the active tag again clears it, as All does.
                 tags.forEach { t -> Choice(t.name, ObjectId.same(tag, t.id)) { onTag(t.id.takeUnless { ObjectId.same(tag, it) }) } }
             } else {
                 SessionView.entries.forEach { option ->
-                    val note = if (folder != null && option == SessionView.TRASH) SessionListCopy.FOLDER_TRASH_LEAVES else null
-                    Choice(option.label, view == option, note = note) { onView(option) }
+                    val note = if (folder != null && option == SessionView.TRASH) SessionListCopy.FOLDER_TRASH_LEAVES(l10n) else null
+                    Choice(option.localizedLabel(l10n), view == option, note = note) { onView(option) }
                 }
                 OrbitMenuDivider()
                 if (tags.isNotEmpty()) {
                     val active = tags.firstOrNull { ObjectId.same(tag, it.id) }
                     OrbitMenuItem(
-                        label = SessionListCopy.FILTER_BY_TAG,
+                        label = SessionListCopy.FILTER_BY_TAG(l10n),
                         icon = R.drawable.ic_tag,
                         note = active?.name,
                         trailing = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = orbitMenuIconTint()) },
                         onClick = { choosingTag = true },
                     )
-                    Choice(SessionListCopy.GROUP_BY_TAG, byTag) { onByTag(!byTag) }
+                    Choice(SessionListCopy.GROUP_BY_TAG(l10n), byTag) { onByTag(!byTag) }
                     OrbitMenuDivider()
                 }
                 if (folder != null) {
                     folder.onTogglePin?.let { toggle ->
                         OrbitMenuItem(
-                            if (folder.isPinned) SessionSwipeCopy.UNPIN else SessionSwipeCopy.PIN,
+                            if (folder.isPinned) SessionSwipeCopy.UNPIN(l10n) else SessionSwipeCopy.PIN(l10n),
                             icon = if (folder.isPinned) R.drawable.ic_pin_slash else R.drawable.ic_pin,
                             onClick = { toggle(); open = false },
                         )
                     }
-                    OrbitMenuItem(SessionListCopy.FOLDER_RENAME, icon = R.drawable.ic_edit, onClick = { folder.onRename(); open = false })
-                    OrbitMenuItem(SessionListCopy.FOLDER_DELETE, icon = R.drawable.ic_trash, danger = true, onClick = { folder.onDelete(); open = false })
+                    OrbitMenuItem(SessionListCopy.FOLDER_RENAME(l10n), icon = R.drawable.ic_edit, onClick = { folder.onRename(); open = false })
+                    OrbitMenuItem(SessionListCopy.FOLDER_DELETE(l10n), icon = R.drawable.ic_trash, danger = true, onClick = { folder.onDelete(); open = false })
                 } else {
                     if (view != SessionView.TRASH) {
-                        OrbitMenuItem(SessionListCopy.NEW_FOLDER, icon = R.drawable.ic_folder_plus, onClick = { onNewFolder(); open = false })
+                        OrbitMenuItem(SessionListCopy.NEW_FOLDER(l10n), icon = R.drawable.ic_folder_plus, onClick = { onNewFolder(); open = false })
                     }
-                    OrbitMenuItem(SessionListCopy.SETTINGS, icon = R.drawable.ic_settings, onClick = { onSettings(); open = false })
+                    OrbitMenuItem(SessionListCopy.SETTINGS(l10n), icon = R.drawable.ic_settings, onClick = { onSettings(); open = false })
                 }
             }
         }
@@ -593,12 +641,12 @@ internal fun SessionOptionsMenu(view: SessionView, tags: List<Tag>, tag: String?
 internal class SessionScopeList(private val api: DirectoryApi) {
     private class Read(val view: SessionView, val scope: WorkScope, val asks: Long, val rows: List<DirectorySession>)
     private var held by mutableStateOf<Read?>(null)
-    private var failed by mutableStateOf<Triple<SessionView, WorkScope, String>?>(null)
+    private var failed by mutableStateOf<Triple<SessionView, WorkScope, Exception>?>(null)
     // A pull may overlap a poll. Keep their snapshots in read order.
     private val readLock = Mutex()
 
     fun rows(view: SessionView, scope: WorkScope = WorkScope.MINE): List<DirectorySession>? = held?.takeIf { it.view == view && it.scope == scope }?.rows
-    fun error(view: SessionView, scope: WorkScope = WorkScope.MINE): String? = failed?.takeIf { it.first == view && it.second == scope }?.third
+    fun error(view: SessionView, scope: WorkScope = WorkScope.MINE, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = failed?.takeIf { it.first == view && it.second == scope }?.third?.let { directoryError(it, l10n) }
     /** Whether a row of the list being held has this id, as the row spells it. */
     fun holds(id: String): Boolean = held?.rows?.any { it.id == id } == true
     fun clear() { held = null; failed = null }
@@ -615,7 +663,7 @@ internal class SessionScopeList(private val api: DirectoryApi) {
             val rows = withContext(Dispatchers.Default) { api.sessions(listOf("view" to view.query) + scope.query) }
             held = Read(view, scope, asks, rows)
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { failed = Triple(view, scope, directoryError(failure)) }
+        catch (failure: Exception) { failed = Triple(view, scope, failure) }
     }
 }
 
@@ -624,14 +672,15 @@ internal class SessionScopeList(private val api: DirectoryApi) {
 @Composable
 internal fun DrawerUnreachableRow(data: DirectoryData, retry: () -> Unit) {
     if (data.error == null && !data.offline) return
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("drawer-unreachable"), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(painterResource(R.drawable.ic_wifi_exclamation), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f)) {
-            Text(SessionListCopy.UNREACHABLE, style = MaterialTheme.typography.bodyLarge)
-            Text(SessionListCopy.UNREACHABLE_DETAIL, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(SessionListCopy.UNREACHABLE(l10n), style = MaterialTheme.typography.bodyLarge)
+            Text(SessionListCopy.UNREACHABLE_DETAIL(l10n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (data.refreshing) RowSpinner() else TextButton(onClick = retry) { Text(SessionListCopy.RETRY) }
+        if (data.refreshing) RowSpinner() else TextButton(onClick = retry) { Text(SessionListCopy.RETRY(l10n)) }
     }
 }
 
@@ -645,6 +694,7 @@ internal fun WorkspaceTitle(
     empty: Boolean = false,
     onRetry: () -> Unit = {},
 ) {
+    val l10n = LocalOrbitL10n.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
@@ -656,8 +706,8 @@ internal fun WorkspaceTitle(
         ) { shown ->
             when (shown) {
                 OpenListFreshness.Status.UPDATING, OpenListFreshness.Status.CONNECTING -> {
-                    val label = if (shown == OpenListFreshness.Status.CONNECTING) SessionListCopy.CONNECTING
-                    else if (empty) SessionListCopy.LOADING_SESSIONS else SessionListCopy.UPDATING
+                    val label = if (shown == OpenListFreshness.Status.CONNECTING) SessionListCopy.CONNECTING(l10n)
+                    else if (empty) SessionListCopy.LOADING_SESSIONS(l10n) else SessionListCopy.UPDATING(l10n)
                     Row(
                         Modifier.testTag("open-list-status").semantics(mergeDescendants = true) {},
                         verticalAlignment = Alignment.CenterVertically,
@@ -676,18 +726,18 @@ internal fun WorkspaceTitle(
                     val amber = LocalOrbitColors.current.needsYou
                     Row(
                         Modifier.testTag("open-list-status")
-                            .clickable(role = Role.Button, onClickLabel = SessionListCopy.OFFLINE_HINT, onClick = onRetry)
-                            .semantics(mergeDescendants = true) { contentDescription = SessionListCopy.OFFLINE_LABEL },
+                            .clickable(role = Role.Button, onClickLabel = SessionListCopy.OFFLINE_HINT(l10n), onClick = onRetry)
+                            .semantics(mergeDescendants = true) { contentDescription = SessionListCopy.OFFLINE_LABEL(l10n) },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Box(Modifier.size(6.dp).background(amber, CircleShape))
-                        Text(SessionListCopy.OFFLINE_RETRY, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(SessionListCopy.OFFLINE_RETRY(l10n), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall, color = amber)
                     }
                 }
                 is SessionView -> Text(
-                    shown.label,
+                    shown.localizedLabel(l10n),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelSmall,

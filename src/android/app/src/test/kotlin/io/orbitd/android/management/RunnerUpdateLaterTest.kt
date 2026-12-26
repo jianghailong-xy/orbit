@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.directory.QueuedGate
 import io.orbitd.android.directory.QueuedRunnerUpdate
 import io.orbitd.android.reader.RunnerUpdatingFoot
@@ -71,15 +73,30 @@ class RunnerUpdateLaterTest {
             File(dir, "src/macos/OrbitKit/Sources/OrbitKit/App/RunnerUpdateLater.swift").takeIf { it.isFile }?.let { later = it.readText() }
             dir = dir.parentFile
         }
-        val flat = copy!!.replace(Regex("\\s+"), " ")
-        for (words in listOf(RunnerUpdateLater.LATER, RunnerUpdateLater.CHANGE, RunnerUpdateLater.UPDATE_NOW, RunnerUpdateLater.UPDATE_NOW_CONFIRM,
-            RunnerUpdateLater.UPDATE_NOW_CONFIRM_BODY, RunnerUpdateLater.POSTPONE_FAILED)) {
-            assertTrue("RunnerPageCopy.swift does not say \"$words\"", flat.contains("\"$words\""))
+        for (key in listOf(
+            "runnerUpdateLater",
+            "runnerUpdateChange",
+            "runnerUpdateNow",
+            "runnerUpdateNowConfirm",
+            "runnerUpdateNowConfirmBody",
+            "runnerUpdatePostponeFailed",
+            "runnerUpdateNowConfirmTitle",
+        )) {
+            assertTrue("RunnerPageCopy.swift missing OrbitL10n.Settings.$key", copy!!.contains("OrbitL10n.Settings.$key"))
         }
-        assertTrue(flat.contains("\"Update to \\(version) now?\""))
-        assertTrue(later!!.contains("public static let SHEET_HOUR = \"${RunnerUpdateLater.SHEET_HOUR}\""))
-        assertTrue(later!!.contains("\"Tonight at \\(clock)\"") && later!!.contains("\"Tomorrow at \\(clock)\""))
-        assertTrue(later!!.contains("return \"Postpone \\(update)\\(on). It takes work again right away.\""))
+        // The sheet's words: the same keys on iOS, and the same sentence in each language here.
+        for (key in listOf("runnerUpdateSheetHour", "runnerUpdateSheetTonight", "runnerUpdateSheetTomorrow", "runnerUpdateSheetMessage",
+            "runnerUpdateSheetMessageVersion", "runnerUpdateSheetMessageMachine", "runnerUpdateSheetMessagePlain")) {
+            assertTrue("RunnerUpdateLater.swift missing OrbitL10n.Projects.$key", later!!.contains("OrbitL10n.Projects.$key"))
+        }
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        assertEquals("In 1 Hour", RunnerUpdateLater.SHEET_HOUR)
+        assertEquals("1 小时后", RunnerUpdateLater.sheetHour(zh))
+        assertEquals("Tonight at 02:00", RunnerUpdateLater.sheetTonight("02:00"))
+        assertEquals("明天 09:00", RunnerUpdateLater.sheetTomorrow("09:00", zh))
+        assertEquals("Postpone the 0.1.254 update on studio-mac. It takes work again right away.",
+            RunnerUpdateLater.sheetMessage("0.1.254", "studio-mac"))
+        assertEquals("推迟 studio-mac 上的 0.1.254 更新。它会立即重新接收工作。", RunnerUpdateLater.sheetMessage("0.1.254", "studio-mac", zh))
     }
 
     @Test fun laterRaisesTheSheetAndAPickPostponesUntilThatTime() {

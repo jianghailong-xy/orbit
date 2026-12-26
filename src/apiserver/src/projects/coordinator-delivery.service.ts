@@ -600,9 +600,20 @@ export class CoordinatorDeliveryService {
     const reopenedAt = fact.event === 'PROJECT_ACCEPTANCE_LANDED'
       ? await readStandingOwnerReopen(this.prisma, project.ownerId, fact.projectId)
       : null;
+    const policySealed = fact.event === 'LANDING_WORK_READY'
+      ? true
+      : (fact.event === 'CRITERION_UNLANDED'
+        || fact.event === 'PROJECT_SETTLED_UNMERGED'
+        || fact.event === 'PROJECT_TASKS_SETTLED')
+        ? (await this.prisma.projectLandingPolicy.findUnique({
+          where: { projectId: fact.projectId },
+          select: { confirmedAt: true },
+        }))?.confirmedAt != null
+        : false;
     return buildCoordinatorDeliveryMessage(fact, project.title, reading, {
       escalationSeconds: project.exceptionEscalationSeconds,
       reopenedAt,
+      policySealed,
     });
   }
 

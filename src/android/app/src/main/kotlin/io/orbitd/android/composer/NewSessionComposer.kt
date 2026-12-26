@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.*
 import io.orbitd.android.core.teams.WorkVisibility
@@ -35,7 +37,7 @@ import io.orbitd.android.directory.DirectoryWorkspace
 import io.orbitd.android.directory.Folder
 import io.orbitd.android.directory.orderedWorkspaces
 import io.orbitd.android.directory.directoryError
-import io.orbitd.android.directory.WorkspaceMachinesCopy
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.KeyFix
 import io.orbitd.android.management.KeyFixHandoffs
 import io.orbitd.android.management.ManagementApi
@@ -64,6 +66,7 @@ fun NewSessionComposer(
     land: (String, OrbitRoute) -> Unit = { _, next -> open(next) },
     replace: (OrbitRoute) -> Unit = open,
 ) {
+    val l10n = LocalOrbitL10n.current
     val workspaceId = route.workspaceId
     if (workspaceId == null) {
         val runnerId = route.id ?: MachineSetup.firstOnlineRunnerId(data.effectiveRunnerRows, managedStatus = LocalManagedRunnerStatus.current) ?: return
@@ -111,7 +114,7 @@ fun NewSessionComposer(
         if (detail != null && !data.fresh) return@LaunchedEffect
         try { detail = ComposerApi(app.session, handle, target.key, target).detail(); error = null }
         catch (cancel: CancellationException) { throw cancel }
-        catch (e: Exception) { if (detail == null) error = directoryError(e) }
+        catch (e: Exception) { if (detail == null) error = directoryError(e, l10n) }
     }
     LaunchedEffect(state.draft.createdSessionId, state.acknowledgementPending) {
         state.draft.createdSessionId?.takeUnless { state.acknowledgementPending }?.let { id ->
@@ -132,9 +135,9 @@ fun NewSessionComposer(
     val placementKey = listOf(config?.text("engine") ?: config?.text("lastEngine"), config?.text("provider") ?: config?.text("lastProvider"), config?.text("model"))
     var preview by remember(target) { mutableStateOf<ComposerMachine.Preview?>(null) }
     // Auto's live pick and each machine's reason, read again when what the session would run on changes, and every minute.
-    LaunchedEffect(handle, target, machines.size > 1, detail?.text("recommendedMachineId"), placementKey) {
+    LaunchedEffect(handle, target, machines.size > 1, detail?.text("recommendedMachineId"), placementKey, l10n.language) {
         if (machines.size < 2) { preview = null; return@LaunchedEffect }
-        val api = ComposerApi(app.session, handle, target.key, target)
+        val api = ComposerApi(app.session, handle, target.key, target) { l10n }
         while (true) {
             preview = try { api.resolveMachine(workspaceId, placementKey[0], placementKey[1], placementKey[2]) }
                 catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { preview }
@@ -151,7 +154,7 @@ fun NewSessionComposer(
         Column(Modifier.fillMaxSize()) {
             // The workspace's name is the bar's title (iOS `WorkspaceTitle`), so the page opens on the hero; its folder is the place
             // pill's to say.
-            error?.let { Text(it); TextButton(onClick = { retry++ }) { Text("Retry workspace") } }
+            error?.let { Text(it); TextButton(onClick = { retry++ }) { Text(l10n.t(Sessions.composerRetryWorkspace)) } }
             // First the engine — the CLI this session runs on for good — then, in the composer's model menu, the credential it spends.
             // The engine is the hero, as iOS draws it: the vendor's mark, the engine's name as the one tappable identity, then the line
             // that says what to do and the model it starts on.
@@ -174,10 +177,10 @@ fun NewSessionComposer(
                         modifier = Modifier.testTag("empty-machine-workspace")) {
                         Text(data.workspaces.firstOrNull { ObjectId.same(it.id, workspaceId) }?.name ?: detail?.text("name").orEmpty(),
                             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(WorkspaceMachinesCopy.PREVIOUS_AVAILABLE, style = MaterialTheme.typography.bodyMedium,
+                        Text(l10n.t(Sessions.consolePreviousAvailable), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TextButton(onClick = { open(OrbitRoute(Destination.WORKSPACE, workspaceId, workspaceId, origin = route.origin)) }) {
-                            Text(WorkspaceMachinesCopy.ALL_CONVERSATIONS)
+                            Text(l10n.t(Sessions.consoleAllConversations))
                         }
                     }
                 } else detail?.let { workspace ->
@@ -190,7 +193,7 @@ fun NewSessionComposer(
                         ProviderMark(AgentBrand.of(engine), engineName)
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier.clickable(enabled = choosable, role = Role.Button) { choosingEngine = true; model.loadCatalog() }
-                            .semantics(mergeDescendants = true) { contentDescription = "Engine: $engineName. Switch" }
+                            .semantics(mergeDescendants = true) { contentDescription = l10n.t(Sessions.listEngineSwitch, mapOf("engine" to engineName)) }
                             .testTag("new-session-engine"), verticalAlignment = Alignment.CenterVertically) {
                             Text(engineName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -254,17 +257,20 @@ fun NewSessionComposer(
 /** Which project's coordinator this draft's Send replaces (web `.composer-project-intent`), and ✕ to keep the current one. */
 @Composable
 private fun CoordinatorIntentBanner(project: String?, keep: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(MaterialTheme.shapes.medium)
         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
         .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), MaterialTheme.shapes.medium)
         .padding(start = 12.dp, top = 8.dp, bottom = 8.dp).testTag("coordinator-intent"),
         verticalAlignment = Alignment.CenterVertically) {
         Text(buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(CoordinatorDraft.banner(project ?: "this project")) }
-            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(" " + CoordinatorDraft.detail) }
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                append("◧ " + l10n.t(Sessions.consoleNewCoordinatorFor, mapOf("project" to (project ?: l10n.t(Sessions.consoleThisProject)))))
+            }
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(" — " + l10n.t(Sessions.consoleNewCoordinatorDetail)) }
         }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
         IconButton(onClick = keep, modifier = Modifier.testTag("coordinator-intent-keep")) {
-            Icon(painterResource(R.drawable.ic_close), contentDescription = CoordinatorDraft.keep, Modifier.size(14.dp),
+            Icon(painterResource(R.drawable.ic_close), contentDescription = l10n.t(Sessions.consoleKeepCoordinator), Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -274,14 +280,15 @@ private fun CoordinatorIntentBanner(project: String?, keep: () -> Unit) {
  * box in place of the draft, Dismiss lets it go. */
 @Composable
 private fun KeyFixReadyBar(label: String, use: () -> Unit, dismiss: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(MaterialTheme.shapes.medium)
         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
         .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), MaterialTheme.shapes.medium)
         .padding(start = 12.dp).testTag("key-fix-ready"), verticalAlignment = Alignment.CenterVertically) {
-        Text(KeyFix.ready(label), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = use, modifier = Modifier.testTag("key-fix-use")) { Text(KeyFix.USE_IT) }
+        Text(KeyFix.ready(label, l10n), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = use, modifier = Modifier.testTag("key-fix-use")) { Text(KeyFix.useIt(l10n)) }
         Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = dismiss, modifier = Modifier.testTag("key-fix-dismiss")) { Text(KeyFix.DISMISS) }
+        TextButton(onClick = dismiss, modifier = Modifier.testTag("key-fix-dismiss")) { Text(KeyFix.dismiss(l10n)) }
     }
 }
 
@@ -305,6 +312,7 @@ private fun PlacePill(
     enabled: Boolean,
     onPick: (String, String?) -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     var open by remember { mutableStateOf(false) }
     // The workspace whose folders the menu shows in place of the workspaces; null is the workspaces.
     var level by remember { mutableStateOf<String?>(null) }
@@ -321,7 +329,7 @@ private fun PlacePill(
         Row(
             Modifier.clip(CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
                 .clickable(enabled = enabled, role = Role.Button) { open = true }
-                .semantics(mergeDescendants = true) { contentDescription = "Runs in: $label" }
+                .semantics(mergeDescendants = true) { contentDescription = l10n.t(Sessions.pickerPlaceRunsIn, mapOf("place" to label)) }
                 .testTag("new-session-place")
                 .heightIn(min = 32.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -365,13 +373,13 @@ private fun PlacePill(
             } else {
                 val here = ObjectId.same(shown.id, workspaceId)
                 DropdownMenuItem(
-                    text = { Text("Workspaces", color = MaterialTheme.colorScheme.primary) },
+                    text = { Text(l10n.t(Common.navWorkspaces), color = MaterialTheme.colorScheme.primary) },
                     onClick = { level = null },
                     leadingIcon = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(16.dp).rotate(180f),
                         tint = MaterialTheme.colorScheme.primary) },
                 )
-                PlaceHeading("Folders in ${shown.name}")
-                PlaceRow("None", null, here && folder == null) { pick(shown.id, null) }
+                PlaceHeading(l10n.t(Sessions.pickerPlaceFoldersIn, mapOf("workspace" to shown.name)))
+                PlaceRow(l10n.t(Common.none), null, here && folder == null) { pick(shown.id, null) }
                 foldersOf(shown.id).forEach { f -> PlaceRow(f.name, R.drawable.ic_folder, here && ObjectId.same(f.id, folder?.id)) { pick(shown.id, f.id) } }
             }
         }
@@ -411,6 +419,7 @@ private fun MachineDraftComposer(
     open: (OrbitRoute) -> Unit,
     land: (String, OrbitRoute) -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
     val target = remember(runnerId) { DraftTarget(workspaceId = "", runnerId = runnerId) }
     val api = remember(handle, target) { ComposerApi(app.session, handle, target.key, target) }
     val managementApi = remember(handle) { ManagementApi(app.session, handle, app.processScope) }
@@ -469,13 +478,13 @@ private fun MachineDraftComposer(
                     scope.launch {
                         try {
                             val made = api.createWorkspace(MachineSetup.createWorkspaceBody(name, runnerIds, folder))
-                            val id = made.text("id") ?: error("The server didn't answer the workspace's id.")
+                            val id = made.text("id") ?: error(l10n.t(Sessions.composerWorkspaceNoId))
                             app.realtime.refreshDirectory()
                             land(id, OrbitRoute(Destination.DRAFT, workspaceId = id, origin = route.origin))
                         } catch (cancel: CancellationException) {
                             throw cancel
                         } catch (e: Exception) {
-                            createError = if (e is ApiError) e.messages.firstOrNull() ?: directoryError(e) else directoryError(e)
+                            createError = if (e is ApiError) e.messages.firstOrNull() ?: directoryError(e, l10n) else directoryError(e, l10n)
                         } finally {
                             creating = false
                         }
@@ -493,7 +502,7 @@ private fun MachineDraftComposer(
                 onConnectMachine = { open(OrbitRoute(Destination.RUNNER)) },
             )
         } else if (data.ready) {
-            Text("This runner is no longer on your account.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(l10n.t(Sessions.composerRunnerGone), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             CircularProgressIndicator()
         }

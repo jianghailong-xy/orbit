@@ -8,6 +8,7 @@ import OrbitKit
 struct LandingPullRequestBlock: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
     @AppStorage("orbit.landing.fasterTipHidden") private var tipHidden = false
     let pullRequest: LandingPullRequestView
     let main: String
@@ -15,7 +16,7 @@ struct LandingPullRequestBlock: View {
     var openSession: (() -> Void)? = nil
     @State private var settingsFor: Agent?
 
-    private var card: LandingPullRequestCard { .make(pullRequest, main: main) }
+    private var card: LandingPullRequestCard { .make(pullRequest, main: main, l10n: l10n) }
 
     private var ink: Color {
         switch card.tone {
@@ -52,7 +53,7 @@ struct LandingPullRequestBlock: View {
             if openSessionShown || !card.actions.isEmpty {
                 HStack(spacing: 12) {
                     if openSessionShown, let openSession {
-                        Button(LandingPullRequestWords.openSession, action: openSession)
+                        Button(LandingPullRequestWords.Words(l10n).openSession, action: openSession)
                     }
                     ForEach(Array(card.actions.enumerated()), id: \.offset) { _, action in
                         Button(action.label) { perform(action) }
@@ -77,16 +78,16 @@ struct LandingPullRequestBlock: View {
     private var tip: some View {
         HStack(alignment: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(LandingPullRequestWords.tip).font(.orbitMeta).foregroundStyle(.secondary)
+                Text(LandingPullRequestWords.Words(l10n).tip).font(.orbitMeta).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(LandingPullRequestWords.tipLink) { settingsFor = workspace }
+                Button(LandingPullRequestWords.Words(l10n).tipLink) { settingsFor = workspace }
                     .font(.orbitLabel.weight(.semibold)).buttonStyle(.plain)
                     .foregroundStyle(Color.accentColor).disabled(workspace == nil)
             }
             Spacer(minLength: 4)
             Button { tipHidden = true } label: { Image(systemName: "xmark") }
                 .font(.orbitMeta).buttonStyle(.plain).foregroundStyle(.secondary)
-                .accessibilityLabel(LandingPullRequestWords.dismiss)
+                .accessibilityLabel(LandingPullRequestWords.Words(l10n).dismiss)
         }
         .padding(.top, 4)
     }
@@ -111,6 +112,7 @@ struct LandingPullRequestBlock: View {
 /// docs/mocks/workspace-settings-redesign): Push as me (Default) and Pull request side by side, the chosen one's words
 /// under them, then the permissions notice and the refusal notice. The port of web's `WorkspaceLandingSetting`; it reads the `landing` block of the workspace's own read.
 struct WorkspaceLandingSection: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
     let agent: Agent
@@ -121,13 +123,14 @@ struct WorkspaceLandingSection: View {
     @State private var loaded = false
 
     private var landing: WorkspaceLandingView? { (detail ?? agent).landing }
+    private var landingCopy: WorkspaceLandingCopy.Words { WorkspaceLandingCopy.Words(l10n) }
 
     var body: some View {
         Group {
             if let landing {
                 section(landing)
             } else if !loaded {
-                Section { ProgressView().frame(maxWidth: .infinity) } header: { Text(WorkspaceLandingCopy.section) }
+                Section { ProgressView().frame(maxWidth: .infinity) } header: { Text(landingCopy.section) }
             }
         }
         .task {
@@ -139,48 +142,48 @@ struct WorkspaceLandingSection: View {
     @ViewBuilder private func section(_ landing: WorkspaceLandingView) -> some View {
         Section {
             if landing.mode == nil {
-                Text(WorkspaceLandingCopy.notGithub).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(landingCopy.notGithub).font(.orbitLabel).foregroundStyle(.secondary)
             } else {
                 // One row (board docs/mocks/workspace-settings-redesign): the two modes side by side, the chosen one's
                 // words under them.
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(WorkspaceLandingCopy.lead)
-                    Picker(WorkspaceLandingCopy.section, selection: Binding(
+                    Text(landingCopy.lead)
+                    Picker(landingCopy.section, selection: Binding(
                         get: { landing.mode ?? "PULL_REQUEST" },
                         set: { mode in
                             // A segment cannot be greyed on its own: Push as me without the right to push stays put.
                             guard mode != "PUSH_AS_ME" || landing.pushAsMe.available else { return }
                             choose(mode)
                         })) {
-                        Text("\(WorkspaceLandingCopy.pushAsMe) · \(WorkspaceLandingCopy.defaultBadge)").tag("PUSH_AS_ME")
-                        Text(WorkspaceLandingCopy.pullRequest).tag("PULL_REQUEST")
+                        Text("\(landingCopy.pushAsMe) · \(landingCopy.defaultBadge)").tag("PUSH_AS_ME")
+                        Text(landingCopy.pullRequest).tag("PULL_REQUEST")
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .disabled(saving)
                     .accessibilityIdentifier("landing-modes")
-                    Text(landing.mode == "PUSH_AS_ME" ? WorkspaceLandingCopy.pushAsMeBody : WorkspaceLandingCopy.pullRequestBody)
+                    Text(landing.mode == "PUSH_AS_ME" ? landingCopy.pushAsMeBody : landingCopy.pullRequestBody)
                         .font(.orbitLabel).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if landing.pushAsMe.reason == "GITHUB_NOT_CONNECTED" {
-                    Text(WorkspaceLandingCopy.notConnected).font(.orbitLabel).foregroundStyle(.secondary)
-                    Button(WorkspaceLandingCopy.connect) { connect() }
+                    Text(landingCopy.notConnected).font(.orbitLabel).foregroundStyle(.secondary)
+                    Button(landingCopy.connect) { connect() }
                 }
                 if let pending = landing.permissionsPending {
-                    notice(WorkspaceLandingCopy.permissionsText(account: pending.account), linkTitle: WorkspaceLandingCopy.review,
+                    notice(landingCopy.permissionsText(account: pending.account), linkTitle: landingCopy.review,
                            url: pending.reviewUrl, identifier: "landing-permissions-pending")
                 }
                 if let refusal = WorkspaceLandingCopy.refusal(landing) {
-                    notice(WorkspaceLandingCopy.refusalText(
+                    notice(landingCopy.refusalText(
                         branch: refusal.branch, repo: WorkspaceLandingCopy.repoSlug(agent.repoUrl), message: refusal.message),
-                           title: WorkspaceLandingCopy.refused,
-                           linkTitle: WorkspaceLandingCopy.connectAgain, url: nil, identifier: "landing-refused")
+                           title: landingCopy.refused,
+                           linkTitle: landingCopy.connectAgain, url: nil, identifier: "landing-refused")
                 }
                 if let error { Text(error).font(.orbitMeta).foregroundStyle(.red) }
             }
         } header: {
-            Text(WorkspaceLandingCopy.section)
+            Text(landingCopy.section)
         }
     }
 
@@ -216,7 +219,7 @@ struct WorkspaceLandingSection: View {
     private func connect() {
         Task {
             do { openURL(try await app.githubSignInURL()) }
-            catch { app.showToast(GithubCopy.CONNECT_FAILED, detail: APIClient.failureReason(error), tone: .error) }
+            catch { app.showToast(GithubCopy.connectFailed(l10n), detail: APIClient.failureReason(error), tone: .error) }
         }
     }
 }

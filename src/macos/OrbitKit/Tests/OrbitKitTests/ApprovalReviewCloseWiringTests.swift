@@ -81,7 +81,7 @@ final class ApprovalReviewCloseWiringTests: XCTestCase {
         XCTAssertTrue(refused.contains("approvalAnswers[approval.id] = nil"),
                       "a refusal clears the mark: the press did not take this card away, and the "
                           + "re-seed is what puts it back")
-        XCTAssertTrue(refused.contains("statusMessage = TeamAccounts.refusal(error) ?? \"Approval failed"),
+        XCTAssertTrue(refused.contains("statusMessage = TeamAccounts.refusal(error) ?? failed(OrbitL10n.Sessions.consoleMoreApprovalFailed, error)"),
                       "and says why, in the line the review sheet copies into its own notice")
     }
 
@@ -95,14 +95,14 @@ final class ApprovalReviewCloseWiringTests: XCTestCase {
                                  to: "case .delivered(let card):")
         let mine = try XCTUnwrap(approval.range(of: "console.approvalAnswers[id]"),
                                  "the sheet no longer asks why the approval is gone")
-        let fallback = try XCTUnwrap(approval.range(of: "This request is no longer waiting for an answer."),
+        let fallback = try XCTUnwrap(approval.range(of: "OrbitL10n.Sessions.approvalRequestNotWaiting"),
                                      "the fallback for a request answered elsewhere is gone")
         XCTAssertTrue(mine.lowerBound < fallback.lowerBound,
                       "the reader's own press is read FIRST: the fallback is for the other way a "
                           + "request goes away, and saying it here is what left the sheet open")
         XCTAssertTrue(approval.contains("case .sending:") && approval.contains("ApprovalAnswerUnderWay()"),
                       "a press still in flight is drawn as in flight, not as gone")
-        XCTAssertTrue(approval.contains("case .sent(let answered): ApprovalCard(console: console, approval: answered.approval) .environment(\\.reviewRecord, answered.record)"),
+        XCTAssertTrue(approval.contains("case .sent(let answered): ApprovalCard(console: console, approval: answered.approval) .environment(\\.reviewRecord, answered.record(l10n))"),
                       "and an answer the door took as the card it answered, drawn as its record")
     }
 
@@ -141,7 +141,7 @@ final class ApprovalReviewCloseWiringTests: XCTestCase {
             XCTAssertTrue(console.contains(kind), "a press no longer keeps the card it answered: \(kind)")
         }
         let cards = code(try source("Views/ApprovalCards.swift"))
-        XCTAssertTrue(cards.contains("if record == nil { Text(StartProject.explanation(criteria.count))"),
+        XCTAssertTrue(cards.contains("if record == nil { Text(StartProject.explanation(criteria.count, l10n: l10n))"),
                       "the start's record still says what starting would commit the project to")
     }
 

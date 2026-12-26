@@ -202,7 +202,7 @@ final class HeldCancelTests: XCTestCase {
         let cancel = try XCTUnwrap(tag.range(of: "Button { onCancel() } label: {"), "Cancel after the tag")
         XCTAssertTrue(tag[cancel.upperBound...].hasPrefix("""
 
-                    Text(HeldCancel.label).font(.orbitMeta)
+                    Text(l10n.t(OrbitL10n.Common.cancel)).font(.orbitMeta)
                 }
                 .buttonStyle(.plain).foregroundStyle(.tint)
 """), "in the tint, the tag staying muted")

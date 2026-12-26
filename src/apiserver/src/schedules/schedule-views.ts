@@ -6,12 +6,12 @@
  *
  * The lines are English (CLAUDE.md §5) and follow the create card of §8.1: When, Runs in, May, Costs, Today, and the
  * line on what the person will hear about. Each line comes with the values it was written from, so a client may set
- * its own words. Every sentence is the boards' own, from @orbit/shared (SCHEDULE_COPY and its text functions), so the
+ * its own words. Every sentence is the boards' own, from @orbit/shared (schedule.ts and its text functions), so the
  * server and the clients cannot word a line two ways (schedule-copy.spec.ts).
  */
 import {
   scheduleCostsText,
-  SCHEDULE_COPY,
+  SCHEDULE_SEPARATOR,
   scheduleCreateNotice,
   scheduleCreateWhen,
   scheduleMayText,
@@ -59,8 +59,8 @@ export function scheduleReadBack(s: Pick<Schedule, 'readBack' | 'rule' | 'timezo
   const rule = s.rule as unknown as ScheduleRule;
   const when = rule.kind === 'ONCE' ? [scheduleRuleText(rule), rule.at.replace('T', ' ')] : [sharedRuleText(rule as SharedRule, 'long')];
   // A WHEN rule has no time, so its zone says nothing.
-  if (rule.kind === 'WHEN') return [...when, what(s)].join(SCHEDULE_COPY.separator);
-  return [...when, s.timezone, what(s)].join(SCHEDULE_COPY.separator);
+  if (rule.kind === 'WHEN') return [...when, what(s)].join(SCHEDULE_SEPARATOR);
+  return [...when, s.timezone, what(s)].join(SCHEDULE_SEPARATOR);
 }
 
 function what(s: Pick<Schedule, 'title' | 'prompt'>): string {

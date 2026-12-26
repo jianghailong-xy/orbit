@@ -937,6 +937,8 @@ export function censusFixtures({ run: RUN, db: plain, sql, server, jwt }: Census
     })).id;
     const feishuChatRouteId = await feishuChatRoute('group');
     const spareFeishuChatRouteId = await feishuChatRoute('spare-group');
+    // A DingTalk app of the account's, switched off for the same reason (docs/design/dingtalk-bot.md §3).
+    await db.dingTalkApp.create({ data: { ownerId, clientId: `ding${randomUUID().replace(/-/g, '').slice(0, 16)}`, clientSecretEnc: 'census:not:a-secret', enabled: false } });
     // Two other accounts invited to reply in the session (docs/session-guests-design.md): one the owner invites again, one
     // the owner's remove takes out.
     const guest = async (label: string) => {

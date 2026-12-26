@@ -101,7 +101,7 @@ final class EvidenceDecisionWiringTests: XCTestCase {
         XCTAssertTrue(sendBack.contains("console.startEvidenceSendBackReply(row)"),
                       "the press must hand the reply to the composer, with the row it was drawn "
                           + "for; without the row there is nothing to answer")
-        XCTAssertTrue(sendBack.contains("Text(Approvals.chatAction).approvalActionLabel()"),
+        XCTAssertTrue(sendBack.contains("Text(l10n.t(OrbitL10n.Sessions.ownerRequestChat)).approvalActionLabel()"),
                       "the second action must be labelled from the word the other composer "
                           + "handoffs share — not from `EvidenceDecisions.sendBackAction`, which is "
                           + "what the RECORD says about an answer already given")
@@ -114,7 +114,7 @@ final class EvidenceDecisionWiringTests: XCTestCase {
                        "the in-card submit is gone; the composer's own Send is the submit")
         // And the promise, on the card rather than in a tooltip alone: a touch screen never shows
         // a hover.
-        XCTAssertTrue(card.contains("Text(EvidenceDecisions.sendBackHint)"),
+        XCTAssertTrue(card.contains("Text(EvidenceDecisions.Words(l10n).sendBackHint)"),
                       "the card must print what pressing it does not do")
     }
 
@@ -133,9 +133,9 @@ final class EvidenceDecisionWiringTests: XCTestCase {
                       "the standing is re-derived from the console's read, not stored")
         XCTAssertFalse(card.contains("@State private var standing"),
                        "a frozen frame is the one thing this card may not keep")
-        XCTAssertTrue(card.contains("EvidenceDecisions.heading(standing)"),
+        XCTAssertTrue(card.contains("EvidenceDecisions.heading(standing, l10n: l10n)"),
                       "the heading says which of the standings the reader is looking at")
-        XCTAssertTrue(card.contains("EvidenceDecisions.staleExplanation(standing)"),
+        XCTAssertTrue(card.contains("EvidenceDecisions.staleExplanation(standing, l10n: l10n)"),
                       "and a card that cannot be answered says which refusal it would meet")
     }
 
@@ -145,8 +145,8 @@ final class EvidenceDecisionWiringTests: XCTestCase {
                                 to: "private struct DisclosureToggle: View")
         for reading in ["EvidenceDecisions.foldedClaim(row.claim",
                         "EvidenceDecisions.gapPreview(row)",
-                        "EvidenceDecisions.checks(row)",
-                        "EvidenceDecisions.meta(row)"] {
+                        "EvidenceDecisions.checks(row, l10n: l10n)",
+                        "EvidenceDecisions.meta(row, l10n: l10n)"] {
             XCTAssertTrue(facts.contains(reading), "the card must read \(reading)")
         }
         XCTAssertTrue(try card().contains("if let row = standing.row {"),
@@ -317,11 +317,8 @@ final class EvidenceDecisionWiringTests: XCTestCase {
         let console = try source(Self.consolePath)
         XCTAssertTrue(console.contains("EvidenceDecisions.receipts(queue: queue)"),
                       "the receipts are derived from the read's own answers")
-        XCTAssertTrue(console.contains("placement: .at(receipt.moment)"),
-                      "each carrying the door's own clock — the transcript resolves the row at "
-                      + "render time")
-        XCTAssertTrue(console.contains("kind: .evidenceDecisionReceipt(decided: receipt.decided)"),
-                      "and delivered as rows of their own, carrying the answer they record")
+        XCTAssertTrue(console.contains("deliverTimeline(.evidenceDecisionReceipt(decided: receipt.decided)"),
+                      "delivered as server-projected timeline markers placed by afterSeq")
         let press = try section(console, from: "func decideEvidence", to: "func confirmStandardSet")
         XCTAssertFalse(press.contains("appendDecisionLine"),
                        "a decision recorded from a card no longer leaves an in-memory line behind it")
@@ -332,10 +329,10 @@ final class EvidenceDecisionWiringTests: XCTestCase {
         let card = try section(try source(Self.cardPath),
                                from: "private struct EvidenceDecisionReceiptCard: View",
                                to: "private struct AcceptanceConfirmationCard: View")
-        XCTAssertTrue(card.contains("decided.recordedByAgent ? EvidenceDecisions.agentRecordedHeading"),
+        XCTAssertTrue(card.contains("decided.recordedByAgent ? EvidenceDecisions.Words(l10n).agentRecordedHeading"),
                       "the heading says whether the owner pressed a card or a run of the session "
                           + "reached the door")
-        XCTAssertTrue(card.contains("EvidenceDecisions.receiptLine(decided)"),
+        XCTAssertTrue(card.contains("EvidenceDecisions.receiptLine(decided, l10n: l10n)"),
                       "and the line is OrbitKit's, from the answer the row carries")
         XCTAssertFalse(card.contains("ApprovalActions"), "a record has no answers left to offer")
         XCTAssertFalse(card.contains("confirmButton"),

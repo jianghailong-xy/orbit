@@ -45,27 +45,37 @@ public enum LaunchAtLoginStatus: Equatable, Sendable {
 /// Copy and presentation helpers for macOS Settings › This Mac › At login, which shows what of Orbit
 /// starts by itself when the user signs in: the background runner (read-only) and the Orbitd app (a switch).
 public enum LaunchAtLoginCopy {
-    public static let sectionTitle = "At login"
-    public static let runnerTitle = "Runner"
+    public static func sectionTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerLoginSection) }
+    public static let sectionTitle = sectionTitle(OrbitL10n(.en))
+    public static func runnerTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.projectFactRunner) }
+    public static let runnerTitle = runnerTitle(OrbitL10n(.en))
     /// The runner's LaunchAgent has RunAtLoad, and Stop only unloads it, so an installed runner starts at every login.
-    public static let runnerAlways = "Always"
-    public static let runnerAlwaysHint = "Starts on its own while this Mac is connected. Agents run even when Orbitd is closed."
-    public static let runnerNotConnected = "Not connected"
-    public static let runnerNotConnectedHint = "Connect this Mac to run agents here."
-    public static let toggleTitle = "Open Orbitd at login"
+    public static func runnerAlways(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerLoginAlways) }
+    public static let runnerAlways = runnerAlways(OrbitL10n(.en))
+    public static func runnerAlwaysHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerLoginAlwaysHint) }
+    public static let runnerAlwaysHint = runnerAlwaysHint(OrbitL10n(.en))
+    public static func runnerNotConnected(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerLoginNotConnected) }
+    public static let runnerNotConnected = runnerNotConnected(OrbitL10n(.en))
+    public static func runnerNotConnectedHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerLoginNotConnectedHint) }
+    public static let runnerNotConnectedHint = runnerNotConnectedHint(OrbitL10n(.en))
+    public static func toggleTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerLoginOpen) }
+    public static let toggleTitle = toggleTitle(OrbitL10n(.en))
     public static let toggleIdentifier = "settings.launchAtLogin.toggle"
-    public static let toggleHint = "Open Orbitd automatically when you sign in to this Mac."
-    public static let requiresApprovalNotice =
-        "Allow Orbitd in System Settings › General › Login Items to finish turning this on."
-    public static let openLoginItems = "Open Login Items…"
-    public static let unavailableHint = "Available when running the installed Orbitd app."
+    public static func toggleHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerLoginOpenHint) }
+    public static let toggleHint = toggleHint(OrbitL10n(.en))
+    public static func requiresApprovalNotice(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerLoginNeedsApproval) }
+    public static let requiresApprovalNotice = requiresApprovalNotice(OrbitL10n(.en))
+    public static func openLoginItems(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerLoginOpenItems) }
+    public static let openLoginItems = openLoginItems(OrbitL10n(.en))
+    public static func unavailableHint(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerLoginUnavailable) }
+    public static let unavailableHint = unavailableHint(OrbitL10n(.en))
 
-    public static func failedMessage(enabling: Bool, reason: String) -> String {
-        let action = enabling ? "enable" : "disable"
+    public static func failedMessage(enabling: Bool, reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return "Couldn't \(action) launch at login."
+            return l10n.t(enabling ? OrbitL10n.Projects.runnerLoginEnableFailed : OrbitL10n.Projects.runnerLoginDisableFailed)
         }
-        return "Couldn't \(action) launch at login: \(trimmed)"
+        return l10n.t(enabling ? OrbitL10n.Projects.runnerLoginEnableFailedReason : OrbitL10n.Projects.runnerLoginDisableFailedReason,
+                      ["reason": .text(trimmed)])
     }
 }

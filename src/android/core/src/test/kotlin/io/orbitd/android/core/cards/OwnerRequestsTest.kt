@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import java.time.Instant
 import java.time.ZoneOffset
@@ -107,26 +109,37 @@ class OwnerRequestsTest {
         assertEquals("Applied: mini Max Concurrent 4 → 6", OwnerRequests.outcomeLine(done.copy(answer = null), "mini"))
     }
 
-    /** The card's strings are the web card's: lib/ownerRequests.ts CHANGE_COPY, read from the source. */
-    @Test fun theChangeCardsWordsEqualTheWebCards() {
-        val source = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.map { java.io.File(it, "src/web/src/lib/ownerRequests.ts") }
-            .first { it.exists() }.readText()
-        val block = source.substringAfter("export const CHANGE_COPY = {").substringBefore("} as const;")
-        fun literal(key: String) = Regex("""\b$key: '([^']*)'""").find(block)!!.groupValues[1]
-        fun template(key: String) = Regex("""\b$key: \([^)]*\) => `([^`]*)`""").find(block)!!.groupValues[1]
-        fun fill(text: String, vararg values: Pair<String, Any>) = values.fold(text) { acc, (name, v) -> acc.replace("\${$name}", v.toString()) }
-        assertEquals(literal("tag"), ChangeCopy.tag)
-        assertEquals(literal("primary"), ChangeCopy.primary)
-        assertEquals(literal("numberLabel"), ChangeCopy.numberLabel)
-        assertEquals(fill(template("setting"), "runner" to "mini"), ChangeCopy.setting("mini"))
-        assertEquals(fill(template("runningNow"), "n" to 3), ChangeCopy.runningNow(3))
-        assertEquals(fill(template("wasWhenAsked"), "before" to 4), ChangeCopy.wasWhenAsked(4))
-        assertEquals(fill(template("lowering"), "n" to 2), ChangeCopy.lowering(2))
-        assertEquals(fill(template("raising"), "n" to 8), ChangeCopy.raising(8))
-        val applied = Regex("""applied: \([^)]*\) =>\s*`(.*)`,""").find(block)!!.groupValues[1]
-        assertEquals("Applied: \${runner} Max Concurrent \${from} → \${to}\${to !== requested ? ` (asked for \${requested})` : ''}", applied)
+    /** The card draws the web card's catalog keys (lib/ownerRequests.ts `changeCopy`), in the same English as before the catalog. */
+    @Test fun theChangeCardDrawsTheWebCardsKeys() {
+        val root = generateSequence(java.io.File("").absoluteFile) { it.parentFile }.first { java.io.File(it, "src/web/src/lib/ownerRequests.ts").exists() }
+        val web = java.io.File(root, "src/web/src/lib/ownerRequests.ts").readText()
+        val native = java.io.File(root, "src/android/core/src/main/kotlin/io/orbitd/android/core/cards/OwnerRequests.kt").readText()
+        val sharedKeys = listOf("ownerRequestTagSetting", "ownerRequestApply", "ownerRequestChangeSetting", "ownerRequestChangeRunning",
+            "ownerRequestChangeWas", "ownerRequestChangeLowering", "ownerRequestChangeRaising", "ownerRequestChangeApplied", "ownerRequestChangeAppliedOther")
+        sharedKeys.forEach { key ->
+            assertTrue("the web card no longer draws $key", web.contains("'sessions.$key'"))
+            assertTrue("this card no longer draws $key", native.contains("Sessions.$key"))
+        }
+        assertEquals("mini · Max Concurrent", ChangeCopy.setting("mini"))
+        assertEquals("3 running now", ChangeCopy.runningNow(3))
+        assertEquals("Was 4 when asked.", ChangeCopy.wasWhenAsked(4))
+        assertEquals("Nothing running stops. New sessions wait until fewer than 2 run.", ChangeCopy.lowering(2))
+        assertEquals("Up to 8 sessions can run at once on this machine.", ChangeCopy.raising(8))
         assertEquals("Applied: mini Max Concurrent 4 → 6", ChangeCopy.applied("mini", 4, 6, 6))
         assertEquals("Applied: mini Max Concurrent 4 → 5 (asked for 6)", ChangeCopy.applied("mini", 4, 5, 6))
+    }
+
+    /** The card's own words in the owner's language; what goes to the agent stays English. */
+    @Test fun theCardSpeaksChinese() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        assertEquals("发送回答", OwnerRequests.primary("DECISION", zh))
+        assertEquals("2 分钟前提出 · 3 天后过期", OwnerRequests.askedLine(secret, now, zh))
+        assertEquals("运行器 mini，环境变量 STRIPE_API_KEY", OwnerRequests.destination(secret.secretSpec!!, "mini", zh))
+        val declined = secret.copy(state = "DECLINED", resolutionNote = "No", resolvedByUserId = "u", resolvedClient = "web")
+        assertEquals("已拒绝：“No”", OwnerRequests.outcomeLine(declined, "mini", zh))
+        assertEquals("由你处理 · 来自 " + zh.t(io.orbitd.android.core.i18n.generated.Sessions.ownerRequestDeviceWeb), OwnerRequests.byLine(declined, now, ZoneOffset.UTC, zh))
+        assertTrue(OwnerRequests.chatContext(secret).startsWith("The owner pressed Chat about this"))
+        assertEquals("Not now", OwnerRequests.notNow)
     }
 
     /** The web's `ownerRequestChatContext`, word for word. */
@@ -175,12 +188,31 @@ class OwnerRequestsTest {
         assertFalse(OwnerRequests.removalToTell(OwnerRequestSecretGrant("REMOVED", endReason = "REVOKED")))
     }
 
-    @Test fun eachRequestGoesAfterTheLastRowStampedBeforeIt() {
-        val rows = listOf("2026-11-10T07:00:00Z", null, "2026-11-10T07:59:00Z", "2026-11-10T08:01:00Z")
+    @Test fun eachRequestIsPlacedStrictlyByServerMarkerAfterSeq() {
+        val rowSeqs = listOf(10L, 20L, 30L)
         val early = secret.copy(id = "a", createdAt = "2026-11-10T06:00:00Z")
-        val placed = OwnerRequests.place(rows, listOf(early, secret))
+        val markers = listOf(
+            io.orbitd.android.core.realtime.TimelineMarker(
+                id = "owner_request:a",
+                kind = io.orbitd.android.core.realtime.TimelineMarkerKind.OWNER_REQUEST,
+                afterSeq = io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head,
+                at = early.createdAt,
+                refId = "a",
+            ),
+            io.orbitd.android.core.realtime.TimelineMarker(
+                id = "owner_request:${secret.id}",
+                kind = io.orbitd.android.core.realtime.TimelineMarkerKind.OWNER_REQUEST,
+                afterSeq = io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(10L),
+                at = secret.createdAt,
+                refId = secret.id,
+            ),
+        )
+        val placed = OwnerRequests.place(rowSeqs, markers, listOf(early, secret), hasOlder = false)
         assertEquals(listOf(early), placed[-1])
-        assertEquals("filed at 07:58, after the 07:00 row and before the 07:59 one", listOf(secret), placed[0])
+        assertEquals("placed strictly by server afterSeq=10", listOf(secret), placed[0])
+        val paged = OwnerRequests.place(rowSeqs, markers, listOf(early, secret), hasOlder = true)
+        assertNull("head marker suppressed when older pages remain", paged[-1])
+        assertEquals(listOf(secret), paged[0])
         // A deadline in two hours leaves only the hour.
         assertEquals(listOf("In 1 hour"), OwnerRequests.snoozeChoices(secret.copy(expiresAt = "2026-11-10T10:00:00Z"), now).map { it.label })
         assertEquals(3, OwnerRequests.snoozeChoices(secret, now).size)
@@ -215,5 +247,93 @@ class OwnerRequestsTest {
         assertEquals("34uabc", OwnerRequests.resolutionTurnRequestId(turn("Orbit owner request 34uabc (MANUAL_STEP) ended DONE: the owner did what was asked.")))
         assertNull(OwnerRequests.resolutionTurnRequestId("Orbit owner request 34uabc (SECRET) ended DONE: looks wrong to me"))
         assertNull(OwnerRequests.resolutionTurnRequestId(null))
+    }
+
+    @Test fun localizedDisplayTitleForSystemKinds() {
+        val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+
+        val settingsOne = OwnerRequest(
+            id = "1", kind = OwnerRequests.SETTINGS_CHANGE, state = "PENDING", title = "Change 1 setting?",
+            payload = kotlinx.serialization.json.buildJsonObject {
+                put("changes", kotlinx.serialization.json.buildJsonArray {
+                    add(kotlinx.serialization.json.buildJsonObject { put("key", kotlinx.serialization.json.JsonPrimitive("theme")) })
+                })
+            },
+            createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Change 1 setting?", OwnerRequests.displayTitle(settingsOne, en))
+        assertEquals("更改 1 项设置？", OwnerRequests.displayTitle(settingsOne, zh))
+
+        val settingsMany = settingsOne.copy(
+            id = "2", title = "Change 2 settings?",
+            payload = kotlinx.serialization.json.buildJsonObject {
+                put("changes", kotlinx.serialization.json.buildJsonArray {
+                    add(kotlinx.serialization.json.buildJsonObject { put("key", kotlinx.serialization.json.JsonPrimitive("theme")) })
+                    add(kotlinx.serialization.json.buildJsonObject { put("key", kotlinx.serialization.json.JsonPrimitive("recaps")) })
+                })
+            },
+        )
+        assertEquals("Change 2 settings?", OwnerRequests.displayTitle(settingsMany, en))
+        assertEquals("更改 2 项设置？", OwnerRequests.displayTitle(settingsMany, zh))
+
+        val signIn = OwnerRequest(
+            id = "3", kind = OwnerRequests.BROWSER_SIGN_IN, state = "PENDING", title = "Sign in to github.com",
+            browserSite = "github.com", createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Sign in to github.com", OwnerRequests.displayTitle(signIn, en))
+        assertEquals("登录 github.com", OwnerRequests.displayTitle(signIn, zh))
+
+        val wiki = OwnerRequest(
+            id = "4", kind = OwnerRequests.WIKI_CREATE, state = "PENDING", title = "Create a wiki for lfs-builder?",
+            repoUrlNorm = "github.com/acme/lfs-builder", createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Create a wiki for lfs-builder?", OwnerRequests.displayTitle(wiki, en))
+        assertEquals("要为 lfs-builder 创建 Wiki 吗？", OwnerRequests.displayTitle(wiki, zh))
+
+        val git = OwnerRequest(
+            id = "5", kind = OwnerRequests.GIT_IDENTITY, state = "PENDING", title = "Git on build-box needs a name and email for orbit",
+            payload = kotlinx.serialization.json.buildJsonObject {
+                put("runnerName", kotlinx.serialization.json.JsonPrimitive("build-box"))
+                put("root", kotlinx.serialization.json.JsonPrimitive("/root/orbit"))
+            },
+            createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Git on build-box needs a name and email for orbit", OwnerRequests.displayTitle(git, en))
+        assertEquals("build-box 上的 Git 需要为 orbit 设置姓名和邮箱", OwnerRequests.displayTitle(git, zh))
+
+        val reopen = OwnerRequest(
+            id = "6", kind = OwnerRequests.PROJECT_REOPEN, state = "PENDING", title = "Reopen project “Language switching”?",
+            payload = kotlinx.serialization.json.buildJsonObject {
+                put("projectId", kotlinx.serialization.json.JsonPrimitive("p1"))
+                put("projectTitle", kotlinx.serialization.json.JsonPrimitive("Language switching"))
+            },
+            createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Reopen project “Language switching”?", OwnerRequests.displayTitle(reopen, en))
+        assertEquals("要重新打开项目“Language switching”吗？", OwnerRequests.displayTitle(reopen, zh))
+
+        val reopenLegacy = reopen.copy(
+            id = "6b", title = "Reopen project “Legacy”?",
+            payload = kotlinx.serialization.json.buildJsonObject { put("projectId", kotlinx.serialization.json.JsonPrimitive("p1")) },
+        )
+        assertEquals("要重新打开项目“Legacy”吗？", OwnerRequests.displayTitle(reopenLegacy, zh))
+
+        val landing = OwnerRequest(
+            id = "7", kind = OwnerRequests.LANDING_POLICY_CHANGE, state = "PENDING", title = "Update landing policy for “Language switching”?",
+            payload = kotlinx.serialization.json.buildJsonObject {
+                put("projectId", kotlinx.serialization.json.JsonPrimitive("p1"))
+                put("projectTitle", kotlinx.serialization.json.JsonPrimitive("Language switching"))
+            },
+            createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Update landing policy for “Language switching”?", OwnerRequests.displayTitle(landing, en))
+        assertEquals("要更新“Language switching”的合入策略吗？", OwnerRequests.displayTitle(landing, zh))
+
+        val decision = OwnerRequest(
+            id = "8", kind = OwnerRequests.DECISION, state = "PENDING", title = "Pick a database",
+            createdAt = "2026-12-21T00:00:00Z",
+        )
+        assertEquals("Pick a database", OwnerRequests.displayTitle(decision, zh))
     }
 }

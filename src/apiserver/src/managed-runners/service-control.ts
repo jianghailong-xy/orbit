@@ -1,0 +1,568 @@
+import {
+  BadRequestException,
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import type { ManagedSandboxRoute, ManagedService } from '@prisma/client';
+import { toUuid } from '@orbit/shared';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+
+import { PrismaService } from '../prisma/prisma.service';
+import type { OwnerRequestsService, OwnerRequestView } from '../owner-requests/owner-requests.service';
+import { ownerSecretValueError } from '../owner-requests/owner-secrets.service';
+import {
+  checkedPublicPreviewMinutes,
+  PREVIEW_PUBLIC_OFF,
+  PUBLIC_PREVIEW_MAX_MINUTES,
+  publicPreviewActive,
+  publicPreviewsEnabled,
+} from './sandbox-preview';
+import {
+  canonicalServiceCreateTarget,
+  canonicalServiceDeployTarget,
+  claimServiceApproval,
+  normalizeServiceSource,
+  refuseServiceWriteInMode,
+  SERVICE_CREATE_APPROVAL_TOOL_NAME,
+  SERVICE_DELETE_APPROVAL_TOOL_NAME,
+  SERVICE_DEPLOY_APPROVAL_TOOL_NAME,
+  SERVICE_RESTART_APPROVAL_TOOL_NAME,
+  SERVICE_SESSION_REFUSED,
+  SERVICE_START_APPROVAL_TOOL_NAME,
+  SERVICE_STOP_APPROVAL_TOOL_NAME,
+  SERVICES_UNAVAILABLE,
+} from './service-approval';
+import {
+  type ServiceLifecycle,
+  type ServiceLogsOptions,
+  type ServiceLogsResult,
+} from './service-lifecycle';
+import type { ServiceSecretMetadata, ServiceSecretStatus } from './service-secret-store';
+import { SERVICE_LIFECYCLE } from './service-sweep';
+
+export {
+  SERVICE_APPROVAL_REQUIRED,
+  SERVICE_REFUSED_IN_MODE,
+  SERVICE_SESSION_REFUSED,
+  SERVICES_UNAVAILABLE,
+} from './service-approval';
+
+/**
+ * Answers 404 while hosted services are off or unavailable in this process
+ * (docs/cloud-services-design.md §5), before any credential is read.
+ */
+
+export class ServiceCreateDto {
+  @IsString() @MaxLength(63) name!: string;
+  @IsOptional() @IsString() @MaxLength(500) purpose?: string;
+  @IsObject() from!: { sandboxId?: string; image?: string };
+  @IsString() @MaxLength(4096) command!: string;
+  @IsInt() @Min(1024) @Max(65535) port!: number;
+  @IsOptional() @IsNumber() cpu?: number;
+  @IsOptional() @IsString() @MaxLength(256) healthPath?: string;
+  @IsOptional() @IsIn(['owner', 'public']) visibility?: 'owner' | 'public';
+  @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(16) @IsString({ each: true }) requiredSecrets?: string[];
+  /** Approval card id for runner-authenticated calls (always required). */
+  @IsOptional() @IsString() approvalId?: string;
+}
+
+export class ServiceDeployDto {
+  @IsObject() from!: { sandboxId?: string; image?: string };
+  @IsOptional() @IsString() @MaxLength(4096) command?: string;
+  @IsOptional() @IsString() @MaxLength(256) healthPath?: string | null;
+  @IsOptional() @IsString() approvalId?: string;
+}
+
+export class ServiceActionApprovalDto {
+  @IsOptional() @IsString() approvalId?: string;
+}
+
+export class ServiceSecretRequestDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(8) @IsString({ each: true }) names!: string[];
+  @IsString() @MaxLength(2000) why!: string;
+}
+
+export class ServicePutSecretDto {
+  @IsString() value!: string;
+}
+
+export class ServiceVisibilityDto {
+  @IsIn(['owner', 'public']) visibility!: 'owner' | 'public';
+  @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
+}
+
+export interface ServiceCaller {
+  accountId: string;
+  /** The calling runner; null at the owner's web door. */
+  runnerId: string | null;
+  /** `X-Orbit-Session-Id` header on runner routes. */
+  sessionHeader?: string;
+}
+
+export interface ServiceView {
+  id: string;
+  name: string;
+  purpose: string | null;
+  state: ManagedService['state'];
+  url: string | null;
+  port: number;
+  visibility: 'owner' | 'public';
+  publicUntil: string | null;
+  pendingPublicApproval: boolean;
+  sourceKind: ManagedService['sourceKind'];
+  sourceSandboxId: string | null;
+  imageRef: string | null;
+  imageDigest: string | null;
+  command: string;
+  healthPath: string | null;
+  cpuMillis: number;
+  memoryMiB: number;
+  diskGiB: number;
+  requiredSecrets: string[];
+  /** Write-only secret status: names and set/missing only, never values. */
+  secrets: ServiceSecretStatus[];
+  currentReleaseId: string | null;
+  crashCount: number;
+  stopReason: ManagedService['stopReason'];
+  failure: string | null;
+  createdBySessionId: string | null;
+  runStartedAt: string | null;
+  lastHealthyAt: string | null;
+  stoppedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Set when visibility: 'public' filed an owner confirmation card. */
+  publicApprovalRequestId?: string;
+}
+
+export interface ServiceSecretRequestReceipt {
+  requestId: string;
+  state: string;
+  serviceId: string;
+  names: string[];
+  secrets: ServiceSecretStatus[];
+}
+
+export interface ServiceLogsQuery {
+  offset?: string;
+  tail?: string;
+  tailBytes?: string;
+  limit?: string;
+}
+
+@Injectable()
+export class ServiceControl {
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(SERVICE_LIFECYCLE) private readonly lifecycle: ServiceLifecycle | null,
+  ) {}
+
+  get available(): boolean {
+    return this.lifecycle?.enabled === true;
+  }
+
+  private requireLifecycle(): ServiceLifecycle {
+    if (!this.lifecycle?.enabled) {
+      throw new NotFoundException({ code: SERVICES_UNAVAILABLE, message: 'This Orbit server has no hosted services.' });
+    }
+    return this.lifecycle;
+  }
+
+  private async callingSession(caller: ServiceCaller): Promise<{
+    id: string;
+    permissionMode: string | null;
+    actualPermissionMode: string | null;
+    owner: { preferences: unknown };
+  } | null> {
+    const named = caller.sessionHeader?.trim();
+    if (!named) return null;
+    const refused = () =>
+      new ForbiddenException({
+        code: SERVICE_SESSION_REFUSED,
+        message: 'X-Orbit-Session-Id names no live session of this account that this runner hosts.',
+      });
+    if (!caller.runnerId) throw refused();
+    let id: string;
+    try {
+      id = toUuid(named);
+    } catch {
+      throw refused();
+    }
+    const session = await this.prisma.session.findFirst({
+      where: { id, ownerId: caller.accountId, assignedRunnerId: caller.runnerId, deletedAt: null, completedAt: null },
+      select: { id: true, permissionMode: true, actualPermissionMode: true, owner: { select: { preferences: true } } },
+    });
+    if (!session) throw refused();
+    return session;
+  }
+
+  private async requireRunnerSession(caller: ServiceCaller) {
+    const session = await this.callingSession(caller);
+    if (!session) {
+      throw new ForbiddenException({
+        code: SERVICE_SESSION_REFUSED,
+        message: 'Hosted service writes through a runner require a live X-Orbit-Session-Id.',
+      });
+    }
+    return session;
+  }
+
+  async create(
+    caller: ServiceCaller,
+    dto: ServiceCreateDto,
+    options: { ownerDirectPublic?: boolean; ownerRequests?: OwnerRequestsService } = {},
+  ): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    let sessionId: string | undefined;
+    const raw: Record<string, unknown> = {
+      name: dto.name,
+      purpose: dto.purpose,
+      from: dto.from,
+      command: dto.command,
+      port: dto.port,
+      cpu: dto.cpu,
+      healthPath: dto.healthPath,
+      visibility: dto.visibility,
+      publicMinutes: dto.publicMinutes,
+      requiredSecrets: dto.requiredSecrets,
+    };
+    const canonical = canonicalServiceCreateTarget(raw);
+
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      refuseServiceWriteInMode(session, session.owner, 'be created');
+      await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_CREATE_APPROVAL_TOOL_NAME, canonical);
+      sessionId = session.id;
+    }
+
+    const row = await lifecycle.create(
+      { accountId: caller.accountId, sessionId },
+      {
+        name: canonical.name,
+        purpose: canonical.purpose ?? undefined,
+        from: canonical.from,
+        command: canonical.command,
+        port: canonical.port,
+        cpuMillis: Math.round(canonical.cpu * 1000),
+        healthPath: canonical.healthPath,
+        requiredSecrets: canonical.requiredSecrets,
+        visibility: canonical.visibility === 'public' ? 'PUBLIC' : 'OWNER',
+        // Runner routes NEVER write PUBLIC directly: ownerDirectPublic is allowed only on the owner LOGIN door.
+        ownerDirectPublic: caller.runnerId === null && Boolean(options.ownerDirectPublic),
+        publicMinutes: canonical.publicMinutes ?? undefined,
+      },
+    );
+
+    const view = await this.viewFor(row);
+    if (caller.runnerId !== null && canonical.visibility === 'public' && view.pendingPublicApproval && sessionId && options.ownerRequests) {
+      const route = await this.prisma.managedSandboxRoute.findUnique({ where: { serviceId: row.id }, select: { id: true } });
+      if (route) {
+        const card = await options.ownerRequests.requestPublicPreview(
+          caller.accountId, sessionId, route.id, canonical.publicMinutes ?? undefined,
+        );
+        return { ...view, publicApprovalRequestId: card.id };
+      }
+    }
+    return view;
+  }
+
+  async list(caller: ServiceCaller): Promise<ServiceView[]> {
+    const lifecycle = this.requireLifecycle();
+    if (caller.runnerId !== null) await this.callingSession(caller);
+    const rows = await this.prisma.managedService.findMany({
+      where: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
+      include: { routes: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return Promise.all(rows.map((row) => this.buildView(row, row.routes[0] ?? null)));
+  }
+
+  async get(caller: ServiceCaller, id: string): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    if (caller.runnerId !== null) await this.callingSession(caller);
+    const row = await this.prisma.managedService.findFirst({
+      where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
+      include: { routes: true },
+    });
+    if (!row) throw new NotFoundException('Hosted service not found.');
+    return this.buildView(row, row.routes[0] ?? null);
+  }
+
+  async logs(caller: ServiceCaller, id: string, query: ServiceLogsQuery): Promise<ServiceLogsResult> {
+    const lifecycle = this.requireLifecycle();
+    if (caller.runnerId !== null) await this.callingSession(caller);
+    const opts = parseLogsQuery(query);
+    return lifecycle.logs({ accountId: caller.accountId }, id, opts);
+  }
+
+  async deploy(caller: ServiceCaller, id: string, dto: ServiceDeployDto): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    let sessionId: string | undefined;
+    const raw: Record<string, unknown> = { from: dto.from, command: dto.command, healthPath: dto.healthPath };
+    const canonical = canonicalServiceDeployTarget(id, raw);
+
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      const gate = refuseServiceWriteInMode(session, session.owner, 'be deployed');
+      if (gate.decision === 'CARD') {
+        await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_DEPLOY_APPROVAL_TOOL_NAME, canonical);
+      }
+      sessionId = session.id;
+    }
+
+    const row = await lifecycle.deploy({ accountId: caller.accountId, sessionId }, id, {
+      from: normalizeServiceSource(dto.from),
+      command: dto.command,
+      healthPath: dto.healthPath,
+    });
+    return this.viewFor(row);
+  }
+
+  async restart(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    let sessionId: string | undefined;
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      const gate = refuseServiceWriteInMode(session, session.owner, 'be restarted');
+      if (gate.decision === 'CARD') {
+        await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_RESTART_APPROVAL_TOOL_NAME, { serviceId: id });
+      }
+      sessionId = session.id;
+    }
+    const row = await lifecycle.restart({ accountId: caller.accountId, sessionId }, id);
+    return this.viewFor(row);
+  }
+
+  async stop(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    let sessionId: string | undefined;
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      const gate = refuseServiceWriteInMode(session, session.owner, 'be stopped');
+      if (gate.decision === 'CARD') {
+        await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_STOP_APPROVAL_TOOL_NAME, { serviceId: id });
+      }
+      sessionId = session.id;
+    }
+    const row = await lifecycle.stop({ accountId: caller.accountId, sessionId }, id, caller.runnerId ? 'AGENT' : 'OWNER');
+    return this.viewFor(row);
+  }
+
+  async start(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    let sessionId: string | undefined;
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      const gate = refuseServiceWriteInMode(session, session.owner, 'be started');
+      if (gate.decision === 'CARD') {
+        await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_START_APPROVAL_TOOL_NAME, { serviceId: id });
+      }
+      sessionId = session.id;
+    }
+    const row = await lifecycle.startService({ accountId: caller.accountId, sessionId }, id);
+    return this.viewFor(row);
+  }
+
+  async delete(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    let sessionId: string | undefined;
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      refuseServiceWriteInMode(session, session.owner, 'be deleted');
+      await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_DELETE_APPROVAL_TOOL_NAME, { serviceId: id });
+      sessionId = session.id;
+    }
+    const row = await lifecycle.delete({ accountId: caller.accountId, sessionId }, id, caller.runnerId ? 'AGENT' : 'OWNER');
+    return this.viewFor(row);
+  }
+
+  async requestSecrets(
+    caller: ServiceCaller,
+    id: string,
+    dto: ServiceSecretRequestDto,
+    ownerRequests: OwnerRequestsService,
+  ): Promise<ServiceSecretRequestReceipt> {
+    const lifecycle = this.requireLifecycle();
+    const session = await this.requireRunnerSession(caller);
+    refuseServiceWriteInMode(session, session.owner, 'request secrets');
+    const row = await this.prisma.managedService.findFirst({
+      where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
+      select: { id: true, name: true, requiredSecrets: true },
+    });
+    if (!row) throw new NotFoundException('Hosted service not found.');
+    const card: OwnerRequestView = await ownerRequests.requestServiceSecrets(
+      caller.accountId, session.id, { id: row.id, name: row.name }, dto.names, dto.why,
+    );
+    const names = [...new Set(dto.names.map((n) => n.trim()))];
+    const allNames = [...new Set([...row.requiredSecrets, ...names])];
+    const secrets = await lifecycle.secrets.secretStatuses({
+      serviceId: row.id, ownerId: caller.accountId, requiredNames: allNames,
+    });
+    return {
+      requestId: card.id,
+      state: card.state,
+      serviceId: row.id,
+      names,
+      secrets,
+    };
+  }
+
+  // ---- Owner-only secret management & visibility toggle --------------------------------------------------------
+
+  async listSecrets(caller: ServiceCaller, id: string): Promise<ServiceSecretMetadata[]> {
+    const lifecycle = this.requireLifecycle();
+    const row = await this.prisma.managedService.findFirst({
+      where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
+      select: { id: true },
+    });
+    if (!row) throw new NotFoundException('Hosted service not found.');
+    return lifecycle.secrets.listSecrets({ serviceId: row.id, ownerId: caller.accountId });
+  }
+
+  async putSecret(caller: ServiceCaller, id: string, name: string, value: string): Promise<ServiceSecretMetadata> {
+    const lifecycle = this.requireLifecycle();
+    const invalid = ownerSecretValueError(value);
+    if (invalid) throw new BadRequestException(invalid);
+    const row = await this.prisma.managedService.findFirst({
+      where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
+      select: { id: true },
+    });
+    if (!row) throw new NotFoundException('Hosted service not found.');
+    return lifecycle.secrets.putSecret({ serviceId: row.id, ownerId: caller.accountId, name, plaintext: value });
+  }
+
+  async deleteSecret(caller: ServiceCaller, id: string, name: string): Promise<{ deleted: boolean }> {
+    const lifecycle = this.requireLifecycle();
+    const row = await this.prisma.managedService.findFirst({
+      where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
+      select: { id: true },
+    });
+    if (!row) throw new NotFoundException('Hosted service not found.');
+    return lifecycle.secrets.deleteSecret({ serviceId: row.id, ownerId: caller.accountId, name });
+  }
+
+  async setVisibility(caller: ServiceCaller, id: string, dto: ServiceVisibilityDto): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    const row = await this.prisma.managedService.findFirst({
+      where: { id, accountId: caller.accountId, deploymentId: lifecycle.deploymentId, deletedAt: null, state: { not: 'DELETED' } },
+      include: { routes: true },
+    });
+    if (!row) throw new NotFoundException('Hosted service not found.');
+    const route = row.routes[0];
+    if (!route || route.revokedAt) throw new NotFoundException('Hosted service route not found.');
+    if (dto.visibility === 'public') {
+      if (!(await publicPreviewsEnabled(this.prisma))) {
+        throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews and services are off on this Orbit server.' });
+      }
+      const minutes = checkedPublicPreviewMinutes(dto.publicMinutes);
+      const publicUntil = new Date(lifecycle.now().getTime() + minutes * 60_000);
+      const updated = await this.prisma.managedSandboxRoute.update({
+        where: { id: route.id },
+        data: { visibility: 'PUBLIC', publicUntil, pendingPublicApproval: false },
+      });
+      return this.buildView(row, updated);
+    }
+    const updated = await this.prisma.managedSandboxRoute.update({
+      where: { id: route.id },
+      data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
+    });
+    return this.buildView(row, updated);
+  }
+
+  private async viewFor(row: ManagedService): Promise<ServiceView> {
+    const route = await this.prisma.managedSandboxRoute.findUnique({ where: { serviceId: row.id } });
+    return this.buildView(row, route);
+  }
+
+  private async buildView(row: ManagedService, route: ManagedSandboxRoute | null): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    const stored = await lifecycle.secrets.listSecrets({ serviceId: row.id, ownerId: row.accountId });
+    const present = new Set(stored.map((s) => s.name));
+    const names = [...new Set([...row.requiredSecrets, ...stored.map((s) => s.name)])].sort();
+    const secrets: ServiceSecretStatus[] = names.map((name) => ({ name, set: present.has(name) }));
+    const now = lifecycle.now();
+    const isPublic = route ? publicPreviewActive(route, now) : false;
+    return {
+      id: row.id,
+      name: row.name,
+      purpose: row.purpose,
+      state: row.state,
+      url: route ? `https://${route.host}` : null,
+      port: row.port,
+      visibility: isPublic ? 'public' : 'owner',
+      publicUntil: isPublic && route?.publicUntil ? route.publicUntil.toISOString() : null,
+      pendingPublicApproval: route?.pendingPublicApproval ?? false,
+      sourceKind: row.sourceKind,
+      sourceSandboxId: row.sourceSandboxId,
+      imageRef: row.imageRef,
+      imageDigest: row.imageDigest,
+      command: row.command,
+      healthPath: row.healthPath,
+      cpuMillis: row.cpu,
+      memoryMiB: row.memoryMiB,
+      diskGiB: row.diskGiB,
+      requiredSecrets: row.requiredSecrets,
+      secrets,
+      currentReleaseId: row.currentReleaseId,
+      crashCount: row.crashCount,
+      stopReason: row.stopReason,
+      failure: row.failure,
+      createdBySessionId: row.createdBySessionId,
+      runStartedAt: row.runStartedAt?.toISOString() ?? null,
+      lastHealthyAt: row.lastHealthyAt?.toISOString() ?? null,
+      stoppedAt: row.stoppedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+}
+
+/**
+ * Answers 404 while hosted services are off or unavailable in this process
+ * (docs/cloud-services-design.md §5), before any credential is read.
+ */
+@Injectable()
+export class ServicesAvailableGuard implements CanActivate {
+  constructor(private readonly control: ServiceControl) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    if (this.control.available) return true;
+    const req = context.switchToHttp().getRequest<{ method?: string; url?: string }>();
+    throw new NotFoundException(`Cannot ${req.method ?? 'GET'} ${(req.url ?? '').split('?')[0]}`);
+  }
+}
+
+function parseLogsQuery(query: ServiceLogsQuery): ServiceLogsOptions {
+  const parseIntParam = (raw: string | undefined, name: string): number | undefined => {
+    if (raw === undefined || raw === '') return undefined;
+    if (!/^\d{1,12}$/.test(raw.trim())) throw new BadRequestException(`${name} must be a non-negative integer.`);
+    const n = Number(raw.trim());
+    if (!Number.isSafeInteger(n)) throw new BadRequestException(`${name} is out of range.`);
+    return n;
+  };
+  return {
+    offset: parseIntParam(query.offset, 'offset'),
+    tail: parseIntParam(query.tail, 'tail'),
+    tailBytes: parseIntParam(query.tailBytes, 'tailBytes'),
+    limit: parseIntParam(query.limit, 'limit'),
+  };
+}
