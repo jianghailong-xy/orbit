@@ -138,7 +138,7 @@ The profile values that matter (full JSON in the deployed file; the webhook hash
 | --- | --- |
 | `environmentId`, `clusterKey` | `orbit-ws03` |
 | `kubernetes.namespace` | `orbit-cloud` (since 2026-11-22; `orbit-managed` before) |
-| `kubernetes.context` / `apiServer` | `orbit-ws03-manager` / `https://10.66.0.3:6443` |
+| `kubernetes.context` / `apiServer` | `orbit-ws03-manager` / `https://10.66.0.2:6443` (since 2026-12-26, [below](#production-uses-hpcs-address-2026-12-26); `https://10.66.0.3:6443` before) |
 | `storage.className` / `capacity` | `runner-data-xfs` / `100Gi` |
 | `runner.serverUrl` / `maxConcurrent` / `tmpSizeLimit` | `https://orbitd.io` / 2 / `1Gi` |
 | `runner.resources.runner` | requests 250m CPU, 1 GiB; limits 2 CPU, 4 GiB (2026-11-16; before: requests = limits) |
@@ -480,7 +480,7 @@ of them sampled were not in the registry (404), so GC could remove old rollback 
   `10.66.0.1:5000/orbit-sandbox@sha256:5653ad48…1cc1d8`.
 - **The profile's `sandbox` section:** `context` with kubeconfig `kubeconfig-orbit-ws03-sandbox.json` (mode 0600,
   `/var/lib/orbit-cloud-runners/` in the container), context `orbit-ws03-sandbox-manager`, server
-  `https://10.66.0.3:6443`, namespace `orbit-cloud-sandboxes`, username
+  `https://10.66.0.3:6443` (`https://10.66.0.2:6443` since 2026-12-26), namespace `orbit-cloud-sandboxes`, username
   `system:serviceaccount:orbit-cloud-sandboxes:orbit-sandbox-manager`; `runtimeClass` `gvisor`; `storageClass`
   `sandbox-data-xfs`; `baseImage` and `defaultImage` as printed by `publish-sandbox-images.sh`; the four `/32`s;
   the thirteen probe targets above; resolvers `1.1.1.1` and `8.8.8.8`. No `clusterDns`: `kube-dns` is
@@ -912,6 +912,19 @@ applied from `orbit-ws03` with a manifest made from the live policy. `192.168.1.
 the move. No other NetworkPolicy in the cluster names an API server address. The Drive plugin's Pods kept their
 containers, and both nodes' rule sets hold the three addresses. Nothing listened on 6443 at the new addresses yet,
 so a connection to them was not proven.
+
+### Production uses HPC's address (2026-12-26)
+
+With the owner's approval, production's manager and sandbox manager have used `https://10.66.0.2:6443`, the k3s server
+on `hpc` over WireGuard, since 01:33 UTC. Four values changed together, because the apiserver refuses a kubeconfig whose
+`server` is not the profile's `apiServer`: `kubernetes.apiServer` and `sandbox.context.apiServer` in `profile.json`, and
+the `server` of `kubeconfig-orbit-ws03.json` and `kubeconfig-orbit-ws03-sandbox.json`. The release stayed `36b768d316`:
+only the apiserver was recreated (`docker compose up -d --wait --no-deps --no-build --force-recreate apiserver`), which
+answered 502 for about 24 s. No Prometheus target changed: none names the API server.
+
+To go back, while the forward on `.3` from `10.66.0.3:6443` still runs, copy the three
+`*.bak-20261226T013306Z-before-hpc-api` files in `data/managed-runners/` over the live ones and recreate the apiserver
+the same way.
 
 ## Monitoring (2026-12-03)
 
