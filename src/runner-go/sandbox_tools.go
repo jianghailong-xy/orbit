@@ -155,11 +155,11 @@ const sandboxMacosAdvice = "For macOS, create with kind macos (profile " + macos
 	"bg_run {sandbox} runs the command as bash -lc in /Users/orbit/work when it exists. macOS paths are POSIX absolute: " +
 	"orbit sandbox cp ID:/Users/orbit/work/out.txt ./out and orbit sandbox exec ID -w /Users/orbit/work. seed checkout clones the checkout into /Users/orbit/work. " +
 	"With no command, orbit sandbox exec ID opens an interactive login shell. " +
-	"orbit sandbox screenshot ID --out PATH captures the screen as a PNG, and orbit sandbox reset ID restores the clean machine, removing the checkout and installed programs. " +
+	"orbit sandbox screenshot ID --out PATH captures the screen as a PNG. Take one before you drive a new sandbox's desktop: it returns when the desktop is whole. orbit sandbox reset ID restores the clean machine, removing the checkout and installed programs. " +
 	"macOS takes no mount, wake or adb, and stopping it discards it."
 
 // sandboxMacosGuide is the same macOS facts, short enough for the sandbox guide topic's graded-answer budget.
-const sandboxMacosGuide = "macOS: kind macos, profile macos26-dev. bg_run {sandbox} runs bash -lc in /Users/orbit/work. exec with no command is a login shell. POSIX cp paths. No mount, wake or adb."
+const sandboxMacosGuide = "macOS: kind macos, profile macos26-dev. bg_run {sandbox} runs bash -lc in /Users/orbit/work. exec with no command is a login shell. Before driving a new sandbox's desktop, take a screenshot: it returns when the desktop is whole. POSIX cp paths. No mount, wake or adb."
 
 // sandboxPurposeMax is the longest purpose the server keeps, in characters.
 const sandboxPurposeMax = 200

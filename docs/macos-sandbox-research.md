@@ -279,7 +279,7 @@ about 0.5 s of CPU per 100 MiB, and 78 MB of memory.
 | IPv6 `2606:4700:4700::1111` | no route | no route |
 
 - 192.168.64.1 did not answer the host before the VM started, because the NAT creates it; in the filter runs that address is the filter's own gateway.
-- **169.254.169.254:** macOS treats 169.254/16 as on-link and asks for it by ARP, which the filter does not answer, so an ordinary connect timed out. With a guest route
+- **169.254.169.254:** macOS treats 169.254/16 as on-link and asks for it by ARP, which the filter did not answer then, so an ordinary connect timed out. (Since 2026-12-26 it answers for this one address; see below.) With a guest route
   sending it to the gateway, the filter refused it on ports 80 and 443 (`bgj_1c3a99ae6805`).
 - A refused target gets a TCP reset, or "port unreachable" for UDP, in about 1 ms, and a line in the filter's log.
 
@@ -455,7 +455,7 @@ Two defects kept this from working before, each fixed with a test:
 
 ### Screenshot-after-restore results and the new image (2026-12-26, one VM)
 
-The `bgj_a1ce8fa6eb29` failure **was not reproduced in this task**. Forty-three restored guests took screenshots without it. The original Mac's load average of about 100 was not recreated; these runs had one-minute load averages around 1.4–5.0.
+The `bgj_a1ce8fa6eb29` failure did not appear in this task's forty-three restored guests. **It is real and came back later the same day**, once, on the next image; the next section has the record. The original Mac's load average of about 100 was not recreated; these runs had one-minute load averages around 1.4–5.0.
 
 | Restored guest and clock condition | Result |
 | --- | --- |
@@ -471,7 +471,7 @@ Six of the 20 valid acceptance PNGs—creates 1, 9, 10, 11, 14 and 20—were abo
 
 The dialog in every inspected comparison and timeline frame is macOS's Local Network privacy prompt: **Allow “orbit-mac-agent” to find devices on local networks?**, with **Don't Allow** and **Allow**. `Host.Create` runs the agent's `check-network` TCP/UDP probes before the screenshot, which opens this prompt in the current image.
 
-One same-VM timeline (`bgj_1535b10a6018`) measured black-wallpaper frames at 2.071, 2.445 and 2.931 seconds after create; at 4.203 seconds the wallpaper was still black and the Dock was no longer drawn; at 8.919 seconds the full wallpaper and Dock were present. Thus a screenshot in roughly the first nine seconds after create can be incomplete. This is one timeline, not an upper bound, and its cause is unknown. It is separate from the original exit-1 failure and is tracked by [the desktop-redraw follow-up task](orbit-task:35L8IoaUsLEG0yn9wHDjy); no redraw fix is in this change.
+One same-VM timeline (`bgj_1535b10a6018`) measured black-wallpaper frames at 2.071, 2.445 and 2.931 seconds after create; at 4.203 seconds the wallpaper was still black and the Dock was no longer drawn; at 8.919 seconds the full wallpaper and Dock were present. Thus a screenshot in roughly the first nine seconds after create can be incomplete. This is one timeline, not an upper bound. It is separate from the original exit-1 failure; the next section has its cause and what was done about it.
 
 Since no screenshot failed, there was no evidence for a display-sleep, agent or create-order change. No retry or wake workaround was added; the original cause remains unknown. Commit `597f789296` does fix its missing diagnostic: the agent's error now contains `screencapture`'s own stderr, and the host preserves the guest's stderr tail. `TestScreenshotReportsCaptureError` and `TestTartExec` show that text reaching the client (`bgj_b2dae8e65509`).
 
@@ -482,6 +482,109 @@ Its clean state is `orbit-screenshot-58fa-clean` (instance `9afe7f4c4aa342e4`), 
 **Both saved states were deleted on 2026-12-26,** and so was the Mac's local VM of this image (`macos26-dev-58fae485b0`), with the coordinator's permission, to make room for the `swift test` runs below. The image is still in the registry.
 
 **The first build attempt also exposed and fixed a destructive lab guard.** The base cache was absent, so Packer tried to materialize it and the 17 GiB disk guard fired. The old `bake.sh` guard ran `tart stop` on every bundle in its Tart home; Tart 2.43.0's `stopSuspended` deleted M9a's `orbit-macos26-dev-clean-a/state.vzvmsave`. No copy survived. Commits `58fae485b0` and `1118bacf1f` restrict cleanup to the main script's own stateless VM, and a stub test covers both a suspended neighbour and a stateful run-owned VM (`bgj_576e2457272f`). M4's verified seeder restored all 94 base chunks with 1.57 GiB written (`bgj_d01c6beb90ce`) before the successful build. The released, unrestorable M9a bundle was removed later with the coordinator's authorization.
+
+### The desktop is redrawn after some restores, and the Local Network prompt (2026-12-26, one VM)
+
+**What redraws it is macOS itself, on some restores.** Virtualization unplugs the guest's display when it restores a VM and plugs it in again some 6 ms later. What follows depends on whether the
+guest's WindowServer runs in between:
+
+| | A whole desktop | A black one |
+| --- | --- | --- |
+| WindowServer sees | only `Display 1 hot plug 1` | `hot plug 0` at 03:19:22.5636, then `hot plug 1` at 22.5698 |
+| It then | enables display 1 again | disables display 1, enables a virtual display 2 of its own (1920×1080, not Retina) 0.55 s after the unplug, and has display 1 back 0.29 s later |
+| The Dock | keeps its windows | drops the real display's wallpaper window, which leaves it black, and draws its icons again for display 2, one after another through `iconservices`. Only then does it answer for display 1 |
+| The host's log for the VM | `PGDisplayNub[0]: Created` | the same, then `sleep (handled)` and `wake (handled)` within a second |
+
+The Dock draws both the wallpaper and itself, so one busy process explains both missing parts. No process restarts: the Dock, WindowServer and the wallpaper's processes have the same ids before the save and after the restore. The host's marker matched the
+picture in every restore where both were kept: 89 restores with 4 black ones at first, and all those below.
+
+Ruled out: a clean state saved too early (its desktop was whole at the save, and one and the same state restores both ways), the clock correction, and the prompt below, which can be up over a whole desktop.
+
+**How often, and how long.** It varies widely, and quiet runs are not safe:
+
+| Restores of the image `27a4152c` | Desktop redrawn |
+| --- | --- |
+| No load of ours (`bgj_8a9251dff5f9`, `bgj_b607dcb24b4e`, `bgj_468a1b4997f5`, `bgj_99d5be90f9a3`) | 1 of 41 |
+| 8 or 10 busy loops on the Mac (`bgj_4db0aa305062`, `bgj_1da7e47e6ea6`, `bgj_d701977297f4`, `bgj_b7937197dc37`) | 5 of 54 |
+| No load of ours, a video player and a browser open on the Mac's desktop (`bgj_10720a2d703a`) | **10 of 20**, in runs of 6 and 4. That the player is the reason is a guess, not tested |
+
+The desktop is whole again 7–12 s after the agent's first answer. The longest seen was 12.8 s after the create returned, with 8 busy loops on the Mac (`bgj_ed6fec4c2f01`).
+
+**It is accepted as a limit of macOS, and the screenshot waits for it.** Nothing found in the guest or in Tart stops the unplug. Having the Dock draw its icons for such a display before the save shortened the redraw to 6–8 s and did not prevent it (8 of 30 restores under load,
+`bgj_aefc2bfd0382`), so it was dropped. Instead:
+
+- The host sets the clock right after a restore and at no other time. From then on `orbit-mac-agent` watches the Dock's windows. The Dock moves them to a display last of all, so once the one below the others (the wallpaper) and the one above (the Dock) have the display's
+  size, the desktop is whole.
+- `screenshot` waits for that, until 20 s after the restore at most. Then it takes the picture anyway, exits 0 and says on stderr that the desktop may be incomplete; `orbit sandbox screenshot` prints that. No later screenshot waits, whatever became of the Dock.
+- **A create does not wait** (decided 2026-12-26). Most sandboxes run builds and tests and never look at the desktop, so they do not pay for it. Someone who drives the desktop by other means in its first 13 seconds or so still meets the redraw,
+  in 1 of 41 to 10 of 20 restores, as the table says. So **before driving the desktop of a new sandbox, take a screenshot**: it returns when the desktop is whole. The sandbox guide and `sandbox_create`'s description say so too.
+- **The limit is 20 s because 10 s is too short.** It is counted from the clock being set. Under load the desktop was whole 11.4, 12.3 and 11.5 s after that (`bgj_ed6fec4c2f01`), so 10 s would have given three incomplete pictures. Only a sandbox whose Dock does not run waits all of
+  it, once.
+
+On the Mac (`TestLabScreenshotDock`, `bgj_10720a2d703a`): with the Dock hidden the first screenshot took 0.5 s and a later one 0.8 s. With the Dock ended, the first took 20.1 s and had the note, and one 21 s after the restore took 0.6 s without it.
+
+**The dialog was macOS's Local Network prompt**, and it was in every sandbox. Two of the network check's targets raised it: 192.168.64.1, the guest's own network, and 169.254.169.254, because macOS counts 169.254.0.0/16 as on the link. Allowing the first range alone left the
+prompt (`bgj_ca4e84d75248`). The image now allows **192.168.64.0/24 and 169.254.0.0/16** with Apple's setting for managed Macs, `AllowedEthernetLocalNetworkAddresses` ([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)), and
+`guest-check.sh` fails if the prompt appears; on `27a4152c` it does (`bgj_10720a2d703a`).
+
+For a guest this means that macOS no longer asks about those two ranges, for any program. It opens nothing: `orbit-mac-netfilter` is what blocks them, before and after. In one create each, its log names the
+same 17 refused targets with the prompt and without it (both logs are with the task's evidence). The eighteenth, 169.254.169.254, was never in that log: macOS had answered for the filter there. With the prompt gone the probe went out, nothing on the link had the address, and each create waited out the check's 3 s
+timeout. The filter now answers ARP for that one address and refuses it like the others, so its log names all 18. That is a change to `orbit-mac-netfilter`, not to the image. **A Mac must take the new filter** (`47067819cc` or later): with the older one creates still work, but take about 10 s, and the filter's log does not show that it refuses 169.254.169.254.
+
+**The isolation was proven again with the new filter and image**, because the filter is the sandbox's boundary. It was M9b's own matrix, through a throwaway apiserver, runner and channel built from `4b75dbaa9f`: `sandbox_create`, then `bg_run {sandbox}` (`bgj_8294cb50c3e3`).
+
+| From inside the sandbox | Result |
+| --- | --- |
+| M9b's 31 private endpoints: the Mac's own addresses, the LAN, the mesh, 172.16.0.0/12, 100.64.0.0/10 and 169.254.169.254 | **0 connected.** The filter's log names all 31 with the range that refused them; in M9b's run it did not have 169.254.169.254 |
+| UDP to 169.254.169.254, ports 53 and 123 | Refused, and both are in the filter's log |
+| Another address of that range, 169.254.10.10, TCP 80 and UDP 53 | No connection: a timeout and `EHOSTUNREACH`. **The filter's log does not have it.** The filter answers ARP for 169.254.169.254 alone, so nothing answers for any other, and the guest gives up by itself |
+| Three public HTTPS sites | 200 from all three |
+| The readiness canary, before it | Passed by itself: 18 endpoints blocked, public DNS and HTTPS work |
+| The same matrix on the Mac itself (control) | 15 of the 31 connect |
+
+No address or route of the guest changed. It has 192.168.64.2 and a default route to 192.168.64.1, and 169.254.0.0/16 was on its link in M9b's run too (`bgj_037bd70e3f8c`). The one difference is a neighbour entry: 169.254.169.254 now has the filter's hardware address, where it had none.
+
+**The image is `10.66.0.3:30500/orbit/macos26-dev@sha256:186d4f63a1e5afaf5391b1326fc1ee83286c6859487b641f357a8e1fa5217c9d`** (tag `bcb98e5223`). It has the new agent and the two allowed ranges; nothing else in it was changed on purpose. It
+built in 7 min 12 s (`bgj_7f42dfa7b23a`) and pushed in 4 min 26 s, 9.53 GiB of it new (`bgj_03a2f270f54b`). A fresh clone passes `guest-check.sh`, and all 95 parts match the digest (`bgj_7a4220a9e908`). A first build had stopped at `mdutil`, which could
+not yet tell one volume's indexing state (`bgj_67bc5f324379`); `guest-setup.sh` now asks again when it says so.
+
+**20 consecutive creates, each with a screenshot as it returned: 20 of 20 show the whole wallpaper, menu bar and Dock, and no dialog** (`bgj_dd937d76b6e2`). The test compares each picture with a reference (`desktop_test.go`). It fails on four of the incomplete
+pictures from before (`bgj_4c58680919f2`) and on all 20 of the "before" run below (`bgj_c0dc53171077`).
+
+| Least / median / most, in seconds | Before: `27a4152c` (`bgj_10720a2d703a`) | New image, older filter (`bgj_57b43118ada0`) | New image and filter (`bgj_dd937d76b6e2`) | The same, 8 busy loops (`bgj_ed6fec4c2f01`) |
+| --- | --- | --- | --- | --- |
+| Create | 6.0 / 6.6 / 7.4 | 8.9 / 10.1 / 12.3 | 6.4 / 7.5 / 11.4 | 9.0 / 9.6 / 10.5 |
+| First screenshot | 1.2 / 1.9 / 3.0 | 1.5 / 2.4 / 6.4 | 1.3 / 2.4 / 4.9 | 2.0 / 3.2 / 12.8 |
+| Restores with the unplug in the host's log | 10 of 20 | 6 of 20 | 4 of 20 | 3 of 17 |
+| Whole desktop, no dialog | 0 of 20 | 19 of 20, and one failure (below) | 20 of 20 | 17 of 17 |
+
+- **Under load, the three affected restores waited for the desktop and were complete:** 11.5, 12.8 and 11.7 s for the first screenshot, and 0.6–0.9 s for the next. The unaffected ones took 2.0–3.9 s.
+- **A create is still about 0.9 s slower than before the prompt was removed.** That is no wait of ours. The filter's log often has 192.168.64.1 and 169.254.169.254 twice, about 1 s apart: the guest's macOS seems to try a refused address on its own link again.
+- **`swift test` of OrbitKit on the new image:** 7,313 tests, 5 skipped, 0 failures, exit 0, as in the runs below; build 82 s, tests 58 s (`bgj_3a395a991e59`). It ran through the driver on the Mac, without an apiserver or a runner. A first run failed four tests (`bgj_076e8a7b8555`), because the files copied in left out
+  `docs/evidence/antigravity-google-login`, which they read and every session checkout has. The other verbs and the two Dock cases pass on this image too (`bgj_076e8a7b8555`).
+
+**Still open: `screencapture` failed once.** It is the failure of `bgj_a1ce8fa6eb29`, and not the redraw. Every screenshot taken right after a restore of the new image:
+
+| Run | Restores | `screencapture` failed |
+| --- | --- | --- |
+| First 20 creates, older filter (`bgj_57b43118ada0`) | 20 | **1, create 11** |
+| Looking for it, three screenshots a restore, `screencapture`'s own log on (`bgj_f993909d54fc`) | 40 | 0 of 120 screenshots |
+| A second 20, not valid as a run: its first four creates were refused, because it was started while an earlier VM was still there (`bgj_1e2a1b5cde9d`) | 16 | 0 |
+| The accepted 20, new filter (`bgj_dd937d76b6e2`) | 20 | 0 |
+| Under 8 busy loops (`bgj_ed6fec4c2f01`) | 17 | 0 of 34 screenshots |
+
+- **The text:** `the guest's screencapture exited 125: orbit-mac-agent: the screenshot failed: exit status 1: could not create image from display`. The 125 is the agent's, the 1 is `screencapture`'s.
+- **When:** the VM had resumed at 12:48:43.1 and the create returned at 12:48:47.3. The screenshot was asked for then and had failed before the VM was deleted at 12:48:49.7, so 4.2 to 6.6 s after the restore.
+- **Load:** the Mac's one-minute load average was 17.9 at the end of that run, 2.5 minutes later, from other sessions' Swift builds. It was not read at the failure itself. The 17 restores under our own load did not fail.
+- **The host's log** has the same lines as for an ordinary create: `Begin resume`, `PGDisplayNub[0]: Created`, `Finished resume`, and no `sleep` or `wake`, so no unplug. The six restores in the same run that had one gave complete pictures.
+- **The guest's log is lost:** the test deleted the VM as it ended. The one thing read from the guest after the failure is CoreGraphics' answer, display 1 online and not asleep.
+- **Whether a second screenshot would have worked is not known.** None was tried.
+
+The cause is not known, and no retry was added.
+
+**Disk.** Free space on the Mac fell to 14.4 GiB for about a minute, under the floor of 15, when another session's Xcode build ran beside the loop that looked for the `screencapture` failure (`bgj_c1c5dcbf63b3`). The lab's guard stopped the VM. Longer runs now wait for 18 GiB first.
+
+To make room for the build, the Mac's copies of `27a4152c` were deleted with the coordinator's permission: the VM `macos26-dev-3808e2f8c0`, its saved state `orbit-st35-new`, and Tart's cached copy of the pull. The image comes back by a pull by digest (tag `3808e2f8c0`); the saved state is gone, and a new bake makes another.
 
 ### M1c results: two macOS VMs at once and a third refused (2026-12-25)
 

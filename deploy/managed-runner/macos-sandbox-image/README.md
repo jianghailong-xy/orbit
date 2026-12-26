@@ -19,6 +19,10 @@ Node and Python, and `orbit-mac-agent` in the session of its only user, `orbit`.
 On an Apple silicon Mac with macOS 26 or later and `image.lock`'s Xcode in `/Applications` (or named by `ORBIT_MACOS_BAKE_XCODE`), as an ordinary user. No VM may be running there, since macOS allows two. The base takes about
 29 GiB of disk once and a build up to 13 more, 3 of them only while it runs; `bake.sh` stops itself below 17 GiB free.
 
+**A pulled image is on a Mac twice.** Tart keeps each pull in `<Tart home>/cache/OCIs/<registry>/…/sha256:…`, and the VM made from it is a clone that
+shares its blocks. So the second copy costs almost nothing, but deleting only the VM frees almost nothing either: on the lab Mac 1.9 GiB, and another
+7.2 GiB once the cached copy was gone too. To make room for the next image, delete both.
+
 ```bash
 # On any machine with Go, from a clean commit:
 (cd src/vm-init && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
@@ -55,6 +59,10 @@ push. Its prune keeps the three newest tags of a repository, so delete an old ta
   Recovery. The guest is a throwaway VM and `orbit` is not root, so it stays off.
 - **The screen never dims or locks,** and the machine never sleeps: a clean state is restored days later with its clock moved on. macOS files
   those settings under the machine's UUID, and a bake gives its VM a new one, so the guest sets them again at each boot, within seconds of the login.
+- **macOS does not ask about the local network.** It would ask on the screen, for `orbit-mac-agent`, in every sandbox: the network check of each create
+  tries the gateway's network, 192.168.64.0/24, and 169.254.169.254, which macOS counts as local too. `guest-setup.sh` allows both ranges with Apple's
+  own setting ([TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)), for every program in the
+  guest. That opens nothing: `orbit-mac-netfilter` on the Mac is what blocks them, and its log names each refusal.
 - **Homebrew does not update itself.** `/opt/homebrew/etc/homebrew/brew.env` says so. Its version is the base's.
 
 ## Changing a pin

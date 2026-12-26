@@ -50,10 +50,11 @@ func main() {
 	}
 	state := filepath.Join(home, ".orbit-mac-agent") // short: a socket's path has at most 103 bytes on macOS
 	socket := filepath.Join(state, "ctl.sock")
+	redrawing := filepath.Join(state, "redrawing")
 	switch args := os.Args[2:]; os.Args[1] {
 	case "ctl":
 		if len(args) == 1 && args[0] == "screenshot" {
-			os.Exit(screenshot(os.Stdout, os.Stderr))
+			os.Exit(screenshot(redrawing, os.Stdout, os.Stderr))
 		}
 		os.Exit(ctl.Mac(socket).Main(args, os.Stdin, os.Stdout, os.Stderr))
 	case "serve":
@@ -69,7 +70,7 @@ func main() {
 		a := agent.New(*profile, version, filepath.Join(state, "exec"))
 		a.Name, a.Log = "orbit-mac-agent", logger
 		a.Posix, a.HomeDir, a.WorkDir, a.Shell = true, home, *workDir, []string{"/bin/zsh", "-il"}
-		if err := serve(a, socket); err != nil {
+		if err := serve(a, socket, redrawing); err != nil {
 			logger.Fatal(err)
 		}
 	default:
@@ -94,7 +95,7 @@ var screenCapturePath = "/usr/sbin/screencapture"
 
 // screenshot runs in ctl, not in serve: macOS lets a program capture the screen by who started it, and the image grants
 // that to Tart's guest agent, which starts ctl.
-func screenshot(out, errw io.Writer) int {
+func screenshot(redrawing string, out, errw io.Writer) int {
 	fail := func(err error) int {
 		fmt.Fprintln(errw, "orbit-mac-agent: the screenshot failed:", err)
 		return ctl.ExitRefused
@@ -104,6 +105,9 @@ func screenshot(out, errw io.Writer) int {
 		return fail(err)
 	}
 	defer os.RemoveAll(dir)
+	if !awaitDesktop(redrawing) {
+		fmt.Fprintf(errw, "orbit-mac-agent: the desktop may be incomplete in this screenshot: its wallpaper and Dock were not seen whole within %s of the sandbox starting\n", redrawLimit)
+	}
 	file := filepath.Join(dir, "screen.png")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

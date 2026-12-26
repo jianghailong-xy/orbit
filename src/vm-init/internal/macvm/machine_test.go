@@ -179,8 +179,10 @@ func (d *fakeDriver) Delete(_ context.Context, name string) error {
 	return nil
 }
 
-func (d *fakeDriver) Screenshot(context.Context, string) ([]byte, error) { return pngMagic, nil }
-func (d *fakeDriver) IP(context.Context, string) (string, error)         { return "192.168.64.2", nil }
+func (d *fakeDriver) Screenshot(context.Context, string, io.Writer) ([]byte, error) {
+	return pngMagic, nil
+}
+func (d *fakeDriver) IP(context.Context, string) (string, error) { return "192.168.64.2", nil }
 
 // left fails the test when a VM or a clone outlived its machine.
 func (d *fakeDriver) left(t *testing.T) {

@@ -196,7 +196,11 @@ test('macOS sandboxes on the wire: the owner\'s create, exec, reset and stop, an
     const tar = Buffer.from('a tar, as far as the relay knows');
     assert.deepEqual(said(await exec(id, [['op', 'tar-in'], ['path', '/Users/orbit/work']], { send: [tar, Buffer.alloc(0)] })), { type: 'exit', code: 0 });
     assert.ok((await exec(id, [['op', 'tar-out'], ['path', '/Users/orbit/work']])).out.equals(tar), 'the same bytes back');
-    assert.ok((await exec(id, [['op', 'emu-screenshot']])).out.equals(MAC_PNG));
+    const shot = await exec(id, [['op', 'emu-screenshot']]);
+    assert.deepEqual([shot.out.equals(MAC_PNG), said(shot)], [true, { type: 'exit', code: 0 }]);
+    mac.screenshotNote = 'orbit-mac-agent: the desktop may be incomplete in this screenshot';
+    const early = await exec(id, [['op', 'emu-screenshot']]);
+    assert.deepEqual([early.out.equals(MAC_PNG), said(early)], [true, { type: 'exit', code: 0, message: mac.screenshotNote }]);
     // The client is told first, and the row is written after.
     await until('every command and copy recorded as ended', async () => {
       const rows = await db.managedSandboxExec.findMany({ where: { sandboxId: toUuid(id) } });
