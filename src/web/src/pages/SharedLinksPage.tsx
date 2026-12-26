@@ -59,12 +59,14 @@ const KIND_WORD_KEY: Record<
   | 'settings.sharedLinksKindProject'
   | 'settings.sharedLinksKindWiki'
   | 'settings.sharedLinksKindPreview'
+  | 'settings.sharedLinksKindService'
 > = {
   SESSION: 'settings.sharedLinksKindSession',
   TASK: 'settings.sharedLinksKindTask',
   PROJECT: 'settings.sharedLinksKindProject',
   WIKI: 'settings.sharedLinksKindWiki',
   PREVIEW: 'settings.sharedLinksKindPreview',
+  SERVICE: 'settings.sharedLinksKindService',
 };
 const KIND_LETTER: Record<ShareLink['kind'], string> = {
   SESSION: 'S',
@@ -72,6 +74,7 @@ const KIND_LETTER: Record<ShareLink['kind'], string> = {
   PROJECT: 'P',
   WIKI: 'W',
   PREVIEW: 'V',
+  SERVICE: 'H',
 };
 /** A project's status in the words the projects pages use (ProjectsPage STATUS_LABEL). */
 const PROJECT_WORD_KEY: Record<string, 'common.statusOpen' | 'common.statusCompleted' | 'common.statusCancelled'> = {
@@ -84,7 +87,7 @@ const PROJECT_WORD_KEY: Record<string, 'common.statusOpen' | 'common.statusCompl
  *  no status: "Wiki". */
 function rootWhere(link: ShareLink, t: Translator['t'], locale: UiLanguage): string {
   const kind = t(KIND_WORD_KEY[link.kind]);
-  if (link.kind === 'PREVIEW') {
+  if (link.kind === 'PREVIEW' || link.kind === 'SERVICE') {
     return link.root.port ? `${kind} · ${t('settings.shareLayerPreviewPort', { port: String(link.root.port) })}` : kind;
   }
   if (link.kind === 'WIKI') return kind;
@@ -149,7 +152,7 @@ export function SharedLinksPage() {
   });
   const shareAgain = useMutation({
     mutationFn: (link: ShareLink) => {
-      if (link.kind === 'PREVIEW') throw new Error(t('settings.sharedLinksPreviewCannotReshare'));
+      if (link.kind === 'PREVIEW' || link.kind === 'SERVICE') throw new Error(t('settings.sharedLinksPreviewCannotReshare'));
       return putShareLink(link.kind, link.root.id, { include: link.include });
     },
     onSuccess: () => {
@@ -158,13 +161,15 @@ export function SharedLinksPage() {
     },
     onError: (e: Error, link) =>
       message.error(
-        t('settings.sharedLinksShareAgainFailed', { kind: t(KIND_WORD_KEY[link.kind]).toLowerCase() }),
+        t('settings.sharedLinksShareAgainFailed', {
+          kind: t(KIND_WORD_KEY[link.kind]).toLowerCase(),
+        }),
         e.message,
       ),
   });
 
   const copy = (link: ShareLink) => {
-    const url = link.kind === 'PREVIEW' && link.root.url ? link.root.url : publicLinkUrl(link.token);
+    const url = (link.kind === 'PREVIEW' || link.kind === 'SERVICE') && link.root.url ? link.root.url : publicLinkUrl(link.token);
     void copyText(url).then((ok) =>
       ok ? message.success(t('settings.sharedLinksLinkCopied')) : message.error(t('settings.sharedLinksCopyFailed')),
     );
@@ -215,7 +220,7 @@ export function SharedLinksPage() {
             {shown.map((link) => {
               // An active link opens its Share dialog from a press anywhere on its row, but not from one on
               // its own controls (copy, ⋯) nor one that ended a drag across the words. Board 13.
-              const opens = link.state === 'ACTIVE' && link.kind !== 'PREVIEW' && canShareKind(link.kind);
+              const opens = link.state === 'ACTIVE' && link.kind !== 'PREVIEW' && link.kind !== 'SERVICE' && canShareKind(link.kind);
               return (
                 <div
                   key={link.id}
@@ -276,6 +281,7 @@ export function SharedLinksPage() {
                     {link.state === 'ENDED' &&
                       link.stateReason === 'EXPIRED' &&
                       link.kind !== 'PREVIEW' &&
+                      link.kind !== 'SERVICE' &&
                       !openRoots.has(link.root.id) && (
                         <Button size="small" loading={shareAgain.isPending} onClick={() => shareAgain.mutate(link)}>
                           {t('settings.sharedLinksShareAgain')}
@@ -312,7 +318,7 @@ export function SharedLinksPage() {
           </div>
         )}
       </div>
-      {settingsFor && settingsFor.kind !== 'PREVIEW' && (
+      {settingsFor && settingsFor.kind !== 'PREVIEW' && settingsFor.kind !== 'SERVICE' && (
         <ShareModal
           open
           onClose={() => setSettingsFor(null)}

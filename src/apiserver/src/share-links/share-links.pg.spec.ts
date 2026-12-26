@@ -850,4 +850,58 @@ test('share links: one row per link, an owner interface for three roots, one 404
     assert.deepEqual(opened.json.counts, { messages: 3, toolCalls: 2 });
     assert.equal((await other('GET', at)).status, 404);
   });
+
+  await t.test('(11) PUBLIC SERVICE routes list under kind=SERVICE and turn off for the owner only', async () => {
+    const makePublicService = async (accountId: string, name: string) => {
+      const id = randomUUID();
+      await db.managedService.create({
+        data: {
+          id, accountId, deploymentId: `share-links-${RUN}`, name, pvcName: `svc-${id}`,
+          sourceKind: 'IMAGE', imageRef: 'postgres:17', command: 'serve --port 8080',
+          port: 8080, cpu: 250, memoryMiB: 1024, diskGiB: 4,
+        },
+      });
+      return db.managedSandboxRoute.create({
+        data: {
+          serviceId: id, port: 8080, host: `${name}--${id.slice(0, 8)}.preview.invalid`,
+          visibility: 'PUBLIC', publicUntil: new Date(Date.now() + 60 * 60_000),
+        },
+      });
+    };
+    const mine = await makePublicService(ownerId, 'share-svc');
+    const batch = await makePublicService(ownerId, 'share-svc-batch');
+    const theirs = await makePublicService(otherId, 'share-svc-other');
+
+    const hidden = await owner('GET', '/share-links');
+    assert.equal(hidden.status, 200, hidden.text);
+    assert.equal((hidden.json.links as Json[]).some((link) => link.kind === 'SERVICE'), false);
+
+    const listed = await owner('GET', '/share-links?kind=SERVICE');
+    assert.equal(listed.status, 200, listed.text);
+    const ids = (listed.json.links as Json[]).filter((link) => link.kind === 'SERVICE').map((link) => link.id);
+    assert.equal(ids.includes(pub(mine.id)), true, listed.text);
+    assert.equal(ids.includes(pub(batch.id)), true, listed.text);
+    assert.equal(ids.includes(pub(theirs.id)), false);
+
+    assert.equal((await other('DELETE', `/share-links/${pub(mine.id)}`)).status, 404);
+    const refused = await other('POST', '/share-links/turn-off', { shareLinkIds: [pub(mine.id)] });
+    assert.equal(refused.status, 200, refused.text);
+    assert.deepEqual(refused.json, { count: 0 });
+    assert.equal((await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: mine.id } })).visibility, 'PUBLIC');
+
+    assert.equal((await owner('DELETE', `/share-links/${pub(mine.id)}`)).status, 200);
+    const turnedOff = await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: mine.id } });
+    assert.equal(turnedOff.visibility, 'OWNER');
+    assert.equal(turnedOff.publicUntil, null);
+    assert.equal(turnedOff.revokedAt, null);
+
+    const many = await owner('POST', '/share-links/turn-off', {
+      shareLinkIds: [pub(batch.id), pub(theirs.id)],
+    });
+    assert.equal(many.status, 200, many.text);
+    assert.deepEqual(many.json, { count: 1 });
+    assert.equal((await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: batch.id } })).visibility, 'OWNER');
+    assert.equal((await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: theirs.id } })).visibility, 'PUBLIC');
+  });
 });
+

@@ -318,12 +318,9 @@ public enum AccountSandboxes {
         rows.contains { !settledStates.contains($0.state) }
     }
 
-    /// Running and on their way first, then stopped and cancelled, then failed, deleted last; newest first within each.
+    /// Running and on their way first, then every ended one, however it ended; newest first within each.
     public static func groupRank(_ state: String) -> Int {
-        if state == "PURGED" { return 3 }
-        if state == "FAILED" { return 2 }
-        if state == "STOPPED" || state == "CANCELLED" { return 1 }
-        return 0
+        ["STOPPED", "CANCELLED", "FAILED", "PURGED"].contains(state) ? 1 : 0
     }
 
     public static func orderedHistory(_ rows: [AccountSandbox]) -> [AccountSandbox] {

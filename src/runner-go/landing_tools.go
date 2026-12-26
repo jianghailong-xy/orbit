@@ -270,10 +270,14 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"timeoutSeconds": landingStepTimeoutSchema,
 			"sandbox": map[string]interface{}{
 				"type": "object",
-				"description": "SHELL only: run the command in a fresh Linux Orbit Sandbox instead of on the runner host, " +
-					"holding only the candidate commit's tree (nothing installed; the command installs what it needs). " +
-					"{} for the default image and size, the tree copied to /work. A custom image puts the plan before the owner. Hard guardrails always run on the host.",
+				"description": "SHELL only: run the command in a fresh Orbit Sandbox instead of on the runner host, " +
+					"holding only the candidate commit's tree (the project's dependencies are not installed; the command installs what it needs). " +
+					"{} for Linux at the default image and size, the tree copied to /work. A custom image puts the plan before the owner. Hard guardrails always run on the host.",
 				"properties": map[string]interface{}{
+					"kind": map[string]interface{}{
+						"type": "string", "enum": []string{"linux", "macos", "windows"},
+						"description": "Optional system, linux when omitted. macos: the command runs in bash, the tree at /Users/orbit/work. windows: a PowerShell 7 script, the tree at C:\\work. Those two have a fixed image and size and take no image, cpu or mount.",
+					},
 					"image": str("Optional Linux image reference; omitted, the server's default sandbox image."),
 					"cpu": map[string]interface{}{
 						"type": "number", "minimum": 0.5, "maximum": 4,

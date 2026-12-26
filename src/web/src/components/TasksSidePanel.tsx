@@ -105,6 +105,7 @@ import {
   sidebarProjects,
   type SidebarProject,
 } from '../lib/projectAttention';
+import { landingWorkspaceIds } from '../lib/sessionProjects';
 import { wikiShown, wikiWaitingOnYou } from '../lib/wiki';
 import { useScheduledNeedsCount, useScheduledRunning } from '../lib/schedules';
 import { wikiWaiting, writeWikiFromWorkspace } from '../lib/wikiSpace';
@@ -769,6 +770,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     () => new Map((sessionCounts.data ?? []).map((c) => [c.workspaceId, (c.running ?? 0) + (c.jobs ?? 0) + (c.stalledJobs ?? 0)])),
     [sessionCounts.data],
   );
+  // A landing is no session, so the tally does not count one: the workspace of a landing project runs with it, as the
+  // folder the project is filed in does (lib/sessionProjects).
+  const landingWorkspaces = landingWorkspaceIds(projects.data ?? []);
   // Workspaces with a session Keep Free holds for low disk: the folder's amber badge (board
   // docs/mocks/workspace-disk-low-mark, B). Absent from a server before the field, so no badge there.
   // How many of each workspace's sessions a full runner holds: the folder's grey clock while nothing there runs
@@ -1006,7 +1010,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                     !managedRowOf(accountManaged, runnerId) &&
                     workspaceRunnerIsOffline(runnerId, runnerId ? runnerOnlineById.get(runnerId) : undefined)
                   }
-                  running={(workspaceRunning.get(a.id) ?? 0) > 0}
+                  running={(workspaceRunning.get(a.id) ?? 0) > 0 || landingWorkspaces.has(a.id)}
                   diskHeld={workspaceDiskHeld.has(a.id)}
                   needsYou={workspaceNeedsYou.get(a.id) ?? 0}
                   runnerLabel={runnerLabel}
@@ -1134,7 +1138,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                           !managedRowOf(accountManaged, runnerId) &&
                           workspaceRunnerIsOffline(runnerId, runnerId ? runnerOnlineById.get(runnerId) : undefined)
                         }
-                        running={(workspaceRunning.get(a.id) ?? 0) > 0}
+                        running={(workspaceRunning.get(a.id) ?? 0) > 0 || landingWorkspaces.has(a.id)}
                         diskHeld={workspaceDiskHeld.has(a.id)}
                         waiting={workspaceCapacityHeld.get(a.id) ?? 0}
                         queued={workspaceQueued.get(a.id) ?? 0}

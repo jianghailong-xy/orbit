@@ -67,6 +67,9 @@ echo 'orbit ALL=(root) NOPASSWD: /usr/local/bin/orbit-mac-agent __set-clock *' >
 visudo -cf sudoers
 install -o root -g wheel -m 440 sudoers /etc/sudoers.d/orbit-mac-agent
 plutil -replace WorkingDirectory -string /Users/orbit /Library/LaunchAgents/org.cirruslabs.tart-guest-agent.plist
+# It starts the processes of every status that the Mac asks for. Without this they run below a build of orbit-mac-agent's, which is
+# Interactive, and a heavy one starves them (docs/macos-sandbox-research.md).
+plutil -replace ProcessType -string Interactive /Library/LaunchAgents/org.cirruslabs.tart-guest-agent.plist
 
 log "no Local Network prompt"
 # macOS asks before a program reaches the network it is on, and the agent's network check tries both of these at every create:

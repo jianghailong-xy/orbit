@@ -340,7 +340,7 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
 });
 
 describe('Settings → Sandboxes: All sandboxes', () => {
-  it('is folded until opened, then lists every sandbox: running, stopped and cancelled, failed, deleted last', async () => {
+  it('is folded until opened, then lists every sandbox: running first, then the ended ones by date', async () => {
     await mount();
     expect(text(fold('All sandboxes'))).toBe('All sandboxes6');
     expect(text(fold('All sandboxes')!.closest('.settings-section')?.querySelector('.settings-section-title') ?? null)).toBe('History');
@@ -350,8 +350,8 @@ describe('Settings → Sandboxes: All sandboxes', () => {
       other.purpose,
       live.purpose,
       cancelled.purpose,
-      kept.purpose,
       failed.purpose,
+      kept.purpose,
       purged.purpose,
     ]);
   });
@@ -421,7 +421,7 @@ describe('Settings → Sandboxes: All sandboxes', () => {
       other.purpose,
       live.purpose,
       cancelled.purpose,
-      kept.purpose,
+      failed.purpose,
     ]);
     expect(text(container.querySelector('.sandbox-history-more-count'))).toBe('Showing 4 of 6');
 
@@ -431,8 +431,8 @@ describe('Settings → Sandboxes: All sandboxes', () => {
       other.purpose,
       live.purpose,
       cancelled.purpose,
-      kept.purpose,
       failed.purpose,
+      kept.purpose,
       purged.purpose,
     ]);
     expect(container.querySelector('.sandbox-history-more')).toBeNull();

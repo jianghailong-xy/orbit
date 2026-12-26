@@ -111,6 +111,7 @@ const PERSONAL_ICONS: Record<(typeof PERSONAL_PAGES)[number]['path'], ReactNode>
 const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode> = {
   '/settings/storage': <PieChartOutlined />,
   '/settings/sandboxes': <CloudServerOutlined />,
+  '/settings/services': <CloudServerOutlined />,
 };
 
 /** Integrations' rows' icons, one per connected service. */
@@ -279,8 +280,13 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const avatar = useQuery(avatarQuery(me?.avatarUpdatedAt)).data;
   // Sandboxes is a page only where the server has them (GET /users/me `sandboxesAvailable`).
   const sandboxes = me?.sandboxesAvailable === true;
+  // Services is a page only where the server has them (GET /users/me `servicesAvailable`).
+  const services = me?.servicesAvailable === true;
   const resourcePages = RESOURCE_PAGES.filter(
-    (page) => (drive || page.path !== '/settings/storage') && (sandboxes || page.path !== '/settings/sandboxes'),
+    (page) =>
+      (drive || page.path !== '/settings/storage') &&
+      (sandboxes || page.path !== '/settings/sandboxes') &&
+      (services || page.path !== '/settings/services'),
   );
   const profileLabel = t(PROFILE_PAGE.labelKey);
   const profileName = me?.name?.trim() || me?.email || profileLabel;
@@ -344,6 +350,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           webPush: Boolean(webPush.data),
           drive,
           sandboxes,
+          services,
           wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
         }, t)}
       />

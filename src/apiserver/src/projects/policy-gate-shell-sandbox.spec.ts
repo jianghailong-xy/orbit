@@ -62,7 +62,7 @@ describe('SHELL step sandbox: the plan contract', () => {
   });
 
   test('anything else in sandbox is refused, so no field looks honoured that is not', () => {
-    refusal(() => validateShellStepSandbox({ treeMode: 'mount' }, 'sandbox'), /accepts only image, cpu and tree/);
+    refusal(() => validateShellStepSandbox({ treeMode: 'mount' }, 'sandbox'), /accepts only kind, image, cpu and tree/);
     refusal(() => validateShellStepSandbox('yes', 'sandbox'), /must be an object/);
     refusal(() => validateShellStepSandbox([], 'sandbox'), /must be an object/);
   });
@@ -85,6 +85,18 @@ describe('SHELL step sandbox: the plan contract', () => {
     assert.deepEqual(step.kind === 'SHELL' && step.sandbox, { tree: 'mount' });
   });
 
+  test('kind is linux, macos or windows; linux, the default, is not written, and the others take nothing else', () => {
+    assert.deepEqual(validateShellStepSandbox({ kind: 'linux', cpu: 1 }, 'sandbox'), { cpu: 1 });
+    assert.deepEqual(validateShellStepSandbox({ kind: 'macos' }, 'sandbox'), { kind: 'macos' });
+    assert.deepEqual(validateShellStepSandbox({ kind: 'windows', tree: 'copy' }, 'sandbox'), { kind: 'windows' });
+    for (const kind of ['android', 'MACOS', '', null, 1]) {
+      refusal(() => validateShellStepSandbox({ kind }, 'sandbox'), /kind must be linux, macos or windows/);
+    }
+    for (const extra of [{ image: 'a:1' }, { cpu: 2 }, { tree: 'mount' }]) {
+      refusal(() => validateShellStepSandbox({ kind: 'macos', ...extra }, 'sandbox'), /accepts no image, cpu or mount/);
+    }
+  });
+
   test('an image must parse as a reference', () => {
     refusal(() => validateShellStepSandbox({ image: 'Not An Image!' }, 'sandbox'), /sandbox\.image/);
     assert.deepEqual(validateShellStepSandbox({ image: '  ' }, 'sandbox'), {});
@@ -100,6 +112,9 @@ describe('SHELL step sandbox: where a step runs is part of what it proves', () =
     assert.equal(sameShellStepPlacement({ image: 'a:1' }, { image: 'a:1' }), true);
     assert.equal(sameShellStepPlacement({ image: 'a:1' }, { image: 'a:2' }), false);
     assert.equal(sameShellStepPlacement({ cpu: 1 }, {}), false);
+    assert.equal(sameShellStepPlacement({ kind: 'macos' }, {}), false);
+    assert.equal(sameShellStepPlacement({ kind: 'macos' }, { kind: 'windows' }), false);
+    assert.equal(sameShellStepPlacement({ kind: 'macos' }, { kind: 'macos' }), true);
     assert.equal(sameShellStepPlacement({ tree: 'mount' }, {}), false);
     assert.equal(sameShellStepPlacement({ tree: 'copy' }, {}), true);
     assert.equal(sameShellStepPlacement({ tree: 'mount' }, { tree: 'mount' }), true);
@@ -140,7 +155,10 @@ describe('SHELL step sandbox: where a step runs is part of what it proves', () =
 });
 
 describe('SHELL step sandbox: the planning prompt', () => {
-  const bundle = (shellSandbox: PolicyGateContextBundle['shellSandbox']): Omit<PolicyGateContextBundle, 'prompt'> => ({
+  const bundle = (
+    shellSandbox: PolicyGateContextBundle['shellSandbox'],
+    shellHost?: PolicyGateContextBundle['shellHost'],
+  ): Omit<PolicyGateContextBundle, 'prompt'> => ({
     candidateId: 'cand-1',
     projectId: 'project-1',
     projectTitle: 'Landing',
@@ -167,18 +185,44 @@ describe('SHELL step sandbox: the planning prompt', () => {
     priorReceipts: [],
     catchUp: null,
     shellSandbox,
+    shellHost,
     attemptBudget: POLICY_GATE_ATTEMPT_BUDGET,
   });
 
   test('available: the tree, copy or mount, open network and owner review are said', () => {
-    const prompt = renderPolicyGatePlanningPrompt(bundle({ available: true }));
-    assert.match(prompt, /## Where SHELL Steps Run/);
-    assert.match(prompt, /candidate commit's tree\. Nothing is installed/);
+    const prompt = renderPolicyGatePlanningPrompt(bundle({ available: true, kinds: ['LINUX', 'WINDOWS', 'ANDROID', 'MACOS'] }));
+    assert.match(prompt, /## Where Steps Can Run/);
+    assert.match(prompt, /only the candidate commit's tree: the project's dependencies and the host's caches are not there/);
     assert.match(prompt, /`"copy"` \(default\): the tree is copied to \/work .* at most 4 GiB/);
     assert.match(prompt, /`"mount"`: the runner's checkout of the candidate is served read-write at \/mnt\/worktree/);
     assert.match(prompt, /cannot be mapped into memory/);
     assert.match(prompt, /not an isolation boundary/);
     assert.match(prompt, /custom `image` puts the plan before the owner/);
+  });
+
+  test('available: what each place is, with no advice on which to choose', () => {
+    const prompt = renderPolicyGatePlanningPrompt(bundle({ available: true, kinds: ['LINUX', 'WINDOWS', 'ANDROID', 'MACOS'] }));
+    const section = prompt.split('## Where Steps Can Run')[1].split('\n## ')[0];
+    assert.match(section, /available for this account/);
+    assert.match(section, /default image has Go, Node\.js/);
+    assert.match(section, /AGENT_CHECK step's verifier can create .*Linux; Windows 11.*; an Android emulator .*; macOS/);
+    assert.match(section, /`sandbox: \{ "kind": "macos" \}`.* no Xcode, XCTest, iOS SDK or Simulator/);
+    assert.match(section, /`sandbox: \{ "kind": "windows" \}`.* PowerShell 7 .*C:\\work/);
+    assert.doesNotMatch(section, /use it when|keep the host|best for|hard guardrail/i);
+  });
+
+  test('available: only the kinds this account can have are named', () => {
+    const prompt = renderPolicyGatePlanningPrompt(bundle({ available: true, kinds: ['LINUX'] }));
+    assert.doesNotMatch(prompt, /macos|windows 11|android emulator|There too/i);
+  });
+
+  test('the host: its system and the tools its runner looked for, or nothing when it has not said', () => {
+    const at = (host: PolicyGateContextBundle['shellHost']) =>
+      renderPolicyGatePlanningPrompt(bundle({ available: true, kinds: ['LINUX'] }, host)).split('\n').find((l) => l.startsWith('- A SHELL step without'));
+    assert.match(at({ os: 'linux', tools: { has: ['git', 'go'], lacks: ['swift', 'xcode', 'android-home'] } })!,
+      /worktrees\. The host runs Linux\. Its login shell has: git, go\. It does not have: swift, Xcode, an Android SDK at ANDROID_HOME\.$/);
+    assert.match(at({ os: 'darwin', tools: null })!, /worktrees\. The host runs macOS\.$/);
+    assert.match(at(null)!, /worktrees\.$/);
   });
 
   test('unavailable: the reason, and not to use it', () => {
@@ -189,6 +233,6 @@ describe('SHELL step sandbox: the planning prompt', () => {
   });
 
   test('not read: nothing is said', () => {
-    assert.doesNotMatch(renderPolicyGatePlanningPrompt(bundle(null)), /Where SHELL Steps Run/);
+    assert.doesNotMatch(renderPolicyGatePlanningPrompt(bundle(null)), /Where Steps Can Run/);
   });
 });

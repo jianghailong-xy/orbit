@@ -515,50 +515,77 @@ struct AccountPausedCardView: View {
 
     var body: some View {
         let choices = console.accountPausedChoices
-        let switches = choices.canSwitch ? choices.others : []
-        HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.circle.fill")
-                .foregroundStyle(.orange)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(QueuedAccountPaused.title(l10n)).font(.subheadline.weight(.semibold))
-                Text(QueuedAccountPaused.text(account: choices.account, l10n: l10n)).font(.footnote).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        Group {
+            #if os(iOS)
+            // An account's label is often an email: beside the text on a phone it wraps mid-address and crushes both.
+            VStack(alignment: .leading, spacing: 10) {
+                message(account: choices.account)
+                ApprovalActions { actions(choices) }
+                    .font(.subheadline)     // an email-long label keeps to one line
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 6) {
-                ForEach(switches, id: \.id) { other in
-                    Button(QueuedAccountPaused.switchLabel(other.label, l10n: l10n)) {
-                        Task { await console.switchAccount(other.id) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(console.switchingAccountID != nil || resuming)
-                }
-                if choices.canResume {
-                    Button {
-                        resuming = true
-                        Task {
-                            await console.resumePausedAccount()
-                            resuming = false
-                        }
-                    } label: {
-                        if resuming { ProgressView().controlSize(.small) } else { Text(QueuedAccountPaused.resume(l10n)) }
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(console.switchingAccountID != nil || resuming)
-                }
-                if switches.isEmpty && !choices.canResume, let runnerID = console.runnerID {
-                    Button(QueuedAccountPaused.settings(l10n)) { app.route(to: .runner(runnerID)) }
-                        .buttonStyle(.bordered)
-                }
+            #else
+            HStack(spacing: 12) {
+                message(account: choices.account)
+                VStack(alignment: .trailing, spacing: 6) { actions(choices) }
+                    .controlSize(.small)
             }
-            .controlSize(.small)
+            #endif
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
         .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.orange.opacity(0.35)))
         .accessibilityIdentifier("account-paused-card")
+    }
+
+    private func message(account: String?) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .foregroundStyle(.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(QueuedAccountPaused.title(l10n)).font(.subheadline.weight(.semibold))
+                Text(QueuedAccountPaused.text(account: account, l10n: l10n)).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func actions(_ choices: (account: String?, others: [(id: String, label: String)], canSwitch: Bool, canResume: Bool)) -> some View {
+        let switches = choices.canSwitch ? choices.others : []
+        ForEach(switches, id: \.id) { other in
+            Button {
+                Task { await console.switchAccount(other.id) }
+            } label: {
+                Text(QueuedAccountPaused.switchLabel(other.label, l10n: l10n)).approvalActionLabel()
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(console.switchingAccountID != nil || resuming)
+        }
+        if choices.canResume {
+            Button {
+                resuming = true
+                Task {
+                    await console.resumePausedAccount()
+                    resuming = false
+                }
+            } label: {
+                Group {
+                    if resuming { ProgressView().controlSize(.small) } else { Text(QueuedAccountPaused.resume(l10n)) }
+                }
+                .approvalActionLabel()
+            }
+            .buttonStyle(.bordered)
+            .disabled(console.switchingAccountID != nil || resuming)
+        }
+        if switches.isEmpty && !choices.canResume, let runnerID = console.runnerID {
+            Button { app.route(to: .runner(runnerID)) } label: {
+                Text(QueuedAccountPaused.settings(l10n)).approvalActionLabel()
+            }
+            .buttonStyle(.bordered)
+        }
     }
 }
 

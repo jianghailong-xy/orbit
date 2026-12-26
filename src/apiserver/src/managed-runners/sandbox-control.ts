@@ -8,7 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { ManagedSandbox, ManagedSandboxEvent, ManagedSandboxKind, Prisma } from '@prisma/client';
-import { PermissionMode, toUuid } from '@orbit/shared';
+import { PermissionMode, type ShellStepSandboxKind, toUuid } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -484,6 +484,7 @@ export class SandboxControl {
     stepId: string;
     stepName: string;
     claimGeneration: string;
+    kind?: ShellStepSandboxKind;
     image?: string;
     cpu?: number;
     ttlMinutes: number;
@@ -496,6 +497,7 @@ export class SandboxControl {
       runsForSessionId: null,
       createdByRunnerId: input.runnerId,
       purpose: landingShellStepSandboxPurpose(input.stepId, input.claimGeneration, input.stepName),
+      ...(input.kind ? { kind: input.kind === 'macos' ? 'MACOS' as const : 'WINDOWS' as const } : {}),
       ...(input.image ? { imageRef: input.image } : {}),
       cpuMillis: toMillis(input.cpu),
       ttlMinutes: input.ttlMinutes,
@@ -728,7 +730,7 @@ export class SandboxControl {
    * Paginated list of the account's sandboxes for Settings → Sandboxes (§9):
    * - `scope=active`: only running/starting/stopping/queued sandboxes, plus the count All sandboxes shows;
    * - `month=YYYY-MM`: sandboxes with any run overlapping that UTC month (for By month name resolution);
-   * - default (`scope=all`): cursor-paginated in All sandboxes order (active, stopped, failed, deleted; newest first
+   * - default (`scope=all`): cursor-paginated in All sandboxes order (active, then ended; newest first
    *   within each), with each row's total core-hours computed from its runs. A sandbox still waiting for its first
    *   run is left out of this list and of `total`.
    */
