@@ -1761,13 +1761,17 @@ struct RunnerDetailContent: View {
                 LabeledContent(label, value: value)
             } else {
                 #if os(macOS)
-                LabeledContent {
-                    Text(value)
-                } label: {
+                // Not LabeledContent: in a narrow window it drops a long value under the label.
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(label)
                         aboutDetails(lines)
                     }
+                    .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    Text(value)
+                        .foregroundStyle(Color.secondary)
+                        .multilineTextAlignment(.trailing)
                 }
                 #else
                 VStack(alignment: .leading, spacing: 2) {
