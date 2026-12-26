@@ -40,6 +40,7 @@ function mapping(change: Partial<ManagedRunner> = {}): ManagedRunner {
     pvcUid: 'old-claim-uid',
     pvUid: 'old-pv-uid',
     volumeHandle: 'old-handle',
+    vmShape: false,
     volumeInitializedAt: null,
     podName: null,
     podUid: null,

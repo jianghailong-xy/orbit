@@ -647,7 +647,8 @@ Direct HTTP, WebSocket and Kubernetes paths enforce their own checks. Another ac
 2. **Security profiles.** Install `/var/lib/kubelet/seccomp/profiles/orbit-win-passt.json`, and load the AppArmor profile
    `orbit-win-passt` at boot (from `/etc/apparmor.d/`). A Pod on a node without them stays in `CreateContainerError`.
    Re-qualify both on any passt, containerd or kernel upgrade, because a passt that needs more fails closed.
-   If `kernel.apparmor_restrict_unprivileged_userns` is 1, the AppArmor profile also needs a `userns,` rule. That applies on 6.7+ kernels.
+   Where the kernel's AppArmor mediates user namespaces, the AppArmor profile also needs a `userns,` rule. That applies on 6.7+ kernels, and
+   `node-profiles.sh` adds it there. It refuses where `kernel.apparmor_restrict_unprivileged_userns` is 1, which was not qualified.
    W4 checks the running kernel and that sysctl on .3 before installing the profile.
 3. **Quota.** Patch `sandbox-budget` `requests.ephemeral-storage` and `limits.ephemeral-storage` from 8Gi to **40Gi**, with the owner's approval.
    CPU, memory and Pods are unchanged. The manager never changes the quota.

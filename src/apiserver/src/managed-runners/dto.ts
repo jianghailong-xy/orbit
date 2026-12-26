@@ -71,3 +71,9 @@ export class ManagedRunnerSizeDto {
   @Allow()
   memory?: unknown;
 }
+
+/** An administrator selects the next Pod shape for one Cloud Runner. */
+export class ManagedRunnerVmShapeDto {
+  @IsBoolean()
+  enabled!: boolean;
+}

@@ -12,8 +12,10 @@ import { test } from 'node:test';
 import type { ConfigMap, PersistentVolume, Pod, PodCondition } from './kube-client';
 import {
   FENCING_RECEIPT_KEY,
+  fencedStorageDaemon,
   observedStop,
   readFencingReceipt,
+  readStorageDaemonRecord,
   stopProofFor,
   type ManagedRunnerPredecessor,
 } from './managed-runner-fencing';
@@ -191,6 +193,46 @@ test('a node reboot receipt requires reboot/boot timestamps in order, a boot ID 
   assert.ok(nodeReboot((n) => void (n.storageWatchersVerifiedNoneAt = '2026-10-09T11:50:00.000Z')).some((p) => p.includes('before nodeReboot.bootedAt')));
   assert.ok(nodeReboot((n) => void (n.bootId = '')).some((p) => p.includes('nodeReboot.bootId')));
   assert.ok(nodeReboot((n) => void delete n.evidenceReference).some((p) => p.includes('nodeReboot.evidenceReference')));
+});
+
+test('a node reboot is refused for a direct-attached volume, whether or not its record names a daemon', () => {
+  const r = exampleReceipt();
+  r.method = 'NODE_REBOOT';
+  r.verification.result = 'NODE_REBOOTED';
+  delete r.nodePowerOff;
+  r.nodeReboot = {
+    rebootedAt: '2026-10-09T11:45:00.000Z',
+    bootedAt: '2026-10-09T11:51:00.000Z',
+    bootId: '9a7e4f12-1111-4222-8333-444444444444',
+    storageWatchersVerifiedNoneAt: '2026-10-09T11:54:00.000Z',
+    evidenceReference: 'rbd status: no watchers',
+  };
+  const start = {
+    runner: predecessor.runnerId, generation: predecessor.generation, pod: { name: predecessor.podName, uid: predecessor.podUid },
+    pvcUid: predecessor.pvcUid, volumeHandle: predecessor.volumeHandle, node: { name: predecessor.nodeName, uid: r.predecessor.nodeUid },
+    image: { pool: 'orbit-test', namespace: '', name: 'csi-vol-image-1' },
+    daemon: {
+      unit: `orbit-blk-${predecessor.runnerId}.service`, invocationId: 'a'.repeat(32), pid: 42, startedAt: '2026-10-09T10:00:00.000Z',
+      rbdOpen: true, watcher: { address: '192.0.2.10:0/7', nonce: '7' },
+    },
+  };
+  const record: ConfigMap = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'blk-x-3' }, data: { 'daemon.json': JSON.stringify({ version: 1, start, stop: null }) } };
+  const recorded = readStorageDaemonRecord('blk-x-3', record, predecessor, pv);
+  const missing = readStorageDaemonRecord('blk-x-3', null, predecessor, pv);
+  assert.deepEqual([recorded.start?.daemon?.pid, missing.start, missing.unrecorded?.node.name], [42, null, 'worker-a']);
+  for (const storage of [recorded, missing]) {
+    for (const volume of [pv, null]) {
+      const verdict = readFencingReceipt(configMap(r), predecessor, volume, NOW, storage);
+      assert.ok(!verdict.ok);
+      assert.equal(verdict.problems.length, 1, JSON.stringify(verdict.problems));
+      assert.match(verdict.problems[0], /^method NODE_REBOOT does not apply to a direct-attached volume/);
+      assert.equal(readFencingReceipt(configMap(exampleReceipt()), predecessor, volume, NOW, storage).ok, true, 'the power-off of its node covers it');
+    }
+  }
+  // The same receipt for a volume its host attaches is accepted, and says nothing of a storage daemon.
+  const attached = readFencingReceipt(configMap(r), predecessor, pv, NOW);
+  assert.ok(attached.ok);
+  assert.equal(fencedStorageDaemon(attached.proof), null);
 });
 
 /** The kubelet's report, as a runner Pod's status shows it. */

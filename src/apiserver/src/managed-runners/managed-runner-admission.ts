@@ -1,8 +1,11 @@
 import type { ManagedRunnerManagementState, ManagedSandboxKind, ManagedSandboxState, ManagedServiceState, ManagedVolumePoolState } from '@prisma/client';
 
 import type { PersistentVolume, PersistentVolumeClaim, Pod } from './kube-client';
-import type { ManagedRunnerSandboxProfile, ManagedRunnerServicesProfile } from './managed-runner-profile';
+import { selectsVm, type ManagedRunnerProfile, type ManagedRunnerSandboxProfile, type ManagedRunnerServicesProfile } from './managed-runner-profile';
 import {
+  BLK_CSI_DRIVER,
+  buildManagedVmPod,
+  managedPvcName,
   DRIVE_CSI_DRIVER,
   DRIVE_MOUNT,
   GENERATION_ANNOTATION,
@@ -29,6 +32,7 @@ import {
   sandboxPvcName,
   type SandboxPodRow,
 } from './managed-sandbox-pods';
+import { sizedProfile } from './managed-runner-size';
 import {
   SERVICE_CONFIGURE_COMMAND,
   SERVICE_COPY_CONTAINER,
@@ -143,6 +147,10 @@ export interface PodAdmissionMapping {
   managementState: ManagedRunnerManagementState;
   resourceOperationKind: string | null;
   resourceOperationState: string | null;
+  vmShape?: boolean;
+  volumeInitializedAt?: Date | null;
+  sizeCpuMillis?: number | null;
+  sizeMemoryMiB?: number | null;
 }
 
 /** The profile's side: where managed Pods live, who creates them, and what they run. */
@@ -153,6 +161,7 @@ export interface PodAdmissionPolicy {
   previousImage?: string;
   /** The newest stable release's image, which an account without Beta updates has its Pods made from. */
   stableImage?: string;
+  profile?: ManagedRunnerProfile;
 }
 
 export type PodAdmissionDecision =
@@ -184,6 +193,25 @@ export function claimNamesOf(pod: Pod | null | undefined): string[] {
     if (volume.ephemeral && pod?.metadata?.name) names.add(`${pod.metadata.name}-${volume.name}`);
   }
   return [...names];
+}
+
+function blockVolumes(pod: Pod | null | undefined): PodVolume[] {
+  return volumesOf(pod).filter(v => (v.csi as { driver?: string } | undefined)?.driver === BLK_CSI_DRIVER);
+}
+
+function blockClaim(volume: PodVolume): string | null {
+  const runner = (volume.csi as { volumeAttributes?: { runner?: string } }).volumeAttributes?.runner;
+  const claim = `mr-data-${runner}`;
+  return runnerIdOfManagedPvc(claim) === runner ? claim : null;
+}
+
+/** The lookup key comes from the block driver's runner attribute, never a Pod label. */
+export function runnerAdmissionClaims(request: PodAdmissionRequest): string[] {
+  const pods = [request.object, request.oldObject];
+  return [...new Set(pods.flatMap(pod => [
+    ...claimNamesOf(pod),
+    ...blockVolumes(pod).flatMap(v => { const claim = blockClaim(v); return claim ? [claim] : []; }),
+  ]))];
 }
 
 /** The claims of a request that look managed by name; the caller adds what a mapping records. */
@@ -307,7 +335,15 @@ export function decidePodAdmission(
   }
   // Claims resolve inside their own namespace: another namespace's Pod cannot name these volumes.
   if (request.namespace !== policy.namespace) return { allowed: true, reason: 'NOT_MANAGED' };
-  const claims = [...new Set([...claimNamesOf(request.object), ...claimNamesOf(request.oldObject)])];
+  const block = [request.object, request.oldObject].some(pod => blockVolumes(pod).length > 0);
+  for (const pod of [request.object, request.oldObject]) {
+    const volumes = blockVolumes(pod);
+    if (volumes.length && (volumes.length !== 1 || claimNamesOf(pod).length)) {
+      return deny('MULTIPLE_MANAGED_CLAIMS', 'a Pod may use at most one managed runner volume');
+    }
+    if (volumes.some(v => !blockClaim(v))) return deny('UNMAPPED_MANAGED_CLAIM', 'the block volume names no canonical runner');
+  }
+  const claims = runnerAdmissionClaims(request);
   const managed = claims.filter((name) => runnerIdOfManagedPvc(name) !== null || mappings.get(name));
   const pooled = claims.filter((name) => volumePoolIdOfClaim(name) !== null);
   if (pooled.length > 0) {
@@ -332,6 +368,12 @@ export function decidePodAdmission(
     if (!before || !after) return deny('MALFORMED_REQUEST', 'an update needs the Pod before and after');
     if (request.subResource === 'ephemeralcontainers' && containersOf(after, 'ephemeralContainers').length > 0) {
       return deny('EPHEMERAL_CONTAINER', 'no container may be added to a managed runner Pod');
+    }
+    if (block && (request.subResource === 'resize' || canonicalJson(before.spec) !== canonicalJson(after.spec)
+        || canonicalJson(before.metadata.labels) !== canonicalJson(after.metadata.labels)
+        || canonicalJson(before.metadata.annotations) !== canonicalJson(after.metadata.annotations)
+        || canonicalJson(before.metadata.ownerReferences) !== canonicalJson(after.metadata.ownerReferences))) {
+      return deny('IMMUTABLE_IDENTITY', 'an update may not change the VM Pod shape');
     }
     const changed = identityChanged(before, after);
     return changed ? deny('IMMUTABLE_IDENTITY', `an update may not change ${changed}`) : { allowed: true, reason: 'UNCHANGED' };
@@ -371,9 +413,50 @@ export function decidePodAdmission(
   if (!reserved) {
     return deny('NOT_RESERVED', `generation ${mapping.generation} has no Pod creation reserved (${mapping.managementState})`);
   }
-  const problem = templateProblem(pod, mapping, policy);
+  const selected = !!policy.profile && selectsVm(policy.profile, mapping);
+  if (block !== selected) return deny('NOT_THE_TEMPLATE', 'the Pod shape differs from the mapping selection');
+  const problem = selected ? vmTemplateProblem(pod, mapping, policy.profile!) : templateProblem(pod, mapping, policy);
   if (problem) return deny('NOT_THE_TEMPLATE', `the Pod is not the managed runner template: ${problem}`);
   return { allowed: true, reason: 'AUTHORIZED' };
+}
+
+/** Compare the complete VM shape, allowing only Kubernetes' known defaulting. */
+function vmTemplateProblem(pod: Pod, mapping: PodAdmissionMapping, profile: ManagedRunnerProfile): string | null {
+  const expected = buildManagedVmPod(
+    { ownerId: mapping.ownerId, runnerId: mapping.runnerId, generation: mapping.generation, namespace: profile.kubernetes.namespace },
+    mapping.pvcUid!, sizedProfile(profile, { sizeCpuMillis: mapping.sizeCpuMillis ?? null, sizeMemoryMiB: mapping.sizeMemoryMiB ?? null }),
+    mapping.volumeInitializedAt == null,
+  );
+  const annotations = { ...pod.metadata.annotations };
+  if (annotations['container.apparmor.security.beta.kubernetes.io/net'] === 'localhost/orbit-win-passt') {
+    delete annotations['container.apparmor.security.beta.kubernetes.io/net'];
+  }
+  if (canonicalJson(annotations) !== canonicalJson(expected.metadata.annotations)
+      || canonicalJson(pod.metadata.labels) !== canonicalJson(expected.metadata.labels)
+      || canonicalJson(pod.metadata.finalizers) !== canonicalJson(expected.metadata.finalizers)
+      || (pod.metadata.ownerReferences ?? []).length) return 'its metadata differs from the VM shape';
+  const spec = structuredClone(pod.spec) as Record<string, any>;
+  const defaults: Record<string, unknown> = {
+    schedulerName: 'default-scheduler', serviceAccountName: 'default', serviceAccount: 'default',
+    priority: 0, preemptionPolicy: 'PreemptLowerPriority', hostNetwork: false, hostPID: false, hostIPC: false,
+  };
+  for (const [key, value] of Object.entries(defaults)) if (spec[key] === value) delete spec[key];
+  // DefaultTolerationSeconds appends only these two tolerations, without changing the selected node.
+  const addedTolerations = ['not-ready', 'unreachable'].map(node => ({
+    key: `node.kubernetes.io/${node}`, operator: 'Exists', effect: 'NoExecute', tolerationSeconds: 300,
+  }));
+  if (Array.isArray(spec.tolerations)) {
+    const supplied = expected.spec.tolerations as unknown[];
+    if (canonicalJson(spec.tolerations) === canonicalJson([...supplied, ...addedTolerations])) spec.tolerations = supplied;
+  } else if ((expected.spec.tolerations as unknown[]).length === 0) spec.tolerations = [];
+  for (const container of [...(spec.initContainers ?? []), ...(spec.containers ?? [])]) {
+    if (container.terminationMessagePath === '/dev/termination-log') delete container.terminationMessagePath;
+    if (container.terminationMessagePolicy === 'File') delete container.terminationMessagePolicy;
+    for (const env of container.env ?? []) {
+      if (env.valueFrom?.fieldRef?.apiVersion === 'v1') delete env.valueFrom.fieldRef.apiVersion;
+    }
+  }
+  return canonicalJson(spec) === canonicalJson(expected.spec) ? null : 'its spec differs from the VM shape';
 }
 
 /** The AdmissionReview v1 answer to `request`. */

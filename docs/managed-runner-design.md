@@ -372,7 +372,9 @@ establish both before claiming storage acceptance.
 ### Direct-attached volumes: proof that the old storage daemon is gone
 
 Designed 2026-12-16 for the microVM runner (`docs/cloud-runner-microvm-evaluation.md` §8), from finding 17 of its spike
-(`docs/cloud-runner-microvm-spike.md` at be7a7b389d). Not implemented yet.
+(`docs/cloud-runner-microvm-spike.md` at be7a7b389d). The plugin's side is `src/blk-csi`; the manager's is
+`readStorageDaemonRecord` and `readFencingReceipt` in `managed-runner-fencing.ts` and `storageDaemonStop` in
+`managed-runner-manager.ts`, held to this section by `managed-runner-storage-daemon.pg.spec.ts`.
 
 In that design neither the node nor the Pod mounts the volume. The node plugin `blk.orbit.dev` starts one
 `qemu-storage-daemon` per runner on the node, outside the Pod. The daemon opens the RBD image with librbd and gives the
@@ -408,47 +410,101 @@ receipt for an unreachable node.
   - the generation already has a record: a generation's daemon starts at most once.
 
   Otherwise it creates the record's start part, which binds the runner, generation, Pod name and UID, node name and
-  UID, PVC UID, volume handle and the PV's RBD pool, namespace and image. Only then does it start the daemon. Creating
-  the record is an API create, so two nodes cannot both start a daemon for one generation. Once the daemon has the image
-  open, Ceph must list exactly one watcher. The plugin adds that watcher's address and nonce to the start part, with the
-  unit's invocation ID and the daemon's PID and start time. Anything else stops the daemon and fails the publish.
+  UID, PVC UID, volume handle and the PV's RBD pool, namespace and image. Creating the record is an API create, so two
+  nodes cannot both start a daemon for one generation. Startup then has three durable stages:
+  1. QSD starts with no block device and no export. Its QMP socket is in a separate root-only directory, never in the
+     Pod's socket directory. The plugin records the unit's invocation ID and the daemon's PID and start time with
+     `rbdOpen:false`.
+  2. The plugin records `rbdOpen:true` before sending QMP `blockdev-add`. Only a successful add permits
+     `block-export-add`. If QSD rejects the add and a subsequent `query-named-block-nodes` shows no `vol0`, the plugin
+     restores `rbdOpen:false`: no export was added, and no client could issue I/O. A lost reply, an existing node, or an
+     export failure leaves `rbdOpen:true`, because the image may have been opened.
+  3. Ceph must list exactly one watcher, and the unit, invocation, PID and start time must still be those recorded. The
+     plugin adds that watcher's address and nonce before publishing the socket. Anything else stops the daemon and fails
+     the publish. A generation's daemon still starts at most once.
+
+  Once the generation's record is sealed `STOPPED`, every later publish for it answers `FailedPrecondition`,
+  "generation N's record is sealed; a new generation is needed". It starts nothing and leaves the record as it is.
+  A rollback that could not prove the stop leaves the record `NOT_STOPPED`, for example when Ceph cannot be read to
+  observe that no watcher is left. The plugin judges such a record again on its 30-second sweep and on the kubelet's
+  next publish for it, while the Pod still exists, with the same proofs as below. It seals the record once one holds;
+  until then the record stays `NOT_STOPPED` with its holders brought up to date, and the publish answers `Unavailable`
+  with them. It never retries the create, so the kubelet never sees a conflict for that generation.
 - **NodeUnpublish (stop).** It stops the unit: SIGTERM to its whole cgroup, then SIGKILL after the unit's stop timeout.
   It then judges the stop and writes the record's stop part, and returns an error, so that the kubelet calls it again,
   until the verdict is `STOPPED`. The plugin also stops a daemon whose Pod is no longer on its node, for an unpublish the
   kubelet never sent, and records that stop the same way.
-- **The verdict.** It is `STOPPED` only when one judgement finds both of these, in this order:
-  1. on the node: the image's unit is not active, the daemon's process (its PID with the recorded start time) is gone,
-     and no process on the node serves the image;
-  2. in Ceph: no watcher on the image at all.
+- **The verdict.** Every `STOPPED` needs a recorded unit invocation, PID and start time, repeated in `stop.daemon`. One
+  judgement must find the unit inactive, that PID/start-time pair gone, no process serving the image, and the unit's
+  cgroup empty. The rest depends on the persisted open state:
+  - `rbdOpen:false` gives proof `BEFORE_RBD_OPEN`. No export was ever added, so there is no client operation to fence and
+    no Ceph query is needed. This covers an unreachable monitor or wrong key when QSD rejected the open and confirmed
+    the absent block node. It also covers replacement of the plugin after identity was saved but before the open intent.
+  - `rbdOpen:true` gives proof `NODE_AND_CEPH` only when Ceph also lists no watcher on the image at all. This covers a
+    successful open and every uncertain open, including replacement after the intent but before the watcher was saved.
 
-  Otherwise it is `NOT_STOPPED`, and the record names what still holds the image. A `STOPPED` record is final: the
-  plugin never writes it again and marks the ConfigMap immutable. Once the next generation's daemon has started, the
-  plugin deletes that runner's earlier records.
+  Anything else is `NOT_STOPPED`, and the record names what still holds the image. A start with no unit/PID identity
+  always stays held at `incomplete daemon identity`. A `STOPPED` record is final: the plugin never writes it again and
+  marks the ConfigMap immutable. Once the next generation's daemon has started, the plugin deletes that runner's earlier
+  records.
 
 **What the manager reads.** The record of the generation being retired, by name. It meets the storage condition only
 when all of these hold:
 - its stop part says `STOPPED`;
 - it is bound field by field to the predecessor the mapping recorded: runner, generation, Pod name and UID, node, PVC
   UID, volume handle and the PV's RBD image;
-- the stop part judged the daemon the start part names (invocation ID, client address and nonce).
+- the stop part judged the daemon the start part names: unit, invocation ID, PID, start time, `rbdOpen`, and the watcher
+  address and nonce when present;
+- `stop.proof` is `BEFORE_RBD_OPEN` only with `rbdOpen:false` and no watcher, or `NODE_AND_CEPH` with `rbdOpen:true`.
+  The two proof forms are not interchangeable. A legacy record with a full watcher, no `rbdOpen` and no proof keeps its
+  original node-and-Ceph meaning. Every staged record has the new fields, and its five check strings must match the
+  recorded daemon and selected proof exactly; a missing proof, observation or mismatched identity is a holder.
 
-A missing, `NOT_STOPPED`, unbound or malformed record is a holder (the Kubernetes backend's `volumeHolders` for such a
-profile). The gate waits, and the record's problems are reported without changing anything, as for a fencing receipt.
+A missing, `NOT_STOPPED`, unbound or malformed record is a holder (the Kubernetes backend's `storageDaemonHolders` for
+such a generation). The gate waits (`STORAGE_DAEMON_NOT_STOPPED`), and the record's problems are reported without changing
+anything, as for a fencing receipt. Whether the generation being retired was direct-attached is read from its own compute
+share and its Pod, not from the shape selected for the next one, which may already differ.
 No time, retry or owner action turns a waiting record into a pass. A record that stays `NOT_STOPPED` after an observed
 stop leaves the mapping waiting, with the record's holders as its cause. The operator's receipt is then accepted in its
 place, on the terms below.
+
+**A start that failed.** A failed publish usually ends with its record sealed `STOPPED`, and its Pod would then wait on the
+mount for good. While a VM Pod is Pending on its node with its volume not mounted, the manager reads that generation's
+record on every look (`whileMounting`):
+- **Sealed, and bound to this Pod as above.** The manager deletes the Pod by UID. It never ran, so there is nothing to
+  drain. The kubelet's terminal report and the Pod's removal are still waited for, and the gate is the same as for any
+  other stop. The stop spends an attempt and waits the backoff like a crash (`POD_RESTARTING_VOLUME_FAILED`); at
+  `maxAttempts` the runner is FAILED `POD_VOLUME_FAILED` and has the slow retry.
+- **Anything else.** The kubelet is still trying, and the Pod is left alone. If the failure lasts past the startup
+  deadline, the runner is FAILED `STARTUP_TIMEOUT` and its Pod stays, so it is taken up again once the cause is gone.
+- **`NOT_STOPPED`, left by a rollback that could not prove the stop**, for example while Ceph cannot be read. The plugin
+  judges that record again on its sweep and on the kubelet's next publish, with the same proofs as ever, and seals it
+  once one holds (NodePublish above). The manager writes nothing and asks Ceph nothing. It waits as for anything else
+  and acts on the sealed record as in the first case. If the seal comes after the startup deadline, the runner is
+  FAILED `STARTUP_TIMEOUT`. Its first slow retry while work waits finds the record sealed and stops the Pod, and that
+  try ends FAILED `POD_VOLUME_FAILED`. The next slow retry retires the generation through the gate and starts the next.
+
+In each case the reason names the Pod's latest `FailedMount` event for that volume, shortened to 300 characters, with
+addresses, node and volume names and keys taken out (`volumeMountFailure`). The owner and the admin view read it in
+`lastError`; while the wait lasts its code is `VOLUME_NOT_MOUNTED`. The reason is only for people: the decision is made on
+the record alone, so a manager that may not list events recovers the same way without it.
 
 **Why a still-running old daemon cannot pass.**
 - **It cannot write the record.** The daemon runs as a dynamic user with no capabilities, no Kubernetes credential, and
   no access to the kubelet's, k3s's or the plugin's files. The guest reaches only the vhost-user socket, and the runner
   Pod has no API token.
-- **The plugin writes `STOPPED` only from two observations, and every live daemon falsifies at least one of them.**
-  - A live daemon on this node keeps its unit active and its PID present. A daemon cannot leave its unit's cgroup: it
-    has no capabilities, and the cgroup file system is read-only to it. This holds even for a daemon that has stalled
-    or is cut off from Ceph and whose watch has lapsed. Ceph's watcher list alone would pass that daemon, and it would
-    write again once it resumed.
-  - While a daemon anywhere has the image open for writing, Ceph lists its watch. That covers a daemon on another node,
-    or one this plugin does not know about, which no check on this node can see.
+- **The plugin writes `STOPPED` from the node observation, plus Ceph whenever an image open may have succeeded. Every
+  live daemon falsifies the node observation.**
+  - A live daemon on this node keeps its unit active, its PID present, or a PID in its cgroup. A daemon cannot leave its
+    unit's cgroup: it has no capabilities, and the cgroup file system is read-only to it. This holds even for a daemon
+    that has stalled or is cut off from Ceph and whose watch has lapsed. Ceph's watcher list alone would pass that
+    daemon, and it would write again once it resumed.
+  - While a daemon anywhere has the image open for writing, Ceph lists its watch. `NODE_AND_CEPH` therefore also covers
+    a daemon on another node, or one this plugin does not know about, which no check on this node can see.
+  - `BEFORE_RBD_OPEN` cannot pass a live old daemon because the same unit/PID/cgroup checks come first. Its stopped QSD
+    has no `vol0` block node, and the export command is sent only after a successful add, so no guest or other client
+    ever connected and no write can be in flight. This is why it needs no blocklist. The next generation still performs
+    its own independent unit, process and Ceph-watcher checks before it may open the image.
 - **A record is about one daemon.** A daemon started later has a new invocation and a new client nonce. NodePublish
   refuses to start one while either observation sees a holder, and for any generation that already has a record.
 - **Nothing in it expires, and it is not a fence.** A daemon that does not stop keeps its record `NOT_STOPPED` for as
@@ -465,6 +521,44 @@ no weaker than today's:
   - The address and nonce come from the start part because Ceph may no longer list the watch of a daemon that is cut off.
   - The blocklist entry librbd adds itself, when it breaks a dead owner's exclusive lock, is not a fence. On the home
     cluster it expires after an hour (`rbd_blocklist_expire_seconds` 0, so `mon_osd_blocklist_default_expire` 3600 s).
+
+Either receipt must name the start part's node by name and UID, and its image.
+
+`NODE_REBOOT` does not apply to a direct-attached (VM) volume. It is refused whether or not the record names a daemon: the
+node is back in service rather than kept out, and the receipt names no storage daemon. It remains a method for a runc
+runner's volume, where the gate's VolumeAttachment check still applies.
+
+**A generation with no usable record or daemon identity.** Its record is missing, malformed, not bound to the predecessor
+the mapping recorded, or has no `start.daemon`, so nothing names its unit invocation and process. Examples are a VM Pod
+that ended before its volume was published and replacement of the plugin before it persisted the QSD identity. The gate
+waits as for any other holder, in `STORAGE_DAEMON_NOT_STOPPED` after an observed stop and otherwise in FENCING. A staged
+record with `start.daemon` is not in this case merely because its watcher is absent: `rbdOpen` selects one of the two
+proofs above. For the identity-free cases, one thing releases the wait: an operator's `NODE_POWER_OFF` receipt for the
+node the mapping recorded for that Pod. The receipt is bound to the predecessor field by field as always (runner,
+generation, Pod name and UID, node, PVC UID, volume handle, image), needs the independent observation, and keeps the
+node out until its stale Pods are gone.
+
+That cannot let two daemons write:
+- **Any daemon of that generation ran on that node.** The plugin starts one only for a Pod the API says is bound to the
+  plugin's own node, with that generation in its annotations. A Pod's node never changes, and admission lets a
+  generation have one Pod.
+- **The power-off ends it, recorded or not.** It also ends a publish that was still under way there. A missing record does
+  not prove that no daemon ran, since a record can be lost, and the gate does not take it as proof.
+- **None starts afterwards.** The gate also needs the Pod object gone. A publish reads that Pod from the API first, so the
+  node's kubelet cannot get one through for it once the node returns.
+- **A doubt about the node keeps the gate shut.** If what is left of the record names another node than the mapping, a
+  daemon may be on either, and one receipt covers one node, so none is accepted. The same holds when the mapping recorded no
+  node. The manager records it while the Pod is there, also from a Pod that has already ended. If the record still gives the
+  node's UID, the receipt has to match it.
+
+`STORAGE_FENCE` is not accepted here. It blocklists clients by address and nonce, and without a recorded watcher nobody
+can say which client the daemon was. Ceph's watcher list does not settle it: a frozen daemon is not on it, and a publish
+may have passed its open intent before the watcher was recorded. The other candidate, the plugin's word that it never published the volume, was not taken: the plugin keeps
+nothing but the record, so once that is lost it cannot tell "never published" from "published and lost".
+
+The wait's cause, on the mapping's `lastError.detail`, names the receipt that releases it: the ConfigMap, the method, the node
+and the generation, and for a recorded daemon also the client a `STORAGE_FENCE` has to list. Where none does, it says why. The
+accepted receipt is kept in the mapping's proof with the node it covered (`unrecordedDaemon`).
 
 **Prototype.** `scripts/microvm-spike/stop-proof/` ran this on .3 on 2026-12-16 (bgj_9dc471cc8d67). It used a scratch
 image and a key that reached only that image's RBD namespace. `blk-node.sh` stood in for the plugin and kept the record
@@ -629,6 +723,16 @@ account token automount. NetworkPolicy denies tenant-to-tenant and cluster-manag
 allows only the required Orbit, DNS, repository, and provider endpoints. Admission enforces the
 volume/owner binding; a user's shell cannot mount another user's PVC or reach infrastructure Secrets.
 CSI/OSD privileges belong to trusted infrastructure components, not tenant Pods.
+
+**The VM shape (off by default).** A runner can run in a virtual machine instead of a container: Cloud Hypervisor inside a
+hardened runc Pod, with a guest kernel of its own ([contract](cloud-runner-microvm-contract.md)). Code in the runner then
+meets the guest's kernel, and the VMM it would have to escape runs as uid 10001 with no capability. The host never mounts
+that runner's volume: a storage daemon on the node opens the RBD image and hands the VM one socket, so no Ceph key, address
+or route reaches the guest. The VM leaves through its Pod's address, so the same NetworkPolicy covers it, and it runs on a
+node of its own whose CPU has one thread per core. The storage plugin is root on that node and its Ceph key opens every image
+of the runner pool, so both belong to trusted infrastructure. A runner is a VM only where the profile's `runner.vm.enabled`
+and an administrator's switch for that runner are both set; every other runner stays the container described here. What the
+node needs, and the runbook: [deploy/managed-runner/blk-csi](../deploy/managed-runner/blk-csi/README.md).
 
 Separate PVCs, namespaces/RBAC, and container controls reduce accidental and credential-based
 cross-tenant access; a shared host kernel is not a hardened boundary for hostile public arbitrary
@@ -911,8 +1015,8 @@ credential" rows and the sign-in record's note that the entrypoint stops before 
 | Instance binding | A managed runner sends `X-Orbit-Cloud-Runner-Generation` and `X-Orbit-Cloud-Runner-Pod-Uid` on every credentialed request and declares `managed-runner-instance-v1`. `RunnerAuthGuard` and the runner-credential branch of `RunnerSessionAuthGuard` read the runner's mapping (one unique-key read, no write) and accept a managed credential only from the recorded generation and Pod UID: 403 `MANAGED_RUNNER_INSTANCE_REQUIRED` without the protocol, `..._SUPERSEDED` for an earlier generation, `..._NOT_AUTHORIZED` for another Pod or an unissued generation, `..._FENCED` while FENCING/DELETING/DELETED; 503 `..._PENDING` (retryable) before the manager records the Pod. That covers heartbeat, claim, inbox, events, session leases and every other runner-door route. The claim re-reads the mapping under `FOR SHARE` inside the claim transaction and also refuses DRAINING; later rounds of the inbox long poll re-check it. A runner with no mapping is not asked, so self-managed runners keep their protocol. Enforced whatever the switch says, like the deletion refusal: it reads one row and calls no cluster. The account check comes first: both guards read the runner with its owner's account state and refuse a disabled account 403 `ACCOUNT_DISABLED` (X1, docs/google-sign-in-design.md §5.5) before any instance is considered, so a disabled owner's managed runner is refused even from its authorized instance and served again once the account is enabled. |
 | Credentials | Issued per generation. The bootstrap Secret carries `token` and `generation`; when a generation is retired or fenced, the runner row's credential is replaced in the same transaction by one nobody holds, so the predecessor's requests fail with 401; the retired Secret is deleted by UID and the next one issued. The owner's `rotate-token` refuses a managed runner (409 `MANAGED_RUNNER_ROTATE_REFUSED`) whether or not the feature is on. |
 | Image and runner | With `ORBIT_RUNNER_CREDENTIAL_FILE` the entrypoint never enrolls: it requires the expected runner ID and the Downward API generation and Pod UID, checks the Secret's generation against the Pod's, refuses another runner's config or volume, a volume a later generation (or another Pod of this generation) ran on, and an uncertain enrollment, then writes the credential into `config.json` and passes the identity to `orbit run`. `runner-pod.yaml.example` is now exactly the Pod the manager builds, and a spec compares them. The Go runner reads the identity once, refuses to start on a partial or malformed one, sends it on every credentialed request (JSON calls and attachment transfers), forwards it to `orbit mcp` where an engine allowlists the environment (Codex, OpenCode, DeepSeek Harness, Wiki maintenance), and stops claiming and drains on a revocation, exiting 3. |
-| Replacement gate | Generation N+1 is reserved — and its Secret, credential and Pod follow — only from proof that generation N stopped: the kubelet's report (terminal phase, every container terminated or never started, no PodGC/taint-manager DisruptionTarget), recorded when observed, then the Pod object gone and no VolumeAttachment for the PV; or a fencing receipt bound to that instance and volume, with the object gone and the volume detached. A Pod that vanished or was replaced unobserved, or was made terminal by the control plane, sends the mapping to FENCING (predecessor credential replaced, disk/Secret/Pod object untouched). A stale heartbeat, an OFFLINE runner, an expired manager lease, more passes or an owner's retry never authorize anything; FENCING is not retryable by the owner. Both proofs live in `fencingReceipt` (`OBSERVED_STOP` or `FENCING_RECEIPT`), marked `retiredAt` when used; a used one opens nothing for the next generation. No migration was needed. Direct-attached volumes are never attached, so for them the `blk.orbit.dev` daemon record takes the place of the VolumeAttachment condition. That was designed on 2026-12-16 in "Direct-attached volumes: proof that the old storage daemon is gone", above, and is not implemented. |
-| Fencing receipt | Version 1, as `deploy/managed-runner/fencing-receipt.example.json`, in ConfigMap `mr-fence-<runner-uuid>`, key `receipt.json` — a kind the manager reads and cannot write. `NODE_POWER_OFF` or `STORAGE_FENCE`; bound field by field to the recorded runner, generation, Pod name/UID, node, PVC UID, volume handle and the PV's RBD pool/image; an action and an independent observation; power-off needs a quarantined node, a storage fence a persistent, non-expiring blocklist with addresses, nonces, OSD map epoch and propagation time. Problems are reported as `FENCING_RECEIPT_INVALID` and change nothing. |
+| Replacement gate | Generation N+1 is reserved — and its Secret, credential and Pod follow — only from proof that generation N stopped: the kubelet's report (terminal phase, every container terminated or never started, no PodGC/taint-manager DisruptionTarget), recorded when observed, then the Pod object gone and no VolumeAttachment for the PV; or a fencing receipt bound to that instance and volume, with the object gone and the volume detached. A Pod that vanished or was replaced unobserved, or was made terminal by the control plane, sends the mapping to FENCING (predecessor credential replaced, disk/Secret/Pod object untouched). A stale heartbeat, an OFFLINE runner, an expired manager lease, more passes or an owner's retry never authorize anything; FENCING is not retryable by the owner. Both proofs live in `fencingReceipt` (`OBSERVED_STOP` or `FENCING_RECEIPT`), marked `retiredAt` when used; a used one opens nothing for the next generation. No migration was needed. Direct-attached volumes are never attached, so for them the `blk.orbit.dev` daemon record takes the place of the VolumeAttachment condition. See "Direct-attached volumes: proof that the old storage daemon is gone", above. |
+| Fencing receipt | Version 1, as `deploy/managed-runner/fencing-receipt.example.json`, in ConfigMap `mr-fence-<runner-uuid>`, key `receipt.json` — a kind the manager reads and cannot write. `NODE_POWER_OFF`, `STORAGE_FENCE` or, except for a direct-attached (VM) volume, `NODE_REBOOT`; bound field by field to the recorded runner, generation, Pod name/UID, node, PVC UID, volume handle and the PV's RBD pool/image; an action and an independent observation; power-off needs a quarantined node, a storage fence a persistent, non-expiring blocklist with addresses, nonces, OSD map epoch and propagation time. Problems are reported as `FENCING_RECEIPT_INVALID` and change nothing. |
 | Admission | A validating webhook (`deploy/managed-runner/admission/pod-admission-webhook.template.json`, `failurePolicy: Fail`, every Pod create/update and `pods/ephemeralcontainers` in the managed namespace, no label selector), answered by `POST /api/managed-runner/admission` from the database: the mapping owning the claim, the manager's Kubernetes username (profile `admission.managerUsername`), the fixed name, the identity annotations, the reserved generation (STARTING, no Pod, CREATE_POD pending), the pinned image and template. Chosen over a ValidatingAdmissionPolicy because the reservation is a PostgreSQL row under the mapping's compare-and-set; CEL would need a cluster copy that could lag or move backwards. The route needs the API server's bearer token (profile `admission.webhookTokenSha256`), answers 404 off and 503 unavailable, and fails closed. The manager creates no Pod until a dry-run create the guard must refuse is refused by it (`ADMISSION_GUARD_MISSING` otherwise). |
 | Not protection on their own | ReadWriteOnce (two Pods on one node may share it), RBD `exclusive-lock` (it moves between clients), the manager lease, the runner's heartbeat and the local `container.lock`. |
 

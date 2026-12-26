@@ -1,0 +1,83 @@
+# Ties each daemon record to the node of the plugin that writes it (docs/managed-runner-design.md, "Direct-attached
+# volumes: proof that the old storage daemon is gone"), so one node's plugin cannot say that another node's storage
+# daemon has stopped. RBAC cannot: every node's plugin is one ServiceAccount. The API server puts the node a Pod's token
+# is bound to into the request, and a plugin cannot change it.
+#
+# CEL has no JSON parser and JSON.parse takes the last of two equal keys, so the record has to be, to the byte, what the
+# plugin writes (src/blk-csi/record.go, held by TestRecordFixtures), with this node in it. A change of the record's
+# fields changes this file too.
+#
+# Needs Kubernetes 1.32 or later (a token's node in userInfo.extra is on by default from 1.30, and stable from 1.32).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: orbit-blk-records
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: orbit-blk-system
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [configmaps]
+  # RBAC lets nobody else write here but the cluster's administrators and its own controllers.
+  matchConditions:
+    - name: the-plugin
+      expression: request.userInfo.username == 'system:serviceaccount:orbit-blk-system:orbit-blk-csi'
+  variables:
+    - name: node
+      expression: >-
+        'authentication.kubernetes.io/node-name' in request.userInfo.extra
+        ? request.userInfo.extra['authentication.kubernetes.io/node-name'][0] : ''
+    # A string with no escape in it, a list of any strings, and the daemon's identity.
+    - name: s
+      expression: >-
+        '"[^"\\\\]*"'
+    - name: list
+      expression: >-
+        '\\["([^"\\\\]|\\\\.)*"(,"([^"\\\\]|\\\\.)*")*\\]'
+    - name: daemon
+      expression: >-
+        '(,"daemon":\\{"unit":' + variables.s + ',"invocationId":' + variables.s + ',"pid":[0-9]+,"startedAt":' + variables.s
+        + '(,"rbdOpen":(true|false))?(,"watcher":\\{"address":' + variables.s + ',"nonce":' + variables.s + '\\})?\\})?'
+    - name: record
+      expression: >-
+        '^\\{"version":1,"start":\\{"runner":' + variables.s + ',"generation":[0-9]+,"pod":\\{"name":' + variables.s
+        + ',"uid":' + variables.s + '\\},"node":\\{"name":"' + variables.node.replace('.', '[.]') + '","uid":' + variables.s
+        + '\\},"pvcUid":' + variables.s + ',"volumeHandle":' + variables.s + ',"image":\\{"pool":' + variables.s
+        + ',"namespace":' + variables.s + ',"name":' + variables.s + '\\}' + variables.daemon
+        + '\\},"stop":(null|\\{"verdict":' + variables.s + ',"judgedAt":' + variables.s + variables.daemon
+        + '(,"proof":' + variables.s + ')?(,"holders":' + variables.list + ')?(,"checks":' + variables.list + ')?\\})\\}$'
+  validations:
+    - expression: variables.node != ''
+      message: "orbit-blk-records: the plugin's token names no node"
+      reason: Forbidden
+    - expression: >-
+        request.operation == 'DELETE' ||
+        (object.metadata.name.startsWith('blk-') && has(object.data) && object.data.size() == 1 && !has(object.binaryData)
+        && 'daemon.json' in object.data && object.data['daemon.json'].matches(variables.record))
+      messageExpression: "'orbit-blk-records: not a daemon record of node ' + variables.node"
+      reason: Forbidden
+    # What is there already must be this node's too. A final (immutable) record may be deleted from any node: the plugin
+    # that starts a runner's next generation prunes it, and that may be on another node.
+    - expression: >-
+        request.operation == 'CREATE' ||
+        (request.operation == 'DELETE' && has(oldObject.immutable) && oldObject.immutable) ||
+        (has(oldObject.data) && 'daemon.json' in oldObject.data && oldObject.data['daemon.json'].matches(variables.record))
+      messageExpression: "'orbit-blk-records: this record is not of node ' + variables.node"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: orbit-blk-records
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+spec:
+  policyName: orbit-blk-records
+  validationActions: [Deny]

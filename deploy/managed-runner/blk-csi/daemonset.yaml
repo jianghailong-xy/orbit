@@ -1,0 +1,159 @@
+# orbit-blk-csi: the blk.orbit.dev node plugin on every VM runner node (docs/cloud-runner-microvm-contract.md §2). It
+# starts and stops one qemu-storage-daemon per runner through the node's systemd, so it is root on the node in all but
+# name. The daemons are the node's units, not this Pod's children: replacing this Pod stops none of them.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: orbit-blk-csi
+  namespace: orbit-blk-system
+  labels:
+    app.kubernetes.io/name: orbit-blk-csi
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orbit-blk-csi
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orbit-blk-csi
+    spec:
+      serviceAccountName: orbit-blk-csi
+      priorityClassName: system-node-critical
+      nodeSelector:
+        orbit.dev/vm-runner: "true"
+      tolerations:
+        - key: orbit.dev/vm-runner
+          operator: Exists
+          effect: NoSchedule
+      # The stop proof reads every process of the node.
+      hostPID: true
+      # One stop is a unit's 15 s and a judgement by rbd and ceph.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: plugin
+          image: __BLK_CSI_IMAGE__
+          args:
+            - --endpoint=unix:///csi/csi.sock
+            - --managed-namespace=__MANAGED_RUNNER_NAMESPACE__
+            - --rbd-driver=__RBD_DRIVER__
+            - --cluster-id=__CEPH_CLUSTER_ID__
+            - --pool=__RBD_POOL__
+            - --rados-namespace=__RADOS_NAMESPACE__
+            - --client=__CEPH_CLIENT__
+            - --monitors=__CEPH_MONITORS__
+            - --osds=__CEPH_OSDS__
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            # With the host's PIDs in view systemctl takes this container for a chroot and ignores its commands.
+            - name: SYSTEMD_IGNORE_CHROOT
+              value: "1"
+          securityContext:
+            privileged: true
+          ports:
+            - name: healthz
+              containerPort: 9808
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: healthz
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+            # The bind of a runner's socket directory must reach the kubelet's namespace.
+            - name: kubelet
+              mountPath: /var/lib/kubelet
+              mountPropagation: Bidirectional
+            - name: state
+              mountPath: /var/lib/orbit-blk
+            # The node's own path: its systemd loads the key from there. Never a Secret.
+            - name: ceph-key
+              mountPath: /etc/orbit-blk
+              readOnly: true
+            - name: host-cgroups
+              mountPath: /host/sys/fs/cgroup
+              readOnly: true
+            # The directories, not the sockets in them: systemd makes a new socket when it re-executes.
+            - name: systemd
+              mountPath: /run/systemd
+            - name: dbus
+              mountPath: /run/dbus
+        - name: node-driver-registrar
+          image: registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.18.0@sha256:b7fefd08651f00ac4df1a196ed4c621c2451fbb899297fe9fad9e36c667af0c0
+          args:
+            - --csi-address=/csi/csi.sock
+            - --kubelet-registration-path=/var/lib/kubelet/plugins/blk.orbit.dev/csi.sock
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+            - name: registration-dir
+              mountPath: /registration
+        - name: liveness-probe
+          image: registry.k8s.io/sig-storage/livenessprobe:v2.20.0@sha256:19f2cf2f40e1987c7943945deca5f65cd4e4bf5cc0657fc78a5df131861578e8
+          args:
+            - --csi-address=/csi/csi.sock
+            - --health-port=9808
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /csi
+      volumes:
+        - name: socket-dir
+          hostPath:
+            path: /var/lib/kubelet/plugins/blk.orbit.dev
+            type: DirectoryOrCreate
+        - name: registration-dir
+          hostPath:
+            path: /var/lib/kubelet/plugins_registry
+            type: Directory
+        - name: kubelet
+          hostPath:
+            path: /var/lib/kubelet
+            type: Directory
+        - name: state
+          hostPath:
+            path: /var/lib/orbit-blk
+            type: Directory
+        - name: ceph-key
+          hostPath:
+            path: /etc/orbit-blk
+            type: Directory
+        - name: host-cgroups
+          hostPath:
+            path: /sys/fs/cgroup
+            type: Directory
+        - name: systemd
+          hostPath:
+            path: /run/systemd
+            type: Directory
+        - name: dbus
+          hostPath:
+            path: /run/dbus
+            type: Directory

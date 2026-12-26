@@ -4090,6 +4090,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2335_attachment_image_size',
+      // 2336 adds a default-false VM shape flag to managed_runner and nonnegative KVM slot budget and reservation
+      // columns to managed_runner_capacity. No task, preserved relation, trigger, function or DONE fence is changed.
+      '2336_managed_runner_vm_shape',
       // 2340 widens two CHECKs on `wiki_plan` and `wiki_plan_proposal` (maintenance confirms an Automatic space's
       // accepted proposals). Catalog only: no row is written, and no `task`, ledger table or preserved trigger/function
       // is named.

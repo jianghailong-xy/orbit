@@ -52,7 +52,8 @@ import type { VolumeFigures } from './managed-runner-storage';
  *     a busy runner with their word that its turns may be interrupted. Docker is also asked on the
  *     manager's own account (`ownerStopsOnly` absent): for a drain that overran its drain time, or
  *     for an instance of a previous image (`previousImage`) that a link-only server has long stopped
- *     hearing. Kubernetes is asked for the owner's Update Now alone: elsewhere nothing is forced
+ *     hearing. Kubernetes is asked for the owner's Update Now, and for an instance that never ran
+ *     because its volume's storage daemon failed to start (`mounting`): elsewhere nothing is forced
  *     there. A stop asked for is never a proof: the same report and removal are waited for — on
  *     Kubernetes the kubelet's terminal report, which the stop-report finalizer keeps on the deleted
  *     Pod; a deleted Pod on an unreachable node has none and proves nothing.
@@ -63,6 +64,9 @@ import type { VolumeFigures } from './managed-runner-storage';
  *     Kubernetes: no VolumeAttachment names its PV). The gate needs that before the next generation
  *     starts or compute goes back to the pool, and no instance is created on a volume something
  *     still holds: a host that refuses an instance for that is answered with ManagedVolumeHeld.
+ *     A volume its host never attaches (Kubernetes: the VM shape's, served by a storage daemon outside
+ *     the Pod) shows no such holder, so for a generation that ran on one the gate asks
+ *     `storageDaemonHolders` instead.
  *   - Capacity. The backend names its pool (`location`, which is also where a new mapping's volume
  *     lives) and where its budget comes from (`capacityBudget`): configuration, never usage the
  *     infrastructure reports. A runner's share (`computeShare`, `storageShare`) is what one instance
@@ -145,6 +149,8 @@ export interface ManagedCredential {
   readonly token: string | null;
   /** Its removal was asked and it is not gone yet. */
   readonly removing: boolean;
+  /** Under a name the mapping's next instance does not read (Kubernetes, the VM shape's names): to be removed. */
+  readonly retired?: true;
 }
 
 /**
@@ -172,6 +178,8 @@ export type ManagedImageChannel = 'latest' | 'stable';
 
 /** A runner's instance, as found under its name. */
 export interface ManagedInstance {
+  /** The instance itself uses the VM runner Pod shape. */
+  readonly vmShape?: true;
   /** Its fixed name. Recorded as `podName`. */
   readonly name: string;
   /** Its own identity, never reused (Kubernetes: the Pod UID). Recorded as `podUid`. */
@@ -187,6 +195,9 @@ export interface ManagedInstance {
    *  ContainerCreating or PodInitializing). A pull can outlast the startup deadline; the runner has not had a
    *  chance to report in, so the deadline does not fail it. Absent where the backend makes an instance whole. */
   readonly preparing?: boolean;
+  /** Placed, nothing of it running yet, and its direct-attached volume not mounted (Kubernetes: a VM-shaped Pod, Pending
+   *  on its node with no sandbox made: the kubelet makes one only once the volumes are mounted). Absent otherwise. */
+  readonly mounting?: true;
   /** No machine has had room for it since `since` (Kubernetes: not placed, its `PodScheduled` condition False for the
    *  reason Unschedulable, sandbox-queue.ts `unschedulableSince`), with the scheduler's word for the operator's log.
    *  Absent or null: placed, or not refused. */
@@ -202,9 +213,9 @@ export interface ManagedInstance {
   readonly removing: boolean;
   /** How it ended, by its host's report: its runner's exit code (null when the host gives none),
    *  whether it was killed at its memory limit, and whether its host evicted it for filling its
-   *  temporary storage (`storageFull`, Kubernetes: present only when true). Null while it has not
-   *  ended, or when it never ran. */
-  readonly exit: { readonly code: number | null; readonly outOfMemory: boolean; readonly storageFull?: boolean } | null;
+   *  temporary storage (`storageFull`, Kubernetes: present only when true), and why in one line by a VM
+   *  runner's launcher (`message`, never a secret). Null while it has not ended, or when it never ran. */
+  readonly exit: { readonly code: number | null; readonly outOfMemory: boolean; readonly storageFull?: boolean; readonly message?: string } | null;
   /** The image it was made from, when its host says and that is not the one this backend makes instances from
    *  now (Docker: the image ID against the profile's `runner.image`, which an upgrade moves on; Kubernetes: a Pod
    *  container's image against the profile's `runner.image`, or its `runner.stableImage` for the `stable` channel).
@@ -383,6 +394,20 @@ export interface ManagedRunnerBackend {
   /** What still holds a verified volume on a machine (Kubernetes: its VolumeAttachments). Empty: released. */
   volumeHolders(volume: VerifiedVolume): Promise<string[]>;
   /**
+   * For a recorded instance whose volume is direct-attached: why the storage daemon that served it is not proven
+   * stopped and which operator's receipt would release it, empty once it is (Kubernetes: the `blk.orbit.dev`
+   * daemon record of that generation). Null when the
+   * instance's volume is attached by its host, and `volumeHolders` says what holds it. `backing` is null when the
+   * recorded storage can no longer be found (an operator's switch to a restored volume). Absent: no such volumes.
+   */
+  storageDaemonHolders?(mapping: ManagedRunner, predecessor: ManagedRunnerPredecessor, backing: ManagedVolumeBacking | null): Promise<string[] | null>;
+  /**
+   * For an instance whose volume is not mounted yet (`mounting`): why, in its host's latest word (Kubernetes: the Pod's
+   * latest FailedMount event for that volume), short, with no address or secret in it. Null when the host has said
+   * nothing. Only for people to read: nothing is decided on it. Absent: no such volumes.
+   */
+  mountFailure?(instance: ManagedInstance): Promise<string | null>;
+  /**
    * What the backend last measured of a volume it read: the most it may hold and what it held, which the manager
    * keeps for the runner's heartbeat to relay as its storage budget (managed-runner-storage.ts); null while it has
    * measured nothing. Absent where statfs inside the instance already reports the volume (Kubernetes: the PVC is
@@ -404,9 +429,13 @@ export interface ManagedRunnerBackend {
   recordedVolumeHolders?(mapping: ManagedRunner, replacement: ManagedReplacementVolume): Promise<string[]>;
 
   // ── the instance credential ──
+  /**
+   * The credential of the mapping. While no instance is recorded, one left under a name the next instance does not read
+   * is answered first, as `retired`, so that it is removed before the generation's is issued.
+   */
   readCredential(mapping: ManagedRunner): Promise<ManagedCredential | null>;
   /** Deliver `token`, the credential of the mapping's generation, where its instance reads it (create once). */
-  issueCredential(mapping: ManagedRunner, token: string): Promise<ManagedCredential>;
+  issueCredential(mapping: ManagedRunner, token: string, driveToken?: string): Promise<ManagedCredential>;
   /** Why the credential found under the mapping's name is not its generation's, or null when it is. */
   credentialProblem(credential: ManagedCredential, mapping: ManagedRunner): string | null;
   /** Remove a retired generation's credential, by the identity it was read with. */
@@ -438,9 +467,9 @@ export interface ManagedRunnerBackend {
    */
   stopInstance?(mapping: ManagedRunner): Promise<void>;
   /**
-   * `stopInstance` is asked only for the owner's Update Now, never on the manager's own account (an
-   * accepted sleep past its drain time, a disabled owner's drain, a silent instance of a previous
-   * image): Kubernetes, where those stop by themselves and nothing is forced. Absent: Docker, asked for all.
+   * `stopInstance` is asked only for the owner's Update Now and for an instance that never ran, its storage daemon's
+   * start having failed (`mounting`), never on the manager's own account for one that ran (an accepted sleep past its
+   * drain time, a disabled owner's drain, a silent instance of a previous image): Kubernetes, where those stop by themselves and nothing is forced. Absent: Docker, asked for all.
    */
   readonly ownerStopsOnly?: true;
 

@@ -5,6 +5,7 @@ import {
   KubeApiError,
   KubeUnreachableError,
   isRetryableKubeError,
+  type KubeEvent,
   type ManagedKubeClient,
   type PersistentVolume,
   type PersistentVolumeClaim,
@@ -12,6 +13,7 @@ import {
   type PodContainerStatus,
   type Secret,
 } from './kube-client';
+import { redactSecrets } from '../common/secret-redaction';
 import { LEGACY_MANAGED_ADMISSION_DENIAL_MARKER, MANAGED_ADMISSION_DENIAL_MARKER, podImages } from './managed-runner-admission';
 import {
   ManagedRunnerConflict,
@@ -39,8 +41,15 @@ import {
   type ComputeAmounts,
   type StorageAmounts,
 } from './managed-runner-capacity';
-import { observedStop, readFencingReceipt, type ManagedRunnerPredecessor, type ObservedStopProof } from './managed-runner-fencing';
-import type { ManagedRunnerProfile } from './managed-runner-profile';
+import {
+  observedStop,
+  readFencingReceipt,
+  readStorageDaemonRecord,
+  type ManagedRunnerPredecessor,
+  type ObservedStopProof,
+  type StorageDaemonVerdict,
+} from './managed-runner-fencing';
+import { selectsVm, type ManagedRunnerProfile } from './managed-runner-profile';
 import {
   MANAGED_POD_TERMINATION_GRACE_SECONDS,
   MANAGED_STOP_REPORT_FINALIZER,
@@ -48,7 +57,8 @@ import {
   RUNNER_ANNOTATION,
   bootstrapCredentialOf,
   buildDriveMountSecret,
-  buildManagedPod,
+  buildManagedRunnerPod,
+  isManagedVmPod,
   driveMountSecretName,
   buildManagedPvc,
   buildManagedSecret,
@@ -57,10 +67,12 @@ import {
   managedPodName,
   managedPvcName,
   managedSecretName,
+  managedVmSecretName,
   podHeldForStopReport,
   podIdentityProblem,
   podStopConfirmed,
   stopReportAbandoned,
+  storageDaemonRecordName,
   podTerminated,
   pvIdentityProblem,
   pvcIdentityProblem,
@@ -70,19 +82,22 @@ import {
 } from './managed-runner-resources';
 import { profileDefaultSize, runnerVolumeBytes, sizedProfile, type ManagedRunnerSized, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { schedulerMessage, unschedulableSince } from './sandbox-queue';
+import { eventTime, quoteKubernetes } from './sandbox-stuck-reason';
 
 /**
  * The Kubernetes + Ceph RBD backend (docs/managed-runner-design.md): the managed runner's objects in
  * the one namespace a profile names, through the narrow client of kube-client.ts.
  *
  *   data volume   PVC `mr-data-<runner uuid>` (storage/pvc.template.json), bound to a Ceph-CSI PV
- *   credential    Secret `mr-boot-<runner uuid>`, the runner credential of one generation
+ *   credential    Secret `mr-boot-<runner uuid>`, the runner credential of one generation; a VM-shaped
+ *                 generation's has its own name, `mr-boot-<runner uuid>-<generation>`
  *   instance      bare Pod `mr-<runner uuid>` (runner-pod.yaml.example), behind the admission guard
  *   stop report   the kubelet's terminal container states (podStopConfirmed), kept on the Pod by the
  *                 manager's finalizer until the manager has recorded them, whoever deleted it
  *   stop          the Pod deleted by UID with its termination grace (`stopInstance`), for the owner's
- *                 Update Now alone (`ownerStopsOnly`)
- *   released      no VolumeAttachment names the volume's PV
+ *                 Update Now (`ownerStopsOnly`) and for a VM-shaped Pod whose volume can no longer mount
+ *   released      no VolumeAttachment names the volume's PV; for a VM-shaped generation, whose volume is never
+ *                 attached, its storage daemon's record says STOPPED (`storageDaemonHolders`)
  *   fencing       an operator's receipt in ConfigMap `mr-fence-<runner uuid>`
  *   capacity      the profile's budget, pooled by cluster key and namespace
  *   a switch      an operator's restored claim under the runner's name, judged as its replacement, and the
@@ -156,9 +171,10 @@ function exitOf(pod: Pod): ManagedInstance['exit'] {
   const all = [...ended(pod.status?.initContainerStatuses), ...runner];
   if (all.length === 0) return storageFull ? { code: null, outOfMemory: false, storageFull } : null;
   return {
-    code: (runner[0] ?? all[0]).exitCode ?? null,
+    code: (isManagedVmPod(pod) ? runner[0]?.exitCode : (runner[0] ?? all[0]).exitCode) ?? null,
     outOfMemory: all.some((t) => t.reason === 'OOMKilled' && t.exitCode === 137),
     ...(storageFull ? { storageFull } : {}),
+    ...(isManagedVmPod(pod) && runner[0]?.message ? { message: runner[0].message.slice(0, DETAIL_MAX) } : {}),
   };
 }
 
@@ -197,6 +213,38 @@ function podPreparing(pod: Pod): boolean {
   });
 }
 
+/**
+ * A VM-shaped Pod on its node whose volumes are not mounted: the kubelet makes a Pod's sandbox only once they are, and
+ * says so in its `PodReadyToStartContainers` condition.
+ */
+function podMounting(pod: Pod): boolean {
+  return isManagedVmPod(pod) && podPreparing(pod)
+    && ![...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])].some((c) => c.state?.running || c.state?.terminated)
+    && !(pod.status?.conditions ?? []).some((c) => c.type === 'PodReadyToStartContainers' && c.status === 'True');
+}
+
+/** What the kubelet and the gRPC client put before a CSI driver's own words in a FailedMount event. */
+const MOUNT_FAILURE_PREFIX = /^MountVolume\.\w+ failed for volume "blk" : (?:rpc error: code = \w+ desc = )?/;
+/** The plugin's answer to every publish after a failed one (src/blk-csi/driver.go): it hides why that one failed. */
+const SEALED_RECORD = /record is sealed; a new generation is needed/;
+/** A Ceph key, or any other padded base64 of a key's length. */
+const BASE64_KEY = /[A-Za-z0-9+/]{20,}={1,2}/g;
+
+/**
+ * Why `pod`'s direct-attached volume does not mount: the storage plugin's own words in the latest FailedMount event about
+ * that volume, with addresses, the node's and the volume's names and anything like a secret taken out, at most
+ * STUCK_QUOTE_MAX characters. Null when there is none.
+ */
+export function volumeMountFailure(pod: Pod, events: KubeEvent[]): string | null {
+  const latest = events
+    .filter((e) => e.reason === 'FailedMount' && MOUNT_FAILURE_PREFIX.test(e.message ?? '') && !SEALED_RECORD.test(e.message!))
+    .reduce<KubeEvent | null>((best, e) => (!best || eventTime(e) >= eventTime(best) ? e : best), null);
+  if (!latest) return null;
+  const said = redactSecrets(latest.message!.replace(MOUNT_FAILURE_PREFIX, '')).text.replace(BASE64_KEY, '[redacted]');
+  const image = podImages(pod)[0];
+  return quoteKubernetes(undefined, said, { imageRef: image, defaultImage: image, nodeNames: [pod.spec.nodeName ?? ''] }) || null;
+}
+
 /** Since when the scheduler has found no node with room for `pod`, and what it said; null when it has not refused it. */
 function unschedulableOf(pod: Pod): { since: Date; detail: string } | null {
   const since = unschedulableSince(pod);
@@ -218,14 +266,16 @@ function instanceOf(pod: Pod, image: string, revision?: string, version?: string
   const terminated = podTerminated(pod);
   const previous = podImages(pod).find((made) => made !== image);
   const initContainers = Array.isArray(pod.spec.initContainers) ? pod.spec.initContainers : [];
-  const omittedVolumeInit = !initContainers.some((c) => (c as { name?: unknown }).name === 'private-volume-directories');
+  const omittedVolumeInit = !isManagedVmPod(pod) && !initContainers.some((c) => (c as { name?: unknown }).name === 'private-volume-directories');
   return {
     name: pod.metadata.name,
+    ...(isManagedVmPod(pod) ? { vmShape: true as const } : {}),
     uid: pod.metadata.uid!,
     node: pod.spec.nodeName ?? null,
     phase: pod.status?.phase,
     running: pod.status?.phase === 'Running',
     preparing: podPreparing(pod),
+    ...(podMounting(pod) ? { mounting: true as const } : {}),
     unschedulable: unschedulableOf(pod),
     terminated,
     stopConfirmed: podStopConfirmed(pod),
@@ -287,7 +337,7 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   }
 
   computeShare(mapping?: ManagedRunnerSized): ComputeAmounts {
-    return computeShare(sizedProfile(this.profile, mapping));
+    return computeShare(sizedProfile(this.profile, mapping), selectsVm(this.profile, mapping));
   }
 
   standardSize(): ManagedRunnerSizeAmounts {
@@ -362,6 +412,33 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return attachments.filter((va) => va.spec.source.persistentVolumeName === volume.boundTo).map((va) => va.metadata.name);
   }
 
+  async storageDaemonHolders(mapping: ManagedRunner, predecessor: ManagedRunnerPredecessor, backing: KubeBacking | null): Promise<string[] | null> {
+    if (!this.directAttached(mapping)) return null;
+    const { holders, release } = await this.storageDaemon(predecessor, backing);
+    return holders.map((holder) => `${holder.slice(0, DETAIL_MAX)}; ${release}`);
+  }
+
+  async mountFailure(instance: KubeInstance): Promise<string | null> {
+    return volumeMountFailure(instance.pod, await this.kube.listEvents(`involvedObject.uid=${instance.uid}`));
+  }
+
+  /**
+   * Whether the recorded instance is VM-shaped. `mapping.vmShape` is what the next one will be, and may change while
+   * this one runs; what this one is, its compute share records for as long as it is recorded, and its own Pod said
+   * when its stop was observed.
+   */
+  private directAttached(mapping: ManagedRunner): boolean {
+    const stop = mapping.fencingReceipt as Partial<ObservedStopProof> | null;
+    if (stop?.directAttached && stop.predecessor?.podUid === mapping.podUid) return true;
+    const compute = readReservation(mapping.reservation)?.compute;
+    return compute ? (compute.vmShape ?? !!compute.kvmSlots) : mapping.vmShape;
+  }
+
+  private async storageDaemon(predecessor: ManagedRunnerPredecessor, backing: KubeBacking | null): Promise<StorageDaemonVerdict> {
+    const name = storageDaemonRecordName(predecessor.runnerId, predecessor.generation);
+    return readStorageDaemonRecord(name, await this.kube.daemonRecords.get(name), predecessor, backing?.pv ?? null);
+  }
+
   // ── an operator's switch to a restored volume ──────────────────────────────────────────────
 
   /**
@@ -406,21 +483,45 @@ export class KubernetesBackend implements ManagedRunnerBackend {
 
   // ── the bootstrap credential ───────────────────────────────────────────────────────────────
 
+  /**
+   * The runc shape's Secret has one name, a VM-shaped generation's one of its own. Where the profile has a VM shape,
+   * every name one may be left under is read: this generation's, the one before's, and the runc shape's, since a runner
+   * may change shape. None is older: a generation advances only past a recorded Pod, which was made only once the
+   * Secrets before its own were removed.
+   */
   async readCredential(mapping: ManagedRunner): Promise<KubeCredential | null> {
-    const secret = await this.kube.secrets.get(managedSecretName(mapping.runnerId));
-    return secret ? credentialOf(secret) : null;
+    const { runnerId, generation, podUid } = mapping;
+    const read = (name: string) => this.kube.secrets.get(name);
+    if (!this.profile.runner.vm) {
+      const secret = await read(managedSecretName(runnerId));
+      return secret ? credentialOf(secret) : null;
+    }
+    const [fixed, own, previous] = await Promise.all([
+      read(managedSecretName(runnerId)),
+      read(managedVmSecretName(runnerId, generation)),
+      !podUid && generation > 1 ? read(managedVmSecretName(runnerId, generation - 1)) : null,
+    ]);
+    // A recorded Pod reads the one its shape had when it was made, whatever the mapping's shape is now.
+    const [current, other] = podUid || selectsVm(this.profile, mapping) ? [own, fixed] : [fixed, own];
+    if (podUid) return current ?? other ? credentialOf((current ?? other)!) : null;
+    const retired = previous ?? other;
+    if (retired) return { ...credentialOf(retired), retired: true };
+    return current ? credentialOf(current) : null;
   }
 
-  async issueCredential(mapping: ManagedRunner, token: string): Promise<KubeCredential> {
-    return credentialOf(await this.createOrReadBack(this.kube.secrets, buildManagedSecret(this.identity(mapping), token)));
+  async issueCredential(mapping: ManagedRunner, token: string, driveToken?: string): Promise<KubeCredential> {
+    return credentialOf(await this.createOrReadBack(this.kube.secrets, buildManagedSecret(this.identity(mapping), token, driveToken)));
   }
 
   credentialProblem(credential: KubeCredential, mapping: ManagedRunner): string | null {
-    return secretIdentityProblem(credential.secret, this.identity(mapping));
+    const problem = secretIdentityProblem(credential.secret, this.identity(mapping));
+    if (problem) return problem;
+    if (selectsVm(this.profile, mapping) && !credential.secret.data?.['drive-token']) return 'the VM bootstrap Secret carries no drive credential';
+    return null;
   }
 
-  async removeCredential(mapping: ManagedRunner, credential: KubeCredential): Promise<void> {
-    await this.kube.secrets.delete(managedSecretName(mapping.runnerId), { uid: credential.secret.metadata.uid });
+  async removeCredential(_mapping: ManagedRunner, credential: KubeCredential): Promise<void> {
+    await this.kube.secrets.delete(credential.secret.metadata.name, { uid: credential.secret.metadata.uid });
   }
 
   // ── the instance ───────────────────────────────────────────────────────────────────────────
@@ -428,6 +529,10 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   async readInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<KubeInstance | null> {
     const pod = await this.kube.pods.get(managedPodName(mapping.runnerId));
     if (!pod) return null;
+    if (isManagedVmPod(pod)) {
+      const vm = this.profile.runner.vm;
+      return instanceOf(pod, vm?.enabled ? vm.image : podImages(pod)[0]);
+    }
     const { image, revision, version } = this.pinned(channel);
     return instanceOf(pod, image, revision, version);
   }
@@ -438,7 +543,8 @@ export class KubernetesBackend implements ManagedRunnerBackend {
    * refused by it. Admitted, or refused by anything else, nothing is created.
    */
   async requireInstanceGuard(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<void> {
-    const probe = buildManagedPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
+    const probe = buildManagedRunnerPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
+      vmShape: mapping.vmShape, volumeInitializedAt: mapping.volumeInitializedAt,
       omitVolumeInit: shouldOmitVolumeInit(mapping),
       image: this.pinned(channel).image,
     });
@@ -456,11 +562,12 @@ export class KubernetesBackend implements ManagedRunnerBackend {
 
   async createInstance(mapping: ManagedRunner, channel?: ManagedImageChannel): Promise<KubeInstance> {
     const { image } = this.pinned(channel);
-    const pod = buildManagedPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
+    const pod = buildManagedRunnerPod(this.identity(mapping), mapping.pvcUid!, sizedProfile(this.profile, mapping), {
+      vmShape: mapping.vmShape, volumeInitializedAt: mapping.volumeInitializedAt,
       omitVolumeInit: shouldOmitVolumeInit(mapping),
       image,
     });
-    return instanceOf(await this.createOrReadBack(this.kube.pods, pod), image);
+    return instanceOf(await this.createOrReadBack(this.kube.pods, pod), isManagedVmPod(pod) ? podImages(pod)[0] : image);
   }
 
   /** A Pod under the fixed name that is not this generation's template. (One that replaced the
@@ -481,7 +588,7 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   }
 
   /**
-   * Asks the recorded Pod to stop, for the owner's Update Now: deleted by UID — a successor under the same name is
+   * Asks the recorded Pod to stop, for the owner's Update Now, or because it never ran and never can: deleted by UID — a successor under the same name is
    * never touched — with the grace every managed Pod is made with, never a shorter one. The kubelet sends the runner
    * SIGTERM, and its ordinary shutdown stops its turns, which stay resumable; past the grace it is killed. The
    * stop-report finalizer keeps the deleted Pod, so the kubelet's terminal report of it stays to be read
@@ -499,7 +606,7 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   // ── stop proof ─────────────────────────────────────────────────────────────────────────────
 
   observedStop(predecessor: ManagedRunnerPredecessor, instance: KubeInstance, now: Date): ObservedStopProof {
-    return observedStop(predecessor, instance.pod, now);
+    return { ...observedStop(predecessor, instance.pod, now), ...(instance.vmShape ? { directAttached: true as const } : {}) };
   }
 
   async readFencingReceipt(
@@ -510,7 +617,8 @@ export class KubernetesBackend implements ManagedRunnerBackend {
   ): Promise<ManagedFencingReceipt | null> {
     const configMap = await this.kube.configMaps.get(managedFencingReceiptName(mapping.runnerId));
     if (!configMap) return null;
-    return { source: configMap.metadata.name, verdict: readFencingReceipt(configMap, predecessor, backing?.pv ?? null, now) };
+    const storage = this.directAttached(mapping) ? await this.storageDaemon(predecessor, backing) : undefined;
+    return { source: configMap.metadata.name, verdict: readFencingReceipt(configMap, predecessor, backing?.pv ?? null, now, storage) };
   }
 
   failure(error: unknown): ManagedRunnerBackendFailure | null {

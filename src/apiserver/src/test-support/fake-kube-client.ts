@@ -25,7 +25,7 @@ import {
 import type { PodAdmissionRequest, VolumeAdmissionRequest } from '../managed-runners/managed-runner-admission';
 import type { PolicyAdmissionRequest } from '../managed-runners/sandbox-mount-direct';
 import { quantityUnits } from '../managed-runners/managed-runner-capacity';
-import { podTerminated } from '../managed-runners/managed-runner-resources';
+import { BLK_NAMESPACE, isManagedVmPod, podTerminated, storageDaemonRecordName } from '../managed-runners/managed-runner-resources';
 import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
 
 /**
@@ -47,6 +47,10 @@ import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
  * times out, one that times out without committing, a server error, or an API server that cannot be
  * reached — consumed in order by the matching call.
  *
+ * The `blk.orbit.dev` node plugin, for a VM-shaped Pod, whose volume is never attached: it writes the
+ * generation's daemon record when the Pod is placed, and judges it STOPPED once the Pod is gone, unless
+ * `blkPlugin` is off and the test writes the records (`plant('daemonrecords', …)`).
+ *
  * The PV controller, as far as the pool of blank volumes (docs/managed-runner-volume-pool.md) needs it: a claim that
  * names a PV (`spec.volumeName`) binds to it when the PV is free or reserved for that claim (claimRef name and
  * namespace, no other UID), and stays Pending otherwise, also after a later patch reserves it; a deleted claim's PV is
@@ -64,7 +68,8 @@ import { TEST_MANAGER_USERNAME } from './managed-runner-profile.fixture';
  */
 
 /** `drivesecrets`: the Secrets of the files namespace, where the manager writes mount credentials (`driveSecrets`). */
-type Kind = 'persistentvolumeclaims' | 'secrets' | 'drivesecrets' | 'pods' | 'configmaps' | 'networkpolicies';
+/** `daemonrecords`: the ConfigMaps of the `blk.orbit.dev` node plugin's namespace, which it alone writes (`daemonRecords`). */
+type Kind = 'persistentvolumeclaims' | 'secrets' | 'drivesecrets' | 'pods' | 'configmaps' | 'daemonrecords' | 'networkpolicies';
 export type FakeKubeOp =
   | 'get'
   | 'create'
@@ -166,6 +171,8 @@ export class FakeKubeCluster {
   autoBind = true;
   /** Detach a volume as soon as no stored Pod uses it. Off: it stays attached until `detach`. */
   autoDetach = true;
+  /** Play the `blk.orbit.dev` node plugin's part of each VM-shaped Pod's daemon record. Off: nothing writes one. */
+  blkPlugin = true;
   /** The phase a new Pod is stored in. */
   podPhase = 'Running';
   /** The node a new Pod is scheduled on. */
@@ -222,6 +229,7 @@ export class FakeKubeCluster {
     drivesecrets: new Map(),
     pods: new Map(),
     configmaps: new Map(),
+    daemonrecords: new Map(),
     networkpolicies: new Map(),
   };
   private faults: FakeKubeFault[] = [];
@@ -249,6 +257,7 @@ export class FakeKubeCluster {
       ...(this.filesNamespace ? { driveSecrets: this.resource<Secret>('drivesecrets', pause, username) } : {}),
       pods: this.pods(pause, username),
       configMaps: { get: configMaps.get },
+      daemonRecords: { get: this.resource<ConfigMap>('daemonrecords', pause, username).get },
       getPersistentVolume: async (name) => {
         await pause();
         this.calls.push({ op: 'getPersistentVolume', name });
@@ -294,6 +303,17 @@ export class FakeKubeCluster {
         if (!this.resizerHeld) this.resize(name);
         return clone(this.stores.persistentvolumeclaims.get(name) as PersistentVolumeClaim);
       },
+      listEvents: async (fieldSelector) => {
+        this.calls.push({ op: 'listEvents' });
+        this.fault('listEvents');
+        if (this.eventsRefused) {
+          throw new KubeApiError(403, 'Forbidden', `events is forbidden: User "${options.username ?? TEST_MANAGER_USERNAME}" cannot list resource "events" in API group "" in the namespace "${this.namespace}"`);
+        }
+        const terms = fieldSelector.split(',').map((term) => term.split('=').map((part) => part.trim()));
+        const field = (event: KubeEvent, path: string): string | undefined =>
+          path.split('.').reduce<unknown>((at, key) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined), event) as string | undefined;
+        return this.events.filter((event) => terms.every(([path, value]) => field(event, path) === value)).map((event) => clone(event));
+      },
       listVolumeAttachments: async () => {
         await pause();
         this.calls.push({ op: 'listVolumeAttachments' });
@@ -326,17 +346,7 @@ export class FakeKubeCluster {
         this.fault('getClusterClass');
         return this.storageClasses.has(name);
       },
-      listEvents: async (fieldSelector) => {
-        this.calls.push({ op: 'listEvents' });
-        this.fault('listEvents');
-        if (this.eventsRefused) {
-          throw new KubeApiError(403, 'Forbidden', `events is forbidden: User "${options.username ?? TEST_MANAGER_USERNAME}" cannot list resource "events" in API group "" in the namespace "${this.namespace}"`);
-        }
-        const terms = fieldSelector.split(',').map((term) => term.split('=').map((part) => part.trim()));
-        const field = (event: KubeEvent, path: string): string | undefined =>
-          path.split('.').reduce<unknown>((at, key) => (at && typeof at === 'object' ? (at as Record<string, unknown>)[key] : undefined), event) as string | undefined;
-        return this.events.filter((event) => terms.every(([path, value]) => field(event, path) === value)).map((event) => clone(event));
-      },
+      listEvents: base.listEvents,
     };
   }
 
@@ -463,8 +473,11 @@ export class FakeKubeCluster {
   }
 
   /** The kubelet reports every container of a stored Pod stopped: a terminal phase it vouches for (`reason` the runner's, e.g. OOMKilled). */
-  stopPod(name: string, exitCode = 0, reason = exitCode ? 'Error' : 'Completed', finishedAt?: Date): void {
-    this.mutate<Pod>('pods', name, (pod) => reportStopped(pod, exitCode, reason, finishedAt));
+  stopPod(name: string, exitCode = 0, reason = exitCode ? 'Error' : 'Completed', finishedAt?: Date, message?: string): void {
+    this.mutate<Pod>('pods', name, (pod) => {
+      reportStopped(pod, exitCode, reason, finishedAt);
+      if (message) pod.status!.containerStatuses![0].state!.terminated!.message = message;
+    });
     this.settleDeletion(name);
   }
 
@@ -705,7 +718,7 @@ export class FakeKubeCluster {
   /** The ResourceQuota's admission of one more object of `kind`, in the words the API server refuses with. */
   private enforceQuota(kind: Kind, object: KubeObject, update = false): void {
     const quota = this.resourceQuota;
-    if (!quota || kind === 'configmaps' || kind === 'drivesecrets' || kind === 'networkpolicies') return;
+    if (!quota || kind === 'configmaps' || kind === 'daemonrecords' || kind === 'drivesecrets' || kind === 'networkpolicies') return;
     const name = object.metadata.name;
     // An update is counted in place of the object it replaces, as one more object it is not.
     const counted = [...this.stores[kind].values()].filter((stored) => {
@@ -736,7 +749,7 @@ export class FakeKubeCluster {
     if (kind === 'drivesecrets' && object.metadata.namespace !== undefined && object.metadata.namespace !== this.filesNamespace) {
       throw new KubeApiError(400, 'BadRequest', 'the namespace of the provided object does not match the namespace sent on the request');
     }
-    object.metadata.namespace ??= kind === 'drivesecrets' ? this.filesNamespace : this.namespace;
+    object.metadata.namespace ??= kind === 'drivesecrets' ? this.filesNamespace : kind === 'daemonrecords' ? BLK_NAMESPACE : this.namespace;
     object.metadata.resourceVersion = String(this.version++);
     object.metadata.creationTimestamp ??= new Date().toISOString();
     if (kind === 'pods') {
@@ -786,10 +799,55 @@ export class FakeKubeCluster {
         status: { attached: true },
       });
     }
+    if (this.blkPlugin && pod.spec.nodeName && isManagedVmPod(pod)) this.plant<ConfigMap>('daemonrecords', this.daemonRecord(pod));
+  }
+
+  /** The record the node plugin keeps of the daemon it started for a placed VM-shaped Pod (`src/blk-csi/record.go`). */
+  daemonRecord(pod: Pod): ConfigMap {
+    const { runner, generation, pvcUid, claim } = (pod.spec.volumes!.find((v) => v.name === 'blk')!.csi as { volumeAttributes: Record<string, string> }).volumeAttributes;
+    const pv = this.persistentVolumes.get((this.stores.persistentvolumeclaims.get(claim) as PersistentVolumeClaim).spec.volumeName!)!;
+    const { pool, imageName, radosNamespace } = pv.spec.csi!.volumeAttributes!;
+    const nonce = String(1_000_000_000 + this.version);
+    const start = {
+      runner,
+      generation: Number(generation),
+      pod: { name: pod.metadata.name, uid: pod.metadata.uid },
+      node: { name: pod.spec.nodeName, uid: `${pod.spec.nodeName}-uid` },
+      pvcUid,
+      volumeHandle: pv.spec.csi!.volumeHandle,
+      image: { pool, namespace: radosNamespace ?? '', name: imageName },
+      daemon: {
+        unit: `orbit-blk-${runner}.service`,
+        invocationId: randomUUID().replaceAll('-', ''),
+        pid: 4242,
+        startedAt: new Date().toISOString(),
+        watcher: { address: `192.0.2.10:0/${nonce}`, nonce },
+      },
+    };
+    return {
+      apiVersion: 'v1',
+      kind: 'ConfigMap',
+      metadata: { name: storageDaemonRecordName(runner, start.generation) },
+      data: { 'daemon.json': JSON.stringify({ version: 1, start, stop: null }) },
+    };
+  }
+
+  /** The node plugin's STOPPED judgement of every daemon whose Pod is gone. */
+  private stopDaemons(): void {
+    if (!this.blkPlugin) return;
+    const live = new Set([...this.stores.pods.values()].map((pod) => pod.metadata.uid));
+    for (const object of this.stores.daemonrecords.values()) {
+      const { data } = object as ConfigMap;
+      const record = JSON.parse(data!['daemon.json']);
+      if (record.stop || live.has(record.start.pod.uid)) continue;
+      record.stop = { verdict: 'STOPPED', judgedAt: new Date().toISOString(), daemon: record.start.daemon, checks: ['unit', 'pid', 'process', 'watcher'] };
+      data!['daemon.json'] = JSON.stringify(record);
+    }
   }
 
   /** …and detaches a volume once no stored Pod uses it, unless the test holds it attached. */
   private detachUnused(): void {
+    this.stopDaemons();
     if (!this.autoDetach) return;
     const used = new Set<string>();
     for (const object of this.stores.pods.values()) {
@@ -1095,7 +1153,9 @@ export function tripwireKubeClient(record: string[]): ManagedKubeClient {
     secrets: resource('secrets'),
     pods: { ...resource('pods'), patch: trap('pods.patch') },
     configMaps: { get: trap('configMaps.get') },
+    daemonRecords: { get: trap('daemonRecords.get') },
     getPersistentVolume: trap('getPersistentVolume'),
+    listEvents: trap('listEvents'),
     listVolumeAttachments: trap('listVolumeAttachments'),
     growPersistentVolumeClaim: trap('growPersistentVolumeClaim'),
   };

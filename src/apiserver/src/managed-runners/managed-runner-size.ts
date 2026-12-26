@@ -44,7 +44,7 @@ export function profileDefaultSize(profile: AnyManagedRunnerProfile): ManagedRun
 }
 
 /** The columns of a mapping that hold its size. */
-export type ManagedRunnerSized = Pick<ManagedRunner, 'sizeCpuMillis' | 'sizeMemoryMiB'>;
+export type ManagedRunnerSized = Pick<ManagedRunner, 'sizeCpuMillis' | 'sizeMemoryMiB'> & { vmShape?: boolean };
 
 /** A mapping's own size, or null when it has none and is the profile's. */
 export function mappingSize(mapping: ManagedRunnerSized | null | undefined): ManagedRunnerSizeAmounts | null {

@@ -23,7 +23,7 @@ import { MachineProtocol } from '../common/machine-protocol';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   admissionReviewResponse,
-  claimNamesOf,
+  runnerAdmissionClaims,
   decideExposePolicyAdmission,
   decidePodAdmission,
   decidePodExecAdmission,
@@ -141,6 +141,7 @@ function podAdmissionPolicy(profile: ManagedRunnerProfile): PodAdmissionPolicy {
     image: profile.runner.image,
     previousImage: profile.runner.previousImage,
     stableImage: profile.runner.stableImage,
+    profile,
   };
 }
 
@@ -149,7 +150,7 @@ export async function reviewPodAdmission(
   profile: ManagedRunnerProfile,
   request: PodAdmissionRequest,
 ): Promise<PodAdmissionDecision> {
-  const claims = [...new Set([...claimNamesOf(request.object), ...claimNamesOf(request.oldObject)])];
+  const claims = runnerAdmissionClaims(request);
   const rows = claims.length && request.namespace === profile.kubernetes.namespace
     ? await prisma.managedRunner.findMany({
       where: { clusterKey: profile.clusterKey, namespace: profile.kubernetes.namespace, pvcName: { in: claims } },
@@ -163,6 +164,7 @@ export async function reviewPodAdmission(
         managementState: true,
         resourceOperationKind: true,
         resourceOperationState: true,
+        vmShape: true, volumeInitializedAt: true, sizeCpuMillis: true, sizeMemoryMiB: true,
       },
     })
     : [];

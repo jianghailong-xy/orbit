@@ -1,0 +1,72 @@
+# /dev/kvm for the VM runners and for the Android and Windows sandboxes on a VM runner node. The device is one file that
+# any number of VMs share, so a slot is only a count: __KVM_SLOTS__ is VM_RUNNER_KVM_SLOTS + SANDBOX_KVM_SLOTS
+# (config.example.env). The device plugin cannot tell who asks, so each side has a limit of its own:
+#   - VM runners: the manager's capacity.compute.kvmSlots, which has to be VM_RUNNER_KVM_SLOTS;
+#   - sandboxes: the ResourceQuota below, beside sandbox-budget, which it leaves alone.
+# One plugin per node may offer devices.kubevirt.io/kvm: the sandboxes' own DaemonSet
+# (docs/sandbox-operations.md, "Prerequisites on the KVM node") must not select this node.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: orbit-vm-kvm-device-plugin
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: orbit-vm-kvm-device-plugin
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orbit-vm-kvm-device-plugin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: orbit-vm-kvm-device-plugin
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: system-node-critical
+      nodeSelector:
+        orbit.dev/vm-runner: "true"
+      tolerations:
+        - key: orbit.dev/vm-runner
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: plugin
+          image: __KVM_DEVICE_PLUGIN_IMAGE__
+          args:
+            - --domain=devices.kubevirt.io
+            - '--device={"name":"kvm","groups":[{"count":__KVM_SLOTS__,"paths":[{"path":"/dev/kvm"}]}]}'
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: device-plugins
+              mountPath: /var/lib/kubelet/device-plugins
+            - name: kvm
+              mountPath: /dev/kvm
+      volumes:
+        - name: device-plugins
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+            type: Directory
+        - name: kvm
+          hostPath:
+            path: /dev/kvm
+            type: CharDevice
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: sandbox-kvm
+  namespace: __SANDBOX_NAMESPACE__
+  labels:
+    app.kubernetes.io/name: orbit-vm-kvm-device-plugin
+spec:
+  hard:
+    requests.devices.kubevirt.io/kvm: "__SANDBOX_KVM_SLOTS__"

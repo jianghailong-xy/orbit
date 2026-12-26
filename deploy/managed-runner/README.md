@@ -404,8 +404,14 @@ quarantined node; `STORAGE_FENCE` needs `CLIENTS_BLOCKLISTED`, the blocklisted a
 the OSD map epoch and propagation time, a tested procedure reference, `persistent: true`,
 `expiresAt: null` and a rejoin policy. An incomplete or unbound receipt is reported on the mapping
 (`FENCING_RECEIPT_INVALID`) and opens nothing; an accepted one is recorded on the mapping. The
-manager can read ConfigMaps and cannot write them. The operator's runbook still has to remove the
-stale Pod object and attachment (`node.kubernetes.io/out-of-service`); the gate waits for both. A
+manager can read ConfigMaps and cannot write them. For a VM-shaped runner the receipt stands in for the
+record of its storage daemon (ConfigMap `blk-<runner-uuid>-<generation>` in `orbit-blk-system`), so it must also
+match that record's `start` part: `nodeName` and `nodeUid` are its `node`, `rbdImage` its `image`, and a
+`STORAGE_FENCE` lists its `daemon.watcher` address and nonce among `blocklistedClients`, both exactly as
+written there. When that record is missing, malformed or not this predecessor's, only a `NODE_POWER_OFF` of the
+recorded node is accepted. `NODE_REBOOT` does not apply to a VM-shaped runner. The receipt is read both while the mapping is `FENCING` and while it waits on
+`STORAGE_DAEMON_NOT_STOPPED`, and the mapping's `lastError.detail` names the receipt that releases the wait.
+The operator's runbook still has to remove the stale Pod object and attachment (`node.kubernetes.io/out-of-service`); the gate waits for both. A
 Pod whose node cannot report keeps the manager's finalizer, and so its object, however it is
 deleted: once the node is powered off or fenced and the receipt is in place, the operator takes the
 finalizer off as well, and the manager reads the receipt when the object is gone:
@@ -415,12 +421,19 @@ kubectl --context "$AUTHORIZED_TEST_CONTEXT" --namespace "$AUTHORIZED_TEST_NAMES
   -p '[{"op":"test","path":"/metadata/finalizers/0","value":"orbit.dev/managed-runner-stop-report"},{"op":"remove","path":"/metadata/finalizers/0"}]'
 ```
 
+### VM runners (off by default)
+
+[blk-csi](blk-csi/README.md) has what a node and the cluster need before a runner can run as a VM: the storage plugin, its
+RBAC and admission rule, the KVM slots, passt's profiles, the VM image's pin, and the runbook to install, upgrade, move a
+runner over and back, clear a stuck record and remove it all.
+
 ### Manager permissions
 
 In the managed namespace: Pods get, create (including `dryRun`), delete, patch (only to take its own
 finalizer off a Pod whose stop it recorded); PVCs get, create, patch (only to raise a runner's claim when a resize to
 more cores grows its volume, below); Secrets get, create, delete;
-ConfigMaps get. Cluster-scoped and read-only: PersistentVolumes get, VolumeAttachments list. Nothing
+ConfigMaps get. With VM-shaped runners, also ConfigMaps get in `orbit-blk-system`, for the storage daemon records
+the `blk.orbit.dev` plugin writes there; never create, update, patch or delete. Cluster-scoped and read-only: PersistentVolumes get, VolumeAttachments list. Nothing
 on nodes, Ceph or the webhook configuration. With the pool of blank volumes (`volumePool`,
 [docs/managed-runner-volume-pool.md](../../docs/managed-runner-volume-pool.md)), also PVCs delete and PersistentVolumes
 patch, which `admission/volume-pool-admission-webhook.template.json` limits to the pool's own claims and one reservation. With the Drive (the profile's `files`
