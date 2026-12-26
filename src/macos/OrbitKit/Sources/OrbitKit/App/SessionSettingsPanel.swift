@@ -10,82 +10,191 @@ import Observation
 public enum SessionSettingsPanel {
     // MARK: words
 
-    public static let title = "Session Settings"
-    public static let menuItem = "Settings…"
-    public static let done = "Done"
+    /// The panel's words in one UI language, read from the shared catalog; the static members below are the
+    /// English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var title: String { l10n.t(OrbitL10n.Sessions.consoleMoreSettingsTitle) }
+        public var menuItem: String { l10n.t(OrbitL10n.Sessions.listSettingsEllipsis) }
+        public var done: String { l10n.t(OrbitL10n.Common.done) }
+        public var columnTitle: String { l10n.t(OrbitL10n.Sessions.consoleSessionSettings) }
+        public var close: String { l10n.t(OrbitL10n.Sessions.consoleSettingsClose) }
+        public var nameField: String { l10n.t(OrbitL10n.Sessions.listFormName) }
+        public var sessionGroup: String { l10n.t(OrbitL10n.Sessions.listSession) }
+        public var labels: String { l10n.t(OrbitL10n.Sessions.consoleSettingsLabels) }
+        public var addLabel: String { l10n.t(OrbitL10n.Sessions.composerAdd) }
+        public var publicLink: String { l10n.t(OrbitL10n.Settings.sharePublicLinkInput) }
+        public var publicLinkLive: String { l10n.t(OrbitL10n.Sessions.consoleSettingsLinkLive) }
+        public var publicLinkOff: String { l10n.t(OrbitL10n.Sessions.consoleSettingsLinkOff) }
+        public var copy: String { l10n.t(OrbitL10n.Settings.runnerCopy) }
+        public var linkCopied: String { l10n.t(OrbitL10n.Settings.sharedLinksLinkCopied) }
+        public var turnOffTitle: String { l10n.t(OrbitL10n.Sessions.consoleMoreLinkOffTitle) }
+        public var turnOffMessage: String { l10n.t(OrbitL10n.Sessions.consoleMoreLinkOffBody) }
+        public var turnOff: String { l10n.t(OrbitL10n.Sessions.consoleMoreLinkOffAction) }
+        public var environmentGroup: String { l10n.t(OrbitL10n.Sessions.consoleSettingsEnvironment) }
+        public var environmentNote: String { l10n.t(OrbitL10n.Sessions.consoleSettingsEnvironmentNote) }
+        public var workingDirectory: String { l10n.t(OrbitL10n.Sessions.listFormWorkDir) }
+
+        // MARK: Machine
+
+        public var machine: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMachine) }
+        public var machineHint: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMachineWhere) }
+        public var onlyMachine: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMachineOnly) }
+        public var moving: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMachineMoving) }
+        public var move: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMove) }
+        public var machinePickerFooter: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMachinePickerFooter) }
+        public func movingTo(_ name: String) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleSettingsMachineMovingTo, ["name": .text(name)])
+        }
+        public func movedFrom(_ name: String) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleSettingsMachineMovedFrom, ["name": .text(name)])
+        }
+        public func moveTitle(_ destination: String) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleSettingsMoveTitle, ["name": .text(destination)])
+        }
+        public func moveMessage(from source: String, to destination: String, branch: String?, claude: Bool) -> String {
+            var lines = [
+                branch.map {
+                    l10n.t(OrbitL10n.Sessions.consoleSettingsMoveDesc, [
+                        "branch": .text($0), "machine": .text(source), "name": .text(destination),
+                    ])
+                } ?? l10n.t(OrbitL10n.Sessions.consoleSettingsMoveDescNoBranch),
+            ]
+            if claude { lines.append(l10n.t(OrbitL10n.Sessions.consoleSettingsMoveSummarized)) }
+            lines.append(l10n.t(OrbitL10n.Sessions.consoleSettingsMoveCache))
+            return lines.joined(separator: "\n\n")
+        }
+        public func machineStatus(_ machine: SessionMoveMachine) -> String? {
+            guard let online = machine.runnerOnline else { return nil }
+            return (online ? l10n.t(OrbitL10n.Settings.runnerOnline) : l10n.t(OrbitL10n.Settings.runnerOffline))
+                + (machine.current ? " · " + l10n.t(OrbitL10n.Sessions.consoleSettingsMachineThisSession) : "")
+        }
+        public var compactAt: String { l10n.t(OrbitL10n.Sessions.consoleSettingsCompactAt) }
+        public var compactAtHint: String { l10n.t(OrbitL10n.Sessions.consoleSettingsCompactAtHint) }
+        public var variables: String { l10n.t(OrbitL10n.Sessions.consoleSettingsVariables) }
+        public var addVariableRow: String { l10n.t(OrbitL10n.Sessions.consoleSettingsAddVariable) }
+        public var workspaceTag: String { l10n.t(OrbitL10n.Common.workspace) }
+        public var notificationsGroup: String { l10n.t(OrbitL10n.Settings.pageNotifications) }
+        public var notificationsNote: String { l10n.t(OrbitL10n.Sessions.consoleSettingsNotificationsNote) }
+        public var whenSessionFinishes: String { l10n.t(OrbitL10n.Sessions.consoleSettingsWhenFinishes) }
+        public var whenItNeedsYou: String { l10n.t(OrbitL10n.Sessions.consoleSettingsWhenNeedsYou) }
+        public var whenItNeedsYouHint: String { l10n.t(OrbitL10n.Sessions.consoleSettingsNeedsYouHint) }
+        public var mute: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMute) }
+        public var muteNote: String { l10n.t(OrbitL10n.Sessions.consoleSettingsMuteHint) }
+        public var infoGroup: String { l10n.t(OrbitL10n.Sessions.consoleSettingsInfo) }
+        public var engine: String { l10n.t(OrbitL10n.Sessions.listEngine) }
+        public var account: String { l10n.t(OrbitL10n.Common.account) }
+        public var branch: String { l10n.t(OrbitL10n.Settings.machineSetupBranch) }
+        public var created: String { l10n.t(OrbitL10n.Settings.accessTokensColCreated) }
+        public var tokens: String { l10n.t(OrbitL10n.Sessions.consoleSettingsTokens) }
+        public var cost: String { l10n.t(OrbitL10n.Settings.modelRoutingColCost) }
+        public var sessionID: String { l10n.t(OrbitL10n.Sessions.consoleSettingsSessionId) }
+        public var engineSession: String { l10n.t(OrbitL10n.Sessions.consoleSettingsEngineSession) }
+        #if os(macOS)
+        public var copyHint: String { l10n.t(OrbitL10n.Sessions.consoleMoreCopyIdClick) }
+        #else
+        public var copyHint: String { l10n.t(OrbitL10n.Sessions.consoleMoreCopyIdTouch) }
+        #endif
+        public var copyID: String { l10n.t(OrbitL10n.Settings.runnerCopy) }
+        public var idCopied: String { l10n.t(OrbitL10n.Sessions.transcriptCopied) }
+        public var variablesBack: String { l10n.t(OrbitL10n.Sessions.listSettings) }
+        public var addVariable: String { l10n.t(OrbitL10n.Sessions.composerAdd) }
+        public var thisSession: String { l10n.t(OrbitL10n.Sessions.transcriptSettingsThisSession) }
+        public var fromWorkspace: String { l10n.t(OrbitL10n.Sessions.transcriptSettingsFromWorkspace) }
+        public var noSessionVariables: String { l10n.t(OrbitL10n.Sessions.consoleMoreNoVariables) }
+        public var replacedByThisSession: String { l10n.t(OrbitL10n.Sessions.consoleMoreVariableReplaced) }
+        #if os(macOS)
+        public var variablesFootnote: String { l10n.t(OrbitL10n.Sessions.consoleMoreVariablesNote) }
+        #else
+        public var variablesFootnote: String { l10n.t(OrbitL10n.Sessions.consoleMoreVariablesNoteSwipe) }
+        #endif
+        public var newVariable: String { l10n.t(OrbitL10n.Sessions.consoleMoreNewVariable) }
+        public var editVariable: String { l10n.t(OrbitL10n.Sessions.consoleMoreEditVariable) }
+        public var name: String { l10n.t(OrbitL10n.Sessions.listFormName) }
+        public var value: String { l10n.t(OrbitL10n.Sessions.transcriptSettingsValue) }
+        public var save: String { l10n.t(OrbitL10n.Common.save) }
+        public var cancel: String { l10n.t(OrbitL10n.Common.cancel) }
+        public var delete: String { l10n.t(OrbitL10n.Common.delete) }
+        public var couldNotSave: String { l10n.t(OrbitL10n.Sessions.consoleMoreSaveFailed) }
+        public var awaitingRestart: String { l10n.t(OrbitL10n.Sessions.consoleMoreAwaitingRestart) }
+        public var variableName: String { l10n.t(OrbitL10n.Sessions.consoleSettingsVariableName) }
+        public var variableValue: String { l10n.t(OrbitL10n.Sessions.consoleSettingsVariableValue) }
+        public var valuePlaceholder: String { l10n.t(OrbitL10n.Sessions.consoleSettingsValuePlaceholder) }
+        public func valueOf(_ name: String) -> String { l10n.t(OrbitL10n.Sessions.consoleSettingsValueOf, ["name": .text(name)]) }
+        public func remove(_ name: String) -> String { l10n.t(OrbitL10n.Sessions.composerRemoveNamed, ["name": .text(name)]) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
+    public static var title: String { en.title }
+    public static var menuItem: String { en.menuItem }
+    public static var done: String { en.done }
     /// The Mac's column beside the conversation, as the web names it (docs/mocks/session-settings-column).
-    public static let columnTitle = "Session settings"
-    public static let close = "Close session settings"
+    public static var columnTitle: String { en.columnTitle }
+    public static var close: String { en.close }
     /// The column's Name field, where the Mac renames a session as the web does (board ④).
-    public static let nameField = "Name"
+    public static var nameField: String { en.nameField }
 
-    public static let sessionGroup = "Session"
-    public static let labels = "Labels"
-    public static let addLabel = "Add"
-    public static let publicLink = "Public link"
-    public static let publicLinkLive = "Live · anyone with the link can read it"
-    public static let publicLinkOff = "Off · only you can open this session"
-    public static let copy = "Copy"
-    public static let linkCopied = "Link copied"
-    public static let turnOffTitle = "Turn off the public link?"
-    public static let turnOffMessage = "The link stops working at once. Turning it on again makes a new link."
-    public static let turnOff = "Turn Off"
+    public static var sessionGroup: String { en.sessionGroup }
+    public static var labels: String { en.labels }
+    public static var addLabel: String { en.addLabel }
+    public static var publicLink: String { en.publicLink }
+    public static var publicLinkLive: String { en.publicLinkLive }
+    public static var publicLinkOff: String { en.publicLinkOff }
+    public static var copy: String { en.copy }
+    public static var linkCopied: String { en.linkCopied }
+    public static var turnOffTitle: String { en.turnOffTitle }
+    public static var turnOffMessage: String { en.turnOffMessage }
+    public static var turnOff: String { en.turnOff }
 
-    public static let environmentGroup = "Environment"
-    public static let environmentNote = "Applies when the engine next starts"
-    public static let workingDirectory = "Working directory"
-    public static let compactAt = "Compact at"
-    public static let compactAtHint = "Claude Code summarizes the conversation near this size"
-    public static let variables = "Variables"
-    public static let addVariableRow = "Add variable"
+    public static var environmentGroup: String { en.environmentGroup }
+    public static var environmentNote: String { en.environmentNote }
+    public static var workingDirectory: String { en.workingDirectory }
+    public static var compactAt: String { en.compactAt }
+    public static var compactAtHint: String { en.compactAtHint }
+    public static var variables: String { en.variables }
+    public static var addVariableRow: String { en.addVariableRow }
     /// The tag on a workspace variable the column lists above the session's own (web `.ss-env-from`).
-    public static let workspaceTag = "Workspace"
+    public static var workspaceTag: String { en.workspaceTag }
 
-    public static let notificationsGroup = "Notifications"
+    public static var notificationsGroup: String { en.notificationsGroup }
     /// There is no web browser push: the overrides reach the phone apps' pushes only.
-    public static let notificationsNote = "iOS and Android"
-    public static let whenSessionFinishes = "When the session finishes"
-    public static let whenItNeedsYou = "When it needs you"
-    public static let whenItNeedsYouHint = "Approvals and questions"
-    public static let mute = "Mute this session"
-    public static let muteNote = "No notifications at all, until you turn this off"
+    public static var notificationsNote: String { en.notificationsNote }
+    public static var whenSessionFinishes: String { en.whenSessionFinishes }
+    public static var whenItNeedsYou: String { en.whenItNeedsYou }
+    public static var whenItNeedsYouHint: String { en.whenItNeedsYouHint }
+    public static var mute: String { en.mute }
+    public static var muteNote: String { en.muteNote }
 
-    public static let infoGroup = "Info"
-    public static let engine = "Engine"
-    public static let account = "Account"
-    public static let branch = "Branch"
-    public static let created = "Created"
-    public static let tokens = "Tokens"
-    public static let cost = "Cost"
-    public static let sessionID = "Session ID"
-    public static let engineSession = "Engine session"
-    #if os(macOS)
-    public static let copyHint = "Right-click an ID to copy it."
-    #else
-    public static let copyHint = "Touch and hold an ID to copy it."
-    #endif
-    public static let copyID = "Copy"
-    public static let idCopied = "Copied"
+    public static var infoGroup: String { en.infoGroup }
+    public static var engine: String { en.engine }
+    public static var account: String { en.account }
+    public static var branch: String { en.branch }
+    public static var created: String { en.created }
+    public static var tokens: String { en.tokens }
+    public static var cost: String { en.cost }
+    public static var sessionID: String { en.sessionID }
+    public static var engineSession: String { en.engineSession }
+    public static var copyHint: String { en.copyHint }
+    public static var copyID: String { en.copyID }
+    public static var idCopied: String { en.idCopied }
 
     // The Variables page (③).
-    public static let variablesBack = "Settings"
-    public static let addVariable = "Add"
-    public static let thisSession = "This session"
-    public static let fromWorkspace = "From the workspace"
-    public static let noSessionVariables = "No variables of this session's own."
-    public static let replacedByThisSession = "Replaced by this session's"
-    #if os(macOS)
-    public static let variablesFootnote = "A session variable with the same name replaces the workspace's."
-    #else
-    public static let variablesFootnote = "A session variable with the same name replaces the workspace's. Swipe left to delete."
-    #endif
-    public static let newVariable = "New Variable"
-    public static let editVariable = "Edit Variable"
-    public static let name = "Name"
-    public static let value = "Value"
-    public static let save = "Save"
-    public static let cancel = "Cancel"
-    public static let delete = "Delete"
+    public static var variablesBack: String { en.variablesBack }
+    public static var addVariable: String { en.addVariable }
+    public static var thisSession: String { en.thisSession }
+    public static var fromWorkspace: String { en.fromWorkspace }
+    public static var noSessionVariables: String { en.noSessionVariables }
+    public static var replacedByThisSession: String { en.replacedByThisSession }
+    public static var variablesFootnote: String { en.variablesFootnote }
+    public static var newVariable: String { en.newVariable }
+    public static var editVariable: String { en.editVariable }
+    public static var name: String { en.name }
+    public static var value: String { en.value }
+    public static var save: String { en.save }
+    public static var cancel: String { en.cancel }
+    public static var delete: String { en.delete }
 
     // MARK: Compact at — a session value of Claude Code's own variable (web AutoCompactSelect)
 
@@ -98,12 +207,18 @@ public enum SessionSettingsPanel {
         public var id: String { value }
     }
 
-    public static let compactSizes: [CompactOption] = [
-        CompactOption(value: compactDefault, label: "Default"),
-        CompactOption(value: "700000", label: "700K tokens"),
-        CompactOption(value: "500000", label: "500K tokens"),
-        CompactOption(value: "300000", label: "300K tokens"),
-    ]
+    public static let compactSizes: [CompactOption] = sizes(OrbitL10n(.en))
+
+    private static func sizes(_ l10n: OrbitL10n) -> [CompactOption] {
+        [CompactOption(value: compactDefault, label: l10n.t(OrbitL10n.Sessions.pickerEffortDefault))]
+            + [("700000", "700K"), ("500000", "500K"), ("300000", "300K")].map {
+                CompactOption(value: $0.0, label: tokensLabel($0.1, l10n))
+            }
+    }
+
+    private static func tokensLabel(_ count: String, _ l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSettingsTokenCount, ["count": .text(count)])
+    }
 
     /// What the session compacts at: its own value, else Default. The workspace's value is not the
     /// session's choice, so Default here means "as the workspace says".
@@ -113,9 +228,10 @@ public enum SessionSettingsPanel {
     }
 
     /// The sizes offered, with a size typed as a variable kept as an option of its own.
-    public static func compactOptions(current: String) -> [CompactOption] {
-        compactSizes.contains { $0.value == current }
-            ? compactSizes : compactSizes + [CompactOption(value: current, label: "\(current) tokens")]
+    public static func compactOptions(current: String, l10n: OrbitL10n = OrbitL10n(.en)) -> [CompactOption] {
+        let offered = sizes(l10n)
+        return offered.contains { $0.value == current }
+            ? offered : offered + [CompactOption(value: current, label: tokensLabel(current, l10n))]
     }
 
     /// The session's variables with this size in place, or without the variable for Default.
@@ -127,46 +243,40 @@ public enum SessionSettingsPanel {
 
     // MARK: notifications
 
-    public static func notifyLabel(_ value: SessionNotifyOverride) -> String {
+    public static func notifyLabel(_ value: SessionNotifyOverride, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch value {
-        case .inherit: return "As in Settings"
-        case .on: return "Notify"
-        case .off: return "Don't notify"
+        case .inherit: return l10n.t(OrbitL10n.Sessions.transcriptSettingsInherit)
+        case .on: return l10n.t(OrbitL10n.Sessions.consoleSettingsNotify)
+        case .off: return l10n.t(OrbitL10n.Sessions.consoleSettingsDontNotify)
         }
     }
 
     /// The choice that follows Settings, with what Settings says (web `As in Settings (Notify)`).
-    public static func notifyLabel(_ value: SessionNotifyOverride, inherited: Bool) -> String {
-        value == .inherit ? "\(notifyLabel(.inherit)) (\(notifyLabel(inherited ? .on : .off)))" : notifyLabel(value)
+    public static func notifyLabel(_ value: SessionNotifyOverride, inherited: Bool,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        value == .inherit
+            ? l10n.t(OrbitL10n.Sessions.consoleSettingsInherit, ["value": .text(notifyLabel(inherited ? .on : .off, l10n: l10n))])
+            : notifyLabel(value, l10n: l10n)
     }
 
     // MARK: Machine
 
-    public static let machine = "Machine"
-    public static let machineHint = "Where this session runs"
-    public static let onlyMachine = "The only machine in this workspace"
-    public static let moving = "Moving…"
-    public static func movingTo(_ name: String) -> String { "Moving to \(name)…" }
-    public static func movedFrom(_ name: String) -> String { "Moved from \(name) just now" }
-    public static let move = "Move"
-    public static let machinePickerFooter = "Moving takes the conversation and the code on this session's branch to the machine you pick."
+    public static var machine: String { en.machine }
+    public static var machineHint: String { en.machineHint }
+    public static var onlyMachine: String { en.onlyMachine }
+    public static var moving: String { en.moving }
+    public static func movingTo(_ name: String) -> String { en.movingTo(name) }
+    public static func movedFrom(_ name: String) -> String { en.movedFrom(name) }
+    public static var move: String { en.move }
+    public static var machinePickerFooter: String { en.machinePickerFooter }
 
-    public static func moveTitle(_ destination: String) -> String { "Move to \(destination)?" }
+    public static func moveTitle(_ destination: String) -> String { en.moveTitle(destination) }
 
     public static func moveMessage(from source: String, to destination: String, branch: String?, claude: Bool) -> String {
-        var lines = [
-            branch.map { "The conversation and the code on branch \($0) go with it. \(source) pushes the branch and \(destination) checks it out." }
-                ?? "The conversation goes with it."
-        ]
-        if claude { lines.append("Earlier parts of the conversation are summarized for the agent.") }
-        lines.append("The next reply starts without the engine's cache, so it uses more tokens.")
-        return lines.joined(separator: "\n\n")
+        en.moveMessage(from: source, to: destination, branch: branch, claude: claude)
     }
 
-    public static func machineStatus(_ machine: SessionMoveMachine) -> String? {
-        guard let online = machine.runnerOnline else { return nil }
-        return (online ? "Online" : "Offline") + (machine.current ? " · this session" : "")
-    }
+    public static func machineStatus(_ machine: SessionMoveMachine) -> String? { en.machineStatus(machine) }
 
     // MARK: working directory
 
@@ -174,14 +284,18 @@ public enum SessionSettingsPanel {
     /// which the runner names by the session's UUID; any other in the workspace's folder. The hint names
     /// the machine the session runs on, as Info's Runner does (docs/mocks/session-settings-machine, option A).
     public static func workingDirectory(sessionID: String, branch: String?, workspaceDir: String?,
-                                        machine: String? = nil) -> (path: String, hint: String)? {
-        let on = machine.map { $0.isEmpty ? "" : " on \($0)" } ?? ""
+                                        machine: String? = nil,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> (path: String, hint: String)? {
+        func hint(_ key: String, on named: String) -> String {
+            guard let machine, !machine.isEmpty else { return l10n.t(key) }
+            return l10n.t(named, ["runner": .text(machine)])
+        }
         if let branch, !branch.isEmpty {
             let uuid = PublicID.toUUID(sessionID) ?? sessionID
-            return ("~/.orbit/worktrees/\(uuid)", "This session's worktree" + on)
+            return ("~/.orbit/worktrees/\(uuid)", hint(OrbitL10n.Sessions.consoleSettingsWorktree, on: OrbitL10n.Sessions.consoleSettingsWorktreeOn))
         }
         guard let dir = workspaceDir, !dir.isEmpty else { return nil }
-        return (dir, "The workspace's folder" + on)
+        return (dir, hint(OrbitL10n.Sessions.consoleSettingsFolder, on: OrbitL10n.Sessions.consoleSettingsFolderOn))
     }
 
     // MARK: variables (③)
@@ -218,12 +332,12 @@ public enum SessionSettingsPanel {
     public static func variablesCount(_ settings: SessionSettingsValues) -> String { "\(settings.env.count)" }
 
     /// Why a name can't be saved, in the server's own rule (`SESSION_ENV_KEY`, no `ORBIT_`), or nil.
-    public static func nameProblem(_ raw: String) -> String? {
+    public static func nameProblem(_ raw: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let name = raw.trimmingCharacters(in: .whitespaces)
-        if name.isEmpty { return "Give the variable a name." }
+        if name.isEmpty { return l10n.t(OrbitL10n.Sessions.consoleMoreNameRequired) }
         let valid = name.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil
-        if !valid { return "Use letters, digits and _, not starting with a digit." }
-        if name.uppercased().hasPrefix("ORBIT_") { return "ORBIT_ variables are set by Orbit." }
+        if !valid { return l10n.t(OrbitL10n.Sessions.transcriptSettingsNameChars) }
+        if name.uppercased().hasPrefix("ORBIT_") { return l10n.t(OrbitL10n.Sessions.consoleMoreNameReserved) }
         return nil
     }
 
@@ -240,29 +354,30 @@ public enum SessionSettingsPanel {
     /// restarts now; an ended engine shows none — the next message starts with the new variables.
     /// `changedKeys` are the variables changed in this sheet, named when there is exactly one.
     public static func restartBanner(pending: Bool, turnRunning: Bool, queued: SessionRestartResponse?,
-                                     changedKeys: Set<String> = []) -> RestartBanner? {
+                                     changedKeys: Set<String> = [],
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> RestartBanner? {
         if let queued {
             return RestartBanner(
-                title: "The engine restarts with the new variables.",
-                body: queued.afterTurn
-                    ? "Orbit restarts it when this turn ends. The conversation is kept."
-                    : "Orbit is restarting it now. The conversation is kept.",
+                title: l10n.t(OrbitL10n.Sessions.consoleMoreRestartQueued),
+                body: l10n.t(queued.afterTurn ? OrbitL10n.Sessions.consoleMoreRestartAfterTurn
+                                              : OrbitL10n.Sessions.consoleMoreRestartingNow),
                 button: nil)
         }
         guard pending else { return nil }
         let title = changedKeys.count == 1
-            ? "\(changedKeys.first! == autoCompactVariable ? compactAt : changedKeys.first!) is waiting for the engine to restart."
-            : "The new variables are waiting for the engine to restart."
+            ? l10n.t(OrbitL10n.Sessions.consoleSettingsWaiting,
+                     ["name": .text(changedKeys.first! == autoCompactVariable ? Words(l10n).compactAt : changedKeys.first!)])
+            : l10n.t(OrbitL10n.Sessions.transcriptSettingsRestartWaiting)
         if turnRunning {
             return RestartBanner(
                 title: title,
-                body: "A turn is running. Orbit restarts the engine with the new variables when it ends. The conversation is kept.",
-                button: "Restart after this turn")
+                body: l10n.t(OrbitL10n.Sessions.consoleSettingsRestartRunning),
+                button: l10n.t(OrbitL10n.Sessions.consoleSettingsRestartAfter))
         }
         return RestartBanner(
             title: title,
-            body: "Orbit restarts the engine with the new variables. The conversation is kept.",
-            button: "Restart")
+            body: l10n.t(OrbitL10n.Sessions.consoleMoreRestartIdle),
+            button: l10n.t(OrbitL10n.Common.menuBarRestart))
     }
 
     // MARK: Info (④)
@@ -285,13 +400,17 @@ public enum SessionSettingsPanel {
     /// `in 1.71M · out 108K · cache 1.52M`.
     public static func tokensTotal(_ u: SessionUsage) -> String { tokenCount(u.inputTokens + u.outputTokens) }
 
-    public static func tokensSplit(_ u: SessionUsage) -> String {
-        "in \(tokenCount(u.inputTokens)) · out \(tokenCount(u.outputTokens)) · cache \(tokenCount(u.cacheReadTokens + u.cacheCreationTokens))"
+    public static func tokensSplit(_ u: SessionUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSettingsTokensDetail,
+               ["input": .text(tokenCount(u.inputTokens)), "output": .text(tokenCount(u.outputTokens)),
+                "cache": .text(tokenCount(u.cacheReadTokens + u.cacheCreationTokens))])
     }
 
     public static func cost(_ u: SessionUsage) -> String { String(format: "$%.2f", u.costUsd) }
 
-    public static func turns(_ u: SessionUsage) -> String { u.numTurns == 1 ? "1 turn" : "\(u.numTurns) turns" }
+    public static func turns(_ u: SessionUsage, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSettingsTurns, ["count": .number(u.numTurns)])
+    }
 
     /// `Claude Code 2.4.1`, or the engine's name alone when the runner reports no version.
     public static func engineLabel(_ engine: String?, version: String?) -> String? {
@@ -316,13 +435,9 @@ public enum SessionSettingsPanel {
     }
 
     /// `Sep 28, 20:00`.
-    public static func created(_ iso: String?, timeZone: TimeZone = .current) -> String? {
+    public static func created(_ iso: String?, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let iso, let date = RelativeTime.parse(iso) else { return nil }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
-        f.dateFormat = "MMM d, HH:mm"
-        return f.string(from: date)
+        return "\(l10n.formatDate(date, template: "MMMd", timeZone: timeZone)), \(l10n.formatDate(date, template: "Hm", timeZone: timeZone))"
     }
 
     /// An ID's tail, as the board shows it: `…ac2e648c946c`.
@@ -413,7 +528,7 @@ public final class SessionSettingsModel {
             let read = try await api.sessionSettingsDetail(sessionID)
             detail = read
             settings = read.settings ?? settings
-            loadError = read.settings == nil ? "This server doesn't offer session settings yet." : nil
+            loadError = read.settings == nil ? Self.unsupported(OrbitL10n(.en)) : nil
         } catch {
             loadError = APIClient.failureReason(error)
         }
@@ -430,10 +545,20 @@ public final class SessionSettingsModel {
 
     public var compactAt: String { SessionSettingsPanel.compactValue(settings?.env ?? [:]) }
 
-    public var restartBanner: SessionSettingsPanel.RestartBanner? {
+    public var restartBanner: SessionSettingsPanel.RestartBanner? { banner(in: OrbitL10n(.en)) }
+
+    /// `restartBanner` in one UI language, said where it is drawn.
+    public func banner(in l10n: OrbitL10n) -> SessionSettingsPanel.RestartBanner? {
         SessionSettingsPanel.restartBanner(pending: settings?.envPendingRestart ?? false, turnRunning: turnRunning,
-                                           queued: restartQueued, changedKeys: changedKeys)
+                                           queued: restartQueued, changedKeys: changedKeys, l10n: l10n)
     }
+
+    /// `loadError` in one UI language: the panel's own line said again, a server's reason as it came.
+    public func loadFailure(in l10n: OrbitL10n) -> String? {
+        loadError == Self.unsupported(OrbitL10n(.en)) ? Self.unsupported(l10n) : loadError
+    }
+
+    private static func unsupported(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.consoleMoreSettingsUnsupported) }
 
     // MARK: writes — each one at once
 

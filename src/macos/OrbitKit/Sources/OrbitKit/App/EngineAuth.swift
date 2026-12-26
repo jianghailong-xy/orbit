@@ -35,10 +35,10 @@ public enum EngineAuth {
     public static let googleTermsURL = URL(string: "https://antigravity.google/terms")!
     public static let googleTermsWarning = "Google terms restrict personal account sign-in through third-party tools; your account may be suspended."
 
-    public static func antigravityLoginHint(_ login: AntigravityGoogleLogin?) -> String? {
+    public static func antigravityLoginHint(_ login: AntigravityGoogleLogin?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch login {
         case .available: return nil
-        default: return "Update this runner to sign in with Google."
+        default: return l10n.t(OrbitL10n.Sessions.transcriptAgyUpdateToSignIn)
         }
     }
     /// Whether text carries a sign-in failure — this machine's stored credentials being gone,
@@ -82,32 +82,41 @@ public enum EngineAuth {
     }
 
     /// The card's title for a session on Pi's own configuration that holds no key (web's same card).
-    public static func piNoKeyTitle(runnerName: String?) -> String {
-        guard let name = runnerName, !name.isEmpty else { return "Pi has no API key" }
-        return "Pi has no API key on “\(name)”"
+    public static func piNoKeyTitle(runnerName: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let name = runnerName, !name.isEmpty else { return l10n.t(OrbitL10n.Sessions.transcriptPiNoKey) }
+        return l10n.t(OrbitL10n.Sessions.transcriptPiNoKeyOn, ["machine": .text(name)])
     }
 
     /// What that card says to do.
-    public static let piNoKeyBody =
-        "Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu, or add one to ~/.pi/agent on that machine, then send your message again."
+    public static func piNoKeyBody(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Sessions.transcriptPiNoKeyDesc) }
+    public static let piNoKeyBody = piNoKeyBody(OrbitL10n(.en))
 
     /// Grace window while the runner's next heartbeat probe catches up with a `done` login relay
     /// (web `PROBE_WAIT_MS` = 45_000).
     public static let probeWaitSeconds: TimeInterval = 45
 
     /// Heading of `AuthErrorCard` once the runner has signed back in (web `Transcript.tsx` `signedInTitle`).
-    public static func signedInTitle(engine: String, accountLabel: String? = nil, runnerName: String? = nil) -> String {
+    public static func signedInTitle(engine: String, accountLabel: String? = nil, runnerName: String? = nil,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let name = LoginEngine(rawValue: engine)?.displayName ?? "OpenCode"
-        let acct = accountLabel.flatMap { $0.isEmpty ? nil : " (\($0))" } ?? ""
-        let machine = runnerName.flatMap { $0.isEmpty ? nil : " on “\($0)”" } ?? ""
-        return "Signed in to \(name)\(acct)\(machine)"
+        let account = accountLabel.flatMap { $0.isEmpty ? nil : $0 }
+        let machine = runnerName.flatMap { $0.isEmpty ? nil : $0 }
+        switch (account, machine) {
+        case let (account?, machine?):
+            return l10n.t(OrbitL10n.Sessions.transcriptSignedInToAccountOn,
+                          ["engine": .text(name), "account": .text(account), "machine": .text(machine)])
+        case let (account?, nil):
+            return l10n.t(OrbitL10n.Sessions.transcriptSignedInToAccount, ["engine": .text(name), "account": .text(account)])
+        case let (nil, machine?):
+            return l10n.t(OrbitL10n.Sessions.transcriptSignedInToOn, ["engine": .text(name), "machine": .text(machine)])
+        case (nil, nil):
+            return l10n.t(OrbitL10n.Sessions.transcriptSignedInTo, ["engine": .text(name)])
+        }
     }
 
     /// Body line of `AuthErrorCard` once the runner has signed back in (web `Transcript.tsx`).
-    public static func signedInBody(continues: Bool) -> String {
-        continues
-            ? "This runner is ready — nothing to re-send, so continue where it left off."
-            : "This runner is ready."
+    public static func signedInBody(continues: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(continues ? OrbitL10n.Sessions.transcriptRunnerReadyContinue : OrbitL10n.Sessions.transcriptRunnerReady)
     }
 
     /// Normalized account slot so `nil` and `"default"` address the same default login without
@@ -208,27 +217,29 @@ public enum EngineAuth {
         return nil
     }
 
-    public static func antigravityTitle(_ repair: AntigravityRepair, runnerName: String?) -> String {
+    public static func antigravityTitle(_ repair: AntigravityRepair, runnerName: String?,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch repair {
-        case .needsKey: return "Antigravity needs authentication"
-        case .updateRunner: return "Waiting for a newer runner"
-        case .notInstalled: return "Antigravity CLI isn't installed on \(machineName(runnerName))"
+        case .needsKey: return l10n.t(OrbitL10n.Sessions.transcriptAgyNeedsAuthTitle)
+        case .updateRunner: return l10n.t(OrbitL10n.Sessions.transcriptWaitingNewerRunner)
+        case .notInstalled: return l10n.t(OrbitL10n.Sessions.transcriptAgyNotInstalledTitle, ["machine": .text(machineName(runnerName, l10n))])
         }
     }
 
     public static func antigravityBody(_ repair: AntigravityRepair, runnerName: String?,
-                                       runnerVersion: String?) -> String {
+                                       runnerVersion: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch repair {
         case .needsKey:
-            return "Sign in with Google on this runner, or connect a Gemini API key on the Machines & models page."
+            return l10n.t(OrbitL10n.Sessions.transcriptAgyNeedsKeyDesc)
         case .updateRunner:
-            let version = runnerVersion?.isEmpty == false ? runnerVersion! : "an unknown version"
-            return "\(machineName(runnerName)) runs Orbit runner \(version); Antigravity needs 0.1.209 or newer. The runner updates itself when no session is running on it, and this session starts then."
-        case .notInstalled: return "Install it from the Machines & models page, then send your message again."
+            let version = runnerVersion?.isEmpty == false ? runnerVersion! : l10n.t(OrbitL10n.Sessions.transcriptUnknownVersion)
+            return l10n.t(OrbitL10n.Sessions.transcriptAgyOldRunnerDesc,
+                          ["machine": .text(machineName(runnerName, l10n)), "version": .text(version)])
+        case .notInstalled: return l10n.t(OrbitL10n.Sessions.transcriptInstallFromMachines)
         }
     }
 
-    private static func machineName(_ name: String?) -> String {
-        name?.isEmpty == false ? name! : "this runner"
+    private static func machineName(_ name: String?, _ l10n: OrbitL10n) -> String {
+        name?.isEmpty == false ? name! : l10n.t(OrbitL10n.Sessions.transcriptThisRunner)
     }
 }

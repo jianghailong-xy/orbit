@@ -44,16 +44,14 @@ public enum ExternalSender {
     public static let feishuSource = "FEISHU"
     public static let guestSource = "ORBIT_GUEST"
     /// `EXTERNAL_SENDER_FROM_FEISHU`.
-    public static let fromFeishu = "From Feishu"
+    public static let fromFeishu = OrbitL10n(.en).t(OrbitL10n.Sessions.messageFromFeishu)
     /// `EXTERNAL_SENDER_NAME_SEPARATOR`.
     public static let nameSeparator = " · "
-    /// `EXTERNAL_SENDER_FROM_GUEST`: a guest is named after it, `From <name>`.
-    public static let fromGuest = "From"
     /// Never sent by a server: the guest view marks the guest's OWN messages with it
     /// (`GuestTranscript.ownMessages`), so they are headed `You` on a page where the conversation is
     /// somebody else's — the web's `sentByReader` (Transcript.tsx).
     public static let readerSource = "ORBIT_READER"
-    public static let you = "You"
+    public static let you = OrbitL10n(.en).t(OrbitL10n.Sessions.lineYou)
 
     /// The sender a payload or a row carries, or nil. Anything that is not one — absent, from an older
     /// server, or of a source this build does not know — reads as nil, so the turn keeps the reading it
@@ -76,11 +74,14 @@ public enum ExternalSender {
 
     /// `From <name>` for a guest; `From Feishu · <name>`, or `From Feishu` when Feishu would not say
     /// the name (web `externalSenderLabel`).
-    public static func label(_ from: ExternalMessageFrom) -> String {
-        if from.source == readerSource { return you }
-        if from.source == guestSource, let name = from.name { return "\(fromGuest) \(name)" }
-        guard let name = from.name else { return fromFeishu }
-        return "\(fromFeishu)\(nameSeparator)\(name)"
+    public static func label(_ from: ExternalMessageFrom) -> String { label(from, l10n: OrbitL10n(.en)) }
+
+    /// The same line in one UI language.
+    public static func label(_ from: ExternalMessageFrom, l10n: OrbitL10n) -> String {
+        if from.source == readerSource { return l10n.t(OrbitL10n.Sessions.lineYou) }
+        guard let name = from.name else { return l10n.t(OrbitL10n.Sessions.messageFromFeishu) }
+        return l10n.t(from.source == guestSource ? OrbitL10n.Sessions.messageFromNamed : OrbitL10n.Sessions.messageFromFeishuNamed,
+                      ["name": .text(name)])
     }
 
     static func trimmedName(_ raw: String?) -> String? {

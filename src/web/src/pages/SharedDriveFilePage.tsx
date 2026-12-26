@@ -4,6 +4,7 @@ import { sharedDriveFileUrl, type SharedDriveFile } from '../api';
 import { PublicShell } from '../components/PublicShell';
 import { LinkButton } from '../components/ui/Button';
 import { formatSize, isPdf, PDF_PREVIEW_BYTES } from '../lib/drive';
+import { useLocale } from '../lib/locale';
 import { userFileUrl } from '../lib/userFile';
 import './SharedDriveFilePage.css';
 
@@ -13,6 +14,7 @@ import './SharedDriveFilePage.css';
  * viewer, or a video in its own player. The bytes are the version the link was pinned to, served without a login.
  */
 export function SharedDriveFilePage({ token, data }: { token: string; data: { root: SharedDriveFile } }) {
+  const { t } = useLocale();
   const file = data.root;
   const url = sharedDriveFileUrl(token);
   return (
@@ -21,7 +23,7 @@ export function SharedDriveFilePage({ token, data }: { token: string; data: { ro
       live={false}
       actions={
         <LinkButton href={url} download={file.name} size="small" icon={<DownloadOutlined />}>
-          Download
+          {t('drive.sharedDownload')}
         </LinkButton>
       }
     >
@@ -35,11 +37,12 @@ export function SharedDriveFilePage({ token, data }: { token: string; data: { ro
 }
 
 function FilePreview({ url, file }: { url: string; file: SharedDriveFile }) {
+  const { t } = useLocale();
   if (file.video) return <VideoPreview url={url} name={file.name} />;
-  if (!file.preview) return <div className="share-file-none">No preview for this kind of file. Download it to open.</div>;
+  if (!file.preview) return <div className="share-file-none">{t('drive.sharedNoPreview')}</div>;
   if (!isPdf(file.name)) return <img className="share-file-picture" src={url} alt={file.name} />;
   if (file.sizeBytes > PDF_PREVIEW_BYTES) {
-    return <div className="share-file-none">Too large to preview ({formatSize(file.sizeBytes)}). Download it to open.</div>;
+    return <div className="share-file-none">{t('drive.sharedTooLargeToPreview', { size: formatSize(file.sizeBytes) })}</div>;
   }
   return <PdfPreview url={url} name={file.name} />;
 }
@@ -50,6 +53,7 @@ function FilePreview({ url, file }: { url: string; file: SharedDriveFile }) {
  * (nginx.conf's frame-src admits it), as the Files page does.
  */
 function PdfPreview({ url, name }: { url: string; name: string }) {
+  const { t } = useLocale();
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -72,8 +76,8 @@ function PdfPreview({ url, name }: { url: string; name: string }) {
       if (made?.startsWith('blob:')) URL.revokeObjectURL(made);
     };
   }, [url]);
-  if (failed) return <div className="share-file-none">Couldn't load the preview. Download it to open.</div>;
-  if (!src) return <div className="share-file-none">Loading preview…</div>;
+  if (failed) return <div className="share-file-none">{t('drive.sharedPreviewLoadError')}</div>;
+  if (!src) return <div className="share-file-none">{t('drive.sharedLoadingPreview')}</div>;
   return <iframe className="share-file-pdf" src={src} title={name} />;
 }
 
@@ -82,11 +86,12 @@ function PdfPreview({ url, name }: { url: string; name: string }) {
  * One the browser can't decode (an .mkv in Safari) says so, and the Download above is the way to watch it.
  */
 function VideoPreview({ url, name }: { url: string; name: string }) {
+  const { t } = useLocale();
   const [failure, setFailure] = useState<'unplayable' | 'failed' | null>(null);
   if (failure === 'unplayable') {
-    return <div className="share-file-none">This browser can't play this video. Download it to watch it.</div>;
+    return <div className="share-file-none">{t('drive.sharedVideoUnplayable')}</div>;
   }
-  if (failure === 'failed') return <div className="share-file-none">Couldn't load the video. Download it to watch it.</div>;
+  if (failure === 'failed') return <div className="share-file-none">{t('drive.sharedVideoLoadError')}</div>;
   return (
     <video
       className="share-file-video"

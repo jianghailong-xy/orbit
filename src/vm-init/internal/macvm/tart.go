@@ -387,7 +387,7 @@ func (t *Tart) Screenshot(ctx context.Context, name string) ([]byte, error) {
 	case err != nil:
 		return nil, err
 	case code != 0:
-		return nil, fmt.Errorf("the guest's screencapture exited %d: %s", code, clip(lastLine(errw.b)))
+		return nil, fmt.Errorf("the guest's screencapture exited %d: %s", code, clip(string(errw.b)))
 	case !bytes.HasPrefix(out.b, pngMagic):
 		return nil, errors.New("the guest sent no PNG")
 	}

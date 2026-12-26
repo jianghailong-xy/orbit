@@ -1,4 +1,7 @@
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { ApiError } from '../api';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** A file the diff drawer can draw: the formats every browser decodes. The extension is all there is
  *  before the bytes are read, and it decides whether they are read at all — anything else (an
@@ -26,52 +29,52 @@ export interface WorktreeFileFailure {
 
 // The native clients' words (OrbitKit WorktreeFileFailure, Android's twin), so one file reads the same
 // on every client.
-export const FILE_DELETED: WorktreeFileFailure = {
-  title: 'File deleted',
-  detail: 'This file is no longer in the current worktree.',
+export const fileDeleted = (t: TranslateFn = englishT): WorktreeFileFailure => ({
+  title: t('projects.worktreeFileDeleted'),
+  detail: t('projects.worktreeFileDeletedDetail'),
   canRetry: false,
-};
+});
 
-export const IMAGE_UNREADABLE: WorktreeFileFailure = {
-  title: "Couldn't preview image",
-  detail: 'The image may be incomplete or damaged. Try reading the file again.',
+export const imageUnreadable = (t: TranslateFn = englishT): WorktreeFileFailure => ({
+  title: t('projects.worktreeFileImageUnreadable'),
+  detail: t('projects.worktreeFileImageUnreadableDetail'),
   canRetry: true,
-};
+});
 
 /** A failed read of GET /sessions/:id/worktree-file, by the status the server answered. */
-export function worktreeFileFailure(error: unknown): WorktreeFileFailure {
+export function worktreeFileFailure(error: unknown, t: TranslateFn = englishT): WorktreeFileFailure {
   switch (error instanceof ApiError ? error.status : 0) {
     case 404:
       return {
-        title: 'File not found',
-        detail: 'The file may have moved or been removed from the current worktree.',
+        title: t('projects.worktreeFileNotFound'),
+        detail: t('projects.worktreeFileNotFoundDetail'),
         canRetry: true,
       };
     case 413:
       return {
-        title: 'File too large',
-        detail: 'This file exceeds the download limit. Open it on the runner instead.',
+        title: t('projects.worktreeFileTooLarge'),
+        detail: t('projects.worktreeFileTooLargeDetail'),
         canRetry: false,
       };
     case 503:
       return {
-        title: 'Runner unavailable',
-        detail: 'The runner is offline or cannot read this file right now. Try again when it is connected.',
+        title: t('projects.worktreeFileRunnerUnavailable'),
+        detail: t('projects.worktreeFileRunnerUnavailableDetail'),
         canRetry: true,
       };
     case 504:
       return {
-        title: 'File request timed out',
-        detail: 'The runner did not return this file in time. Try again.',
+        title: t('projects.worktreeFileTimedOut'),
+        detail: t('projects.worktreeFileTimedOutDetail'),
         canRetry: true,
       };
     case 400:
     case 403:
-      return { title: 'File unavailable', detail: (error as ApiError).message, canRetry: false };
+      return { title: t('projects.worktreeFileUnavailable'), detail: (error as ApiError).message, canRetry: false };
     default:
       return {
-        title: "Couldn't load file",
-        detail: error instanceof Error && error.message ? error.message : 'Something went wrong. Try again.',
+        title: t('projects.worktreeFileCouldntLoad'),
+        detail: error instanceof Error && error.message ? error.message : t('projects.worktreeFileCouldntLoadDetail'),
         canRetry: true,
       };
   }

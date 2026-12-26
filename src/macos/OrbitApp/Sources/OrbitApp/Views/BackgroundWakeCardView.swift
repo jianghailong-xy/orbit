@@ -19,6 +19,7 @@ import OrbitKit
 /// web's. A wake written into a running turn (a steer) says how far it got (`steerState`) — and, while
 /// it waits for the runner, offers no Cancel.
 struct BackgroundWakeCardView: View {
+    @Environment(\.l10n) private var l10n
     let wake: BackgroundWake
     var ts: String?
     var undelivered: Bool = false
@@ -43,7 +44,7 @@ struct BackgroundWakeCardView: View {
             if open { fold }
             if undelivered {
                 // Amber, not red: the turn was queued and the session simply hasn't confirmed it.
-                Text(BackgroundWakeCard.undelivered)
+                Text(l10n.t(BackgroundWakeCard.undelivered))
                     .font(.orbitMeta).foregroundStyle(.orange)
                     .padding(.leading, 20)
             }
@@ -102,7 +103,7 @@ struct BackgroundWakeCardView: View {
     }
 
     private var title: some View {
-        Text(BackgroundWakeCard.title(wake))
+        Text(BackgroundWakeCard.title(l10n))
             .foregroundStyle(Color.secondary)
             .lineLimit(1)
             .fixedSize()
@@ -115,10 +116,10 @@ struct BackgroundWakeCardView: View {
     /// When, and the chevron that opens the rest — never squeezed.
     @ViewBuilder
     private var closing: some View {
-        if let ts, let when = RelativeTime.format(ts) {
+        if let ts, let when = RelativeTime.format(ts).map(l10n.agoWords) {
             Text(when).font(.orbitMeta).foregroundStyle(Color.secondary).fixedSize()
         }
-        Text("Details")
+        Text(l10n.t(OrbitL10n.Sessions.transcriptDetails))
             .font(.orbitMeta).foregroundStyle(Color.secondary).fixedSize()
         // One glyph turned, never two swapped (`ToolCardView`'s chevron, for the same reason).
         Image(systemName: "chevron.right")
@@ -132,7 +133,7 @@ struct BackgroundWakeCardView: View {
             ForEach(Array(wake.wakeups.enumerated()), id: \.offset) { _, wakeup in
                 wakeupRow(wakeup)
             }
-            Text(BackgroundWakeCard.meta)
+            Text(l10n.t(BackgroundWakeCard.meta))
                 .font(.orbitMeta).foregroundStyle(Color.secondary)
             raw
         }
@@ -146,7 +147,7 @@ struct BackgroundWakeCardView: View {
     /// One wakeup in the fold: why it was asked for, when it was asked and came due, and whatever the
     /// agent left for this turn to read.
     private func wakeupRow(_ wakeup: ScheduledWakeup) -> some View {
-        let meta = BackgroundWakeCard.wakeupMeta(wakeup)
+        let meta = BackgroundWakeCard.wakeupMeta(wakeup, l10n: l10n)
         return VStack(alignment: .leading, spacing: 4) {
             if let reason = wakeup.reason, !reason.isEmpty {
                 Text(reason).font(.orbitLabel).foregroundStyle(Color.primary.opacity(0.75))
@@ -171,7 +172,7 @@ struct BackgroundWakeCardView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 4)
         } label: {
-            Text(BackgroundWakeCard.rawSummary)
+            Text(l10n.t(BackgroundWakeCard.rawSummary))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
         }
@@ -182,7 +183,7 @@ struct BackgroundWakeCardView: View {
     private func queuedFoot(_ cancel: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             QueuedWord()
-            Button("Cancel") { cancel() }
+            Button(l10n.t(OrbitL10n.Common.cancel)) { cancel() }
                 .buttonStyle(.plain)
                 .font(.orbitMeta)
                 .foregroundStyle(.tint)
@@ -193,6 +194,7 @@ struct BackgroundWakeCardView: View {
 
 /// A scheduled wakeup's prompt, retaining the logical-line fold shared with web's `Pre`.
 private struct BackgroundWakeOutput: View {
+    @Environment(\.l10n) private var l10n
     let text: String
     @State private var open = false
 
@@ -210,7 +212,8 @@ private struct BackgroundWakeOutput: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if hidden > 0 {
-                Button(open ? "Show less" : "Show \(hidden) more \(hidden == 1 ? "line" : "lines")") {
+                Button(open ? l10n.t(OrbitL10n.Common.showLess)
+                            : l10n.t(OrbitL10n.Sessions.transcriptOutputShowMore, ["count": .number(hidden)])) {
                     open.toggle()
                 }
                 .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)

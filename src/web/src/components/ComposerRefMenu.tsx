@@ -1,4 +1,7 @@
 import type { ReactNode } from 'react';
+import { t as englishT, type UiLanguage } from '@orbit/shared';
+import { useLocale, type Translator } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 
 /**
  * The composer's `@` and `#` popup (board docs/mocks/session-at-references/board-at-menu.html).
@@ -34,19 +37,24 @@ export function showsEmpty(query: string): boolean {
 }
 
 /** "now", "12m", "3h", "Yesterday", "5d", or the date — short enough for the row's right edge. */
-export function rowTime(iso: string | Date | null | undefined, now: number): string | null {
+export function rowTime(
+  iso: string | Date | null | undefined,
+  now: number,
+  t: Translator['t'] = englishT,
+  language: UiLanguage = 'en',
+): string | null {
   if (!iso) return null;
   const at = typeof iso === 'string' ? Date.parse(iso) : iso.getTime();
   if (!Number.isFinite(at)) return null;
   const minutes = Math.floor((now - at) / 60_000);
-  if (minutes < 1) return 'now';
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1) return t('sessions.composerRefNow');
+  if (minutes < 60) return t('sessions.ownerRequestSpanMinutes', { count: String(minutes) });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
+  if (hours < 24) return t('sessions.ownerRequestSpanHours', { count: String(hours) });
   const days = Math.floor(hours / 24);
-  if (days === 1) return 'Yesterday';
-  if (days < 7) return `${days}d`;
-  return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (days === 1) return t('sessions.listYesterday');
+  if (days < 7) return t('sessions.ownerRequestSpanDays', { count: String(days) });
+  return new Date(at).toLocaleDateString(dateLocales(language), { month: 'short', day: 'numeric' });
 }
 
 /** `text` with the first case-insensitive occurrence of `query` marked. */
@@ -103,13 +111,14 @@ export function ComposerRefMenu({
   onPick: (index: number) => void;
   onHover: (index: number) => void;
 }) {
+  const { t } = useLocale();
   const q = query.trim();
   return (
     <div className="composer-ref-menu" role="listbox" aria-label={heading} style={{ left }}>
       <div className="composer-ref-head">
         <span>{heading}</span>
         {/* A grouped list says what it matched in its heading; its groups label the rows. */}
-        {q && !rows.some((row) => row.group) && <span className="composer-ref-query">matching “{q}”</span>}
+        {q && !rows.some((row) => row.group) && <span className="composer-ref-query">{t('sessions.composerRefMatchingQuery', { query: q })}</span>}
       </div>
       {loading && rows.length === 0 ? (
         <div aria-hidden="true">
@@ -118,7 +127,7 @@ export function ComposerRefMenu({
           <div className="composer-ref-skel" />
         </div>
       ) : rows.length === 0 ? (
-        <div className="composer-ref-empty">Nothing matches. Keep typing, or press Esc to write it as text.</div>
+        <div className="composer-ref-empty">{t('sessions.composerRefNothing')}</div>
       ) : (
         <div className="composer-ref-rows">
           {rows.map((row, i) => [
@@ -159,13 +168,13 @@ export function ComposerRefMenu({
       <div className="composer-ref-foot">
         <span>
           <kbd>↑</kbd>
-          <kbd>↓</kbd> choose
+          <kbd>↓</kbd> {t('sessions.composerRefChoose')}
         </span>
         <span>
-          <kbd>↵</kbd> insert
+          <kbd>↵</kbd> {t('sessions.composerRefInsert')}
         </span>
         <span>
-          <kbd>esc</kbd> close
+          <kbd>esc</kbd> {t('sessions.composerRefClose')}
         </span>
         <span className="composer-ref-hint">{hint}</span>
       </div>

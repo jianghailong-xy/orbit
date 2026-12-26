@@ -66,11 +66,11 @@ final class SessionDeleteWiringTests: XCTestCase {
                                  "try await api.deleteSession(id)"], in: delete)
         XCTAssertEqual(tap, tap.sorted(), "the title is read before the row goes, and the row goes before the request")
 
-        let undo = try positions(["revealTrashedSession(id)", "showToast(\"Couldn't move to Trash\"",
+        let undo = try positions(["revealTrashedSession(id)", "showToast(l10n.t(OrbitL10n.Sessions.listMoveToTrashFailed)",
                                   "await reloadSessionLists()"], in: refused)
         XCTAssertEqual(undo, undo.sorted(), "a refusal lets the row back before the read that brings it")
 
-        let settled = try positions(["sessionDetails.remove(id)", "showToast(\"Moved to Trash\"",
+        let settled = try positions(["sessionDetails.remove(id)", "showToast(l10n.t(OrbitL10n.Sessions.listMovedToTrash)",
                                      "await reloadSessionLists()", "revealTrashedSession(id)"], in: moved)
         XCTAssertEqual(settled, settled.sorted(),
                        "the toast doesn't wait for the re-read, and the row stays out until that has landed")
@@ -83,7 +83,7 @@ final class SessionDeleteWiringTests: XCTestCase {
     func testCompleteTakesTheRowOutOnTheTap() throws {
         let app = code(try appSource("AppModel.swift"))
         let cases: [(start: String, toast: String?)] = [
-            ("private func performSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {", "showToast(\"Session completed\""),
+            ("private func performSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {", "showToast(l10n.t(OrbitL10n.Sessions.listCompletedToast)"),
             ("private func performCurrentSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {", nil),
         ]
         for (start, toast) in cases {

@@ -5,12 +5,11 @@ import XCTest
 /// The two clients say the same words about the same refusal, and this is the tripwire that keeps
 /// them saying them.
 ///
-/// `TaskRunHandoff.swift` copied its visible strings out of `src/web/src/lib/taskRunHandoff.ts` by
-/// hand, the way `CriteriaDecision` copies `CriteriaDecisionCard`'s. Nothing in a build catches a
-/// sentence re-worded at one end only — the Swift client and the browser bundle share no compiler —
-/// so the check has to be a test that reads the other end's source and compares the strings. The
-/// web end declares them as named constants instead of writing them inline precisely so that this
-/// can anchor on a declaration rather than on prose.
+/// `TaskRunHandoff.swift` draws its visible strings from the same catalog keys
+/// `src/web/src/lib/taskRunHandoff.ts` and `TaskRunHandoffNotice.tsx` read (`projects.taskRun…`).
+/// Nothing in a build catches a key changed at one end only — the Swift client and the browser
+/// bundle share no compiler — so this reads the other end's source and compares the keys, then
+/// renders the English and the Simplified Chinese.
 ///
 /// Shaped after `CriteriaDecisionCopyParityTests`, including the part that matters most: a missing
 /// counterpart is a FAILURE and never an `XCTSkip`. A check that quietly opts out reports green on
@@ -80,70 +79,82 @@ final class TaskRunHandoffCopyParityTests: XCTestCase {
                                   options: .regularExpression)
     }
 
-    /// The other end declares this constant with exactly these words.
-    ///
-    /// Anchored on the declaration and not on the sentence alone: a check that a passing mention in
-    /// prose could satisfy is not a check. Both quote styles, because an apostrophe inside the
-    /// words ("the task's pin") makes that one literal a double-quoted one over there.
-    private func assertDeclares(_ web: String, _ name: String, _ value: String,
-                                file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(web.contains("\(name) = '\(value)'") || web.contains("\(name) = \"\(value)\""),
-                      "\(name) drifted: \(Self.webFile) no longer declares it as "
-                          + value.debugDescription,
-                      file: file, line: line)
-    }
-
-    /// One whole string literal out of the web source, found by a phrase inside it.
-    ///
-    /// The interpolated sentences have no constant to anchor on — they are built where they are
-    /// used — so the anchor is a stretch of their own words, and what comes back is the entire
-    /// literal, so a re-wording ANYWHERE in it shows up rather than only at the anchor.
-    ///
-    /// Found by growing outwards from the anchor to the nearest quote on each side, rather than by
-    /// counting quotes from the top of the file. TypeScript wraps one sentence across literals of
-    /// MIXED kinds — a backtick chunk then a plain one for the tail that interpolates nothing — so
-    /// a scan that paired backticks off in order would lose its place at the first such sentence
-    /// and read the rest of the file half a literal out of step.
-    private func literal(_ web: String, containing anchor: String) throws -> String {
-        let quotes: Set<Character> = ["`", "'", "\""]
-        guard let found = web.range(of: anchor) else { throw ParityError.noLiteral(anchor) }
-        guard let open = web[..<found.lowerBound].lastIndex(where: { quotes.contains($0) }),
-              let close = web[found.upperBound...].firstIndex(where: { quotes.contains($0) })
-        else { throw ParityError.noLiteral(anchor) }
-        return String(web[web.index(after: open)..<close])
-    }
-
-    /// `${pinned}` filled in the way the Swift end fills `\(pinned)`, so two sentences built from
-    /// the same values can be compared as sentences.
-    private func filled(_ template: String, _ values: [String: String]) -> String {
-        values.reduce(template) { text, pair in
-            text.replacingOccurrences(of: "${\(pair.key)}", with: pair.value)
-        }
-    }
-
     private func conflict(_ fields: String) throws -> TaskRunHandoff.Conflict {
         try XCTUnwrap(TaskRunHandoff.readConflict(APIError.http(status: 409, body: "{\(fields)}")))
     }
 
-    // MARK: the named constants
+    // MARK: the catalog keys
 
-    func testTheDeclaredWordsAreTheSameAtBothEnds() throws {
-        let web = try flatWeb()
-        assertDeclares(web, "TASK_RUN_HANDED_OVER_TITLE", TaskRunHandoff.handedOverTitle)
-        assertDeclares(web, "TASK_RUN_HANDED_OVER_BODY", TaskRunHandoff.handedOverBody)
-        assertDeclares(web, "TASK_RUN_HELD_TITLE", TaskRunHandoff.heldTitle)
-        assertDeclares(web, "TASK_RUN_HELD_BODY", TaskRunHandoff.heldBody)
-        assertDeclares(web, "TASK_RUN_ENDING_TITLE", TaskRunHandoff.endingTitle)
-        assertDeclares(web, "TASK_RUN_ENDING_BODY", TaskRunHandoff.endingBody)
-        assertDeclares(web, "TASK_RUN_PIN_TITLE", TaskRunHandoff.pinTitle)
-        assertDeclares(web, "TASK_RUN_SWITCH_TITLE", TaskRunHandoff.switchTitle)
-        assertDeclares(web, "OPEN_THE_RUN", TaskRunHandoff.openTheRun)
-        assertDeclares(web, "CLEAR_THE_PIN", TaskRunHandoff.clearThePin)
-        assertDeclares(web, "STOP_AND_CONTINUE", TaskRunHandoff.stopAndContinue)
-        assertDeclares(web, "KEEP_IT_RUNNING", TaskRunHandoff.keepItRunning)
-        assertDeclares(web, "RUN_ENTRY_LABEL", TaskRunHandoff.runEntryLabel)
-        assertDeclares(web, "RETRY_ENTRY_LABEL", TaskRunHandoff.retryEntryLabel)
-        assertDeclares(web, "OPEN_RUN_ENTRY_HINT", TaskRunHandoff.openRunEntryHint)
+    private static let notice = "src/web/src/components/TaskRunHandoffNotice.tsx"
+    private static let swiftFile = "src/macos/OrbitKit/Sources/OrbitKit/App/TaskRunHandoff.swift"
+
+    private func read(_ relative: String) throws -> String {
+        try String(contentsOf: try repoRoot().appendingPathComponent(relative), encoding: .utf8)
+    }
+
+    func testBothEndsReadTheSameCatalogKeys() throws {
+        let web = try flatWeb() + read(Self.notice)
+        let swift = try read(Self.swiftFile)
+        for key in ["taskRunHandedOverTitle", "taskRunHandedOverBody", "taskRunHeldTitle", "taskRunHeldBody",
+                    "taskRunEndingTitle", "taskRunEndingBody", "taskRunPinTitle", "taskRunPinBody",
+                    "taskRunSwitchTitle", "taskRunSwitchBody", "taskRunOpenRun", "taskRunClearPin",
+                    "taskRunStopAndContinue", "taskRunKeepRunning", "taskRunRun", "taskRunOpenHint",
+                    "taskRunAnotherProvider", "taskRunDifferentOne", "taskRunPickedOne",
+                    "taskRunSwitchNoteLive", "taskRunSwitchNoteNext", "taskRunWorkingSession",
+                    "taskRunStartFailed"] {
+            XCTAssertTrue(web.contains("'projects.\(key)'"), "the web's task-run handoff is missing projects.\(key)")
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), "TaskRunHandoff.swift is missing OrbitL10n.Projects.\(key)")
+        }
+        XCTAssertTrue(web.contains("t('common.retry')"), "the web's Retry entry no longer says common.retry")
+        XCTAssertTrue(swift.contains("OrbitL10n.Common.retry"))
+    }
+
+    /// English reads exactly as it did.
+    func testTheEnglishWordsAreUnchanged() {
+        XCTAssertEqual(TaskRunHandoff.handedOverTitle, "Sent to the run working on this task")
+        XCTAssertEqual(TaskRunHandoff.handedOverBody, "This session was replaced by a newer run, so your message went there.")
+        XCTAssertEqual(TaskRunHandoff.heldTitle, "A newer run has this task")
+        XCTAssertEqual(TaskRunHandoff.heldBody, "Another run is working on this task, so this one cannot take it. "
+                           + "Open the run that has it and carry on there.")
+        XCTAssertEqual(TaskRunHandoff.endingTitle, "That run is stopping")
+        XCTAssertEqual(TaskRunHandoff.endingBody, "The run working on this task is on its way out. Nothing is lost — "
+                           + "this goes through as soon as it lets go.")
+        XCTAssertEqual(TaskRunHandoff.pinTitle, "This task is pinned to a different provider")
+        XCTAssertEqual(TaskRunHandoff.switchTitle, "Stop the run that is going?")
+        XCTAssertEqual([TaskRunHandoff.openTheRun, TaskRunHandoff.clearThePin, TaskRunHandoff.stopAndContinue,
+                        TaskRunHandoff.keepItRunning, TaskRunHandoff.runEntryLabel, TaskRunHandoff.retryEntryLabel,
+                        TaskRunHandoff.openRunEntryHint],
+                       ["Open the run", "Clear the task's pin", "Stop it and continue", "Keep it running", "Run",
+                        "Retry", "A run of this task is going — open it"])
+    }
+
+    /// Simplified Chinese from the same keys, the built sentences included.
+    func testTheWordsRenderInSimplifiedChinese() throws {
+        let l10n = OrbitL10n(.zhHans)
+        let zh = TaskRunHandoff.Words(l10n)
+        for (chinese, english) in [(zh.handedOverTitle, TaskRunHandoff.handedOverTitle),
+                                   (zh.handedOverBody, TaskRunHandoff.handedOverBody),
+                                   (zh.heldTitle, TaskRunHandoff.heldTitle), (zh.heldBody, TaskRunHandoff.heldBody),
+                                   (zh.endingTitle, TaskRunHandoff.endingTitle), (zh.endingBody, TaskRunHandoff.endingBody),
+                                   (zh.pinTitle, TaskRunHandoff.pinTitle), (zh.switchTitle, TaskRunHandoff.switchTitle),
+                                   (zh.openTheRun, TaskRunHandoff.openTheRun), (zh.clearThePin, TaskRunHandoff.clearThePin),
+                                   (zh.stopAndContinue, TaskRunHandoff.stopAndContinue),
+                                   (zh.keepItRunning, TaskRunHandoff.keepItRunning),
+                                   (zh.runEntryLabel, TaskRunHandoff.runEntryLabel),
+                                   (zh.retryEntryLabel, TaskRunHandoff.retryEntryLabel),
+                                   (zh.openRunEntryHint, TaskRunHandoff.openRunEntryHint)] {
+            XCTAssertNotEqual(chinese, english)
+        }
+        let pin = try XCTUnwrap(TaskRunHandoff.readConflict(APIError.http(status: 409, body: """
+        {"code":"TASK_RUN_PIN_CONFLICT","pinnedTo":"deepseek","taskId":"t","conflictingSessionId":"s"}
+        """), l10n: l10n))
+        XCTAssertEqual(pin.title, l10n.t(OrbitL10n.Projects.taskRunPinTitle))
+        XCTAssertEqual(pin.body, l10n.t(OrbitL10n.Projects.taskRunPinBody,
+                                        ["pinned": "deepseek", "running": .text(l10n.t(OrbitL10n.Projects.taskRunDifferentOne))]))
+        XCTAssertEqual(pin.actions.map(\.label), [zh.openTheRun, zh.clearThePin])
+        XCTAssertEqual(TaskRunHandoff.stillHeldAfterWaiting(pin, l10n: l10n).body, zh.heldBody)
+        XCTAssertEqual(TaskRunHandoff.providerSwitchNote(from: "claude", to: "deepseek", liveRun: true, l10n: l10n),
+                       l10n.t(OrbitL10n.Projects.taskRunSwitchNoteLive, ["from": "claude", "to": "deepseek"]))
     }
 
     /// How long to wait, and how many times waiting is a plan. A client that waited longer than the
@@ -162,49 +173,41 @@ final class TaskRunHandoffCopyParityTests: XCTestCase {
 
     // MARK: the sentences that are built rather than declared
 
-    /// The pin refusal's body, built at both ends out of the two provider names and compared as the
-    /// finished sentence.
+    /// The pin refusal's body, built at both ends out of the two provider names by one key.
     func testThePinSentenceIsBuiltFromTheSameWords() throws {
-        let template = try literal(try flatWeb(), containing: "This task is pinned to ${pinned}")
-        let expected = filled(template, ["pinned": "deepseek", "running": "claude"])
+        XCTAssertTrue(try flatWeb().contains("t('projects.taskRunPinBody', { pinned, running })"))
         let built = try conflict("""
         "code":"TASK_RUN_PIN_CONFLICT","pinnedTo":"deepseek","runningOn":"claude",
         "taskId":"t","conflictingSessionId":"s"
         """)
-        XCTAssertEqual(built.body, expected)
+        XCTAssertEqual(built.body, "This task is pinned to deepseek, and the run working on it is on claude. A run "
+                           + "keeps its provider for its whole life, so deepseek starts with the next one.")
     }
 
     /// The confirmation's body — the one sentence in this whole file that authorises something
     /// destructive, so the promise it makes about the stopped run's branch has to be the same
     /// promise at both ends.
     func testTheStopAndContinueQuestionIsAskedInTheSameWords() throws {
-        let template = try literal(try flatWeb(), containing: "This task is being worked on")
-        let expected = filled(template, ["running": "claude", "requested": "deepseek"])
+        XCTAssertTrue(try flatWeb().contains("t('projects.taskRunSwitchBody', { running, requested })"))
         let built = try conflict("""
         "code":"TASK_RUN_PROVIDER_SWITCH_CONFIRMATION_REQUIRED",
         "runningProvider":"claude","requestedProvider":"deepseek",
         "confirm":{"field":"stopSessionId","value":"s"},
         "taskId":"t","conflictingSessionId":"s"
         """)
-        XCTAssertEqual(built.body, expected)
-        XCTAssertTrue(expected.contains("branch and worktree"))
+        XCTAssertEqual(built.body, "This task is being worked on claude. A run keeps its provider for its whole life, "
+                           + "so continuing on deepseek means stopping that one first — its branch and worktree are kept.")
     }
 
     /// The composer's note about when a provider pick takes hold, in both of its forms.
     func testTheComposerSaysTheSameThingAboutWhenAPickTakesHold() throws {
         let web = try flatWeb()
-
-        let live = filled(try literal(web, containing: "The turn in flight finishes on"),
-                          ["from": "claude", "to": "deepseek"])
-        XCTAssertEqual(TaskRunHandoff.providerSwitchNote(from: "claude", to: "deepseek",
-                                                         liveRun: true),
-                       live)
-
-        let idle = filled(try literal(web, containing: "Your next message uses"),
-                          ["to": "deepseek"])
-        XCTAssertEqual(TaskRunHandoff.providerSwitchNote(from: "claude", to: "deepseek",
-                                                         liveRun: false),
-                       idle)
+        XCTAssertTrue(web.contains("t('projects.taskRunSwitchNoteLive', { from, to })"))
+        XCTAssertTrue(web.contains("t('projects.taskRunSwitchNoteNext', { to })"))
+        XCTAssertEqual(TaskRunHandoff.providerSwitchNote(from: "claude", to: "deepseek", liveRun: true),
+                       "The turn in flight finishes on claude. Your next one uses deepseek.")
+        XCTAssertEqual(TaskRunHandoff.providerSwitchNote(from: "claude", to: "deepseek", liveRun: false),
+                       "Your next message uses deepseek.")
     }
 
     /// The codes themselves, which are the contract under all of the above: a client that branched

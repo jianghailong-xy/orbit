@@ -4,9 +4,11 @@ import { api } from '../api';
 import { encodeId } from '../lib/idCodec';
 import type { OwnerRequest } from '../lib/ownerRequests';
 import { ownerRequestsQuery } from '../lib/queries';
+import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import {
-  PROJECT_REOPEN_COPY as COPY,
   askerLine,
+  projectReopenCopy,
   projectReopenPayloadOf,
   projectReopenProjectTitle,
   settledDate,
@@ -34,6 +36,8 @@ export function ProjectReopenCard({ request, viewedFromSessionId }: {
   request: OwnerRequest;
   viewedFromSessionId?: string | null;
 }): JSX.Element {
+  const { t, resolved } = useLocale();
+  const copy = projectReopenCopy(t);
   const qc = useQueryClient();
   const anchor = useRef<HTMLDivElement>(null);
   const payload = projectReopenPayloadOf(request.payload);
@@ -61,42 +65,42 @@ export function ProjectReopenCard({ request, viewedFromSessionId }: {
   if (decline.data) return <ProjectReopenFolded request={decline.data} />;
 
   const title = projectReopenProjectTitle(request);
-  const asked = askerLine(request, viewedFromSessionId);
+  const asked = askerLine(request, viewedFromSessionId, t);
   const failure = (reopen.error ?? decline.error) as Error | null;
   return (
     <div ref={anchor} className="approval-card settings-change-card project-reopen-card" id={`owner-request-${request.id}`} data-kind="PROJECT_REOPEN">
-      <div className="approval-head">{COPY.heading(title)}</div>
+      <div className="approval-head">{copy.heading(title)}</div>
       <div className="approval-body is-plan settings-change-body">
         {payload ? (
           <div className="project-reopen-since">
             <span>
               {payload.statusAtAsk === 'CANCELLED'
-                ? COPY.cancelledSince(settledDate(payload.settledAt))
-                : COPY.doneSince(settledDate(payload.settledAt))}
+                ? copy.cancelledSince(settledDate(payload.settledAt, resolved))
+                : copy.doneSince(settledDate(payload.settledAt, resolved))}
             </span>
             <span className="settings-change-sep" aria-hidden="true">·</span>
-            <AppLink to={`/projects/${encodeURIComponent(encodeId(payload.projectId))}`}>{COPY.openProject}</AppLink>
+            <AppLink to={`/projects/${encodeURIComponent(encodeId(payload.projectId))}`}>{copy.openProject}</AppLink>
           </div>
         ) : null}
-        {request.why ? <p className="settings-change-why">{COPY.agentSays(request.why)}</p> : null}
+        {request.why ? <p className="settings-change-why">{copy.agentSays(request.why)}</p> : null}
         {payload?.plannedWork ? (
           <>
-            <div className="project-reopen-label">{COPY.plannedWork}</div>
+            <div className="project-reopen-label">{copy.plannedWork}</div>
             <p className="project-reopen-planned">{payload.plannedWork}</p>
           </>
         ) : null}
-        <p className="settings-change-foot">{COPY.foot}</p>
+        <p className="settings-change-foot">{copy.foot}</p>
         {asked ? <p className="settings-change-foot project-reopen-asked">{asked}</p> : null}
       </div>
-      {failure ? <Alert type="error" title="That was not recorded" description={failure.message} /> : null}
+      {failure ? <Alert type="error" title={t('sessions.ownerRequestNotRecorded')} description={failure.message} /> : null}
       {declining ? (
         <div className="settings-change-decline">
           <Textarea
             value={reason}
             maxLength={2000}
             autoSize={{ minRows: 2, maxRows: 6 }}
-            placeholder={COPY.declinePlaceholder}
-            aria-label="Reason for declining"
+            placeholder={copy.declinePlaceholder}
+            aria-label={t('sessions.ownerRequestDeclineReasonLabel')}
             onChange={(event) => setReason(event.target.value)}
           />
           <CardActions className="approval-actions">
@@ -105,19 +109,19 @@ export function ProjectReopenCard({ request, viewedFromSessionId }: {
               disabled={!reason.trim() || decline.isPending}
               onClick={() => decline.mutate(reason.trim())}
             >
-              {COPY.decline}
+              {copy.decline}
             </CardActionButton>
-            <CardActionButton onClick={() => setDeclining(false)}>{COPY.keep}</CardActionButton>
+            <CardActionButton onClick={() => setDeclining(false)}>{copy.keep}</CardActionButton>
           </CardActions>
         </div>
       ) : (
         <CardActions className="approval-actions">
           <CardActionButton tone="primary" disabled={!answerable} onClick={() => reopen.mutate()}>
-            {COPY.reopen}
+            {copy.reopen}
             {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
           </CardActionButton>
           <CardActionButton disabled={!answerable} onClick={() => setDeclining(true)}>
-            {COPY.chat}
+            {copy.chat}
           </CardActionButton>
         </CardActions>
       )}
@@ -127,17 +131,19 @@ export function ProjectReopenCard({ request, viewedFromSessionId }: {
 
 /** An answered PROJECT_REOPEN card, folded to one line (board 2 frame ⑤): `Reopened “X” · time` or `Declined: reason`. */
 export function ProjectReopenFolded({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
+  const { t, resolved } = useLocale();
+  const copy = projectReopenCopy(t);
   if (request.state === 'DECLINED') {
     return (
       <div className="settings-change-folded is-declined" id={`owner-request-${request.id}`} data-kind="PROJECT_REOPEN">
-        <span>{COPY.declined(request.resolutionNote)}</span>
+        <span>{copy.declined(request.resolutionNote)}</span>
       </div>
     );
   }
-  const when = request.resolvedAt ? decisionReceiptTime(request.resolvedAt, new Date(now)) : null;
+  const when = request.resolvedAt ? decisionReceiptTime(request.resolvedAt, new Date(now), dateLocales(resolved)) : null;
   return (
     <div className="settings-change-folded is-done" id={`owner-request-${request.id}`} data-kind="PROJECT_REOPEN">
-      <span>{`↺ ${COPY.reopened(projectReopenProjectTitle(request), when)}`}</span>
+      <span>{`↺ ${copy.reopened(projectReopenProjectTitle(request), when)}`}</span>
     </div>
   );
 }
@@ -147,6 +153,8 @@ export function ProjectReopenFolded({ request, now = Date.now() }: { request: Ow
  * same card. Draws nothing while no request waits. The card is drawn once in this view: here, in the dialog.
  */
 export function ProjectReopenRow({ projectId }: { projectId: string }): JSX.Element | null {
+  const { t } = useLocale();
+  const copy = projectReopenCopy(t);
   const [open, setOpen] = useState(false);
   const requests = useQuery(ownerRequestsQuery('open'));
   const waiting = waitingReopenRequests(requests.data?.requests ?? [], projectId);
@@ -156,12 +164,12 @@ export function ProjectReopenRow({ projectId }: { projectId: string }): JSX.Elem
     <>
       <div className="project-reopen-row" data-project-block="reopen-request">
         <div className="project-reopen-row-text">
-          <span className="project-reopen-row-title">{COPY.rowTitle}</span>
-          <span className="project-reopen-row-asked">{askerLine(request) ?? ''}</span>
+          <span className="project-reopen-row-title">{copy.rowTitle}</span>
+          <span className="project-reopen-row-asked">{askerLine(request, undefined, t) ?? ''}</span>
         </div>
-        <button type="button" className="project-reopen-review" onClick={() => setOpen(true)}>{COPY.review}</button>
+        <button type="button" className="project-reopen-review" onClick={() => setOpen(true)}>{copy.review}</button>
       </div>
-      <Dialog open={open} title={COPY.reviewTitle} onClose={() => setOpen(false)}>
+      <Dialog open={open} title={copy.reviewTitle} onClose={() => setOpen(false)}>
         <ProjectReopenCard request={request} />
       </Dialog>
     </>

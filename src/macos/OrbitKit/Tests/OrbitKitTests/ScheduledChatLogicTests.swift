@@ -35,7 +35,9 @@ final class ScheduledChatLogicTests: XCTestCase {
         let ws = WikiChatWorkspace(id: "w1", name: "dev-box", runner: "Mac mini", online: true)
         let list = ScheduledChatLogic.hostList(sessions: rows, workspace: ws, choices: [ws], waitingCards: 1)
         XCTAssertEqual(list.chats.map(\.sessionId), ["s3", "s1"], "open page chats only, newest spoken in first")
-        XCTAssertEqual(list.chats.first?.title, ScheduledChatCopy.title, "an untitled chat is called Scheduled chat")
+        XCTAssertEqual(list.chats.first?.title, OrbitL10n(.en).t(ScheduledChatCopy.title), "an untitled chat is called Scheduled chat")
+        XCTAssertEqual(list.chats.first?.title, "Scheduled chat")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(ScheduledChatCopy.title), "定时任务对话")
         XCTAssertEqual(list.fab.needsYou, 3, "the chats' approvals and the cards waiting in them")
         XCTAssertTrue(list.fab.working)
         XCTAssertEqual(list.workspace?.eligible, true, "Runs in shows the default at once")
@@ -155,7 +157,9 @@ final class ScheduledChatLogicTests: XCTestCase {
                        [.closeChat, .openSchedule(id: "sch1", backToChat: true)],
                        "the sheet folds, then the schedule's own sheet opens with ‹ Chat")
         XCTAssertEqual(ScheduledChatLogic.backToChat(), [.closeSchedule, .openChat])
-        XCTAssertEqual(ScheduledChatCopy.back, "Chat")
+        XCTAssertEqual(ScheduledChatCopy.back, OrbitL10n.Projects.scheduledChatBack)
+        XCTAssertEqual(OrbitL10n(.en).t(ScheduledChatCopy.back), "Chat")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(ScheduledChatCopy.back), "对话")
     }
 
     // MARK: Run now (design §4.6)

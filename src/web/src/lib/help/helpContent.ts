@@ -1,4 +1,5 @@
-import type { HelpArticleMeta, HelpPlatform } from '@orbit/shared';
+import { formatUiDate, HELP_CATEGORIES, type HelpArticleMeta, type HelpCategorySlug, type HelpPlatform, type UiLanguage } from '@orbit/shared';
+import { englishTranslator, type Translator } from '../locale';
 
 /**
  * Reading a help article's Markdown on a client (docs/mocks/help-center board 03, "how an article is written"):
@@ -130,14 +131,93 @@ export function readMinutes(body: string): number {
   return Math.max(1, Math.ceil((words + han / 2) / 200));
 }
 
-const PLATFORM_LABEL: Record<HelpPlatform, string> = { web: 'Web', macos: 'macOS', ios: 'iPhone', android: 'Android' };
+const PLATFORM_LABEL_KEY: Record<
+  HelpPlatform,
+  'common.helpPlatformWeb' | 'common.helpPlatformMacos' | 'common.helpPlatformIos' | 'common.helpPlatformAndroid'
+> = {
+  web: 'common.helpPlatformWeb',
+  macos: 'common.helpPlatformMacos',
+  ios: 'common.helpPlatformIos',
+  android: 'common.helpPlatformAndroid',
+};
+
+const CATEGORY_TITLE_KEY: Record<
+  HelpCategorySlug,
+  | 'server.helpCategoryGetStarted'
+  | 'server.helpCategoryWorkspacesAndSessions'
+  | 'server.helpCategoryProjectsAndTasks'
+  | 'server.helpCategoryWiki'
+  | 'server.helpCategoryMachinesAndEngines'
+  | 'server.helpCategoryModelsKeysAndAccounts'
+  | 'server.helpCategoryPhoneAndDesktopApps'
+  | 'server.helpCategoryIntegrationsAndApi'
+  | 'server.helpCategoryAdminAndSelfHosting'
+> = {
+  'get-started': 'server.helpCategoryGetStarted',
+  'workspaces-and-sessions': 'server.helpCategoryWorkspacesAndSessions',
+  'projects-and-tasks': 'server.helpCategoryProjectsAndTasks',
+  wiki: 'server.helpCategoryWiki',
+  'machines-and-engines': 'server.helpCategoryMachinesAndEngines',
+  'models-keys-and-accounts': 'server.helpCategoryModelsKeysAndAccounts',
+  'phone-and-desktop-apps': 'server.helpCategoryPhoneAndDesktopApps',
+  'integrations-and-api': 'server.helpCategoryIntegrationsAndApi',
+  'admin-and-self-hosting': 'server.helpCategoryAdminAndSelfHosting',
+};
+
+const CATEGORY_BLURB_KEY: Record<
+  HelpCategorySlug,
+  | 'common.helpBlurbGetStarted'
+  | 'common.helpBlurbWorkspaces'
+  | 'common.helpBlurbProjects'
+  | 'common.helpBlurbWiki'
+  | 'common.helpBlurbMachines'
+  | 'common.helpBlurbModels'
+  | 'common.helpBlurbApps'
+  | 'common.helpBlurbIntegrations'
+  | 'common.helpBlurbAdmin'
+> = {
+  'get-started': 'common.helpBlurbGetStarted',
+  'workspaces-and-sessions': 'common.helpBlurbWorkspaces',
+  'projects-and-tasks': 'common.helpBlurbProjects',
+  wiki: 'common.helpBlurbWiki',
+  'machines-and-engines': 'common.helpBlurbMachines',
+  'models-keys-and-accounts': 'common.helpBlurbModels',
+  'phone-and-desktop-apps': 'common.helpBlurbApps',
+  'integrations-and-api': 'common.helpBlurbIntegrations',
+  'admin-and-self-hosting': 'common.helpBlurbAdmin',
+};
+
+export function helpCategoryTitle(slug: string, t: Translator['t'] = englishTranslator.t): string {
+  const key = CATEGORY_TITLE_KEY[slug as HelpCategorySlug];
+  if (key) return t(key);
+  return HELP_CATEGORIES.find((c) => c.slug === slug)?.title ?? slug;
+}
+
+export function helpCategoryBlurb(slug: HelpCategorySlug, t: Translator['t'] = englishTranslator.t): string {
+  return t(CATEGORY_BLURB_KEY[slug]);
+}
 
 /** "4 min read · Updated Nov 10, 2026 · Web, macOS, iPhone, Android". */
-export function articleMeta(article: Pick<HelpArticleMeta, 'updated' | 'platforms'> & { body: string }): string {
+export function articleMeta(
+  article: Pick<HelpArticleMeta, 'updated' | 'platforms'> & { body: string },
+  t: Translator['t'] = englishTranslator.t,
+  locale: UiLanguage = 'en',
+): string {
   const [y, m, d] = article.updated.split('-').map(Number);
   const updated = y && m && d
-    ? new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+    ? formatUiDate(new Date(Date.UTC(y, m - 1, d)), locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
     : article.updated;
-  const platforms = article.platforms.map((p) => PLATFORM_LABEL[p] ?? p).join(', ');
-  return [`${readMinutes(article.body)} min read`, `Updated ${updated}`, platforms].filter(Boolean).join(' · ');
+  const platforms = article.platforms
+    .map((p) => {
+      const key = PLATFORM_LABEL_KEY[p];
+      return key ? t(key) : p;
+    })
+    .join(', ');
+  return [
+    t('common.helpReadMinutes', { minutes: String(readMinutes(article.body)) }),
+    t('common.helpUpdatedDate', { date: updated }),
+    platforms,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }

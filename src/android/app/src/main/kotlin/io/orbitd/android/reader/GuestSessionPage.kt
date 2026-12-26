@@ -53,11 +53,13 @@ import io.orbitd.android.core.guests.marks
 import io.orbitd.android.core.guests.tone
 import io.orbitd.android.core.guests.waiting
 import io.orbitd.android.core.guests.word
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.directory.LoadingMessage
 import io.orbitd.android.directory.SessionDisplay
 import io.orbitd.android.directory.SessionMarkChips
 import io.orbitd.android.directory.SessionStateGlyph
 import io.orbitd.android.directory.StatusMessage
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.OrbitRoute
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.text.ReaderResources
@@ -91,6 +93,7 @@ fun GuestSessionPage(app: OrbitApplication, handle: SessionHandle, route: OrbitR
     val view by model.state.collectAsState()
     var retry by remember(model) { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val l10n by rememberUpdatedState(LocalOrbitL10n.current)
     // Followed only while the app is on screen (web: not while the tab is hidden): the guest stream is closed when the page leaves
     // STARTED and opened again from the newest seq read on return (polling, when it cannot be opened).
     LaunchedEffect(model, lifecycle, retry) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.follow() } }
@@ -117,7 +120,7 @@ fun GuestSessionPage(app: OrbitApplication, handle: SessionHandle, route: OrbitR
             CompositionLocalProvider(LocalReaderResources provides remember(handle, id) {
                 ReaderResources(app.session, handle, guestSessionId = id, metadata = { source ->
                     guestMeta[io.orbitd.android.navigation.ObjectId.canonical(source.removePrefix("orbit-attachment:"))]?.let {
-                        (it.string("name") ?: it.string("fileName") ?: "Attachment") to
+                        (it.string("name") ?: it.string("fileName") ?: l10n.t(Sessions.composerAttachmentName)) to
                             (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
                     }
                 }, images = { guestImages }, imageCache = app.imageCache(handle), imageSize = { ImageSizes.lookup(guestSizes, it) })
@@ -306,9 +309,10 @@ private fun GuestComposer(model: GuestConversation, view: io.orbitd.android.core
     val scope = rememberCoroutineScope()
     var preview by remember { mutableStateOf<GuestImage?>(null) }
     var selectionNotice by remember { mutableStateOf<String?>(null) }
+    val l10n = LocalOrbitL10n.current
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(5)) { uris ->
         // The older OpenDocument fallback does not enforce Photo Picker's selection count.
-        selectionNotice = if (uris.size > 5) "Only the first five selected photos were added." else null
+        selectionNotice = if (uris.size > 5) l10n.t(Sessions.composerFirstFivePhotos) else null
         uris.take(5).forEach { importGuestImage(context, scope, model, it, "photo") }
     }
     val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -332,7 +336,7 @@ private fun GuestComposer(model: GuestConversation, view: io.orbitd.android.core
         val startIndex = view.images.indexOfFirst { it.id == image.id }.coerceAtLeast(0)
         ImageViewer(
             pages = view.images.map { img ->
-                ImageViewerPage(img.id, img.name, img.mime) { model.imageBytes(img.id) ?: error("This image is no longer attached.") }
+                ImageViewerPage(img.id, img.name, img.mime) { model.imageBytes(img.id) ?: error(l10n.t(Sessions.composerImageDetached)) }
             },
             startIndex = startIndex,
             close = { preview = null },

@@ -18,17 +18,20 @@ import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
 import { NARROW_SETTINGS_QUERY, NavGroup, NavRow } from './SettingsLayout';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
+import { useLocale } from '../../lib/locale';
 import './Settings.css';
 
 /** A row's On / Off, drawn as the Machines group draws a machine's state. */
 function OnDot({ on }: { on: boolean | undefined }) {
+  const { t } = useLocale();
   if (on === undefined) return null;
+  const label = on ? t('common.on') : t('common.off');
   return (
-    <Tooltip content={on ? 'On' : 'Off'} delay={TEXT_TOOLTIP_DELAY_MS}>
+    <Tooltip content={label} delay={TEXT_TOOLTIP_DELAY_MS}>
       <span
         className={`settings-dot settings-dot--${on ? 'online' : 'offline'}`}
         role="img"
-        aria-label={on ? 'On' : 'Off'}
+        aria-label={label}
       />
     </Tooltip>
   );
@@ -44,6 +47,7 @@ export const ADMIN_NAV_STATE = { adminNav: true } as const;
  * side: a page opens full width with "‹ Admin" above it, which opens the nav as a page of its own.
  */
 export function AdminLayout() {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const location = useLocation();
   const narrow = useMediaQuery(NARROW_SETTINGS_QUERY);
@@ -71,7 +75,7 @@ export function AdminLayout() {
               {narrow && (
                 <button type="button" className="settings-back settings-back--list" onClick={() => navigate('/admin', { state: ADMIN_NAV_STATE })}>
                   <LeftOutlined />
-                  <span>Admin</span>
+                  <span>{t('admin.title')}</span>
                 </button>
               )}
               <Outlet />
@@ -86,6 +90,7 @@ export function AdminLayout() {
 }
 
 function AdminNav() {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const users = useQuery({ queryKey: ['admin', 'users'], queryFn: () => api<Array<{ id: string }>>('/admin/users') });
@@ -101,39 +106,39 @@ function AdminNav() {
     ? google.data.enabled && google.data.clientId !== '' && google.data.hasSecret && !google.data.secretUnreadable
     : undefined;
   return (
-    <nav className="settings-nav autohide-scrollbar" aria-label="Admin" style={sidebarWidthStyle()}>
+    <nav className="settings-nav autohide-scrollbar" aria-label={t('admin.title')} style={sidebarWidthStyle()}>
       <button type="button" className="settings-back" onClick={() => navigate(settingsReturnPath())}>
         <LeftOutlined />
-        <span>Back to Orbit</span>
+        <span>{t('admin.backToOrbit')}</span>
       </button>
-      <h1 className="settings-title">Admin</h1>
+      <h1 className="settings-title">{t('admin.title')}</h1>
       <div className="settings-nav-groups">
-        <NavGroup title="Accounts">
+        <NavGroup title={t('admin.navGroupAccounts')}>
           <NavRow
             to="/admin"
             icon={<TeamOutlined />}
-            label="Users"
+            label={t('admin.navUsers')}
             active={/^\/admin\/?$/.test(pathname)}
             trailing={users.data ? <span className="settings-nav-meta">{users.data.length}</span> : undefined}
           />
-          <NavRow to="/admin/sign-in" icon={<LoginOutlined />} label="Sign-in" trailing={<OnDot on={googleOn} />} />
+          <NavRow to="/admin/sign-in" icon={<LoginOutlined />} label={t('admin.navSignIn')} trailing={<OnDot on={googleOn} />} />
         </NavGroup>
-        <NavGroup title="Server">
-          <NavRow to="/admin/email" icon={<MailOutlined />} label="Email" trailing={<OnDot on={email.data?.on} />} />
+        <NavGroup title={t('admin.navGroupServer')}>
+          <NavRow to="/admin/email" icon={<MailOutlined />} label={t('admin.navEmail')} trailing={<OnDot on={email.data?.on} />} />
           <NavRow
             to="/admin/model-tiers"
             icon={<OrderedListOutlined />}
-            label="Model tiers"
+            label={t('admin.navModelTiers')}
             trailing={modelTiers.data ? <span className="settings-nav-meta">{modelTiers.data.rows.length}</span> : undefined}
           />
-          {sandboxes && <NavRow to="/admin/sandboxes" icon={<CloudServerOutlined />} label="Sandboxes" />}
-          <NavRow to="/admin/help-feedback" icon={<QuestionCircleOutlined />} label="Help feedback" />
+          {sandboxes && <NavRow to="/admin/sandboxes" icon={<CloudServerOutlined />} label={t('admin.navSandboxes')} />}
+          <NavRow to="/admin/help-feedback" icon={<QuestionCircleOutlined />} label={t('admin.navHelpFeedback')} />
         </NavGroup>
-        <NavGroup title="Integrations">
+        <NavGroup title={t('admin.navGroupIntegrations')}>
           <NavRow
             to="/admin/integrations"
             icon={<ApiOutlined />}
-            label="Feishu bots"
+            label={t('admin.navFeishuBots')}
             // Its own address only: the other integrations' pages sit under it.
             active={/^\/admin\/integrations\/?$/.test(pathname)}
             trailing={<OnDot on={feishu.data?.allowed} />}
@@ -141,13 +146,13 @@ function AdminNav() {
           <NavRow
             to="/admin/integrations/dingtalk"
             icon={<ApiOutlined />}
-            label="DingTalk bots"
+            label={t('admin.navDingTalkBots')}
             trailing={<OnDot on={dingtalk.data?.allowed} />}
           />
           <NavRow
             to="/admin/integrations/github"
             icon={<GithubOutlined />}
-            label="GitHub App"
+            label={t('admin.navGithubApp')}
             trailing={<OnDot on={github.data ? githubAppOn(github.data) : undefined} />}
           />
         </NavGroup>

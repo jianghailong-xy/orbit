@@ -53,7 +53,8 @@ shift; case "$1" in
 tar-in) cat; echo "err $1 $2" >&2; exit 7 ;;
 run) head -c 5; printf partial >&2; exit 3 ;;
 check-network) echo '{"ok":true}' ;;
-screenshot) printf '\211PNG\r\n\032\nrest' ;;
+screenshot) [ ! -e "$TART_HOME/screenshot-fails" ] || { echo 'capture could not create an image' >&2; echo 'the screenshot failed' >&2; exit 125; }
+  printf '\211PNG\r\n\032\nrest' ;;
 attach) sleep 600 ;;
 status) echo '{"utc":"2026-12-25T00:00:00Z"}' ;;
 esac
@@ -319,6 +320,13 @@ func TestTartExec(t *testing.T) {
 	}
 	if png, err := f.Screenshot(ctx, "m1"); err != nil || !bytes.HasPrefix(png, pngMagic) {
 		t.Errorf("screenshot %q, %v", png, err)
+	}
+	if err := os.WriteFile(filepath.Join(f.home, "screenshot-fails"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Screenshot(ctx, "m1"); err == nil ||
+		!strings.Contains(err.Error(), "capture could not create an image") || !strings.Contains(err.Error(), "exited 125") {
+		t.Errorf("the capture's own error did not reach the client: %v", err)
 	}
 }
 

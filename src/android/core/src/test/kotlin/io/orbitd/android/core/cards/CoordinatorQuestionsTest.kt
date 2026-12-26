@@ -238,19 +238,21 @@ class CoordinatorQuestionsTest {
             CoordinatorQuestions.lead(buildJsonObject { put("question", "报告：orbit-attachment:att-1") }))
     }
 
-    // MARK: the words are iOS's
+    // MARK: the words are the web's, by catalog key
 
-    @Test fun everyWordIsOrbitKits() {
-        val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
-            .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift").isFile }
-        val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift").readText()
-        listOf(CoordinatorQuestions.answeredHeading, CoordinatorQuestions.withdrawnHeading, CoordinatorQuestions.provenance, CoordinatorQuestions.recommended,
-            CoordinatorQuestions.deliveredToCoordinator, CoordinatorQuestions.waitingForCoordinator, CoordinatorQuestions.freeAnswerPrompt,
-            CoordinatorQuestions.otherOption, CoordinatorQuestions.answeredByYou, CoordinatorQuestions.withdrawnByCoordinator, CoordinatorQuestions.withdrawnByYou,
-            CoordinatorQuestions.coordinatorWithdrew, CoordinatorQuestions.youWithdrew, CoordinatorQuestions.yourNote, CoordinatorQuestions.viewDetails,
-            CoordinatorQuestions.attachedFile,
-        ).forEach { assertTrue("OwnerItemCards.swift no longer says \"$it\"", swift.contains("\"$it\"")) }
-        assertTrue(swift.contains("\"asked \\(\$0)\""))
-        assertTrue(swift.contains("\"“\\(\$0)”\""))
+    @Test fun everyWordIsOneCatalogKey() {
+        ApprovalCopyParity.assertShared("CoordinatorQuestions.kt", listOf("approvalCoordinatorAnswered", "approvalCoordinatorWithdrawn",
+            "approvalCoordinatorFrom", "ownerRequestRecommended", "approvalCoordinatorDelivered", "approvalCoordinatorWaiting", "approvalCoordinatorQueued",
+            "approvalCoordinatorOther", "approvalCoordinatorAnsweredByYou", "approvalCoordinatorWithdrawnByCoordinator",
+            "approvalCoordinatorWithdrawnByYou", "approvalCoordinatorItWithdrew", "approvalCoordinatorYouWithdrew", "approvalCoordinatorYourNote",
+            "approvalCoordinatorViewDetails", "approvalCoordinatorHideDetails", "approvalCoordinatorAttachedFile", "approvalCoordinatorAskedAt"),
+            web = "src/web/src/components/CoordinatorQuestionCard.tsx")
+        assertEquals("FROM COORDINATOR", CoordinatorQuestions.provenance)
+        assertEquals("Other — say it in my own words", CoordinatorQuestions.otherOption)
+        assertEquals("Queued — the coordinator reads it when its current turn ends", CoordinatorQuestions.queuedForCoordinator)
+        val withdrawn = buildJsonObject { put("resolution", "WITHDRAWN"); put("resolvedBy", "USER") }
+        ApprovalCopyParity.assertTranslated("Withdrawn") { CoordinatorQuestions.recordHeading(withdrawn, it) }
+        ApprovalCopyParity.assertTranslated("You withdrew it") { CoordinatorQuestions.withdrewLine(withdrawn, it)!! }
+        ApprovalCopyParity.assertTranslated("Waiting for this project’s next coordinator") { CoordinatorQuestions.waitingLine(buildJsonObject { }, it)!! }
     }
 }

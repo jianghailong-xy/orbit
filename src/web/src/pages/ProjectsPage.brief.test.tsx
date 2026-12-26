@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatUiTime } from '@orbit/shared';
 
 /**
  * Projects › Brief, the page's default view (contract §13, board docs/mocks/projects-brief/board.png
@@ -399,7 +400,7 @@ describe('the Brief on a phone', () => {
 describe('the Brief when a refresh fails', () => {
   const listUpdatedAt = () =>
     client!.getQueryState(['projects', 'OPEN'])?.dataUpdatedAt ?? 0;
-  const clock = (at: number) => new Date(at).toLocaleTimeString([], { timeStyle: 'short' });
+  const clock = (at: number) => formatUiTime(at, 'en', { timeStyle: 'short' });
 
   it('keeps the last rows, dimmed, and moves "Checked" only on a refresh that succeeds', async () => {
     await mount();
@@ -446,5 +447,136 @@ describe('the Brief when a refresh fails', () => {
     expect(mounted().querySelector('.projects-brief-closing')?.textContent).toBe(
       'No other project is asking for you.Checked just now',
     );
+  });
+});
+
+describe('searching the Brief', () => {
+  async function typeSearch(value: string): Promise<void> {
+    const input = mounted().querySelector<HTMLInputElement>('input[aria-label="Search projects"]');
+    if (!input) throw new Error('no search input');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      setter?.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  it('never claims nothing needs you when a search hides every waiting project', async () => {
+    await mount();
+    await waitForUi(() => expect(rows().length).toBe(3));
+
+    await typeSearch('Quiet');
+
+    await waitForUi(() => expect(rows().length).toBe(0));
+    expect(text()).not.toContain('Nothing needs you.');
+    expect(text()).not.toContain('No project is asking for you.');
+    expect(text()).not.toContain('No other project is asking for you.');
+    expect(mounted().querySelector('.projects-brief-headline')?.textContent).toContain(
+      '5 things need you, across 3 projects.',
+    );
+    expect(mounted().querySelector('.projects-brief-search-empty')?.textContent).toBe(
+      'No waiting items match your search.',
+    );
+    expect(mounted().querySelector('.projects-brief-closing')?.textContent).toBe(
+      '5 waiting items are hidden by your search.Checked just now',
+    );
+  });
+
+  it('never claims no other project is asking when a search hides a waiting project', async () => {
+    await mount();
+    await waitForUi(() => expect(rows().length).toBe(3));
+
+    await typeSearch('Feishu');
+
+    await waitForUi(() => expect(rows().length).toBe(1));
+    expect(rows()[0]?.textContent).toContain('Feishu bot integration');
+    expect(text()).not.toContain('Nothing needs you.');
+    expect(text()).not.toContain('No project is asking for you.');
+    expect(text()).not.toContain('No other project is asking for you.');
+    expect(mounted().querySelector('.projects-brief-headline')?.textContent).toContain(
+      '5 things need you, across 3 projects.',
+    );
+    expect(mounted().querySelector('.projects-brief-closing')?.textContent).toBe(
+      '4 waiting items are hidden by your search.Checked just now',
+    );
+  });
+
+  it('stays honest when a search hides waiting items and a refresh fails', async () => {
+    await mount();
+    await waitForUi(() => expect(rows().length).toBe(3));
+
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/projects?status=OPEN') return Promise.reject(new Error('offline'));
+      if (!(path in ANSWERS)) return Promise.reject(new Error(`unstubbed endpoint: ${path}`));
+      return Promise.resolve(ANSWERS[path]) as Promise<never>;
+    });
+    await act(async () => {
+      await client!.refetchQueries();
+    });
+    await waitForUi(() => expect(mounted().querySelector('.projects-brief-banner')).not.toBeNull());
+
+    await typeSearch('Quiet');
+
+    await waitForUi(() => expect(rows().length).toBe(0));
+    expect(text()).not.toContain('Nothing needs you.');
+    expect(text()).not.toContain('No project is asking for you.');
+    expect(text()).not.toContain('No other project is asking for you.');
+    expect(mounted().querySelector('.projects-brief-headline')?.textContent).toBe(
+      '5 things needed you, across 3 projects.',
+    );
+    expect(mounted().querySelector('.projects-brief-search-empty')?.textContent).toBe(
+      'No waiting items match your search.',
+    );
+    expect(mounted().querySelector('.projects-brief-closing')?.textContent).toContain(
+      "Can't say whether anything else is asking for you.",
+    );
+  });
+
+  it('distinguishes a kind chip filter from all waiting items when search matches another kind', async () => {
+    const manyProjects = [
+      ...Array.from({ length: 6 }, (_, i) => {
+        const id = `0195c0de-0000-7000-8000-0000000000e${i + 1}`;
+        return project(id, `Blocker project ${i + 1}`, {
+          attention: {
+            ...NO_ATTENTION,
+            userBlockers: 1,
+            maxSeverity: 'CRITICAL',
+            attentionSinceAt: ago((10 + i) * DAY),
+          },
+        });
+      }),
+      project(WIKI, 'Wiki run failures', {
+        attention: { ...NO_ATTENTION, startRequest: { waitingSince: ago(30 * DAY) } },
+      }),
+    ];
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/projects?status=OPEN') return Promise.resolve(manyProjects) as Promise<never>;
+      if (path === '/workspaces' || path === '/runners') return Promise.resolve([]) as Promise<never>;
+      if (path === `/projects/${WIKI}/open-items`) return Promise.resolve(ANSWERS[path]) as Promise<never>;
+      const match = path.match(/^\/projects\/(0195c0de-0000-7000-8000-0000000000e\d)$/);
+      if (match) {
+        return Promise.resolve({
+          id: match[1],
+          blockers: {
+            open: [blocker(`b-${match[1]}`, 'USER', 10 * DAY, 'Need decision')],
+            resolved: [],
+            resolvedCount: 0,
+          },
+        }) as Promise<never>;
+      }
+      return Promise.reject(new Error(`unstubbed endpoint: ${path}`));
+    });
+
+    await mount();
+    await waitForUi(() => expect(mounted().querySelectorAll('.projects-brief-chip').length).toBeGreaterThan(0));
+
+    await press(buttonNamed('Blockers 6'));
+    await typeSearch('Wiki');
+
+    await waitForUi(() => expect(rows().length).toBe(0));
+    expect(mounted().querySelector('.projects-brief-search-empty')?.textContent).toBe(
+      'No waiting items of this kind match your search.',
+    );
+    expect(text()).not.toContain('No waiting items match your search.');
   });
 });

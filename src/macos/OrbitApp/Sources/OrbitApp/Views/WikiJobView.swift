@@ -104,12 +104,13 @@ struct WikiRunTierTag: View {
 
 /// The System model as the Runs band's head and the settings page say it: its name, and its state in its colour.
 struct WikiModelStateText: View {
+    @Environment(\.l10n) private var l10n
     let model: WikiSystemModelStatus
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text("●").font(.orbitMeta)
-            Text(WikiRunsCopy.modelState(model.state))
+            Text(WikiRunsCopy.modelState(model.state, l10n: l10n))
         }
         .foregroundStyle(colour)
     }
@@ -167,6 +168,7 @@ struct WikiCallListRow: View {
 
 /// A run's page: where it stands, the line under its log, then its calls.
 struct WikiJobPage: View {
+    @Environment(\.l10n) private var l10n
     let job: WikiJob
     var now: Date = Date()
 
@@ -179,7 +181,7 @@ struct WikiJobPage: View {
     }
 
     private var phoneBody: some View {
-        let row = WikiRunsLogic.row(job, now: now)
+        let row = WikiRunsLogic.row(job, now: now, l10n: l10n)
         return List {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
@@ -189,16 +191,16 @@ struct WikiJobPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Text(row.when).font(.orbitLabel).foregroundStyle(Color.secondary)
                 }
-                Text(WikiRunsLogic.foot(job)).font(.orbitLabel).foregroundStyle(Color.secondary)
+                Text(WikiRunsLogic.foot(job, l10n: l10n)).font(.orbitLabel).foregroundStyle(Color.secondary)
             }
             if !job.requests.isEmpty {
                 Section {
                     ForEach(job.requests) { call in
-                        WikiCallListRow(row: WikiRunsLogic.callRow(call, now: now))
+                        WikiCallListRow(row: WikiRunsLogic.callRow(call, now: now, l10n: l10n))
                     }
                 } header: {
                     HStack(spacing: 6) {
-                        Text(WikiRunsCopy.callsTitle)
+                        Text(WikiRunsCopy.callsTitle(l10n))
                         Text("\(job.calls.total)").foregroundStyle(.secondary)
                     }
                 }

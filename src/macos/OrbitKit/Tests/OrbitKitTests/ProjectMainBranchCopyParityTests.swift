@@ -70,23 +70,44 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
 
     func testTheMainBranchRowsWordsAreTheWebsOwn() throws {
         let web = try flat(Self.words)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         assertDeclares(web, "DEFAULT_MAIN_BRANCH", RunSettings.defaultMainBranch)
-        assertDeclares(web, "RUN_MAIN_BRANCH", RunSettings.mainBranch)
-        assertDeclares(web, "RUN_MAIN_BRANCH_HINT", RunSettings.mainBranchHint)
-        assertDeclares(web, "RUN_LAST_CHOSEN", RunSettings.lastChosen)
-        assertDeclares(web, "RUN_TYPE_A_BRANCH", RunSettings.typeABranch)
-        let repository = "Qzrepo"
-        for (swift, web_) in [
-            (RunSettings.lastChoiceFor(repository), "`Your last choice for ${repository}`"),
-            (RunSettings.mainBranchRemembers(repository), "`New projects in ${repository} start with your last choice.`"),
+        // The row's words are catalog keys, read the same at both ends.
+        for (name, key, value, chinese) in [
+            ("RUN_MAIN_BRANCH", OrbitL10n.Projects.startRunMainBranch, RunSettings.mainBranch, "主分支"),
+            ("RUN_MAIN_BRANCH_HINT", OrbitL10n.Projects.startRunMainBranchHint, RunSettings.mainBranchHint,
+             "任务从此分支开始，项目的工作最终也会进入此分支。"),
+            ("RUN_LAST_CHOSEN", OrbitL10n.Projects.startRunLastChosen, RunSettings.lastChosen, "上次选择"),
+            ("RUN_TYPE_A_BRANCH", OrbitL10n.Projects.startRunTypeABranch, RunSettings.typeABranch, "输入分支名称"),
         ] {
-            XCTAssertEqual("`\(swift.replacingOccurrences(of: repository, with: "${repository}"))`", web_)
+            XCTAssertTrue(web.contains("export const \(name) = englishT('\(key)');"),
+                          "\(Self.words) no longer declares \(name) as \(key)")
+            XCTAssertEqual(value, en.t(key))
+            XCTAssertEqual(zh.t(key), chinese)
+        }
+        XCTAssertEqual(RunSettings.Words(zh).mainBranch, "主分支")
+        let repository = "Qzrepo"
+        for (swift, chinese, key, web_) in [
+            (RunSettings.lastChoiceFor(repository), RunSettings.lastChoiceFor(repository, l10n: zh),
+             OrbitL10n.Projects.startRunLastChoiceFor, "t('projects.startRunLastChoiceFor', { repository })"),
+            (RunSettings.mainBranchRemembers(repository), RunSettings.mainBranchRemembers(repository, l10n: zh),
+             OrbitL10n.Projects.startRunMainBranchRemembers, "t('projects.startRunMainBranchRemembers', { repository })"),
+        ] {
+            XCTAssertEqual(swift, en.t(key, ["repository": .text(repository)]))
+            XCTAssertEqual(chinese, zh.t(key, ["repository": .text(repository)]))
             assertSays(web, web_, in: Self.words)
         }
-        assertSays(web, "`\(RunSettings.branchesIn("Qzspace").replacingOccurrences(of: "Qzspace", with: "${workspace}"))`",
-                   in: Self.words)
-        assertSays(web, "`\(RunSettings.useBranch("Qzname").replacingOccurrences(of: "Qzname", with: "${name}"))`",
-                   in: Self.words)
+        XCTAssertEqual(RunSettings.lastChoiceFor(repository), "Your last choice for Qzrepo")
+        XCTAssertEqual(RunSettings.lastChoiceFor(repository, l10n: zh), "你上次为 Qzrepo 选择的分支")
+        XCTAssertEqual(RunSettings.mainBranchRemembers(repository), "New projects in Qzrepo start with your last choice.")
+        XCTAssertEqual(RunSettings.mainBranchRemembers(repository, l10n: zh), "Qzrepo 中的新项目会使用你上次选择的分支。")
+        assertSays(web, "t('projects.startRunBranchesIn', { workspace })", in: Self.words)
+        XCTAssertEqual(RunSettings.branchesIn("Qzspace"), "Branches in Qzspace")
+        XCTAssertEqual(RunSettings.branchesIn("Qzspace", l10n: zh), "Qzspace 中的分支")
+        assertSays(web, "t('projects.startRunUseBranch', { name })", in: Self.words)
+        XCTAssertEqual(RunSettings.useBranch("Qzname"), "Use “Qzname”")
+        XCTAssertEqual(RunSettings.useBranch("Qzname", l10n: zh), "使用“Qzname”")
         // A main branch as the doors take it, and as a sentence names it.
         assertSays(web, "return `refs/heads/${name}`;", in: Self.words)
         XCTAssertEqual(RunSettings.mainBranchRef("Qz"), "refs/heads/Qz")
@@ -97,29 +118,62 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
 
     func testEverySentenceThatSaysWhereWorkGoesNamesTheBranchAsTheWebDoes() throws {
         let web = try flat(Self.words)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let main = Self.branch
-        let sentences: [(String, String)] = [
-            ("runLineMain", RunSettings.lineMain(main)),
-            ("runLineMainHint", RunSettings.lineMainHint(main)),
-            ("automaticHintProjectBranch", RunSettings.automaticHint(.projectBranch, main: main)),
-            ("automaticHintMain", RunSettings.automaticHint(.main, main: main)),
+        let P = OrbitL10n.Projects.self
+        // Each sentence: this end's, in English and Chinese, the catalog key both ends render, and the
+        // web's own call of it with the branch.
+        let sentences: [(String, String, String, String, String)] = [
+            ("runLineMain", RunSettings.lineMain(main), RunSettings.lineMain(main, l10n: zh), P.startRunLineMain,
+             "t('projects.startRunLineMain', { main })"),
+            ("runLineMainHint", RunSettings.lineMainHint(main), RunSettings.lineMainHint(main, l10n: zh),
+             P.startRunLineMainHint, "t('projects.startRunLineMainHint', { main })"),
+            ("automaticHintProjectBranch", RunSettings.automaticHint(.projectBranch, main: main),
+             RunSettings.automaticHint(.projectBranch, main: main, l10n: zh), P.startRunAutomaticHintProjectBranch,
+             "t(line === 'MAIN' ? 'projects.startRunAutomaticHintMain' : 'projects.startRunAutomaticHintProjectBranch', { main })"),
+            ("automaticHintMain", RunSettings.automaticHint(.main, main: main),
+             RunSettings.automaticHint(.main, main: main, l10n: zh), P.startRunAutomaticHintMain,
+             "t(line === 'MAIN' ? 'projects.startRunAutomaticHintMain' : 'projects.startRunAutomaticHintProjectBranch', { main })"),
             ("runAutomaticSays, on, checked",
-             RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: true, main: main)),
+             RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: true, main: main),
+             RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: true, main: main, l10n: zh),
+             P.startRunAutomaticOnChecked,
+             "t(hasMergeCheck ? 'projects.startRunAutomaticOnChecked' : 'projects.startRunAutomaticOnUnchecked', { main })"),
             ("runAutomaticSays, on, unchecked",
-             RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: false, main: main)),
-            ("runAutomaticSays, on, directly", RunSettings.automaticSays(line: .main, hasMergeCheck: true, main: main)),
-            ("startEachMergeInto", StartProject.eachMergeInto(main)),
-            ("runLineInSentence", RunSettings.lineInSentence(.main, main: main)),
-            ("runPauseHint", RunSettings.pauseHint(main)),
+             RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: false, main: main),
+             RunSettings.automaticSays(line: .projectBranch, hasMergeCheck: false, main: main, l10n: zh),
+             P.startRunAutomaticOnUnchecked,
+             "t(hasMergeCheck ? 'projects.startRunAutomaticOnChecked' : 'projects.startRunAutomaticOnUnchecked', { main })"),
+            ("runAutomaticSays, on, directly", RunSettings.automaticSays(line: .main, hasMergeCheck: true, main: main),
+             RunSettings.automaticSays(line: .main, hasMergeCheck: true, main: main, l10n: zh),
+             P.startRunAutomaticOnMain, "if (line === 'MAIN') return t('projects.startRunAutomaticOnMain', { main });"),
+            ("startEachMergeInto", StartProject.eachMergeInto(main), StartProject.eachMergeInto(main, l10n: zh),
+             P.startEachMergeInto, "t('projects.startEachMergeInto', { main })"),
+            ("runLineInSentence", RunSettings.lineInSentence(.main, main: main),
+             RunSettings.lineInSentence(.main, main: main, l10n: zh), P.startRunLineInSentenceMain,
+             "t('projects.startRunLineInSentenceMain', { main })"),
+            ("runPauseHint", RunSettings.pauseHint(main), RunSettings.pauseHint(main, l10n: zh), P.startRunPauseHint,
+             "t('projects.startRunPauseHint', { main })"),
         ]
-        for (what, sentence) in sentences {
+        for (what, sentence, chinese, key, call) in sentences {
             XCTAssertTrue(sentence.contains(main), "\(what) does not name the branch at this end")
-            assertSays(web, template(sentence), in: "\(Self.words) (\(what))")
+            XCTAssertTrue(chinese.contains(main), "\(what) does not name the branch in Chinese")
+            XCTAssertEqual(sentence, en.t(key, ["main": .text(main)]), what)
+            XCTAssertEqual(chinese, zh.t(key, ["main": .text(main)]), what)
+            assertSays(web, call, in: "\(Self.words) (\(what))")
         }
-        // The lock sentence under Main branch, with its time put back as the web's own interpolation.
-        let locked = template(RunSettings.mainBranchLocked(since: Self.since, main: main))
-            .replacingOccurrences(of: " \(Self.since)", with: "${since ? ` ${since}` : ''}")
-        assertSays(web, "return `\(locked)`;", in: Self.words)
+        XCTAssertEqual(RunSettings.lineMain(main), "Directly into Qzbranch")
+        XCTAssertEqual(RunSettings.lineMain(main, l10n: zh), "直接合入 Qzbranch")
+        XCTAssertEqual(RunSettings.pauseHint(main, l10n: zh), "停止新任务、唤醒以及向 Qzbranch 的合并。运行中的任务会继续完成。")
+        // The lock sentence under Main branch, with and without its time.
+        assertSays(web, "? t('projects.startRunMainBranchLockedSince', { since, main })", in: Self.words)
+        assertSays(web, ": t('projects.startRunMainBranchLocked', { main });", in: Self.words)
+        XCTAssertEqual(RunSettings.mainBranchLocked(since: Self.since, main: main),
+                       "This project started integrating Qzsince, so the line it lands on and its main branch can no "
+                       + "longer change. Merge it into Qzbranch, or give up the branch, to start another.")
+        XCTAssertEqual(RunSettings.mainBranchLocked(since: nil, main: main, l10n: zh),
+                       "此项目已开始集成，因此合入位置和主分支都不能再更改。要另起一条线，请将其合并到 Qzbranch，或放弃该分支。")
     }
 
     // MARK: what the card opens on, and what a press sends
@@ -149,8 +203,8 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
         // where its branch came from while it is the last choice for the repository.
         assertSays(card, "{draft.upstream !== null ? (", in: Self.card)
         assertSays(card, "{lastMainBranch && draft.upstream === lastMainBranch.branch ? (", in: Self.card)
-        assertSays(card, "{runLastChoiceFor(lastMainBranch.repository)}", in: Self.card)
-        let order = ["<span>{RUN_TASKS_LAND_ON}</span>", "<span>{RUN_MAIN_BRANCH}</span>"]
+        assertSays(card, "{runLastChoiceFor(lastMainBranch.repository, t)}", in: Self.card)
+        let order = ["<span>{t('projects.startRunTasksLandOn')}</span>", "<span>{t('projects.startRunMainBranch')}</span>"]
         let at = order.map { card.range(of: $0)?.lowerBound }
         XCTAssertFalse(at.contains(nil), "the web card lost one of \(order)")
         XCTAssertEqual(at.compactMap { $0 }, at.compactMap { $0 }.sorted(), "Main branch sits under Tasks land on")
@@ -167,16 +221,28 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
                    in: Self.select)
         // … a typed name nobody reported offered as itself, when it looks like a branch name …
         assertSays(select, "typed && !names.includes(typed) && BRANCH_NAME.test(typed)", in: Self.select)
-        assertSays(select, "label: runUseBranch(typed)", in: Self.select)
+        assertSays(select, "label: runUseBranch(typed, t)", in: Self.select)
         // … by git's rule, near enough, which `RunSettings.takesBranchName` spells out.
         assertSays(select, "const BRANCH_NAME = /^(?![-/])(?!.*\\.\\.)(?!.*\\/$)(?!.*\\.lock$)[^\\s~^:?*[\\\\]+$/u;",
                    in: Self.select)
-        // The head, the tag and the foot.
-        assertSays(select, "{branches ? runBranchesIn(branches.workspaceName) : RUN_TYPE_A_BRANCH}", in: Self.select)
-        assertSays(select, "{option.value === remembered ? <span className=\"main-branch-tag\">{RUN_LAST_CHOSEN}</span> : null}",
+        // The head, the tag and the foot: the catalog's keys, the same ones `RunSettings` reads.
+        assertSays(select, "{branches ? runBranchesIn(branches.workspaceName, t) : t('projects.startRunTypeABranch')}",
                    in: Self.select)
-        assertSays(select, "{RUN_MAIN_BRANCH_HINT}", in: Self.select)
+        assertSays(select, "{option.value === remembered ? <span className=\"main-branch-tag\">{t('projects.startRunLastChosen')}</span> : null}",
+                   in: Self.select)
+        assertSays(select, "{t('projects.startRunMainBranchHint')}", in: Self.select)
+        XCTAssertEqual(OrbitL10n.Projects.startRunTypeABranch, "projects.startRunTypeABranch")
+        XCTAssertEqual(OrbitL10n.Projects.startRunLastChosen, "projects.startRunLastChosen")
+        XCTAssertEqual(OrbitL10n.Projects.startRunMainBranchHint, "projects.startRunMainBranchHint")
         XCTAssertEqual(RunSettings.branchesHead(nil), RunSettings.typeABranch)
+        // And in Simplified Chinese, from the same keys.
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(RunSettings.branchesHead(nil, l10n: zh), RunSettings.Words(zh).typeABranch)
+        XCTAssertNotEqual(RunSettings.Words(zh).typeABranch, RunSettings.typeABranch)
+        XCTAssertNotEqual(RunSettings.Words(zh).lastChosen, RunSettings.lastChosen)
+        XCTAssertNotEqual(RunSettings.Words(zh).mainBranchHint, RunSettings.mainBranchHint)
+        XCTAssertTrue(RunSettings.useBranch("Qzbranch", l10n: zh).contains("Qzbranch"))
+        XCTAssertNotEqual(RunSettings.useBranch("Qzbranch", l10n: zh), RunSettings.useBranch("Qzbranch"))
     }
 
     // MARK: How it runs
@@ -192,22 +258,25 @@ final class ProjectMainBranchCopyParityTests: XCTestCase {
         assertSays(block, "? { upstreamRef: mainBranchRef(draft.upstream) }", in: Self.block)
         // What it says under the row: what it decides and that it is the repository's next default, or
         // once locked, why — and the line's own lock sentence only where there is no such row.
-        assertSays(block, "? runMainBranchLocked(view.startedAt ? ago(view.startedAt, now) : null, main)", in: Self.block)
-        assertSays(block, ": `${RUN_MAIN_BRANCH_HINT} ${runMainBranchRemembers(repository)}`}", in: Self.block)
+        assertSays(block, "? runMainBranchLocked(view.startedAt ? cardAgo(view.startedAt, now, t) : null, main, t)",
+                   in: Self.block)
+        assertSays(block, ": `${t('projects.startRunMainBranchHint')} ${runMainBranchRemembers(repository, t)}`}",
+                   in: Self.block)
         XCTAssertEqual(
             RunSettings.mainBranchNote(ProjectIntegrationView(upstreamRef: "master", repository: "Qzrepo"), since: nil),
             "\(RunSettings.mainBranchHint) \(RunSettings.mainBranchRemembers("Qzrepo"))")
         assertSays(block, "{view.locked && repository === null ? (", in: Self.block)
         assertSays(block, "{repository !== null && draft.upstream !== null ? (", in: Self.block)
         // Under Tasks land on, over Coordinator.
-        let order = ["{RUN_TASKS_LAND_ON}</div>", "{RUN_MAIN_BRANCH}</div>", "{RUN_COORDINATOR}</div>"]
+        let order = ["{t('projects.startRunTasksLandOn')}</div>", "{t('projects.startRunMainBranch')}</div>",
+                     "{t('projects.startRunCoordinator')}</div>"]
         let at = order.map { block.range(of: $0)?.lowerBound }
         XCTAssertFalse(at.contains(nil), "the web block lost one of \(order)")
         XCTAssertEqual(at.compactMap { $0 }, at.compactMap { $0 }.sorted())
         // Every sentence of the block names the branch being chosen; Pause the one the project stands on.
         assertSays(block, "const main = draft.upstream ?? DEFAULT_MAIN_BRANCH;", in: Self.block)
-        assertSays(block, "runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH)", in: Self.block)
-        assertSays(block, "{runLineMain(main)}", in: Self.block)
-        assertSays(block, "{runLineMainHint(main)}", in: Self.block)
+        assertSays(block, "runPauseHint(stored.upstream ?? DEFAULT_MAIN_BRANCH, t)", in: Self.block)
+        assertSays(block, "{runLineMain(main, t)}", in: Self.block)
+        assertSays(block, "{runLineMainHint(main, t)}", in: Self.block)
     }
 }

@@ -35,6 +35,7 @@ import io.orbitd.android.core.drive.DriveEntry
 import io.orbitd.android.core.drive.DriveLogic
 import io.orbitd.android.core.drive.DriveMark
 import io.orbitd.android.core.drive.DriveWriter
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -95,15 +96,20 @@ internal fun decodeThumb(bytes: ByteArray, max: Int): Bitmap? {
 /** "Agent in <session>" with the session's title as a link to it (rule 6); every other writer plain. [rest] follows after " · ". */
 @Composable
 internal fun writerLine(store: DriveStore, writer: DriveWriter, rest: String?, openSession: (String) -> Unit): AnnotatedString {
-    val name = store.writerName(writer)
+    val l10n = LocalOrbitL10n.current
+    val name = store.writerName(writer, l10n)
     val session = DriveLogic.writerSession(writer)
+    val sessionKey = session?.let { ObjectId.canonical(it) ?: it }
+    val title = sessionKey?.let { store.titles[it] }?.takeIf { it.isNotEmpty() }
     val link = MaterialTheme.colorScheme.primary
     return buildAnnotatedString {
-        if (session != null && name.startsWith(DriveLogic.AGENT_IN) && name != "${DriveLogic.AGENT_IN}a session") {
-            append(DriveLogic.AGENT_IN)
-            withLink(LinkAnnotation.Clickable("session", TextLinkStyles(SpanStyle(color = link))) { openSession(ObjectId.canonical(session) ?: session) }) {
-                append(name.removePrefix(DriveLogic.AGENT_IN))
+        val at = if (session != null && title != null) name.indexOf(title) else -1
+        if (session != null && title != null && at >= 0) {
+            append(name.substring(0, at))
+            withLink(LinkAnnotation.Clickable("session", TextLinkStyles(SpanStyle(color = link))) { openSession(sessionKey!!) }) {
+                append(title)
             }
+            append(name.substring(at + title.length))
         } else append(name)
         if (!rest.isNullOrEmpty()) append(" · $rest")
     }
@@ -219,9 +225,11 @@ internal fun markedRowColor(): Color = if (MaterialTheme.colorScheme.surface.lum
 /** `New` in green, `Moved` and `Renamed` in blue (board `.mk-new`, `.mk-moved`). */
 @Composable
 internal fun MarkChip(mark: DriveMark) {
+    val l10n = LocalOrbitL10n.current
+    val label = mark.label(l10n)
     val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val (back, word) = if (mark == DriveMark.NEW) (if (light) Color(0xFFD5F0DD) else Color(0xFF1E4A2C)) to (if (light) Color(0xFF1B6B36) else Color(0xFF9EDCB1))
         else (if (light) Color(0xFFDCEBFB) else Color(0xFF1D3A5A)) to (if (light) Color(0xFF0B5394) else Color(0xFFA9CFF5))
-    Text(mark.label, Modifier.background(back, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 2.dp).testTag("drive-mark:${mark.label}"),
+    Text(label, Modifier.background(back, RoundedCornerShape(10.dp)).padding(horizontal = 8.dp, vertical = 2.dp).testTag("drive-mark:${mark.label}"),
         color = word, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
 }

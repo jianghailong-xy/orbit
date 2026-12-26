@@ -1,5 +1,6 @@
 import { CheckOutlined, RobotOutlined } from '@ant-design/icons';
 import type { JSX } from 'react';
+import { useLocale } from '../lib/locale';
 import { Tooltip } from './ui/Tooltip';
 
 export interface PageChatButtonProps {
@@ -22,10 +23,6 @@ export interface PageChatButtonProps {
   'data-schedule-chat'?: '';
   'data-wiki-chat'?: '';
   'data-drive-chat'?: '';
-}
-
-function defaultCountLabel(count: number): string {
-  return count === 1 ? '1 needs you' : `${count} need you`;
 }
 
 function buttonState(working: boolean, needsYouCount: number, updated: boolean, open: boolean): 'idle' | 'working' | 'needs_you' | 'updated' {
@@ -56,12 +53,13 @@ export function PageChatButton({
   className,
   ...rest
 }: PageChatButtonProps): JSX.Element {
+  const { t } = useLocale();
   const state = buttonState(working, needsYouCount, updated, open);
   const showUpdated = needsYouCount === 0 && updated && !open;
-  const badgeAria = countLabel ?? defaultCountLabel(needsYouCount);
+  const badgeAria = countLabel ?? t('common.needsYouCount', { count: needsYouCount });
   const statusLabel = label && label !== 'Chat' && label !== 'Agent' ? label : null;
-  const tooltip = statusLabel ?? (open ? 'Hide agent' : 'Agent');
-  const ariaLabel = statusLabel ? `Agent · ${statusLabel}` : undefined;
+  const tooltip = statusLabel ?? t(open ? 'projects.scheduledChatHide' : 'projects.scheduledChatButton');
+  const ariaLabel = statusLabel ? t('projects.scheduledChatButtonStatus', { status: statusLabel }) : undefined;
 
   return (
     <Tooltip content={tooltip} side="bottom" align="end">
@@ -81,7 +79,7 @@ export function PageChatButton({
         ) : (
           <RobotOutlined className="page-chat-btn-ic" aria-hidden="true" />
         )}
-        <span className="page-chat-btn-label">Agent</span>
+        <span className="page-chat-btn-label">{t('projects.scheduledChatButton')}</span>
         {needsYouCount > 0 ? (
           <span className="page-chat-btn-count" data-chat-count="" aria-label={badgeAria}>
             {needsYouCount > 99 ? '99+' : needsYouCount}

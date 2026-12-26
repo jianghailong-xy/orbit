@@ -20,6 +20,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+
+private val EN = OrbitL10n(UiLanguage.EN)
 
 /** A watch's wake as one event line (A08-14; iOS `WatchWakeCardView`): delivered with one target that came out DONE, with a failed
  * target among several, and still queued — dashed, with the queue's line, whose withdraw asks first — and the names its targets get. */
@@ -90,16 +94,16 @@ class WatchWakeViewsTest {
         var withdrawn = 0
         show(wake(target("SESSION", "s-12345678", "IDLE"), head = "matched at generation 1: ALL SESSION_TURN_SETTLED 1/1"), queued = true, withdraw = { withdrawn++ })
         compose.onNodeWithTag("watch-wake:queued", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText(WatchWakeQueue.status, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(EN.t(WatchWakeQueue.status), useUnmergedTree = true).assertExists()
         line("watch-wake:name").onFirst().assertTextEquals("Session 12345678")
         compose.onNodeWithTag("watch-wake:withdraw").performClick()
-        compose.onNodeWithText(WatchWakeQueue.confirmTitle).assertExists()
-        compose.onNodeWithText(WatchWakeQueue.consequence).assertExists()
-        compose.onNodeWithTag("watch-wake:keep").assertTextEquals(WatchWakeQueue.keep).performClick()
-        compose.onNodeWithText(WatchWakeQueue.confirmTitle).assertDoesNotExist()
+        compose.onNodeWithText(EN.t(WatchWakeQueue.confirmTitle)).assertExists()
+        compose.onNodeWithText(EN.t(WatchWakeQueue.consequence)).assertExists()
+        compose.onNodeWithTag("watch-wake:keep").assertTextEquals(EN.t(WatchWakeQueue.keep)).performClick()
+        compose.onNodeWithText(EN.t(WatchWakeQueue.confirmTitle)).assertDoesNotExist()
         assertEquals("keeping it withdraws nothing", 0, withdrawn)
         compose.onNodeWithTag("watch-wake:withdraw").performClick()
-        compose.onNodeWithTag("watch-wake:confirm-withdraw").assertTextEquals(WatchWakeQueue.withdraw).performClick()
+        compose.onNodeWithTag("watch-wake:confirm-withdraw").assertTextEquals(EN.t(WatchWakeQueue.withdraw)).performClick()
         assertEquals(1, withdrawn)
     }
 

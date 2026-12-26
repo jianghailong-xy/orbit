@@ -62,12 +62,27 @@ const decryptedScript = `$v = Get-CimInstance -Namespace root/cimv2/Security/Mic
 if ($v -and ($v.ConversionStatus -ne 0 -or $v.ProtectionStatus -ne 0)) { "C: is not fully decrypted: conversion $($v.ConversionStatus), protection $($v.ProtectionStatus)."; exit 1 }
 'C: is fully decrypted.'`
 
-// tasksOffScript fails unless every scheduled task the provisioning disabled (orbit-provision.ps1 lists them in
-// C:\orbit\tasks-off.txt) is still Disabled. The provisioning checks them too, but a guest restored from the
-// 2026-12-19 image had three of them enabled again, so the capture checks as late as it can, before the snapshot.
+// tasksOffScript disables again every scheduled task the provisioning disabled (orbit-provision.ps1 lists them in
+// C:\orbit\tasks-off.txt) that Windows has turned back on, through SYSTEM where an administrator may not, and fails
+// unless all of them are then Disabled. A guest restored from the 2026-12-19 image had three of them enabled again, and
+// the 2026-12-25 bake had PcaPatchDbTask back on at the capture, so it runs as late as it can, before the snapshot.
 const tasksOffScript = `$ErrorActionPreference = 'Stop'
 $off = @(Get-Content -LiteralPath 'C:\orbit\tasks-off.txt' -Encoding UTF8)
-$on = @(Get-ScheduledTask | Where-Object { ($_.TaskPath + $_.TaskName) -in $off -and $_.State -ne 'Disabled' })
+function On { @(Get-ScheduledTask | Where-Object { ($_.TaskPath + $_.TaskName) -in $off -and $_.State -ne 'Disabled' }) }
+$denied = @()
+foreach ($t in On) {
+    "Back on, disabling again: $($t.TaskPath)$($t.TaskName) ($($t.State))"
+    try { Disable-ScheduledTask -InputObject $t -ErrorAction Stop | Out-Null } catch { $denied += $t.TaskPath + $t.TaskName }
+}
+if ($denied) {
+    $cmd = ($denied | ForEach-Object { 'schtasks.exe /Change /TN "' + $_ + '" /Disable' }) -join ' & '
+    Register-ScheduledTask -TaskName 'OrbitTasksOff' -Action (New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c $cmd") -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'OrbitTasksOff'
+    $until = (Get-Date).AddMinutes(1)
+    while ((Get-ScheduledTask -TaskName 'OrbitTasksOff').State -eq 'Running' -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
+    Unregister-ScheduledTask -TaskName 'OrbitTasksOff' -Confirm:$false
+}
+$on = On
 if ($on) { "Not disabled: $(($on | ForEach-Object { "$($_.TaskPath)$($_.TaskName) ($($_.State))" }) -join ', ')."; exit 1 }
 "The $($off.Count) tasks in C:\orbit\tasks-off.txt are disabled."`
 
@@ -257,8 +272,8 @@ func (b *baker) capture(ctx context.Context) error {
 		return fmt.Errorf("reading C: free space: %s", checkDetail(r, err))
 	}
 	b.img.BakedFreeBytes = r.Df.FreeBytes
-	if code, err := guestRun(cctx, m.link, powershell(tasksOffScript), b.out, b.out, time.Minute); err != nil || code != 0 {
-		return fmt.Errorf("checking that the provisioning's scheduled tasks are still disabled: exit %d, %v", code, err)
+	if code, err := guestRun(cctx, m.link, powershell(tasksOffScript), b.out, b.out, 3*time.Minute); err != nil || code != 0 {
+		return fmt.Errorf("disabling again the scheduled tasks the provisioning disabled: exit %d, %v", code, err)
 	}
 	time.Sleep(2 * time.Second) // nothing in flight on the channel: a restore must start from a quiet one
 	start := time.Now()

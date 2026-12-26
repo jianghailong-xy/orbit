@@ -179,31 +179,31 @@ final class StartProjectWiringTests: XCTestCase {
         // docs/design/start-card-system.md, 1.1 and 1.2: the conversation draws the preview, and
         // every other door — the review it opens, the project page's sheets — the one surface.
         XCTAssertTrue(startForm.contains("if !inReview, let target {") && startForm.contains("preview(target)"))
-        XCTAssertTrue(startForm.contains("StartProject.previewSummary(projectTitle, criteria: criteria.count, tasks: plan.count)"))
-        XCTAssertTrue(startForm.contains("Text(stale == nil ? StartProject.viewDetailsAndAct : StartProject.viewDetails)"),
+        XCTAssertTrue(startForm.contains("StartProject.previewSummary(projectTitle, criteria: criteria.count, tasks: plan.count, l10n: l10n)"))
+        XCTAssertTrue(startForm.contains("Text(stale == nil ? StartProject.Words(l10n).viewDetailsAndAct : StartProject.Words(l10n).viewDetails)"),
                       "a preview whose request no longer stands opens the review only to look")
         XCTAssertTrue(startForm.contains("dimmed: !StartProject.isOpen(standing)"),
                       "the confirmation card's surface, dimmed once its request no longer stands")
-        XCTAssertTrue(startForm.contains("Text(StartProject.provenance)"), "one heading, with FROM ORBIT beside it")
+        XCTAssertTrue(startForm.contains("Text(StartProject.Words(l10n).provenance)"), "one heading, with FROM ORBIT beside it")
         XCTAssertTrue(startForm.contains(".safeAreaInset(edge: .bottom, spacing: 0) { footer }"),
                       "the footer is pinned under the scrolling zones")
         XCTAssertTrue(start.contains(".disabled(starting || standing != .live || !draft.complete)"),
                       "Start is dead unless the request stands and the settings are ones the door "
                           + "takes")
-        XCTAssertTrue(start.contains("StartProject.staleExplanation(standing)"),
+        XCTAssertTrue(start.contains("StartProject.staleExplanation(standing, l10n: l10n)"),
                       "and a dead Start says why")
         // How it runs (docs/design/start-card-system.md, section 5): one row per setting, as
         // OrbitKit lists them, each opening its editor in place, one at a time.
-        XCTAssertTrue(start.contains("ForEach(StartProject.settingRows(draft)) { row in"))
+        XCTAssertTrue(start.contains("ForEach(StartProject.settingRows(draft, l10n: l10n)) { row in"))
         XCTAssertTrue(start.contains("withAnimation(.easeInOut(duration: 0.15)) { openSetting = open ? nil : row.key }"))
         XCTAssertTrue(start.contains("chooseLine(.projectBranch)") && start.contains("chooseLine(.main)"),
                       "Tasks land on is chosen in its editor")
-        XCTAssertTrue(start.contains("choice(RunSettings.lineMain(draft.main), hint: RunSettings.lineMainHint(draft.main),"),
+        XCTAssertTrue(start.contains("choice(RunSettings.lineMain(draft.main, l10n: l10n), hint: RunSettings.lineMainHint(draft.main, l10n: l10n),"),
                       "Directly into the main branch on the card")
         // Main branch (board ① ② ⑥ ⑦): only with a branch to name, picked in place, saying where its
         // branch came from while it is the repository's last choice.
         XCTAssertTrue(start.contains("mainBranchEditor(editable: editable)"))
-        XCTAssertTrue(start.contains("RunSettings.lastChoiceNote(upstream: upstream, lastMainBranch: lastMainBranch)"))
+        XCTAssertTrue(start.contains("RunSettings.lastChoiceNote(upstream: upstream, lastMainBranch: lastMainBranch, l10n: l10n)"))
         XCTAssertTrue(start.contains("RunSettings.branchChoices(branches: branches, remembered: lastMainBranch?.branch,"))
         XCTAssertFalse(start.contains("MainBranchPicker("), "no separate screen for a setting")
         XCTAssertTrue(start.contains("update { $0.upstream = name }"))
@@ -214,7 +214,7 @@ final class StartProjectWiringTests: XCTestCase {
         // coordinator's sentence, with no switch over it.
         let coordinatorRow = try section(start, from: "private var coordinatorRow: some View {",
                                          to: "private var comesToYou: some View {")
-        XCTAssertTrue(coordinatorRow.contains("Text(draft.automaticSays)"), "the panel opens with the sentence")
+        XCTAssertTrue(coordinatorRow.contains("Text(draft.automaticSays(l10n))"), "the panel opens with the sentence")
         XCTAssertFalse(coordinatorRow.contains("Toggle("), "and has no switch")
         XCTAssertFalse(start.contains("RunSettings.automatic)"), "no Automatic label anywhere on the card")
         XCTAssertTrue(start.contains("main: draft.main,"),
@@ -225,7 +225,7 @@ final class StartProjectWiringTests: XCTestCase {
         // (`StartProject.settingRows`), and a line moved off main takes the delivery back to Orbit's.
         XCTAssertTrue(start.contains("update { $0.deliveryMode = .platform }")
                       && start.contains("update { $0.deliveryMode = .agentPush }"))
-        XCTAssertTrue(start.contains("editorHint(draft.deliveryHint)"), "with what it means")
+        XCTAssertTrue(start.contains("editorHint(draft.deliveryHint(l10n))"), "with what it means")
         XCTAssertTrue(start.contains("update { $0.chooseLine(line) }"))
         // Dead v1 Landing check and Merge check rows/editors are retired from the start card.
         XCTAssertFalse(start.contains("case .landingCheck:"), "dead v1 Landing check editor is removed")
@@ -236,10 +236,10 @@ final class StartProjectWiringTests: XCTestCase {
         let howItRuns = try section(start, from: "private func howItRunsSection(editable: Bool) -> some View {",
                                     to: "private func update(")
         XCTAssertTrue(howItRuns.contains("coordinatorRow"), "the panel opens with the coordinator's row")
-        XCTAssertTrue(howItRuns.contains("Text(StartProject.howItRunsNote(asked: asked))"))
+        XCTAssertTrue(howItRuns.contains("Text(StartProject.howItRunsNote(asked: asked, l10n: l10n))"))
         XCTAssertFalse(howItRuns.contains("#if"), "drawn on iPhone, iPad and Mac alike")
         let quote = try section(start, from: "private var coordinatorQuote: some View {", to: "ClampedText(text: request.why")
-        XCTAssertTrue(quote.contains("StartSectionHead(title: StartProject.coordinator)\n        VStack("),
+        XCTAssertTrue(quote.contains("StartSectionHead(title: StartProject.Words(l10n).coordinator)\n        VStack("),
                       "the head first, then the quote box")
         XCTAssertTrue(start.contains("let items = StartProject.comesToYou(line: draft.line,"),
                       "what still comes to the owner is listed under the sentence, off the same draft")
@@ -262,7 +262,7 @@ final class StartProjectWiringTests: XCTestCase {
                       "the plan is drawn by OrbitKit's rule")
         XCTAssertTrue(start.contains("planArea(drawing, height: CGFloat(StartProject.planPreviewHeight), interactive: false)"),
                       "a plan that does not fit one column is a fixed-height preview, not pannable inside")
-        XCTAssertTrue(start.contains("Text(StartProject.openWholeGraph)"), "which says a press opens the whole graph")
+        XCTAssertTrue(start.contains("Text(StartProject.Words(l10n).openWholeGraph)"), "which says a press opens the whole graph")
         XCTAssertTrue(start.contains("ProjectGraphFullScreen(graph: graph, expanded: $graphExpanded, onOpenTask: openTask)"),
                       "and a plan listed by level opens the project page's task graph full screen")
         XCTAssertTrue(start.contains("graph: console.projectGraph,"),
@@ -271,7 +271,7 @@ final class StartProjectWiringTests: XCTestCase {
                       "and the line under Start says what pressing it does")
         XCTAssertTrue(start.contains("console.startPlanChangeReply(criteriaDigest: request.criteriaDigest, question: .start)"),
                       "Chat about this talks about the criteria the coordinator asked to start on")
-        XCTAssertTrue(start.contains("Text(Approvals.chatAction).frame(maxWidth: compact ? .infinity : nil)"),
+        XCTAssertTrue(start.contains("Text(l10n.t(OrbitL10n.Sessions.ownerRequestChat)).frame(maxWidth: compact ? .infinity : nil)"),
                       "in the word the other composer handoffs share, as wide as Start on a phone")
         let buttons = ["if let onChatAbout { chatButton(onChatAbout) }", "startButton"]
             .map { start.range(of: "\($0)\n")?.lowerBound }
@@ -283,9 +283,9 @@ final class StartProjectWiringTests: XCTestCase {
 
         let change = try section(file, from: "private struct CriteriaChangeCardView: View",
                                  to: "private struct StartSectionHead: View")
-        XCTAssertTrue(change.contains("CriteriaChanges.rows(changes)"),
+        XCTAssertTrue(change.contains("CriteriaChanges.rows(changes, l10n: l10n)"),
                       "the rows are the server's changes, as OrbitKit lays them out")
-        XCTAssertTrue(change.contains("ApprovalReviewLayout(title: CriteriaChanges.title"))
+        XCTAssertTrue(change.contains("ApprovalReviewLayout(title: CriteriaChanges.Words(l10n).title"))
         XCTAssertTrue(change.contains("dimmed: !CriteriaChanges.isOpen(standing)"))
         XCTAssertTrue(change.contains(".disabled(confirming || !CriteriaChanges.answerable(standing))"))
         XCTAssertTrue(change.contains("console.startPlanChangeReply(standing, question: .criteriaChange)"))
@@ -324,7 +324,7 @@ final class StartProjectWiringTests: XCTestCase {
                       "at the drawing's origin, the frontier near the top")
         XCTAssertTrue(pannable.contains(".frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .top)"),
                       "a plan shorter than the column opens at its top, not centred in it")
-        XCTAssertTrue(pannable.contains("Text(StartProject.pannableChip(summary, zoom: Double(scale)))"))
+        XCTAssertTrue(pannable.contains("Text(StartProject.pannableChip(summary, zoom: Double(scale), l10n: l10n))"))
         XCTAssertTrue(pannable.contains("private func clamp(_ value: CGFloat) -> CGFloat { min(1, max(Self.minZoom, value)) }"),
                       "never above natural size")
 
@@ -371,10 +371,10 @@ final class StartProjectWiringTests: XCTestCase {
         let file = try source(Self.cardPath)
         let summary = try section(file, from: "struct RunSettingsSummaryText: View",
                                   to: "\n// MARK: -")
-        XCTAssertTrue(summary.contains("RunSettings.parts(settings, differs: differs)"))
+        XCTAssertTrue(summary.contains("RunSettings.parts(settings, differs: differs, l10n: l10n)"))
         XCTAssertTrue(summary.contains("part.differs ? Text(part.text).bold() : Text(part.text)"),
                       "what the owner changed from the suggestion is marked where it stands")
-        XCTAssertTrue(summary.contains(".accessibilityLabel(RunSettings.spokenLine(settings, differs: differs))"),
+        XCTAssertTrue(summary.contains(".accessibilityLabel(RunSettings.spokenLine(settings, differs: differs, l10n: l10n))"),
                       "and said aloud, since bold is not")
         XCTAssertTrue(try source(Self.tasksPath).contains(".onChange(of: console.createdTasksOpenTick)"),
                       "the list View tasks names opens when it is asked to")
@@ -386,6 +386,6 @@ final class StartProjectWiringTests: XCTestCase {
         let block = try section(file, from: "private func criteriaBlock(_ create: CreateApprovalPreview)",
                                 to: "var body: some View {")
         XCTAssertTrue(block.contains("if create.isProject {"))
-        XCTAssertTrue(block.contains("Text(Approvals.createCriteriaConfirmedAtStart)"))
+        XCTAssertTrue(block.contains("Text(l10n.t(OrbitL10n.Sessions.approvalCreateCriteriaConfirmedAtStart))"))
     }
 }

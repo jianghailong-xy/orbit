@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
-  BRIEF_FIRST_SHOWN,
-  BRIEF_GROUP_COPY,
+  briefGroupNote,
   briefRowsUncapped,
   briefView,
+  formatUiTime,
   type BriefChip,
   type BriefGroup,
   type BriefInput,
@@ -13,8 +13,10 @@ import {
   type BriefProject,
   type BriefRow,
   type BriefTarget,
+  type UiLanguage,
 } from '@orbit/shared';
 import { encodeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { projectBlockersReadQuery, projectOpenItemsQuery } from '../lib/queries';
 import {
   briefProjectOf,
@@ -38,13 +40,11 @@ const KIND_TONE: Record<BriefItemKind, 'error' | 'brand' | 'warning'> = {
   DONE_REQUEST: 'warning',
 };
 
-const SEVERITY_WORDS = new Set(['Critical', 'Warning', 'Info']);
-
 /** "Checked 40s ago" moves while the page is open; the rows' ages move with it. */
 const CLOCK_TICK_MS = 5_000;
 
-function shortClock(at: number): string {
-  return new Date(at).toLocaleTimeString([], { timeStyle: 'short' });
+function shortClock(at: number, language: UiLanguage): string {
+  return formatUiTime(at, language, { timeStyle: 'short' });
 }
 
 /** "Open blocker ›" pressed on a row reads as "Open blocker, <project>": the visible words, then whose. */
@@ -67,6 +67,7 @@ function targetPath(target: Extract<BriefTarget, { surface: 'PROJECT_PAGE' }>): 
  */
 export function ProjectsBrief({
   projects,
+  matchingProjectIds,
   checkedAt,
   refreshFailed,
   onRetry,
@@ -75,8 +76,10 @@ export function ProjectsBrief({
   restPath,
   onOpenCoordinator,
 }: {
-  /** The OPEN projects, as GET /projects served them (and as the search box narrowed them). */
+  /** All loaded OPEN projects, as GET /projects served them. */
   projects: readonly BriefListProject[];
+  /** When a search is active, the matching project ids that remain listed; undefined shows all. */
+  matchingProjectIds?: ReadonlySet<string>;
   /** When the list was last read successfully (epoch ms). */
   checkedAt: number;
   refreshFailed: boolean;
@@ -87,6 +90,7 @@ export function ProjectsBrief({
   restPath: (rest: BriefRest) => string;
   onOpenCoordinator: (projectId: string, intent: string | null) => void;
 }) {
+  const { t, resolved } = useLocale();
   const reads = useMemo(
     () => projects.map((project) => ({ project, ...briefReadsFor(project) })),
     [projects],
@@ -126,11 +130,11 @@ export function ProjectsBrief({
     return (
       <Alert
         type="error"
-        title="What your projects are asking for could not be loaded"
+        title={t('projects.briefLoadFailed')}
         description={missing[0]?.error instanceof Error ? missing[0].error.message : undefined}
         action={
           <Button size="small" danger onClick={() => missing.forEach((query) => query.refetch())}>
-            Retry
+            {t('common.retry')}
           </Button>
         }
       />
@@ -155,7 +159,7 @@ export function ProjectsBrief({
     now: nowIso,
     checkedAt: new Date(shownAt).toISOString(),
     refreshFailed: stale,
-    checkedClock: shortClock(shownAt),
+    checkedClock: shortClock(shownAt, resolved),
   };
   const retry = () => {
     onRetry();
@@ -164,6 +168,7 @@ export function ProjectsBrief({
   return (
     <BriefBody
       input={input}
+      matchingProjectIds={matchingProjectIds}
       phone={phone}
       onRetry={retry}
       restPath={restPath}
@@ -178,17 +183,20 @@ export function ProjectsBrief({
  */
 export function BriefBody({
   input,
+  matchingProjectIds,
   phone,
   onRetry,
   restPath,
   onOpenCoordinator,
 }: {
   input: BriefInput;
+  matchingProjectIds?: ReadonlySet<string>;
   phone: boolean;
   onRetry: () => void;
   restPath: (rest: BriefRest) => string;
   onOpenCoordinator: (projectId: string, intent: string | null) => void;
 }) {
+  const { t } = useLocale();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const expand = (key: string) => setExpanded((previous) => new Set(previous).add(key));
   const [chip, setChip] = useState<BriefChip['kind']>('ALL');
@@ -197,26 +205,48 @@ export function BriefBody({
     setExpanded(new Set());
   };
 
+  const severityWords = useMemo(
+    () =>
+      new Set([
+        t('projects.briefSeverityCritical'),
+        t('projects.briefSeverityWarning'),
+        t('projects.briefSeverityInfo'),
+      ]),
+    [t],
+  );
   const briefProjects = input.projects;
   const titleOf = new Map(briefProjects.map((project) => [project.id, project.title]));
   const nowIso = input.now;
-  const view = briefView(input);
-  // A chip narrows the groups to one kind; the headline, the chips' counts and the closing line
-  // still speak for everything.
+  const view = briefView(input, t);
+  // A chip or search narrows the listed rows; the headline, the zero state, the chips' counts
+  // and (unless search hides waiting items) the closing line still speak for all open projects.
   const kind = view.chips && view.chips.some((each) => each.kind === chip) ? chip : 'ALL';
-  const shownProjects = kind === 'ALL'
+  const hiddenBySearch = matchingProjectIds
     ? briefProjects
-    : briefProjects.map((project) => ({
+        .filter((project) => !matchingProjectIds.has(project.id))
+        .reduce((sum, project) => sum + project.items.length, 0)
+    : 0;
+  const visibleProjects = matchingProjectIds
+    ? briefProjects.filter((project) => matchingProjectIds.has(project.id))
+    : briefProjects;
+  const shownProjects = kind === 'ALL'
+    ? visibleProjects
+    : visibleProjects.map((project) => ({
         ...project,
         items: project.items.filter((item) => item.kind === kind),
       }));
-  const groups = kind === 'ALL' ? view.groups : briefView({ ...input, projects: shownProjects }).groups;
+  const groups = kind === 'ALL' && !matchingProjectIds
+    ? view.groups
+    : briefView({ ...input, projects: shownProjects }, t).groups;
+  const closing = !view.stale && hiddenBySearch > 0
+    ? t('projects.briefClosingHiddenBySearch', { count: hiddenBySearch })
+    : view.closing;
 
   const rowsOf = (group: BriefGroup, capped: BriefRow[]): BriefRow[] => {
-    if (expanded.has(group)) return briefRowsUncapped(shownProjects, group, nowIso);
+    if (expanded.has(group)) return briefRowsUncapped(shownProjects, group, nowIso, t);
     const opened = capped.filter((row) => row.more && expanded.has(`${group}:${row.projectId}`));
     if (opened.length === 0) return capped;
-    const uncapped = briefRowsUncapped(shownProjects, group, nowIso);
+    const uncapped = briefRowsUncapped(shownProjects, group, nowIso, t);
     return capped.flatMap((row) =>
       opened.includes(row) ? uncapped.filter((each) => each.projectId === row.projectId) : [row],
     );
@@ -225,7 +255,7 @@ export function BriefBody({
   return (
     <section
       className={`projects-brief${phone ? ' projects-brief-phone' : ''}${view.stale ? ' projects-brief-stale' : ''}`}
-      aria-label="Brief"
+      aria-label={t('projects.briefTab')}
     >
       {view.banner ? (
         <div className="projects-brief-banner" role="status">
@@ -244,7 +274,7 @@ export function BriefBody({
       </h2>
 
       {view.chips ? (
-        <div className="projects-brief-chips" role="group" aria-label="Filter by kind">
+        <div className="projects-brief-chips" role="group" aria-label={t('projects.briefFilterByKind')}>
           {view.chips.map((each) => (
             <button
               key={each.kind}
@@ -259,11 +289,19 @@ export function BriefBody({
         </div>
       ) : null}
 
+      {groups.length === 0 && hiddenBySearch > 0 ? (
+        <p className="projects-brief-search-empty">
+          {kind === 'ALL'
+            ? t('projects.briefSearchEmptyAll')
+            : t('projects.briefSearchEmptyKind')}
+        </p>
+      ) : null}
+
       {groups.map((group) => {
         const rows = rowsOf(group.group, group.rows);
         const allShown = expanded.has(group.group);
         const cut = !allShown && group.showAll !== null;
-        const note = cut ? BRIEF_FIRST_SHOWN : BRIEF_GROUP_COPY[group.group].note;
+        const note = briefGroupNote(group.group, cut, t);
         return (
           <section key={group.group} className="projects-brief-group" aria-label={group.title}>
             <div className="projects-brief-group-head">
@@ -278,6 +316,7 @@ export function BriefBody({
                   row={row}
                   projectTitle={titleOf.get(row.projectId) ?? ''}
                   phone={phone}
+                  severityWords={severityWords}
                   onMore={() => expand(`${group.group}:${row.projectId}`)}
                   onOpenCoordinator={onOpenCoordinator}
                 />
@@ -293,13 +332,13 @@ export function BriefBody({
       })}
 
       {view.rest ? (
-        <nav className="projects-brief-rest" aria-label="Other projects">
+        <nav className="projects-brief-rest" aria-label={t('projects.briefOtherProjects')}>
           {view.rest.movedToday ? <Link to={restPath('moved')}>{view.rest.movedToday}</Link> : null}
           {view.rest.quiet ? <Link to={restPath('quiet')}>{view.rest.quiet}</Link> : null}
         </nav>
       ) : null}
       <div className="projects-brief-closing">
-        <span>{view.closing}</span>
+        <span>{closing}</span>
         <span className="projects-brief-checked">{view.checked}</span>
       </div>
     </section>
@@ -310,12 +349,14 @@ function BriefRowItem({
   row,
   projectTitle,
   phone,
+  severityWords,
   onMore,
   onOpenCoordinator,
 }: {
   row: BriefRow;
   projectTitle: string;
   phone: boolean;
+  severityWords: ReadonlySet<string>;
   onMore: () => void;
   onOpenCoordinator: (projectId: string, intent: string | null) => void;
 }) {
@@ -343,7 +384,7 @@ function BriefRowItem({
       {segments.map((segment, i) => (
         <span key={i}>
           {i > 0 ? ' · ' : null}
-          <span className={SEVERITY_WORDS.has(segment) ? 'projects-brief-severity' : undefined}>
+          <span className={severityWords.has(segment) ? 'projects-brief-severity' : undefined}>
             {segment}
           </span>
         </span>

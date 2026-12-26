@@ -62,7 +62,7 @@ final class MergeRecoveryWiringTests: XCTestCase {
         XCTAssertFalse(sheet.contains("presentationDetents"),
                        "full height only — no half height, so no floating glass on iOS 26")
         XCTAssertTrue(sheet.contains(".safeAreaInset(edge: .bottom"), "its step is pinned, reachable without scrolling")
-        XCTAssertTrue(sheet.contains("r.buttons(supported: supported, repair: repair)"),
+        XCTAssertTrue(sheet.contains("r.buttons(supported: supported, repair: repair, l10n: l10n)"),
                       "and its steps are MergeRecovery.buttons', led by the repair session")
 
         let pill = code(try slice(source("Views/WorktreeBar.swift"),
@@ -100,9 +100,9 @@ final class MergeRecoveryWiringTests: XCTestCase {
         let route = try XCTUnwrap(review.range(of: "RecoveryRouteRow("), "the branches have one row")
         let push = try XCTUnwrap(review.range(of: "r.inlinePushCommits()"), "the push's commits are listed")
         XCTAssertLessThan(route.lowerBound, push.lowerBound, "branches first, then what the push adds")
-        let pushSection = try slice(review, from: "r.inlinePushCommits()", to: "Text(r.landingNote)")
+        let pushSection = try slice(review, from: "r.inlinePushCommits()", to: "Text(r.landingNote(l10n))")
         XCTAssertTrue(pushSection.contains("candidateDiffLink("), "the diff closes the push's list")
-        XCTAssertTrue(review.contains("r.reviewNote"))
+        XCTAssertTrue(review.contains("r.reviewNote(l10n)"))
         XCTAssertTrue(sheet.contains("MergeRecoveryListLogic.rows(hasRepair: repair != nil, landed: landed)"),
                       "the List's rows are the logic's one array")
         XCTAssertFalse(sheet.contains("The local-only commits above"), "the note is the model's, which checks there are some")
@@ -117,8 +117,8 @@ final class MergeRecoveryWiringTests: XCTestCase {
         let review = try slice(sheet, from: "private func review(", to: ".safeAreaInset(edge: .bottom")
         XCTAssertTrue(review.contains("let repair = MergeRepairRow(detail: d)"))
         let row = try slice(sheet, from: "private func repairStatus(", to: ".accessibilityHint(")
-        XCTAssertTrue(row.contains("Text(repair.headline)"))
-        XCTAssertTrue(row.contains("repair.status()"))
+        XCTAssertTrue(row.contains("Text(repair.headline(l10n))"))
+        XCTAssertTrue(row.contains("repair.status(l10n: l10n)"))
         XCTAssertTrue(row.contains("openRepair(repair.id)"), "tapping it opens that session")
         XCTAssertFalse(sheet.contains("Repair session completed"), "AWAITING_INPUT is no longer \"completed\"")
     }
@@ -131,7 +131,7 @@ final class MergeRecoveryWiringTests: XCTestCase {
         let review = try slice(sheet, from: "private func reviewBlocks(", to: "private func header(")
         XCTAssertTrue(review.contains(".opacity(checking ? 0.4 : 1)"), "the old snapshot fades")
         XCTAssertTrue(try slice(sheet, from: "private func header(", to: ".padding(.vertical, 4)")
-            .contains("Text(\"Checking the repair…\")"))
+            .contains("Text(l10n.t(OrbitL10n.Projects.mergeRecoveryCheckingRepair))"))
         let actions = try slice(sheet, from: "private func actions(", to: ".padding(.horizontal, 16)")
         XCTAssertTrue(actions.contains(".disabled(primary.waiting || (primary.action != .openRepair && blocked))"))
         XCTAssertTrue(actions.contains("if let note = b.note"), "\"Orbit checks again when the repair stops.\"")
@@ -152,13 +152,13 @@ final class MergeRecoveryWiringTests: XCTestCase {
         XCTAssertTrue(review.contains("case .landed:\n                    landedSections(d, r, close: close)"),
                       "its own sections in place of the review's (no repair row: MergeRepairRow has none for it)")
         let landed = try slice(sheet, from: "private func landedSections(", to: "private func checkRow(")
-        for piece in ["MergeRecoveryCommitRow(commit: $0, landed: true)", "Text(\"On origin/\\(target)\")",
-                      "r.landedByContentNote", "r.landedLocalNote", "RecoveryRouteRow("] {
+        for piece in ["MergeRecoveryCommitRow(commit: $0, landed: true)", "OrbitL10n.Projects.mergeRecoveryOnOriginTitle",
+                      "r.landedByContentNote(l10n)", "r.landedLocalNote(l10n)", "RecoveryRouteRow("] {
             XCTAssertTrue(landed.contains(piece), "no \(piece)")
         }
         let lede = try slice(sheet, from: "private func lede(", to: "\n    }")
-        XCTAssertTrue(lede.contains("\"Some files in the repair worktree are still unresolved.\""))
-        XCTAssertTrue(lede.contains("r.landedSummary()"))
+        XCTAssertTrue(lede.contains("OrbitL10n.Projects.mergeRecoveryUnresolvedFiles"))
+        XCTAssertTrue(lede.contains("r.landedSummary(l10n: l10n)"))
     }
 
     /// The coordinator's send-back, 2026-10-19: on the Mac, ④'s footnote was cut to one line ("…only this
@@ -168,7 +168,7 @@ final class MergeRecoveryWiringTests: XCTestCase {
         let helper = try slice(sheet, from: "private func footnote(", to: "\n    }")
         XCTAssertTrue(helper.contains(".fixedSize(horizontal: false, vertical: true)"), "it grows to its height")
         XCTAssertTrue(helper.contains(".lineLimit(nil)"), "with no line limit")
-        for note in ["r.targetMovedNote", "r.landedByContentNote", "r.landedLocalNote"] {
+        for note in ["r.targetMovedNote(l10n)", "r.landedByContentNote(l10n)", "r.landedLocalNote(l10n)"] {
             XCTAssertTrue(sheet.contains("if let note = \(note) { footnote(note) }"), "\(note) is a whole footnote")
         }
     }
@@ -179,5 +179,48 @@ final class MergeRecoveryWiringTests: XCTestCase {
         let poll = try slice(code(try source("WorktreeModel.swift")), from: "func startPolling() async {", to: "\n    }")
         XCTAssertTrue(poll.contains("MergeRepairRow.awaitsCheck($0)"))
         XCTAssertTrue(poll.contains("guard pending || live || repairRunning || repairCheck else {"))
+    }
+
+    /// From the repository root, found the same way: never a skip.
+    private func repoFile(_ relative: String) throws -> String {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent(relative)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return try String(contentsOf: candidate, encoding: .utf8)
+            }
+            dir.deleteLastPathComponent()
+        }
+        throw SourceMissing(path: relative)
+    }
+
+    /// The review says what web's `MergeRecoveryPanel` says in the same words: both read the same catalog
+    /// keys, so a sentence changed in the catalog changes on every client.
+    func testTheReviewAndWebsPanelReadTheSameCatalogKeys() throws {
+        let web = try repoFile("src/web/src/components/MergeRecoveryPanel.tsx")
+        let apple = try repoFile("src/macos/OrbitKit/Sources/OrbitKit/Models/MergeRecovery.swift")
+            + (try source("Views/MergeRecoverySheet.swift"))
+        let shared = [
+            "OriginLocal", "OriginMerge", "OriginSession", "LocalSyncPending", "SyncConflicts", "ChangesConflict",
+            "Unfinished", "AlreadyOn", "BranchesChanged", "FetchFailed", "PushUnconfirmed", "NeedsSync", "Matches",
+            "Ahead", "Behind", "AheadBehind", "Joins", "FastForward", "IncludesLocal", "CheckUnconfigured",
+            "CheckPassed", "CheckFailed", "PushesLocalOnly", "StillUnresolved", "Conflicts", "MovedAfterRepair",
+            "Reached", "NothingLeft", "MergedOn", "MatchedByContent", "LocalOwn", "SyncLocal", "OpenRepair",
+            "ChecksAgain", "Checking", "CheckAndRepair", "CheckAgain", "ResolveInRepair", "PreparePr",
+            "RetryCandidate", "ContinueRepair", "ReplyInRepair", "RepairRunning", "RepairRunningNote",
+            "RepairNeedsReply", "RepairFailed", "RepairFinished", "CheckingResult", "CheckedReady",
+            "CheckedConflicts", "Asked", "Checked", "Details", "CheckingRepair", "Preserves", "AddsMergeCommit",
+            "Diverged", "TargetAhead", "UnresolvedFiles", "ResolveFor", "CheckOutput", "NoContentChanges",
+            "UpdateRunner",
+        ].map { "mergeRecovery" + $0 }
+        for key in shared {
+            XCTAssertTrue(web.contains("'projects.\(key)'"), "web's panel no longer reads projects.\(key)")
+            XCTAssertTrue(apple.contains("OrbitL10n.Projects.\(key))") || apple.contains("OrbitL10n.Projects.\(key),")
+                          || apple.contains("OrbitL10n.Projects.\(key)\n") || apple.contains("OrbitL10n.Projects.\(key) "),
+                          "the Apple review no longer reads projects.\(key)")
+        }
+        XCTAssertTrue(web.contains("t('common.done')"))
+        XCTAssertTrue(apple.contains("OrbitL10n.Common.done"))
+        XCTAssertFalse(apple.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }, "no Chinese in the source")
     }
 }

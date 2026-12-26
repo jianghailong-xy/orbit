@@ -37,6 +37,8 @@ export interface LandingPolicyChangeFiling {
 /** `owner_request.payload` of a LANDING_POLICY_CHANGE, written by the server when filed. */
 export interface LandingPolicyChangePayload {
   projectId: string;
+  /** Project title when proposed, for deriving localized display titles without mutating stored title. */
+  projectTitle?: string;
   /** The project's policyRevision when the proposal was filed (0 if no sealed row existed yet). */
   basePolicyRevision: number;
   /** Policy text standing when the proposal was filed (empty string if none existed yet). */

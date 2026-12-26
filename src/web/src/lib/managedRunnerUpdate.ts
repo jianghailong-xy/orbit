@@ -1,18 +1,10 @@
 // Orbit Cloud's Update card (docs/managed-runner-update-now-design.md, "Clients"): the self-managed runner's card,
 // driven by the managed status's `update` instead of a runner's `selfUpdate`.
 
-import type { ManagedRunnerBuild, ManagedRunnerBusyTurn, ManagedRunnerStatus, ManagedRunnerUpdateNowRequest } from '@orbit/shared';
-import { MANAGED_RUNNER_BUSY } from '@orbit/shared';
+import { formatUiDate, MANAGED_RUNNER_BUSY, type ManagedRunnerBuild, type ManagedRunnerBusyTurn, type ManagedRunnerStatus, type ManagedRunnerUpdateNowRequest, type UiLanguage } from '@orbit/shared';
 import { api, ApiError } from '../api';
 import type { ManagedRunner } from './managedRunner';
 import {
-  MANAGED_UPDATE_AVAILABLE_BODY,
-  MANAGED_UPDATE_TAG_UPDATED,
-  RUNNER_UPDATE_RESTARTING_BODY,
-  RUNNER_UPDATE_RESTARTING_BODY_ONE,
-  RUNNER_UPDATE_TAG_AVAILABLE,
-  RUNNER_UPDATE_TAG_RESTARTING,
-  RUNNER_UPDATE_UNTITLED_TURN,
   managedBuildLine,
   managedBuildLineBuilt,
   managedBuildNamed,
@@ -21,7 +13,6 @@ import {
   managedUpdateNowBodyNone,
   managedUpdateNowBodyOne,
   managedUpdateNowJobs,
-  MANAGED_UPDATE_NOW_SERVICES,
   managedUpdateRestartingTitle,
   managedUpdateUpdatedTitle,
   runnerUpdateRestartingBodyMany,
@@ -29,21 +20,24 @@ import {
 } from './runnerCopy';
 import { isReleaseVersion } from './runnerAttention';
 import { RUNNER_UPDATE_UPDATED_HOURS, runnerUpdateTook, runnerUpdateUpdatedBody, runnerUpdateWaited } from './runnerUpdateCard';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** `95884b154feb…` → `95884b1`. */
 export const buildSha7 = (sha: string): string => sha.slice(0, 7);
 
 /** `Nov 16`, or null when the build has no (readable) build time. */
-export function buildDay(builtAt: string | undefined): string | null {
+export function buildDay(builtAt: string | undefined, locale: UiLanguage = 'en'): string | null {
   const at = builtAt ? Date.parse(builtAt) : NaN;
-  return Number.isNaN(at) ? null : new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return Number.isNaN(at) ? null : formatUiDate(new Date(at), locale, { month: 'short', day: 'numeric' });
 }
 
 /** The release version (`0.1.261-beta.83`) when the build has one, as a self-managed runner's version reads;
  *  else `the Nov 18 build`, or `the e03e2cd build` when its build time is unknown. */
-export function buildName(build: ManagedRunnerBuild): string {
+export function buildName(build: ManagedRunnerBuild, t: TranslateFn = englishT): string {
   if (build.version) return build.version;
-  return managedBuildNamed(buildDay(build.builtAt) ?? buildSha7(build.sha));
+  return managedBuildNamed(buildDay(build.builtAt) ?? buildSha7(build.sha), t);
 }
 
 const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
@@ -137,15 +131,16 @@ export function managedUpdateCard(
   outcome: ManagedUpdateOutcome | null,
   nowMs: number,
   interruptedTurns: number,
+  t: TranslateFn = englishT,
 ): ManagedUpdateCard | null {
   const update = status.update;
   if (update?.phase === 'available') {
     return {
       phase: 'available',
       tone: 'quiet',
-      title: managedUpdateAvailableTitle(capitalized(buildName(update.current))),
-      tag: RUNNER_UPDATE_TAG_AVAILABLE,
-      body: MANAGED_UPDATE_AVAILABLE_BODY,
+      title: managedUpdateAvailableTitle(capitalized(buildName(update.current, t)), t),
+      tag: t('settings.runnerUpdateTagAvailable'),
+      body: t('settings.managedUpdateAvailableBody'),
       to: update.current,
     };
   }
@@ -153,20 +148,20 @@ export function managedUpdateCard(
     return {
       phase: 'restarting',
       tone: 'warn',
-      title: managedUpdateRestartingTitle(buildName(update.current)),
-      tag: RUNNER_UPDATE_TAG_RESTARTING,
+      title: managedUpdateRestartingTitle(buildName(update.current, t), t),
+      tag: t('settings.runnerUpdateTagRestarting'),
       body: !interruptedTurns
-        ? RUNNER_UPDATE_RESTARTING_BODY
-        : interruptedTurns === 1 ? RUNNER_UPDATE_RESTARTING_BODY_ONE : runnerUpdateRestartingBodyMany(interruptedTurns),
+        ? t('settings.runnerUpdateRestartingBody')
+        : interruptedTurns === 1 ? t('settings.runnerUpdateRestartingBodyOne') : runnerUpdateRestartingBodyMany(interruptedTurns, t),
     };
   }
   if (outcome && nowMs - outcome.at <= RUNNER_UPDATE_UPDATED_HOURS * 3_600_000 && outcome.at - nowMs <= 60_000) {
     return {
       phase: 'updated',
       tone: 'done',
-      title: managedUpdateUpdatedTitle(buildName(outcome.to)),
-      tag: MANAGED_UPDATE_TAG_UPDATED,
-      body: runnerUpdateUpdatedBody(runnerUpdateTook(outcome.tookSeconds), outcome.interruptedTurns),
+      title: managedUpdateUpdatedTitle(buildName(outcome.to, t), t),
+      tag: t('settings.managedUpdateTagUpdated'),
+      body: runnerUpdateUpdatedBody(runnerUpdateTook(outcome.tookSeconds, t), outcome.interruptedTurns, t),
     };
   }
   return null;
@@ -182,6 +177,7 @@ export function managedVersionLine(
   managed: ManagedRunner | null,
   version: string | null,
   outcome: ManagedUpdateOutcome | null,
+  t: TranslateFn = englishT,
 ): string | null {
   if (managed?.status.update?.running.version || isReleaseVersion(version)) return null;
   const reported = /^managed-([0-9a-f]{7,40})$/i.exec(version ?? '')?.[1];
@@ -191,7 +187,7 @@ export function managedVersionLine(
   const sha7 = buildSha7(sha);
   const built = running?.builtAt ?? (outcome && outcome.to.sha.startsWith(sha7) ? outcome.to.builtAt : undefined);
   const day = buildDay(built);
-  return day ? managedBuildLineBuilt(sha7, day) : managedBuildLine(sha7);
+  return day ? managedBuildLineBuilt(sha7, day, t) : managedBuildLine(sha7, t);
 }
 
 /** The confirmation's text for the turns a 409 listed. */
@@ -199,7 +195,7 @@ export interface ManagedBusy {
   turns: Array<{ id: string; title: string; running: string | null }>;
   backgroundJobs: number;
 }
-export function managedBusyOf(error: unknown, nowMs: number): ManagedBusy | null {
+export function managedBusyOf(error: unknown, nowMs: number, t: TranslateFn = englishT): ManagedBusy | null {
   if (!(error instanceof ApiError) || error.status !== 409 || error.code !== MANAGED_RUNNER_BUSY) return null;
   const body = error.body ?? {};
   const turns = Array.isArray(body.turns) ? (body.turns as ManagedRunnerBusyTurn[]) : [];
@@ -207,9 +203,9 @@ export function managedBusyOf(error: unknown, nowMs: number): ManagedBusy | null
     backgroundJobs: typeof body.backgroundJobs === 'number' ? body.backgroundJobs : 0,
     turns: turns.map((turn) => ({
       id: turn.sessionId,
-      title: turn.title?.trim() || RUNNER_UPDATE_UNTITLED_TURN,
+      title: turn.title?.trim() || t('settings.runnerUpdateUntitledTurn'),
       running: turn.startedAt && !Number.isNaN(Date.parse(turn.startedAt))
-        ? runnerUpdateTurnRunning(runnerUpdateWaited(Math.max(0, Math.floor((nowMs - Date.parse(turn.startedAt)) / 60_000))))
+        ? runnerUpdateTurnRunning(runnerUpdateWaited(Math.max(0, Math.floor((nowMs - Date.parse(turn.startedAt)) / 60_000)), t), t)
         : null,
     })),
   };
@@ -221,11 +217,11 @@ export function managedUpdateNow(interruptTurns: boolean): Promise<ManagedRunner
   return api<ManagedRunnerStatus>('/managed-runner/update-now', { method: 'POST', body });
 }
 
-export function managedUpdateNowBody(build: string, turns: number): string {
-  if (turns === 0) return managedUpdateNowBodyNone(build);
-  return turns === 1 ? managedUpdateNowBodyOne(build) : managedUpdateNowBodyMany(build);
+export function managedUpdateNowBody(build: string, turns: number, t: TranslateFn = englishT): string {
+  if (turns === 0) return managedUpdateNowBodyNone(build, t);
+  return turns === 1 ? managedUpdateNowBodyOne(build, t) : managedUpdateNowBodyMany(build, t);
 }
 /** The amber note below the turns: the jobs that stop, or just the services when none is counted. */
-export function managedUpdateNowJobsNote(jobs: number): string {
-  return jobs > 0 ? managedUpdateNowJobs(jobs, jobs === 1 ? 'background job' : 'background jobs') : MANAGED_UPDATE_NOW_SERVICES;
+export function managedUpdateNowJobsNote(jobs: number, t: TranslateFn = englishT): string {
+  return jobs > 0 ? managedUpdateNowJobs(jobs, jobs === 1 ? t('sessions.consoleManagedJob') : t('sessions.consoleManagedJobs'), t) : t('settings.managedUpdateNowServices');
 }

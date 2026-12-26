@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useReducer, type ReactNode } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { sessionScheduleCardsQuery } from '../lib/schedules';
-import type { SchedulePageChatResponse } from '@orbit/shared';
+import { sessionScheduleCardsQuery, viewerTimezone } from '../lib/schedules';
+import { SCHEDULE_COPY, schedulePageChatOpening, type SchedulePageChatResponse } from '@orbit/shared';
 import { useChatHost } from './ChatHost';
 import type { ChatOrigin } from './WikiChatPanel';
 import { meQuery, runnersQuery, sessionsQuery, workspacesQuery } from '../lib/queries';
 import { WIKI_CHAT_NO_ATTACHMENTS, sendChatTurn, wikiChatAttach, type WikiChatSchedule } from '../lib/wikiChat';
 import type { ScheduleChatHost } from '../lib/scheduleChatHost';
+import { useLocale } from '../lib/locale';
 import {
   SCHEDULED_CHAT_CHOOSE_WORKSPACE,
   SCHEDULED_CHAT_HISTORY,
@@ -55,6 +56,7 @@ export function useScheduledChatPanel({
   onChanged: (scheduleId: string) => void;
 }) {
   const qc = useQueryClient();
+  const { t, resolved } = useLocale();
   const me = useQuery(meQuery());
   const sessions = useQuery(sessionsQuery());
   const workspaces = useQuery(workspacesQuery());
@@ -73,8 +75,8 @@ export function useScheduledChatPanel({
 
   const ready = sessions.data !== undefined && workspaces.data !== undefined;
   const listData = useMemo(
-    () => (ready ? scheduledChatHostList(sessions.data ?? [], defaultWorkspace) : undefined),
-    [ready, sessions.data, defaultWorkspace],
+    () => (ready ? scheduledChatHostList(sessions.data ?? [], defaultWorkspace, t) : undefined),
+    [ready, sessions.data, defaultWorkspace, t],
   );
   // The account's open chat as the opening last read it, when it has been read; else the newest open one listed.
   const toOpen = useMemo(
@@ -117,20 +119,27 @@ export function useScheduledChatPanel({
   useEffect(() => {
     dispatch({ type: 'schedule', schedule: selectedId ? { id: selectedId, title: selectedTitle } : null });
   }, [selectedId, selectedTitle]);
-  const words = opening.data?.opening;
+  // The server words the opening in English beside the facts it is about; another language words those facts here.
+  const said = opening.data?.opening;
+  const words = useMemo(
+    () => said && resolved !== 'en' ? schedulePageChatOpening({ counts: said.counts, next: said.next, now: new Date(), viewerTimezone: viewerTimezone() }, t) : said,
+    [said, resolved, t],
+  );
   const origin = useMemo<ChatOrigin>(
     () => ({
       copy: {
-        history: SCHEDULED_CHAT_HISTORY,
-        noHistory: SCHEDULED_CHAT_NO_HISTORY,
+        history: t(SCHEDULED_CHAT_HISTORY),
+        noHistory: t(SCHEDULED_CHAT_NO_HISTORY),
         // Orbit's opening (§4.1): the counts and the next run, then the examples, then what applies at once.
-        emptyHint: words ? [words.summary, words.nextText].filter(Boolean).join(' ') : '',
+        emptyHint: words
+          ? words.nextText ? t(SCHEDULE_COPY.sentences, { first: words.summary, second: words.nextText }) : words.summary
+          : '',
         emptyNote: words?.examplesLead ?? '',
         examples: words?.examples,
         closing: words?.closing,
-        placeholder: SCHEDULED_CHAT_PLACEHOLDER,
-        noWorkspace: SCHEDULED_CHAT_NO_WORKSPACE,
-        chooseWorkspace: SCHEDULED_CHAT_CHOOSE_WORKSPACE,
+        placeholder: t(SCHEDULED_CHAT_PLACEHOLDER),
+        noWorkspace: t(SCHEDULED_CHAT_NO_WORKSPACE),
+        chooseWorkspace: t(SCHEDULED_CHAT_CHOOSE_WORKSPACE),
       },
       listKey: ['schedules', 'chat'],
       create: async (body) => {
@@ -141,9 +150,9 @@ export function useScheduledChatPanel({
       turnContext: (sent) => scheduledChatContext(workspaceFilter, sent),
       schedules: { host: scheduleHost, changed: onChanged },
       choices,
-      history: (q) => scheduledChatHistoryQuery(qc, q),
+      history: (q) => scheduledChatHistoryQuery(qc, q, t),
     }),
-    [words, choices, workspaceFilter, qc, scheduleHost, onChanged],
+    [words, choices, workspaceFilter, qc, scheduleHost, onChanged, t],
   );
 
   /**
@@ -154,7 +163,7 @@ export function useScheduledChatPanel({
   const sendIntoChat = async (text: string): Promise<void> => {
     const open = host.shownChat;
     if (!open) {
-      if (!defaultWorkspace) throw new Error(SCHEDULED_CHAT_NO_WORKSPACE);
+      if (!defaultWorkspace) throw new Error(t(SCHEDULED_CHAT_NO_WORKSPACE));
       const created = await createScheduledChat({ workspaceId: defaultWorkspace.id, content: text });
       void qc.invalidateQueries({ queryKey: ['sessions'] });
       host.openChat(created.sessionId);

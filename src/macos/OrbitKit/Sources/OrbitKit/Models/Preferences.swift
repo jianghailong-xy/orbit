@@ -9,6 +9,9 @@ import Foundation
 
 public struct UserPreferences: Codable, Equatable, Sendable {
     public let theme: String?                  // "system" | "light" | "dark"
+    /// Settings › Appearance (`uiLanguage`, docs/design/language-switching.md): "system" | "en" | "zh-Hans".
+    /// Independent of Session Translation (`translationLanguage` / `translationAgentLanguage`). Absent means "system".
+    public let uiLanguage: String?
     public let defaultModel: String?
     public let defaultPermissionMode: String?
     /// Account-wide default reasoning effort for a new session (last-picked-wins). "" = model
@@ -73,6 +76,8 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     /// `betaUpdatesOn`. Tolerant like the switches above.
     public let acceptBetaUpdates: Bool?
 
+    /// Resolved account UI language preference (`.system` when absent or unknown).
+    public var uiLanguagePreference: UiLanguagePreference { UiLanguagePreference(stored: uiLanguage) }
     /// Whether smart model selection is on for this account — on unless explicitly turned off.
     public var smartModelSelection: Bool { modelRouting != false }
     /// Whether suggested replies are on for this account — on unless explicitly turned off.
@@ -90,7 +95,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case theme, defaultModel, defaultPermissionMode, defaultEffort
+        case theme, uiLanguage, defaultModel, defaultPermissionMode, defaultEffort
         case enableOrchestration, notifySessionFinished, notifyAgentMessage, modelRouting, promptSuggestions
         case recaps, translationEnabled, translationLanguage, translationAgentLanguage, translationBilingual, subagentBlockedProviders, promptOptimizer, optimizeFor, sandboxesEnabled, cardFreeTaskCreates
         case relaxBlockedPins
@@ -100,6 +105,7 @@ public struct UserPreferences: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         theme = try c.decodeIfPresent(String.self, forKey: .theme)
+        uiLanguage = (try? c.decodeIfPresent(String.self, forKey: .uiLanguage)) ?? nil
         defaultModel = try c.decodeIfPresent(String.self, forKey: .defaultModel)
         defaultPermissionMode = try c.decodeIfPresent(String.self, forKey: .defaultPermissionMode)
         defaultEffort = try c.decodeIfPresent(String.self, forKey: .defaultEffort)
@@ -128,11 +134,12 @@ public struct UserPreferences: Codable, Equatable, Sendable {
 public enum OptimizeFor: String, CaseIterable, Identifiable, Sendable {
     case cost, balance, intelligence
     public var id: String { rawValue }
-    public var label: String {
+    public var label: String { label(l10n: OrbitL10n(.en)) }
+    public func label(l10n: OrbitL10n) -> String {
         switch self {
-        case .cost: return "Cost"
-        case .balance: return "Balance"
-        case .intelligence: return "Intelligence"
+        case .cost: return l10n.t(OrbitL10n.Settings.optimizeCost)
+        case .balance: return l10n.t(OrbitL10n.Settings.optimizeBalance)
+        case .intelligence: return l10n.t(OrbitL10n.Settings.optimizeIntelligence)
         }
     }
     /// An absent or unknown value reads as Balance, the server's default.
@@ -143,6 +150,8 @@ public enum OptimizeFor: String, CaseIterable, Identifiable, Sendable {
 /// `encodeIfPresent`), matching the server's shallow-merge "keep omitted".
 public struct UpdatePreferencesRequest: Encodable, Sendable {
     public var theme: String?
+    /// Settings › Appearance (`uiLanguage`): "system" | "en" | "zh-Hans".
+    public var uiLanguage: String?
     public var defaultModel: String?
     public var defaultPermissionMode: String?
     public var defaultEffort: String?
@@ -170,7 +179,7 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
     public var cardFreeTaskCreates: Int?
     /// Settings › General › Updates' Beta updates switch.
     public var acceptBetaUpdates: Bool?
-    public init(theme: String? = nil, defaultModel: String? = nil,
+    public init(theme: String? = nil, uiLanguage: String? = nil, defaultModel: String? = nil,
                 defaultPermissionMode: String? = nil,
                 defaultEffort: String? = nil, enableOrchestration: Bool? = nil,
                 notifySessionFinished: Bool? = nil, notifyAgentMessage: Bool? = nil,
@@ -188,6 +197,7 @@ public struct UpdatePreferencesRequest: Encodable, Sendable {
         self.sandboxesEnabled = sandboxesEnabled
         self.cardFreeTaskCreates = cardFreeTaskCreates
         self.theme = theme
+        self.uiLanguage = uiLanguage
         self.defaultModel = defaultModel
         self.defaultPermissionMode = defaultPermissionMode
         self.defaultEffort = defaultEffort

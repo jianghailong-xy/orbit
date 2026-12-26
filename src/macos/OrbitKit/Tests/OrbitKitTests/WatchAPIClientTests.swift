@@ -156,7 +156,7 @@ final class WatchAPIClientTests: XCTestCase {
                                                                   ttlSeconds: 1, idempotencyKey: "k1"))
             XCTFail("a refused Follow has to throw")
         } catch {
-            XCTAssertEqual(WatchProjection.failureMessage(error, verb: "follow"),
+            XCTAssertEqual(WatchProjection.followFailed(error),
                            "Couldn't follow the watch — ttlSeconds is between 60 and 2592000.")
         }
     }

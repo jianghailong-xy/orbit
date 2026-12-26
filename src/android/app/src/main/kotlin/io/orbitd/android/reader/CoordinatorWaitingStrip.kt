@@ -19,6 +19,12 @@ import io.orbitd.android.core.cards.number
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.objects
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.ProjectAttention
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
@@ -29,55 +35,43 @@ import java.time.Instant
 /**
  * Copy for the pinned recovery & waiting-items strip above the composer when a project's
  * coordinator is unavailable (`FAILED` with no auto-retry armed, or paused for `COORDINATOR_ENDED`).
- * Matches web `COORDINATOR_WAITING_COPY` (`CoordinatorWaitingStrip.tsx`) verbatim.
+ * The web's words (`CoordinatorWaitingStrip.tsx`), from the same catalog keys.
  */
-internal object CoordinatorWaitingCopy {
-    fun failedTitle(count: Int, hasEvidence: Boolean): String {
-        if (count <= 0) return "Coordinator failed"
-        val noun = if (hasEvidence) (if (count == 1) "item" else "items") else (if (count == 1) "exception" else "exceptions")
-        return "$count $noun waiting for this coordinator"
-    }
+internal class CoordinatorWaitingCopy(private val l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) {
+    private fun counted(key: String, count: Int) = l10n.t(key, mapOf("count" to count))
 
-    fun failedHint(count: Int): String = when {
-        count <= 0 -> "Resume this coordinator to continue the project, or start a fresh coordinator."
-        count == 1 -> "Held until this coordinator runs again — resuming delivers it automatically, or start a fresh coordinator."
-        else -> "Held until this coordinator runs again — resuming delivers them automatically, or start a fresh coordinator."
-    }
+    fun failedTitle(count: Int, hasEvidence: Boolean): String = if (count <= 0) l10n.t(Sessions.projectCoordinatorFailed)
+        else counted(if (hasEvidence) Projects.coordWaitItems else Projects.coordWaitExceptions, count)
+    fun failedHint(count: Int): String =
+        if (count <= 0) l10n.t(Projects.coordWaitResumeHint) else counted(Projects.coordWaitHeldHint, count)
+    fun endedTitle(count: Int): String =
+        if (count <= 0) l10n.t(Projects.coordWaitPaused) else counted(Projects.coordWaitPausedItems, count)
+    fun endedHint(count: Int): String =
+        if (count <= 0) l10n.t(Projects.coordWaitResumeHint) else counted(Projects.coordWaitDeliverHint, count)
 
-    fun endedTitle(count: Int): String = if (count <= 0) {
-        "Project paused — coordinator ended"
-    } else {
-        "Project paused — coordinator ended · $count ${if (count == 1) "item" else "items"} waiting"
-    }
+    val resumeCoordinator get() = l10n.t(Projects.coordWaitResume)
+    val resumingCoordinator get() = l10n.t(Sessions.consoleMergeResuming)
+    val startNewCoordinator get() = l10n.t(Sessions.composerNewCoordinator)
+    val startingCoordinator get() = l10n.t(Projects.projectChangeStarting)
+    val replaceConfirmText get() = l10n.t(Projects.coordWaitReplaceConfirm)
+    val replaceConfirmAction get() = l10n.t(Projects.coordWaitReplaceGo)
+    val cancel get() = l10n.t(Common.cancel)
+    val show get() = l10n.t(Projects.landingReviewShow)
+    val hide get() = l10n.t(Projects.landingReviewHide)
+    val taskLink get() = l10n.t(Projects.coordWaitTask)
+    fun evidenceTitle(title: String, revision: String): String =
+        l10n.t(Projects.coordWaitEvidenceTitle, mapOf("title" to title, "revision" to revision))
 
-    fun endedHint(count: Int): String = when {
-        count <= 0 -> "Resume this coordinator to continue the project, or start a fresh coordinator."
-        count == 1 -> "Resume this coordinator to deliver it, or start a fresh coordinator."
-        else -> "Resume this coordinator to deliver them, or start a fresh coordinator."
-    }
-
-    const val resumeCoordinator = "Resume coordinator"
-    const val resumingCoordinator = "Resuming…"
-    const val startNewCoordinator = "Start a new coordinator"
-    const val startingCoordinator = "Starting…"
-    const val replaceConfirmText = "Complete this failed conversation and open a fresh coordinator with the project's state digest?"
-    const val replaceConfirmAction = "Complete and start new"
-    const val cancel = "Cancel"
-    const val show = "Show"
-    const val hide = "Hide"
-    const val taskLink = "Task ↗"
-    fun evidenceTitle(title: String, revision: String): String = "$title (rev $revision)"
-
-    fun kindLabel(kind: String?): String = when (kind) {
-        "TASK_FAILED" -> "Task failed"
-        "INTEGRATION_CONFLICT" -> "Merge conflict"
-        "INTEGRATION_CHECK_FAILED" -> "Check failed"
-        "INTEGRATION_ERROR" -> "Landing error"
-        "DELIVERY_REVIEW" -> "Delivery review"
-        "LANDING_UNOBSERVED" -> "Landing check"
-        "EVIDENCE_UNDECIDED", "EVIDENCE" -> "Evidence waiting"
-        else -> "Exception"
-    }
+    fun kindLabel(kind: String?): String = l10n.t(when (kind) {
+        "TASK_FAILED" -> Projects.projectItemTaskFailed
+        "INTEGRATION_CONFLICT" -> Projects.projectBlockerMergeConflict
+        "INTEGRATION_CHECK_FAILED" -> Projects.landingFixCheckFailed
+        "INTEGRATION_ERROR" -> Projects.landingTaskError
+        "DELIVERY_REVIEW" -> Projects.projectKindDeliveryReview
+        "LANDING_UNOBSERVED" -> Projects.landingCheckLabel
+        "EVIDENCE_UNDECIDED", "EVIDENCE" -> Projects.coordWaitEvidence
+        else -> Projects.coordWaitException
+    })
 }
 
 internal enum class CoordinatorWaitingMode { FAILED, ENDED }
@@ -114,14 +108,16 @@ internal object CoordinatorWaitingLogic {
         openItems: JsonObject?,
         evidenceDecisions: JsonObject?,
         now: Instant = Instant.now(),
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN),
     ): List<CoordinatorWaitingEntry> {
+        val copy = CoordinatorWaitingCopy(l10n)
         val list = mutableListOf<CoordinatorWaitingEntry>()
         for (row in openItems?.objects("withCoordinator").orEmpty()) {
             val itemId = row.text("itemId") ?: continue
             val kind = row.text("kind")
             list += CoordinatorWaitingEntry(
                 key = "item:$itemId",
-                kindLabel = CoordinatorWaitingCopy.kindLabel(kind),
+                kindLabel = copy.kindLabel(kind),
                 title = row.text("title").orEmpty(),
                 waitingSince = row.text("waitingSince"),
                 taskId = row.text("taskId"),
@@ -136,8 +132,8 @@ internal object CoordinatorWaitingLogic {
             }
             list += CoordinatorWaitingEntry(
                 key = "evidence:$taskId:$rev",
-                kindLabel = CoordinatorWaitingCopy.kindLabel("EVIDENCE"),
-                title = CoordinatorWaitingCopy.evidenceTitle(row.text("title").orEmpty(), rev),
+                kindLabel = copy.kindLabel("EVIDENCE"),
+                title = copy.evidenceTitle(row.text("title").orEmpty(), rev),
                 waitingSince = since,
                 taskId = taskId,
                 isEvidence = true,
@@ -170,6 +166,8 @@ internal fun CoordinatorWaitingStrip(
     var expanded by remember(sessionKey, mode) { mutableStateOf(true) }
     var confirmingReplace by remember(sessionKey, mode) { mutableStateOf(false) }
     val semantic = LocalOrbitColors.current
+    val l10n = LocalOrbitL10n.current
+    val copy = remember(l10n) { CoordinatorWaitingCopy(l10n) }
     val isEnded = mode == CoordinatorWaitingMode.ENDED
     val hasEntries = entries.isNotEmpty()
     val busy = resumingCoordinator || startingCoordinator
@@ -178,14 +176,14 @@ internal fun CoordinatorWaitingStrip(
     val titleColor = if (isEnded) semantic.needsYou else MaterialTheme.colorScheme.onSurface
     val hasEvidence = entries.any { it.isEvidence }
     val title = if (isEnded) {
-        CoordinatorWaitingCopy.endedTitle(entries.size)
+        copy.endedTitle(entries.size)
     } else {
-        CoordinatorWaitingCopy.failedTitle(entries.size, hasEvidence)
+        copy.failedTitle(entries.size, hasEvidence)
     }
     val hint = if (isEnded) {
-        CoordinatorWaitingCopy.endedHint(entries.size)
+        copy.endedHint(entries.size)
     } else {
-        CoordinatorWaitingCopy.failedHint(entries.size)
+        copy.failedHint(entries.size)
     }
 
     Surface(
@@ -221,7 +219,7 @@ internal fun CoordinatorWaitingStrip(
                 )
                 if (hasEntries) {
                     Text(
-                        if (expanded) "${CoordinatorWaitingCopy.hide} ▴" else "${CoordinatorWaitingCopy.show} ▾",
+                        if (expanded) "${copy.hide} ▴" else "${copy.show} ▾",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -273,7 +271,7 @@ internal fun CoordinatorWaitingStrip(
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    ProjectAttention.elapsedLabel(entry.waitingSince, now)?.let { age ->
+                                    ProjectAttention.elapsedLabel(entry.waitingSince, now, l10n)?.let { age ->
                                         Text(
                                             age,
                                             style = MaterialTheme.typography.labelSmall,
@@ -282,7 +280,7 @@ internal fun CoordinatorWaitingStrip(
                                     }
                                     entry.taskId?.let { tid ->
                                         Text(
-                                            CoordinatorWaitingCopy.taskLink,
+                                            copy.taskLink,
                                             modifier = Modifier.clickable(role = Role.Button) { onOpenTask(tid) },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary,
@@ -305,7 +303,7 @@ internal fun CoordinatorWaitingStrip(
                                 verticalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
                                 Text(
-                                    CoordinatorWaitingCopy.replaceConfirmText,
+                                    copy.replaceConfirmText,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -323,7 +321,7 @@ internal fun CoordinatorWaitingStrip(
                                         modifier = Modifier.height(32.dp),
                                     ) {
                                         Text(
-                                            if (startingCoordinator) CoordinatorWaitingCopy.startingCoordinator else CoordinatorWaitingCopy.replaceConfirmAction,
+                                            if (startingCoordinator) copy.startingCoordinator else copy.replaceConfirmAction,
                                             style = MaterialTheme.typography.labelMedium,
                                         )
                                     }
@@ -333,7 +331,7 @@ internal fun CoordinatorWaitingStrip(
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                         modifier = Modifier.height(32.dp),
                                     ) {
-                                        Text(CoordinatorWaitingCopy.cancel, style = MaterialTheme.typography.labelMedium)
+                                        Text(copy.cancel, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }
@@ -351,7 +349,7 @@ internal fun CoordinatorWaitingStrip(
                                     modifier = Modifier.height(32.dp),
                                 ) {
                                     Text(
-                                        if (resumingCoordinator) CoordinatorWaitingCopy.resumingCoordinator else CoordinatorWaitingCopy.resumeCoordinator,
+                                        if (resumingCoordinator) copy.resumingCoordinator else copy.resumeCoordinator,
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                 }
@@ -366,7 +364,7 @@ internal fun CoordinatorWaitingStrip(
                                     modifier = Modifier.height(32.dp),
                                 ) {
                                     Text(
-                                        if (startingCoordinator) CoordinatorWaitingCopy.startingCoordinator else CoordinatorWaitingCopy.startNewCoordinator,
+                                        if (startingCoordinator) copy.startingCoordinator else copy.startNewCoordinator,
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                 }

@@ -1,3 +1,5 @@
+import { t } from './i18n/generated/en.js';
+
 // The help center's article library (docs/help, design: docs/mocks/help-center board 03 "how it reaches clients"):
 // the categories, an article's front matter, and the answers of the apiserver's three help doors —
 // GET /api/help, GET /api/help/articles/:slug and GET /api/help/search?q=. The library ships with the apiserver,
@@ -31,7 +33,7 @@ export type HelpPlatform = (typeof HELP_PLATFORMS)[number];
  */
 export const HELP_LANGUAGES = [
   { code: 'en', name: 'English' },
-  { code: 'zh-Hans', name: '中文' },
+  { code: 'zh-Hans', name: '简体中文' },
 ] as const;
 export type HelpLanguage = (typeof HELP_LANGUAGES)[number]['code'];
 
@@ -152,9 +154,13 @@ export interface GuideFailure {
   failureKind: keyof typeof ERROR_ARTICLE | import('./runFailureKind').RunFailureKind | null;
 }
 
-export function guideObjectLabel(failure: GuideFailure): string {
-  const kind = failure.objectKind;
-  return kind[0].toUpperCase() + kind.slice(1) + (failure.objectId ? ' · ' + failure.objectId : '');
+export function guideObjectLabel(failure: GuideFailure, translate = t): string {
+  const keys = {
+    session: 'common.guideObjectSession', machine: 'common.guideObjectMachine', engine: 'common.guideObjectEngine',
+    account: 'common.guideObjectAccount', candidate: 'common.guideObjectCandidate', token: 'common.guideObjectToken',
+    enrollment: 'common.guideObjectEnrollment',
+  } as const;
+  return translate(keys[failure.objectKind]) + (failure.objectId ? ' · ' + failure.objectId : '');
 }
 
 /** POST /api/help/ask: the first question, and the page it was asked from. */

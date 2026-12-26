@@ -23,18 +23,10 @@ import {
   wikiSpaceQuery,
   wikiTimelineQuery,
 } from '../lib/queries';
-import { WIKI_ACTIVITY_DOCS, WIKI_CHAT_PARAM, wikiChatActionLabel, wikiChatCardOf, wikiChatToOpen } from '../lib/wikiChat';
+import { WIKI_CHAT_PARAM, wikiChatActionLabel, wikiChatCardOf, wikiChatToOpen } from '../lib/wikiChat';
 import { wikiDocSectionPath } from '../lib/wikiDocs';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import {
-  WIKI_ACTIVITY,
-  WIKI_ALL_DECISIONS,
-  WIKI_NO_CHANGES,
-  WIKI_NO_DECISIONS,
-  WIKI_RECENT_DECISIONS,
-  WIKI_RECENT_DECISIONS_HINT,
-  WIKI_RECENTLY_CHANGED,
-  WIKI_TITLE,
   moveWikiSeen,
   readWikiSeenBefore,
   wikiActivityPath,
@@ -49,6 +41,8 @@ import {
 import { wikiRecentRows } from '../lib/wikiReviewMode';
 import { wikiProposalsBanner, wikiSpaceNames } from '../lib/wikiSpace';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * Activity (design §12.3.2, mocks 31 ② and 33 ④): what the Wiki home said besides its content — how the
@@ -122,13 +116,13 @@ export function WikiActivityPage({
       <div className="wk-crumb wk-crumb--back">
         <Link to={wikiSpacePath(space.slug)}>
           <ArrowLeftOutlined className="back" />
-          {WIKI_TITLE}
+          {currentTranslator().t('wiki.title')}
         </Link>
         <RightOutlined className="ic" />
-        <span>{WIKI_ACTIVITY}</span>
+        <span>{currentTranslator().t('wiki.activity')}</span>
       </div>
       <div className="wk-act-head">
-        <h1 className="page-title">{WIKI_ACTIVITY}</h1>
+        <h1 className="page-title">{currentTranslator().t('wiki.activity')}</h1>
         <span className="wk-space-tag">{names.get(space.id) ?? space.title}</span>
       </div>
       {status}
@@ -149,23 +143,23 @@ export function WikiActivityPage({
         <WikiPlanCard space={space} />
         <WikiRunsCard space={space} />
         <WikiCard
-          title={WIKI_RECENT_DECISIONS}
-          hint={WIKI_RECENT_DECISIONS_HINT}
+          title={currentTranslator().t('wiki.recentDecisions')}
+          hint={currentTranslator().t('wiki.recentDecisionsHint')}
           trailing={
             <Link className="wk-card-more" to={wikiTopicPath(space.slug, 'decisions')}>
-              {WIKI_ALL_DECISIONS}
+              {currentTranslator().t('wiki.allDecisions')}
             </Link>
           }
           className="wk-decisions-card"
         >
           {decisions.length === 0 ? (
-            <WikiEmpty>{WIKI_NO_DECISIONS}</WikiEmpty>
+            <WikiEmpty>{currentTranslator().t('wiki.noDecisions')}</WikiEmpty>
           ) : (
             <WikiDecisionRows decisions={decisions.slice(0, RECENT_DECISIONS)} entryById={entryById} spaceSlug={space.slug} />
           )}
         </WikiCard>
         <WikiCard
-          title={WIKI_RECENTLY_CHANGED}
+          title={currentTranslator().t('wiki.recentlyChanged')}
           hint={
             freshRows > 0 ? (
               <span className="wk-new-hint">
@@ -177,7 +171,7 @@ export function WikiActivityPage({
           className="wk-changed-card"
         >
           {rows.length === 0 ? (
-            <WikiEmpty>{WIKI_NO_CHANGES}</WikiEmpty>
+            <WikiEmpty>{currentTranslator().t('wiki.noChanges')}</WikiEmpty>
           ) : (
             <ol className="wk-tl">
               {rows.map((entry) =>
@@ -217,6 +211,7 @@ export function WikiActivityPage({
  * under it — or, in grey, the sections a follow job left for the next maintenance run.
  */
 function WikiDocChangeTimelineRow({ change, space, fresh }: { change: WikiDocChangeRow; space: WikiSpaceRow; fresh: boolean }) {
+  useLocale();
   const [open, setOpen] = useState(false);
   const line = wikiDocChangeLine(change);
   return (
@@ -224,7 +219,7 @@ function WikiDocChangeTimelineRow({ change, space, fresh }: { change: WikiDocCha
       <WikiDot tone={fresh ? 'blue' : 'muted'} />
       <div>
         <div className="wk-tl-h">
-          <b>{WIKI_ACTIVITY_DOCS}</b>
+          <b>{currentTranslator().t('wiki.chatActivityDocs')}</b>
           <span className="when">{relTime(change.at)}</span>
         </div>
         <div className="wk-tl-t">
@@ -261,6 +256,7 @@ function WikiDocChangeTimelineRow({ change, space, fresh }: { change: WikiDocCha
  * `data-waiting`, so this space's amber banners add up to its Activity badge.
  */
 function WikiChatWaitingBanner({ space }: { space: WikiSpaceRow }) {
+  useLocale();
   const chat = useWikiChat();
   const qc = useQueryClient();
   const chats = useQuery({ ...wikiChatsQuery(space.id), enabled: (space.chatWaiting ?? 0) > 0 });
@@ -301,6 +297,7 @@ function WikiChatWaitingBanner({ space }: { space: WikiSpaceRow }) {
  * waiting on the owner in this space (`wikiWaitingIn`), none at zero. Pressed on Activity.
  */
 export function WikiActivityButton({ spaceSlug, waiting, on }: { spaceSlug: string; waiting: number; on: boolean }) {
+  useLocale();
   const navigate = useNavigate();
   const phone = useMediaQuery(PHONE_QUERY);
   const badge = useId();
@@ -308,12 +305,12 @@ export function WikiActivityButton({ spaceSlug, waiting, on }: { spaceSlug: stri
     <Button
       className={`wk-activity-btn${on ? ' on' : ''}`}
       icon={<HistoryOutlined />}
-      aria-label={WIKI_ACTIVITY}
+      aria-label={currentTranslator().t('wiki.activity')}
       aria-current={on ? 'page' : undefined}
       aria-describedby={waiting > 0 ? badge : undefined}
       onClick={() => navigate(wikiActivityPath(spaceSlug))}
     >
-      {phone ? null : WIKI_ACTIVITY}
+      {phone ? null : currentTranslator().t('wiki.activity')}
       {waiting > 0 && (
         <Tooltip content={wikiWaitingOnYou(waiting)} side="bottom" align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span id={badge} className="tp-rail-badge needs-you" aria-label={wikiWaitingOnYou(waiting)}>

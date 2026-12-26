@@ -10,6 +10,7 @@ import OrbitKit
 /// - Switches from 1 column to 2 columns when the main column reaches 1100pt, with Principles and Setup spanning full width.
 /// - Document leads are rendered as plain text (`WikiArticleLogic.plainWords`), stripping raw markdown backticks and bold markers.
 struct MacWikiHomePage: View {
+    @Environment(\.l10n) private var l10n
     let principles: [WikiEntry]
     let line: String?
     let documents: WikiLogic.HomeDocuments
@@ -66,7 +67,7 @@ struct MacWikiHomePage: View {
                 .font(.orbitNote)
                 .foregroundStyle(OrbitTokens.Palette.text2)
         } else {
-            Text("The documents are on their way")
+            Text(l10n.t(OrbitL10n.Wiki.docsOnTheirWay))
                 .font(.orbitNote)
                 .redacted(reason: .placeholder)
                 .accessibilityHidden(true)
@@ -80,16 +81,16 @@ struct MacWikiHomePage: View {
         return MacWikiCard {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center, spacing: 8) {
-                    Text(WikiCopy.principles)
+                    Text(WikiCopy.principles(l10n))
                         .font(.orbitCardTitle)
                         .foregroundStyle(OrbitTokens.Palette.text1)
                     Text("\(principles.count)")
                         .font(.orbitWikiCatNum)
                         .foregroundStyle(OrbitTokens.Palette.text3)
-                    WikiBadge(text: WikiCopy.trustLabel(.owner), tone: .owner)
+                    WikiBadge(text: WikiCopy.trustLabel(.owner, l10n: l10n), tone: .owner)
                     Spacer(minLength: 8)
                     if !allPrinciples && principles.count > WikiLogic.principlesShown {
-                        Button(WikiCopy.allPrinciples(principles.count)) { allPrinciples = true }
+                        Button(WikiCopy.allPrinciples(principles.count, l10n: l10n)) { allPrinciples = true }
                             .buttonStyle(MacWebButtonStyle(kind: .link, small: true))
                     }
                 }
@@ -165,7 +166,7 @@ struct MacWikiHomePage: View {
 
     private func categoryCard(_ category: WikiDocLogic.HomeCategory) -> some View {
         let open = unfolded.contains(category.key)
-        let foldedLabel = WikiDocLogic.notWrittenRow(category)
+        let foldedLabel = WikiDocLogic.notWrittenRow(category, l10n: l10n)
         return MacWikiCard {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 9) {
@@ -265,7 +266,7 @@ struct MacWikiHomePage: View {
                                             .font(.orbitListTitle.weight(.medium))
                                             .foregroundStyle(OrbitTokens.Palette.text3)
                                             .lineLimit(1)
-                                        Text(WikiDocCopy.notWrittenShort)
+                                        Text(WikiDocCopy.notWrittenShort(l10n))
                                             .font(.orbitNote)
                                             .foregroundStyle(OrbitTokens.Palette.text4)
                                     }
@@ -363,7 +364,7 @@ struct MacWikiHomePage: View {
                     ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))
                         .padding(.top, 4)
                     if let now = progress.now {
-                        (Text(WikiPlanCopy.writingNow) + Text(" ") + Text(now).bold())
+                        (Text(WikiPlanCopy.writingNow(l10n)) + Text(" ") + Text(now).bold())
                             .font(.orbitLabel)
                             .foregroundStyle(OrbitTokens.Palette.text2)
                     }
@@ -448,13 +449,13 @@ struct MacWikiHomePage: View {
     private var failureCard: some View {
         MacWikiCard {
             VStack(alignment: .leading, spacing: 8) {
-                Text("The wiki couldn't be loaded")
+                Text(l10n.t(OrbitL10n.Wiki.wikiLoadFailed))
                     .font(.orbitListTitle.weight(.semibold))
                     .foregroundStyle(OrbitTokens.Palette.text1)
-                Text("Check the connection, then try again.")
+                Text(l10n.t(OrbitL10n.Wiki.checkConnection))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(OrbitTokens.Palette.text2)
-                Button("Retry", action: actions.retry)
+                Button(l10n.t(OrbitL10n.Common.retry), action: actions.retry)
                     .buttonStyle(MacWebButtonStyle(kind: .bordered))
                     .padding(.top, 4)
             }

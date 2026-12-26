@@ -18,8 +18,15 @@ import {
   ownerLanguageTranslation,
   refusalReasonOf,
   sentToAgentLabel,
-  TRANSLATION_COPY as COPY,
+  translationCopy,
 } from '../lib/translation';
+import { useLocale } from '../lib/locale';
+
+/** The translation words in the UI language. */
+function useCopy() {
+  const { t } = useLocale();
+  return { COPY: useMemo(() => translationCopy(t), [t]), t };
+}
 
 /** What the open conversation can do about a translation, provided by WorkspaceView. `on` is the
  *  account's switch with the server able to translate: a reply streaming then is greyed (2A). */
@@ -136,6 +143,7 @@ export function UserTranslationFoot({
   originalHidden?: boolean;
   onHideOriginal?: () => void;
 }) {
+  const { COPY, t } = useCopy();
   const actions = useContext(TranslationCtx);
   switch (translation.state) {
     case 'TRANSLATING':
@@ -148,7 +156,7 @@ export function UserTranslationFoot({
       const cancelTurn = actions?.cancelTurn;
       return (
         <span className="chat-translate-foot is-error">
-          <span>{translationFailureSentence('message', translation.failureReason, translation.httpStatus)}</span>
+          <span>{translationFailureSentence('message', translation.failureReason, translation.httpStatus, t)}</span>
           <Sep />
           <FootAction label={COPY.retry} onPress={actions && turnId ? () => actions.retryTurn(turnId) : undefined} />
           <Sep />
@@ -170,7 +178,7 @@ export function UserTranslationFoot({
       if (actions?.bilingual) {
         return (
           <span className="chat-translate-foot is-hover">
-            {sentToAgentLabel(actions.agentLanguage ?? DEFAULT_AGENT_LANGUAGE)}
+            {sentToAgentLabel(actions.agentLanguage ?? DEFAULT_AGENT_LANGUAGE, t)}
             {onHideOriginal && (
               <>
                 <Sep />
@@ -210,9 +218,10 @@ export function UntranslatedDecisionFoot({
   failureReason?: TranslationFailureReason;
   httpStatus?: number;
 }) {
+  const { COPY, t } = useCopy();
   return (
     <span className="chat-translate-foot is-error approval-untranslated" role="alert">
-      <span>{translationFailureSentence('answer', failureReason, httpStatus)}</span>
+      <span>{translationFailureSentence('answer', failureReason, httpStatus, t)}</span>
       <Sep />
       <FootAction label={COPY.retry} onPress={onRetry} />
       <Sep />
@@ -249,6 +258,7 @@ export function ReplyTranslationFoot({
   originalHidden?: boolean;
   onHideOriginal?: () => void;
 }) {
+  const { COPY } = useCopy();
   const actions = useContext(TranslationCtx);
   if (translation?.failed) {
     return (
@@ -323,6 +333,7 @@ export function ReplyTranslationFoot({
  * body. The card is wholly one language or the other, never half.
  */
 export function CardTranslationFoot({ flipped, onFlip }: { flipped: boolean; onFlip: () => void }) {
+  const { COPY } = useCopy();
   return (
     <div className="chat-translate-foot is-card">
       <span>{flipped ? COPY.original : COPY.translated}</span>

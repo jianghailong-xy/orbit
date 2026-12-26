@@ -139,6 +139,7 @@ js() {
   node --test test/already-coordinating-eval.test.mjs || return 1
   local step
   for step in "${javascript_steps[@]}"; do npm run "$step" || return 1; done
+  node scripts/gen-i18n.mjs --check || return 1
   npm test -w @orbit/shared || return 1
   if [ "$fast" = 0 ]; then
     npm test -w @orbit/apiserver || return 1

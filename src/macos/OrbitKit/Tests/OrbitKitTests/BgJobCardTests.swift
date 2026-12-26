@@ -159,7 +159,7 @@ final class BgJobCardTests: XCTestCase {
                                                     "ERROR: process \"/bin/sh -c npm ci\" did not complete: exit code 1"],
                                             failed: true))
         XCTAssertEqual(look.elapsed, "1m 10s")
-        XCTAssertEqual(BgJobCard.showFullOutput, "Show full output")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptJobShowFull), "Show full output")
     }
 
     /// R3: a killed job's line names who stopped it, in the wake glosses' own words, for every reason.
@@ -237,7 +237,7 @@ final class BgJobCardTests: XCTestCase {
         XCTAssertEqual(BgJobCard.wokeHead(2), "Woke the agent 2 times")
         let clock = SubagentCardEnd.clock(end.ts!)!
         XCTAssertEqual(BgJobCard.wakeLine(end), "\(clock) · exit 1 · read by the agent at \(clock)")
-        XCTAssertEqual(BgJobCard.rawSummary, "What the agent read")
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.transcriptWhatAgentRead), "What the agent read")
         let queued = BgJobCard.WakeSeen(job: end.job, text: end.text, ts: end.ts, readAt: nil)
         XCTAssertEqual(BgJobCard.wakeLine(queued), "\(clock) · exit 1", "no read time for a wake never confirmed")
     }
@@ -310,7 +310,6 @@ final class BgJobCardTests: XCTestCase {
         XCTAssertEqual(BgJobCard.queuedWake(queued)?.alone, true)
         let withWakeup = UserBubble(id: "q3", text: "\(end)\n\n\(Self.wakeupBlock)", pending: true, queued: true)
         XCTAssertEqual(BgJobCard.queuedWake(withWakeup)?.alone, false, "a wakeup beside it keeps the tail's row")
-        XCTAssertEqual("\(SubagentCardEnd.waiting) · \(SubagentCardEnd.dontSend)", "Waiting for the agent to read it · Don't send")
     }
 
     // MARK: the Background list

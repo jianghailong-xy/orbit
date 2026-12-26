@@ -4,6 +4,7 @@ import type { CursorKeyRecheckAnswer } from '@orbit/shared';
 import { api } from '../api';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ago } from '../lib/runnerEngines';
+import { useLocale } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import { useNow } from './WatchParts';
 import './DeepSeekBalance.css';
@@ -15,6 +16,7 @@ import './DeepSeekBalance.css';
  * asked again (Check Again). A key Cursor accepted, or none has checked yet, says nothing.
  */
 export function CursorKeyCheckLine({ row }: { row: ProviderRow }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const message = useToast();
   const now = useNow(30_000);
@@ -23,18 +25,18 @@ export function CursorKeyCheckLine({ row }: { row: ProviderRow }) {
     onSuccess: (answer) => {
       void qc.invalidateQueries({ queryKey: PROVIDERS_LIST_KEY });
       // An answer kept on the key changes this line; one that could not be had says why here.
-      if (!answer.recorded) message.error("Couldn't check the key", answer.message);
+      if (!answer.recorded) message.error(t('projects.runnerKeyCheckFailed'), answer.message);
     },
-    onError: (e: Error) => message.error("Couldn't check the key", e.message),
+    onError: (e: Error) => message.error(t('projects.runnerKeyCheckFailed'), e.message),
   });
-  const when = row.keyCheckedAt ? ` · ${ago(row.keyCheckedAt, now)}` : '';
+  const when = row.keyCheckedAt ? ` · ${ago(row.keyCheckedAt, now, t)}` : '';
   if (row.keyCheckState === 'INVALID') {
     return (
       <div className="prov-runtime dsb-row">
         <div className="dsb-line fail">
-          Rejected by Cursor{when} <span className="dsb-sep">·</span>{' '}
+          {t('projects.runnerKeyRejected')}{when} <span className="dsb-sep">·</span>{' '}
           <Link className="re-link" to={`/settings/providers/keys/${row.id}`}>
-            Paste a new key
+            {t('projects.runnerKeyPasteNew')}
           </Link>
         </div>
       </div>
@@ -44,9 +46,9 @@ export function CursorKeyCheckLine({ row }: { row: ProviderRow }) {
     return (
       <div className="prov-runtime dsb-row">
         <div className="dsb-line fail">
-          Couldn’t reach Cursor to check this key{when} <span className="dsb-sep">·</span>{' '}
+          {t('projects.runnerKeyUnreachable')}{when} <span className="dsb-sep">·</span>{' '}
           <button type="button" className="re-link" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
-            {recheck.isPending ? 'Checking…' : 'Retry'}
+            {recheck.isPending ? t('projects.mergeRecoveryChecking') : t('common.retry')}
           </button>
         </div>
       </div>

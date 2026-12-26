@@ -206,6 +206,29 @@ final class SessionSettingsTests: XCTestCase {
                                                        accounts: nil, poolLogin: nil))
     }
 
+    /// The same panel in Simplified Chinese: its words, banner and hints come from the catalog.
+    @MainActor
+    func testThePanelSpeaksTheReadersLanguage() async {
+        let zh = OrbitL10n(.zhHans)
+        let words = SessionSettingsPanel.Words(zh)
+        XCTAssertEqual(SessionSettingsPanel.title, "Session Settings")
+        XCTAssertEqual(words.title, "会话设置")
+        XCTAssertEqual(words.turnOffTitle, "关闭公开链接？")
+        XCTAssertEqual(words.remove("X"), "移除 X")
+        XCTAssertEqual(SessionSettingsPanel.compactOptions(current: "default", l10n: zh).map(\.label),
+                       ["默认", "700K 个 token", "500K 个 token", "300K 个 token"])
+        XCTAssertEqual(SessionSettingsPanel.notifyLabel(.inherit, inherited: true, l10n: zh), "跟随设置（通知）")
+        XCTAssertEqual(SessionSettingsPanel.nameProblem("", l10n: zh), "请为变量命名。")
+        XCTAssertEqual(SessionSettingsPanel.restartBanner(pending: true, turnRunning: false, queued: nil, l10n: zh)?.button, "重启")
+        XCTAssertEqual(SessionSettingsPanel.workingDirectory(sessionID: "s", branch: nil, workspaceDir: "/w", machine: "HPC",
+                                                             l10n: zh)?.hint, "HPC 上工作区的文件夹")
+        let api = FakeSettingsAPI()
+        let model = SessionSettingsModel(sessionID: "s1", api: api)
+        await model.load()
+        XCTAssertEqual(model.banner(in: zh)?.title, "新的变量将在引擎重启后生效。")
+        XCTAssertNil(model.loadFailure(in: zh))
+    }
+
     // MARK: the model
 
     @MainActor

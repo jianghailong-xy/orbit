@@ -165,7 +165,7 @@ function samples(): Sample[] {
       error: 'No page in the browser has focus',
     }),
     sample(pb.BackgroundJobTailRequestSchema, {
-      requestId: 'req-3', sessionId: 'ses-1', jobId: 'bgj_0a0b0c0d0e0f', maxLines: 40, maxBytes: 8192,
+      requestId: 'req-3', sessionId: 'ses-1', jobId: 'bgj_0a0b0c0d0e0f', maxLines: 40, maxBytes: 8192, foldRepeats: true,
     }),
     sample(pb.BackgroundJobTailResponseSchema, {
       requestId: 'req-3',
@@ -178,6 +178,7 @@ function samples(): Sample[] {
       text: 'FAIL  src/app.test.ts\n',
       truncated: true,
       outputBytes: 40960n,
+      lineCounts: [3],
     }),
   ];
 

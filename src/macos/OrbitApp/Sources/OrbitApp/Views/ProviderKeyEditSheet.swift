@@ -63,6 +63,7 @@ struct ProviderKeyEditSheet: View {
     let key: ConfiguredProvider
     let actions: ProviderKeyEditActions
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     @State private var name: String
     @State private var apiKey = ""
     @State private var endpoint: String
@@ -94,26 +95,26 @@ struct ProviderKeyEditSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(ProviderKeyEdit.name, text: $name)
+                    TextField(ProviderKeyEdit.name(l10n), text: $name)
                         .keyFieldLabel()
                         #if os(iOS)
                         .textInputAutocapitalization(.words)
                         #endif
                 } header: {
-                    header(ProviderKeyEdit.name)
+                    header(ProviderKeyEdit.name(l10n))
                 }
                 Section {
-                    SecureField(ProviderKeyEdit.apiKeyPlaceholder, text: $apiKey)
+                    SecureField(ProviderKeyEdit.apiKeyPlaceholder(l10n), text: $apiKey)
                         .keyFieldLabel()
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         #endif
                         .autocorrectionDisabled()
                 } header: {
-                    header(ProviderKeyEdit.apiKeyLabel)
+                    header(ProviderKeyEdit.apiKeyLabel(l10n))
                 }
                 Section {
-                    TextField(ProviderKeyEdit.endpoint, text: $endpoint)
+                    TextField(ProviderKeyEdit.endpoint(l10n), text: $endpoint)
                         .keyFieldLabel()
                         #if os(iOS)
                         .keyboardType(.URL)
@@ -121,29 +122,29 @@ struct ProviderKeyEditSheet: View {
                         #endif
                         .autocorrectionDisabled()
                 } header: {
-                    header(ProviderKeyEdit.endpoint)
+                    header(ProviderKeyEdit.endpoint(l10n))
                 }
                 Section {
                     if key.models.count > 1 {
-                        Picker(ProviderKeyEdit.defaultModelLabel, selection: $defaultModel) {
+                        Picker(ProviderKeyEdit.defaultModelLabel(l10n), selection: $defaultModel) {
                             ForEach(key.models) { model in
                                 Text(model.label.isEmpty ? model.value : model.label).tag(Optional(model.value))
                             }
                         }
                     }
-                    Toggle(ProviderKeyEdit.on, isOn: $enabled)
+                    Toggle(ProviderKeyEdit.on(l10n), isOn: $enabled)
                     // A key that is off goes back on only once the key it holds passes a test (board ⑤).
                     if key.enabled == false && !enabled {
-                        Button(KeyFix.testAndEnable) { testAndEnable() }
+                        Button(l10n.t(OrbitL10n.Settings.providersTestAndEnable)) { testAndEnable() }
                             .disabled(testing || saving)
                     }
                 } footer: {
-                    if let note = DeepSeekBalance.turnOffNote(key) { Text(note) }
+                    if let note = DeepSeekBalance.turnOffNote(key, l10n: l10n) { Text(note) }
                 }
                 // Saving is allowed; starting a session on it is not (docs/mocks/provider-key-no-models ⑤).
                 if KeyNoModels.applies(to: key) {
                     Section {
-                        Text("⚠ " + KeyNoModels.editWarning)
+                        Text("⚠ " + l10n.t(OrbitL10n.Settings.providersNoModelsWarning))
                             #if os(macOS)
                             .foregroundStyle(OrbitTokens.Palette.warning)
                             #else
@@ -155,7 +156,7 @@ struct ProviderKeyEditSheet: View {
                     Section {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text(KeyFix.testing).foregroundStyle(.secondary)
+                            Text(l10n.t(OrbitL10n.Settings.providersTestingConnection)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -171,20 +172,20 @@ struct ProviderKeyEditSheet: View {
             #if os(macOS)
             .formStyle(.grouped)
             #endif
-            .navigationTitle(ProviderKeyEdit.title)
+            .navigationTitle(ProviderKeyEdit.title(l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(ProviderKeyEdit.cancel) { dismiss() }
+                    Button(ProviderKeyEdit.cancel(l10n)) { dismiss() }
                         .disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving || testing {
                         ProgressView()
                     } else {
-                        Button(ProviderKeyEdit.save) { submit() }
+                        Button(ProviderKeyEdit.save(l10n)) { submit() }
                             .disabled(!ProviderKeyEdit.canSave(from: key, name: name, apiKey: apiKey, endpoint: endpoint,
                                                                defaultModel: defaultModel, enabled: enabled))
                     }
@@ -207,7 +208,7 @@ struct ProviderKeyEditSheet: View {
     private func failurePanel(_ failed: TestFailure) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text(KeyFix.testFailed)
+                Text(l10n.t(OrbitL10n.Settings.providersTestFailed))
                     .fontWeight(.semibold)
                     #if os(macOS)
                     .foregroundStyle(OrbitTokens.Palette.error)
@@ -221,18 +222,18 @@ struct ProviderKeyEditSheet: View {
             Button {
                 fixWithAgent(failed)
             } label: {
-                Text(KeyFix.fixWithAgent)
+                Text(l10n.t(OrbitL10n.Settings.providersFixWithAgent))
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(saving)
-            Button(KeyFix.saveAnyway) { saveAnyway() }
+            Button(l10n.t(OrbitL10n.Settings.providersSaveAnyway)) { saveAnyway() }
                 .buttonStyle(.borderless)
                 .frame(maxWidth: .infinity)
                 .disabled(saving)
         } footer: {
-            Text(KeyFix.help)
+            Text(l10n.t(OrbitL10n.Settings.providersFixWithAgentHelp))
         }
     }
 

@@ -162,7 +162,7 @@ final class EvidenceFilesWiringTests: XCTestCase, WiringTestCase {
     /// A reader told nothing about a save that did not happen has been told it did.
     func testAFailedSaveSaysSo() throws {
         let views = try repoSource(Self.viewsPath)
-        XCTAssertEqual(views.components(separatedBy: ".alert(EvidenceFiles.downloadFailed, isPresented: $saveFailed)").count - 1, 2,
+        XCTAssertEqual(views.components(separatedBy: ".alert(EvidenceFiles.Words(l10n).downloadFailed, isPresented: $saveFailed)").count - 1, 2,
                        "the page and the viewer: a toast would float underneath both")
     }
 
@@ -213,7 +213,7 @@ final class EvidenceFilesWiringTests: XCTestCase, WiringTestCase {
         let views = try repoSource(Self.viewsPath)
         let caption = try section(views, from: "private var caption: some View {", to: "private var pinButton: some View {")
         XCTAssertLessThan(try offset(of: "if EvidenceFiles.canPin(live) { pinButton }", in: caption), try offset(of: "keep\n", in: caption))
-        XCTAssertTrue(caption.contains("EvidenceFiles.keep(live)"), "how long it stays, in the caption")
+        XCTAssertTrue(caption.contains("EvidenceFiles.keep(live, l10n: l10n)"), "how long it stays, in the caption")
     }
 
     /// A press goes through one door, and what it answers reaches the list a page and a viewer read.

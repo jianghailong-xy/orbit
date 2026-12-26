@@ -34,25 +34,39 @@ import Foundation
 
 extension StartProject {
 
+    /// The project page's words about the start, in one UI language, read from the shared catalog;
+    /// the static members below are the English ones.
+    public struct PageWords: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var notStarted: String { l10n.t(OrbitL10n.Projects.startNotStarted) }
+        public var rowAsked: String { l10n.t(OrbitL10n.Projects.startRowAsked) }
+        public var rowOwn: String { l10n.t(OrbitL10n.Projects.startRowOwn) }
+        public var rowNotAsked: String { l10n.t(OrbitL10n.Projects.startRowNotAsked) }
+    }
+
     /// The project page's status tag for a project nobody has started.
-    public static let notStarted = "Not started"
+    public static var notStarted: String { PageWords(OrbitL10n(.en)).notStarted }
     /// Who asked, leading the request's row under "Start this project?".
-    public static let rowAsked = "The coordinator asked"
+    public static var rowAsked: String { PageWords(OrbitL10n(.en)).rowAsked }
     /// The owner's own way to start a project nobody asked about — the same card, over the page.
-    public static let rowOwn = "Start…"
+    public static var rowOwn: String { PageWords(OrbitL10n(.en)).rowOwn }
     /// …said beside it: nobody is waiting on it, so it is quiet and counted in nothing.
-    public static let rowNotAsked = "not asked yet"
+    public static var rowNotAsked: String { PageWords(OrbitL10n(.en)).rowNotAsked }
 
     /// The request's row under its title: who asked, and what it suggests — "The coordinator asked
     /// · a project branch · at most 3 at a time". Directly into `main`: the main branch
     /// the start card opens with (`mainBranch(suggested:standing:)`), or — for a page holding no
     /// integration read — the one the request suggests.
-    public static func requestSummary(_ settings: ProjectStartSettings, main: String? = nil) -> String {
+    public static func requestSummary(_ settings: ProjectStartSettings, main: String? = nil,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let main = main ?? RunSettings.mainBranchName(settings.upstreamRef)
         return [
-            rowAsked,
-            settings.line.map { RunSettings.lineInSentence($0, main: main) } ?? StartProject.landsWhenCommits,
-            "at most \(settings.maxConcurrentTasks) at a time",
+            PageWords(l10n).rowAsked,
+            settings.line.map { RunSettings.lineInSentence($0, main: main, l10n: l10n) }
+                ?? l10n.t(OrbitL10n.Projects.startNoLine),
+            l10n.t(OrbitL10n.Projects.startRunAtMostAtATime, ["count": .number(settings.maxConcurrentTasks)]),
         ].joined(separator: " · ")
     }
 
@@ -132,8 +146,29 @@ extension StartProject {
 
 extension RunSettings {
 
+    /// How it runs' own words in one UI language, read from the shared catalog; the static members
+    /// below are the English ones.
+    public struct HowItRunsWords: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var appliesFromNextTask: String { l10n.t(OrbitL10n.Projects.startRunAppliesFromNextTask) }
+        public var save: String { l10n.t(OrbitL10n.Common.save) }
+        public var notSaved: String { l10n.t(OrbitL10n.Projects.startRunNotSaved) }
+        public var pause: String { l10n.t(OrbitL10n.Projects.startRunPause) }
+        public var resume: String { l10n.t(OrbitL10n.Projects.startRunResume) }
+        public var notPaused: String { l10n.t(OrbitL10n.Projects.startRunNotPaused) }
+        public var notResumed: String { l10n.t(OrbitL10n.Projects.startRunNotResumed) }
+        public var notLoaded: String { l10n.t(OrbitL10n.Projects.projectRunSettingsLoadFailed) }
+        public var lineDecidedAtStart: String { l10n.t(OrbitL10n.Projects.startRunLineDecidedAtStart) }
+        public var lineSuggested: String { l10n.t(OrbitL10n.Projects.startRunLineSuggested) }
+        public var guardrailName: String { l10n.t(OrbitL10n.Projects.projectGuardrailName) }
+        public var guardrailCommand: String { l10n.t(OrbitL10n.Projects.projectGuardrailCommand) }
+    }
+    private static let howItRunsEn = HowItRunsWords(OrbitL10n(.en))
+
     /// The block's head says when what it changes takes hold.
-    public static let appliesFromNextTask = "applies from the next task"
+    public static var appliesFromNextTask: String { howItRunsEn.appliesFromNextTask }
 
     /// The one-line summary How it runs opens with (web's `project-run-settings-summary`):
     /// where the work lands — "A project branch · project/34yca…", "Directly into main", "Not code" —
@@ -148,82 +183,92 @@ extension RunSettings {
     /// reads as the start card's sentence for it, or Not code for a project with no repository, as
     /// web's does.
     public static func summary(_ view: ProjectIntegrationView, projectID: String,
-                               maxConcurrentTasks: Int?) -> Summary {
+                               maxConcurrentTasks: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> Summary {
         let branch = view.line == .projectBranch && !(view.ref ?? "").isEmpty
             ? (view.ref ?? "") : (view.defaultProjectBranch ?? "project/\(projectID)")
-        let settings = ProjectStartSettings(line: view.line ?? .projectBranch, projectBranchName: branch,
-                                            upstreamRef: storedMainBranch(view) ?? defaultMainBranch,
-                                            maxConcurrentTasks: maxConcurrentTasks ?? 0)
-        let said = parts(settings)
-        func text(_ key: ProjectStartSettingKey) -> String { said.first { $0.key == key }?.text ?? "" }
+        // The same two texts `parts` says for the line and how many run at once, in `l10n`.
+        let line = view.line == .main
+            ? l10n.t(OrbitL10n.Projects.startRunLineMain, ["main": .text(storedMainBranch(view) ?? defaultMainBranch)])
+            : branch.isEmpty ? l10n.t(OrbitL10n.Projects.startRunLineProjectBranch) : shortBranch(branch)
         let title: String
         switch view.line {
-        case .main?: title = text(.line)
-        case .projectBranch?: title = "\(lineProjectBranch) · \(text(.line))"
-        default: title = (view.repository ?? "").isEmpty ? notCode : StartProject.landsWhenCommits
+        case .main?: title = line
+        case .projectBranch?: title = "\(l10n.t(OrbitL10n.Projects.startRunLineProjectBranch)) · \(line)"
+        default:
+            title = (view.repository ?? "").isEmpty ? l10n.t(OrbitL10n.Projects.startRunNotCode)
+                : l10n.t(OrbitL10n.Projects.startNoLine)
         }
-        return Summary(title: title, line: maxConcurrentTasks == nil ? "" : text(.maxConcurrentTasks))
+        return Summary(title: title, line: maxConcurrentTasks.map {
+            l10n.t(OrbitL10n.Projects.startRunCountAtATime, ["count": .number($0)])
+        } ?? "")
     }
     /// The merge check's editor saves what was typed.
-    public static let save = "Save"
+    public static var save: String { howItRunsEn.save }
     /// What a change the doors did not take says, over the door's own message.
-    public static let notSaved = "These settings were not saved"
-    public static let pause = "Pause project"
-    public static let pauseHint = "Stops new tasks, wake-ups and merges into main. Running tasks finish."
-    public static func pauseHint(_ main: String) -> String {
-        "Stops new tasks, wake-ups and merges into \(main). Running tasks finish."
+    public static var notSaved: String { howItRunsEn.notSaved }
+    public static var pause: String { howItRunsEn.pause }
+    public static var pauseHint: String { pauseHint(defaultMainBranch) }
+    public static func pauseHint(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunPauseHint, ["main": .text(main)])
     }
-    public static let resume = "Resume project"
-    public static let notPaused = "The project was not paused"
-    public static let notResumed = "The project was not resumed"
+    public static var resume: String { howItRunsEn.resume }
+    public static var notPaused: String { howItRunsEn.notPaused }
+    public static var notResumed: String { howItRunsEn.notResumed }
     /// Where the integration read failed, and the block has nothing to draw from.
-    public static let notLoaded = "How it runs could not be loaded"
+    public static var notLoaded: String { howItRunsEn.notLoaded }
 
     /// The integration row of a project nobody has started: where its tasks land is the start's to
     /// decide — "Tasks land on: decided when you start — the coordinator suggests a project branch".
-    public static let lineDecidedAtStart = "decided when you start"
-    public static let lineSuggested = "the coordinator suggests"
+    public static var lineDecidedAtStart: String { howItRunsEn.lineDecidedAtStart }
+    public static var lineSuggested: String { howItRunsEn.lineSuggested }
 
     /// A line as a sentence names it, mid-sentence: "a project branch", "directly into main" — into
     /// the project's main branch, `main`.
-    public static func lineInSentence(_ line: IntegrationLine, main: String = defaultMainBranch) -> String {
-        line == .main ? "directly into \(main)" : "a project branch"
+    public static func lineInSentence(_ line: IntegrationLine, main: String = defaultMainBranch,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        line == .main ? l10n.t(OrbitL10n.Projects.startRunLineInSentenceMain, ["main": .text(main)])
+            : l10n.t(OrbitL10n.Projects.startRunLineInSentenceBranch)
     }
 
     /// The whole of that row, with the coordinator's suggestion once it has asked — directly into the
     /// main branch the start card opens with, `main`.
-    public static func undecidedLine(suggested: IntegrationLine?, main: String = defaultMainBranch) -> String {
-        let decided = "\(tasksLandOn): \(lineDecidedAtStart)"
+    public static func undecidedLine(suggested: IntegrationLine?, main: String = defaultMainBranch,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = HowItRunsWords(l10n)
+        let decided = "\(l10n.t(OrbitL10n.Projects.startRunTasksLandOn)): \(words.lineDecidedAtStart)"
         guard let suggested, suggested != .unknown else { return decided }
-        return "\(decided) — \(lineSuggested) \(lineInSentence(suggested, main: main))"
+        return "\(decided) — \(words.lineSuggested) \(lineInSentence(suggested, main: main, l10n: l10n))"
     }
 
     /// Why Tasks land on is read-only: the line started integrating — `since` is "2h ago" — and
     /// moving it would orphan what already landed on it. Said under the line on a project with no
     /// Main branch row; one that has the row says `mainBranchLocked` under it instead.
-    public static func lineLocked(since: String?) -> String {
-        "This project started integrating\(since.map { " \($0)" } ?? ""), so the line it lands on can "
-            + "no longer change. Merge it into main, or give up the branch, to start another."
+    public static func lineLocked(since: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        since.map { l10n.t(OrbitL10n.Projects.startRunLineLockedSince, ["since": .text($0)]) }
+            ?? l10n.t(OrbitL10n.Projects.startRunLineLocked)
     }
 
     /// The same, said under Main branch: the line and its main branch lock together, and the branch
     /// it merges into is the project's own.
-    public static func mainBranchLocked(since: String?, main: String) -> String {
-        "This project started integrating\(since.map { " \($0)" } ?? ""), so the line it lands on and its "
-            + "main branch can no longer change. Merge it into \(main), or give up the branch, to start another."
+    public static func mainBranchLocked(since: String?, main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        since.map { l10n.t(OrbitL10n.Projects.startRunMainBranchLockedSince, ["since": .text($0), "main": .text(main)]) }
+            ?? l10n.t(OrbitL10n.Projects.startRunMainBranchLocked, ["main": .text(main)])
     }
 
     /// What a paused project says before what pausing does: since when — "Paused 2h ago."
-    public static func pausedSince(_ since: String) -> String {
-        "Paused \(since)."
+    public static func pausedSince(_ since: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startRunPausedSince, ["since": .text(since)])
     }
 
     /// The sentence under Pause project / Resume project: since when it is paused, then what a pause
     /// does — or only what it does, for a project that is running. Pausing stops merges into the main
     /// branch the project stands on, `main`.
-    public static func pauseFootnote(pausedAt: String?, now: Date, main: String = defaultMainBranch) -> String {
-        guard let pausedAt, let since = RelativeTime.ago(pausedAt, now: now) else { return pauseHint(main) }
-        return "\(pausedSince(since)) \(pauseHint(main))"
+    public static func pauseFootnote(pausedAt: String?, now: Date, main: String = defaultMainBranch,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let pausedAt, let since = RelativeTime.ago(pausedAt, now: now).map(l10n.agoWords) else {
+            return pauseHint(main, l10n: l10n)
+        }
+        return "\(pausedSince(since, l10n: l10n)) \(pauseHint(main, l10n: l10n))"
     }
 
     /// Whether How it runs is drawn: once the project is started — and for a read that does not say,
@@ -272,7 +317,8 @@ extension RunSettings {
     /// itself. Web's `MainBranchSelect`: one list for the start card and How it runs, so the two
     /// cannot offer different branches.
     public static func branchChoices(branches: ProjectBranchCandidates?, remembered: String?,
-                                     current: String, query: String) -> [BranchChoice] {
+                                     current: String, query: String,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> [BranchChoice] {
         var names: [String] = []
         for name in (branches?.names ?? []) + [remembered ?? "", current] where !name.isEmpty && !names.contains(name) {
             names.append(name)
@@ -283,31 +329,36 @@ extension RunSettings {
             BranchChoice(name: $0, label: $0, lastChosen: $0 == remembered, current: $0 == current)
         }
         if !typed.isEmpty, !names.contains(typed), takesBranchName(typed) {
-            choices.append(BranchChoice(name: typed, label: useBranch(typed), lastChosen: false, current: false))
+            choices.append(BranchChoice(name: typed, label: l10n.t(OrbitL10n.Projects.startRunUseBranch, ["name": .text(typed)]),
+                                        lastChosen: false, current: false))
         }
         return choices
     }
 
     /// The picker's head: whose branches it lists, or — with none reported — that a name is typed.
-    public static func branchesHead(_ branches: ProjectBranchCandidates?) -> String {
-        branches.map { branchesIn($0.workspaceName) } ?? typeABranch
+    public static func branchesHead(_ branches: ProjectBranchCandidates?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        branches.map { l10n.t(OrbitL10n.Projects.startRunBranchesIn, ["workspace": .text($0.workspaceName)]) }
+            ?? l10n.t(OrbitL10n.Projects.startRunTypeABranch)
     }
 
     /// Whether the start card says where its main branch came from: while it shows the branch the
     /// owner chose last for this repository — and not once it is changed to another.
-    public static func lastChoiceNote(upstream: String?, lastMainBranch: ProjectLastMainBranch?) -> String? {
+    public static func lastChoiceNote(upstream: String?, lastMainBranch: ProjectLastMainBranch?,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let lastMainBranch, let upstream, upstream == lastMainBranch.branch else { return nil }
-        return lastChoiceFor(lastMainBranch.repository)
+        return l10n.t(OrbitL10n.Projects.startRunLastChoiceFor, ["repository": .text(lastMainBranch.repository)])
     }
 
     /// What How it runs says under its Main branch row: what the row decides, and that a choice there
     /// is also the repository's next default — or, once the line has started integrating, why the
     /// row can no longer move. Nil for a project with no repository, which has no row.
-    public static func mainBranchNote(_ view: ProjectIntegrationView, since: String?) -> String? {
+    public static func mainBranchNote(_ view: ProjectIntegrationView, since: String?,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let repository = view.repository, !repository.isEmpty,
               let main = storedMainBranch(view) else { return nil }
-        if view.locked { return mainBranchLocked(since: since, main: main) }
-        return "\(mainBranchHint) \(mainBranchRemembers(repository))"
+        if view.locked { return mainBranchLocked(since: since, main: main, l10n: l10n) }
+        return "\(l10n.t(OrbitL10n.Projects.startRunMainBranchHint)) "
+            + l10n.t(OrbitL10n.Projects.startRunMainBranchRemembers, ["repository": .text(repository)])
     }
 
     // MARK: the writes, one control at a time
@@ -347,17 +398,22 @@ extension RunSettings {
 
     /// Directly into main's hint, for the delivery the project stands on: no merge into main asks
     /// anybody while the agent pushes there (O-L2).
-    public static func lineMainHint(_ view: ProjectIntegrationView, main: String) -> String {
-        delivery(of: view) == .agentPush ? lineMainHintAgentPush(main) : lineMainHint(main)
+    public static func lineMainHint(_ view: ProjectIntegrationView, main: String,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(delivery(of: view) == .agentPush ? OrbitL10n.Projects.startRunLineMainHintAgentPush
+                                                 : OrbitL10n.Projects.startRunLineMainHint, ["main": .text(main)])
     }
 
     /// The Coordinator row's sentence, for the line and the delivery the project stands on — what
     /// the coordinator does with a merge into main depends on both. A server that reports no delivery draws no
     /// Delivery row, so the main line's sentence there keeps its older words, which point at none.
-    public static func automaticHint(_ view: ProjectIntegrationView, main: String) -> String {
-        if delivery(of: view) == .agentPush { return automaticHintAgentPush(main) }
-        if view.line == .main && !deliveryShown(view) { return automaticHintMainNoDelivery(main) }
-        return automaticHint(view.line == .main ? .main : .projectBranch, main: main)
+    public static func automaticHint(_ view: ProjectIntegrationView, main: String,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let key = delivery(of: view) == .agentPush ? OrbitL10n.Projects.startRunAutomaticHintAgentPush
+            : view.line != .main ? OrbitL10n.Projects.startRunAutomaticHintProjectBranch
+            : deliveryShown(view) ? OrbitL10n.Projects.startRunAutomaticHintMain
+            : OrbitL10n.Projects.startRunAutomaticHintMainNoDelivery
+        return l10n.t(key, ["main": .text(main)])
     }
 
     /// Whether a press on Delivery may have to ask first (owner decision 2026-11-10): a write that

@@ -116,6 +116,8 @@ import io.orbitd.android.core.cards.CardPreviews
 import io.orbitd.android.core.cards.CoordinatorCleanStart
 import io.orbitd.android.core.cards.PromotionCards
 import io.orbitd.android.core.cards.SessionCardPlacement
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.cards.ReaderSide
 import io.orbitd.android.cards.SessionCards
 import io.orbitd.android.cards.SessionRunStartCard
@@ -188,6 +190,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     /** Drawn inside a page's chat sheet (PageChat): no page bar of its own, the chat's cards with their turns, the session page's composer and the
      *  chat's line under it. */
     chat: ReaderChat? = null) {
+    val l10n by rememberUpdatedState(LocalOrbitL10n.current)
     // This page shows a conversation, and the store streams the one it shows: selecting it is the reader's own act, so a
     // landing session — which SessionDestination never sends here — is never subscribed to (§2.9 LS6). A reader leaving
     // clears the selection; a reader replacing another (a link to a second session) sets its own after the old one's.
@@ -196,6 +199,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     var recordOpened by rememberSaveable { mutableStateOf(false) }
     val model = remember(handle, route.id, route.recordId) { SessionReaderModel(app.session, handle,
         app.realtime, route.id!!, app.processScope, route.recordId, recordOpened) }
+    SideEffect { model.l10n = l10n }
     DisposableEffect(model) { onDispose { model.close() } }
     // D09 P02: the entry a tap or a link started, marked when its last page and composer are first drawn (LastPageMark).
     val lastPage = remember(handle, route.id, route.recordId) { LastPageMarks.claim(route) }
@@ -248,7 +252,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         available = { readable }, metadata = { source ->
             val key = ObjectId.canonical(source.removePrefix("orbit-attachment:"))
             attachmentMetadata[key]?.let {
-                (it.string("name") ?: it.string("fileName") ?: "Attachment") to
+                (it.string("name") ?: it.string("fileName") ?: l10n.t(Sessions.composerAttachmentName)) to
                     (it.string("mime") ?: it.string("mimeType") ?: "application/octet-stream")
             } ?: preEchoAttachments[key]
         }, images = { galleryImages }, imageCache = app.imageCache(handle),
@@ -342,10 +346,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         })
         runnerUpdatingRow?.takeIf(RunnerUpdateNow::offered)?.let { runner ->
             val version = RunnerUpdateNow.version(runner)
-            RunnerUpdateNowButton(RunnerPage.displayName(runner), version, { RunnerPage.updateTurns(runner, System.currentTimeMillis()) }, {
+            RunnerUpdateNowButton(RunnerPage.displayName(runner), version, { RunnerPage.updateTurns(runner, System.currentTimeMillis(), l10n) }, {
                 runCatching { api.mutate(RunnerUpdateNow.path(runnerId), body = RunnerUpdateNow.request()) }
                     .fold({
-                        app.realtime.refreshDirectory(); OrbitToasts.show(RunnerUpdateNow.toast(version), tone = ToastTone.INFO)
+                        app.realtime.refreshDirectory(); OrbitToasts.show(RunnerUpdateNow.toast(version, l10n), tone = ToastTone.INFO)
                         // The runner answers on its next heartbeat, after that read: read again until it reports the restart.
                         updateNowScope.launch {
                             RunnerUpdateNow.awaitAnswer({
@@ -367,7 +371,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             updateNowScope.launch {
                 try { api.mutate(listOf("sessions", route.id!!, "run-now")) }
                 catch (cancel: CancellationException) { throw cancel }
-                catch (e: Exception) { OrbitToasts.show(QueuedCapacity.RUN_NOW_FAILED, detail = personalFailure(e), tone = ToastTone.ERROR) }
+                catch (e: Exception) { OrbitToasts.show(l10n.t(Sessions.transcriptCapacityRunNowFailed), detail = personalFailure(e), tone = ToastTone.ERROR) }
                 app.realtime.refreshDirectory(); app.realtime.refreshSession()
                 runNowPending = false
             }
@@ -381,7 +385,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         updateNowScope.launch {
             try { api.mutate(listOf("sessions", route.id!!, "start-anyway")) }
             catch (cancel: CancellationException) { throw cancel }
-            catch (e: Exception) { OrbitToasts.show(QueuedDiskLow.START_ANYWAY_FAILED, detail = personalFailure(e), tone = ToastTone.ERROR) }
+            catch (e: Exception) { OrbitToasts.show(QueuedDiskLow.startAnywayFailed(l10n), detail = personalFailure(e), tone = ToastTone.ERROR) }
             app.realtime.refreshDirectory(); app.realtime.refreshSession()
             startAnywayPending = false
         }
@@ -913,7 +917,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     var hiddenRecap by remember(route.id) {
         mutableStateOf(route.id?.let { recapPreferences.getString(RecapCard.hiddenPreferenceKey(it), null) })
     }
-    val recapCard = if (recapAside) null else listed?.let { RecapCard.make(it, LocalSessionRecaps.current, hidden = hiddenRecap) }
+    val recapCard = if (recapAside) null else listed?.let { RecapCard.make(it, LocalSessionRecaps.current, hidden = hiddenRecap, l10n = l10n) }
     val hideRecap: () -> Unit = {
         val id = route.id
         val text = listed?.recapText?.trim()?.takeIf { it.isNotEmpty() }
@@ -1293,7 +1297,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         // One capsule there (the owner, 2026-11-15, `docs/mocks/needs-you-capsule/07-console-one-capsule`, B): what waits on the
         // reader in THIS conversation takes it while its card is out of sight — above them, or anywhere once they are off the tail
         // (at the tail the card is the tail); otherwise the question. What waits elsewhere is not said here; the lists say it.
-        val here = NeedsYouLogic.here(belowRows, approvalRows, readerSide)
+        val here = NeedsYouLogic.here(belowRows, approvalRows, readerSide, l10n)
         // A coordinator handing itself over takes the capsule over both, at the tail and off it, while the note is written and the
         // replacement runs (the owner, 2026-11-15, coordinator-context-actions board 04, A; iOS `handingOverCapsule`).
         // A state the capsule reads, like `offTail`: the bar keeps the content it is first handed.
@@ -1339,14 +1343,14 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
             val floatingTopClearance = if (chat == null && !foldsChrome) SESSION_HEADER_CLEARANCE else 0.dp
             if (state.denied) {
                 Box(Modifier.padding(top = floatingTopClearance)) {
-                    StatusMessage("Session unavailable", if (session?.error?.httpStatus == 403) "You don't have permission to access this item." else "This item is no longer available.", model::retry)
+                    StatusMessage(l10n.t(Sessions.transcriptSessionUnavailable), l10n.t(if (session?.error?.httpStatus == 403) Sessions.listNoPermission else Sessions.listItemGone), model::retry)
                 }
             } else if (scheduleStatusKind != null && scheduledRun != null && scheduleRunStatus != null) {
                 val schedule = scheduledState.run(route.id!!)?.schedule
                 val runner = data.effectiveRunnerRows.firstOrNull {
                     ObjectId.same(it.text("id"), detail?.text("assignedRunnerId"))
                 }?.let { io.orbitd.android.management.RunnerPage.displayName(it) }
-                    ?: data.machineName(workspaceOfSession ?: schedule?.workspaceId) ?: "The runner"
+                    ?: data.machineName(workspaceOfSession ?: schedule?.workspaceId) ?: l10n.t(Sessions.transcriptCapacityTheRunner)
                 val engine = detail?.text("engine") ?: schedule?.engine ?: detail?.text("provider")
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = floatingTopClearance + 12.dp, bottom = 12.dp),
@@ -1363,7 +1367,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                     }
                     Box(Modifier.conversationCard()) {
                         ScheduleRunStatusCard(scheduledRun, scheduleRunStatus, scheduleStatusKind, scheduled, route.id!!, runner,
-                            engine?.let(ProviderEngines::cliName) ?: "The engine",
+                            engine?.let(ProviderEngines::cliName) ?: l10n.t(Sessions.transcriptTheEngine),
                             openSchedule = { open(OrbitRoute(Destination.SCHEDULED, it, origin = Origin.LINK)) },
                             openRun = { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LIST)) })
                     }
@@ -1372,7 +1376,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 Column(Modifier.weight(1f).fillMaxWidth()) {
                 state.error?.let {
                     Box(Modifier.padding(top = floatingTopClearance)) {
-                        StatusMessage("Couldn't load messages", it, model::retry)
+                        StatusMessage(l10n.t(Sessions.transcriptMessagesFailed), StoredWords.line(it, l10n), model::retry)
                     }
                 }
                 // Capture all lazy intervals in this composition, preserving A05's measurement fix.
@@ -1512,7 +1516,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         if (displayedWindow.hasOlder) Box(
                             Modifier.fillMaxWidth().padding(vertical = 8.dp)
                                 .testTag("transcript-load-older")
-                                .semantics { contentDescription = "Loading earlier messages" },
+                                .semantics { contentDescription = l10n.t(Sessions.transcriptLoadingEarlier) },
                             contentAlignment = Alignment.Center,
                         ) {
                             CircularProgressIndicator(
@@ -1586,8 +1590,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                             throw cancel
                                         } catch (e: Exception) {
                                             OrbitToasts.show(
-                                                MachineSetupCopy.CREATED_RENAME_FAILED,
-                                                detail = io.orbitd.android.directory.directoryError(e),
+                                                MachineSetupCopy.createdRenameFailed(l10n),
+                                                detail = io.orbitd.android.directory.directoryError(e, l10n),
                                                 tone = ToastTone.ERROR,
                                             )
                                         }
@@ -1750,7 +1754,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                                 // Extra bottom padding clears the floating jump-to-latest disc (30..70 dp above bottom) so the spinner stays visible while loading.
                                 Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 36.dp)
                                     .testTag("transcript-load-newer")
-                                    .semantics { contentDescription = "Loading newer messages…" },
+                                    .semantics { contentDescription = l10n.t(Sessions.transcriptLoadingNewer) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 CircularProgressIndicator(
@@ -1845,13 +1849,15 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         held = runnerUpdatingGate?.let { gate -> { RunnerUpdatingFoot(gate, runnerUpdatingMachine, later = runnerUpdatingLater, runNow = runNow) } })
                 }
                 val waitingSnap = state.session?.snapshot
+                val l10n = LocalOrbitL10n.current
                 val waitingMode = remember(waitingSnap?.detail, waitingSnap?.standing) {
                     CoordinatorWaitingLogic.mode(waitingSnap?.detail, waitingSnap?.standing?.get("project") as? JsonObject)
                 }
-                val waitingEntries = remember(waitingMode, waitingSnap?.standing) {
+                val waitingEntries = remember(waitingMode, waitingSnap?.standing, l10n) {
                     if (waitingMode == null) emptyList() else CoordinatorWaitingLogic.entries(
                         waitingSnap?.standing?.get("openItems") as? JsonObject,
                         waitingSnap?.standing?.get("evidenceDecisions") as? JsonObject,
+                        l10n = l10n,
                     )
                 }
                 var startingCoordinator by remember(route.id) { mutableStateOf(false) }
@@ -1974,7 +1980,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         parentEngine = sessionDetail?.string("engine") ?: console.engine,
                         parentModel = sessionDetail?.string("model"),
                         liveLine = { toolUseId ->
-                            rows.firstOrNull { it.event.toolId() == toolUseId }?.children?.let { SubagentLiveLine.of(it) }
+                            rows.firstOrNull { it.event.toolId() == toolUseId }?.children?.let { SubagentLiveLine.of(it, l10n) }
                         },
                         onReveal = agentJump,
                     )
@@ -2012,7 +2018,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         handoffBusy = true
                         try { handoffApi.post(handoffProject, action, successor) }
                         catch (cancel: CancellationException) { throw cancel }
-                        catch (e: Exception) { OrbitToasts.show(CoordinatorHandoff.refusal(e), tone = ToastTone.ERROR) }
+                        catch (e: Exception) { OrbitToasts.show(CoordinatorHandoff.refusal(e, l10n), tone = ToastTone.ERROR) }
                         finally { handoffBusy = false; app.realtime.refreshSession() }
                     }
                 })
@@ -2072,7 +2078,9 @@ internal fun LiveMessage(label: String, parent: String, text: String, startedTs:
     // Settings › Translation (2A): the agent's own reply, streaming with translation on, is the English greyed with its chip until
     // its block completes and the translation arrives; a sub-agent's report is never translated.
     val translating = parent.isEmpty() && LocalTranslation.current.on
-    Column { Text(if (parent.isEmpty()) "$label · Live" else "Subagent · $label · Live", style = MaterialTheme.typography.labelMedium)
+    val l10n = LocalOrbitL10n.current
+    val live = l10n.t(Sessions.transcriptLive, mapOf("label" to l10n.t(Sessions.transcriptAssistant)))
+    Column { Text(if (parent.isEmpty()) live else l10n.t(Sessions.transcriptSubagentLabel, mapOf("label" to live)), style = MaterialTheme.typography.labelMedium)
         if (translating) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) { StreamingText(text, open) }
             TypingDots(Modifier.padding(top = 4.dp))
@@ -2087,8 +2095,9 @@ internal fun LiveMessage(label: String, parent: String, text: String, startedTs:
 /** iOS `scrollToBottomButton`: a 40 dp opaque disc with a down arrow in a 48 dp target, lifted off the transcript by its shadow alone. */
 @Composable
 private fun JumpToLatestDisc(modifier: Modifier, onClick: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Box(modifier.size(48.dp).clip(CircleShape).clickable(onClickLabel = null, role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = "Jump to latest" }.testTag("transcript-jump"), contentAlignment = Alignment.Center) {
+        .semantics { contentDescription = l10n.t(Sessions.transcriptJumpToLatest) }.testTag("transcript-jump"), contentAlignment = Alignment.Center) {
         Surface(Modifier.size(40.dp), shape = CircleShape, // iOS `floatingDiscSurface`: white in light, a raised grey in dark (the transcript's own surface would hide it).
             color = MaterialTheme.colorScheme.run { if (surface.luminance() < 0.5f) surfaceVariant else Color.White }, shadowElevation = 3.dp) {
             Box(contentAlignment = Alignment.Center) {

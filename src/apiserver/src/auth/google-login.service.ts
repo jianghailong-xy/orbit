@@ -10,6 +10,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { Prisma, type User } from '@prisma/client';
+import type { UiLanguage } from '@orbit/shared';
 import { timingSafeEqual } from 'node:crypto';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { enqueueWelcome } from '../email/email-outbox';
@@ -454,7 +455,7 @@ export class GoogleLoginService {
    * presentation whatever follows; of two presentations at once only one finds it. Which Orbit
    * account it signs in as is §5.2's to say (`resolve`).
    */
-  async exchange(input: { ticket: string; codeVerifier: string; visitor: string }) {
+  async exchange(input: { ticket: string; codeVerifier: string; visitor: string; locale?: UiLanguage }) {
     const methods = await this.signIn.methods();
     if (!methods.google) throw notConfigured();
     this.exchangeLimiter.take(input.visitor);
@@ -467,13 +468,13 @@ export class GoogleLoginService {
     }
     const identity = identityOf(flow.claims);
     if (!identity) throw mismatch();
-    const user = await this.resolve(identity, methods.googleSignup).catch((error: unknown) => {
+    const user = await this.resolve(identity, methods.googleSignup, input.locale).catch((error: unknown) => {
       // Two first sign-ins of one Google account at once (§5.2): the unique keys — user_identity's
       // (provider, subject) and (user_id, provider), and the user's email — let one of them link or
       // open the account and fail the other's write, which then reads once more and finds the
       // account the first one linked (case 1).
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
-      return this.resolve(identity, methods.googleSignup);
+      return this.resolve(identity, methods.googleSignup, input.locale);
     });
     return this.auth.completeLogin(user);
   }
@@ -485,7 +486,7 @@ export class GoogleLoginService {
    * known by Google's `sub`; the email only finds the account a first sign-in links to, and an
    * account opened for a Google account is linked to it by `sub` whatever its email.
    */
-  private async resolve(identity: VerifiedGoogleIdentity, signup: boolean): Promise<SignedInUser> {
+  private async resolve(identity: VerifiedGoogleIdentity, signup: boolean, locale?: UiLanguage): Promise<SignedInUser> {
     // Case 1: the Google account is linked.
     const linked = await this.signInLinked(identity);
     if (linked) return linked;
@@ -500,11 +501,11 @@ export class GoogleLoginService {
       if (match.disabled) throw accountDisabled();
       if (match.linked) throw refused('GOOGLE_ACCOUNT_MISMATCH');
       if (!googleIsAuthoritative(identity)) throw refused('GOOGLE_EMAIL_NOT_AUTHORITATIVE');
-      return this.link(identity, match);
+      return this.link(identity, match, locale);
     }
     // Cases 5 and 6: no account has this email.
     if (!signup) throw refused('GOOGLE_ACCOUNT_NOT_FOUND');
-    return this.link(identity, null);
+    return this.link(identity, null, locale);
   }
 
   /**
@@ -629,7 +630,7 @@ export class GoogleLoginService {
    * neither a link nor an opened account is ever left without the other or without its record. Of two
    * first sign-ins at once, the unique keys fail the second's write (`exchange`).
    */
-  private link(identity: VerifiedGoogleIdentity, user: SignedInUser | null): Promise<SignedInUser> {
+  private link(identity: VerifiedGoogleIdentity, user: SignedInUser | null, locale?: UiLanguage): Promise<SignedInUser> {
     return this.prisma.$transaction(async (tx) => {
       const account = user ?? await tx.user.create({
         data: { email: identity.email, name: signupName(identity), role: 'MEMBER', passwordHash: null },
@@ -653,7 +654,7 @@ export class GoogleLoginService {
         },
       });
       // A SIGNUP's welcome email, written with the account (docs/welcome-email-design.md §3.3).
-      if (!user) await enqueueWelcome(tx, account, null);
+      if (!user) await enqueueWelcome(tx, account, null, locale);
       return { id: account.id, email: account.email, name: account.name };
     });
   }

@@ -100,17 +100,21 @@ final class WatchStripCopyParityTests: XCTestCase {
             ("the way to a lone task", "STRIP_OPEN_TASK", WatchProjection.stripOpenTask),
             ("the way to a lone session", "STRIP_OPEN_SESSION", WatchProjection.stripOpenSession),
             ("the way to a lone landing's coordinator", "STRIP_OPEN_COORDINATOR", WatchProjection.stripOpenCoordinator),
-            ("the sentence's opening", "STRIP_RESUMES", WatchProjection.stripResumes),
-            ("a paused watch's opening", "STRIP_PAUSED", WatchProjection.stripPaused),
             ("a condition neither end reads", "STRIP_UNREAD", WatchProjection.stripUnread),
-            ("the unchecked line's opening", "STRIP_NOT_CHECKED", WatchProjection.stripNotChecked),
-            ("the unchecked line's reason", "STRIP_MAY_BE_LATE", WatchProjection.stripMayBeLate),
+            ("the unchecked line", "STRIP_NOT_CHECKED", WatchProjection.stripNotChecked),
         ]
         for pair in pairs {
             let web = try capture(lib, "const \(pair.declaration) = '(.+?)';", pair.what, Self.webWatches)
             XCTAssertEqual(pair.mine, web,
                            "\(pair.what) drifted — first is this client's, second is "
                                + "\(pair.declaration) in \(Self.webWatches).")
+        }
+        // The opened sentence, by how its deadline reads: one key per reading at both ends.
+        for (declaration, mine) in [("STRIP_RESUMES", WatchProjection.stripResumes), ("STRIP_PAUSED", WatchProjection.stripPaused)] {
+            let entry = try capture(lib, "const \(declaration) = \\{(.+?)\\} as const;", declaration, Self.webWatches)
+            XCTAssertEqual(try capture(entry, "open: '(.+?)',", "\(declaration).open", Self.webWatches), mine.open)
+            XCTAssertEqual(try capture(entry, "by: '(.+?)',", "\(declaration).by", Self.webWatches), mine.by)
+            XCTAssertEqual(try capture(entry, "now: '(.+?)',", "\(declaration).now", Self.webWatches), mine.now)
         }
     }
 
@@ -123,9 +127,16 @@ final class WatchStripCopyParityTests: XCTestCase {
                                     Self.webWatches)
             let one = try capture(entry, "one: '(.+?)',", "LEAF_COPY.\(leaf.rawValue).one", Self.webWatches)
             let many = try capture(entry, "many: '(.+?)',", "LEAF_COPY.\(leaf.rawValue).many", Self.webWatches)
-            XCTAssertEqual(WatchProjection.stripVerb(leaf, many: false), one, "\(leaf.rawValue), of one target")
-            XCTAssertEqual(WatchProjection.stripVerb(leaf, many: true), many, "\(leaf.rawValue), of several")
+            // LEAF_COPY holds catalog keys: the strip draws the same keys, in the reader's language.
+            let keys = try XCTUnwrap(WatchProjection.leafCopy(leaf), leaf.rawValue)
+            XCTAssertEqual(keys.one, one, "\(leaf.rawValue), of one target")
+            XCTAssertEqual(keys.many, many, "\(leaf.rawValue), of several")
+            XCTAssertEqual(WatchProjection.stripVerb(leaf, many: false), OrbitL10n(.en).t(one), "\(leaf.rawValue), of one target")
+            XCTAssertEqual(WatchProjection.stripVerb(leaf, many: true), OrbitL10n(.en).t(many), "\(leaf.rawValue), of several")
+            XCTAssertEqual(WatchProjection.stripVerb(leaf, many: false, l10n: OrbitL10n(.zhHans)), OrbitL10n(.zhHans).t(one))
         }
+        XCTAssertEqual(WatchProjection.stripVerb(.sessionTurnSettled, many: false), "finishes its turn")
+        XCTAssertEqual(WatchProjection.stripVerb(.taskTerminal, many: true, l10n: OrbitL10n(.zhHans)), "结束")
     }
 
     // MARK: the sentences both ends are proved against
@@ -428,9 +439,11 @@ final class WatchStripCopyParityTests: XCTestCase {
     /// is AWAITING_INPUT for as long as it is open (board docs/mocks/watch-target-landing-word).
     func testALandingTargetsWordIsItsLandings() throws {
         let f = try fixture()
-        XCTAssertEqual(WatchProjection.landingWords, f.landingWords)
+        // This end holds catalog keys; drawn in English they are the fixture's words.
+        XCTAssertEqual(WatchProjection.landingWords.mapValues { OrbitL10n(.en).t($0) }, f.landingWords)
         XCTAssertEqual(WatchProjection.landingSuccess, Set(f.landingSuccess))
-        XCTAssertEqual(WatchProjection.stripOpenCoordinator, f.openCoordinator)
+        XCTAssertEqual(OrbitL10n(.en).t(WatchProjection.stripOpenCoordinator), f.openCoordinator)
+        XCTAssertEqual(OrbitL10n(.zhHans).t(WatchProjection.stripOpenCoordinator), "打开协调者 ›")
         for (settled, word) in f.landingWords {
             let target = WatchFixture.watch(targets: [{
                 var object = WatchFixture.target("S0", kind: "SESSION")
@@ -456,24 +469,32 @@ final class WatchStripCopyParityTests: XCTestCase {
     /// is compared here is what this client actually says and not a second copy of the literals.
     func testTheHeaderWordForASessionParkedOnAWatchIsTheBrowsersWord() throws {
         let lib = try flat(Self.webWatches)
-        let one = try capture(lib, "target: '(.+?)',", "the header's word for one target", Self.webWatches)
-        let many = try capture(lib, "targets: '(.+?)',", "the header's word for several targets", Self.webWatches)
-        let paused = try capture(lib, "paused: '(.+?)',", "the header's word for a paused wait", Self.webWatches)
-        let pausedMany = try capture(lib, "pausedMany: '(.+?)',", "the header's words for several paused waits",
-                                     Self.webWatches)
+        // WATCHING_WORDS holds one plural catalog key per reading; this end draws the same keys.
+        let words = try capture(lib, "export const WATCHING_WORDS = \\{(.+?)\\} as const;", "WATCHING_WORDS",
+                                Self.webWatches)
+        let targets = try capture(words, "targets: '(.+?)',", "the header's word for the targets", Self.webWatches)
+        let paused = try capture(words, "paused: '(.+?)',", "the header's word for a paused wait", Self.webWatches)
+        XCTAssertEqual(targets, OrbitL10n.Projects.watchHeaderTargets)
+        XCTAssertEqual(paused, OrbitL10n.Projects.watchHeaderPaused)
+        XCTAssertTrue(lib.contains("t(WATCHING_WORDS.targets, { count: targets.size })"))
+        XCTAssertTrue(lib.contains("t(WATCHING_WORDS.paused, { count: observing.length })"))
 
-        XCTAssertEqual(WatchProjection.watchingLabel(targets: 1), "\(WatchProjection.stripLabel) 1 \(one)",
+        XCTAssertEqual(WatchProjection.watchingLabel(targets: 1), "Watching 1 target",
                        "the word over a session watching one target drifted from \(Self.webWatches).")
-        XCTAssertEqual(WatchProjection.watchingLabel(targets: 7), "\(WatchProjection.stripLabel) 7 \(many)",
+        XCTAssertEqual(WatchProjection.watchingLabel(targets: 7), "Watching 7 targets",
                        "the word over a session watching several targets drifted from \(Self.webWatches).")
+        XCTAssertEqual(WatchProjection.watchingLabel(targets: 7, l10n: OrbitL10n(.zhHans)), "正在监控 7 个目标")
 
         let onePaused = try XCTUnwrap(WatchSessionSummary(
             sessionID: "S1", watches: [WatchFixture.watch(id: "W1", state: "PAUSED")]))
-        XCTAssertEqual(onePaused.word, paused, "the word over a session whose one watch is paused drifted.")
+        XCTAssertEqual(onePaused.word, "Watch paused", "the word over a session whose one watch is paused drifted.")
+        // Chinese has no `one` plural category (CLDR), so one paused watch is counted like several.
+        XCTAssertEqual(onePaused.word(l10n: OrbitL10n(.zhHans)), "1 个监控已暂停")
         let twoPaused = try XCTUnwrap(WatchSessionSummary(sessionID: "S1", watches: [
             WatchFixture.watch(id: "W1", state: "PAUSED"),
             WatchFixture.watch(id: "W2", state: "PAUSED"),
         ]))
-        XCTAssertEqual(twoPaused.word, "2 \(pausedMany)", "the word over a session whose watches are all paused drifted.")
+        XCTAssertEqual(twoPaused.word, "2 watches paused", "the word over a session whose watches are all paused drifted.")
+        XCTAssertEqual(twoPaused.word(l10n: OrbitL10n(.zhHans)), "2 个监控已暂停")
     }
 }

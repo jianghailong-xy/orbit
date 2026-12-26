@@ -55,6 +55,9 @@ class WorkspaceMachinesModelTest {
             github(machine("m1", "r1", online = false)).machineBadge()!!.warning)
         assertNull("an asleep Orbit Cloud wakes for the session", github(machine("m1", "r1", online = false)).machineBadge("r1"))
         assertEquals(MachineBadge("0 machines", WorkspaceMachinesCopy.NO_MACHINES_ATTACHED), github(runnerId = null).machineBadge())
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        assertEquals(zh.t(io.orbitd.android.core.i18n.generated.Projects.listNoMachines), github(runnerId = null).machineBadge(l10n = zh)!!.warning)
+        assertEquals(zh.t(io.orbitd.android.core.i18n.generated.Projects.listNoAutoMachine), github(machine("m1", "r1", mode = "MANUAL")).machineBadge(l10n = zh)!!.warning)
     }
 
     /** §9.4: its last machine gone with its runner, a GitHub workspace keeps its place among the workspaces and opens. */

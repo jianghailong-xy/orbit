@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { encodeId, routeId } from '../lib/idCodec';
+import { useLocale } from '../lib/locale';
 import { machineDraftPath } from '../lib/machineSetup';
 import { useFollowFirstSessionProvider, useManagedRunner } from '../lib/managedRunner';
 import { GuestSessionView, guestSessionQuery } from '../pages/GuestSessionPage';
@@ -22,6 +23,7 @@ import { WorkspaceView } from './WorkspaceView';
 // between those paths — so WorkspaceView never unmounts (and never loses its SSE stream /
 // transcript or reloads the session list) on an in-console navigation.
 export function WorkspaceConsole() {
+  const { t } = useLocale();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const workspaces = useQuery({
@@ -162,11 +164,11 @@ export function WorkspaceConsole() {
       <FlushView>
         <Result
           status="404"
-          title="Session not found"
-          subTitle={retiredLanding ? "This landing view has been retired." : "This session doesn't exist or has been deleted."}
+          title={t('sessions.consoleSessionNotFound')}
+          subTitle={t(retiredLanding ? 'sessions.consoleLandingRetired' : 'sessions.consoleSessionGone')}
           extra={
             <Button variant="primary" onClick={() => navigate('/')}>
-              Go home
+              {t('common.goHome')}
             </Button>
           }
         />

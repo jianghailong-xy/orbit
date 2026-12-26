@@ -1,5 +1,8 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -11,9 +14,12 @@ import kotlinx.serialization.json.contentOrNull
  * `QueuedMemoryLow.title`.
  */
 internal object QueuedMemoryLow {
+    private val en = OrbitL10n(UiLanguage.EN)
     const val REASON = "runner_memory_low"
-    const val TITLE = "Runner low on memory"
-    const val WAIT = "This Cloud Runner has less than 1 GB of memory free for another session. This session starts once memory frees up."
+    fun title(l10n: OrbitL10n = en): String = l10n.t(Projects.runnerMemoryLow)
+    fun wait(l10n: OrbitL10n = en): String = l10n.t(Projects.runnerMemoryLowWait)
+    val TITLE: String get() = title()
+    val WAIT: String get() = wait()
 
     fun isMemoryLow(gate: QueuedGate?): Boolean = gate?.queuedReason == REASON
 

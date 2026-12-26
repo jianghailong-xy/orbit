@@ -109,11 +109,11 @@ final class FeishuModel {
         await answer("agent") { try await $0.startFeishuAgentSetup() }
     }
 
-    func setupRequest(code: String) async -> Result<FeishuSetupRequest, FeishuFailure> {
+    func setupRequest(code: String, l10n: OrbitL10n = OrbitL10n(.en)) async -> Result<FeishuSetupRequest, FeishuFailure> {
         do {
             return .success(try await api.feishuSetupRequest(code: code))
         } catch APIError.http(status: 404, body: _) {
-            return .failure(FeishuFailure(reason: FeishuCopy.codeNotFound))
+            return .failure(FeishuFailure(reason: FeishuCopy.Words(l10n).codeNotFound))
         } catch {
             return .failure(FeishuFailure(reason: APIClient.failureReason(error)))
         }

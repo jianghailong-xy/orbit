@@ -1,5 +1,8 @@
 package io.orbitd.android.core.landing
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.protocol.Wire
 import org.junit.Assert.*
 import org.junit.Test
@@ -30,6 +33,20 @@ class LandingNoResultTest {
         assertEquals("No result from the verifier · the coordinator is handling it", LandingCandidateCopy.noResultCoordinatorHandles)
         assertEquals("Verifier's note", LandingCandidateCopy.verifierNote)
         assertEquals("Needs a decision", LandingCandidateCopy.needsADecision)
+    }
+
+    /** The same words in Chinese: the web's `projects.landingReview…` keys, rendered through [LandingCandidateWords]. */
+    @Test fun theLineAndTheTilesReadInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val s = step()
+        assertEquals(zh.t(Projects.landingReviewNoResultYet), LandingNoResult.line(candidate(LandingCandidateStates.VERIFYING, null, s), s, true, zh))
+        assertEquals(zh.t(Projects.landingReviewNoResultCoordinatorHandles),
+            LandingNoResult.line(candidate(LandingCandidateStates.AWAITING_OWNER, LandingReviewHolders.COORDINATOR, s), s, false, zh))
+        assertNotEquals(LandingCandidateCopy.noResultYet, LandingCandidateWords(zh).noResultYet)
+        val bare = step(id = "bare", status = LandingPlanStepStatuses.FAILED, evidence = listOf("f3"), summary = null)
+        assertEquals(zh.t(Projects.landingCardFailingElement),
+            LandingNoResult.evidence(candidate(LandingCandidateStates.FAILED, null, bare), true, zh).single().caption)
+        assertEquals("${zh.t(Projects.landingCardScreenshot)} +1", LandingNoResult.tileLabel(listOf(" ", "b.png"), zh))
     }
 
     @Test fun reviewHolderDecodesAndIsNullFromAnOlderServer() {

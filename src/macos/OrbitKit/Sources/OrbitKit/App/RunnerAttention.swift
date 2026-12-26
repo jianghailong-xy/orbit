@@ -240,12 +240,15 @@ public enum RunnerAttention {
     public static let RUNNER_OFFLINE_AFTER_MS: Int64 = 90_000
 
     /// Keep Free's choices: what PATCH /runners/:id sends as minFreeDiskMb, and what the picker says.
-    public static let KEEP_FREE_TIERS: [RunnerKeepFreeTier] = [
-        RunnerKeepFreeTier(mb: nil, label: RunnerPageCopy.RUNNER_KEEP_FREE_OFF),
-        RunnerKeepFreeTier(mb: 10_240, label: RunnerPageCopy.RUNNER_KEEP_FREE_10_GB),
-        RunnerKeepFreeTier(mb: 20_480, label: RunnerPageCopy.RUNNER_KEEP_FREE_20_GB),
-        RunnerKeepFreeTier(mb: 51_200, label: RunnerPageCopy.RUNNER_KEEP_FREE_50_GB),
-    ]
+    public static func keepFreeTiers(_ l10n: OrbitL10n = OrbitL10n(.en)) -> [RunnerKeepFreeTier] {
+        [
+            RunnerKeepFreeTier(mb: nil, label: RunnerPageCopy.keepFreeOff(l10n)),
+            RunnerKeepFreeTier(mb: 10_240, label: RunnerPageCopy.keepFree10Gb(l10n)),
+            RunnerKeepFreeTier(mb: 20_480, label: RunnerPageCopy.keepFree20Gb(l10n)),
+            RunnerKeepFreeTier(mb: 51_200, label: RunnerPageCopy.keepFree50Gb(l10n)),
+        ]
+    }
+    public static var KEEP_FREE_TIERS: [RunnerKeepFreeTier] { keepFreeTiers() }
 
     private static let minute: Int64 = 60_000
     private static let hour = 60 * minute
@@ -271,11 +274,11 @@ public enum RunnerAttention {
     ]
 
     /// The login a built-in engine runs on, as a sign-in or a quota sentence names it.
-    private static func loginName(_ engine: LoginEngine) -> String {
+    private static func loginName(_ engine: LoginEngine, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch engine {
-        case .claude: return RunnerPageCopy.RUNNER_LOGIN_CLAUDE
-        case .codex: return RunnerPageCopy.RUNNER_LOGIN_CODEX
-        case .kimi: return RunnerPageCopy.RUNNER_LOGIN_KIMI
+        case .claude: return RunnerPageCopy.loginClaude(l10n)
+        case .codex: return RunnerPageCopy.loginCodex(l10n)
+        case .kimi: return RunnerPageCopy.loginKimi(l10n)
         case .antigravity: return "Antigravity"
         case .cursor: return CursorRuntime.name
         case .grok: return LoginEngine.grok.displayName
@@ -285,29 +288,29 @@ public enum RunnerAttention {
     /// The RunnerRepoHealth states that block every merge into the checkout, and what it is stuck
     /// in. `dirty` is not one: a stray edit still lets merges fast-forward around it.
     private static let stuckIn: [String: String] = [
-        "unmerged": RunnerPageCopy.RUNNER_GIT_CONFLICT,
-        "merge": RunnerPageCopy.RUNNER_GIT_MERGE,
-        "rebase": RunnerPageCopy.RUNNER_GIT_REBASE,
-        "cherry-pick": RunnerPageCopy.RUNNER_GIT_CHERRY_PICK,
-        "revert": RunnerPageCopy.RUNNER_GIT_REVERT,
+        "unmerged": OrbitL10n.Settings.runnerGitConflict,
+        "merge": OrbitL10n.Settings.runnerGitMerge,
+        "rebase": OrbitL10n.Settings.runnerGitRebase,
+        "cherry-pick": OrbitL10n.Settings.runnerGitCherryPick,
+        "revert": OrbitL10n.Settings.runnerGitRevert,
     ]
 
     /// Claude's windows by `PlanUsageRow.key`.
     private static let claudeWindows: [String: String] = [
-        "fiveHour": RunnerPageCopy.RUNNER_QUOTA_FIVE_HOUR,
-        "sevenDay": RunnerPageCopy.RUNNER_QUOTA_WEEKLY,
-        "sevenDayOpus": RunnerPageCopy.RUNNER_QUOTA_WEEKLY_OPUS,
-        "sevenDaySonnet": RunnerPageCopy.RUNNER_QUOTA_WEEKLY_SONNET,
+        "fiveHour": OrbitL10n.Settings.runnerQuotaFiveHour,
+        "sevenDay": OrbitL10n.Settings.runnerQuotaWeekly,
+        "sevenDayOpus": OrbitL10n.Settings.runnerQuotaWeeklyOpus,
+        "sevenDaySonnet": OrbitL10n.Settings.runnerQuotaWeeklySonnet,
     ]
 
     /// Codex-shaped windows by the label `PlanUsageSnapshot.rows` derives from their length (a
     /// bucket other than Codex's own puts its name in front, hence the suffix match).
     private static let codexWindows: [(label: String, window: String)] = [
-        ("5h limit", RunnerPageCopy.RUNNER_QUOTA_FIVE_HOUR),
-        ("Daily limit", RunnerPageCopy.RUNNER_QUOTA_DAILY),
-        ("Weekly limit", RunnerPageCopy.RUNNER_QUOTA_WEEKLY),
-        ("Monthly limit", RunnerPageCopy.RUNNER_QUOTA_MONTHLY),
-        ("Annual limit", RunnerPageCopy.RUNNER_QUOTA_ANNUAL),
+        ("5h limit", OrbitL10n.Settings.runnerQuotaFiveHour),
+        ("Daily limit", OrbitL10n.Settings.runnerQuotaDaily),
+        ("Weekly limit", OrbitL10n.Settings.runnerQuotaWeekly),
+        ("Monthly limit", OrbitL10n.Settings.runnerQuotaMonthly),
+        ("Annual limit", OrbitL10n.Settings.runnerQuotaAnnual),
     ]
 
     // MARK: version
@@ -391,10 +394,10 @@ public enum RunnerAttention {
     }
 
     /// What Keep Free shows for a floor: a tier's own name, or a value set elsewhere as it is.
-    public static func keepFreeLabel(_ minFreeDiskMb: Int?) -> String {
+    public static func keepFreeLabel(_ minFreeDiskMb: Int?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let mb = minFreeDiskMb.flatMap { $0 > 0 ? $0 : nil }
-        if let tier = KEEP_FREE_TIERS.first(where: { $0.mb == mb }) { return tier.label }
-        return RunnerPageCopy.runnerGb(amount: formatDiskGb(Int64(mb ?? 0) * mib))
+        if let tier = keepFreeTiers(l10n).first(where: { $0.mb == mb }) { return tier.label }
+        return RunnerPageCopy.runnerGb(amount: formatDiskGb(Int64(mb ?? 0) * mib), l10n: l10n)
     }
 
     // MARK: time and engine updates (runnerEngines.ts)
@@ -406,13 +409,13 @@ public enum RunnerAttention {
     }
 
     /// `just now`, `5m ago`, `3h ago`, `14d ago` — runnerEngines.ts `ago`, not `RelativeTime.ago`.
-    public static func ago(_ iso: String, nowMs: Int64) -> String {
-        guard let then = epochMs(iso) else { return "just now" }
+    public static func ago(_ iso: String, nowMs: Int64, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let then = epochMs(iso) else { return l10n.t(OrbitL10n.Settings.deepseekAgoJustNow) }
         let difference = nowMs - then
-        if difference < minute { return "just now" }
-        if difference < hour { return "\(difference / minute)m ago" }
-        if difference < day { return "\(difference / hour)h ago" }
-        return "\(difference / day)d ago"
+        if difference < minute { return l10n.t(OrbitL10n.Settings.deepseekAgoJustNow) }
+        if difference < hour { return l10n.t(OrbitL10n.Projects.runnerMinutesAgoShort, ["count": .text("\(difference / minute)")]) }
+        if difference < day { return l10n.t(OrbitL10n.Projects.runnerHoursAgoShort, ["count": .text("\(difference / hour)")]) }
+        return l10n.t(OrbitL10n.Projects.runnerDaysAgoShort, ["count": .text("\(difference / day)")])
     }
 
     /// What an engine row says about being kept current. `warn` means this machine has actually
@@ -425,25 +428,27 @@ public enum RunnerAttention {
     /// the drift kept on the version line (`13d behind 0.169.0 · warning dismissed`); a newer latest no
     /// longer matches, and warns again.
     public static func updateNoteOf(_ update: RunnerEngineUpdate?, nowMs: Int64,
-                                    pinned: Bool = false, dismissed: String? = nil) -> RunnerEngineUpdateNote? {
-        let note = undismissedUpdateNoteOf(update, nowMs: nowMs, pinned: pinned)
+                                    pinned: Bool = false, dismissed: String? = nil,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> RunnerEngineUpdateNote? {
+        let note = undismissedUpdateNoteOf(update, nowMs: nowMs, pinned: pinned, l10n: l10n)
         if let note, note.tone == .warn, let dismissed, !dismissed.isEmpty, update?.latest == dismissed {
-            return RunnerEngineUpdateNote(tone: .quiet, text: note.text + ENGINE_UPDATE_WARNING_DISMISSED)
+            return RunnerEngineUpdateNote(tone: .quiet,
+                                          text: note.text + l10n.t(OrbitL10n.Settings.runnerEngineUpdateWarningDismissed))
         }
         return note
     }
 
     /// What the version line adds after the drift once its warning is dismissed.
-    public static let ENGINE_UPDATE_WARNING_DISMISSED = " · warning dismissed"
+    public static var ENGINE_UPDATE_WARNING_DISMISSED: String { OrbitL10n(.en).t(OrbitL10n.Settings.runnerEngineUpdateWarningDismissed) }
 
     private static func undismissedUpdateNoteOf(_ update: RunnerEngineUpdate?, nowMs: Int64,
-                                                pinned: Bool) -> RunnerEngineUpdateNote? {
+                                                pinned: Bool, l10n: OrbitL10n) -> RunnerEngineUpdateNote? {
         guard let update else { return nil }
         if update.broken == true {
-            return RunnerEngineUpdateNote(tone: .warn, text: "doesn't start since its last update")
+            return RunnerEngineUpdateNote(tone: .warn, text: l10n.t(OrbitL10n.Projects.runnerEngineBroken))
         }
         if update.status == "skipped" {
-            return RunnerEngineUpdateNote(tone: .quiet, text: "not auto-updated")
+            return RunnerEngineUpdateNote(tone: .quiet, text: l10n.t(OrbitL10n.Projects.runnerEngineNotAutoUpdated))
         }
         let latest = update.latest.flatMap { $0.isEmpty ? nil : $0 }
         // Drift decides first: it is the one reading taken on the binary itself.
@@ -451,16 +456,17 @@ public enum RunnerAttention {
             let behind = nowMs - behindSince
             if behind > staleUpdateMs {
                 let days = max(1, Int(floor(Double(behind) / Double(day))))
-                return RunnerEngineUpdateNote(tone: .warn,
-                                              text: "\(days)d behind\(latest.map { " \($0)" } ?? "")")
+                return RunnerEngineUpdateNote(tone: .warn, text: latest.map {
+                    l10n.t(OrbitL10n.Projects.runnerEngineDaysBehindVersion, ["days": .text("\(days)"), "version": .text($0)])
+                } ?? l10n.t(OrbitL10n.Projects.runnerEngineDaysBehind, ["days": .text("\(days)")]))
             }
             let text: String
             if update.status == "failed" {
-                text = "last update failed · retrying every 30 min"
+                text = l10n.t(OrbitL10n.Projects.runnerEngineUpdateRetrying)
             } else if let latest {
-                text = "updating to \(latest)"
+                text = RunnerPageCopy.runnerVersionUpdatingTo(version: latest, l10n: l10n)
             } else {
-                text = "update pending"
+                text = l10n.t(OrbitL10n.Projects.runnerEngineUpdatePending)
             }
             return RunnerEngineUpdateNote(tone: .quiet, text: text)
         }
@@ -468,16 +474,18 @@ public enum RunnerAttention {
         if let lastOk, nowMs - lastOk <= staleUpdateMs {
             if update.status == "failed" {
                 return RunnerEngineUpdateNote(tone: .quiet,
-                                              text: "last update failed · retrying every 30 min")
+                                              text: l10n.t(OrbitL10n.Projects.runnerEngineUpdateRetrying))
             }
-            let verb = update.status == "checked" ? "checked" : "updated"
+            let key = update.status == "checked"
+                ? (pinned ? OrbitL10n.Projects.runnerEnginePinnedCheckedAgo : OrbitL10n.Projects.runnerEngineCheckedAgo)
+                : (pinned ? OrbitL10n.Projects.runnerEnginePinnedUpdatedAgo : OrbitL10n.Projects.runnerEngineUpdatedAgo)
             return RunnerEngineUpdateNote(tone: .quiet,
-                                          text: "\(pinned ? "pinned · " : "")\(verb) \(ago(update.at ?? "", nowMs: nowMs))")
+                                          text: l10n.t(key, ["ago": .text(ago(update.at ?? "", nowMs: nowMs, l10n: l10n))]))
         }
         // Nothing has landed in a week and no drift is being measured.
-        guard let lastOk else { return RunnerEngineUpdateNote(tone: .warn, text: "never updated") }
-        return RunnerEngineUpdateNote(tone: .warn,
-                                      text: "not updated in \(max(1, (nowMs - lastOk) / day))d")
+        guard let lastOk else { return RunnerEngineUpdateNote(tone: .warn, text: l10n.t(OrbitL10n.Projects.runnerEngineNeverUpdated)) }
+        return RunnerEngineUpdateNote(tone: .warn, text: l10n.t(OrbitL10n.Projects.runnerEngineNotUpdatedIn,
+                                                                ["days": .text("\(max(1, (nowMs - lastOk) / day))")]))
     }
 
     // MARK: offline
@@ -493,34 +501,34 @@ public enum RunnerAttention {
         runnerIsOffline(RunnerAttentionRunner(runner), nowMs: nowMs)
     }
 
-    private static func offlineFor(_ ms: Int64) -> String {
+    private static func offlineFor(_ ms: Int64, l10n: OrbitL10n) -> String {
         if ms >= day {
             let days = Int(ms / day)
             return RunnerPageCopy.attentionOfflineFor(
-                count: days, unit: days == 1 ? RunnerPageCopy.RUNNER_UNIT_DAY : RunnerPageCopy.RUNNER_UNIT_DAYS)
+                count: days, unit: days == 1 ? RunnerPageCopy.unitDay(l10n) : RunnerPageCopy.unitDays(l10n), l10n: l10n)
         }
         if ms >= hour {
             let hours = Int(ms / hour)
             return RunnerPageCopy.attentionOfflineFor(
-                count: hours, unit: hours == 1 ? RunnerPageCopy.RUNNER_UNIT_HOUR : RunnerPageCopy.RUNNER_UNIT_HOURS)
+                count: hours, unit: hours == 1 ? RunnerPageCopy.unitHour(l10n) : RunnerPageCopy.unitHours(l10n), l10n: l10n)
         }
         let minutes = max(1, Int(ms / minute))
         return RunnerPageCopy.attentionOfflineFor(
             count: minutes,
-            unit: minutes == 1 ? RunnerPageCopy.RUNNER_UNIT_MINUTE : RunnerPageCopy.RUNNER_UNIT_MINUTES)
+            unit: minutes == 1 ? RunnerPageCopy.unitMinute(l10n) : RunnerPageCopy.unitMinutes(l10n), l10n: l10n)
     }
 
-    private static func offlineItem(_ runner: RunnerAttentionRunner, nowMs: Int64) -> RunnerAttentionItem {
+    private static func offlineItem(_ runner: RunnerAttentionRunner, nowMs: Int64, l10n: OrbitL10n) -> RunnerAttentionItem {
         let sessions = runner.activeSessions ?? 0
         let waiting = sessions == 1
-            ? RunnerPageCopy.ATTENTION_OFFLINE_ONE_SESSION_WAITS
-            : sessions > 1 ? RunnerPageCopy.attentionOfflineSessionsWait(count: sessions) : nil
+            ? RunnerPageCopy.attentionOfflineOneSessionWaits(l10n)
+            : sessions > 1 ? RunnerPageCopy.attentionOfflineSessionsWait(count: sessions, l10n: l10n) : nil
         return RunnerAttentionItem(
-            kind: .offline, tone: .idle, short: RunnerPageCopy.RUNNER_OFFLINE,
-            title: epochMs(runner.lastHeartbeatAt).map { offlineFor(max(0, nowMs - $0)) }
-                ?? RunnerPageCopy.ATTENTION_NEVER_CHECKED_IN,
-            detail: waiting.map { "\($0) \(RunnerPageCopy.ATTENTION_OFFLINE_WAKE)" }
-                ?? RunnerPageCopy.ATTENTION_OFFLINE_WAKE,
+            kind: .offline, tone: .idle, short: RunnerPageCopy.offline(l10n),
+            title: epochMs(runner.lastHeartbeatAt).map { offlineFor(max(0, nowMs - $0), l10n: l10n) }
+                ?? RunnerPageCopy.attentionNeverCheckedIn(l10n),
+            detail: waiting.map { "\($0) \(RunnerPageCopy.attentionOfflineWake(l10n))" }
+                ?? RunnerPageCopy.attentionOfflineWake(l10n),
             action: nil,
             params: [
                 "lastSeenAt": runner.lastHeartbeatAt.map(JSONValue.string) ?? .null,
@@ -531,9 +539,9 @@ public enum RunnerAttention {
     // MARK: the rules
 
     /// `a`, `a and b`, `a and 2 more`.
-    private static func namesPhrase(_ names: [String]) -> String {
-        if names.count == 2 { return RunnerPageCopy.runnerNamesTwo(first: names[0], second: names[1]) }
-        if names.count > 2 { return RunnerPageCopy.runnerNamesMore(first: names[0], others: names.count - 1) }
+    private static func namesPhrase(_ names: [String], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if names.count == 2 { return RunnerPageCopy.runnerNamesTwo(first: names[0], second: names[1], l10n: l10n) }
+        if names.count > 2 { return RunnerPageCopy.runnerNamesMore(first: names[0], others: names.count - 1, l10n: l10n) }
         return names.first ?? ""
     }
 
@@ -592,43 +600,43 @@ public enum RunnerAttention {
 
     /// What a machine `noCliSignedIn` names is told: nothing runs until one is, and every CLI it has, by
     /// its own name.
-    public static func noCliSignedInDetail(_ engines: [LoginEngine]) -> String {
+    public static func noCliSignedInDetail(_ engines: [LoginEngine], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let names = engines.map(\.displayName)
         let last = names.last ?? ""
-        guard names.count > 1 else { return RunnerPageCopy.attentionNoCliSignedInDetail(cli: last) }
+        guard names.count > 1 else { return RunnerPageCopy.attentionNoCliSignedInDetail(cli: last, l10n: l10n) }
         let all = RunnerPageCopy.runnerNamesTwo(
-            first: names.dropLast().joined(separator: RunnerPageCopy.RUNNER_NAMES_COMMA), second: last)
-        return RunnerPageCopy.attentionNoCliSignedInDetailMany(clis: all)
+            first: names.dropLast().joined(separator: RunnerPageCopy.namesComma(l10n)), second: last, l10n: l10n)
+        return RunnerPageCopy.attentionNoCliSignedInDetailMany(clis: all, l10n: l10n)
     }
 
     /// One item for the machine `noCliSignedIn` names, listing every CLI it has and signing in the first.
-    private static func noCliSignedInItem(_ engines: [LoginEngine]) -> RunnerAttentionItem {
+    private static func noCliSignedInItem(_ engines: [LoginEngine], l10n: OrbitL10n) -> RunnerAttentionItem {
         RunnerAttentionItem(
             kind: .noCliSignedIn, tone: .bad,
-            short: RunnerPageCopy.ATTENTION_NO_CLI_SIGNED_IN_SHORT,
-            title: RunnerPageCopy.ATTENTION_NO_CLI_SIGNED_IN,
-            detail: noCliSignedInDetail(engines),
+            short: RunnerPageCopy.attentionNoCliSignedInShort(l10n),
+            title: RunnerPageCopy.attentionNoCliSignedIn(l10n),
+            detail: noCliSignedInDetail(engines, l10n: l10n),
             action: RunnerAttentionAction(kind: .signIn, engine: engines.first?.rawValue,
                                           workspaceId: nil, command: nil),
             params: ["engines": .array(engines.map { .string($0.rawValue) })])
     }
 
     private static func signedOutItems(_ runner: RunnerAttentionRunner,
-                                       _ workspaces: [RunnerAttentionWorkspace]) -> [RunnerAttentionItem] {
+                                       _ workspaces: [RunnerAttentionWorkspace], l10n: OrbitL10n) -> [RunnerAttentionItem] {
         LoginEngine.allCases.compactMap { engine in
             guard let health = runner.engines?.first(where: { $0.engine == engine.rawValue }),
                   health.installed == true, !engineSignedIn(health) else { return nil }
             if engine == .claude && runner.region?.blocked == true { return nil }
             let users = workspacesOn(workspaces, engine)
             guard !users.isEmpty else { return nil }
-            let name = loginName(engine)
+            let name = loginName(engine, l10n: l10n)
             return RunnerAttentionItem(
                 kind: .engineSignedOut, tone: .bad,
-                short: RunnerPageCopy.attentionSignedOutShort(engine: name),
-                title: RunnerPageCopy.attentionSignedOutTitle(engine: name),
+                short: RunnerPageCopy.attentionSignedOutShort(engine: name, l10n: l10n),
+                title: RunnerPageCopy.attentionSignedOutTitle(engine: name, l10n: l10n),
                 detail: users.count == 1
-                    ? RunnerPageCopy.attentionSignedOutDetail(workspace: users[0], engine: name)
-                    : RunnerPageCopy.attentionSignedOutDetailMany(workspaces: namesPhrase(users), engine: name),
+                    ? RunnerPageCopy.attentionSignedOutDetail(workspace: users[0], engine: name, l10n: l10n)
+                    : RunnerPageCopy.attentionSignedOutDetailMany(workspaces: namesPhrase(users, l10n: l10n), engine: name, l10n: l10n),
                 action: RunnerAttentionAction(kind: .signIn, engine: engine.rawValue,
                                               workspaceId: nil, command: nil),
                 params: ["engine": .string(engine.rawValue), "workspaces": .array(users.map(JSONValue.string))])
@@ -636,14 +644,14 @@ public enum RunnerAttention {
     }
 
     /// Claude Code can't use Anthropic here: the place, and when it was checked, for Check again.
-    private static func claudeRegionItem(_ runner: RunnerAttentionRunner) -> RunnerAttentionItem? {
+    private static func claudeRegionItem(_ runner: RunnerAttentionRunner, l10n: OrbitL10n) -> RunnerAttentionItem? {
         guard let region = runner.region, region.blocked else { return nil }
         let name = region.name ?? ""
         return RunnerAttentionItem(
             kind: .claudeRegionUnsupported, tone: .warn,
-            short: ClaudeRegionCopy.CLAUDE_REGION_ATTENTION,
-            title: ClaudeRegionCopy.CLAUDE_REGION_ATTENTION,
-            detail: ClaudeRegionCopy.claudeRegionAttentionDetail(region: name),
+            short: ClaudeRegionCopy.attention(l10n),
+            title: ClaudeRegionCopy.attention(l10n),
+            detail: ClaudeRegionCopy.claudeRegionAttentionDetail(region: name, l10n: l10n),
             action: RunnerAttentionAction(kind: .checkRegion, engine: nil, workspaceId: nil, command: nil),
             params: [
                 "country": region.country.map(JSONValue.string) ?? .null,
@@ -654,7 +662,7 @@ public enum RunnerAttention {
     }
 
     /// One item per stuck checkout, however many workspaces work in it, named after the first.
-    private static func checkoutItems(_ workspaces: [RunnerAttentionWorkspace]) -> [RunnerAttentionItem] {
+    private static func checkoutItems(_ workspaces: [RunnerAttentionWorkspace], l10n: OrbitL10n) -> [RunnerAttentionItem] {
         var roots: [String] = []
         var byRoot: [String: [RunnerAttentionWorkspace]] = [:]
         for workspace in workspaces {
@@ -665,11 +673,12 @@ public enum RunnerAttention {
         }
         return roots.compactMap { root in
             guard let stuck = byRoot[root], let first = stuck.first, let health = first.repoHealth,
-                  let state = health.state, let operation = stuckIn[state] else { return nil }
-            let summary = RunnerPageCopy.attentionCheckoutStuck(workspace: first.name, operation: operation)
+                  let state = health.state, let operationKey = stuckIn[state] else { return nil }
+            let operation = l10n.t(operationKey)
+            let summary = RunnerPageCopy.attentionCheckoutStuck(workspace: first.name, operation: operation, l10n: l10n)
             return RunnerAttentionItem(
                 kind: .checkoutStuck, tone: .bad, short: summary, title: summary,
-                detail: RunnerPageCopy.ATTENTION_CHECKOUT_DETAIL,
+                detail: RunnerPageCopy.attentionCheckoutDetail(l10n),
                 action: RunnerAttentionAction(kind: .repair, engine: nil, workspaceId: first.id, command: nil),
                 params: [
                     "workspaceId": .string(first.id),
@@ -683,8 +692,8 @@ public enum RunnerAttention {
 
     /// Antigravity's buckets by the label `PlanUsageSnapshot.rows` gives the window agy names for each.
     private static let antigravityWindows: [String: String] = [
-        "5-hour": RunnerPageCopy.RUNNER_QUOTA_FIVE_HOUR,
-        "Weekly": RunnerPageCopy.RUNNER_QUOTA_WEEKLY,
+        "5-hour": OrbitL10n.Settings.runnerQuotaFiveHour,
+        "Weekly": OrbitL10n.Settings.runnerQuotaWeekly,
     ]
 
     /// The model group an Antigravity bucket belongs to, from its id (`<group>-<window>`).
@@ -708,9 +717,9 @@ public enum RunnerAttention {
     }
 
     /// What a quota sentence calls an Antigravity bucket group (shared `antigravityGroupName`).
-    private static func antigravityGroupName(_ group: String) -> String {
+    private static func antigravityGroupName(_ group: String, l10n: OrbitL10n) -> String {
         if group == "gemini" { return "Gemini" }
-        if group == "3p" { return "third-party" }
+        if group == "3p" { return l10n.t(OrbitL10n.Projects.runnerQuotaThirdParty) }
         return group
     }
 
@@ -730,15 +739,15 @@ public enum RunnerAttention {
         return buckets.filter { antigravityBucketGroup(id: $0.id, window: $0.window) == family }
     }
 
-    private static func quotaWindow(_ row: PlanUsageRow, engine: LoginEngine? = nil) -> String {
-        if let claude = claudeWindows[row.key] { return claude }
+    private static func quotaWindow(_ row: PlanUsageRow, engine: LoginEngine? = nil, l10n: OrbitL10n) -> String {
+        if let claude = claudeWindows[row.key] { return l10n.t(claude) }
         // An Antigravity bucket belongs to a model group (`gemini`, `3p`, …), never the whole engine.
         if engine == .antigravity || antigravityWindows[row.label] != nil {
-            let base = antigravityWindows[row.label] ?? RunnerPageCopy.RUNNER_QUOTA_OTHER
-            let groupName = antigravityGroupName(antigravityRowGroup(row))
+            let base = l10n.t(antigravityWindows[row.label] ?? OrbitL10n.Settings.runnerQuotaOther)
+            let groupName = antigravityGroupName(antigravityRowGroup(row), l10n: l10n)
             return groupName.isEmpty ? base : "\(groupName) \(base)"
         }
-        return codexWindows.first { row.label.hasSuffix($0.label) }?.window ?? RunnerPageCopy.RUNNER_QUOTA_OTHER
+        return l10n.t(codexWindows.first { row.label.hasSuffix($0.label) }?.window ?? OrbitL10n.Settings.runnerQuotaOther)
     }
 
     /// How much of a window is used, whichever way its row counts it, as a quota sentence says it ("at
@@ -749,17 +758,17 @@ public enum RunnerAttention {
     }
 
     private static func quotaAttentionItem(_ engine: LoginEngine, _ fullest: PlanUsageRow,
-                                           _ users: [String]) -> RunnerAttentionItem {
-        let name = loginName(engine)
-        let window = quotaWindow(fullest, engine: engine)
+                                           _ users: [String], l10n: OrbitL10n) -> RunnerAttentionItem {
+        let name = loginName(engine, l10n: l10n)
+        let window = quotaWindow(fullest, engine: engine, l10n: l10n)
         let percent = usedPercent(fullest)
         return RunnerAttentionItem(
             kind: .quotaNearLimit, tone: .warn,
-            short: RunnerPageCopy.attentionQuotaShort(engine: name, window: window, percent: percent),
-            title: RunnerPageCopy.attentionQuotaTitle(engine: name, window: window, percent: percent),
+            short: RunnerPageCopy.attentionQuotaShort(engine: name, window: window, percent: percent, l10n: l10n),
+            title: RunnerPageCopy.attentionQuotaTitle(engine: name, window: window, percent: percent, l10n: l10n),
             detail: users.count == 1
-                ? RunnerPageCopy.attentionQuotaDetail(workspace: users[0], engine: name)
-                : RunnerPageCopy.attentionQuotaDetailMany(workspaces: namesPhrase(users), engine: name),
+                ? RunnerPageCopy.attentionQuotaDetail(workspace: users[0], engine: name, l10n: l10n)
+                : RunnerPageCopy.attentionQuotaDetailMany(workspaces: namesPhrase(users, l10n: l10n), engine: name, l10n: l10n),
             action: nil,
             params: [
                 "engine": .string(engine.rawValue),
@@ -775,7 +784,7 @@ public enum RunnerAttention {
     /// with a `lastModel` strictly to the buckets that model spends.
     private static func antigravityQuotaItems(_ snapshots: [PlanUsageSnapshot?],
                                               _ engineWorkspaces: [RunnerAttentionWorkspace],
-                                              nowMs: Int64) -> [RunnerAttentionItem] {
+                                              nowMs: Int64, l10n: OrbitL10n) -> [RunnerAttentionItem] {
         guard !snapshots.isEmpty else { return [] }
         var valid: [PlanUsageSnapshot] = []
         for snapshot in snapshots {
@@ -829,7 +838,7 @@ public enum RunnerAttention {
         }
         return allGroups.compactMap { group in
             guard let row = fullestByGroup[group], let users = usersByGroup[group], !users.isEmpty else { return nil }
-            return quotaAttentionItem(.antigravity, row, users)
+            return quotaAttentionItem(.antigravity, row, users, l10n: l10n)
         }
     }
 
@@ -838,7 +847,8 @@ public enum RunnerAttention {
     /// neither can an Antigravity Default that runs on the machine's Gemini key
     /// (`RunnerPageFormat.runsOnEnvKey`), which has no quota to run out of.
     private static func quotaItems(_ runner: RunnerAttentionRunner,
-                                   _ workspaces: [RunnerAttentionWorkspace], nowMs: Int64) -> [RunnerAttentionItem] {
+                                   _ workspaces: [RunnerAttentionWorkspace], nowMs: Int64,
+                                   l10n: OrbitL10n) -> [RunnerAttentionItem] {
         LoginEngine.allCases.flatMap { engine -> [RunnerAttentionItem] in
             let engineWorkspaces = workspaces.filter {
                 $0.lastProvider == engine.rawValue && ($0.lastEngine ?? engine.rawValue) == engine.rawValue
@@ -863,7 +873,7 @@ public enum RunnerAttention {
                 snapshots = [usage]
             }
             if engine == .antigravity {
-                return antigravityQuotaItems(snapshots, engineWorkspaces, nowMs: nowMs)
+                return antigravityQuotaItems(snapshots, engineWorkspaces, nowMs: nowMs, l10n: l10n)
             }
             var fullest: PlanUsageRow?
             for snapshot in snapshots {
@@ -876,14 +886,14 @@ public enum RunnerAttention {
                 if fullest.map({ usedPercent(accountFullest) < usedPercent($0) }) ?? true { fullest = accountFullest }
             }
             guard let fullest else { return [] }
-            return [quotaAttentionItem(engine, fullest, users)]
+            return [quotaAttentionItem(engine, fullest, users, l10n: l10n)]
         }
     }
 
     /// Below Keep Free when one is set — the floor the auto-run sweep stops sending task runs at
     /// (tasks.service diskBelowFloor, MB = 1024²). With none set, under 10% of the disk free.
     private static func diskItem(_ runner: RunnerAttentionRunner,
-                                 _ workspaces: [RunnerAttentionWorkspace]) -> RunnerAttentionItem? {
+                                 _ workspaces: [RunnerAttentionWorkspace], l10n: OrbitL10n) -> RunnerAttentionItem? {
         guard let disk = runnerDisk(workspaces) else { return nil }
         let reserveMb = runner.minFreeDiskMb.flatMap { $0 > 0 ? $0 : nil }
         let low = reserveMb.map { disk.freeBytes < Int64($0) * mib }
@@ -891,13 +901,13 @@ public enum RunnerAttention {
         guard low else { return nil }
         let free = formatDiskGb(disk.freeBytes)
         let total = formatDiskGb(disk.totalBytes)
-        let summary = RunnerPageCopy.attentionDiskFull(percent: disk.usedPercent)
+        let summary = RunnerPageCopy.attentionDiskFull(percent: disk.usedPercent, l10n: l10n)
         return RunnerAttentionItem(
             kind: .diskLow, tone: .warn, short: summary, title: summary,
             detail: reserveMb.map {
                 RunnerPageCopy.attentionDiskBelowReserve(free: free, total: total,
-                                                         reserve: formatDiskGb(Int64($0) * mib))
-            } ?? RunnerPageCopy.attentionDiskNoReserve(free: free, total: total),
+                                                         reserve: formatDiskGb(Int64($0) * mib), l10n: l10n)
+            } ?? RunnerPageCopy.attentionDiskNoReserve(free: free, total: total, l10n: l10n),
             action: RunnerAttentionAction(kind: .setReserve, engine: nil, workspaceId: nil, command: nil),
             params: [
                 "freeBytes": .int(Int(disk.freeBytes)),
@@ -926,7 +936,7 @@ public enum RunnerAttention {
     /// until someone runs RUNNER_UPGRADE_COMMAND there; unknown (nil) is not flagged, and a root runner
     /// that is behind installs the release itself when no turn is running.
     private static func cannotSelfUpdateItem(_ runner: RunnerAttentionRunner, _ latestVersion: String?,
-                                             offline: Bool) -> RunnerAttentionItem? {
+                                             offline: Bool, l10n: OrbitL10n) -> RunnerAttentionItem? {
         // A version that isn't a release number (a managed runner's managed-<sha>, a dev build) is behind nothing.
         guard let version = runner.version?.trimmingCharacters(in: .whitespacesAndNewlines),
               version.range(of: "^[vV]?[0-9]", options: .regularExpression) != nil,
@@ -937,10 +947,10 @@ public enum RunnerAttention {
             guard runner.runsAsRoot == false else { return nil }
             return RunnerAttentionItem(
                 kind: .cannotSelfUpdate, tone: .warn,
-                short: RunnerPageCopy.ATTENTION_CANT_UPDATE_ITSELF,
-                title: RunnerPageCopy.ATTENTION_CANT_UPDATE_ITSELF,
+                short: RunnerPageCopy.attentionCantUpdateItself(l10n),
+                title: RunnerPageCopy.attentionCantUpdateItself(l10n),
                 detail: RunnerPageCopy.attentionCantUpdateItselfDetail(version: version, latest: latestVersion,
-                                                                       command: command),
+                                                                       command: command, l10n: l10n),
                 action: RunnerAttentionAction(kind: .copyCommand, engine: nil, workspaceId: nil, command: command),
                 params: ["version": .string(version), "latest": .string(latestVersion)])
         }
@@ -950,7 +960,7 @@ public enum RunnerAttention {
         ]
         switch report.state {
         case "dirNotWritable":
-            let summary = RunnerPageCopy.ATTENTION_INSTALL_FOLDER_NOT_WRITABLE
+            let summary = RunnerPageCopy.attentionInstallFolderNotWritable(l10n)
             var upgrade = command
             if let folder = report.installDir, !folder.isEmpty {
                 upgrade = RunnerPageCopy.runnerUpgradeCommandIn(folder: folder)
@@ -958,31 +968,31 @@ public enum RunnerAttention {
             return RunnerAttentionItem(
                 kind: .cannotSelfUpdate, tone: .warn, short: summary, title: summary,
                 detail: RunnerPageCopy.attentionInstallFolderNotWritableDetail(
-                    folder: report.installDir ?? RunnerPageCopy.RUNNER_INSTALL_FOLDER, version: version,
-                    latest: latestVersion, command: upgrade),
+                    folder: report.installDir ?? RunnerPageCopy.installFolder(l10n), version: version,
+                    latest: latestVersion, command: upgrade, l10n: l10n),
                 action: RunnerAttentionAction(kind: .copyCommand, engine: nil, workspaceId: nil, command: upgrade),
                 params: [
                     "version": .string(version), "latest": .string(latestVersion), "state": .string(report.state),
                     "installDir": report.installDir.map(JSONValue.string) ?? .null,
                 ])
         case "disabledByEnv":
-            let summary = RunnerPageCopy.ATTENTION_UPDATES_TURNED_OFF
+            let summary = RunnerPageCopy.attentionUpdatesTurnedOff(l10n)
             let detail = RunnerPageCopy.attentionUpdatesTurnedOffDetail(
-                reason: runnerSaid(report.reason, otherwise: RunnerPageCopy.ATTENTION_UPDATER_OFF),
-                version: version, latest: latestVersion)
+                reason: runnerSaid(report.reason, otherwise: RunnerPageCopy.attentionUpdaterOff(l10n)),
+                version: version, latest: latestVersion, l10n: l10n)
             let switchedOff = report.reason?.contains("ORBIT_NO_SELFUPDATE") == true
             return RunnerAttentionItem(
                 kind: .cannotSelfUpdate, tone: .warn, short: summary, title: summary,
-                detail: switchedOff ? detail + " " + RunnerPageCopy.ATTENTION_UPDATES_TURN_ON : detail,
+                detail: switchedOff ? detail + " " + RunnerPageCopy.attentionUpdatesTurnOn(l10n) : detail,
                 action: nil, params: reported)
         case "failed":
             guard !offline else { return nil }
-            let summary = RunnerPageCopy.ATTENTION_RUNNER_UPDATE_FAILED
+            let summary = RunnerPageCopy.attentionRunnerUpdateFailed(l10n)
             return RunnerAttentionItem(
                 kind: .cannotSelfUpdate, tone: .warn, short: summary, title: summary,
                 detail: RunnerPageCopy.attentionRunnerUpdateFailedDetail(
-                    reason: runnerSaid(report.reason, otherwise: RunnerPageCopy.ATTENTION_UPDATE_DIDNT_GO_THROUGH),
-                    version: version, latest: latestVersion),
+                    reason: runnerSaid(report.reason, otherwise: RunnerPageCopy.attentionUpdateDidntGoThrough(l10n)),
+                    version: version, latest: latestVersion, l10n: l10n),
                 action: RunnerAttentionAction(kind: .updateRunner, engine: nil, workspaceId: nil, command: nil),
                 params: reported)
         default:
@@ -992,18 +1002,18 @@ public enum RunnerAttention {
 
     /// An installed CLI whose update note is a warning (`updateNoteOf`) — not one whose warning was
     /// dismissed against the release that is still the latest (`engineUpdateDismissals`).
-    private static func engineUpdateItems(_ runner: RunnerAttentionRunner, nowMs: Int64) -> [RunnerAttentionItem] {
+    private static func engineUpdateItems(_ runner: RunnerAttentionRunner, nowMs: Int64, l10n: OrbitL10n) -> [RunnerAttentionItem] {
         reportedEngines.compactMap { engine, cliName in
             guard let health = runner.engines?.first(where: { $0.engine == engine }),
                   health.installed == true,
                   let note = updateNoteOf(health.update, nowMs: nowMs,
-                                         dismissed: runner.engineUpdateDismissals?[engine]),
+                                         dismissed: runner.engineUpdateDismissals?[engine], l10n: l10n),
                   note.tone == .warn else { return nil }
-            let summary = RunnerPageCopy.attentionEngineUpdateFailed(engine: cliName)
+            let summary = RunnerPageCopy.attentionEngineUpdateFailed(engine: cliName, l10n: l10n)
             return RunnerAttentionItem(
                 kind: .engineNotUpdating, tone: .warn, short: summary, title: summary,
                 detail: RunnerPageCopy.attentionEngineUpdateDetail(
-                    note: note.text.prefix(1).uppercased() + note.text.dropFirst()),
+                    note: note.text.prefix(1).uppercased() + note.text.dropFirst(), l10n: l10n),
                 action: RunnerAttentionAction(kind: .updateEngines, engine: engine, workspaceId: nil, command: nil),
                 params: [
                     "engine": .string(engine),
@@ -1014,38 +1024,39 @@ public enum RunnerAttention {
     }
 
     /// Everything about this runner that needs a person, most severe first.
-    public static func runnerAttention(_ input: RunnerAttentionInput) -> [RunnerAttentionItem] {
+    public static func runnerAttention(_ input: RunnerAttentionInput, l10n: OrbitL10n = OrbitL10n(.en)) -> [RunnerAttentionItem] {
         let runner = input.runner
         let offline = runnerIsOffline(runner, nowMs: input.nowMs)
         var items: [RunnerAttentionItem] = []
         if offline {
-            items.append(offlineItem(runner, nowMs: input.nowMs))
+            items.append(offlineItem(runner, nowMs: input.nowMs, l10n: l10n))
         } else {
             if let engines = noCliSignedIn(engines: runner.engines, workspaces: input.workspaces,
                                            region: runner.region) {
-                items.append(noCliSignedInItem(engines))
+                items.append(noCliSignedInItem(engines, l10n: l10n))
             } else {
-                items += signedOutItems(runner, input.workspaces)
+                items += signedOutItems(runner, input.workspaces, l10n: l10n)
             }
-            if let region = claudeRegionItem(runner) { items.append(region) }
-            items += checkoutItems(input.workspaces)
-            items += quotaItems(runner, input.workspaces, nowMs: input.nowMs)
-            if let disk = diskItem(runner, input.workspaces) { items.append(disk) }
+            if let region = claudeRegionItem(runner, l10n: l10n) { items.append(region) }
+            items += checkoutItems(input.workspaces, l10n: l10n)
+            items += quotaItems(runner, input.workspaces, nowMs: input.nowMs, l10n: l10n)
+            if let disk = diskItem(runner, input.workspaces, l10n: l10n) { items.append(disk) }
         }
         if input.managed != true,
-           let cannotUpdate = cannotSelfUpdateItem(runner, input.latestVersion, offline: offline) {
+           let cannotUpdate = cannotSelfUpdateItem(runner, input.latestVersion, offline: offline, l10n: l10n) {
             items.append(cannotUpdate)
         }
-        if !offline { items += engineUpdateItems(runner, nowMs: input.nowMs) }
+        if !offline { items += engineUpdateItems(runner, nowMs: input.nowMs, l10n: l10n) }
         return items
     }
 
     /// `managed` nil reads it from the account's managed runner (`RunnerPageFormat.isManaged`).
     public static func runnerAttention(runner: Runner, workspaces: [Agent], nowMs: Int64,
-                                       latestVersion: String?, managed: Bool? = nil) -> [RunnerAttentionItem] {
+                                       latestVersion: String?, managed: Bool? = nil,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> [RunnerAttentionItem] {
         runnerAttention(RunnerAttentionInput(runner: runner, workspaces: workspaces, nowMs: nowMs,
                                              latestVersion: latestVersion,
-                                             managed: managed ?? RunnerPageFormat.isManaged(runner)))
+                                             managed: managed ?? RunnerPageFormat.isManaged(runner)), l10n: l10n)
     }
 
     /// Whether Update Runner Now can do anything here. Only a runner that reports its updates takes
@@ -1065,10 +1076,10 @@ public enum RunnerAttention {
 
     /// The list's third line: the first two items' short lines. Nil for an offline runner, whatever
     /// else it needs, and nil when nothing needs anyone.
-    public static func listAttentionLine(_ items: [RunnerAttentionItem]) -> String? {
+    public static func listAttentionLine(_ items: [RunnerAttentionItem], l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if items.contains(where: { $0.kind == .offline }) { return nil }
         let shorts = items.prefix(2).map(\.short)
-        return shorts.isEmpty ? nil : shorts.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+        return shorts.isEmpty ? nil : shorts.joined(separator: RunnerPageCopy.lineSeparator(l10n))
     }
 
     /// Whether a version is a release number, not a managed image's `managed-<sha>` or a `dev` build.
@@ -1081,14 +1092,15 @@ public enum RunnerAttention {
     /// its release when it reports one, else the build it runs — `Build 95884b1 · Nov 16`, the date from
     /// the status's `update` when it says — and only without either, that Orbit keeps it up to date.
     public static func runnerVersionLine(_ version: String?, managed: Bool = false,
-                                         known: ManagedRunnerBuild? = ManagedRunnerRunningBuild.build) -> String? {
+                                         known: ManagedRunnerBuild? = ManagedRunnerRunningBuild.build,
+                                         l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let trimmed = version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if managed {
-            if isReleaseVersion(trimmed) { return RunnerPageCopy.runnerVersionTag(version: trimmed) }
-            return ManagedRunnerUpdateLogic.runningBuild(version: trimmed, known: known).map { ManagedRunnerUpdateLogic.buildLine($0) }
-                ?? RunnerPageCopy.MANAGED_RUNNER_KEPT_UP_TO_DATE
+            if isReleaseVersion(trimmed) { return RunnerPageCopy.runnerVersionTag(version: trimmed, l10n: l10n) }
+            return ManagedRunnerUpdateLogic.runningBuild(version: trimmed, known: known).map { ManagedRunnerUpdateLogic.buildLine($0, l10n: l10n) }
+                ?? RunnerPageCopy.managedRunnerKeptUpToDate(l10n)
         }
-        return trimmed.isEmpty ? nil : RunnerPageCopy.runnerVersionTag(version: trimmed)
+        return trimmed.isEmpty ? nil : RunnerPageCopy.runnerVersionTag(version: trimmed, l10n: l10n)
     }
 
     /// The list's second line. Online: `<hostname> · v<version>`, leaving out a hostname that is
@@ -1096,26 +1108,29 @@ public enum RunnerAttention {
     /// A managed runner's version is `runnerVersionLine`'s — except that this port runs the shared case
     /// file against the web's rule (`runnerAttention.ts`), which still says "Kept up to date by Orbit"
     /// for a managed image until the web half of the build line lands.
-    public static func runnerListSubtitle(_ runner: RunnerAttentionRunner, nowMs: Int64, managed: Bool = false) -> String {
+    public static func runnerListSubtitle(_ runner: RunnerAttentionRunner, nowMs: Int64, managed: Bool = false,
+                                          l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let version = managed && !isReleaseVersion(runner.version)
-            ? RunnerPageCopy.MANAGED_RUNNER_KEPT_UP_TO_DATE
-            : runnerVersionLine(runner.version, managed: managed)
+            ? RunnerPageCopy.managedRunnerKeptUpToDate(l10n)
+            : runnerVersionLine(runner.version, managed: managed, l10n: l10n)
         if runnerIsOffline(runner, nowMs: nowMs) {
             let lastSeen = runner.lastHeartbeatAt.flatMap { $0.isEmpty ? nil : $0 }
-            let status = lastSeen.map { RunnerPageCopy.runnerOfflineLastSeen(when: ago($0, nowMs: nowMs)) }
-                ?? RunnerPageCopy.RUNNER_OFFLINE
-            return [status, version].compactMap { $0 }.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+            let status = lastSeen.map { RunnerPageCopy.runnerOfflineLastSeen(when: ago($0, nowMs: nowMs, l10n: l10n), l10n: l10n) }
+                ?? RunnerPageCopy.offline(l10n)
+            return [status, version].compactMap { $0 }.joined(separator: RunnerPageCopy.lineSeparator(l10n))
         }
         let hostname = runner.hostname?.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayName = runner.displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
         let shownName = displayName.flatMap { $0.isEmpty ? nil : $0 }
-            ?? (managed ? RunnerPageCopy.MANAGED_RUNNER_LABEL : runner.name)
+            ?? (managed ? RunnerPageCopy.managedRunnerLabel(l10n) : runner.name)
         let host = hostname.flatMap { $0.isEmpty || $0 == shownName ? nil : $0 }
-        return [host, version].compactMap { $0 }.joined(separator: RunnerPageCopy.RUNNER_LINE_SEPARATOR)
+        return [host, version].compactMap { $0 }.joined(separator: RunnerPageCopy.lineSeparator(l10n))
     }
 
     /// `managed` nil reads it from the account's managed runner (`RunnerPageFormat.isManaged`).
-    public static func runnerListSubtitle(_ runner: Runner, nowMs: Int64, managed: Bool? = nil) -> String {
-        runnerListSubtitle(RunnerAttentionRunner(runner), nowMs: nowMs, managed: managed ?? RunnerPageFormat.isManaged(runner))
+    public static func runnerListSubtitle(_ runner: Runner, nowMs: Int64, managed: Bool? = nil,
+                                          l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        runnerListSubtitle(RunnerAttentionRunner(runner), nowMs: nowMs, managed: managed ?? RunnerPageFormat.isManaged(runner),
+                           l10n: l10n)
     }
 }

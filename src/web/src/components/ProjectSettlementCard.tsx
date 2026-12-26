@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX, type Ref } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DoneRequest, OwnerCardTranslation, ProjectDoneCheck, ProjectDoneFinding, ProjectDoneRecord, ProjectOpenItemRow, SessionWaitingKind, ProjectTextTranslation } from '@orbit/shared';
+import { t as englishT, type createTranslator, type UiLanguage, type DoneRequest, type OwnerCardTranslation, type ProjectDoneCheck, type ProjectDoneFinding, type ProjectDoneRecord, type ProjectOpenItemRow, type SessionWaitingKind, type ProjectTextTranslation } from '@orbit/shared';
 import { api } from '../api';
 import {
   acceptanceConfirmationKey,
@@ -8,39 +8,7 @@ import {
   type StandardSetConfirmationStanding,
 } from '../lib/acceptanceConfirmation';
 import { ENTER_HINT, SHORTCUT_HINT, useCardKeyClaim } from './CardHotkey';
-import { PROVENANCE_LABEL, PROVENANCE_TITLE } from './CriteriaDecisionCard';
 import {
-  DONE_CARD_COORDINATOR_CALL,
-  DONE_CARD_SHOW_ALL,
-  DONE_CARD_SHOW_LESS,
-  DONE_CARD_HEADING,
-  DONE_CARD_RECORD_HEADING,
-  DONE_CARD_MISSING,
-  DONE_CARD_NOT_YET,
-  DONE_CARD_NOT_YET_OPTIONAL_LABEL,
-  DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER,
-  DONE_CARD_NOT_YET_ESCALATED_HINT,
-  DONE_CARD_KEEP_OPEN,
-  DONE_CARD_CANCEL,
-  DONE_CARD_LAND_ON_MAIN,
-  DONE_CARD_ASK_COORDINATOR_LAND,
-  DONE_CARD_REVIEW_AND_ACT,
-  DONE_CARD_ORBIT_CHECKED,
-  DONE_CARD_RECORD,
-  DONE_CARD_REOPEN,
-  DONE_CARD_RECEIPT,
-  DONE_CARD_SEE_ACCEPTED,
-  DONE_CARD_ANYWAY_KEEPS,
-  DONE_CARD_FINDINGS_HEADING_ONE,
-  DONE_CARD_MOVE_HINT,
-  DONE_CARD_MOVE_TO_FOLLOW_UP,
-  DONE_CARD_OPEN,
-  DONE_CARD_STANDS_IN_WAY,
-  DONE_CARD_STANDS_IN_WAY_ONE,
-  DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE,
-  CRITERION_CONFIRM,
-  CRITERION_CONFIRM_AGAIN,
-  PROJECT_DONE_COPY,
   confirmationLine,
   criteriaPhrase,
   criterionForGap,
@@ -59,12 +27,11 @@ import {
   criteriaInFlightCount,
   projectDoneReceiptTally,
   projectWhyNotDoneTally,
-  whyNotDoneNeedsCallDetail,
-  whyNotDoneWaitingDetail,
   type ProjectDerivedDone,
   type ProjectDoneCounts,
   type ProjectDoneDocument,
 } from '../lib/projectDone';
+import { useLocale } from '../lib/locale';
 import { mainBranchName, projectStarted } from '../lib/projectStart';
 import { projectTaskPath } from '../lib/projectTaskRoute';
 import { AppLink } from './AppLink';
@@ -141,6 +108,8 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
  * device and another conversation, which the press-shaped receipt it replaced did not.
  */
 
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 /** The clauses a project's settlement can be withheld by, as the server names them
  *  (`DerivedDoneWithheld`). Carried whole so a clause this file does not know about is still
  *  reported rather than silently dropped. */
@@ -214,68 +183,31 @@ export interface SettlementProjectDocument {
   startedAt?: string | null;
 }
 
-/** The card's heading: the question a reader actually has, since the server settles the project
- *  itself and this is the only thing left to explain. */
-export const SETTLEMENT_HEADING = 'Why is this project not done?';
-
-/** The rule the card is about to hold up against this project. The count of clauses that do not
- *  hold is appended per render (`settlementExplains`). */
-export const SETTLEMENT_RULE =
-  'Orbit records a project done by itself — no press, no agent — when every stated criterion is '
-  + 'met by work that has landed and counts, under a criteria set you have confirmed.';
-
-/** The one press on this card that is a DECISION. It is the derivation's second input, not a
- *  status write. */
-export const SETTLEMENT_CONFIRM_ACTION = 'Confirm the criteria';
-/** The card's other press, and the one every withheld clause shares: it hands the card's own facts
- *  to the conversation that coordinates the project — the conversation this card is drawn in. Work
- *  is not a decision, but it is also not the reader's, so it goes where it can be started. */
-export const SETTLEMENT_DELEGATE_ACTION = 'Ask the coordinator to handle it';
-/** Shown under the actions: what that press does rather than what it says. */
-export const SETTLEMENT_DELEGATE_HINT =
-  '“Ask the coordinator to handle it” sends the card’s own facts into this conversation — the '
-  + 'blocked criteria, what Orbit says each is waiting on, and what would clear them — and the '
-  + 'coordinator picks it up from there.';
-/** The settled state: the derivation stopped withholding, which is the whole of "done" here. It
- *  is the card's HEADING in that state — the question above it is the state's question, and a card
- *  that has stopped withholding must not go on asking it. */
-export const SETTLEMENT_SETTLED_TITLE = 'Orbit recorded this project done.';
-export const SETTLEMENT_SETTLED_BODY =
-  'Every stated criterion is met by work that has landed and counts, under a criteria set you have '
-  + 'confirmed — so nothing here was left to ask.';
-export const SETTLEMENT_SETTLED_PROVENANCE =
-  'Recorded by the derivation, not by a press. Nothing on this card was pressed, and there is '
-  + 'nothing here to press.';
-/** The refusal of the one press, when the confirmation door refuses. */
-export const SETTLEMENT_NOT_RECORDED = 'The criteria were not confirmed';
-export const SETTLEMENT_SHOW_LESS = 'Show less';
 /** How many criteria a block lists before folding the rest behind a toggle. */
 export const SETTLEMENT_PREVIEW = 3;
 
-/** `N of those do not hold here.`, with the one-clause case reading as a sentence rather than as a
- *  count of one. */
-export function settlementExplains(withheld: readonly SettlementClause[]): string {
-  const n = withheld.length;
-  return `${SETTLEMENT_RULE} ${n === 1 ? 'One of those does not hold here.' : `${n} of those do not hold here.`}`;
+/** The rule the card holds up against this project, then how many of its clauses do not hold here, with the one-clause
+ *  case reading as a sentence rather than as a count of one. */
+export function settlementExplains(withheld: readonly SettlementClause[], t: TranslateFn = englishT): string {
+  return t('projects.settleExplains', { rule: t('projects.settleRule'), count: withheld.length });
 }
 
 /** What the meta line says the project is, and the one fact that put this card on screen. */
-export function settlementMeta(project: SettlementProjectDocument): string {
-  return `${project.title} · every stated criterion has been met by the work filed under it, and `
-    + 'Orbit has not recorded it done';
+export function settlementMeta(project: SettlementProjectDocument, t: TranslateFn = englishT): string {
+  return t('projects.settleMeta', { title: project.title });
 }
 
 /** What the server can say about ONE criterion, in the order the two facts have to be read: what
  *  settled, then whether anything proves it landed. The landing half is never phrased as a finding
  *  about the work — there is no receipt, and that is all it says. */
-export function settlementCriterionFacts(criterion: SettlementCriterionAnswer): string {
-  const settlement = criterion.satisfied ? 'Settled' : 'Not settled';
+export function settlementCriterionFacts(criterion: SettlementCriterionAnswer, t: TranslateFn = englishT): string {
+  const settlement = criterion.satisfied ? t('projects.settleFactSettled') : t('projects.settleFactNotSettled');
   const landing =
     criterion.landing === 'LANDED'
-      ? 'Landed'
+      ? t('projects.settleFactLanded')
       : criterion.landing === 'ON_INTEGRATION_LINE'
-        ? 'On the integration line'
-        : 'No receipt';
+        ? t('projects.settleFactOnLine')
+        : t('projects.settleFactNoReceipt');
   return `${settlement} · ${landing}`;
 }
 
@@ -294,18 +226,16 @@ function unfinishedTasks(byStatus: Record<string, number>): number {
  *  anything to say. The second sentence is dropped whole when both of its counts are zero and when
  *  the document carried no tally — a line reading "0 tasks still unsettled, 0 ended FAILED" is a
  *  claim nobody made. */
-export function settlementTally(project: SettlementProjectDocument): string {
+export function settlementTally(project: SettlementProjectDocument, t: TranslateFn = englishT): string {
   const criteria = project.derivedDone?.criteria ?? [];
   const settled = criteria.filter((criterion) => criterion.satisfied).length;
   const noReceipt = criteria.filter((criterion) => criterion.landing === 'UNKNOWN').length;
-  const line =
-    `${criteria.length} stated criteria · ${settled} settled by the work filed under them · `
-    + `${noReceipt} with no merge receipt`;
+  const line = t('projects.settleTally', { count: String(criteria.length), settled: String(settled), noReceipt: String(noReceipt) });
   if (!project.tasksByStatus) return line;
   const unsettled = unfinishedTasks(project.tasksByStatus);
   const failed = project.tasksByStatus.FAILED ?? 0;
   if (unsettled === 0 && failed === 0) return line;
-  return `${line} · ${unsettled} task still unsettled, ${failed} ended FAILED`;
+  return `${line} · ${t('projects.settleTallyTasks', { unsettled: String(unsettled), failed: String(failed) })}`;
 }
 
 /**
@@ -339,66 +269,48 @@ export function settlementHeldOnProject(
   return (project.tasksByStatus?.IN_PROGRESS ?? 0) === 0;
 }
 
-function plural(n: number, one: string, many: string): string {
-  return n === 1 ? one : many;
-}
-
 /** What a block is called, per clause. A criterion-side block counts the criteria that trip it. */
-export function settlementBlockTitle(clause: SettlementClause, n: number): string {
+export function settlementBlockTitle(clause: SettlementClause, n: number, t: TranslateFn = englishT): string {
   switch (clause) {
     case 'NO_CRITERIA_STATED':
-      return 'this project states no criteria';
+      return t('projects.settleTitleNoCriteria');
     case 'CRITERION_UNSATISFIED':
-      return `${n} ${plural(n, 'criterion has', 'criteria have')} not been met by the work filed `
-        + `under ${plural(n, 'it', 'them')}`;
+      return t('projects.settleTitleUnsatisfied', { count: n });
     case 'CRITERION_UNLANDED':
-      return `${n} ${plural(n, 'criterion has', 'criteria have')} no merge receipt proving `
-        + `${plural(n, 'it', 'they')} landed`;
+      return t('projects.settleTitleUnlanded', { count: n });
     case 'CRITERION_AUTHORED_BY_ITS_OWN_EVIDENCE':
-      return n === 1
-        ? 'one criterion does not count: the conversation that wrote its wording also produced its '
-          + 'evidence'
-        : `${n} criteria do not count: the conversations that wrote their wording also produced `
-          + 'their evidence';
+      return t('projects.settleTitleOwnEvidence', { count: n });
     case 'STANDARD_SET_UNCONFIRMED':
-      return 'the criteria on record have not been confirmed in their current wording';
+      return t('projects.settleTitleUnconfirmed');
   }
 }
 
 /** Why that clause matters, in the reader's terms rather than the derivation's. */
-export function settlementBlockExplanation(clause: SettlementClause): string {
+export function settlementBlockExplanation(clause: SettlementClause, t: TranslateFn = englishT): string {
   switch (clause) {
     case 'NO_CRITERIA_STATED':
-      return 'A project that states no criteria states no goal, so there is nothing for work to '
-        + 'meet and nothing for this projection to settle.';
+      return t('projects.settleWhyNoCriteria');
     case 'CRITERION_UNSATISFIED':
-      return 'These are the criteria the work filed under them has not met. The card is here '
-        + 'because the rest of the set reads met — this is what the derivation is left waiting on.';
+      return t('projects.settleWhyUnsatisfied');
     case 'CRITERION_UNLANDED':
-      return 'Settling is decided inside each task’s own worktree, so it says nothing about the '
-        + 'default branch. Orbit holds no receipt for these — a merge it never saw leaves none '
-        + 'behind, so this is the absence of evidence, not a finding about where the work is.';
+      return t('projects.settleWhyUnlanded');
     case 'CRITERION_AUTHORED_BY_ITS_OWN_EVIDENCE':
-      return 'Orbit cannot settle against a set shorter than the one you confirmed, so a criterion '
-        + 'that does not count is withheld and named rather than dropped from the total.';
+      return t('projects.settleWhyOwnEvidence');
     case 'STANDARD_SET_UNCONFIRMED':
-      return 'Orbit settles against the set you confirmed. Editing any criterion moves its digest, '
-        + 'so a confirmation of the older wording stops counting — with no flag anybody has to '
-        + 'clear. Nothing else on this card asks you for anything; this one does.';
+      return t('projects.settleWhyUnconfirmed');
   }
 }
 
 /** What would clear it. Null for the clause whose clearing IS the press, and for the one whose
  *  clearing is the server's own remedy text, printed per criterion instead. */
-export function settlementClearsIt(clause: SettlementClause): string | null {
+export function settlementClearsIt(clause: SettlementClause, t: TranslateFn = englishT): string | null {
   switch (clause) {
     case 'NO_CRITERIA_STATED':
-      return 'state what this project is for, as criteria the work can be measured against';
+      return t('projects.settleClearsNoCriteria');
     case 'CRITERION_UNSATISFIED':
-      return 'finish the work each criterion is measured by, and let it settle in its own session';
+      return t('projects.settleClearsUnsatisfied');
     case 'CRITERION_UNLANDED':
-      return 'land the branch, or record the merge with merge_receipt where it happened outside '
-        + 'Orbit';
+      return t('projects.settleClearsUnlanded');
     case 'CRITERION_AUTHORED_BY_ITS_OWN_EVIDENCE':
       // In the server's own words, printed per criterion: `criterionIndependenceRemedy`.
       return null;
@@ -418,8 +330,8 @@ export function settlementClauseCriteria(
 
 /** The reading toggle's label. It carries the count because the count is what the reader is
  *  deciding about: this many rows are folded behind it. */
-export function settlementReadLabel(count: number): string {
-  return `Show all ${count}`;
+export function settlementReadLabel(count: number, t: TranslateFn = englishT): string {
+  return t('projects.doneCardShowAll', { count: String(count) });
 }
 
 /**
@@ -428,7 +340,7 @@ export function settlementReadLabel(count: number): string {
  *
  * "Chat about this" starts an ordinary turn at an idle agent, which knows none of this — so the
  * blocked criteria, the fact beside each and what the server says would clear them ride with the
- * message. Nothing here is a door.
+ * message. Nothing here is a door. The agent reads it, so it stays English in every interface language.
  */
 export function projectSettlementContext(project: SettlementProjectDocument): string {
   const projection = project.derivedDone;
@@ -505,6 +417,7 @@ export function ProjectSettlementCard({
   onRecordDone?: () => void;
   onNotYet?: (note: string) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   settled = settled ?? project.derivedDone?.done === true;
   // Keep this hook before the modern/legacy branch.  A rolling deploy can briefly serve the old
   // projection shape and then the unified one; changing the number of hooks between those reads
@@ -540,11 +453,11 @@ export function ProjectSettlementCard({
         {/* The heading belongs to the STATE: a card whose projection stopped withholding says so
             in its heading instead of asking a question its own body has already answered. */}
         <span className="project-settlement-heading">
-          {settled ? SETTLEMENT_SETTLED_TITLE : SETTLEMENT_HEADING}
+          {settled ? t('projects.settleSettledTitle') : t('projects.doneWhyHeading')}
         </span>
-        <Tooltip content={PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip content={t('projects.criteriaProvenanceTitle')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>
@@ -552,21 +465,20 @@ export function ProjectSettlementCard({
         {settled ? (
           <>
             <div className="project-settlement-meta">
-              {`${project.title} · every stated criterion is met by work that has landed, under the `
-                + 'set you confirmed'}
+              {t('projects.settleSettledMeta', { title: project.title })}
             </div>
-            <p className="project-settlement-settled">{SETTLEMENT_SETTLED_BODY}</p>
-            <p className="project-settlement-settled-provenance">{SETTLEMENT_SETTLED_PROVENANCE}</p>
+            <p className="project-settlement-settled">{t('projects.settleSettledBody')}</p>
+            <p className="project-settlement-settled-provenance">{t('projects.settleSettledProvenance')}</p>
           </>
         ) : (
           <>
-            <div className="project-settlement-meta">{settlementMeta(project)}</div>
-            <p className="project-settlement-rule">{settlementExplains(withheld)}</p>
+            <div className="project-settlement-meta">{settlementMeta(project, t)}</div>
+            <p className="project-settlement-rule">{settlementExplains(withheld, t)}</p>
             {withheld.map((clause) => {
               const rows = settlementClauseCriteria(project.derivedDone!, clause);
               const folded = rows.length > SETTLEMENT_PREVIEW && openClause !== clause;
               const shown = folded ? rows.slice(0, SETTLEMENT_PREVIEW) : rows;
-              const clears = settlementClearsIt(clause);
+              const clears = settlementClearsIt(clause, t);
               return (
                 <div className="project-settlement-block" key={clause}>
                   <div className="project-settlement-block-title">
@@ -575,7 +487,7 @@ export function ProjectSettlementCard({
                         ? '!'
                         : rows.length}
                     </span>
-                    <span>{settlementBlockTitle(clause, rows.length)}</span>
+                    <span>{settlementBlockTitle(clause, rows.length, t)}</span>
                   </div>
                   {shown.length > 0 ? (
                     <ul className="project-settlement-rows">
@@ -588,7 +500,7 @@ export function ProjectSettlementCard({
                               {item?.text ?? criterion.definitionId}
                             </span>
                             <span className="project-settlement-facts">
-                              {settlementCriterionFacts(criterion)}
+                              {settlementCriterionFacts(criterion, t)}
                             </span>
                           </li>
                         );
@@ -601,41 +513,41 @@ export function ProjectSettlementCard({
                       className="project-settlement-read"
                       onClick={() => setOpenClause(clause)}
                     >
-                      {settlementReadLabel(rows.length)}
+                      {settlementReadLabel(rows.length, t)}
                     </button>
                   ) : null}
                   {rows.some((criterion) => criterion.conflicts.length > 0) ? (
                     <ul className="project-settlement-conflicts">
                       {rows.flatMap((criterion) => criterion.conflicts.map((conflict) => (
                         <li key={`${criterion.definitionId}:${conflict.sessionId}`}>
-                          {`written by a session that also ran “${conflict.taskTitle}”`}
+                          {t('projects.settleConflict', { title: conflict.taskTitle })}
                         </li>
                       )))}
                     </ul>
                   ) : null}
-                  <p className="project-settlement-why">{settlementBlockExplanation(clause)}</p>
+                  <p className="project-settlement-why">{settlementBlockExplanation(clause, t)}</p>
                   {rows.some((criterion) => criterion.remedy !== null) ? (
                     <p className="project-settlement-clears">
-                      <b>What clears it: </b>
+                      <b>{t('projects.settleClearsIt')}</b>
                       {rows.find((criterion) => criterion.remedy !== null)?.remedy?.instruction}
                     </p>
                   ) : clears !== null ? (
                     <p className="project-settlement-clears">
-                      <b>What clears it: </b>
+                      <b>{t('projects.settleClearsIt')}</b>
                       {clears}
                     </p>
                   ) : null}
                 </div>
               );
             })}
-            <p className="project-settlement-tally">{settlementTally(project)}</p>
+            <p className="project-settlement-tally">{settlementTally(project, t)}</p>
           </>
         )}
         {error ? (
           <Alert
             className="project-settlement-error"
             type="error"
-            title={SETTLEMENT_NOT_RECORDED}
+            title={t('projects.settleNotRecorded')}
             description={error.message}
           />
         ) : null}
@@ -649,7 +561,7 @@ export function ProjectSettlementCard({
               disabled={busy || !confirmable}
               onClick={onConfirm}
             >
-              {SETTLEMENT_CONFIRM_ACTION}
+              {t('projects.settleConfirmAction')}
               {/* Each key follows the button it presses rather than the card: this press may be
                   dark — one in flight, or a set nobody has stood behind — while the other answer is
                   still the way out. */}
@@ -659,10 +571,10 @@ export function ProjectSettlementCard({
           {/* Wears the slot `Chat about this` wore — the same delivery, one step shorter — so the
               chord it carried comes with it. */}
           <button type="button" className="card-action card-action--secondary" onClick={onDelegate}>
-            {SETTLEMENT_DELEGATE_ACTION}
+            {t('projects.doneWhyAskCoordinator')}
             {keys && <span className="approval-kbd">{SHORTCUT_HINT}</span>}
           </button>
-          <span className="project-settlement-hint">{SETTLEMENT_DELEGATE_HINT}</span>
+          <span className="project-settlement-hint">{t('projects.settleDelegateHint')}</span>
         </div>
       )}
     </div>
@@ -719,6 +631,7 @@ export function SessionProjectSettlementCard({
   /** Render the card inline without the compact preview + dialog wrapper (for standalone tests). */
   bare?: boolean;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const project = projectId ?? '';
   const documentRead = useQuery({
@@ -786,7 +699,7 @@ export function SessionProjectSettlementCard({
       // lets the owner door reject a stale request atomically; only an unasked owner action uses
       // the current confirmation read.
       const criteriaDigest = doneRequest?.criteriaDigest ?? standingRead.data?.currentVersion.digest;
-      if (!criteriaDigest || !document) throw new Error('The criteria version is still loading');
+      if (!criteriaDigest || !document) throw new Error(t('projects.doneCriteriaLoading'));
       return api<ProjectDoneRecord>(`/projects/${encodeURIComponent(project)}/done`, {
         method: 'POST',
         body: {
@@ -879,10 +792,10 @@ export function SessionProjectSettlementCard({
     );
     if (bare || isReceipt || placement === 'record') return card;
     const main = mainBranchName(doneProject.integration?.upstreamRef);
-    const tally = projectDoneCardTally(doneProject.derivedDone?.counts, main);
+    const tally = projectDoneCardTally(doneProject.derivedDone?.counts, main, {}, t);
     const previewMeta = doneRequest
-      ? [PROJECT_DONE_COPY.askedByCoordinator, doneRequestWaiting(doneRequestRow?.waitingSince, Date.now())].filter(Boolean).join(' · ')
-      : PROJECT_DONE_COPY.escalatedMeta;
+      ? [t('projects.doneCardAskedByCoordinator'), doneRequestWaiting(doneRequestRow?.waitingSince, Date.now(), t)].filter(Boolean).join(' · ')
+      : t('projects.doneCardEscalatedMeta');
     return (
       <div className="review-card" id="done-settlement-preview">
         <button
@@ -893,11 +806,11 @@ export function SessionProjectSettlementCard({
           aria-expanded={reviewOpen}
           onClick={() => setReviewOpen(true)}
         >
-          <span className="review-card-title">{DONE_CARD_HEADING}</span>
+          <span className="review-card-title">{t('projects.doneCardHeading')}</span>
           <span className="review-card-summary">{[doneProject.title, tally].filter(Boolean).join(' · ')}</span>
           <span className="review-card-meta">{previewMeta}</span>
           <span className="start-card-preview-open">
-            {DONE_CARD_REVIEW_AND_ACT}
+            {t('projects.doneCardReviewAndAct')}
             <span aria-hidden="true">›</span>
           </span>
         </button>
@@ -974,17 +887,23 @@ function orbitCheckedText(
   standing: StandardSetConfirmationStanding | null | undefined,
   openItemsCount: number,
   runningCount: number,
+  t: TranslateFn,
+  language: UiLanguage,
 ): string {
   const counts = project.derivedDone?.counts;
   const allMet = counts != null && counts.met === counts.criteria;
   const lead = allMet
-    ? 'every criterion is met by its work'
-    : `${counts?.met ?? 0} of ${counts?.criteria ?? 0} criteria are met by their work`;
-  const running = runningCount === 0 ? 'nothing running' : `${runningCount} item${runningCount === 1 ? '' : 's'} running`;
-  const open = openItemsCount === 0 ? 'no open items' : `${openItemsCount} open item${openItemsCount === 1 ? '' : 's'}`;
-  const confirmedAt = formatDoneDate(standing?.confirmation?.confirmedAt);
-  return `${DONE_CARD_ORBIT_CHECKED}: ${lead} · ${running} · ${open}`
-    + (confirmedAt ? ` · criteria confirmed by you on ${confirmedAt}` : '');
+    ? t('projects.doneOrbitLeadAll')
+    : t('projects.doneOrbitLeadSome', { met: String(counts?.met ?? 0), total: String(counts?.criteria ?? 0) });
+  const confirmedAt = formatDoneDate(standing?.confirmation?.confirmedAt, language);
+  return t('projects.doneOrbitCheckedLine', {
+    parts: [
+      lead,
+      t('projects.doneOrbitItemsRunning', { count: runningCount }),
+      t('projects.doneOrbitOpenItems', { count: openItemsCount }),
+      ...(confirmedAt ? [t('projects.doneOrbitConfirmedOn', { date: confirmedAt })] : []),
+    ].join(' · '),
+  });
 }
 
 function DoneGaps({
@@ -1007,6 +926,7 @@ function DoneGaps({
     reason?: string | null;
   }[];
 }) {
+  const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? gaps : gaps.slice(0, 3);
   const hasOnProjectBranch = showNoMergeNotice && gaps.some(
@@ -1015,10 +935,10 @@ function DoneGaps({
   return (
     <div className="project-done-gaps">
       <div className="project-done-section-title">
-        {PROJECT_DONE_COPY.whatOrbitCantProve} · {gaps.length}
+        {t('projects.doneGapsHead', { count: String(gaps.length) })}
       </div>
       {gaps.length === 0 ? (
-        <p className="project-done-empty">Orbit has no gaps to report.</p>
+        <p className="project-done-empty">{t('projects.doneGapsNone')}</p>
       ) : (
         <ul className="project-done-gap-list">
           {shown.map((gap, index) => {
@@ -1031,9 +951,9 @@ function DoneGaps({
                   {gap.whyNotProven ? <div className="project-done-gap-why">{gap.whyNotProven}</div> : null}
                   {gap.coordinatorChecked ? (
                     <div className="project-done-gap-checked">
-                      <b>✓ {PROJECT_DONE_COPY.coordinatorChecked}:</b>{' '}
+                      <b>{t('projects.doneGapChecked')}</b>{' '}
                       {gap.coordinatorChecked}
-                      {gap.evidenceRefs?.length ? ` · evidence ${gap.evidenceRefs.join(', ')}` : ''}
+                      {gap.evidenceRefs?.length ? ` · ${t('projects.doneGapEvidence', { refs: gap.evidenceRefs.join(', ') })}` : ''}
                     </div>
                   ) : null}
                 </div>
@@ -1044,10 +964,10 @@ function DoneGaps({
       )}
       {!expanded && gaps.length > shown.length ? (
         <button type="button" className="project-done-show-all" onClick={() => setExpanded(true)}>
-          {DONE_CARD_SHOW_ALL} {gaps.length}
+          {t('projects.doneCardShowAll', { count: String(gaps.length) })}
         </button>
       ) : null}
-      {hasOnProjectBranch ? <p className="project-done-no-merge">{DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE}</p> : null}
+      {hasOnProjectBranch ? <p className="project-done-no-merge">{t('projects.doneCheckOnProjectBranchNoMerge')}</p> : null}
     </div>
   );
 }
@@ -1068,6 +988,7 @@ function DoneWhenSummary({
   /** Opens the Confirm sheet for an unmet criterion met by confirmation. */
   onConfirm?: (definitionId: string) => void;
 }): JSX.Element {
+  const { t, resolved } = useLocale();
   const criteria = project.derivedDone?.criteria ?? [];
   const criteriaCount = counts?.criteria ?? criteria.length;
   const [expanded, setExpanded] = useState(criteriaCount <= DONE_WHEN_OPEN_UP_TO);
@@ -1077,9 +998,9 @@ function DoneWhenSummary({
   return (
     <div className="project-done-when">
       <div className="project-done-section-title">
-        {PROJECT_DONE_COPY.doneWhen} · {criteriaCount} criteria
+        {t('projects.doneWhenHead', { count: String(criteriaCount) })}
       </div>
-      <div className="project-done-tally">{projectDoneCardTally(counts, main, { waitingConfirmation })}</div>
+      <div className="project-done-tally">{projectDoneCardTally(counts, main, { waitingConfirmation }, t)}</div>
       {criteriaCount > DONE_WHEN_OPEN_UP_TO ? (
         <button
           type="button"
@@ -1087,16 +1008,16 @@ function DoneWhenSummary({
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
         >
-          {expanded ? DONE_CARD_SHOW_LESS : `${DONE_CARD_SHOW_ALL} ${criteriaCount}`}
+          {expanded ? t('common.showLess') : t('projects.doneCardShowAll', { count: String(criteriaCount) })}
         </button>
       ) : null}
       {expanded ? (
         <ul className="project-done-criteria-list">
           {criteria.map((criterion, index) => {
             const item = labels.get(criterion.definitionId);
-            const state = doneCriterionRowState(criterion, { main });
+            const state = doneCriterionRowState(criterion, { main }, t);
             const confirmed = criterion.satisfiedBy === 'CONFIRMATION' && criterion.satisfied
-              ? confirmationLine(criterion.confirmation?.current)
+              ? confirmationLine(criterion.confirmation?.current, t, resolved)
               : null;
             const canConfirm = criterion.satisfiedBy === 'CONFIRMATION' && !criterion.satisfied && onConfirm;
             return (
@@ -1110,7 +1031,7 @@ function DoneWhenSummary({
                   {state.text}
                   {canConfirm ? (
                     <button type="button" className="card-action card-action--secondary project-done-confirm" onClick={() => onConfirm(criterion.definitionId)}>
-                      {criterion.confirmation?.state === 'STALE' ? CRITERION_CONFIRM_AGAIN : CRITERION_CONFIRM}
+                      {criterion.confirmation?.state === 'STALE' ? t('projects.criteriaConfirmAgain') : t('projects.criteriaConfirm')}
                     </button>
                   ) : null}
                 </span>
@@ -1145,6 +1066,7 @@ function DoneFindings({
   onAskCoordinatorToLand?: () => void;
   busy?: boolean;
 }): JSX.Element {
+  const { t } = useLocale();
   const main = mainBranchName(project.integration?.upstreamRef);
   const byKey = new Map((project.acceptanceCriteriaItems ?? []).map((item) => [item.key ?? item.id, item]));
   const modeOf = new Map((project.derivedDone?.criteria ?? []).map((criterion) => [criterion.definitionId, criterion.satisfiedBy]));
@@ -1158,20 +1080,20 @@ function DoneFindings({
     .sort((a, b) => (a.criterion?.ordinal ?? 0) - (b.criterion?.ordinal ?? 0));
   const otherRefusals = findings.filter((finding) => finding.severity === 'REFUSE' && finding.code !== 'DONE_CRITERION_UNSATISFIED');
   const warnings = findings.filter((finding) => finding.severity === 'WARN');
-  const summarizedWarnings = summarizedWarningLines(warnings, main);
+  const summarizedWarnings = summarizedWarningLines(warnings, main, t);
   const blocking = [...unmet, ...otherRefusals];
   const projectId = project.id ?? '';
   return (
     <>
       {blocking.length > 0 ? (
         <div className="project-done-blockers" role="note">
-          <b>{blocking.length === 1 ? DONE_CARD_STANDS_IN_WAY_ONE : DONE_CARD_STANDS_IN_WAY.replace('{n}', String(blocking.length))}</b>
+          <b>{t('projects.doneCardStandsInWay', { count: blocking.length })}</b>
           <ul>
             {unmet.map((finding) => (
               <li key={`unmet:${finding.criterion?.key}`} className="project-done-blocker">
                 <div className="project-done-blocker-line">
                   <span className="project-done-gap-number">{finding.criterion?.ordinal}</span>
-                  {doneFindingLine(finding, main, { confirmation: confirmationMode(finding) })}
+                  {doneFindingLine(finding, main, { confirmation: confirmationMode(finding) }, t)}
                 </div>
                 {finding.tasks.map((task) => (
                   <div key={task.taskId} className="project-done-blocker-task">
@@ -1179,7 +1101,7 @@ function DoneFindings({
                     <span className="project-done-blocker-task-title">{task.title}</span>
                     {projectId ? (
                       <AppLink className="card-action card-action--secondary project-done-open" to={projectTaskPath(projectId, task.taskId)}>
-                        {DONE_CARD_OPEN}
+                        {t('projects.doneCardOpen')}
                       </AppLink>
                     ) : null}
                   </div>
@@ -1187,16 +1109,16 @@ function DoneFindings({
                 {onMove && finding.criterion ? (
                   <div className="project-done-blocker-move">
                     <button type="button" className="card-action card-action--secondary" onClick={() => onMove(finding)}>
-                      {DONE_CARD_MOVE_TO_FOLLOW_UP}
+                      {t('projects.doneCardMoveToFollowUp')}
                     </button>
-                    <span className="project-done-blocker-hint">{DONE_CARD_MOVE_HINT.replace('{n}', String(finding.criterion.ordinal))}</span>
+                    <span className="project-done-blocker-hint">{t('projects.doneCardMoveHint', { n: String(finding.criterion.ordinal) })}</span>
                   </div>
                 ) : null}
               </li>
             ))}
             {otherRefusals.map((finding, index) => (
               <li key={`refuse:${index}`} className="project-done-blocker">
-                <div className="project-done-blocker-line">{doneFindingLine(finding, main)}</div>
+                <div className="project-done-blocker-line">{doneFindingLine(finding, main, {}, t)}</div>
               </li>
             ))}
           </ul>
@@ -1204,10 +1126,10 @@ function DoneFindings({
       ) : null}
       {warnings.length > 0 ? (
         <div className="project-done-findings" role="note">
-          <b>{warnings.length === 1 ? DONE_CARD_FINDINGS_HEADING_ONE : PROJECT_DONE_COPY.findingsHeading.replace('{n}', String(warnings.length))}</b>
+          <b>{t('projects.doneCardFindingsHeading', { count: warnings.length })}</b>
           <ul>{summarizedWarnings.lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
           {summarizedWarnings.hasOnProjectBranch ? (
-            <p className="project-done-no-merge">{DONE_CHECK_ON_PROJECT_BRANCH_NO_MERGE}</p>
+            <p className="project-done-no-merge">{t('projects.doneCheckOnProjectBranchNoMerge')}</p>
           ) : null}
           {summarizedWarnings.hasOnProjectBranch && onAskCoordinatorToLand ? (
             <button
@@ -1216,16 +1138,16 @@ function DoneFindings({
               disabled={busy}
               onClick={onAskCoordinatorToLand}
             >
-              <span>{DONE_CARD_LAND_ON_MAIN.replace('{main}', main)}</span>
-              <span className="project-done-land-go">{DONE_CARD_ASK_COORDINATOR_LAND} ›</span>
+              <span>{t('projects.doneCardLandOnMain', { main })}</span>
+              <span className="project-done-land-go">{t('projects.doneCardAskCoordinatorLand')} ›</span>
             </button>
           ) : null}
         </div>
       ) : null}
       <p className="project-done-explanation">
         {unmet.length > 0
-          ? DONE_CARD_ANYWAY_KEEPS.replace('{criteria}', criteriaPhrase(unmet.map((finding) => finding.criterion?.ordinal ?? 0)))
-          : PROJECT_DONE_COPY.findingsAccepted}
+          ? t('projects.doneCardAnywayKeeps', { criteria: criteriaPhrase(unmet.map((finding) => finding.criterion?.ordinal ?? 0), t) })
+          : t('projects.doneCardFindingsAccepted')}
       </p>
     </>
   );
@@ -1260,6 +1182,7 @@ export function ProjectDoneCard({
   openItemsCount = 0,
   runningCount = 0,
 }: ProjectDoneCardProps): JSX.Element {
+  const { t, resolved } = useLocale();
   const [notYetOpen, setNotYetOpen] = useState(false);
   const [note, setNote] = useState('');
   const [moving, setMoving] = useState<MoveCriterionSubject | null>(null);
@@ -1269,11 +1192,11 @@ export function ProjectDoneCard({
   const recorded = receipt != null || project.status === 'DONE';
   const requestTranslation = doneRequest && !recorded ? translation : null;
   const flip = useOwnerCardFlip(requestTranslation, project.translation);
-  const t = flip.pick(requestTranslation);
+  const translated = flip.pick(requestTranslation);
   const words = flip.pick(project.translation);
   const title = words?.title || project.title;
   const gaps = (doneRequest?.gaps ?? []).map((gap, i) => {
-    const tg = t?.gaps?.[i];
+    const tg = translated?.gaps?.[i];
     if (!tg) return gap;
     return {
       ...gap,
@@ -1311,9 +1234,9 @@ export function ProjectDoneCard({
     });
   };
   const counts = project.derivedDone?.counts;
-  const receiptDate = formatDoneDate(receipt?.doneAt ?? project.doneAt);
+  const receiptDate = formatDoneDate(receipt?.doneAt ?? project.doneAt, resolved);
   const accepted = receipt?.acceptedGaps ?? project.acceptedGaps ?? [];
-  const receiptDateTime = formatDoneDateTime(receipt?.doneAt ?? project.doneAt);
+  const receiptDateTime = formatDoneDateTime(receipt?.doneAt ?? project.doneAt, resolved);
   // `doneBy` outlives a reopen on the document, so it is the owner's record only while the
   // project is DONE; the receipt is the answer this card's own press just got.
   const ownerRecorded = receipt != null || (project.status === 'DONE' && project.doneBy === 'OWNER');
@@ -1325,25 +1248,25 @@ export function ProjectDoneCard({
     return (
       <div ref={ref} className="approval-card project-settlement project-done-card is-receipt">
         <div className="approval-head project-settlement-head">
-          <span className="project-settlement-heading">{PROJECT_DONE_COPY.thisProjectIsDone}</span>
-          <span className="criteria-provenance">FROM ORBIT</span>
+          <span className="project-settlement-heading">{t('projects.doneCardThisProjectIsDone')}</span>
+          <span className="criteria-provenance">{t('projects.doneFromOrbit')}</span>
         </div>
         <div className="approval-body is-questions project-settlement-body">
           <div className="project-settlement-meta">
-            {title} · {doneProvenance({ doneBy: receipt?.doneBy ?? project.doneBy, acceptedGaps: accepted })}
+            {title} · {doneProvenance({ doneBy: receipt?.doneBy ?? project.doneBy, acceptedGaps: accepted }, t)}
             {receiptDate ? ` · ${receiptDate}` : ''}
           </div>
           <p className="project-done-receipt-line">
             {ownerRecorded
-              ? `${DONE_CARD_RECEIPT}${receiptDateTime ? ` · ${receiptDateTime}` : ''}`
-              : `${PROJECT_DONE_COPY.thisProjectIsDone} · ${PROJECT_DONE_COPY.recordedByOrbit}`}
+              ? `${t('projects.doneCardReceipt')}${receiptDateTime ? ` · ${receiptDateTime}` : ''}`
+              : `${t('projects.doneCardThisProjectIsDone')} · ${t('projects.doneProjectRecordedByOrbit')}`}
           </p>
           <p className="project-done-tally">
-            {projectDoneReceiptTally(counts, accepted.length, mainBranchName(project.integration?.upstreamRef))}
+            {projectDoneReceiptTally(counts, accepted.length, mainBranchName(project.integration?.upstreamRef), t)}
           </p>
           {accepted.length > 0 ? (
             <details className="project-done-accepted">
-              <summary>{DONE_CARD_SEE_ACCEPTED}</summary>
+              <summary>{t('projects.doneCardSeeAccepted')}</summary>
               <DoneGaps project={project} gaps={accepted as typeof gaps} words={words} />
             </details>
           ) : null}
@@ -1351,7 +1274,7 @@ export function ProjectDoneCard({
         </div>
         <div className="approval-actions project-settlement-actions">
           <button type="button" className="card-action card-action--secondary" onClick={onReopen} disabled={!onReopen}>
-            {DONE_CARD_REOPEN}
+            {t('projects.doneCardReopen')}
           </button>
         </div>
       </div>
@@ -1364,28 +1287,28 @@ export function ProjectDoneCard({
     // every criterion met and nothing found, it is plainly Record as done (board 02 ⑤ H).
     || (!doneRequest && (!counts || !doneCheck || doneCheck.findings.length > 0)),
   );
-  const recordLabel = isOverride ? PROJECT_DONE_COPY.recordAsDoneAnyway : DONE_CARD_RECORD;
+  const recordLabel = isOverride ? t('projects.doneCardRecordAnyway') : t('projects.doneCardRecord');
   const canNotYet = Boolean(doneRequest) || (escalated && Boolean(onNotYet));
   const noteRequired = Boolean(doneRequest);
   const notYetSubmitLabel = !doneRequest && coordinatorEnded
-    ? DONE_CARD_KEEP_OPEN
-    : PROJECT_DONE_COPY.sendToCoordinator;
+    ? t('projects.doneCardKeepOpen')
+    : t('projects.doneCardSendToCoordinator');
   const manualMode = !doneRequest && !escalated && ownerInitiated;
-  const cardHeading = manualMode ? DONE_CARD_RECORD_HEADING : DONE_CARD_HEADING;
+  const cardHeading = manualMode ? t('projects.doneCardRecordHeading') : t('projects.doneCardHeading');
   const metaTail = doneRequest
-    ? [PROJECT_DONE_COPY.askedByCoordinator, doneRequestWaiting(requestWaitingSince, now)].filter(Boolean).join(' · ')
+    ? [t('projects.doneCardAskedByCoordinator'), doneRequestWaiting(requestWaitingSince, now, t)].filter(Boolean).join(' · ')
     : escalated
-      ? PROJECT_DONE_COPY.escalatedMeta
+      ? t('projects.doneCardEscalatedMeta')
       : ownerInitiated
-        ? PROJECT_DONE_COPY.ownerCheckMeta
-        : PROJECT_DONE_COPY.noRequestMeta;
+        ? t('projects.doneCardOwnerCheckMeta')
+        : t('projects.doneCardNoRequestMeta');
 
   return (
     <div ref={ref} className="approval-card project-settlement project-done-card">
       <div className="approval-head project-settlement-head">
         <span className="project-settlement-heading">{cardHeading}</span>
-        <Tooltip content={PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
-          <span className="criteria-provenance">FROM ORBIT</span>
+        <Tooltip content={t('projects.criteriaProvenanceTitle')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="criteria-provenance">{t('projects.doneFromOrbit')}</span>
         </Tooltip>
       </div>
       <div className="approval-body is-questions project-settlement-body">
@@ -1394,8 +1317,8 @@ export function ProjectDoneCard({
         </div>
         {doneRequest ? (
           <div className="project-done-call">
-            <div className="project-done-section-title">{DONE_CARD_COORDINATOR_CALL}</div>
-            <p>{t?.judgment || doneRequest.judgment}</p>
+            <div className="project-done-section-title">{t('projects.doneCardCoordinatorCall')}</div>
+            <p>{translated?.judgment || doneRequest.judgment}</p>
           </div>
         ) : null}
         <DoneWhenSummary project={project} counts={counts} words={words} onConfirm={project.id ? startConfirm : undefined} />
@@ -1403,7 +1326,7 @@ export function ProjectDoneCard({
         {flip.foot}
         <div className="project-done-orbit-checked">
           <span aria-hidden="true">✓</span>{' '}
-          {orbitCheckedText(project, standing, openItemsCount, runningCount)}
+          {orbitCheckedText(project, standing, openItemsCount, runningCount, t, resolved)}
         </div>
         {!doneRequest && doneCheck && doneCheck.findings.length > 0 ? (
           <DoneFindings
@@ -1413,25 +1336,25 @@ export function ProjectDoneCard({
             onAskCoordinatorToLand={!coordinatorEnded ? onAskCoordinatorToLand : undefined}
             busy={notYetBusy}
           />
-        ) : doneRequest ? <p className="project-done-explanation">{PROJECT_DONE_COPY.recordingExplanation}</p> : null}
-        {error ? <Alert className="project-settlement-error" type="error" title="Project was not recorded done" description={error.message} /> : null}
+        ) : doneRequest ? <p className="project-done-explanation">{t('projects.doneCardExplanation')}</p> : null}
+        {error ? <Alert className="project-settlement-error" type="error" title={t('projects.doneNotRecorded')} description={error.message} /> : null}
         {notYetOpen ? (
           <div className="project-done-not-yet">
             {!noteRequired ? (
               <label className="project-done-not-yet-label" htmlFor="project-done-not-yet-note">
-                {DONE_CARD_NOT_YET_OPTIONAL_LABEL}
+                {t('projects.doneCardNotYetOptionalLabel')}
               </label>
             ) : null}
             <Textarea
               id="project-done-not-yet-note"
-              aria-label={noteRequired ? DONE_CARD_MISSING : DONE_CARD_NOT_YET_OPTIONAL_LABEL}
-              placeholder={noteRequired ? DONE_CARD_MISSING : DONE_CARD_NOT_YET_OPTIONAL_PLACEHOLDER}
+              aria-label={noteRequired ? t('projects.doneCardMissing') : t('projects.doneCardNotYetOptionalLabel')}
+              placeholder={noteRequired ? t('projects.doneCardMissing') : t('projects.doneCardNotYetOptionalPlaceholder')}
               value={note}
               onChange={(event) => setNote(event.target.value)}
               autoSize={{ minRows: 2, maxRows: 5 }}
               disabled={notYetBusy}
             />
-            <p>{noteRequired ? PROJECT_DONE_COPY.notYetHint : DONE_CARD_NOT_YET_ESCALATED_HINT}</p>
+            <p>{noteRequired ? t('projects.doneCardNotYetHint') : t('projects.doneCardNotYetEscalatedHint')}</p>
             {notYetRefused ? <RefusedAnswerFoot resend={notYetRefused} error={notYetRefusal} /> : null}
             <div className="project-done-not-yet-actions">
               <button
@@ -1443,7 +1366,7 @@ export function ProjectDoneCard({
                 {notYetSubmitLabel}
               </button>
               <button type="button" className="card-action card-action--secondary" onClick={() => setNotYetOpen(false)} disabled={notYetBusy}>
-                {PROJECT_DONE_COPY.back}
+                {t('common.back')}
               </button>
             </div>
           </div>
@@ -1454,7 +1377,7 @@ export function ProjectDoneCard({
           {escalated && isOverride && canNotYet ? (
             <>
               <button type="button" className="card-action card-action--primary" disabled={busy || notYetBusy} onClick={() => setNotYetOpen(true)}>
-                {DONE_CARD_NOT_YET}
+                {t('projects.doneCardNotYet')}
               </button>
               <button type="button" className="card-action card-action--override" disabled={!canRecord} onClick={onRecordDone}>
                 {recordLabel}
@@ -1464,7 +1387,7 @@ export function ProjectDoneCard({
             <>
               {manualMode && onCancel ? (
                 <button type="button" className="card-action card-action--secondary" disabled={busy} onClick={onCancel}>
-                  {DONE_CARD_CANCEL}
+                  {t('common.cancel')}
                 </button>
               ) : null}
               <button
@@ -1478,7 +1401,7 @@ export function ProjectDoneCard({
               </button>
               {canNotYet ? (
                 <button type="button" className="card-action card-action--secondary" disabled={busy || notYetBusy} onClick={() => setNotYetOpen(true)}>
-                  {DONE_CARD_NOT_YET}
+                  {t('projects.doneCardNotYet')}
                   {keys ? <span className="approval-kbd">{SHORTCUT_HINT}</span> : null}
                 </button>
               ) : null}
@@ -1516,6 +1439,7 @@ export function ProjectDoneDialog({
   doneRequestRow: suppliedRow,
   onRecorded,
 }: ProjectDoneDialogProps): JSX.Element {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const projectRead = useQuery({
     queryKey: ['project', projectId],
@@ -1634,7 +1558,7 @@ export function ProjectDoneDialog({
           onCancel={onClose}
           onReopen={() => reopen.mutate()}
         />
-      ) : projectRead.isError ? <Alert type="error" title="Project could not be loaded" description={projectRead.error.message} /> : null}
+      ) : projectRead.isError ? <Alert type="error" title={t('projects.doneNotLoaded')} description={projectRead.error.message} /> : null}
     </Dialog>
   );
 }
@@ -1695,7 +1619,8 @@ export function ProjectWhyNotDoneCard({
   reopenError,
   now = Date.now(),
 }: ProjectWhyNotDoneCardProps): JSX.Element {
-  const confirmedDate = formatDoneDate(confirmedAt);
+  const { t, resolved } = useLocale();
+  const confirmedDate = formatDoneDate(confirmedAt, resolved);
   const criteria = project.derivedDone?.criteria ?? [];
   const byKey = new Map((project.acceptanceCriteriaItems ?? []).map((item) => [item.id, item]));
   const main = mainBranchName(project.integration?.upstreamRef);
@@ -1721,16 +1646,16 @@ export function ProjectWhyNotDoneCard({
     return (
       <div className={`approval-card project-settlement project-why-not-done is-settled${project.doneBy === 'DERIVED' ? ' is-derived' : ''}`}>
         <div className="approval-head project-settlement-head">
-          <span className="project-settlement-heading">{PROJECT_DONE_COPY.thisProjectIsDone}</span>
-          <span className="criteria-provenance">{project.doneBy === 'OWNER' ? PROJECT_DONE_COPY.recordedByYou : PROJECT_DONE_COPY.recordedByOrbit}</span>
+          <span className="project-settlement-heading">{t('projects.doneCardThisProjectIsDone')}</span>
+          <span className="criteria-provenance">{project.doneBy === 'OWNER' ? t('projects.doneProjectRecordedByYou') : t('projects.doneProjectRecordedByOrbit')}</span>
         </div>
         <div className="approval-body is-questions project-settlement-body">
-          <p className="project-done-tally">{projectWhyNotDoneTally(project.derivedDone, main)}</p>
-          {project.doneBy === 'DERIVED' && confirmedDate ? <p className="project-done-derived-line">{PROJECT_DONE_COPY.derivedFrom} {confirmedDate}. {PROJECT_DONE_COPY.derivedReopenHint}</p> : null}
+          <p className="project-done-tally">{projectWhyNotDoneTally(project.derivedDone, main, t)}</p>
+          {project.doneBy === 'DERIVED' && confirmedDate ? <p className="project-done-derived-line">{t('projects.doneCardDerivedFrom', { date: confirmedDate })} {t('projects.doneCardDerivedReopenHint')}</p> : null}
           {project.doneBy === 'DERIVED' && onReopen ? (
-            <button type="button" className="card-action project-done-derived-reopen" disabled={reopenBusy} onClick={onReopen}>{PROJECT_DONE_COPY.reopenProject}</button>
+            <button type="button" className="card-action project-done-derived-reopen" disabled={reopenBusy} onClick={onReopen}>{t('projects.doneCardReopen')}</button>
           ) : null}
-          {reopenError ? <Alert type="error" title="The project was not reopened" description={reopenError.message} /> : null}
+          {reopenError ? <Alert type="error" title={t('projects.doneNotReopened')} description={reopenError.message} /> : null}
         </div>
       </div>
     );
@@ -1739,10 +1664,10 @@ export function ProjectWhyNotDoneCard({
     <div className="project-why-group" key={title}>
       <div className="project-why-group-head">
         <span>{title}</span>
-        {waitingGroup && coordinatorOnIt ? <span className="project-why-who">● {PROJECT_DONE_COPY.coordinatorIsOnIt}</span> : null}
+        {waitingGroup && coordinatorOnIt ? <span className="project-why-who">● {t('projects.doneWhyCoordinatorIsOnIt')}</span> : null}
         {!waitingGroup && openItems?.doneRequest ? (
           <span className="project-why-who">
-            {[PROJECT_DONE_COPY.openItemsDoneRequest.toLowerCase(), doneRequestWaiting(openItems.doneRequest.waitingSince, now)].filter(Boolean).join(' · ')}
+            {[t('projects.doneProjectCoordinatorAsked').toLowerCase(), doneRequestWaiting(openItems.doneRequest.waitingSince, now, t)].filter(Boolean).join(' · ')}
           </span>
         ) : null}
       </div>
@@ -1759,12 +1684,12 @@ export function ProjectWhyNotDoneCard({
                 {/* An unmet criterion is work still to do: its landing lane (no receipt, no code)
                     describes work that has not happened yet, not work that finished elsewhere. */}
                 <div className="project-why-item-state">
-                  {criterion.satisfied ? landingReasonLabel(criterion.landingReason, main) : PROJECT_DONE_COPY.notMetYet}
+                  {criterion.satisfied ? landingReasonLabel(criterion.landingReason, main, t) : t('projects.doneWhyNotMetYet')}
                 </div>
                 <div className="project-why-item-detail">
                   {!criterion.satisfied
-                    ? PROJECT_DONE_COPY.notMetDetail
-                    : waitingGroup ? whyNotDoneWaitingDetail(main) : whyNotDoneNeedsCallDetail(main)}
+                    ? t('projects.doneWhyNotMetDetail')
+                    : waitingGroup ? t('projects.doneWhyWaitingDetail', { main }) : t('projects.doneWhyNeedsCallDetail', { main })}
                 </div>
               </div>
             </li>
@@ -1776,22 +1701,22 @@ export function ProjectWhyNotDoneCard({
   return (
     <div className="approval-card project-settlement project-why-not-done">
       <div className="approval-head project-settlement-head">
-        <span className="project-settlement-heading">{PROJECT_DONE_COPY.whyHeading}</span>
-        <span className="criteria-provenance">FROM ORBIT</span>
+        <span className="project-settlement-heading">{t('projects.doneWhyHeading')}</span>
+        <span className="criteria-provenance">{t('projects.doneFromOrbit')}</span>
       </div>
       <div className="approval-body is-questions project-settlement-body">
-        {group(PROJECT_DONE_COPY.waitingOnWork, waiting, true)}
-        {group(PROJECT_DONE_COPY.needsYourCall, needsCall, false)}
+        {group(t('projects.doneWhyWaitingOnWork'), waiting, true)}
+        {group(t('projects.doneWhyNeedsYourCall'), needsCall, false)}
         {translated.foot}
-        <p className="project-done-tally">{projectWhyNotDoneTally(project.derivedDone, main)}</p>
+        <p className="project-done-tally">{projectWhyNotDoneTally(project.derivedDone, main, t)}</p>
       </div>
       <div className="approval-actions project-settlement-actions">
         {openItems?.doneRequest && onReview ? (
-          <button type="button" className="card-action card-action--primary" onClick={onReview}>{PROJECT_DONE_COPY.reviewDoneRequest}</button>
+          <button type="button" className="card-action card-action--primary" onClick={onReview}>{t('projects.doneWhyReview')}</button>
         ) : waiting.length > 0 && !coordinatorOnIt && onAskCoordinator ? (
-          <button type="button" className="card-action card-action--secondary" onClick={onAskCoordinator}>{PROJECT_DONE_COPY.askCoordinator}</button>
+          <button type="button" className="card-action card-action--secondary" onClick={onAskCoordinator}>{t('projects.doneWhyAskCoordinator')}</button>
         ) : null}
-        {waiting.length > 0 && coordinatorOnIt ? <span className="project-why-status">{PROJECT_DONE_COPY.coordinatorIsOnIt}</span> : null}
+        {waiting.length > 0 && coordinatorOnIt ? <span className="project-why-status">{t('projects.doneWhyCoordinatorIsOnIt')}</span> : null}
       </div>
     </div>
   );

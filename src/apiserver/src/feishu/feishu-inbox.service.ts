@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { Injectable, Logger, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import { uiTranslator } from '../common/ui-language';
 import { PrismaService } from '../prisma/prisma.service';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
+import { resolveFeishuLocale } from './feishu-locale';
 import { FeishuRouter, type InboundEvent } from './feishu-router';
 import { feishuTiming, type FeishuTiming } from './feishu-timing';
 
@@ -134,9 +136,13 @@ export class FeishuInboxService implements OnApplicationBootstrap, OnModuleDestr
     });
     let done = false;
     void work.finally(() => { done = true; });
-    const timeout = new Promise<typeof CARD_WORKING>((resolve) => setTimeout(() => {
+    const timeout = new Promise<{ toast: { type: 'info'; content: string } }>((resolve) => setTimeout(() => {
       if (!done) late = true;
-      resolve(CARD_WORKING);
+      void this.prisma.feishuApp
+        .findUnique({ where: { appId }, select: { ownerId: true, platform: true } })
+        .then((app) => (app ? resolveFeishuLocale(this.prisma, app.ownerId, app.platform) : 'en' as const))
+        .catch(() => 'en' as const)
+        .then((locale) => resolve({ toast: { type: 'info', content: uiTranslator(locale).t('server.feishuCardWorking') } }));
     }, this.cardAnswerBudgetMs).unref());
     return Promise.race([work, timeout]);
   }

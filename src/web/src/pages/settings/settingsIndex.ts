@@ -5,15 +5,15 @@
  */
 export { PERSONAL_SETTINGS, translationEnabledDescription, type PersonalSetting } from '@orbit/shared';
 
-export const PROFILE_PAGE = { path: '/settings/profile', label: 'Profile' } as const;
+export const PROFILE_PAGE = { path: '/settings/profile', label: 'Profile', labelKey: 'settings.groupProfile' } as const;
 
 export const PERSONAL_PAGES = [
-  { path: '/settings/general', label: 'General' },
-  { path: '/settings/notifications', label: 'Notifications' },
-  { path: '/settings/appearance', label: 'Appearance' },
-  { path: '/settings/shared-links', label: 'Shared links' },
-  { path: '/settings/access-tokens', label: 'Access tokens' },
-  { path: '/settings/secrets', label: 'Secrets' },
+  { path: '/settings/general', label: 'General', labelKey: 'settings.pageGeneral' },
+  { path: '/settings/notifications', label: 'Notifications', labelKey: 'settings.pageNotifications' },
+  { path: '/settings/appearance', label: 'Appearance', labelKey: 'settings.appearance' },
+  { path: '/settings/shared-links', label: 'Shared links', labelKey: 'settings.pageSharedLinks' },
+  { path: '/settings/access-tokens', label: 'Access tokens', labelKey: 'settings.pageAccessTokens' },
+  { path: '/settings/secrets', label: 'Secrets', labelKey: 'settings.pageSecrets' },
 ] as const;
 
 /**
@@ -22,21 +22,21 @@ export const PERSONAL_PAGES = [
  */
 export const RESOURCE_PAGES = [
   // What this account keeps, Drive's quota and Trash included (docs/mocks/drive-settings-to-settings, Q3 A).
-  { path: '/settings/storage', label: 'Storage' },
+  { path: '/settings/storage', label: 'Storage', labelKey: 'settings.pageStorage' },
   // The account's Orbit Cloud sandboxes: its switch, every sandbox with its history, and core-hours
   // (docs/sandbox-design.md §9).
-  { path: '/settings/sandboxes', label: 'Sandboxes' },
+  { path: '/settings/sandboxes', label: 'Sandboxes', labelKey: 'settings.pageSandboxes' },
 ] as const;
 
 /**
  * Providers → Model routing: each model's tier beside how its runs went, and the account's routing switches (Route
  * by tier, Optimize For). It holds what Model tiers and the Routing report were.
  */
-export const MODEL_ROUTING_PAGE = { path: '/settings/providers/routing', label: 'Model routing' } as const;
+export const MODEL_ROUTING_PAGE = { path: '/settings/providers/routing', label: 'Model routing', labelKey: 'settings.pageModelRouting' } as const;
 
 /** The Integrations group of Settings: each connected service's page, its nav label and address. */
 export const INTEGRATION_PAGES = [
-  { path: '/settings/integrations/feishu', label: 'Feishu' },
-  { path: '/settings/integrations/dingtalk', label: 'DingTalk' },
-  { path: '/settings/integrations/github', label: 'GitHub' },
+  { path: '/settings/integrations/feishu', label: 'Feishu', labelKey: 'settings.pageFeishu' },
+  { path: '/settings/integrations/dingtalk', label: 'DingTalk', labelKey: 'settings.pageDingTalk' },
+  { path: '/settings/integrations/github', label: 'GitHub', labelKey: 'settings.pageGithub' },
 ] as const;

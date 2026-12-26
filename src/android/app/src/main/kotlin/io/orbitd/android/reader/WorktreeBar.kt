@@ -39,6 +39,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.cards.PullRequestTone
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.*
@@ -59,6 +64,8 @@ private fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.takeIf 
 @Composable
 internal fun WorktreeBar(model: WorktreeModel, sending: Boolean = false, open: (String) -> Unit) {
     val state by model.state.collectAsState()
+    val l10n = LocalOrbitL10n.current
+    SideEffect { model.l10n = l10n }
     val d = state.detail ?: return
     val files = ChangedFile.of(d)
     val commits = remember(d["branchCommits"]) { BranchCommit.of(d) }
@@ -91,13 +98,15 @@ private fun SharedFolderNotice(model: WorktreeModel, state: WorktreeState, d: Js
     if (!read || hidden || notice == WorktreeBarLogic.SharedFolder.HIDDEN) return
     val notGit = notice == WorktreeBarLogic.SharedFolder.NOT_GIT
     val path = ws?.string("workDir")
+    val l10n = LocalOrbitL10n.current
+    val words = remember(l10n.language) { SharedFolderWords(l10n) }
     val warning = LocalOrbitColors.current.needsYou
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val shape = RoundedCornerShape(8.dp)
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(shape).background(warning.copy(alpha = 0.12f))
         .border(1.dp, warning.copy(alpha = 0.4f), shape).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val (before, folder, after) = SharedFolderCopy.headline(notice, path)
+            val (before, folder, after) = words.headline(notice, path)
             // The headline takes what the actions leave, wrapping on a phone; Initialize git… and ✕ keep their size.
             Text(buildAnnotatedString {
                 append(before)
@@ -105,13 +114,13 @@ private fun SharedFolderNotice(model: WorktreeModel, state: WorktreeState, d: Js
                 append(after)
             }, Modifier.weight(1f), color = warning, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
             if (workspaceId != null) {
-                if (notGit) PillButton(SharedFolderCopy.INITIALIZE, tint = warning, enabled = !state.busy) { confirming = true }
+                if (notGit) PillButton(words.INITIALIZE, tint = warning, enabled = !state.busy) { confirming = true }
                 Text("✕", Modifier.clickable(role = Role.Button) { if (notGit) model.keepShared(workspaceId) else hidden = true }
-                    .semantics { contentDescription = if (notGit) SharedFolderCopy.KEEP_PLAIN else SharedFolderCopy.HIDE_HERE }
+                    .semantics { contentDescription = if (notGit) words.KEEP_PLAIN else words.HIDE_HERE }
                     .padding(horizontal = 4.dp, vertical = 2.dp), color = secondary, style = MaterialTheme.typography.labelLarge)
             }
         }
-        Text(if (notGit) SharedFolderCopy.NOT_GIT_DETAIL else SharedFolderCopy.NO_BRANCH_DETAIL, color = secondary, style = MaterialTheme.typography.bodySmall)
+        Text(if (notGit) words.NOT_GIT_DETAIL else words.NO_BRANCH_DETAIL, color = secondary, style = MaterialTheme.typography.bodySmall)
     }
     if (confirming && workspaceId != null) InitializeGitDialog(path, ws?.string("name"), { confirming = false; model.initializeGit(workspaceId) }) { confirming = false }
 }
@@ -119,18 +128,20 @@ private fun SharedFolderNotice(model: WorktreeModel, state: WorktreeState, d: Js
 /** Initialize git…'s confirmation (web's `askEnableIsolation`): the folder, then what the runner will do to it, step by step. */
 @Composable
 private fun InitializeGitDialog(path: String?, workspace: String?, confirm: () -> Unit, close: () -> Unit) {
-    AlertDialog(onDismissRequest = close, title = { Text(SharedFolderCopy.CONFIRM_TITLE) },
+    val l10n = LocalOrbitL10n.current
+    val words = remember(l10n.language) { SharedFolderWords(l10n) }
+    AlertDialog(onDismissRequest = close, title = { Text(words.CONFIRM_TITLE) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 path?.let { Text(it, Modifier.clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                     .padding(horizontal = 6.dp, vertical = 1.dp), fontFamily = FontFamily.Monospace) }
-                Text(SharedFolderCopy.confirmLead(workspace))
-                SharedFolderCopy.confirmSteps.forEach { step -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("•"); Text(step) } }
-                Text(SharedFolderCopy.CONFIRM_AFTER)
+                Text(words.confirmLead(workspace))
+                words.confirmSteps.forEach { step -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("•"); Text(step) } }
+                Text(words.CONFIRM_AFTER)
             }
         },
-        confirmButton = { TextButton(onClick = confirm) { Text(SharedFolderCopy.CONFIRM) } },
-        dismissButton = { TextButton(onClick = close) { Text("Cancel") } })
+        confirmButton = { TextButton(onClick = confirm) { Text(words.CONFIRM) } },
+        dismissButton = { TextButton(onClick = close) { Text(l10n.t(Common.cancel)) } })
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -138,6 +149,7 @@ private fun InitializeGitDialog(path: String?, workspace: String?, confirm: () -
 private fun Pill(model: WorktreeModel, state: WorktreeState, d: JsonObject, branch: String, files: List<ChangedFile>,
     commits: List<BranchCommit>?, dirty: Boolean?, recovery: MergeRecovery?, sending: Boolean, open: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
+    val l10n = LocalOrbitL10n.current
     var sheet by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
@@ -160,11 +172,11 @@ private fun Pill(model: WorktreeModel, state: WorktreeState, d: JsonObject, bran
     val canOpen = commits != null || files.isNotEmpty()
     val summary = if (commits == null) statText(add, del, files.size, primary == WorktreeBarLogic.Primary.MERGE)
         else commitStatText(commits.size, files.size, dirty == true, add, del)
-    val commitFailure = WorktreeBarLogic.commitFailure(d.string("commitStatus"), d.string("commitError"), d.string("commitResultMessage"))
+    val commitFailure = WorktreeBarLogic.commitFailure(d.string("commitStatus"), d.string("commitError"), d.string("commitResultMessage"), l10n)
     val conflict = if (commitFailure != null) null else WorktreeBarLogic.mergeConflict(d.string("mergeStatus"), d.string("mergeError"),
-        d.string("mergeTarget"), branch)
+        d.string("mergeTarget"), branch, l10n)
     val failure = if (commitFailure != null || conflict != null) null else WorktreeBarLogic.failureMessage(d.string("mergeStatus"),
-        d.string("mergeError"), d.string("commitStatus"), d.string("commitError"))
+        d.string("mergeError"), d.string("commitStatus"), d.string("commitError"), l10n)
     val shape = RoundedCornerShape(8.dp)
     Column(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(shape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), shape).testTag("worktree-bar")) {
@@ -172,15 +184,15 @@ private fun Pill(model: WorktreeModel, state: WorktreeState, d: JsonObject, bran
             Row(Modifier.heightIn(min = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The branch and its summary open the diff; copying is the long press, so a tap never copies by surprise.
                 Box(Modifier.weight(1f)) {
-                    BranchSummary(Modifier.combinedClickable(enabled = true, onClickLabel = if (canOpen) "View diff" else null,
-                        onLongClickLabel = "Copy branch name", onLongClick = { menu = true },
+                    BranchSummary(Modifier.combinedClickable(enabled = true, onClickLabel = if (canOpen) l10n.t(Projects.landingCardViewDiff) else null,
+                        onLongClickLabel = l10n.t(Sessions.consoleCopyBranch), onLongClick = { menu = true },
                         onClick = { if (canOpen) sheet = "diff" else menu = true }), prioritizeSummary = commits != null) {
                         BranchPill(displayBranch, copied)
                         Text(summary, fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OrbitDropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text("Copy branch name") }, onClick = {
+                        DropdownMenuItem(text = { Text(l10n.t(Sessions.consoleCopyBranch)) }, onClick = {
                             clipboard.setText(AnnotatedString(displayBranch)); copied = true; menu = false })
                     }
                 }
@@ -272,10 +284,13 @@ private fun statText(add: Int, del: Int, count: Int, committed: Boolean): Annota
     val semantic = LocalOrbitColors.current
     val error = MaterialTheme.colorScheme.error
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
     return buildAnnotatedString {
         withStyle(SpanStyle(color = semantic.success)) { append("+$add") }
         withStyle(SpanStyle(color = error)) { append(" −$del") }
-        withStyle(SpanStyle(color = secondary)) { append(" · $count ${if (count == 1) "file" else "files"}${if (committed) " · committed" else ""}") }
+        withStyle(SpanStyle(color = secondary)) {
+            append(" " + l10n.t(if (committed) Sessions.consoleWorktreeFilesCommitted else Sessions.consoleWorktreeFiles, mapOf("count" to count)))
+        }
     }
 }
 
@@ -284,8 +299,9 @@ private fun commitStatText(count: Int, fileCount: Int, dirty: Boolean, add: Int,
     val success = LocalOrbitColors.current.success
     val error = MaterialTheme.colorScheme.error
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
     return buildAnnotatedString {
-        append(CommitsLogic.barLabel(count, fileCount, dirty))
+        append(CommitsLogic.barLabel(count, fileCount, dirty, l10n))
         if (count > 0) {
             withStyle(SpanStyle(color = secondary)) { append(" · ") }
             withStyle(SpanStyle(color = success)) { append("+$add") }
@@ -299,7 +315,8 @@ private fun commitStatText(count: Int, fileCount: Int, dirty: Boolean, add: Int,
 private fun CommitControl(model: WorktreeModel, state: WorktreeState, d: JsonObject, turnActive: Boolean) {
     val status = d.string("commitStatus")
     val pending = status == "pending"
-    PillButton(if (pending) "Committing…" else if (status == "error") "Retry commit" else "Commit",
+    val l10n = LocalOrbitL10n.current
+    PillButton(l10n.t(if (pending) Sessions.consoleCommitting else if (status == "error") Sessions.consoleRetryCommit else Sessions.approvalMergeCommit),
         tint = if (status == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         enabled = !pending && !turnActive && !state.busy) { model.commit() }
 }
@@ -315,25 +332,28 @@ private fun MergeControl(model: WorktreeModel, state: WorktreeState, d: JsonObje
     val worktreeBranch = d.string("worktreeBranch")
     val warning = LocalOrbitColors.current.needsYou
     val error = MaterialTheme.colorScheme.error
+    val l10n = LocalOrbitL10n.current
     when {
         // The agent ran `git checkout -b` in the worktree: Merge would act on the tracked branch, not the work.
         !worktreeBranch.isNullOrEmpty() && worktreeBranch != branch -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text("⚠ On $worktreeBranch", color = warning, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+            Text(l10n.t(Sessions.consoleDivergedOn, mapOf("branch" to worktreeBranch)), color = warning, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp).semantics {
-                    contentDescription = "This worktree is on \"$worktreeBranch\", which Orbit isn't tracking — the session tracks \"$branch\". Adopt it to merge and diff the work on this branch."
+                    contentDescription = l10n.t(Sessions.consoleDivergedTip, mapOf("worktree" to worktreeBranch, "tracked" to branch))
                 })
-            PillButton(if (state.busy) "Adopting…" else "Adopt", tint = warning, enabled = !state.busy) { model.adoptBranch() }
+            PillButton(l10n.t(if (state.busy) Sessions.consoleAdopting else Sessions.consoleAdopt), tint = warning, enabled = !state.busy) { model.adoptBranch() }
         }
         recovery != null && d.flag("mergeRecoverySupported") == true -> Unit
         status == "merged" -> {
             val target = d.string("mergeTarget")
-            Chip("✓ Merged" + if (target != null && target != "main" && target != "master") " → $target" else "")
+            Chip(if (target != null && target != "main" && target != "master") l10n.t(Sessions.consoleMergedArrow, mapOf("target" to target))
+                else l10n.t(Sessions.consoleMerged))
         }
         d.flag("branchMerged") == true && status == null ->
-            Chip("✓ In ${d.string("mergeTarget") ?: if ("main" in targets) "main" else if ("master" in targets) "master" else "main"}")
+            Chip(l10n.t(Sessions.consoleMergeIn, mapOf("target" to
+                (d.string("mergeTarget") ?: if ("main" in targets) "main" else if ("master" in targets) "master" else "main"))))
         status == "pull_request" -> {
-            val line = WorktreeBarLogic.mergePullRequestLine(d["mergePullRequest"] as? JsonObject, d.string("mergeTarget") ?: defaultTarget ?: "main")
+            val line = WorktreeBarLogic.mergePullRequestLine(d["mergePullRequest"] as? JsonObject, d.string("mergeTarget") ?: defaultTarget ?: "main", l10n)
             val uri = LocalUriHandler.current
             val ink = when (line.tone) {
                 PullRequestTone.BLUE -> MaterialTheme.colorScheme.primary
@@ -346,18 +366,20 @@ private fun MergeControl(model: WorktreeModel, state: WorktreeState, d: JsonObje
                 modifier = Modifier.widthIn(max = 220.dp).semantics { contentDescription = "${line.label}. ${line.detail}" }
                     .then(line.url?.let { url -> Modifier.clickable(role = Role.Button) { uri.openUri(url) } } ?: Modifier))
         }
-        status == "pending" -> PillButton("Merging…", enabled = false) {}
+        status == "pending" -> PillButton(l10n.t(Sessions.transcriptBandMerging), enabled = false) {}
         status == "conflict" -> {
             val onto = WorktreeBarLogic.conflictTarget(d.string("mergeTarget"), targets, (d["agent"] as? JsonObject)?.string("defaultMergeTarget"))
-            PillButton(if (state.busy) "Resuming…" else "Resolve in session", tint = error, enabled = !state.busy) { model.resolveInSession(branch, onto) }
+            PillButton(l10n.t(if (state.busy) Sessions.consoleMergeResuming else Common.resolveInSession), tint = error, enabled = !state.busy) {
+                model.resolveInSession(branch, onto)
+            }
         }
         status == "error" -> {
             val target = picked ?: d.string("mergeTarget") ?: defaultTarget
-            MergeSplit("Retry merge to ${target ?: "main"}", error, state.busy, targets, target, { model.merge(target) }) { selected = it }
+            MergeSplit(l10n.t(Sessions.consoleRetryMergeTo, mapOf("target" to (target ?: "main"))), error, state.busy, targets, target, { model.merge(target) }) { selected = it }
         }
         else -> {
             val target = picked ?: defaultTarget
-            MergeSplit("Merge to ${target ?: "main"}", MaterialTheme.colorScheme.primary, state.busy, targets, target, { model.merge(target) }) { selected = it }
+            MergeSplit(l10n.t(Sessions.projectMergeTo, mapOf("branch" to (target ?: "main"))), MaterialTheme.colorScheme.primary, state.busy, targets, target, { model.merge(target) }) { selected = it }
         }
     }
 }
@@ -368,6 +390,7 @@ private fun MergeSplit(title: String, tint: Color, busy: Boolean, targets: List<
     val c = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else tint
     var menu by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf(false) }
+    val choose = LocalOrbitL10n.current.t(Sessions.consoleMergeChooseBranch)
     Row(Modifier.clip(CircleShape).background(c.copy(alpha = if (busy) 0.08f else 0.14f)).border(1.dp, c.copy(alpha = 0.3f), CircleShape),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.clickable(enabled = !busy, role = Role.Button) { merge() }
@@ -376,8 +399,8 @@ private fun MergeSplit(title: String, tint: Color, busy: Boolean, targets: List<
         if (targets.isNotEmpty()) {
             Box(Modifier.width(1.dp).height(18.dp).background(c.copy(alpha = 0.3f)))
             Box {
-                Text("⌄", Modifier.clickable(onClickLabel = "Choose a branch to merge into") { if (targets.size > 8) search = true else menu = true }
-                    .semantics { contentDescription = "Choose a branch to merge into" }.padding(horizontal = 8.dp, vertical = 4.dp),
+                Text("⌄", Modifier.clickable(onClickLabel = choose) { if (targets.size > 8) search = true else menu = true }
+                    .semantics { contentDescription = choose }.padding(horizontal = 8.dp, vertical = 4.dp),
                     color = c, fontWeight = FontWeight.SemiBold)
                 OrbitDropdownMenu(menu, { menu = false }) {
                     targets.forEach { b -> DropdownMenuItem(text = { Text(b) }, leadingIcon = { Text(if (b == current) "✓" else " ") },
@@ -393,14 +416,15 @@ private fun MergeSplit(title: String, tint: Color, busy: Boolean, targets: List<
 @Composable
 private fun MergeTargetPicker(targets: List<String>, current: String?, close: () -> Unit, pick: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
+    val l10n = LocalOrbitL10n.current
     val filtered = query.trim().lowercase().let { q -> if (q.isEmpty()) targets else targets.filter { it.lowercase().contains(q) } }
     Dialog(close) { Surface(shape = RoundedCornerShape(16.dp)) { Column(Modifier.padding(16.dp).heightIn(max = 520.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Merge into", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = close) { Text("Cancel") }
+            Text(l10n.t(Projects.worktreeMergeIntoTitle), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = close) { Text(l10n.t(Common.cancel)) }
         }
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search branches") }, singleLine = true)
-        if (filtered.isEmpty()) Text("No results for \"$query\"", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(l10n.t(Projects.worktreeSearchBranches)) }, singleLine = true)
+        if (filtered.isEmpty()) Text(l10n.t(Projects.worktreeNoResultsFor, mapOf("query" to query)), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn { items(filtered, key = { it }) { b ->
             Row(Modifier.fillMaxWidth().clickable { pick(b) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(branchLabel(b, MaterialTheme.colorScheme.onSurfaceVariant), Modifier.weight(1f), fontFamily = FontFamily.Monospace,
@@ -419,14 +443,17 @@ private fun CommitFailureView(model: WorktreeModel, state: WorktreeState, failur
     var showGit by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val error = MaterialTheme.colorScheme.error
-    Box { Column(Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true }, onLongClickLabel = "Copy failure reason"),
+    val l10n = LocalOrbitL10n.current
+    Box { Column(Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true }, onLongClickLabel = l10n.t(Projects.worktreeCopyFailureReason)),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("⊗ ${failure.headline}", color = error, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
         SelectionContainer { Text(failure.why, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            PillButton(if (state.busy) "Resuming…" else "Resolve in session", tint = error, enabled = !state.busy) { model.resolveCommitInSession(branch, failure.why) }
-            if (failure.gitOutput != null) Text((if (showGit) "Hide git output ▾" else "Show git output ▸"), Modifier.clickable { showGit = !showGit }
-                .semantics { stateDescription = if (showGit) "Shown" else "Hidden" }, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            PillButton(l10n.t(if (state.busy) Sessions.consoleMergeResuming else Common.resolveInSession), tint = error, enabled = !state.busy) {
+                model.resolveCommitInSession(branch, failure.why)
+            }
+            if (failure.gitOutput != null) Text(l10n.t(if (showGit) Sessions.consoleGitOutputHide else Sessions.consoleGitOutputShow), Modifier.clickable { showGit = !showGit }
+                .semantics { stateDescription = l10n.t(if (showGit) Sessions.transcriptFilterShown else Projects.worktreeHidden) }, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
         }
         if (showGit && failure.gitOutput != null) SelectionContainer {
@@ -436,8 +463,8 @@ private fun CommitFailureView(model: WorktreeModel, state: WorktreeState, failur
         }
     }
     OrbitDropdownMenu(menu, { menu = false }) {
-        DropdownMenuItem(text = { Text("Copy failure reason") }, onClick = { clipboard.setText(AnnotatedString(failure.why)); menu = false })
-        failure.gitOutput?.let { output -> DropdownMenuItem(text = { Text("Copy git output") }, onClick = { clipboard.setText(AnnotatedString(output)); menu = false }) }
+        DropdownMenuItem(text = { Text(l10n.t(Projects.worktreeCopyFailureReason)) }, onClick = { clipboard.setText(AnnotatedString(failure.why)); menu = false })
+        failure.gitOutput?.let { output -> DropdownMenuItem(text = { Text(l10n.t(Projects.worktreeCopyGitOutput)) }, onClick = { clipboard.setText(AnnotatedString(output)); menu = false }) }
     } }
 }
 
@@ -448,21 +475,23 @@ private fun FailureLine(message: String) {
     val clipboard = LocalClipboardManager.current
     var menu by remember { mutableStateOf(false) }
     val error = MaterialTheme.colorScheme.error
-    Box { Row(Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true }, onLongClickLabel = "Copy failure reason")
+    val copyReason = LocalOrbitL10n.current.t(Projects.worktreeCopyFailureReason)
+    Box { Row(Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true }, onLongClickLabel = copyReason)
         .semantics(mergeDescendants = true) { contentDescription = message }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("⚠", color = error, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
         Text(message, color = error, style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
     }
     OrbitDropdownMenu(menu, { menu = false }) {
-        DropdownMenuItem(text = { Text("Copy failure reason") }, onClick = { clipboard.setText(AnnotatedString(message)); menu = false })
+        DropdownMenuItem(text = { Text(copyReason) }, onClick = { clipboard.setText(AnnotatedString(message)); menu = false })
     } }
 }
 
 /** The ✕ that closes a failed merge's section (web's `.wt-merge-dismiss`), in its top corner, clear of the message. */
 @Composable
 private fun DismissButton(enabled: Boolean, dismiss: () -> Unit) {
-    Box(Modifier.offset(y = (-6).dp).size(32.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = "Dismiss", onClick = dismiss)
-        .semantics { contentDescription = "Dismiss"; role = Role.Button }.testTag("merge-failure-dismiss"), contentAlignment = Alignment.Center) {
+    val label = LocalOrbitL10n.current.t(Common.dismiss)
+    Box(Modifier.offset(y = (-6).dp).size(32.dp).clip(CircleShape).clickable(enabled = enabled, onClickLabel = label, onClick = dismiss)
+        .semantics { contentDescription = label; role = Role.Button }.testTag("merge-failure-dismiss"), contentAlignment = Alignment.Center) {
         Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -476,11 +505,12 @@ private fun MergeConflictView(conflict: WorktreeBarLogic.MergeConflict) {
     LaunchedEffect(copied) { if (copied != null) { delay(1_500); copied = null } }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val sunken = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.testTag("merge-conflict"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("⊗ ${conflict.headline}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold)
         Text(buildAnnotatedString {
-            val button = "Resolve in session"
+            val button = l10n.t(Common.resolveInSession)
             val at = conflict.why.indexOf(button)
             if (at < 0) append(conflict.why) else {
                 append(conflict.why.substring(0, at))
@@ -495,17 +525,17 @@ private fun MergeConflictView(conflict: WorktreeBarLogic.MergeConflict) {
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(step.place, color = secondary, style = MaterialTheme.typography.bodySmall)
-                    Text(if (copied == step.command) "Copied" else step.command,
+                    Text(if (copied == step.command) l10n.t(Sessions.transcriptCopied) else step.command,
                         Modifier.clip(RoundedCornerShape(6.dp)).background(sunken)
-                            .clickable(onClickLabel = "Copy command") { clipboard.setText(AnnotatedString(step.command)); copied = step.command }
+                            .clickable(onClickLabel = l10n.t(Projects.worktreeCopyCommandLabel)) { clipboard.setText(AnnotatedString(step.command)); copied = step.command }
                             .padding(horizontal = 7.dp, vertical = 2.dp),
                         color = secondary, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
         if (conflict.gitOutput != null) {
-            Text(if (showGit) "Hide git output ▾" else "Show git output ▸", Modifier.padding(top = 2.dp).clickable { showGit = !showGit }
-                .semantics { stateDescription = if (showGit) "Shown" else "Hidden" }, color = secondary, style = MaterialTheme.typography.bodySmall)
+            Text(l10n.t(if (showGit) Sessions.consoleGitOutputHide else Sessions.consoleGitOutputShow), Modifier.padding(top = 2.dp).clickable { showGit = !showGit }
+                .semantics { stateDescription = l10n.t(if (showGit) Sessions.transcriptFilterShown else Projects.worktreeHidden) }, color = secondary, style = MaterialTheme.typography.bodySmall)
             if (showGit) SelectionContainer {
                 Text(conflict.gitOutput, Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(sunken)
                     .padding(horizontal = 8.dp, vertical = 6.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
@@ -553,6 +583,7 @@ private fun WorktreeChanges(model: WorktreeModel, state: WorktreeState, files: L
         }
     }
     val live = (state.detail?.string("runStatus") ?: state.detail?.string("status")) in setOf("RUNNING", "AWAITING_INPUT", "INTERRUPTED")
+    val l10n = LocalOrbitL10n.current
     // Re-read when a heartbeat changes the file summary while the sheet stays open.
     LaunchedEffect(files) { model.loadDiff(live) }
     Dialog(back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -560,18 +591,18 @@ private fun WorktreeChanges(model: WorktreeModel, state: WorktreeState, files: L
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     commit != null -> {
-                        val label = if (shown != null) "Back to commit" else "Back to Commits"
+                        val label = l10n.t(if (shown != null) Projects.worktreeBackToCommit else Projects.worktreeBackToCommits)
                         IconButton(onClick = back, modifier = Modifier.semantics { contentDescription = label }) {
                             Text("←", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge)
                         }
                     }
-                    shown != null -> TextButton(onClick = back) { Text("‹ Worktree changes") }
+                    shown != null -> TextButton(onClick = back) { Text(l10n.t(Projects.worktreeChangesBack)) }
                 }
-                Text(shown?.path?.substringAfterLast('/') ?: commit?.let { CommitsLogic.shortSha(it.sha) } ?: "Worktree changes",
+                Text(shown?.path?.substringAfterLast('/') ?: commit?.let { CommitsLogic.shortSha(it.sha) } ?: l10n.t(Projects.worktreeChangesTitle),
                     Modifier.weight(1f).then(if (commit == null && shown == null) Modifier.padding(start = 12.dp) else Modifier),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                TextButton(onClick = close) { Text("Done") }
+                TextButton(onClick = close) { Text(l10n.t(Common.done)) }
             }
             HorizontalDivider()
             when {
@@ -584,9 +615,9 @@ private fun WorktreeChanges(model: WorktreeModel, state: WorktreeState, files: L
                     if (!commits.isNullOrEmpty()) {
                         PrimaryTabRow(selectedTabIndex = if (showingCommits) 0 else 1) {
                             Tab(showingCommits, { tab = CommitsLogic.Tab.COMMITS },
-                                text = { Text("Commits ${CommitsLogic.count(commits.size)}") })
+                                text = { Text(l10n.t(Projects.branchCommitsTab, mapOf("count" to CommitsLogic.count(commits.size)))) })
                             Tab(!showingCommits, { tab = CommitsLogic.Tab.ALL_CHANGES },
-                                text = { Text("All changes ${files.size}") })
+                                text = { Text(l10n.t(Projects.branchAllChangesCount, mapOf("count" to files.size))) })
                         }
                     }
                     if (showingCommits && commits != null) {
@@ -615,16 +646,17 @@ internal fun CommitScreen(commit: BranchCommit, patches: List<JsonObject>, loadi
     val shown = file?.let { path -> commit.files.firstOrNull { it.path == path } }
     val step: () -> Unit = { if (shown != null) file = null else back() }
     LaunchedEffect(commit.sha) { loadPatches() }
+    val l10n = LocalOrbitL10n.current
     Dialog(step, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding().testTag("commit-screen")) { Column {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                val label = if (shown != null) "Back to commit" else "Back to Not pushed"
+                val label = l10n.t(if (shown != null) Projects.worktreeBackToCommit else Projects.worktreeBackToNotPushed)
                 IconButton(onClick = step, modifier = Modifier.semantics { contentDescription = label }) {
                     Text("←", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge)
                 }
                 Text(shown?.path?.substringAfterLast('/') ?: CommitsLogic.shortSha(commit.sha), Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                TextButton(onClick = done) { Text("Done") }
+                TextButton(onClick = done) { Text(l10n.t(Common.done)) }
             }
             HorizontalDivider()
             if (shown != null) DiffFileView(WorktreeState(diff = patches, diffLoading = loading), shown)
@@ -639,23 +671,24 @@ private fun CommitList(commits: List<BranchCommit>, dirty: Boolean, detail: Json
     val base = detail?.string("baseSha")?.takeIf { it.isNotEmpty() }
     val target = detail?.string("mergeTarget")?.takeIf { it.isNotEmpty() } ?: "main"
     val now = Instant.now()
+    val l10n = LocalOrbitL10n.current
     LazyColumn(Modifier.fillMaxSize(), state = scroll) {
         CommitsLogic.pendingRowTarget(dirty)?.let { pendingTab ->
             item {
-                CommitListRow("Uncommitted changes", "Not committed yet",
+                CommitListRow(l10n.t(Projects.branchPendingTitle), l10n.t(Projects.branchNotCommittedYet),
                     dot = LocalOrbitColors.current.needsYou) { selectTab(pendingTab) }
                 HorizontalDivider()
             }
         }
         items(commits, key = { it.sha }) { entry ->
-            val meta = "${CommitsLogic.shortSha(entry.sha)} · ${CommitsLogic.age(entry.committedAt, now)} · " +
-                CommitsLogic.filesLabel(entry.files.size, entry.filesTruncated)
-            val saved = CommitsLogic.savedByLabel(entry.savedBy)
-            CommitListRow(entry.subject.ifEmpty { "(no message)" }, meta, saved) { open(entry.sha) }
+            val meta = "${CommitsLogic.shortSha(entry.sha)} · ${CommitsLogic.age(entry.committedAt, now, l10n)} · " +
+                CommitsLogic.filesLabel(entry.files.size, entry.filesTruncated, l10n)
+            val saved = CommitsLogic.savedByLabel(entry.savedBy, l10n)
+            CommitListRow(entry.subject.ifEmpty { l10n.t(Projects.branchNoMessage) }, meta, saved) { open(entry.sha) }
             HorizontalDivider()
         }
         if (base != null) item {
-            Text("Based on $target @ ${CommitsLogic.shortSha(base)}", Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            Text(l10n.t(Projects.branchBasedOnAt, mapOf("target" to target, "sha" to CommitsLogic.shortSha(base))), Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -684,23 +717,24 @@ private fun CommitListRow(subject: String, meta: String, saved: String? = null,
 @Composable
 private fun CommitDetails(commit: BranchCommit, commits: List<BranchCommit>, dirty: Boolean,
     scroll: LazyListState, open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     LazyColumn(Modifier.fillMaxSize(), state = scroll) {
         item {
             val add = commit.files.sumOf { maxOf(0, it.additions) }
             val del = commit.files.sumOf { maxOf(0, it.deletions) }
-            val age = CommitsLogic.age(commit.committedAt, Instant.now())
-            val count = CommitsLogic.filesLabel(commit.files.size, commit.filesTruncated)
+            val age = CommitsLogic.age(commit.committedAt, Instant.now(), l10n)
+            val count = CommitsLogic.filesLabel(commit.files.size, commit.filesTruncated, l10n)
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(commit.subject.ifEmpty { "(no message)" }, style = MaterialTheme.typography.titleLarge)
+                Text(commit.subject.ifEmpty { l10n.t(Projects.branchNoMessage) }, style = MaterialTheme.typography.titleLarge)
                 Text("$age · +$add −$del · $count", color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
                 if (!commit.body.isNullOrBlank()) Text(commit.body, style = MaterialTheme.typography.bodyMedium)
             }
-            if (commit.files.isNotEmpty()) Text("Files", Modifier.padding(horizontal = 16.dp),
+            if (commit.files.isNotEmpty()) Text(l10n.t(Projects.checkoutFilesHeader), Modifier.padding(horizontal = 16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
         }
         items(commit.files, key = { it.path }) { f -> DiffFileRow(f) { open(f.path) }; HorizontalDivider() }
-        CommitsLogic.mixedNote(commit, commits, dirty)?.let { note ->
+        CommitsLogic.mixedNote(commit, commits, dirty, l10n)?.let { note ->
             item {
                 Text(note, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall)
@@ -724,7 +758,7 @@ internal fun DiffFileRow(file: ChangedFile, open: () -> Unit) {
             if (dir.isNotEmpty()) withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append("$dir/") }
             append(file.path.substringAfterLast('/'))
         }, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-        if (file.binary) Text("binary", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (file.binary) Text(LocalOrbitL10n.current.t(Projects.checkoutBinary), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         else Text(buildAnnotatedString {
             withStyle(SpanStyle(color = semantic.success)) { append("+${file.additions}") }
             withStyle(SpanStyle(color = MaterialTheme.colorScheme.error)) { append(" −${file.deletions}") }
@@ -737,6 +771,7 @@ internal fun DiffFileRow(file: ChangedFile, open: () -> Unit) {
 private fun DiffFileView(state: WorktreeState, file: ChangedFile) {
     val patch = state.diff.firstOrNull { it.string("path") == file.path }
     val text = patch?.string("patch")?.takeIf { it.isNotEmpty() }
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxSize().padding(12.dp)) {
         if (text != null) {
             val (lines, trimmed) = remember(text) { diffLines(text) }
@@ -752,13 +787,13 @@ private fun DiffFileView(state: WorktreeState, file: ChangedFile) {
                     }
                 }, Modifier.horizontalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, softWrap = false) }
             } }
-            if (trimmed) Text("(preview trimmed)", color = secondary, style = MaterialTheme.typography.bodySmall)
-            else if (patch.string("truncated") == "true") Text("(diff truncated)", color = secondary, style = MaterialTheme.typography.bodySmall)
+            if (trimmed) Text(l10n.t(Projects.mergeRecoveryPreviewTrimmed), color = secondary, style = MaterialTheme.typography.bodySmall)
+            else if (patch.string("truncated") == "true") Text(l10n.t(Projects.worktreeDiffTruncated), color = secondary, style = MaterialTheme.typography.bodySmall)
         } else Text(when {
-            patch?.string("truncated") == "true" -> "Diff too large to preview"
-            state.diffLoading -> "Loading diff…"
-            state.diffRefreshing -> "Refreshing diff…"
-            else -> "No diff to preview"
+            patch?.string("truncated") == "true" -> l10n.t(Projects.worktreeDiffTooLarge)
+            state.diffLoading -> l10n.t(Sessions.consoleDiffLoading)
+            state.diffRefreshing -> l10n.t(Sessions.consoleDiffRefreshing)
+            else -> l10n.t(Sessions.consoleDiffNone)
         }, Modifier.fillMaxWidth().padding(top = 40.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }

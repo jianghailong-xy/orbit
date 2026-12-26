@@ -4094,17 +4094,139 @@ button.toast--pill:focus-visible {
   font-size: 12px;
   font-style: italic;
 }
-.bg-shell-meta {
-  color: var(--text-3);
+.bg-shell-command {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.bg-shell-command > .anticon {
+  flex: none;
+  color: var(--text-3);
+}
+.bg-shell-command-text {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bg-shell-goto {
-  align-self: flex-start;
+.bg-shell-detail .bg-shell-command-less {
   font-size: 12px;
+}
+.bg-shell-goto {
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .bg-shell-id.is-in-details {
+    display: none;
+  }
+}
+/* A background process's output, in its row above and on its Job card (components/JobOutput.tsx): a
+   window of 8 lines, 6 on a phone, so an opened row fits the list's own height; taller on the card. */
+.job-out {
+  position: relative;
+  padding: 6px 0;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+}
+.job-out-lines {
+  max-height: calc(8 * 17.6px);
+  margin: 0;
+  padding: 0 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 17.6px;
+}
+@media (max-width: 600px) {
+  .job-out-lines {
+    max-height: calc(6 * 17.6px);
+  }
+}
+.job-out.is-tall .job-out-lines {
+  max-height: 480px;
+}
+.job-out-line {
+  min-height: 17.6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.job-out-line:last-child {
+  color: var(--text-1);
+}
+.job-out-note,
+.job-out-alike,
+.job-out-fold {
+  color: var(--text-3);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+.job-out-note {
+  white-space: normal;
+}
+.job-out-alike,
+.job-out-fold {
+  margin-left: 10px;
+  user-select: none;
+}
+.job-out-fold {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 11px;
+  line-height: inherit;
+  cursor: pointer;
+}
+.job-out-fold:hover {
+  color: var(--text-1);
+}
+.job-out-say,
+.job-out-why {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.job-out-say {
+  padding: 0 10px;
+}
+.job-out-newest {
+  position: absolute;
+  right: 14px;
+  bottom: 6px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  color: var(--brand);
+  font-size: 11px;
+  cursor: pointer;
+}
+.job-out-foot {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+.job-out-foot > .is-warn {
+  color: var(--warning);
+}
+.job-out-actions {
+  flex: none;
+  margin-left: auto;
+}
+.chat-job-detail > .job-out-foot {
+  margin-top: 6px;
 }
 /* The Tasks card (SessionCreatedTasksStrip.tsx) sits in the tray's shell above; these are
    only what a task list adds to it. Collapsed, the title never wraps and stays whole: beside a lone
@@ -26900,6 +27022,10 @@ a.evidence-decision-receipt-title:hover {
   color: var(--brand);
   text-decoration: none;
 }
+.projects-brief-search-empty {
+  margin: 14px 6px;
+  color: var(--text-3);
+}
 .projects-brief-closing {
   display: flex;
   justify-content: space-between;
@@ -29091,16 +29217,6 @@ a.evidence-decision-receipt-title:hover {
 .chat-job-output {
   margin-top: 6px;
 }
-.chat-job-output .chat-pre {
-  max-height: 480px;
-  margin: 0 0 4px;
-  padding: 8px 10px;
-  overflow: auto;
-  border-radius: 6px;
-  background: var(--bg-sunken);
-  font-size: 11px;
-  line-height: 1.6;
-}
 .chat-job-detail > .chat-job-wakes {
   margin: 8px 0 0;
 }
@@ -29115,10 +29231,6 @@ a.evidence-decision-receipt-title:hover {
 .chat-job-stop {
   flex: none;
   font-size: 12px;
-}
-.chat-job-detail > .chat-job-stop {
-  display: inline-block;
-  margin-top: 4px;
 }
 /* The folded card's Stop is its hover menu; where nothing hovers (a phone), it stays drawn. */
 .chat-job-stop.is-hover {
@@ -33301,6 +33413,7 @@ button.agent-progress-agent:hover {
   position: sticky; top: 0; z-index: 4; display: flex; justify-content: flex-end;
   gap: 8px; align-items: flex-start;
   pointer-events: none; height: 0; overflow: visible;
+  gap: 8px; align-items: flex-start;
 }
 .wk-chat-corner > .page-chat-btn { pointer-events: auto; }
 /* A phone's search, on the pages that draw no search line. */

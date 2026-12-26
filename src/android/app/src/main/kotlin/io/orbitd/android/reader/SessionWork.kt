@@ -15,8 +15,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.directory.DirectoryApi
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
@@ -29,35 +32,37 @@ import kotlinx.serialization.json.*
 internal fun SessionWorkContent(session: SessionState, api: DirectoryApi, modifier: Modifier = Modifier) {
     val detail = session.snapshot?.detail ?: return
     val activity = LocalTaskActivity.current
+    val l10n = LocalOrbitL10n.current
     var diff by remember { mutableStateOf(false) }
     LazyColumn(modifier.testTag("session-work"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("Worktree / Git", style = MaterialTheme.typography.titleMedium)
+            Text(l10n.t(Projects.workWorktreeGit), style = MaterialTheme.typography.titleMedium)
             SelectionContainer { Column {
-                listOf("branch" to "Branch", "worktreeBranch" to "Worktree branch", "baseSha" to "Base commit",
-                    "mergeTarget" to "Merge target", "isolationStatus" to "Worktree status",
-                    "worktreeDirty" to "Uncommitted changes", "branchMerged" to "Branch merged").forEach { (key, label) ->
-                    detail.string(key)?.let { Text("$label: $it") }
+                listOf("branch" to Projects.workBranchLine, "worktreeBranch" to Projects.workWorktreeBranchLine,
+                    "baseSha" to Projects.workBaseCommitLine, "mergeTarget" to Projects.workMergeTargetLine,
+                    "isolationStatus" to Projects.workWorktreeStatusLine, "worktreeDirty" to Projects.workUncommittedLine,
+                    "branchMerged" to Projects.workBranchMergedLine).forEach { (key, label) ->
+                    detail.string(key)?.let { Text(l10n.t(label, mapOf("value" to it))) }
                 }
-                if (detail.string("branch").isNullOrEmpty()) Text("No isolated branch reported")
+                if (detail.string("branch").isNullOrEmpty()) Text(l10n.t(Projects.workNoBranch))
             } }
-            TextButton(enabled = session.fresh, onClick = { diff = true }) { Text("View changed files and diff") }
+            TextButton(enabled = session.fresh, onClick = { diff = true }) { Text(l10n.t(Projects.workViewDiff)) }
         }
         val files = (detail["changedFiles"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         items(files, key = { it.string("path").orEmpty() }) { f -> Text("${f.string("path")}  +${f.string("additions") ?: "0"} −${f.string("deletions") ?: "0"}") }
-        item { Text("Background work", style = MaterialTheme.typography.titleMedium) }
+        item { Text(l10n.t(Projects.workBackground), style = MaterialTheme.typography.titleMedium) }
         val background = session.snapshot?.background.orEmpty()
-        if (background.isEmpty()) item { Text("No background jobs") }
+        if (background.isEmpty()) item { Text(l10n.t(Projects.workNoBackground)) }
         items(background, key = { it.string("toolUseId") ?: it.string("shellId") ?: it.string("id").orEmpty() }) { job ->
             Column {
                 // An async agent or a workflow rather than a shell: named by kind, and opening to its progress.
                 val kind = job.string("kind").takeIf { it == "agent" || it == "workflow" }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    kind?.let { Text(if (it == "workflow") "Workflow" else "Agent", Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                    kind?.let { Text(l10n.t(if (it == "workflow") Sessions.transcriptToolWorkflow else Sessions.approvalAgent), Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
                         .padding(horizontal = 5.dp, vertical = 1.dp), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall) }
-                    Text(job.string("description") ?: job.string("command") ?: "Background job")
+                    Text(job.string("description") ?: job.string("command") ?: l10n.t(Sessions.consoleHandoffWaitJob))
                 }
-                Text(job.string("status") ?: "No end reported", style = MaterialTheme.typography.bodySmall)
+                Text(job.string("status") ?: l10n.t(Projects.workNoEnd), style = MaterialTheme.typography.bodySmall)
                 if (kind != null) {
                     val progress = activity?.progress(job.string("toolUseId")) ?: TaskProgress.from(job["progress"])
                     // Where a running workflow is, or what a running agent is on — the row's second line.
@@ -65,9 +70,9 @@ internal fun SessionWorkContent(session: SessionState, api: DirectoryApi, modifi
                         Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     var open by rememberSaveable(job.string("toolUseId")) { mutableStateOf(false) }
-                    TextButton(onClick = { open = !open }) { Text(if (open) "Hide progress" else "Show progress") }
+                    TextButton(onClick = { open = !open }) { Text(l10n.t(if (open) Projects.workHideProgress else Projects.workShowProgress)) }
                     if (open) if (progress != null) TaskProgressView(progress)
-                        else Text("No progress reported yet.", style = MaterialTheme.typography.bodySmall)
+                        else Text(l10n.t(Sessions.transcriptNoProgress), style = MaterialTheme.typography.bodySmall)
                 } else {
                     val live = session.transcript.backgroundOutputs[job.string("toolUseId")]
                         ?: session.transcript.backgroundOutputs[job.string("shellId")]
@@ -82,6 +87,7 @@ internal fun SessionWorkContent(session: SessionState, api: DirectoryApi, modifi
 
 @Composable
 private fun DiffDialog(id: String, api: DirectoryApi, close: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var patches by remember { mutableStateOf<List<JsonObject>?>(null) }
     var error by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
@@ -94,15 +100,15 @@ private fun DiffDialog(id: String, api: DirectoryApi, close: () -> Unit) {
     val displayed = patches
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding()) { Column(Modifier.padding(16.dp)) {
-            TextButton(onClick = close) { Text("Close diff") }
-            if (error) TextButton(onClick = { retry++ }) { Text("Couldn't load diff · Retry") }
+            TextButton(onClick = close) { Text(l10n.t(Projects.workCloseDiff)) }
+            if (error) TextButton(onClick = { retry++ }) { Text(l10n.t(Projects.workDiffFailed)) }
             else if (displayed == null) CircularProgressIndicator()
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (displayed?.isEmpty() == true) item { Text("No diff to preview") }
+                if (displayed?.isEmpty() == true) item { Text(l10n.t(Sessions.consoleDiffNone)) }
                 items(displayed.orEmpty(), key = { it.string("path").orEmpty() }) { patch ->
                     Text(patch.string("path").orEmpty(), style = MaterialTheme.typography.titleMedium)
                     val text = patch.string("patch")
-                    if (text != null) CodeText(text, "diff") else Text(if (patch.string("truncated") == "true") "Diff too large to preview" else "Binary file or no diff to preview")
+                    if (text != null) CodeText(text, "diff") else Text(l10n.t(if (patch.string("truncated") == "true") Projects.worktreeDiffTooLarge else Projects.workDiffBinaryOrNone))
                 }
             }
         } }

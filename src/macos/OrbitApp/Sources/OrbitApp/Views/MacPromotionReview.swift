@@ -10,6 +10,7 @@ struct MacReviewWindow<Rows: View, Foot: View>: View {
     @ViewBuilder let foot: () -> Foot
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     @State private var hoveringClose = false
 
     var body: some View {
@@ -30,7 +31,7 @@ struct MacReviewWindow<Rows: View, Foot: View>: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
                 .onHover { hoveringClose = $0 }
-                .accessibilityLabel("Close")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
                 .padding(.top, 12)
             }
             .padding(.leading, 24).padding(.trailing, 12).padding(.bottom, 8)

@@ -83,7 +83,7 @@ import { WikiPage } from './pages/WikiPage';
 import { HelpLayout } from './pages/help/HelpLayout';
 import { HelpHomePage } from './pages/help/HelpHomePage';
 import { HelpArticlePage } from './pages/help/HelpArticlePage';
-import { HelpCategoryPage, HelpPlaceholderPage } from './pages/help/HelpCategoryPage';
+import { HelpCategoryPage, HelpWhatsNewPage } from './pages/help/HelpCategoryPage';
 import { HelpQuestionPage, HelpQuestionsPage } from './pages/help/HelpQuestionsPage';
 import { PreviewOpenPage } from './pages/PreviewOpenPage';
 
@@ -334,7 +334,7 @@ export function App() {
         <Route index element={<HelpHomePage />} />
         <Route
           path="whats-new"
-          element={<HelpPlaceholderPage title="What's new" text="What changed in each Orbit release will be listed here." />}
+          element={<HelpWhatsNewPage />}
         />
         <Route
           path="questions"

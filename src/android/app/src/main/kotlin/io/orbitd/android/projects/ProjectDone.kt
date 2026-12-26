@@ -4,7 +4,15 @@ import io.orbitd.android.core.cards.*
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.max
 
@@ -14,97 +22,93 @@ import kotlin.math.max
  * fixes after it: 84d546a21, 63f5e83c6, e0a942b89, 33a94300f, 21090b959): the words, the gaps an unasked card carries, the body
  * a press sends, the receipt, the rows the page shows and which card a coordinator conversation draws. Every number is the
  * server's (`derivedDone.counts`). */
-object ProjectDone {
-    const val staleHeading = "The coordinator’s request went stale"
-    const val staleDetail = "The coordinator has been told and will ask again when the work settles."
+open class ProjectDoneWords(val l10n: OrbitL10n) {
+    protected fun t(key: String, vararg params: Pair<String, Any>) = l10n.t(key, mapOf(*params))
+    private val followUps get() = DoneFollowUpsWords(l10n)
+
+    val staleHeading get() = t(Projects.doneRequestStaleHeading)
+    val staleDetail get() = t(Projects.doneRequestStaleDetail)
     fun staleRequest(items: JsonObject?): String? {
         if (items?.obj("doneRequest") != null) return null
         val stale = items?.obj("latestDoneRequestSuperseded") ?: return null
         val declined = items.obj("latestDoneRequestDecline")?.text("declinedAt")
         if (declined != null && declined >= (stale.text("supersededAt") ?: "")) return null
-        return (stale.text("reason") ?: "").trimEnd('.', ' ', '\n') + ". " + staleDetail
+        return t(Projects.doneRequestStaleLine, "reason" to (stale.text("reason") ?: "").trimEnd('.', ' ', '\n'), "detail" to staleDetail)
     }
 
-    // The card's words, as main's ProjectDone.swift declares them.
-    const val declineHeading = "You said not yet"
-    const val declineHint = "The card comes back after the coordinator changes something."
-    const val heading = "Is this project done?"
-    const val recordHeading = "Record as done?"
-    const val coordinatorCall = "Coordinator’s call"
-    const val doneWhen = "Done when"
-    const val whatOrbitCantProve = "What Orbit can’t prove"
-    const val coordinatorChecked = "Coordinator checked"
-    const val orbitChecked = "Orbit checked"
-    const val recordAsDone = "Record as done"
-    const val checkNoCriteria = "No acceptance criteria are stated"
-    const val checkUnmet = "Criterion {n} is not met"
-    const val checkUnlanded = "Criterion {n} is not on {main}"
-    const val checkTasks = "{n} tasks are still running"
-    const val checkTask = "1 task is still running"
-    const val checkOwnerItems = "Open owner items: {n}"
-    const val checkLandings = "Landings in flight: {n}"
-    const val checkDeferredLandings = "Landings waiting for work sessions to finish: {n}"
-    const val findingsHeading = "Orbit can’t prove {n} things"
-    const val findingsAccepted = "These will be kept as the gaps you accepted."
-    const val recordAsDoneAnyway = "Record as done anyway"
-    const val notYet = "Not yet…"
-    const val missingBeforeDone = "What’s missing before it’s done?"
-    const val notYetOptionalLabel = "Tell the coordinator what’s next (optional)"
-    const val notYetOptionalPlaceholder = "Optional note — leave blank to send the findings above to the coordinator"
-    const val notYetEscalatedHint = "Closes this card, clears Needs you, and wakes the coordinator with these findings. It won’t return until the project changes."
-    const val keepProjectOpen = "Keep project open"
-    const val cancel = "Cancel"
-    const val landOnMain = "Land project branch on {main}"
-    const val askCoordinatorLand = "Ask coordinator"
-    const val reviewAndAct = "Review & act"
-    const val escalatedMeta = "all criteria met · coordinator hasn’t closed it"
-    const val ownerCheckMeta = "owner close-out check"
-    const val checkOnProjectBranchGroup = "{criteria} are on the project branch, not on {main} yet"
-    const val checkOnProjectBranchNoMerge = "Recording it done does not merge this work into main."
-    const val receipt = "You recorded this project done"
-    const val gapsAccepted = "gaps accepted"
-    const val seeWhatAccepted = "See what you accepted"
-    const val reopenProject = "Reopen project"
-    const val recordingExplanation = "Recording it done is yours. Orbit keeps your record — a later check won’t reopen the project " +
-        "unless the criteria change or one of their tasks is reopened."
-    const val notYetHint = "Sends your note and this card’s facts to the coordinator. The card closes; it asks again " +
-        "when it has more."
-    const val askedByCoordinator = "asked by the coordinator"
-    const val showAll = "Show all"
-    const val showLess = "Show less"
-    const val sendToCoordinator = "Send to coordinator"
-    const val back = "Back"
-    const val derivedFrom = "From the criteria you confirmed on"
-    const val derivedReopenHint = "Not right? Reopen it."
+    // The card's words, by the catalog keys the web's projectDone.ts draws them with.
+    val declineHeading get() = t(Projects.doneDeclineHeading)
+    val declineHint get() = t(Projects.doneDeclineHint)
+    val heading get() = t(Projects.doneCardHeading)
+    val recordHeading get() = t(Projects.doneCardRecordHeading)
+    val coordinatorCall get() = t(Projects.doneCardCoordinatorCall)
+    val doneWhen get() = t(Projects.doneCardDoneWhen)
+    val whatOrbitCantProve get() = t(Projects.doneCardWhatOrbitCantProve)
+    val coordinatorChecked get() = t(Projects.doneCardCoordinatorChecked)
+    val orbitChecked get() = t(Projects.doneCardOrbitChecked)
+    val recordAsDone get() = t(Projects.doneCardRecord)
+    val checkNoCriteria get() = t(Projects.doneCheckNoCriteria)
+    fun checkUnlanded(n: String, main: String) = t(Projects.doneCheckUnlanded, "n" to n, "main" to main)
+    fun checkTasks(count: Int) = t(Projects.doneCheckTasksRunning, "count" to count)
+    fun checkOwnerItems(n: Int) = t(Projects.doneCheckOwnerItems, "n" to "$n")
+    fun checkLandings(n: Int) = t(Projects.doneCheckLandings, "n" to "$n")
+    fun checkDeferredLandings(n: Int) = t(Projects.doneCheckDeferredLandings, "n" to "$n")
+    fun findingsHeading(count: Int) = t(Projects.doneCardFindingsHeading, "count" to count)
+    val findingsAccepted get() = t(Projects.doneCardFindingsAccepted)
+    val recordAsDoneAnyway get() = t(Projects.doneCardRecordAnyway)
+    val notYet get() = t(Projects.doneCardNotYet)
+    val missingBeforeDone get() = t(Projects.doneCardMissing)
+    val notYetOptionalLabel get() = t(Projects.doneCardNotYetOptionalLabel)
+    val notYetOptionalPlaceholder get() = t(Projects.doneCardNotYetOptionalPlaceholder)
+    val notYetEscalatedHint get() = t(Projects.doneCardNotYetEscalatedHint)
+    val keepProjectOpen get() = t(Projects.doneCardKeepOpen)
+    val cancel get() = t(Common.cancel)
+    fun landOnMain(main: String) = t(Projects.doneCardLandOnMain, "main" to main)
+    val askCoordinatorLand get() = t(Projects.doneCardAskCoordinatorLand)
+    val reviewAndAct get() = t(Projects.doneCardReviewAndAct)
+    val escalatedMeta get() = t(Projects.doneCardEscalatedMeta)
+    val ownerCheckMeta get() = t(Projects.doneCardOwnerCheckMeta)
+    fun checkOnProjectBranchGroup(criteria: String, main: String) = t(Projects.doneCheckOnProjectBranchGroup, "criteria" to criteria, "main" to main)
+    val checkOnProjectBranchNoMerge get() = t(Projects.doneCheckOnProjectBranchNoMerge)
+    val receipt get() = t(Projects.doneCardReceipt)
+    val gapsAccepted get() = t(Projects.doneCardGapsAccepted)
+    val seeWhatAccepted get() = t(Projects.doneCardSeeAccepted)
+    val reopenProject get() = t(Projects.doneCardReopen)
+    val recordingExplanation get() = t(Projects.doneCardExplanation)
+    val notYetHint get() = t(Projects.doneCardNotYetHint)
+    val askedByCoordinator get() = t(Projects.doneCardAskedByCoordinator)
+    val showAll get() = t(Sessions.approvalShowAll)
+    val showLess get() = t(Common.showLess)
+    val sendToCoordinator get() = t(Projects.doneCardSendToCoordinator)
+    val back get() = t(Common.back)
+    val derivedReopenHint get() = t(Projects.doneCardDerivedReopenHint)
     fun derivedLine(confirmedAt: String?, zone: ZoneId = ZoneId.systemDefault()): String? =
-        date(confirmedAt, zone)?.let { "$derivedFrom $it. $derivedReopenHint" }
-    const val thisProjectIsDone = "This project is done"
-    const val onMain = "on main"
-    const val onProjectBranch = "On the project branch"
-    const val mergedOutsideOrbit = "Merged outside Orbit"
-    const val nothingToLand = "nothing to land"
-    const val notMet = "not met"
-    const val recordedByYou = "recorded by you"
-    const val recordedByOrbit = "recorded by Orbit"
-    const val readyToClose = "Ready to close"
-    const val coordinatorAsked = "The coordinator asked"
-    const val gapsItCouldntProve = "gaps it couldn’t prove"
-    const val notAskedYet = "not asked yet"
-    const val recordAsDoneRow = "Record as done…"
-    const val noRequestMeta = "record as done anyway"
-    const val landedOnMain = "landed on main"
-    /** [onMain] and [landedOnMain], said of the project's main branch (web's `whyNotDoneOn`, `landedOn`). */
-    fun on(main: String) = "on $main"
-    fun landedOn(main: String) = "landed on $main"
+        date(confirmedAt, zone)?.let { "${t(Projects.doneCardDerivedFrom, "date" to it)} $derivedReopenHint" }
+    val thisProjectIsDone get() = t(Projects.doneCardThisProjectIsDone)
+    val onProjectBranch get() = t(Projects.doneWhyOnProjectBranch)
+    val mergedOutsideOrbit get() = t(Projects.doneWhyMergedOutsideOrbit)
+    val nothingToLand get() = t(Projects.doneWhyNothingToLand)
+    val notMet get() = t(Projects.doneWhyNotMet)
+    val recordedByYou get() = t(Projects.doneProjectRecordedByYou)
+    val recordedByOrbit get() = t(Projects.doneProjectRecordedByOrbit)
+    val readyToClose get() = t(Projects.doneReadyToClose)
+    val coordinatorAsked get() = t(Projects.doneProjectCoordinatorAsked)
+    val gapsItCouldntProve get() = t(Projects.doneProjectGapsItCouldntProve)
+    val notAskedYet get() = t(Projects.doneProjectNotAskedYet)
+    val recordAsDoneRow get() = t(Projects.doneProjectRecordAsDoneRow)
+    val noRequestMeta get() = t(Projects.doneCardNoRequestMeta)
+    /** "on main" and "landed on main", said of the project's main branch (web's `whyNotDoneOn`, `landedOn`). */
+    fun on(main: String) = t(Projects.doneWhyOnMain, "main" to main)
+    fun landedOn(main: String) = t(Projects.doneLandedOnMain, "main" to main)
     /** The branch the cards name where work landed: the project document's `integration.upstreamRef`, main when it says none. */
     fun mainBranch(doc: JsonObject) = RunSettings.mainBranchName(doc.obj("integration")?.text("upstreamRef"))
     /** The cards' provenance badge. */
-    const val provenanceBadge = "FROM ORBIT"
-    const val noGaps = "Orbit has no gaps to report."
+    val provenanceBadge get() = t(Projects.doneFromOrbit)
+    val noGaps get() = t(Projects.doneGapsNone)
     /** What a press the door did not take says, over the door's own message — and the two presses beside it. */
-    const val notRecorded = "Project was not recorded done"
-    const val notDeclined = "That answer was not sent"
-    const val notReopened = "The project was not reopened"
+    val notRecorded get() = t(Projects.doneNotRecorded)
+    val notDeclined get() = t(Projects.doneNotDeclined)
+    val notReopened get() = t(Projects.doneNotReopened)
 
     private fun JsonObject.n(key: String) = number(key) ?: 0
 
@@ -117,17 +121,22 @@ object ProjectDone {
      * branch keeps — and a read without the counts (a server before the owner's done door) keeps the progress card, which in that
      * state says its status and nothing else. */
     fun drawsEnding(doc: JsonObject?) = doc != null && ProjectDoc.status(doc) == "DONE" && counts(doc) != null
-    fun showAll(count: Int) = "$showAll $count"
+    fun showAll(count: Int) = t(Projects.doneCardShowAll, "count" to "$count")
 
     // The counts, in words.
     private val reasonOrder = listOf("IN_FLIGHT", "ON_PROJECT_BRANCH", "NO_RECEIPT", "NO_BRANCH", "NOTHING_TO_LAND", "CODELESS")
-    /** A reason as a tally says it (`REASON_LABELS`). */
-    fun reasonLabel(reason: String) = when (reason) {
-        "IN_FLIGHT" -> "in flight"; "ON_PROJECT_BRANCH" -> "on the project branch"; "NOTHING_TO_LAND" -> nothingToLand
-        "NO_RECEIPT" -> "merged outside Orbit"; "NO_BRANCH" -> DoneCopy.LANDING_RAN_WITHOUT_BRANCH.lowercase()
-        "CODELESS" -> DoneCopy.LANDING_NO_CODE_TO_LAND.lowercase(); else -> reason
+    /** A reason as a tally counts it (`REASON_LABELS`): "2 in flight". */
+    fun reasonCount(reason: String, count: Int) = when (reason) {
+        "IN_FLIGHT" -> t(Projects.doneCountInFlight, "count" to "$count")
+        "ON_PROJECT_BRANCH" -> t(Projects.doneCountOnProjectBranch, "count" to "$count")
+        "NOTHING_TO_LAND" -> t(Projects.doneCountNothingToLand, "count" to "$count")
+        "NO_RECEIPT" -> t(Projects.doneCountMergedOutside, "count" to "$count")
+        "NO_BRANCH" -> t(Projects.doneCountNoBranch, "count" to "$count")
+        "CODELESS" -> t(Projects.doneCountNoCode, "count" to "$count")
+        else -> "$count $reason"
     }
-    private fun reasonParts(counted: (String) -> Int) = reasonOrder.mapNotNull { reason -> counted(reason).takeIf { it > 0 }?.let { "$it ${reasonLabel(reason)}" } }
+    private fun notMetCount(count: Int) = t(Projects.doneCountNotMet, "count" to "$count")
+    private fun reasonParts(counted: (String) -> Int) = reasonOrder.mapNotNull { reason -> counted(reason).takeIf { it > 0 }?.let { reasonCount(reason, it) } }
     /** CODELESS says the same thing to a reader as a zero-commit task: there is nothing to land. NO_BRANCH is not counted: work
      * that ran without a branch may have changed code, and Orbit cannot see whether it reached main. */
     private fun nothingToLandCount(counts: JsonObject) = counts.obj("byReason").let { (it?.number("NOTHING_TO_LAND") ?: 0) + (it?.number("CODELESS") ?: 0) }
@@ -135,17 +144,17 @@ object ProjectDone {
      * and nothing to land only when there are some, and the criteria that wait for a confirmation. */
     fun cardTally(counts: JsonObject?, main: String = RunSettings.defaultMainBranch, waitingConfirmation: Int = 0): String {
         counts ?: return ""
-        val wait = listOfNotNull(waitingConfirmation.takeIf { it > 0 }?.let { DoneCopy.DONE_CARD_WAIT_CONFIRMATION.replace("{n}", "$it") })
+        val wait = listOfNotNull(waitingConfirmation.takeIf { it > 0 }?.let { t(Projects.doneCardWaitConfirmation, "n" to "$it") })
         val onProjectBranch = counts.obj("byReason")?.number("ON_PROJECT_BRANCH") ?: 0
         val noBranch = counts.obj("byReason")?.number("NO_BRANCH") ?: 0
         val nothing = nothingToLandCount(counts)
         // The unmet criteria, apart from any landing reason; those waiting for a confirmation are said by their own part, so none is
         // counted twice.
         val unmet = max(0, notMetCount(counts) - waitingConfirmation)
-        return (listOf("${counts.n("met")} met", "${counts.n("onMain")} ${landedOn(main)}") +
-            listOfNotNull(onProjectBranch.takeIf { it > 0 }?.let { "$it ${reasonLabel("ON_PROJECT_BRANCH")}" },
-                noBranch.takeIf { it > 0 }?.let { "$it ${reasonLabel("NO_BRANCH")}" }, nothing.takeIf { it > 0 }?.let { "$it $nothingToLand" },
-                unmet.takeIf { it > 0 }?.let { "$it $notMet" }) + wait)
+        return (listOf(t(Projects.doneCountMet, "count" to "${counts.n("met")}"), t(Projects.doneCountLandedOn, "count" to "${counts.n("onMain")}", "main" to main)) +
+            listOfNotNull(onProjectBranch.takeIf { it > 0 }?.let { reasonCount("ON_PROJECT_BRANCH", it) },
+                noBranch.takeIf { it > 0 }?.let { reasonCount("NO_BRANCH", it) }, nothing.takeIf { it > 0 }?.let { reasonCount("NOTHING_TO_LAND", it) },
+                unmet.takeIf { it > 0 }?.let { notMetCount(it) }) + wait)
             .joinToString(" · ")
     }
     /** The criteria their work has not met, counted apart: `counts.byReason` and `onMain` tally met criteria only, so an unmet one is
@@ -156,8 +165,9 @@ object ProjectDone {
     fun tally(counts: JsonObject?, main: String = RunSettings.defaultMainBranch): String {
         counts ?: return ""
         val byReason = counts.obj("byReason")
-        return (listOf("${counts.n("criteria")} criteria", "${counts.n("met")} met", "${counts.n("onMain")} ${landedOn(main)}") +
-            reasonParts { byReason?.number(it) ?: 0 } + listOfNotNull(notMetCount(counts).takeIf { it > 0 }?.let { "$it $notMet" })).joinToString(" · ")
+        return (listOf(t(Projects.doneCountCriteria, "count" to "${counts.n("criteria")}"), t(Projects.doneCountMet, "count" to "${counts.n("met")}"),
+            t(Projects.doneCountLandedOn, "count" to "${counts.n("onMain")}", "main" to main)) +
+            reasonParts { byReason?.number(it) ?: 0 } + listOfNotNull(notMetCount(counts).takeIf { it > 0 }?.let { notMetCount(it) })).joinToString(" · ")
     }
     /** What the page's Record as done confirmation says (OrbitKit `recordAsDoneTally`): the Done tally, unmet criteria counted apart and
      * never by their landing reason; with no counts (an older server) the criteria themselves are counted the same way. */
@@ -165,39 +175,44 @@ object ProjectDone {
         val counts = counts(doc)
         if (counts != null) return tally(counts, mainBranch(doc))
         val (all, met) = doc.objects("acceptanceCriteriaItems").let { c -> c.size to c.count { ProjectDoc.satisfied(it) == true } }
-        return (listOf("$all criteria", "$met met") + listOfNotNull((all - met).takeIf { it > 0 }?.let { "$it $notMet" })).joinToString(" · ")
+        return (listOf(t(Projects.doneCountCriteria, "count" to "$all"), t(Projects.doneCountMet, "count" to "$met")) +
+            listOfNotNull((all - met).takeIf { it > 0 }?.let { notMetCount(it) })).joinToString(" · ")
     }
     /** `projectDoneReceiptTally`: how many were met, then the same three, then what was accepted. */
-    fun receiptTally(counts: JsonObject?, acceptedGaps: Int, main: String = RunSettings.defaultMainBranch) = if (counts == null) "$acceptedGaps $gapsAccepted"
-        else "${counts.n("criteria")} criteria met · ${counts.n("onMain")} ${landedOn(main)} · ${nothingToLandCount(counts)} $nothingToLand · $acceptedGaps $gapsAccepted"
+    fun receiptTally(counts: JsonObject?, acceptedGaps: Int, main: String = RunSettings.defaultMainBranch): String {
+        val gaps = t(Projects.doneCountGapsAccepted, "count" to "$acceptedGaps")
+        if (counts == null) return gaps
+        return listOf(t(Projects.doneCountCriteriaMet, "count" to "${counts.n("criteria")}"),
+            t(Projects.doneCountLandedOn, "count" to "${counts.n("onMain")}", "main" to main),
+            t(Projects.doneCountNothingToLand, "count" to "${nothingToLandCount(counts)}"), gaps).joinToString(" · ")
+    }
     /** `projectWhyNotDoneTally`: the criteria, then where each one stands, in parts that add up to them — a met criterion where its
      * work is, an unmet one as not met and never by its landing lane: "8 criteria · 2 on main · 6 not met". */
     fun whyNotDoneTally(doc: JsonObject): String {
         val criteria = doc.obj("derivedDone")?.objects("criteria") ?: return ""
         val met = criteria.filter { it.flag("satisfied") }
-        val parts = listOf("${criteria.size} criteria", "${met.count { it.text("landingReason") == null }} ${on(mainBranch(doc))}") +
+        val parts = listOf(t(Projects.doneCountCriteria, "count" to "${criteria.size}"),
+            t(Projects.doneCountOn, "count" to "${met.count { it.text("landingReason") == null }}", "main" to mainBranch(doc))) +
             reasonParts { reason -> met.count { it.text("landingReason") == reason } }
-        return (parts + listOfNotNull((criteria.size - met.size).takeIf { it > 0 }?.let { "$it $notMet" })).joinToString(" · ")
+        return (parts + listOfNotNull((criteria.size - met.size).takeIf { it > 0 }?.let { notMetCount(it) })).joinToString(" · ")
     }
 
     /** `landingReasonLabel`: one criterion's reason, as a row says it. Null is on the project's main branch, [main]. */
     fun landingReasonLabel(reason: String?, main: String = RunSettings.defaultMainBranch) = when (reason) {
-        "IN_FLIGHT" -> "In flight"
+        "IN_FLIGHT" -> t(Projects.doneLandingInFlight)
         "ON_PROJECT_BRANCH" -> onProjectBranch
         "NO_RECEIPT" -> mergedOutsideOrbit
         "NOTHING_TO_LAND" -> nothingToLand
-        "NO_BRANCH" -> DoneCopy.LANDING_RAN_WITHOUT_BRANCH
-        "CODELESS" -> DoneCopy.LANDING_NO_CODE_TO_LAND
-        else -> "Landed on $main"
+        "NO_BRANCH" -> t(Projects.doneLandingRanWithoutBranch)
+        "CODELESS" -> t(Projects.doneLandingNoCodeToLand)
+        else -> t(Projects.doneLandingLandedOn, "main" to main)
     }
 
     /** One criterion of the projection beside the words the document states it in. */
-    data class Criterion(val key: String, val ordinal: Int?, val text: String, val satisfied: Boolean, val landingReason: String?,
-        val derived: JsonObject = JsonObject(emptyMap()), val item: JsonObject? = null)
-    fun criteria(doc: JsonObject): List<Criterion> = doc.obj("derivedDone")?.objects("criteria").orEmpty().map { c ->
+    fun criteria(doc: JsonObject): List<ProjectDone.Criterion> = doc.obj("derivedDone")?.objects("criteria").orEmpty().map { c ->
         val id = c.text("definitionId").orEmpty()
         val item = criterion(doc, id)
-        Criterion(item?.text("key") ?: item?.text("id") ?: id, item?.number("ordinal"), item?.text("text") ?: id, c.flag("satisfied"), c.text("landingReason"), c, item)
+        ProjectDone.Criterion(item?.text("key") ?: item?.text("id") ?: id, item?.number("ordinal"), item?.text("text") ?: id, c.flag("satisfied"), c.text("landingReason"), c, item)
     }
     /** The criterion a gap or an answer names — by its id or by its key. */
     fun criterion(doc: JsonObject, key: String) = doc.objects("acceptanceCriteriaItems").firstOrNull { it.text("id") == key || it.text("key") == key }
@@ -211,8 +226,8 @@ object ProjectDone {
         buildJsonObject {
             put("criterionKey", c.key)
             put("title", c.text)
-            put("whyNotProven", if (c.satisfied) "Orbit cannot prove this criterion is on $main: ${landingReasonLabel(c.landingReason, main)}."
-                else "Orbit cannot prove this criterion is met by its work yet.")
+            put("whyNotProven", if (c.satisfied) t(Projects.doneSyntheticNotOnMain, "main" to main, "reason" to landingReasonLabel(c.landingReason, main))
+                else t(Projects.doneSyntheticNotMet))
         }
     }
     /** The gaps the card shows: the request's, or the ones Orbit fills in when nobody asked. */
@@ -222,17 +237,16 @@ object ProjectDone {
      * [confirmation]); an unlanded one reads the finding's own reason. */
     fun findingLine(finding: JsonObject, main: String, confirmation: Boolean = false): String {
         val ordinal = "${finding.obj("criterion")?.number("ordinal")}"
-        val (template, n) = when (finding.text("code")) {
-            "DONE_NO_CRITERIA" -> return checkNoCriteria
-            "DONE_CRITERION_UNSATISFIED" -> return DoneFollowUps.unmetLine(finding, ordinal, confirmation)
-            "DONE_CRITERION_UNLANDED" -> return DoneFollowUps.unlandedLine(finding, ordinal, main)
-            "DONE_TASKS_IN_FLIGHT" -> (if (finding.objects("tasks").size == 1) checkTask else checkTasks) to finding.objects("tasks").size
-            "DONE_OWNER_ITEMS_OPEN" -> checkOwnerItems to finding.objects("items").size
-            "DONE_INTEGRATION_IN_FLIGHT" -> checkLandings to finding.objects("jobs").size
-            "DONE_LANDING_DEFERRED" -> checkDeferredLandings to finding.objects("tasks").size
-            else -> return finding.text("message").orEmpty()
+        return when (finding.text("code")) {
+            "DONE_NO_CRITERIA" -> checkNoCriteria
+            "DONE_CRITERION_UNSATISFIED" -> followUps.unmetLine(finding, ordinal, confirmation)
+            "DONE_CRITERION_UNLANDED" -> followUps.unlandedLine(finding, ordinal, main)
+            "DONE_TASKS_IN_FLIGHT" -> checkTasks(finding.objects("tasks").size)
+            "DONE_OWNER_ITEMS_OPEN" -> checkOwnerItems(finding.objects("items").size)
+            "DONE_INTEGRATION_IN_FLIGHT" -> checkLandings(finding.objects("jobs").size)
+            "DONE_LANDING_DEFERRED" -> checkDeferredLandings(finding.objects("tasks").size)
+            else -> finding.text("message").orEmpty()
         }
-        return template.replace("{n}", "$n").replace("{main}", main)
     }
 
     /** The body a press sends: the request it answers (or null), the seal — the request's own, or the one standing now when nobody
@@ -260,17 +274,16 @@ object ProjectDone {
 
     /** The done row in Open items: the coordinator's request, the owner's own Record as done…, or nothing (an older server without
      * the projection keeps the status door it had). */
-    sealed interface PageRow { data class Asked(val row: JsonObject) : PageRow; data object Own : PageRow }
-    fun pageRow(doc: JsonObject, openItems: JsonObject?): PageRow? {
+    fun pageRow(doc: JsonObject, openItems: JsonObject?): ProjectDone.PageRow? {
         if (ProjectDoc.status(doc) != "OPEN" || !hasDoneDoor(doc) || openItems == null) return null
-        return live(openItems, "OPEN")?.let { PageRow.Asked(it) } ?: PageRow.Own
+        return live(openItems, "OPEN")?.let { ProjectDone.PageRow.Asked(it) } ?: ProjectDone.PageRow.Own
     }
 
-    fun doneWhenHead(count: Int) = "$doneWhen · $count criteria"
-    fun gapsHead(count: Int) = "$whatOrbitCantProve · $count"
+    fun doneWhenHead(count: Int) = t(Projects.doneWhenHead, "count" to "$count")
+    fun gapsHead(count: Int) = t(Projects.doneGapsHead, "count" to "$count")
     /** How long the coordinator's request has waited, from its own `waitingSince`: "waiting 25m". Null for an instant this build
      * cannot read. */
-    fun requestWaiting(waitingSince: String?, now: Instant): String? = ProjectTime.parse(waitingSince)?.let { "waiting ${ProjectTime.span(ProjectTime.between(it, now))}" }
+    fun requestWaiting(waitingSince: String?, now: Instant): String? = ProjectTime.parse(waitingSince)?.let { t(Projects.doneWaiting, "span" to ProjectTime.span(ProjectTime.between(it, now), l10n)) }
     /** The card's meta line: which project, and who asked and how long it has waited — or that nobody asked:
      * "Aurora · asked by the coordinator · waiting 25m". */
     fun meta(projectTitle: String, asked: Boolean, waiting: String?, escalated: Boolean = false, ownerInitiated: Boolean = false): String {
@@ -294,7 +307,7 @@ object ProjectDone {
     fun checkedLine(gap: JsonObject): String? {
         val checked = gap.text("coordinatorChecked") ?: return null
         val refs = gap.strings("evidenceRefs")
-        return if (refs.isEmpty()) checked else "$checked · evidence ${refs.joinToString(", ")}"
+        return if (refs.isEmpty()) checked else "$checked · ${t(Projects.doneGapEvidence, "refs" to refs.joinToString(", "))}"
     }
     /** How many items the Orbit checked line counts as open (`orbitCheckedOpenItemCount`): every row the read holds — the owner's,
      * the coordinator's, and the START_REQUEST kept beside them — except the DONE_REQUEST the card is itself reviewing. The close
@@ -312,12 +325,11 @@ object ProjectDone {
     /** `orbitCheckedText`: whether every criterion is met, what is running, what is open, and when the owner confirmed the criteria. */
     fun orbitCheckedLine(counts: JsonObject?, confirmedAt: String?, openItems: Int, running: Int, zone: ZoneId = ZoneId.systemDefault()): String {
         val allMet = counts != null && counts.n("met") == counts.n("criteria")
-        val lead = if (allMet) "every criterion is met by its work" else "${counts?.n("met") ?: 0} of ${counts?.n("criteria") ?: 0} criteria are met by their work"
-        val runningWords = if (running == 0) "nothing running" else "$running item${if (running == 1) "" else "s"} running"
-        val open = if (openItems == 0) "no open items" else "$openItems open item${if (openItems == 1) "" else "s"}"
-        var line = "$orbitChecked: $lead · $runningWords · $open"
-        date(confirmedAt, zone)?.let { line += " · criteria confirmed by you on $it" }
-        return line
+        val lead = if (allMet) t(Projects.doneOrbitLeadAll)
+            else t(Projects.doneOrbitLeadSome, "met" to "${counts?.n("met") ?: 0}", "total" to "${counts?.n("criteria") ?: 0}")
+        val parts = listOfNotNull(lead, t(Projects.doneOrbitItemsRunning, "count" to running), t(Projects.doneOrbitOpenItems, "count" to openItems),
+            date(confirmedAt, zone)?.let { t(Projects.doneOrbitConfirmedOn, "date" to it) })
+        return t(Projects.doneOrbitCheckedLine, "parts" to parts.joinToString(" · "))
     }
 
     // The receipt. `record` is what a press here recorded (the done door's answer), before the reads catch up with it.
@@ -341,15 +353,18 @@ object ProjectDone {
     fun receiptTally(doc: JsonObject, record: JsonObject?) = receiptTally(counts(doc), accepted(doc, record).size, mainBranch(doc))
 
     /** `doneProvenance`: who recorded it. */
-    fun provenance(doneBy: String?, acceptedGaps: Int) = if (doneBy == "OWNER") "$recordedByYou · $acceptedGaps $gapsAccepted" else recordedByOrbit
+    fun provenance(doneBy: String?, acceptedGaps: Int) =
+        if (doneBy == "OWNER") "$recordedByYou · ${t(Projects.doneCountGapsAccepted, "count" to "$acceptedGaps")}" else recordedByOrbit
     /** The settled card's badge: who recorded it. */
     fun settledBadge(doneBy: String?) = if (doneBy == "OWNER") recordedByYou else recordedByOrbit
-    /** "Oct 1", in the reader's own time zone (`formatDoneDate`). */
+    /** "Oct 1", in the reader's own time zone and language (`formatDoneDate`). */
     fun date(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String? =
-        ProjectTime.parse(iso)?.atZone(zone)?.let { DateTimeFormatter.ofPattern("MMM d", Locale.US).format(it) }
+        ProjectTime.parse(iso)?.atZone(zone)?.let { ProjectDone.monthDay(l10n).format(it) }
     /** "Oct 1, 01:40" (`formatDoneDateTime`). */
-    fun dateTime(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String? =
-        ProjectTime.parse(iso)?.atZone(zone)?.let { DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.US).format(it) }
+    fun dateTime(iso: String?, zone: ZoneId = ZoneId.systemDefault()): String? = ProjectTime.parse(iso)?.atZone(zone)?.let {
+        if (l10n.language == UiLanguage.EN) DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.forLanguageTag(l10n.language.tag)).format(it)
+        else "${ProjectDone.monthDay(l10n).format(it)} ${DateTimeFormatter.ofPattern("HH:mm").format(it)}"
+    }
 
     /** The one closing card a coordinator conversation draws for its project (`ProjectDone.slot`, web's
      * `SessionProjectSettlementCard`): nothing — a read that has not answered, a server whose projection carries no counts, a
@@ -358,11 +373,29 @@ object ProjectDone {
      * project is done · recorded by Orbit"); "Is this project done?" while the coordinator's request stands, the row says Record as
      * done… or a press here recorded it — or its receipt once it is recorded. Nothing asks "Why is this project not done?" in a
      * conversation (21090b959). */
+    fun slot(doc: JsonObject?, request: JsonObject?, waitingKind: String?, record: JsonObject?, recordAsDone: Boolean = false): ProjectDone.Slot {
+        if (doc == null || counts(doc) == null) return ProjectDone.Slot.None
+        if (request != null || waitingKind == "RECORD_AS_DONE" || recordAsDone || record != null) return ProjectDone.Slot.Done(request?.text("itemId"))
+        if (ProjectDoc.status(doc) == "DONE" && doc.text("doneBy") == "OWNER") return ProjectDone.Slot.Done(null)
+        return ProjectDone.Slot.None
+    }
+}
+
+/** [ProjectDoneWords] in English — what tests and callers that do not know the reader's language read — and the types its reads
+ * come back as. */
+object ProjectDone : ProjectDoneWords(OrbitL10n(UiLanguage.EN)) {
+    /** One criterion of the projection beside the words the document states it in. */
+    data class Criterion(val key: String, val ordinal: Int?, val text: String, val satisfied: Boolean, val landingReason: String?,
+        val derived: JsonObject = JsonObject(emptyMap()), val item: JsonObject? = null)
+    /** The done row in Open items: the coordinator's request, or the owner's own Record as done…. */
+    sealed interface PageRow { data class Asked(val row: JsonObject) : PageRow; data object Own : PageRow }
     sealed interface Slot { data object None : Slot; data class Done(val requestId: String?) : Slot }
-    fun slot(doc: JsonObject?, request: JsonObject?, waitingKind: String?, record: JsonObject?, recordAsDone: Boolean = false): Slot {
-        if (doc == null || counts(doc) == null) return Slot.None
-        if (request != null || waitingKind == "RECORD_AS_DONE" || recordAsDone || record != null) return Slot.Done(request?.text("itemId"))
-        if (ProjectDoc.status(doc) == "DONE" && doc.text("doneBy") == "OWNER") return Slot.Done(null)
-        return Slot.None
+
+    /** "Oct 1" in English; the reader's own month-day shape otherwise ("10月1日"): the locale's long date with its year left out. */
+    fun monthDay(l10n: OrbitL10n): DateTimeFormatter {
+        val locale = Locale.forLanguageTag(l10n.language.tag)
+        if (l10n.language == UiLanguage.EN) return DateTimeFormatter.ofPattern("MMM d", locale)
+        val long = DateTimeFormatterBuilder.getLocalizedDateTimePattern(FormatStyle.LONG, null, IsoChronology.INSTANCE, locale)
+        return DateTimeFormatter.ofPattern(long.replace(Regex("^[^M]*y+[^M]*"), ""), locale)
     }
 }

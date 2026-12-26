@@ -7,6 +7,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import io.orbitd.android.TestOrbitApplication
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.directory.SessionLine.Tone
 import io.orbitd.android.ui.OrbitTheme
 import java.io.File
@@ -93,8 +97,23 @@ class OwnerRequestRowWordsTest {
     @Test fun theWordsAreTheSharedOnes() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/shared/src").isDirectory }
         val shared = File(root, "src/shared/src/project-progress.ts").readText()
-        OwnerRequestRowWords.requestWords.forEach { (kind, word) -> assertTrue("$kind: $word", shared.contains("$kind: '$word'")) }
-        assertTrue(shared.contains("moves === 1 ? '${OwnerRequestRowWords.taskMoves(1)}' : `${OwnerRequestRowWords.taskMoves(23).replace("23", "\${moves}")}`"))
+        // The shared table holds catalog keys now; each is the key this client renders for the kind.
+        val keys = mapOf("DECISION" to Sessions.lineDecisionForYou, "SECRET" to Sessions.lineKeyNeeded,
+            "MANUAL_STEP" to Sessions.lineStepsForYou, "CONFIRM" to Sessions.lineConfirmForYou, "WIKI_CREATE" to Sessions.lineCreateWiki)
+        assertEquals(keys.keys, OwnerRequestRowWords.requestWords.keys)
+        val en = OrbitL10n(UiLanguage.EN)
+        keys.forEach { (kind, key) ->
+            assertTrue("$kind: '$key'", shared.contains("$kind: '$key'"))
+            assertEquals(kind, en.t(key), OwnerRequestRowWords.requestWords[kind])
+        }
+        assertEquals("待你决定", OwnerRequestRowWords.word("OWNER_REQUEST", requests("DECISION"), null, OrbitL10n(UiLanguage.ZH_HANS)))
+        // The moves word: the session row (`WorkspaceView`) and this client draw the same key, and the shared helper's English agrees.
+        val web = File(root, "src/web/src/components/WorkspaceView.tsx").readText()
+        assertTrue(web.contains("t('sessions.lineApproveMoves', { count: moves })"))
+        assertTrue(shared.contains("t('projects.projectApproveTaskMoves', { count: moves })"))
+        assertEquals("Approve task move", OwnerRequestRowWords.taskMoves(1))
+        assertEquals("Approve 23 task moves", OwnerRequestRowWords.taskMoves(23))
+        assertEquals(en.t(Projects.projectApproveTaskMoves, mapOf("count" to 23)), OwnerRequestRowWords.taskMoves(23))
     }
 
     @Test fun theRowsMarkStaysTheAmberDot() {

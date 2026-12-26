@@ -208,17 +208,17 @@ public enum ProjectsBrief {
         kind == .startRequest ? .notStarted : .underWay
     }
 
-    public static func groupTitle(_ group: BriefGroup) -> String {
+    public static func groupTitle(_ group: BriefGroup, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch group {
-        case .underWay: return "Work already under way"
-        case .notStarted: return "Not started yet"
+        case .underWay: return l10n.t(OrbitL10n.Projects.briefGroupUnderWayTitle)
+        case .notStarted: return l10n.t(OrbitL10n.Projects.briefGroupNotStartedTitle)
         }
     }
 
-    public static func groupNote(_ group: BriefGroup) -> String {
+    public static func groupNote(_ group: BriefGroup, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch group {
-        case .underWay: return "blockers, questions, merges and other items on running projects · longest wait first"
-        case .notStarted: return "Start requests · longest wait first"
+        case .underWay: return l10n.t(OrbitL10n.Projects.briefGroupUnderWayNote)
+        case .notStarted: return l10n.t(OrbitL10n.Projects.briefGroupNotStartedNote)
         }
     }
 
@@ -236,31 +236,35 @@ public enum ProjectsBrief {
     public static let startACoordinator = "Start a coordinator"
     public static let firstShown = "first \(groupRowLimit) shown"
 
+    public static func firstShown(l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Projects.briefFirstShown, ["limit": .number(groupRowLimit)])
+    }
+
     /// The kind label each row leads with, exactly as drawn.
-    public static func kindLabel(_ kind: BriefItemKind) -> String {
+    public static func kindLabel(_ kind: BriefItemKind, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         switch kind {
-        case .blocker: return "BLOCKER"
-        case .coordinatorQuestion: return "QUESTION"
-        case .promotionApproval: return "MERGE"
-        case .escalated: return "ESCALATED"
-        case .fusePaused: return "SPEND FUSE"
-        case .landedWithoutConfirmation: return "LANDED"
-        case .doneRequest: return "DONE"
-        case .startRequest: return "START"
+        case .blocker: return l10n.t(OrbitL10n.Projects.briefKindBlocker)
+        case .coordinatorQuestion: return l10n.t(OrbitL10n.Projects.briefKindQuestion)
+        case .promotionApproval: return l10n.t(OrbitL10n.Projects.briefKindMerge)
+        case .escalated: return l10n.t(OrbitL10n.Projects.briefKindEscalated)
+        case .fusePaused: return l10n.t(OrbitL10n.Projects.briefKindSpendFuse)
+        case .landedWithoutConfirmation: return l10n.t(OrbitL10n.Projects.briefKindLanded)
+        case .doneRequest: return l10n.t(OrbitL10n.Projects.briefKindDone)
+        case .startRequest: return l10n.t(OrbitL10n.Projects.briefKindStart)
         }
     }
 
     /// The row's button, and the shorter word a phone-width row draws in its place.
-    public static func button(_ kind: BriefItemKind) -> (label: String, compact: String) {
+    public static func button(_ kind: BriefItemKind, l10n: OrbitL10n = OrbitL10n(.en)) -> (label: String, compact: String) {
         switch kind {
-        case .blocker: return ("Open blocker ›", "Open ›")
-        case .coordinatorQuestion: return ("Answer ›", "Answer ›")
-        case .promotionApproval: return ("Review merge ›", "Review ›")
-        case .escalated: return ("Open item ›", "Open ›")
-        case .fusePaused: return ("Review spend ›", "Review ›")
-        case .landedWithoutConfirmation: return ("Review landing ›", "Review ›")
-        case .doneRequest: return ("Review done ›", "Review ›")
-        case .startRequest: return ("Review start ›", "Review ›")
+        case .blocker: return (l10n.t(OrbitL10n.Projects.briefButtonBlocker), l10n.t(OrbitL10n.Projects.briefButtonBlockerCompact))
+        case .coordinatorQuestion: return (l10n.t(OrbitL10n.Projects.briefButtonQuestion), l10n.t(OrbitL10n.Projects.briefButtonQuestionCompact))
+        case .promotionApproval: return (l10n.t(OrbitL10n.Projects.briefButtonMerge), l10n.t(OrbitL10n.Projects.briefButtonMergeCompact))
+        case .escalated: return (l10n.t(OrbitL10n.Projects.briefButtonEscalated), l10n.t(OrbitL10n.Projects.briefButtonEscalatedCompact))
+        case .fusePaused: return (l10n.t(OrbitL10n.Projects.briefButtonSpendFuse), l10n.t(OrbitL10n.Projects.briefButtonSpendFuseCompact))
+        case .landedWithoutConfirmation: return (l10n.t(OrbitL10n.Projects.briefButtonLanded), l10n.t(OrbitL10n.Projects.briefButtonLandedCompact))
+        case .doneRequest: return (l10n.t(OrbitL10n.Projects.briefButtonDone), l10n.t(OrbitL10n.Projects.briefButtonDoneCompact))
+        case .startRequest: return (l10n.t(OrbitL10n.Projects.briefButtonStart), l10n.t(OrbitL10n.Projects.briefButtonStartCompact))
         }
     }
 
@@ -278,6 +282,19 @@ public enum ProjectsBrief {
         case .landedWithoutConfirmation: return ("unconfirmed landing", "unconfirmed landings")
         case .doneRequest: return ("done request", "done requests")
         case .startRequest: return ("start request", "start requests")
+        }
+    }
+
+    private static func moreKey(_ kind: BriefItemKind) -> String {
+        switch kind {
+        case .blocker: return OrbitL10n.Projects.briefMoreBlocker
+        case .coordinatorQuestion: return OrbitL10n.Projects.briefMoreQuestion
+        case .promotionApproval: return OrbitL10n.Projects.briefMoreMerge
+        case .escalated: return OrbitL10n.Projects.briefMoreEscalated
+        case .fusePaused: return OrbitL10n.Projects.briefMoreSpendFuse
+        case .landedWithoutConfirmation: return OrbitL10n.Projects.briefMoreLanded
+        case .doneRequest: return OrbitL10n.Projects.briefMoreDone
+        case .startRequest: return OrbitL10n.Projects.briefMoreStart
         }
     }
 
@@ -300,11 +317,24 @@ public enum ProjectsBrief {
         }
     }
 
-    private static func severityLabel(_ severity: String?) -> String? {
+    private static func chipKey(_ kind: BriefItemKind) -> String {
+        switch kind {
+        case .blocker: return OrbitL10n.Projects.briefChipBlockers
+        case .coordinatorQuestion: return OrbitL10n.Projects.briefChipQuestions
+        case .startRequest: return OrbitL10n.Projects.briefChipStart
+        case .promotionApproval: return OrbitL10n.Projects.briefChipMerge
+        case .escalated: return OrbitL10n.Projects.briefChipEscalated
+        case .fusePaused: return OrbitL10n.Projects.briefChipSpendFuse
+        case .landedWithoutConfirmation: return OrbitL10n.Projects.briefChipLanded
+        case .doneRequest: return OrbitL10n.Projects.briefChipDone
+        }
+    }
+
+    private static func severityLabel(_ severity: String?, l10n: OrbitL10n) -> String? {
         switch severity {
-        case "CRITICAL": return "Critical"
-        case "WARNING": return "Warning"
-        case "INFO": return "Info"
+        case "CRITICAL": return l10n.t(OrbitL10n.Projects.briefSeverityCritical)
+        case "WARNING": return l10n.t(OrbitL10n.Projects.briefSeverityWarning)
+        case "INFO": return l10n.t(OrbitL10n.Projects.briefSeverityInfo)
         default: return nil
         }
     }
@@ -322,26 +352,24 @@ public enum ProjectsBrief {
     }
 
     /// How long something has waited: `<1m`, `20m`, `2h`, `3d`; nil for a missing or future instant.
-    public static func age(_ at: String?, now: String) -> String? {
+    public static func age(_ at: String?, now: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let from = instant(at), let to = instant(now), from <= to else { return nil }
         let waited = to - from
-        if waited < minuteMs { return "<1m" }
-        if waited < hourMs { return "\(waited / minuteMs)m" }
-        if waited < dayMs { return "\(waited / hourMs)h" }
-        return "\(waited / dayMs)d"
-    }
-
-    private static func plural(_ n: Int, _ one: String, _ many: String) -> String {
-        "\(n) \(n == 1 ? one : many)"
+        if waited < minuteMs { return "<\(l10n.t(OrbitL10n.Sessions.ownerRequestSpanMinutes, ["count": .number(1)]))" }
+        if waited < hourMs { return l10n.t(OrbitL10n.Sessions.ownerRequestSpanMinutes, ["count": .number(Int(waited / minuteMs))]) }
+        if waited < dayMs { return l10n.t(OrbitL10n.Sessions.ownerRequestSpanHours, ["count": .number(Int(waited / hourMs))]) }
+        return l10n.t(OrbitL10n.Sessions.ownerRequestSpanDays, ["count": .number(Int(waited / dayMs))])
     }
 
     private static func join(_ parts: [String?]) -> String {
         parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private static func requested(_ at: String, now: String) -> String? {
-        guard let age = age(at, now: now) else { return nil }
-        return age == "<1m" ? "requested just now" : "requested \(age) ago"
+    private static func requested(_ at: String, now: String, l10n: OrbitL10n) -> String? {
+        guard let from = instant(at), let to = instant(now), from <= to else { return nil }
+        if to - from < minuteMs { return l10n.t(OrbitL10n.Projects.briefRequestedJustNow) }
+        guard let age = age(at, now: now, l10n: l10n) else { return nil }
+        return l10n.t(OrbitL10n.Projects.briefRequestedAgo, ["age": .text(age)])
     }
 
     private static func trimmed(_ text: String?) -> String? {
@@ -352,48 +380,55 @@ public enum ProjectsBrief {
     // MARK: row copy
 
     /// The row's question line.
-    public static func question(_ item: BriefItem, title: String, mainBranch: String?) -> String {
+    public static func question(_ item: BriefItem, title: String, mainBranch: String?,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let main = (mainBranch?.isEmpty == false ? mainBranch : nil) ?? "main"
         switch item.kind {
         case .blocker:
-            return trimmed(item.text) ?? "A blocker needs you"
+            return trimmed(item.text) ?? l10n.t(OrbitL10n.Projects.briefFallbackBlocker)
         case .coordinatorQuestion:
-            return trimmed(item.text) ?? "The coordinator has a question"
+            return trimmed(item.text) ?? l10n.t(OrbitL10n.Projects.briefFallbackQuestion)
         case .escalated:
-            return "Now yours: \(trimmed(item.text) ?? "an item the coordinator could not finish")"
+            let text = trimmed(item.text) ?? l10n.t(OrbitL10n.Projects.briefFallbackEscalated)
+            return l10n.t(OrbitL10n.Projects.briefQuestionEscalated, ["text": .text(text)])
         case .promotionApproval:
-            return "Merge \"\(title)\" to \(main)?"
+            return l10n.t(OrbitL10n.Projects.briefQuestionMerge, ["title": .text(title), "main": .text(main)])
         case .fusePaused:
-            return "The coordinator paused itself at its spend limit"
+            return l10n.t(OrbitL10n.Projects.briefQuestionSpendFuse)
         case .landedWithoutConfirmation:
-            return "Work landed on \(main) without your confirmation"
+            return l10n.t(OrbitL10n.Projects.briefQuestionLanded, ["main": .text(main)])
         case .doneRequest:
-            let ask = "Record \"\(title)\" done?"
-            guard let gaps = item.gapCount else { return ask }
-            if gaps == 0 { return "\(ask) No gaps declared." }
-            return "\(ask) \(plural(gaps, "gap", "gaps")) declared."
+            guard let gaps = item.gapCount else {
+                return l10n.t(OrbitL10n.Projects.briefQuestionDone, ["title": .text(title)])
+            }
+            if gaps == 0 {
+                return l10n.t(OrbitL10n.Projects.briefQuestionDoneNoGaps, ["title": .text(title)])
+            }
+            return l10n.t(OrbitL10n.Projects.briefQuestionDoneWithGaps, ["title": .text(title), "count": .number(gaps)])
         case .startRequest:
-            return "Start \"\(title)\"?"
+            return l10n.t(OrbitL10n.Projects.briefQuestionStart, ["title": .text(title)])
         }
     }
 
     /// The row's context line, before "+N more …".
-    public static func context(_ item: BriefItem, title: String, now: String) -> String {
-        let age = age(item.waitingSince, now: now)
+    public static func context(_ item: BriefItem, title: String, now: String,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let age = age(item.waitingSince, now: now, l10n: l10n)
         switch item.kind {
         case .blocker:
-            return join([title, severityLabel(item.severity), age])
+            return join([title, severityLabel(item.severity, l10n: l10n), age])
         case .coordinatorQuestion:
-            return join([title, "from the coordinator", age])
+            return join([title, l10n.t(OrbitL10n.Projects.briefContextFromCoordinator), age])
         case .promotionApproval:
-            return join(["Landing policy Ask me",
-                         item.taskCount.map { "candidate includes \(plural($0, "task", "tasks"))" }, age])
+            return join([l10n.t(OrbitL10n.Projects.briefContextLandingPolicyAskMe),
+                         item.taskCount.map { l10n.t(OrbitL10n.Projects.briefContextCandidateTasks, ["count": .number($0)]) }, age])
         case .escalated, .fusePaused, .landedWithoutConfirmation:
             return join([title, age])
         case .doneRequest:
-            return join([requested(item.waitingSince, now: now)])
+            return join([requested(item.waitingSince, now: now, l10n: l10n)])
         case .startRequest:
-            return join([item.taskCount.map { plural($0, "task", "tasks") }, requested(item.waitingSince, now: now)])
+            return join([item.taskCount.map { l10n.t(OrbitL10n.Projects.briefContextTasks, ["count": .number($0)]) },
+                         requested(item.waitingSince, now: now, l10n: l10n)])
         }
     }
 
@@ -404,10 +439,10 @@ public enum ProjectsBrief {
     }
 
     /// "+N more <noun> on this project", naming the kind when all N share one.
-    public static func more(_ rest: [BriefItemKind]) -> String? {
+    public static func more(_ rest: [BriefItemKind], l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let first = rest.first else { return nil }
-        let (one, many) = Set(rest).count == 1 ? noun(first) : ("item", "items")
-        return "+\(rest.count) more \(rest.count == 1 ? one : many) on this project"
+        let key = Set(rest).count == 1 ? moreKey(first) : OrbitL10n.Projects.briefMoreMixed
+        return l10n.t(key, ["count": .number(rest.count)])
     }
 
     /// Where the row's button goes (contract §13.5).
@@ -467,23 +502,24 @@ public enum ProjectsBrief {
             .sorted { compare($0, $1) < 0 }
     }
 
-    private static func row(_ entry: Entry, rest: [BriefItemKind], now: String) -> BriefRow {
+    private static func row(_ entry: Entry, rest: [BriefItemKind], now: String, l10n: OrbitL10n) -> BriefRow {
         let item = entry.item, project = entry.project
         let offers = secondaryKinds.contains(item.kind)
-        let press = button(item.kind)
+        let press = button(item.kind, l10n: l10n)
         return BriefRow(
-            kind: item.kind, projectId: project.id, itemId: item.id, kindLabel: kindLabel(item.kind),
-            question: question(item, title: project.title, mainBranch: project.mainBranch),
-            context: context(item, title: project.title, now: now),
-            more: more(rest), moreCount: rest.count, button: press.label, buttonCompact: press.compact,
+            kind: item.kind, projectId: project.id, itemId: item.id, kindLabel: kindLabel(item.kind, l10n: l10n),
+            question: question(item, title: project.title, mainBranch: project.mainBranch, l10n: l10n),
+            context: context(item, title: project.title, now: now, l10n: l10n),
+            more: more(rest, l10n: l10n), moreCount: rest.count, button: press.label, buttonCompact: press.compact,
             target: target(item, projectId: project.id),
-            secondary: offers ? (project.hasCoordinator ? replyToCoordinator : startACoordinator) : nil,
+            secondary: offers ? l10n.t(project.hasCoordinator ? OrbitL10n.Projects.briefReplyToCoordinator : OrbitL10n.Projects.briefStartACoordinator) : nil,
             secondaryTarget: offers ? .coordinator(projectId: project.id, intent: nil) : nil,
-            severity: item.kind == .blocker ? severityLabel(item.severity) : nil)
+            severity: item.kind == .blocker ? severityLabel(item.severity, l10n: l10n) : nil)
     }
 
     /// A group's rows with the per-project cap: each project's oldest item, the rest counted on it.
-    public static func rows(_ projects: [BriefProject], group: BriefGroup, now: String) -> [BriefRow] {
+    public static func rows(_ projects: [BriefProject], group: BriefGroup, now: String,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> [BriefRow] {
         var leads: [Entry] = []
         var rest: [String: [BriefItemKind]] = [:]
         for entry in entries(projects, group) {
@@ -494,49 +530,51 @@ public enum ProjectsBrief {
                 rest[entry.project.id]!.append(entry.item.kind)
             }
         }
-        return leads.map { row($0, rest: rest[$0.project.id] ?? [], now: now) }
+        return leads.map { row($0, rest: rest[$0.project.id] ?? [], now: now, l10n: l10n) }
     }
 
     /// Every item of a group as its own row, oldest first: what Show all and "+N more" expand to.
-    public static func rowsUncapped(_ projects: [BriefProject], group: BriefGroup, now: String) -> [BriefRow] {
-        entries(projects, group).map { row($0, rest: [], now: now) }
+    public static func rowsUncapped(_ projects: [BriefProject], group: BriefGroup, now: String,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> [BriefRow] {
+        entries(projects, group).map { row($0, rest: [], now: now, l10n: l10n) }
     }
 
     // MARK: page copy
 
     /// The headline. Past tense once a refresh failed: it is what was true then.
-    public static func headline(items: Int, projects: Int, stale: Bool) -> String {
-        if items == 0 { return stale ? "Nothing needed you." : "Nothing needs you." }
-        let things = items == 1
-            ? (stale ? "1 thing needed" : "1 thing needs")
-            : (stale ? "\(items) things needed" : "\(items) things need")
-        return "\(things) you, across \(plural(projects, "project", "projects"))."
+    public static func headline(items: Int, projects: Int, stale: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if items == 0 {
+            return l10n.t(stale ? OrbitL10n.Projects.briefHeadlineZeroStale : OrbitL10n.Projects.briefHeadlineZero)
+        }
+        return l10n.t(stale ? OrbitL10n.Projects.briefHeadlineStale : OrbitL10n.Projects.briefHeadlineLive,
+                      ["items": .number(items), "projects": .number(projects)])
     }
 
     /// The line under the headline: the other projects that moved today, or nil when none did.
-    public static func subline(movedToday: Int, anyItems: Bool) -> String? {
+    public static func subline(movedToday: Int, anyItems: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if movedToday == 0 { return nil }
-        return anyItems
-            ? "\(plural(movedToday, "other project", "other projects")) moved today."
-            : "\(plural(movedToday, "project", "projects")) moved today."
+        return l10n.t(anyItems ? OrbitL10n.Projects.briefSublineOtherMoved : OrbitL10n.Projects.briefSublineMoved,
+                      ["count": .number(movedToday)])
     }
 
     /// "Checked <age> ago", to the second while it is under a minute.
-    public static func checked(_ checkedAt: String, now: String) -> String {
-        guard let from = instant(checkedAt), let to = instant(now) else { return "Checked" }
+    public static func checked(_ checkedAt: String, now: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let from = instant(checkedAt), let to = instant(now) else {
+            return l10n.t(OrbitL10n.Projects.briefChecked)
+        }
         let ago = max(0, to - from)
-        if ago < 5000 { return "Checked just now" }
-        if ago < minuteMs { return "Checked \(ago / 1000)s ago" }
-        return "Checked \(age(checkedAt, now: now) ?? "") ago"
+        if ago < 5000 { return l10n.t(OrbitL10n.Projects.briefCheckedJustNow) }
+        if ago < minuteMs { return l10n.t(OrbitL10n.Projects.briefCheckedSecondsAgo, ["seconds": .number(Int(ago / 1000))]) }
+        return l10n.t(OrbitL10n.Projects.briefCheckedAgo, ["age": .text(age(checkedAt, now: now, l10n: l10n) ?? "")])
     }
 
-    public static func closing(anyItems: Bool, stale: Bool) -> String {
-        if stale { return "Can't say whether anything else is asking for you." }
-        return anyItems ? "No other project is asking for you." : "No project is asking for you."
+    public static func closing(anyItems: Bool, stale: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if stale { return l10n.t(OrbitL10n.Projects.briefClosingStale) }
+        return l10n.t(anyItems ? OrbitL10n.Projects.briefClosingOther : OrbitL10n.Projects.briefClosingNone)
     }
 
-    public static func banner(_ checkedClock: String) -> String {
-        "Couldn't refresh. Showing what was true at \(checkedClock)."
+    public static func banner(_ checkedClock: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.briefBanner, ["clock": .text(checkedClock)])
     }
 
     /// Whether a project moved within the last day: what splits the rest line's two counts, and what
@@ -551,7 +589,7 @@ public enum ProjectsBrief {
     }
 
     /// The whole Brief, from the OPEN projects and when they were read.
-    public static func view(_ input: BriefInput) -> BriefView {
+    public static func view(_ input: BriefInput, l10n: OrbitL10n = OrbitL10n(.en)) -> BriefView {
         let projects = input.projects, now = input.now, stale = input.refreshFailed
         let items = projects.reduce(0) { $0 + $1.items.count }
         let asking = projects.filter { !$0.items.isEmpty }.count
@@ -562,45 +600,45 @@ public enum ProjectsBrief {
         }
 
         let grouped = BriefGroup.allCases
-            .map { (group: $0, rows: rows(projects, group: $0, now: now), count: entries(projects, $0).count) }
+            .map { (group: $0, rows: rows(projects, group: $0, now: now, l10n: l10n), count: entries(projects, $0).count) }
             .filter { $0.count > 0 }
         let many = grouped.contains { $0.rows.count > groupRowLimit }
 
         let groups = grouped.map { g -> BriefGroupView in
             let cut = g.rows.count > groupRowLimit
-            return BriefGroupView(group: g.group, title: groupTitle(g.group),
-                                  note: cut ? firstShown : groupNote(g.group), count: g.count,
+            return BriefGroupView(group: g.group, title: groupTitle(g.group, l10n: l10n),
+                                  note: cut ? firstShown(l10n: l10n) : groupNote(g.group, l10n: l10n), count: g.count,
                                   rows: cut ? Array(g.rows.prefix(groupRowLimit)) : g.rows,
-                                  showAll: cut ? "Show all \(g.count) ›" : nil)
+                                  showAll: cut ? l10n.t(OrbitL10n.Projects.briefShowAll, ["count": .number(g.count)]) : nil)
         }
 
         var chips: [BriefChip]?
         if many {
             var byKind: [BriefItemKind: Int] = [:]
             for project in projects { for item in project.items { byKind[item.kind, default: 0] += 1 } }
-            chips = [BriefChip(kind: nil, label: "All \(items)")]
+            chips = [BriefChip(kind: nil, label: l10n.t(OrbitL10n.Projects.briefChipAll, ["count": .number(items)]))]
                 + chipOrder.compactMap { kind in
                     guard let n = byKind[kind], n > 0 else { return nil }
-                    return BriefChip(kind: kind, label: "\(chipLabel(kind)) \(n)")
+                    return BriefChip(kind: kind, label: l10n.t(chipKey(kind), ["count": .number(n)]))
                 }
         }
 
         let rest: BriefView.Rest? = stale || (moved == 0 && quiet == 0)
             ? nil
-            : BriefView.Rest(movedToday: moved > 0 ? "\(moved) moved today ›" : nil,
-                             quiet: quiet > 0 ? "\(quiet) quiet for a day or more ›" : nil)
+            : BriefView.Rest(movedToday: moved > 0 ? l10n.t(OrbitL10n.Projects.briefRestMoved, ["count": .number(moved)]) : nil,
+                             quiet: quiet > 0 ? l10n.t(OrbitL10n.Projects.briefRestQuiet, ["count": .number(quiet)]) : nil)
 
         return BriefView(
             state: items == 0 ? .zero : many ? .many : .normal,
             stale: stale,
-            banner: stale ? BriefView.Banner(text: banner(input.checkedClock), action: retry) : nil,
-            headline: headline(items: items, projects: asking, stale: stale),
-            subline: stale ? nil : subline(movedToday: moved, anyItems: items > 0),
+            banner: stale ? BriefView.Banner(text: banner(input.checkedClock, l10n: l10n), action: l10n.t(OrbitL10n.Common.retry)) : nil,
+            headline: headline(items: items, projects: asking, stale: stale, l10n: l10n),
+            subline: stale ? nil : subline(movedToday: moved, anyItems: items > 0, l10n: l10n),
             chips: chips,
             groups: groups,
             rest: rest,
-            closing: closing(anyItems: items > 0, stale: stale),
-            checked: stale ? "Last checked \(input.checkedClock)" : checked(input.checkedAt, now: now))
+            closing: closing(anyItems: items > 0, stale: stale, l10n: l10n),
+            checked: stale ? l10n.t(OrbitL10n.Projects.briefLastChecked, ["clock": .text(input.checkedClock)]) : checked(input.checkedAt, now: now, l10n: l10n))
     }
 }
 

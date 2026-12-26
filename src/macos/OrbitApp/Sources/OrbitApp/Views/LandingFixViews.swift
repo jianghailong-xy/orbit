@@ -14,6 +14,8 @@ struct LandingFixCardView: View {
     var undelivered: Bool = false
     var onCancelQueued: (() -> Void)?
 
+    @Environment(\.l10n) private var l10n
+
     private var evidenceThumbnails: [LandingEvidenceThumbnailGrid.Item] {
         var items: [LandingEvidenceThumbnailGrid.Item] = card.evidenceFiles.map { ev in
             LandingEvidenceThumbnailGrid.Item(
@@ -26,8 +28,8 @@ struct LandingFixCardView: View {
         for att in attachments where att.isImage && !known.contains(att.id) {
             items.append(LandingEvidenceThumbnailGrid.Item(
                 fileId: att.id,
-                title: att.name ?? "Screenshot",
-                subtitle: "Annotated failing element attached to fix turn",
+                title: att.name ?? InlineLandingCopy.Words(l10n).screenshotLink,
+                subtitle: LandingFixCopy.Words(l10n).evidenceAttached,
                 isFailure: true))
         }
         return items
@@ -37,16 +39,16 @@ struct LandingFixCardView: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill").font(.orbitMeta)
-                Text(LandingFixCopy.provenance).font(.orbitMeta.weight(.bold)).lineLimit(1)
+                Text(LandingFixCopy.Words(l10n).provenance).font(.orbitMeta.weight(.bold)).lineLimit(1)
                 Spacer(minLength: 6)
-                Text(card.badge)
+                Text(card.badge(l10n))
                     .font(.orbitMeta.weight(.semibold))
                     .padding(.horizontal, 8).padding(.vertical, 2)
                     .background(Color.orange.opacity(0.14), in: Capsule())
                     .overlay(Capsule().strokeBorder(Color.orange.opacity(0.35), lineWidth: 1))
             }
             .foregroundStyle(Color.orange)
-            Text(card.heading)
+            Text(card.heading(l10n))
                 .font(.orbitProse.weight(.bold))
                 .fixedSize(horizontal: false, vertical: true)
             lead
@@ -54,7 +56,7 @@ struct LandingFixCardView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(card.agentFindings, id: \.self) { finding in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(InlineLandingCopy.badgeAgent)
+                            Text(InlineLandingCopy.Words(l10n).badgeAgent)
                                 .font(.orbitMicro.weight(.bold))
                                 .foregroundStyle(.purple)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
@@ -87,7 +89,7 @@ struct LandingFixCardView: View {
                 .accessibilityIdentifier("landing-fix-files")
             }
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(card.steps.enumerated()), id: \.offset) { index, step in
+                ForEach(Array(card.steps(l10n).enumerated()), id: \.offset) { index, step in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("\(index + 1).").monospacedDigit()
                         Text(step).fixedSize(horizontal: false, vertical: true)
@@ -98,10 +100,10 @@ struct LandingFixCardView: View {
             Divider()
             footer
             if undelivered {
-                Text(SessionMessageCard.undelivered).font(.orbitMeta).foregroundStyle(.orange)
+                Text(SessionMessageCard.Words(l10n).undelivered).font(.orbitMeta).foregroundStyle(.orange)
             }
             if let onCancelQueued {
-                Button(role: .destructive, action: onCancelQueued) { Text("Cancel") }
+                Button(role: .destructive, action: onCancelQueued) { Text(l10n.t(OrbitL10n.Common.cancel)) }
                     .font(.orbitMeta).buttonStyle(.plain).foregroundStyle(.secondary)
             }
         }
@@ -121,21 +123,22 @@ struct LandingFixCardView: View {
     /// `Conflict while rebasing onto the project branch at 41ac9e0. Nothing was pushed.` — the commit as
     /// code, the last sentence in bold.
     private var lead: some View {
-        var text = AttributedString(card.lead)
+        let words = LandingFixCopy.Words(l10n)
+        var text = AttributedString(card.lead(l10n))
         if let sha = card.sha {
             var code = AttributedString(" \(sha)")
             code.font = .orbitMono
             text += code
-            text += AttributedString(".")
+            text += AttributedString(words.sentenceEnd)
         }
-        var pushed = AttributedString(" \(LandingFixCopy.nothingWasPushed)")
+        var pushed = AttributedString(" \(words.nothingWasPushed)")
         pushed.font = .orbitSubtext.weight(.semibold)
         text += pushed
         return Text(text).font(.orbitSubtext).fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var footer: some View {
-        Text(card.footer).font(.orbitMeta).foregroundStyle(.secondary)
+        Text(card.footer(l10n)).font(.orbitMeta).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -146,6 +149,7 @@ struct LandingFixCardView: View {
 struct LandingFixAgainLine: View {
     let console: ConsoleModel
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     @State private var landing: SessionLandingView?
 
     var body: some View {
@@ -155,7 +159,7 @@ struct LandingFixAgainLine: View {
             // empty Group is no view, so its `.task` would never run.
             VStack(spacing: 0) {
                 Color.clear.frame(height: 0)
-                if let line = LandingFix.againLine(landing, by: console.sessionID) {
+                if let line = LandingFix.againLine(landing, by: console.sessionID, l10n: l10n) {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(Color.accentColor)
                         Text(line).foregroundStyle(.secondary)
@@ -191,6 +195,7 @@ struct BeingFixedItemRow: View {
     let now: Date
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         Button {
@@ -202,13 +207,13 @@ struct BeingFixedItemRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: "person").font(.orbitMeta).foregroundStyle(Color.purple)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(LandingFix.itemHead(row, taskTitle: taskTitle))
+                    Text(LandingFix.itemHead(row, taskTitle: taskTitle, l10n: l10n))
                         .font(.orbitSubtext).foregroundStyle(.primary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(LandingFix.itemDetail(row, now: now))
+                    Text(LandingFix.itemDetail(row, now: now, l10n: l10n))
                         .font(.orbitLabel).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("\(LandingFixCopy.openSessionLink) ›")
+                    Text("\(LandingFixCopy.Words(l10n).openSessionLink) ›")
                         .font(.orbitLabel.weight(.semibold)).foregroundStyle(Color.purple)
                 }
                 Spacer(minLength: 0)
