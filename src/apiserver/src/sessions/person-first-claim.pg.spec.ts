@@ -200,7 +200,7 @@ test('A person\'s message takes the next free slot first, and a person\'s new se
   await t.test('(4) an opening held for its translation gets the pass when it is released', async () => {
     const r = await runner('translated', 1);
     await session(r, 'running', RunStatus.RUNNING);
-    // As createWithHeldOpening leaves it: the app's opening, HELD while it is translated (here: its translation failed).
+    // As createWithOpening leaves it: the app's opening, HELD while it is translated (here: its translation failed).
     const id = await session(r, 'bonjour', RunStatus.PENDING, { openingSenderClient: 'android' });
     const held = await db.conversationTurn.create({
       data: {
