@@ -123,6 +123,9 @@ type HeartbeatRequest struct {
 	// for it here can only ever fail. A pointer so `false` is still sent — the control plane's
 	// NULL means "not reported", and a non-root runner has to be able to say so.
 	RunsAsRoot *bool `json:"runsAsRoot,omitempty"`
+	// HostTools is, for each tool looked for, whether this machine's login shell has it (host_tools.go). Omitted until
+	// the first lookup ends.
+	HostTools map[string]bool `json:"hostTools,omitempty"`
 	// Resources is the machine's CPU, memory and disk now (machine_resources.go), sent on every beat
 	// by a runner that declares machine-resources/v1.
 	Resources *MachineResources `json:"resources,omitempty"`
@@ -971,6 +974,8 @@ type IntegrationShellStepSpec struct {
 
 // IntegrationShellStepSandbox is a SHELL step's sandbox as the plan asked for it (§6.4.1).
 type IntegrationShellStepSandbox struct {
+	// Kind is "" for Linux, or "macos" or "windows" (landing_step_sandbox_guest.go), which take none of the fields below.
+	Kind  string   `json:"kind,omitempty"`
 	Image string   `json:"image,omitempty"`
 	CPU   *float64 `json:"cpu,omitempty"`
 	// Tree is how the candidate's tree reaches the sandbox: "" or "copy" copies it into /work, "mount" serves this

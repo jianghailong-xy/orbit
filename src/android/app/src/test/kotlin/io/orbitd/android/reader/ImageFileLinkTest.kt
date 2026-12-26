@@ -106,6 +106,22 @@ class ImageFileLinkTest {
         assertTrue(server.calls.any { it.path == listOf("sessions", session, "artifacts") && it.query.toMap()["path"] == path })
     }
 
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aParagraphsProseAndItsImageRowsStackInsteadOfOverlapping() {
+        val server = FakeReaderServer().apply { respond = { ApiResponse(200, FakeReaderServer.png) } }
+        val handle = runBlocking { server.signIn() }
+        compose.runOnUiThread { compose.activity.setContent { MaterialTheme {
+            CompositionLocalProvider(LocalReaderResources provides ReaderResources(server.auth, handle, session)) {
+                MarkdownText("Screenshots: [light](orbit-attachment:$shot \"light.png\") and [dark](orbit-attachment:$other \"dark.png\"). From a test app.")
+            }
+        } } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("PNG image · Tap to preview").fetchSemanticsNodes().size == 2 }
+        val bounds = listOf(compose.onNodeWithText("Screenshots:", substring = true), compose.onNodeWithContentDescription("light"),
+            compose.onNodeWithText("and", substring = true), compose.onNodeWithContentDescription("dark"),
+            compose.onNodeWithText("From a test app.", substring = true)).map { it.fetchSemanticsNode().boundsInRoot }
+        bounds.zipWithNext { above, below -> assertTrue("$below starts below $above", below.top > above.bottom) }
+    }
+
     @Test fun sessionImagesCollectsInlineMarkdownImagesAttachmentsLinksToolsAndDrafts() {
         val worktreeShot = "/root/.orbit/worktrees/$session/shots/diff.png"
         val events = listOf(

@@ -2111,6 +2111,7 @@ private struct TaskDetailContent: View {
                     Text(hint).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
+            .labelStyle(ActionRowLabelStyle())
             .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
         }
     }
@@ -4451,6 +4452,17 @@ extension TaskDetailContent {
     }
 }
 #endif
+
+/// An action row button's icon and words, centred as one and both in the button's own colour. A list row's own label
+/// style tints the icon with the accent, which cannot be seen on a prominent button and leaves its words off centre.
+private struct ActionRowLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
 
 private struct TaskAvatar: View {
     let name: String?

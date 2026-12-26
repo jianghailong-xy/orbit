@@ -602,7 +602,7 @@ import {
   usedRunnerEngines,
 } from '../common/runner-engines';
 import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../common/antigravity-readiness';
-import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
+import { RUNNER_OS_HEADER, withRunnerOs, withRunnerTools } from '../common/runner-platform';
 import { loginCodeRelay } from '../runners/login-code-relay';
 import { readDirProbeResult } from '../runners/dir-probe';
 import { readWorktreeReclaimResult, WORKTREE_RECLAIM_TIMEOUT_MS, worktreeReclaimTimeoutResult } from '../runners/worktree-reclaim';
@@ -2654,7 +2654,8 @@ export class RunnerApiController {
         // the stale snapshot could admit CURRENT_WORK that the poller now owning the lease cannot
         // acknowledge. Inbox dequeue rechecks the request header as the second fence. The OS the
         // process names rides the same snapshot (runner-platform.ts).
-        capabilities: withRunnerOs(withProviderDeclarations(reportedCapabilities ?? [], providerHeader), osHeader),
+        capabilities: withRunnerTools(
+          withRunnerOs(withProviderDeclarations(reportedCapabilities ?? [], providerHeader), osHeader), dto?.hostTools),
         capabilitiesReportedAt: new Date(),
         // What Codex rate-limit reset admission reads about the process sending this heartbeat
         // (docs/codex-rate-limit-reset-contract.md §4). Overwritten every beat, so a runner too old
