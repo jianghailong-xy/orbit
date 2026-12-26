@@ -6000,6 +6000,8 @@ export const messages: Messages = {
   "sessions.connectModelTitle": [["text","Connect a model"]],
   "sessions.connectModelSignInGroup": [["text","Sign in on this machine"]],
   "sessions.connectModelKeyGroup": [["text","Or use a key"]],
+  "sessions.connectModelSignIn": [["text","Sign in"]],
+  "sessions.connectModelAddKey": [["text","Add key"]],
   "sessions.connectModelGoogleMeta": [["text","Google account"]],
   "sessions.connectModelFoot": [["text","Account pools and keys you already have are in Settings › Providers."]],
   "sessions.connectModelFor": [["text","for "],["arg","machine"],["text"," · your message stays here"]],

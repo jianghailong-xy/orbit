@@ -2970,6 +2970,8 @@ object Sessions {
     const val connectModelTitle = "sessions.connectModelTitle"
     const val connectModelSignInGroup = "sessions.connectModelSignInGroup"
     const val connectModelKeyGroup = "sessions.connectModelKeyGroup"
+    const val connectModelSignIn = "sessions.connectModelSignIn"
+    const val connectModelAddKey = "sessions.connectModelAddKey"
     const val connectModelGoogleMeta = "sessions.connectModelGoogleMeta"
     const val connectModelFoot = "sessions.connectModelFoot"
     const val connectModelFor = "sessions.connectModelFor"
@@ -6250,6 +6252,8 @@ private fun putSessionsEn29(m: MutableMap<String, List<Node>>) {
     m["sessions.connectModelTitle"] = listOf(Node.Text("Connect a model"))
     m["sessions.connectModelSignInGroup"] = listOf(Node.Text("Sign in on this machine"))
     m["sessions.connectModelKeyGroup"] = listOf(Node.Text("Or use a key"))
+    m["sessions.connectModelSignIn"] = listOf(Node.Text("Sign in"))
+    m["sessions.connectModelAddKey"] = listOf(Node.Text("Add key"))
     m["sessions.connectModelGoogleMeta"] = listOf(Node.Text("Google account"))
     m["sessions.connectModelFoot"] = listOf(Node.Text("Account pools and keys you already have are in Settings › Providers."))
     m["sessions.connectModelFor"] = listOf(Node.Text("for "), Node.Arg("machine"), Node.Text(" · your message stays here"))
@@ -6282,11 +6286,11 @@ private fun putSessionsEn29(m: MutableMap<String, List<Node>>) {
     m["sessions.openItemExitDetail"] = listOf(Node.Text(" — exit "), Node.Arg("exit"), Node.Text(", expected "), Node.Arg("expected"))
     m["sessions.openItemTaskFailedHeadline"] = listOf(Node.Arg("how"), Node.Arg("exit"), Node.Text(" · attempt "), Node.Arg("attempt"), Node.Text(" of "), Node.Arg("limit"), Node.Text(" in this chain."))
     m["sessions.openItemConflictBranch"] = listOf(Node.Text("git refused the merge into "), Node.Arg("branch"), Node.Text("; "), Node.Arg("branch"), Node.Text(" did not move."))
-    m["sessions.openItemConflictNoBranch"] = listOf(Node.Text("git refused the merge; the target branch did not move."))
-    m["sessions.openItemCheckFailedHeadline"] = listOf(Node.Text("Check "), Node.Arg("name"), Node.Text(" exited "), Node.Arg("exit"), Node.Text(" where "), Node.Arg("expected"), Node.Text(" was declared; the target branch did not move."))
 }
 
 private fun putSessionsEn30(m: MutableMap<String, List<Node>>) {
+    m["sessions.openItemConflictNoBranch"] = listOf(Node.Text("git refused the merge; the target branch did not move."))
+    m["sessions.openItemCheckFailedHeadline"] = listOf(Node.Text("Check "), Node.Arg("name"), Node.Text(" exited "), Node.Arg("exit"), Node.Text(" where "), Node.Arg("expected"), Node.Text(" was declared; the target branch did not move."))
     m["sessions.openItemIntegrationErrorHeadline"] = listOf(Node.Text("The integration job ended with "), Node.Arg("error"), Node.Arg("into"), Node.Text("; the target branch did not move."))
     m["sessions.openItemIntoTarget"] = listOf(Node.Text(" into "), Node.Arg("target"))
     m["sessions.openItemAnError"] = listOf(Node.Text("an error"))
@@ -6385,11 +6389,11 @@ private fun putSessionsEn30(m: MutableMap<String, List<Node>>) {
     m["sessions.failureActionHideDetails"] = listOf(Node.Text("Hide details"))
     m["sessions.failureActionViewCheckOutput"] = listOf(Node.Text("View check output"))
     m["sessions.failureActionOpenThePrerequisite"] = listOf(Node.Text("Open the prerequisite"))
-    m["sessions.failureDetailsCode"] = listOf(Node.Text("Code:"))
-    m["sessions.failureDetailsSessionId"] = listOf(Node.Text("Session id:"))
 }
 
 private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
+    m["sessions.failureDetailsCode"] = listOf(Node.Text("Code:"))
+    m["sessions.failureDetailsSessionId"] = listOf(Node.Text("Session id:"))
     m["sessions.failureDetailsCopy"] = listOf(Node.Text("Copy"))
     m["sessions.failureDefaultProvider"] = listOf(Node.Text("The provider"))
     m["sessions.failureDefaultProviderLower"] = listOf(Node.Text("the provider"))
@@ -6482,7 +6486,7 @@ private fun putSessionsEn31(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("Earlier · still waiting on you")), "other" to listOf(Node.Text("Earlier · "), Node.Arg("count"), Node.Text(" still waiting on you")))))
 }
 
-internal val sessionsEn: Map<String, List<Node>> = buildMap(3190) {
+internal val sessionsEn: Map<String, List<Node>> = buildMap(3192) {
     putSessionsEn0(this)
     putSessionsEn1(this)
     putSessionsEn2(this)
@@ -9571,6 +9575,8 @@ private fun putSessionsZhHans29(m: MutableMap<String, List<Node>>) {
     m["sessions.connectModelTitle"] = listOf(Node.Text("连接模型"))
     m["sessions.connectModelSignInGroup"] = listOf(Node.Text("在此机器上登录"))
     m["sessions.connectModelKeyGroup"] = listOf(Node.Text("或使用密钥"))
+    m["sessions.connectModelSignIn"] = listOf(Node.Text("登录"))
+    m["sessions.connectModelAddKey"] = listOf(Node.Text("添加密钥"))
     m["sessions.connectModelGoogleMeta"] = listOf(Node.Text("Google 账号"))
     m["sessions.connectModelFoot"] = listOf(Node.Text("已有的账号池和密钥位于“设置 › 提供商”。"))
     m["sessions.connectModelFor"] = listOf(Node.Text("用于 "), Node.Arg("machine"), Node.Text(" · 你的消息将保留在此处"))
@@ -9603,11 +9609,11 @@ private fun putSessionsZhHans29(m: MutableMap<String, List<Node>>) {
     m["sessions.openItemExitDetail"] = listOf(Node.Text(" — 退出码 "), Node.Arg("exit"), Node.Text("，预期 "), Node.Arg("expected"))
     m["sessions.openItemTaskFailedHeadline"] = listOf(Node.Arg("how"), Node.Arg("exit"), Node.Text(" · 本链第 "), Node.Arg("attempt"), Node.Text("/"), Node.Arg("limit"), Node.Text(" 次尝试。"))
     m["sessions.openItemConflictBranch"] = listOf(Node.Text("git 拒绝合并到 "), Node.Arg("branch"), Node.Text("；"), Node.Arg("branch"), Node.Text(" 未发生变更。"))
-    m["sessions.openItemConflictNoBranch"] = listOf(Node.Text("git 拒绝合并；目标分支未发生变更。"))
-    m["sessions.openItemCheckFailedHeadline"] = listOf(Node.Text("检查 "), Node.Arg("name"), Node.Text(" 返回退出码 "), Node.Arg("exit"), Node.Text("（声明为 "), Node.Arg("expected"), Node.Text("）；目标分支未发生变更。"))
 }
 
 private fun putSessionsZhHans30(m: MutableMap<String, List<Node>>) {
+    m["sessions.openItemConflictNoBranch"] = listOf(Node.Text("git 拒绝合并；目标分支未发生变更。"))
+    m["sessions.openItemCheckFailedHeadline"] = listOf(Node.Text("检查 "), Node.Arg("name"), Node.Text(" 返回退出码 "), Node.Arg("exit"), Node.Text("（声明为 "), Node.Arg("expected"), Node.Text("）；目标分支未发生变更。"))
     m["sessions.openItemIntegrationErrorHeadline"] = listOf(Node.Text("集成任务以 "), Node.Arg("error"), Node.Text(" 结束"), Node.Arg("into"), Node.Text("；目标分支未发生变更。"))
     m["sessions.openItemIntoTarget"] = listOf(Node.Text("（目标 "), Node.Arg("target"), Node.Text("）"))
     m["sessions.openItemAnError"] = listOf(Node.Text("错误"))
@@ -9706,11 +9712,11 @@ private fun putSessionsZhHans30(m: MutableMap<String, List<Node>>) {
     m["sessions.failureActionHideDetails"] = listOf(Node.Text("隐藏详情"))
     m["sessions.failureActionViewCheckOutput"] = listOf(Node.Text("查看检查输出"))
     m["sessions.failureActionOpenThePrerequisite"] = listOf(Node.Text("打开前置任务"))
-    m["sessions.failureDetailsCode"] = listOf(Node.Text("代码："))
-    m["sessions.failureDetailsSessionId"] = listOf(Node.Text("会话 ID："))
 }
 
 private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
+    m["sessions.failureDetailsCode"] = listOf(Node.Text("代码："))
+    m["sessions.failureDetailsSessionId"] = listOf(Node.Text("会话 ID："))
     m["sessions.failureDetailsCopy"] = listOf(Node.Text("复制"))
     m["sessions.failureDefaultProvider"] = listOf(Node.Text("该服务商"))
     m["sessions.failureDefaultProviderLower"] = listOf(Node.Text("该服务商"))
@@ -9803,7 +9809,7 @@ private fun putSessionsZhHans31(m: MutableMap<String, List<Node>>) {
     m["sessions.transcriptEarlierWaiting"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("较早 · 仍在等你处理")), "other" to listOf(Node.Text("较早 · "), Node.Arg("count"), Node.Text(" 项仍在等你处理")))))
 }
 
-internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3190) {
+internal val sessionsZhHans: Map<String, List<Node>> = buildMap(3192) {
     putSessionsZhHans0(this)
     putSessionsZhHans1(this)
     putSessionsZhHans2(this)

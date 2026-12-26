@@ -1,23 +1,72 @@
-.first-run-guide { height: 100%; overflow: auto; color: var(--text-1); }
+.first-run-guide { height: 100%; overflow: auto; color: var(--text-1); display: flex; flex-direction: column; }
 .first-run-guide > header, .first-run-cloud, .first-run-model, .first-run-workspace h2 {
   display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap;
 }
 .first-run-guide > header { padding: 16px 24px; border-bottom: 1px solid var(--border-subtle); }
-.first-run-guide h1, .first-run-guide h2 { margin: 0; font-size: 1.125rem; }
+.first-run-guide h1 { margin: 0; font-size: 1.125rem; }
 .first-run-guide > header a { color: var(--text-2); }
-.first-run-thread { width: min(100%, 740px); margin: auto; padding: 24px clamp(12px, 3vw, 32px); box-sizing: border-box; }
-.first-run-thread > ol { display: flex; gap: 12px; padding: 0; list-style-position: inside; margin: 0 0 14px; }
-.first-run-thread > ol > li { flex: 1; border-bottom: 3px solid var(--border-subtle); padding: 0 0 8px; color: var(--text-2); }
-.first-run-thread > ol > li[aria-current] { border-color: var(--guide); color: var(--guide-strong); }
-.first-run-cloud, .first-run-model { padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; }
-.first-run-cloud span { margin-right: auto; color: var(--text-2); }
+/* The thread is a column that fills the page, so the chat (its last block) rests at the page's
+   bottom edge when the setup above it is short (board 05's frames). */
+.first-run-thread { width: min(100%, 740px); margin: 0 auto; padding: 24px clamp(12px, 3vw, 32px); box-sizing: border-box; flex: 1; display: flex; flex-direction: column; }
+/* The steps: the coloured bar above the label (board 05), done in grey, current in guide purple. */
+.first-run-thread > ol { display: flex; gap: 12px; padding: 0; list-style: none; margin: 0 0 14px; }
+.first-run-thread > ol > li { flex: 1; border-top: 3px solid var(--border); padding-top: 5px; color: var(--text-3); font-size: 11.5px; }
+.first-run-thread > ol > li.done { color: var(--text-2); }
+.first-run-thread > ol > li[aria-current] { border-color: var(--guide); color: var(--guide-strong); font-weight: 600; }
+/* Orbit Cloud's own line: the small blue cloud badge and the faint tinted background (board 05). */
+.first-run-cloud { padding: 7px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-subtle); gap: 8px; font-size: 12.5px; }
+.first-run-cloud-ic {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 6px;
+  background: #e8f0ff; color: #3370ff; font-size: 11px;
+}
+:root[data-theme='dark'] .first-run-cloud-ic { background: rgba(91, 140, 255, 0.22); color: #85b1ff; }
+.first-run-cloud > span:not(.first-run-cloud-ic) { margin-right: auto; color: var(--text-2); }
+.first-run-cloud [data-attention] { color: var(--warning); }
 .first-run-thread p { line-height: 1.6; }
-.first-run-model span, .first-run-workspace small { color: var(--text-2); font-size: 0.8125rem; font-weight: normal; }
-.first-run-workspace { border: 1px solid var(--border-subtle); border-radius: 12px; padding: 16px; }
-.first-run-workspace h2 { margin-bottom: 12px; }
-.first-run-thread .help-ask-pane { height: auto; margin-top: 16px; }
+/* A guide message: the small purple ✦ badge beside the name, and clear air above the first one. */
+.first-run-say { margin: 18px 0 14px; }
+.first-run-say-who { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; color: var(--text-3); font-size: 12px; }
+.first-run-say-who .guide-mark { width: 16px; height: 16px; border-radius: 5px; font-size: 9px; }
+.first-run-say p { margin: 0; }
+.first-run-model > span, .first-run-workspace small { color: var(--text-2); font-size: 0.8125rem; font-weight: normal; }
+.first-run-workspace { border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+/* A card's header: compact, bold, with the divider under it (board 05's cards). */
+.first-run-workspace h2 { margin: -16px -16px 12px; padding: 9px 14px; border-bottom: 1px solid var(--border-subtle); font-size: 0.9375rem; font-weight: 600; }
+/* The folded step 1 once it is past (board 05 part 2 ①): quiet, its answer and way back on the right. */
+.first-run-model { padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-subtle); }
+.first-run-model > strong { color: var(--text-2); }
+/* The chat: box and chips as wide as the cards above them (board 05 ①), the chips small purple pills
+   in a wrapping row rather than the drawer's full-width bars. */
+.first-run-thread .help-ask-pane { height: auto; margin-top: auto; padding-top: 16px; }
+.first-run-thread .help-ask-scroll { padding: 0; overflow: visible; }
+.first-run-thread .help-ask-head { padding-left: 0; padding-right: 0; }
+.first-run-thread .help-ask-composer { margin-left: 0; margin-right: 0; }
+.first-run-thread .help-ask-suggestions { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.first-run-thread .help-ask-suggestion {
+  padding: 3px 10px; border: 1px solid var(--guide-border); border-radius: 14px;
+  background: var(--guide-tint); color: var(--guide-strong); font-size: 12px;
+}
+.first-run-thread .help-ask-suggestion:hover:not(:disabled) { background: var(--guide-tint-hover); }
+/* The inline connect options, as the board draws them: plain rows separated by thin lines, each with
+   its own small button — never boxes inside the card. The dialog's rows are untouched. */
+.first-run-thread [data-step='model'] .fmc-connect { gap: 0; }
+.first-run-thread [data-step='model'] .fmc-option--action,
+.first-run-thread [data-step='model'] .fmc-option--action:hover {
+  border: 0; border-top: 1px solid var(--border-subtle); border-radius: 0; padding: 8px 0; background: transparent;
+}
+.first-run-thread [data-step='model'] .fmc-group { margin-top: 12px; }
+.first-run-thread [data-step='model'] .fmc-connect > .fmc-group:first-child { margin-top: 4px; }
+/* This page's small buttons, as the board's: a 12px label with room around it. */
+.first-run-guide .orbit-button-small { font-size: 12px; padding-inline: 10px; }
 .first-run-workspace .msc { padding: 0; border: 0; box-shadow: none; background: transparent; }
+.first-run-guide .msc-choices + .msc-step-title { margin-top: 10px; }
 .first-run-fine { color: var(--text-2); font-size: 0.8125rem; margin: 0 0 8px; }
-.first-run-way-past { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
-.first-run-way-past p { margin: 0 0 8px; }
+/* The way past step 1 (board 05 parts 1 and 4): the words on the left, their button on the right,
+   stacking on a phone. */
+.first-run-way-past { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.first-run-way-past-row { display: flex; align-items: center; gap: 12px; }
+.first-run-way-past-row > p { flex: 1; margin: 0; }
 .first-run-way-past .first-run-fine { margin: 8px 0 0; }
+@media (max-width: 520px) {
+  .first-run-way-past-row { flex-direction: column; align-items: stretch; }
+}

@@ -6001,6 +6001,8 @@ export interface MessageParams {
   "sessions.connectModelTitle": undefined;
   "sessions.connectModelSignInGroup": undefined;
   "sessions.connectModelKeyGroup": undefined;
+  "sessions.connectModelSignIn": undefined;
+  "sessions.connectModelAddKey": undefined;
   "sessions.connectModelGoogleMeta": undefined;
   "sessions.connectModelFoot": undefined;
   "sessions.connectModelFor": { machine: string };

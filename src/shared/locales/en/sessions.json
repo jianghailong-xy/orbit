@@ -2965,6 +2965,8 @@
   "connectModelTitle": "Connect a model",
   "connectModelSignInGroup": "Sign in on this machine",
   "connectModelKeyGroup": "Or use a key",
+  "connectModelSignIn": "Sign in",
+  "connectModelAddKey": "Add key",
   "connectModelGoogleMeta": "Google account",
   "connectModelFoot": "Account pools and keys you already have are in Settings › Providers.",
   "connectModelFor": "for {machine} · your message stays here",

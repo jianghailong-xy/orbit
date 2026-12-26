@@ -2965,6 +2965,8 @@
   "connectModelTitle": "连接模型",
   "connectModelSignInGroup": "在此机器上登录",
   "connectModelKeyGroup": "或使用密钥",
+  "connectModelSignIn": "登录",
+  "connectModelAddKey": "添加密钥",
   "connectModelGoogleMeta": "Google 账号",
   "connectModelFoot": "已有的账号池和密钥位于“设置 › 提供商”。",
   "connectModelFor": "用于 {machine} · 你的消息将保留在此处",

@@ -2967,6 +2967,8 @@ extension OrbitL10n {
         public static let connectModelTitle = "sessions.connectModelTitle"
         public static let connectModelSignInGroup = "sessions.connectModelSignInGroup"
         public static let connectModelKeyGroup = "sessions.connectModelKeyGroup"
+        public static let connectModelSignIn = "sessions.connectModelSignIn"
+        public static let connectModelAddKey = "sessions.connectModelAddKey"
         public static let connectModelGoogleMeta = "sessions.connectModelGoogleMeta"
         public static let connectModelFoot = "sessions.connectModelFoot"
         public static let connectModelFor = "sessions.connectModelFor"
@@ -3194,7 +3196,7 @@ extension OrbitL10n {
     }
 
     static let sessionsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3190)
+        var m = [String: [Node]](minimumCapacity: 3192)
         fillSessionsEn0(&m)
         fillSessionsEn1(&m)
         fillSessionsEn2(&m)
@@ -6284,6 +6286,8 @@ extension OrbitL10n {
         m["sessions.connectModelTitle"] = [.text("Connect a model")]
         m["sessions.connectModelSignInGroup"] = [.text("Sign in on this machine")]
         m["sessions.connectModelKeyGroup"] = [.text("Or use a key")]
+        m["sessions.connectModelSignIn"] = [.text("Sign in")]
+        m["sessions.connectModelAddKey"] = [.text("Add key")]
         m["sessions.connectModelGoogleMeta"] = [.text("Google account")]
         m["sessions.connectModelFoot"] = [.text("Account pools and keys you already have are in Settings › Providers.")]
         m["sessions.connectModelFor"] = [.text("for "), .arg("machine"), .text(" · your message stays here")]
@@ -6316,11 +6320,11 @@ extension OrbitL10n {
         m["sessions.openItemExitDetail"] = [.text(" — exit "), .arg("exit"), .text(", expected "), .arg("expected")]
         m["sessions.openItemTaskFailedHeadline"] = [.arg("how"), .arg("exit"), .text(" · attempt "), .arg("attempt"), .text(" of "), .arg("limit"), .text(" in this chain.")]
         m["sessions.openItemConflictBranch"] = [.text("git refused the merge into "), .arg("branch"), .text("; "), .arg("branch"), .text(" did not move.")]
-        m["sessions.openItemConflictNoBranch"] = [.text("git refused the merge; the target branch did not move.")]
-        m["sessions.openItemCheckFailedHeadline"] = [.text("Check "), .arg("name"), .text(" exited "), .arg("exit"), .text(" where "), .arg("expected"), .text(" was declared; the target branch did not move.")]
     }
 
     private static func fillSessionsEn30(_ m: inout [String: [Node]]) {
+        m["sessions.openItemConflictNoBranch"] = [.text("git refused the merge; the target branch did not move.")]
+        m["sessions.openItemCheckFailedHeadline"] = [.text("Check "), .arg("name"), .text(" exited "), .arg("exit"), .text(" where "), .arg("expected"), .text(" was declared; the target branch did not move.")]
         m["sessions.openItemIntegrationErrorHeadline"] = [.text("The integration job ended with "), .arg("error"), .arg("into"), .text("; the target branch did not move.")]
         m["sessions.openItemIntoTarget"] = [.text(" into "), .arg("target")]
         m["sessions.openItemAnError"] = [.text("an error")]
@@ -6419,11 +6423,11 @@ extension OrbitL10n {
         m["sessions.failureActionHideDetails"] = [.text("Hide details")]
         m["sessions.failureActionViewCheckOutput"] = [.text("View check output")]
         m["sessions.failureActionOpenThePrerequisite"] = [.text("Open the prerequisite")]
-        m["sessions.failureDetailsCode"] = [.text("Code:")]
-        m["sessions.failureDetailsSessionId"] = [.text("Session id:")]
     }
 
     private static func fillSessionsEn31(_ m: inout [String: [Node]]) {
+        m["sessions.failureDetailsCode"] = [.text("Code:")]
+        m["sessions.failureDetailsSessionId"] = [.text("Session id:")]
         m["sessions.failureDetailsCopy"] = [.text("Copy")]
         m["sessions.failureDefaultProvider"] = [.text("The provider")]
         m["sessions.failureDefaultProviderLower"] = [.text("the provider")]
@@ -6517,7 +6521,7 @@ extension OrbitL10n {
     }
 
     static let sessionsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 3190)
+        var m = [String: [Node]](minimumCapacity: 3192)
         fillSessionsZhHans0(&m)
         fillSessionsZhHans1(&m)
         fillSessionsZhHans2(&m)
@@ -9607,6 +9611,8 @@ extension OrbitL10n {
         m["sessions.connectModelTitle"] = [.text("连接模型")]
         m["sessions.connectModelSignInGroup"] = [.text("在此机器上登录")]
         m["sessions.connectModelKeyGroup"] = [.text("或使用密钥")]
+        m["sessions.connectModelSignIn"] = [.text("登录")]
+        m["sessions.connectModelAddKey"] = [.text("添加密钥")]
         m["sessions.connectModelGoogleMeta"] = [.text("Google 账号")]
         m["sessions.connectModelFoot"] = [.text("已有的账号池和密钥位于“设置 › 提供商”。")]
         m["sessions.connectModelFor"] = [.text("用于 "), .arg("machine"), .text(" · 你的消息将保留在此处")]
@@ -9639,11 +9645,11 @@ extension OrbitL10n {
         m["sessions.openItemExitDetail"] = [.text(" — 退出码 "), .arg("exit"), .text("，预期 "), .arg("expected")]
         m["sessions.openItemTaskFailedHeadline"] = [.arg("how"), .arg("exit"), .text(" · 本链第 "), .arg("attempt"), .text("/"), .arg("limit"), .text(" 次尝试。")]
         m["sessions.openItemConflictBranch"] = [.text("git 拒绝合并到 "), .arg("branch"), .text("；"), .arg("branch"), .text(" 未发生变更。")]
-        m["sessions.openItemConflictNoBranch"] = [.text("git 拒绝合并；目标分支未发生变更。")]
-        m["sessions.openItemCheckFailedHeadline"] = [.text("检查 "), .arg("name"), .text(" 返回退出码 "), .arg("exit"), .text("（声明为 "), .arg("expected"), .text("）；目标分支未发生变更。")]
     }
 
     private static func fillSessionsZhHans30(_ m: inout [String: [Node]]) {
+        m["sessions.openItemConflictNoBranch"] = [.text("git 拒绝合并；目标分支未发生变更。")]
+        m["sessions.openItemCheckFailedHeadline"] = [.text("检查 "), .arg("name"), .text(" 返回退出码 "), .arg("exit"), .text("（声明为 "), .arg("expected"), .text("）；目标分支未发生变更。")]
         m["sessions.openItemIntegrationErrorHeadline"] = [.text("集成任务以 "), .arg("error"), .text(" 结束"), .arg("into"), .text("；目标分支未发生变更。")]
         m["sessions.openItemIntoTarget"] = [.text("（目标 "), .arg("target"), .text("）")]
         m["sessions.openItemAnError"] = [.text("错误")]
@@ -9742,11 +9748,11 @@ extension OrbitL10n {
         m["sessions.failureActionHideDetails"] = [.text("隐藏详情")]
         m["sessions.failureActionViewCheckOutput"] = [.text("查看检查输出")]
         m["sessions.failureActionOpenThePrerequisite"] = [.text("打开前置任务")]
-        m["sessions.failureDetailsCode"] = [.text("代码：")]
-        m["sessions.failureDetailsSessionId"] = [.text("会话 ID：")]
     }
 
     private static func fillSessionsZhHans31(_ m: inout [String: [Node]]) {
+        m["sessions.failureDetailsCode"] = [.text("代码：")]
+        m["sessions.failureDetailsSessionId"] = [.text("会话 ID：")]
         m["sessions.failureDetailsCopy"] = [.text("复制")]
         m["sessions.failureDefaultProvider"] = [.text("该服务商")]
         m["sessions.failureDefaultProviderLower"] = [.text("该服务商")]

@@ -6000,6 +6000,8 @@ export const messages: Messages = {
   "sessions.connectModelTitle": [["text","连接模型"]],
   "sessions.connectModelSignInGroup": [["text","在此机器上登录"]],
   "sessions.connectModelKeyGroup": [["text","或使用密钥"]],
+  "sessions.connectModelSignIn": [["text","登录"]],
+  "sessions.connectModelAddKey": [["text","添加密钥"]],
   "sessions.connectModelGoogleMeta": [["text","Google 账号"]],
   "sessions.connectModelFoot": [["text","已有的账号池和密钥位于“设置 › 提供商”。"]],
   "sessions.connectModelFor": [["text","用于 "],["arg","machine"],["text"," · 你的消息将保留在此处"]],
