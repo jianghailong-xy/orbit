@@ -80,7 +80,7 @@ final class TaskDetailCopyParityTests: XCTestCase {
     /// or is one of the few the native page alone says.
     func testEveryKeyTheNativePageReadsIsTheWebsOrNamedNativeOnly() throws {
         let native = try Self.nativeCopy.map(source).joined(separator: "\n")
-        let webFiles = [Self.panel, Self.schedule, Self.acceptance, Self.inputs, Self.attributionCard, Self.attribution,
+        let webFiles = [Self.panel, Self.evidence, Self.schedule, Self.acceptance, Self.inputs, Self.attributionCard, Self.attribution,
                         Self.followedBy, Self.watchEditor, Self.dependencyList, Self.sharedTask, Self.workspace,
                         "src/web/src/components/TaskStatusPill.tsx", "src/web/src/lib/timeWords.ts",
                         "src/web/src/components/Transcript.tsx"]
