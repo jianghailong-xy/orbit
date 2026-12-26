@@ -21,17 +21,18 @@ import (
 
 // fakeDriver stands in for the VM manager. Its fields say how the next VM behaves; calls counts what the host asked of it.
 type fakeDriver struct {
-	mu       sync.Mutex
-	bundles  map[string]bool // name → a state is in it
-	running  map[string]*fakeProcess
-	calls    []string
-	instance string        // what a restored guest's agent answers
-	skew     time.Duration // of the guest's clock
-	silent   bool          // the agent does not answer
-	dies     *Failure      // the VM ends as soon as it starts
-	network  []wire.Check  // answers in order; the last one stays
-	stdin    []byte        // check-network's last targets
-	runGate  chan struct{} // when set, Run waits for it
+	mu        sync.Mutex
+	bundles   map[string]bool // name → a state is in it
+	running   map[string]*fakeProcess
+	calls     []string
+	instance  string        // what a restored guest's agent answers
+	skew      time.Duration // of the guest's clock
+	silent    bool          // the agent does not answer
+	dies      *Failure      // the VM ends as soon as it starts
+	network   []wire.Check  // answers in order; the last one stays
+	asked     []string      // the targets of each check-network
+	slowCheck bool          // check-network does not answer
+	runGate   chan struct{} // when set, Run waits for it
 }
 
 type fakeProcess struct {
@@ -115,7 +116,7 @@ func (d *fakeDriver) Suspend(_ context.Context, name string) error {
 
 func (d *fakeDriver) Exec(ctx context.Context, name string, args []string, stdio Stdio) (int, error) {
 	d.mu.Lock()
-	p, silent := d.running[name], d.silent
+	p, silent := d.running[name], d.silent || d.slowCheck && args[0] == "check-network"
 	d.mu.Unlock()
 	if p == nil {
 		return 1, nil
@@ -143,7 +144,8 @@ func (d *fakeDriver) Exec(ctx context.Context, name string, args []string, stdio
 		}
 		answer(wire.SetTime{UTC: args[1]})
 	case "check-network":
-		d.stdin, _ = io.ReadAll(stdio.In)
+		b, _ := io.ReadAll(stdio.In)
+		d.asked = append(d.asked, string(b))
 		ck := d.network[0]
 		if len(d.network) > 1 {
 			d.network = d.network[1:]
@@ -207,7 +209,8 @@ func newTestHost(t *testing.T) *testHost {
 	h := &testHost{d: newFake(), free: 100}
 	h.Host = NewHost(h.d, "macos26-dev", Clean{Name: "clean", Instance: "baked"}, "/", log.New(&h.log, "", 0))
 	h.BootTimeout, h.HeartbeatEvery, h.MinFreeBytes = 300*time.Millisecond, 20*time.Millisecond, 10
-	h.Network = wire.NetworkCheck{Blocked: []string{"10.0.0.1:22"}, PublicHost: "example.com"}
+	h.NetworkTimeout, h.NetworkEvery = 300*time.Millisecond, 10*time.Millisecond
+	h.Network = wire.NetworkCheck{Blocked: []string{"10.0.0.1:22"}, BlockedUDP: []string{"10.0.0.1:53"}, PublicHost: "example.com"}
 	h.ConsoleLocked = func(context.Context) (bool, error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -259,17 +262,12 @@ func TestCreateProvesTheRestoredGuest(t *testing.T) {
 	t.Parallel()
 	h := newTestHost(t)
 	h.d.skew = -26 * time.Minute // the checkpoint's clock
-	h.d.network = []wire.Check{{Detail: "public DNS timed out"}, {OK: true}}
 	m := h.create(t)
 	if s := m.State(); s.Phase != PhaseReady || !s.Ready || s.Failure != nil {
 		t.Fatalf("state %+v", s)
 	}
 	if h.d.skew.Abs() > time.Second {
 		t.Errorf("the guest clock is still %s off", h.d.skew)
-	}
-	// The second try asks for the public targets only: the private ones have passed.
-	if got := string(h.d.stdin); strings.Contains(got, "10.0.0.1") || !strings.Contains(got, "example.com") {
-		t.Errorf("the second network check asked for %s", got)
 	}
 	if err := m.Stop(context.Background()); err != nil {
 		t.Fatal(err)
@@ -278,6 +276,71 @@ func TestCreateProvesTheRestoredGuest(t *testing.T) {
 		t.Fatalf("after stop: %+v", s)
 	}
 	h.d.left(t)
+}
+
+// A private target counts as blocked only in a call in which the public ones answered.
+func TestCreateWaitsForTheNetwork(t *testing.T) {
+	down, up := wire.Check{Detail: "network is unreachable"}, wire.Check{OK: true}
+	for _, tc := range []struct {
+		name    string
+		network []wire.Check
+		want    string // the failure's reason
+		asked   string // p: the public targets alone, f: all of them
+	}{
+		{"up at once", []wire.Check{up}, "", "pf"},
+		{"up after a few tries", []wire.Check{down, down, down, up}, "", "ppppf"},
+		{"down again in the full check", []wire.Check{down, up, down, up}, "", "ppfpf"},
+		{"a breach after a slow start", []wire.Check{down, down, up, {Breach: true, Detail: "10.0.0.1:22"}}, NetworkUnconfined, "pppf"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newTestHost(t)
+			h.NetworkTimeout = 10 * time.Second
+			h.d.network = tc.network
+			m, err := h.Create(context.Background(), "m1")
+			if tc.want == "" && err != nil || tc.want != "" && reason(err) != tc.want {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+			asked := ""
+			for _, a := range h.d.asked {
+				if !strings.Contains(a, "example.com") {
+					t.Errorf("a check without the public targets: %s", a)
+				}
+				if strings.Contains(a, "10.0.0.1:22") && strings.Contains(a, "10.0.0.1:53") {
+					asked += "f"
+				} else {
+					asked += "p"
+				}
+			}
+			if asked != tc.asked {
+				t.Errorf("the checks were %s, want %s", asked, tc.asked)
+			}
+			if m != nil {
+				_ = m.Stop(context.Background())
+			}
+			h.d.left(t)
+		})
+	}
+}
+
+// The limit holds while the network never comes up, and against one check that does not end.
+func TestCreateStopsWaitingForTheNetwork(t *testing.T) {
+	for name, slow := range map[string]bool{"never up": false, "a check that hangs": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newTestHost(t)
+			h.d.network, h.d.slowCheck = []wire.Check{{Detail: "network is unreachable"}}, slow
+			start := time.Now()
+			_, err := h.Create(context.Background(), "m1")
+			if took := time.Since(start); reason(err) != GuestCheckFailed || took < h.NetworkTimeout || took > 20*h.NetworkTimeout {
+				t.Errorf("got %v after %s", err, took)
+			}
+			if !slow && (!strings.Contains(err.Error(), "network is unreachable") || len(h.d.asked) < 3) {
+				t.Errorf("got %v after %d checks", err, len(h.d.asked))
+			}
+			h.d.left(t)
+		})
+	}
 }
 
 func TestCreateRefusals(t *testing.T) {
