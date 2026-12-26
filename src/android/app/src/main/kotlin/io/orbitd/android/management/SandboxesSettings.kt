@@ -436,7 +436,9 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
 
             // 5. History → All sandboxes
             SettingsGroup(l10n.t(Settings.sandboxesHistory)) {
-                Row(
+                // A type with none says so in place of the fold, as web does.
+                val none = type != null && historyCount == 0
+                if (!none) Row(
                     Modifier
                         .fillMaxWidth()
                         .testTag("sandboxes-all-toggle")
@@ -465,8 +467,8 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (historyOpen) {
-                    HorizontalDivider()
+                if (historyOpen || none) {
+                    if (!none) HorizontalDivider()
                     if (orderedHistory.isEmpty() && !(narrowed && model.typeFailed)) {
                         Text(
                             if (historyCount != null) type?.emptyHistory(l10n) ?: l10n.t(Settings.sandboxesEmptyHistory)

@@ -117,7 +117,7 @@ class SandboxTypeFilterTest {
     private fun tile(kind: String) = compose.onNodeWithTag("sandbox-type:$kind")
     private fun pick(kind: String) {
         tile(kind).performScrollTo().performClick()
-        compose.waitUntil(60_000) { shown("sandboxes-all-count") }
+        compose.waitUntil(60_000) { shown("sandboxes-all-count") || compose.onAllNodesWithText("sandbox yet.", substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
     }
     private fun month(text: String) = compose.onNodeWithTag("sandboxes-hero-month").assertTextEquals(text)
@@ -166,9 +166,9 @@ class SandboxTypeFilterTest {
     @Test fun aTypeWithNoneSaysSoAndTheSwitchStillAsksAboutAll() {
         open()
         pick("ANDROID")
-        hours("0"); count("0")
+        hours("0")
         compose.onNodeWithTag("sandboxes-running-empty").assertTextEquals("No Android sandbox is running or starting.")
-        compose.onNodeWithText("All Android sandboxes").performScrollTo().performClick()
+        assertTrue("nothing to open", !shown("sandboxes-all-toggle"))
         compose.onNodeWithTag("sandboxes-history-empty").assertTextEquals("No Android sandbox yet.")
         compose.onNodeWithTag("sandboxes-enable").performScrollTo().performClick()
         compose.onNodeWithText("2 sandboxes will stop.", substring = true).assertExists()
