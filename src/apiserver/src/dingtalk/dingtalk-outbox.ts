@@ -1,35 +1,51 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { orbitUrl } from '../push/feishu-transport';
 import { DingTalkAppService, readableSecret } from './dingtalk-app.service';
+import { approvalCard, approvalOutcome, noteCard } from './dingtalk-cards';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
 import { DingTalkPool } from './dingtalk-pool';
 import { backoffMs, dingtalkTiming, type DingTalkTiming } from './dingtalk-timing';
 
-/** Sends of one reply that DingTalk refuses before it is given up on. */
+/** Sends of one message that DingTalk refuses before it is given up on, and tries to draw a card as settled. */
 export const DINGTALK_OUTBOX_MAX_ATTEMPTS = 12;
 
-/** Replies this process sends at once. */
+/** Messages this process sends at once. */
 const AT_ONCE = 20;
 
 /** The most of a reply that is sent. DingTalk refuses a message over its limit whole, and the rest is in Orbit. */
 const MAX_REPLY_BYTES = 15_000;
+
+/** A claimed row's columns. */
+const CLAIMED = Prisma.sql`o."id", o."app_id" AS "appId", o."session_id" AS "sessionId", o."conversation_id" AS "conversationId",
+  o."staff_id" AS "staffId", o."title", o."url", o."approval_id" AS "approvalId", o."text", o."attempts"`;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 500);
 
 interface ClaimedRow {
   id: string;
   appId: string;
-  sessionId: string;
-  conversationId: string;
+  /** Null for an alert that is about no session. */
+  sessionId: string | null;
+  /** Null when the owner's chat was not known: nothing then finds the session by a quote. */
+  conversationId: string | null;
   staffId: string;
+  /** An alert's own; null for a reply and a card. */
+  title: string | null;
+  url: string | null;
+  /** A card's. */
+  approvalId: string | null;
   text: string;
   attempts: number;
+  /** A card in the chat whose approval no longer waits: it is drawn once more, not sent. */
+  settles?: true;
 }
 
-/** A reply as DingTalk shows it: whose it is, since sessions share the chat; the words; and the way to it in Orbit. */
-export function renderReply(sessionTitle: string, text: string, url: string): { msgKey: string; msgParam: Record<string, unknown> } {
-  const title = sessionTitle.replace(/[\s*#`]+/g, ' ').trim() || 'Orbit';
+/** A reply or an alert as DingTalk shows it: whose it is, since sessions share the chat; the words; and the way to it in Orbit. */
+export function renderMessage(heading: string, text: string, url: string): { msgKey: string; msgParam: Record<string, unknown> } {
+  const title = heading.replace(/[\s*#`]+/g, ' ').trim() || 'Orbit';
   let words = text.trim();
   if (Buffer.byteLength(words) > MAX_REPLY_BYTES) {
     // Cut between characters: a cut inside one decodes to the replacement character, which goes.
@@ -39,9 +55,9 @@ export function renderReply(sessionTitle: string, text: string, url: string): { 
 }
 
 /**
- * The outbox's worker (docs/design/dingtalk-bot.md §6, `dingtalk_outbox`, migration 2440), on every replica: it claims due rows,
- * a session's in order, and sends each to the owner through the send API, whose processQueryKey is what a quoted reply
- * names (§5).
+ * The outbox's worker (docs/design/dingtalk-bot.md §6, `dingtalk_outbox`, migrations 2440 and 2450), on every replica: it
+ * claims due rows, a session's in order, and sends each to the owner: a reply or an alert through the send API, an
+ * approval as a card. The id that comes back is what a quoted reply names (§5).
  *
  * DingTalk has no key that would make a send safe to repeat, so a claim marks the row SENDING before anything goes out,
  * and what then happens decides whether it may go again:
@@ -52,7 +68,11 @@ export function renderReply(sessionTitle: string, text: string, url: string): { 
  *   - no answer, or the worker died with the row in hand: UNKNOWN, never sent again, and shown in Settings;
  *   - a recipient DingTalk does not know, or an app that can no longer send: GAVE_UP, shown in Settings.
  *
- * `dingtalk_message` has the reply from before its send, so the router counts one still under way as posted (§5, rule 4).
+ * `dingtalk_message` has it from before its send, so the router counts one still under way as posted (§5, rule 4).
+ *
+ * A card in the chat is drawn once more when its approval no longer waits, wherever it was answered: the worker finds that
+ * in the approval itself, so nothing has to tell it. DingTalk applies one update once, so that is tried again after any
+ * failure. What cannot be drawn stays as it was, and a click on it then finds the approval settled.
  */
 @Injectable()
 export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -80,22 +100,51 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
     await this.pool.stop();
   }
 
+  /** There may be something to do now. */
+  kick(): void {
+    this.pool.kick();
+  }
+
   /** Rows a worker died with: the request may have gone out, so they are not sent again. */
   private async settleAbandoned(): Promise<void> {
     const count = await this.prisma.$executeRaw`
       WITH abandoned AS (
         UPDATE "dingtalk_outbox"
-        SET "status" = 'UNKNOWN', "last_error" = 'Orbit stopped while it was sending this reply', "updated_at" = now()
+        SET "status" = 'UNKNOWN', "last_error" = 'Orbit stopped while it was sending this', "updated_at" = now()
         WHERE "status" = 'SENDING' AND "due_at" <= now()
         RETURNING "id"
       )
       UPDATE "dingtalk_message" AS m SET "posted_at" = now() FROM abandoned WHERE m."id" = abandoned."id" AND m."posted_at" IS NULL`;
-    if (count > 0) this.logger.warn(`${count} DingTalk replies were being sent when a worker stopped; whether they arrived is not known`);
+    if (count > 0) this.logger.warn(`${count} DingTalk messages were being sent when a worker stopped; whether they arrived is not known`);
+  }
+
+  private async claim(limit: number): Promise<ClaimedRow[]> {
+    await this.settleAbandoned();
+    const due = await this.claimDue(limit);
+    const settled = due.length < limit ? await this.claimSettled(limit - due.length) : [];
+    return [...due, ...settled.map((row) => ({ ...row, settles: true as const }))];
+  }
+
+  /** Claim up to `limit` cards in the chat whose approval no longer waits. The claim is their next try's time: drawing one twice is drawing it once. */
+  private async claimSettled(limit: number): Promise<ClaimedRow[]> {
+    return this.prisma.$queryRaw<ClaimedRow[]>`
+      UPDATE "dingtalk_outbox" AS o
+      SET "attempts" = o."attempts" + 1, "due_at" = now() + ${this.timing.outboxLeaseMs}::int * interval '1 millisecond'
+      FROM (
+        SELECT d."id" FROM "dingtalk_outbox" AS d JOIN "dingtalk_app" AS a ON a."id" = d."app_id"
+        WHERE d."approval_id" IS NOT NULL AND d."closed_at" IS NULL AND d."status" IN ('SENT', 'UNKNOWN') AND d."due_at" <= now()
+          AND (a."quota_exceeded_at" IS NULL OR a."quota_exceeded_at" <= now() - ${this.timing.quotaProbeMs}::int * interval '1 millisecond')
+          AND NOT EXISTS (SELECT 1 FROM "approval" AS x WHERE x."id" = d."approval_id" AND x."status" = 'PENDING')
+        ORDER BY d."due_at", d."id"
+        LIMIT ${limit}
+        FOR UPDATE OF d SKIP LOCKED
+      ) AS due
+      WHERE o."id" = due."id"
+      RETURNING ${CLAIMED}`;
   }
 
   /** Claim up to `limit` due rows, each the first of its session's still to go. */
-  private async claim(limit: number): Promise<ClaimedRow[]> {
-    await this.settleAbandoned();
+  private async claimDue(limit: number): Promise<ClaimedRow[]> {
     return this.prisma.$queryRaw<ClaimedRow[]>`
       UPDATE "dingtalk_outbox" AS o
       SET "status" = 'SENDING',
@@ -116,15 +165,16 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
         FOR UPDATE OF d SKIP LOCKED
       ) AS due
       WHERE o."id" = due."id"
-      RETURNING o."id", o."app_id" AS "appId", o."session_id" AS "sessionId", o."conversation_id" AS "conversationId",
-                o."staff_id" AS "staffId", o."text", o."attempts"`;
+      RETURNING ${CLAIMED}`;
   }
 
   private async send(row: ClaimedRow): Promise<void> {
+    if (row.settles) return this.settle(row);
+    const what = row.approvalId !== null ? `the card of approval ${row.approvalId}` : row.title !== null ? 'an alert' : `a reply of session ${row.sessionId}`;
     let called = false;
     try {
       const app = await this.prisma.dingTalkApp.findUnique({
-        where: { id: row.appId }, select: { ownerId: true, clientId: true, clientSecretEnc: true, robotCode: true, ownerStaffId: true, enabled: true },
+        where: { id: row.appId }, select: { ownerId: true, clientId: true, clientSecretEnc: true, robotCode: true, ownerStaffId: true, enabled: true, alertsInDingTalk: true, approvalsInDingTalk: true },
       });
       if (!app) return;
       const clientSecret = readableSecret(app.clientSecretEnc);
@@ -137,29 +187,43 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
         await this.unsent(row, 'GAVE_UP', 'Someone else is the owner of the bot now');
         return;
       }
-      const session = await this.prisma.session.findFirst({ where: { id: row.sessionId, ownerId: app.ownerId }, select: { title: true } });
       const { appId, conversationId, sessionId } = row;
-      await this.prisma.dingTalkMessage.createMany({ data: [{ id: row.id, appId, conversationId, sessionId }], skipDuplicates: true });
+      const approval = row.approvalId === null ? null : await this.prisma.approval.findFirst({
+        where: { id: row.approvalId, status: 'PENDING', session: { ownerId: app.ownerId } }, select: { toolName: true, input: true },
+      });
+      // Answered, or alerts turned off, before it went out: there is nothing left to say.
+      if ((row.approvalId !== null && !approval) || ((approval || row.title !== null) && !app.alertsInDingTalk)) {
+        await this.prisma.dingTalkOutbox.deleteMany({ where: { id: row.id } });
+        return;
+      }
+      const session = sessionId && (await this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: { title: true } }));
+      if (sessionId !== null && conversationId !== null) {
+        await this.prisma.dingTalkMessage.createMany({ data: [{ id: row.id, appId, conversationId, sessionId }], skipDuplicates: true });
+      }
+      const sender = { clientId: app.clientId, clientSecret, robotCode: app.robotCode };
+      const heading = row.title ?? (session ? session.title : null) ?? '';
+      const url = row.url ?? orbitUrl({ sessionId });
       called = true;
-      const result = await this.client.sendToUser(
-        { clientId: app.clientId, clientSecret, robotCode: app.robotCode }, row.staffId,
-        renderReply(session?.title ?? '', row.text, orbitUrl({ sessionId })),
-      );
+      const result = approval
+        ? await this.client.sendCard(sender, row.staffId, {
+          outTrackId: row.id, ...approvalCard({ sessionTitle: heading, ...approval }, app.approvalsInDingTalk, url),
+        })
+        : await this.client.sendToUser(sender, row.staffId, renderMessage(heading, row.text, url));
       if (result.ok) {
-        await this.posted(row, 'SENT', result.processQueryKey, null);
-        this.logger.log(`dingtalk app ${app.clientId}: a reply of session ${sessionId} was sent`);
+        await this.posted(row, 'SENT', result.messageKey, null);
+        this.logger.log(`dingtalk app ${app.clientId}: ${what} was sent`);
         return;
       }
       const reason = describeFailure(result);
       if (mayHaveArrived(result)) {
         await this.posted(row, 'UNKNOWN', null, reason);
-        this.logger.warn(`dingtalk app ${app.clientId}: whether a reply of session ${sessionId} arrived is not known, so it is not sent again (${reason})`);
+        this.logger.warn(`dingtalk app ${app.clientId}: whether ${what} arrived is not known, so it is not sent again (${reason})`);
         return;
       }
       const again = row.attempts < DINGTALK_OUTBOX_MAX_ATTEMPTS && !(result.kind === 'undelivered' && result.reason === 'INVALID_RECIPIENT');
       await this.unsent(row, again ? 'FAILED' : 'GAVE_UP', reason, result.kind === 'banned' ? result.until : undefined);
       this.logger.warn(
-        `dingtalk app ${app.clientId}: a reply of session ${sessionId} was refused on attempt ${row.attempts} (${reason})${again ? '' : '; it is given up on'}`,
+        `dingtalk app ${app.clientId}: ${what} was refused on attempt ${row.attempts} (${reason})${again ? '' : '; it is given up on'}`,
       );
     } catch (error) {
       // The database or a bug, not DingTalk's answer. Once the call was made the row waits for its lease, and is UNKNOWN then.
@@ -168,17 +232,58 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
     }
   }
 
-  /** The reply is in the chat, or may be. An answer that came after the lease ran out still says more than UNKNOWN does. */
+  /** Draw a card as its approval ended. A card that never arrived is not DingTalk's either, and is refused for good. */
+  private async settle(row: ClaimedRow): Promise<void> {
+    const app = await this.prisma.dingTalkApp.findUnique({
+      where: { id: row.appId }, select: { ownerId: true, clientId: true, clientSecretEnc: true, enabled: true },
+    });
+    if (!app) return;
+    let reason: string | null = 'The DingTalk app cannot be used now';
+    let again = true;
+    const clientSecret = readableSecret(app.clientSecretEnc);
+    if (clientSecret !== null && app.enabled && (await this.apps.allowed())) {
+      const approval = await this.prisma.approval.findFirst({
+        where: { id: row.approvalId!, session: { ownerId: app.ownerId } },
+        select: { toolName: true, status: true, decidedAt: true, decidedCredentialKind: true },
+      });
+      const result = await this.client.finishCard({ clientId: app.clientId, clientSecret }, row.id, 'settled', noteCard(approvalOutcome(approval)));
+      reason = result.ok ? null : describeFailure(result);
+      again = !result.ok && !(result.kind === 'refused' && !result.transient);
+    }
+    const closed = !again || row.attempts >= DINGTALK_OUTBOX_MAX_ATTEMPTS;
+    if (reason !== null) {
+      this.logger.warn(`dingtalk app ${app.clientId}: the card of approval ${row.approvalId} was not drawn as settled (${reason})${closed ? '; it is left as it is' : ''}`);
+    }
+    const dueAt = new Date(Date.now() + backoffMs(row.attempts, this.timing.outboxRetryCapMs, this.timing));
+    await this.prisma.$executeRaw`
+      UPDATE "dingtalk_outbox"
+      SET "closed_at" = CASE WHEN ${closed}::boolean THEN now() END, "due_at" = ${dueAt}::timestamptz, "updated_at" = now()
+      WHERE "id" = ${row.id}::uuid AND "closed_at" IS NULL`;
+  }
+
+  /** Draw a line in place of a card's buttons while its approval still waits. Once, and no matter if it fails: the next click asks again. */
+  async drawNote(cardId: string, note: string): Promise<void> {
+    const row = await this.prisma.dingTalkOutbox.findUnique({
+      where: { id: cardId }, select: { app: { select: { clientId: true, clientSecretEnc: true } } },
+    });
+    const clientSecret = row && readableSecret(row.app.clientSecretEnc);
+    if (!row || !clientSecret) return;
+    const result = await this.client.finishCard({ clientId: row.app.clientId, clientSecret }, cardId, `note-${randomUUID()}`, noteCard(note));
+    if (!result.ok) this.logger.warn(`dingtalk app ${row.app.clientId}: card ${cardId} was not drawn again (${describeFailure(result)})`);
+  }
+
+  /** The message is in the chat, or may be. An answer that came after the lease ran out still says more than UNKNOWN does. */
   private async posted(row: ClaimedRow, status: 'SENT' | 'UNKNOWN', messageKey: string | null, error: string | null): Promise<void> {
     await this.prisma.$executeRaw`
       WITH message AS (
         UPDATE "dingtalk_message" SET "message_key" = ${messageKey}, "posted_at" = COALESCE("posted_at", now()) WHERE "id" = ${row.id}::uuid
       )
-      UPDATE "dingtalk_outbox" SET "status" = ${status}, "last_error" = ${error}, "due_at" = now(), "updated_at" = now()
+      UPDATE "dingtalk_outbox" SET "status" = ${status}, "last_error" = ${error}, "attempts" = CASE WHEN "approval_id" IS NULL THEN "attempts" ELSE 0 END,
+                                   "due_at" = now(), "updated_at" = now()
       WHERE "id" = ${row.id}::uuid AND "status" IN ('SENDING', 'UNKNOWN')`;
   }
 
-  /** The reply is not in the chat, so the router must not count it as posted. */
+  /** The message is not in the chat, so the router must not count it as posted. */
   private async unsent(row: ClaimedRow, status: 'FAILED' | 'GAVE_UP', error: string, until?: Date): Promise<void> {
     const dueAt = until ?? new Date(Date.now() + backoffMs(row.attempts, this.timing.outboxRetryCapMs, this.timing));
     await this.prisma.$executeRaw`
@@ -187,10 +292,12 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
       WHERE "id" = ${row.id}::uuid AND "status" IN ('SENDING', 'UNKNOWN')`;
   }
 
-  /** Delete rows settled longer ago than the inbox keeps its own. The leader runs it (DingTalkLinkService). */
+  /** Delete rows settled longer ago than the inbox keeps its own, but no card that can still be answered. The leader runs it (DingTalkLinkService). */
   async purge(now: Date = new Date()): Promise<number> {
     const before = new Date(now.getTime() - this.timing.inboxRetentionMs);
     return this.prisma.$executeRaw`
-      DELETE FROM "dingtalk_outbox" WHERE "status" IN ('SENT', 'UNKNOWN', 'GAVE_UP') AND "updated_at" < ${before}`;
+      DELETE FROM "dingtalk_outbox"
+      WHERE "status" IN ('SENT', 'UNKNOWN', 'GAVE_UP') AND "updated_at" < ${before}
+        AND ("approval_id" IS NULL OR "closed_at" IS NOT NULL OR "status" = 'GAVE_UP')`;
   }
 }

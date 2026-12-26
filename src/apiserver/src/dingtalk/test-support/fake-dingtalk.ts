@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
-import { BOT_MESSAGE_TOPIC, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH, TOKEN_PATH } from '../dingtalk-protocol';
+import { BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
 
 /** `ws` as the fake uses it. Required rather than imported because the apiserver carries no typings for it. */
 interface WsSocket {
@@ -20,6 +20,7 @@ const { WebSocketServer } = require('ws') as { WebSocketServer: new (options: { 
 
 /** A request as it arrived, its body parsed. */
 export interface FakeRequest {
+  method: string;
   path: string;
   token: string | undefined;
   body: Record<string, unknown>;
@@ -65,7 +66,7 @@ export const FAKE_BANS: Readonly<Record<'html' | '1111', FakeAnswer>> = {
  * DingTalk for specs, on a port of the spec's own process: what the apiserver is pointed at with ORBIT_TEST_DINGTALK_API_URL
  * (dingtalk-protocol.ts). It knows the internal apps a spec registers and speaks what is documented
  * (docs/design/dingtalk-bot.md §1): the token trade, opening a Stream connection — a `ws://` endpoint on this same server and a
- * ticket that works once — and sending to people. Every request is kept in `requests`, and every token and ticket handed
+ * ticket that works once — sending to people, and cards. Every request is kept in `requests`, and every token and ticket handed
  * out in `credentials`, so a spec can hold Orbit to never logging or storing one.
  */
 export class FakeDingTalk {
@@ -91,6 +92,11 @@ export class FakeDingTalk {
   readonly failing = new Map<string, 'no answer' | '503' | 'handshake' | 'ends'>();
   /** Sends answered with these before DingTalk takes one, in order; `null` is a request that is never answered. */
   readonly nextSends: (FakeAnswer | null)[] = [];
+  /** The same for creating a card, and for updating one. */
+  readonly nextCards: (FakeAnswer | null)[] = [];
+  readonly nextUpdates: (FakeAnswer | null)[] = [];
+  /** The outTrackIds of the cards it delivered. */
+  readonly cards = new Set<string>();
   /** The same for answers posted to a sessionWebhook. */
   readonly nextWebhooks: (FakeAnswer | null)[] = [];
   /** This many requests for a token get no answer: the connection is cut. */
@@ -155,6 +161,11 @@ export class FakeDingTalk {
     return this.push(connection, 'CALLBACK', BOT_MESSAGE_TOPIC, data, timeoutMs);
   }
 
+  /** Push a click on a card: `data` as DingTalk writes it. */
+  click(connection: FakeConnection, data: unknown): Promise<FakeAck> {
+    return this.push(connection, 'CALLBACK', CARD_CLICK_TOPIC, data);
+  }
+
   /** Push any frame, and resolve with its answer; rejects when none comes in time. */
   push(connection: FakeConnection, type: string, topic: string, data: unknown, timeoutMs = 10_000): Promise<FakeAck> {
     const messageId = `frame-${randomBytes(8).toString('hex')}`;
@@ -181,6 +192,7 @@ export class FakeDingTalk {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const request: FakeRequest = {
+      method: req.method ?? '',
       path: req.url ?? '',
       token: req.headers['x-acs-dingtalk-access-token'] as string | undefined,
       body: JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>,
@@ -198,7 +210,7 @@ export class FakeDingTalk {
     res.end(answer.body);
   }
 
-  private answer({ path, token, body }: FakeRequest): FakeAnswer | null {
+  private answer({ method, path, token, body }: FakeRequest): FakeAnswer | null {
     const known = (id: unknown, secret: unknown) => typeof id === 'string' && this.secrets.has(id) && this.secrets.get(id) === secret;
     const issue = () => {
       const value = randomBytes(16).toString('hex');
@@ -221,6 +233,19 @@ export class FakeDingTalk {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
       if (this.nextSends.length > 0) return this.nextSends.shift()!;
       return json(200, { processQueryKey: `sent-${randomBytes(4).toString('hex')}`, ...this.sendLists });
+    }
+    if ((path === CREATE_CARD_PATH && method === 'POST') || (path === UPDATE_CARD_PATH && method === 'PUT')) {
+      if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
+      const next = path === CREATE_CARD_PATH ? this.nextCards : this.nextUpdates;
+      if (next.length > 0) return next.shift()!;
+      const id = String(body.outTrackId);
+      if (path === UPDATE_CARD_PATH) {
+        return this.cards.has(id) ? json(200, { success: true, result: true }) : json(400, { code: 'param.cardNotExist', message: 'no such card' });
+      }
+      this.cards.add(id);
+      return json(200, {
+        success: true, result: { outTrackId: id, deliverResults: [{ spaceType: 'IM_ROBOT', success: true, carrierId: `card-${randomBytes(4).toString('hex')}` }] },
+      });
     }
     if (path.startsWith(WEBHOOK_PATH)) {
       // No id comes back (docs/design/dingtalk-bot.md §7.1, answer 2).

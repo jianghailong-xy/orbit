@@ -159,7 +159,7 @@ test('DingTalk: replies reach the owner at most once, and nothing waits on DingT
     await chat.start();
     await sql.query('UPDATE dingtalk_outbox SET due_at = now() WHERE id = $1', [id]);
     const row = await settled(id, 'UNKNOWN');
-    assert.equal(row.lastError, 'Orbit stopped while it was sending this reply');
+    assert.equal(row.lastError, 'Orbit stopped while it was sending this');
     assert.notEqual((await messageOf(id))!.postedAt, null);
     await sleep(500);
     assert.equal(sentWith('cut off'), 1);

@@ -1,5 +1,5 @@
 /**
- * The exhaustive list of service methods a DingTalk message may call (docs/design/dingtalk-bot.md §3.3), as feishu-actions.ts
+ * The exhaustive list of service methods a DingTalk message or card click may call (docs/design/dingtalk-bot.md §3.3), as feishu-actions.ts
  * is Feishu's. Messages bypass JwtAuthGuard: dingtalk-router.ts hands them straight to a service, as the app's account,
  * with `credential.kind = 'DINGTALK'`.
  *
@@ -33,13 +33,26 @@ export const DINGTALK_ALLOWED_ACTIONS: readonly DingTalkAllowedAction[] = [
     condition: 'A quoting message createTurn takes above, when the session has ended: it revives the session with that turn, as'
       + ' the App does, and changes none of its settings. Never one in Trash.',
   },
+  {
+    service: 'SessionsService',
+    method: 'listApprovals',
+    condition: 'Before a click decides: whether the approval on its card is still asked.',
+  },
+  {
+    service: 'SessionsService',
+    method: 'decideApproval',
+    condition: 'The bound owner’s click, by the callback’s outer userId and corpId, on Allow once or Deny of a card of this app,'
+      + ' for a tool call, while “Answer approvals in DingTalk” is on (§4): a plain allow or deny. Never from typed text.',
+  },
 ];
 
 /** Services the module calls that are its own machinery rather than an action on the account's objects. */
 export const DINGTALK_INFRASTRUCTURE = [
   'PrismaService',
   'ControlPlaneLeader',
+  'DingTalkAlerts',
   'DingTalkAppService',
+  'DingTalkCardActions',
   'DingTalkClient',
   'DingTalkDirectService',
   'DingTalkInboxService',
@@ -48,15 +61,17 @@ export const DINGTALK_INFRASTRUCTURE = [
   'DingTalkOutboxService',
   'DingTalkOwnerService',
   'DingTalkRouter',
+  // Where the module hands its own alerts in, and nothing it asks on a message's behalf.
+  'PushService',
   // What a Stream connection (dingtalk-stream.ts) hands its frames to: the link's own callbacks.
   'StreamHandlers',
 ] as const;
 
 /**
- * Every action a DingTalk message can take: the handler that takes it, the listed methods it calls (none: it writes only
+ * Every action a DingTalk message or card click can take: the handler that takes it, the listed methods it calls (none: it writes only
  * the app's own DingTalk rows), and how what it names is held to the app's account. A line back in the chat is not one.
  *
- * dingtalk-actions.spec.ts holds it against the code, and against dingtalk-direct.pg.spec.ts, which has a cross-account case
+ * dingtalk-actions.spec.ts holds it against the code, and against the module's pg specs, which have a cross-account case
  * `[isolation:<key>]` for each.
  */
 export interface DingTalkInboundAction {
@@ -86,5 +101,9 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
     key: 'continue', handler: 'dingtalk-direct.service.ts#continue', calls: ['SessionsService.createTurn', 'SessionsService.resume'],
     scope: 'The quoted message’s id: a dingtalk_message row of this app and chat. Unquoted, the chat’s dingtalk_thread rows of'
       + ' this app. The turn is written as the app’s ownerId, so a session of another account is not found.',
+  },
+  {
+    key: 'card', handler: 'dingtalk-card-actions.ts#decide', calls: ['SessionsService.decideApproval', 'SessionsService.listApprovals'],
+    scope: 'The card’s outTrackId: a dingtalk_outbox row of this app. Its approval is read only as one of the app’s ownerId.',
   },
 ];

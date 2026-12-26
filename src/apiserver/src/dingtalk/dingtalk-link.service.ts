@@ -78,7 +78,8 @@ class Link {
         this.owner.logger.log(`dingtalk app ${this.target.clientId}: connected`);
         void this.owner.report(this, { connected: true });
       },
-      onMessage: (data) => this.owner.deliver(this.target, data),
+      onMessage: (data) => this.owner.deliver(this.target, 'message', data),
+      onClick: (data) => this.owner.deliver(this.target, 'click', data),
       onClose: (reason) => {
         if (this.closed) return;
         if (openedAt === null) {
@@ -249,12 +250,12 @@ export class DingTalkLinkService implements OnApplicationBootstrap, OnModuleDest
     return at - now;
   }
 
-  /** A message, handed to the inbox; resolves when it may be acknowledged. */
-  async deliver(target: Target, data: unknown): Promise<void> {
+  /** A message or a click, handed to the inbox; resolves when it may be acknowledged. */
+  async deliver(target: Target, what: 'message' | 'click', data: unknown): Promise<void> {
     try {
-      await this.inbox.record(target, data);
+      await (what === 'click' ? this.inbox.recordClick(target, data) : this.inbox.record(target, data));
     } catch (error) {
-      this.logger.warn(`dingtalk app ${target.clientId}: a message could not be stored and is left unacknowledged: ${(error as Error).message}`);
+      this.logger.warn(`dingtalk app ${target.clientId}: a ${what} could not be stored and is left unacknowledged: ${(error as Error).message}`);
       throw error;
     }
   }

@@ -51,7 +51,8 @@ Merging the queues would mean reworking a Feishu integration in production to sa
 
 `PushService` reaches Feishu from 26 `channels()` call sites, mostly through two helpers. Its seam for a second bot is made in S4,
 when the second implementation exists to shape it. It takes neutral alerts ("approval raised", "alert", "reconcile"), not
-Feishu's card spec, and each transport finds its own target. Housekeeping alerts are not sent to DingTalk.
+Feishu's card spec, and each transport finds its own target (`push/chat-transport.ts`). Housekeeping alerts are not sent to DingTalk.
+The DingTalk transport only writes `dingtalk_outbox` rows (`dingtalk-alerts.ts`), so an alert is sent, limited and retried as a reply is.
 
 ### 3.2 Connection
 
@@ -75,7 +76,10 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 `dingtalk_message`, `dingtalk_thread`, `dingtalk_outbox`. Groups add `dingtalk_chat_route`.
 
 - Messages are unique on `(app_id, data.msgId)`. A card click carries an `eventId` that stays the same when it is pushed again.
-  It is undocumented, so safety does not rest on it: a decision applies only while the approval is still pending.
+  It is undocumented, so safety does not rest on it: a decision applies only while the approval is still pending. The inbox keys a
+  click on a hash of all it delivered, the `eventId` included.
+- An approval's card is a `dingtalk_outbox` row too, unique on `(app_id, approval_id)`; the row's id is the card's `outTrackId`. The
+  row stays open until the card was drawn with its approval's outcome.
 - `dingtalk_message` keeps the id each send returned: `processQueryKey` for a message, `carrierId` for a card (§5).
 - Store first, then acknowledge. A chat's messages are processed one at a time, in the order they came.
 - **Decide, then do.** What a message comes to is written on its inbox row before it is carried out, and each effect has a key
@@ -94,6 +98,12 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
   `corpId` must equal the bound `senderCorpId` too. Cards are sent with forwarding off.
 - The approval is found by the callback's `outTrackId`. Two copies of a card share it (F10), and both then settle the same approval.
 - Only Allow once / Deny on tool approvals. Everything else opens Orbit. Approval is never taken from typed text.
+- Two switches, both off by default: "Send alerts to DingTalk", and "Answer approvals in DingTalk", without which a card has no buttons.
+- One card per approval, not one per stretch as in Feishu, so a click can mean no other approval. Every card has Open in Orbit.
+- A call too long to show whole (4,000 characters) has no buttons: nobody should allow what they cannot see. The call is plain text,
+  because Markdown written by the agent could hide part of it.
+- An approval settled anywhere, on the card or in Orbit, is drawn on its card. The outbox finds it in the approval itself, so nothing
+  has to report it, and an update that failed is sent again under the same `outUpdateId`.
 - **S0 tied JSON card clicks to a person, so approvals live on the card.** Should DingTalk stop naming the clicker, approvals
   become a link to Orbit (D4). Template cards are not the fallback: each owner would have to import, publish and re-publish one,
   and the public shared templates belong to third parties, who could change what an approval says.
@@ -139,7 +149,9 @@ quoted message are used, never its text.
 
 ## 6. Sending
 
-- One message per finished turn, no progress messages. Alerts are off by default. A card approval costs two calls.
+- One message per finished turn, no progress messages. A session spoken to in the chat sends its reply there, and no "finished" alert
+  beside it. Alerts are off by default. A card approval costs two calls.
+- An alert is sent once and never edited. The same thing announced twice within 2 minutes, by two apiservers for example, is one message.
 - **Over quota:** recognised from the send error or an inbound 20001, shown on the settings page, and probed occasionally rather than
   locked until next month. Orbit and phone notifications remain the dependable route for approvals. An old card's buttons may still
   show; clicking one finds the approval already settled.
