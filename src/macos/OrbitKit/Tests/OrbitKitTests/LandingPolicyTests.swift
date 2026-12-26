@@ -101,6 +101,8 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertNil(InlineLandingCopy.sandboxDetail(LandingStepSandbox()))
         XCTAssertEqual(InlineLandingCopy.sandboxHelp(LandingStepSandbox()), "Runs in a fresh Orbit sandbox (default image).")
         XCTAssertEqual(InlineLandingCopy.sandboxDetail(LandingStepSandbox(cpu: 0.5)), "0.5 CPU")
+        XCTAssertEqual(InlineLandingCopy.sandboxDetail(LandingStepSandbox(kind: "macos")), "macOS")
+        XCTAssertEqual(InlineLandingCopy.sandboxHelp(LandingStepSandbox(kind: "windows")), "Runs in a fresh Orbit sandbox: Windows")
 
         let host = try JSONDecoder().decode(LandingPlanStepSpec.self, from: Data("""
         {"kind":"SHELL","name":"Typecheck","command":"npm run typecheck"}

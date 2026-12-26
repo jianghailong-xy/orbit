@@ -10,7 +10,7 @@ import { progressRefusal } from './integration-job-relay';
  * `POST /runner/integration-jobs/:jobId/sandbox`.
  *
  * THE RUNNER ASKS, THE SERVER DECIDES. The claim is fenced as a progress report is: this runner, `RUNNING`, the exact
- * (leaseOwner, claimGeneration). The image and the size are read from the step row, never from the request, so the
+ * (leaseOwner, claimGeneration). The kind, the image and the size are read from the step row, never from the request, so the
  * runner cannot widen what the sealed plan asked for. The sandbox is made by no session and runs for none.
  *
  * ONE SANDBOX PER CLAIM. A takeover (J-T3), a re-hand-out (J-T3a) or a drain release (J-T11) is a new claim generation
@@ -84,6 +84,7 @@ export async function landingStepSandboxForClaim(
     stepId: step.id,
     stepName: step.name,
     claimGeneration: generation,
+    ...(spec.sandbox.kind ? { kind: spec.sandbox.kind } : {}),
     ...(spec.sandbox.image ? { image: spec.sandbox.image } : {}),
     ...(typeof spec.sandbox.cpu === 'number' ? { cpu: spec.sandbox.cpu } : {}),
     ttlMinutes: LANDING_STEP_SANDBOX_TTL_MINUTES,

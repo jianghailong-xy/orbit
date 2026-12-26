@@ -8,7 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { ManagedSandbox, ManagedSandboxEvent, ManagedSandboxKind, Prisma } from '@prisma/client';
-import { PermissionMode, toUuid } from '@orbit/shared';
+import { PermissionMode, type ShellStepSandboxKind, toUuid } from '@orbit/shared';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 
 import { PrismaService } from '../prisma/prisma.service';
@@ -484,6 +484,7 @@ export class SandboxControl {
     stepId: string;
     stepName: string;
     claimGeneration: string;
+    kind?: ShellStepSandboxKind;
     image?: string;
     cpu?: number;
     ttlMinutes: number;
@@ -496,6 +497,7 @@ export class SandboxControl {
       runsForSessionId: null,
       createdByRunnerId: input.runnerId,
       purpose: landingShellStepSandboxPurpose(input.stepId, input.claimGeneration, input.stepName),
+      ...(input.kind ? { kind: input.kind === 'macos' ? 'MACOS' as const : 'WINDOWS' as const } : {}),
       ...(input.image ? { imageRef: input.image } : {}),
       cpuMillis: toMillis(input.cpu),
       ttlMinutes: input.ttlMinutes,
