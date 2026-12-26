@@ -909,6 +909,7 @@ export interface MessageParams {
   "settings.previewOpenFailed": undefined;
   "settings.previewOpenTryAgain": undefined;
   "settings.sandboxesTypesHeader": undefined;
+  "settings.sandboxesShowAllTypes": undefined;
   "settings.sandboxesOsLinuxName": undefined;
   "settings.sandboxesOsLinuxUse": undefined;
   "settings.sandboxesOsWindowsName": undefined;
@@ -932,10 +933,13 @@ export interface MessageParams {
   "settings.sandboxesDaySandboxes": { count: number };
   "settings.sandboxesRunningAndPending": undefined;
   "settings.sandboxesEmptyRunning": undefined;
+  "settings.sandboxesTypeEmptyRunning": { type: string };
   "settings.sandboxesLoading": undefined;
   "settings.sandboxesHistory": undefined;
   "settings.sandboxesAllSandboxes": undefined;
+  "settings.sandboxesTypeAll": { type: string };
   "settings.sandboxesEmptyHistory": undefined;
+  "settings.sandboxesTypeEmptyHistory": { type: string };
   "settings.sandboxesCouldNotLoad": undefined;
   "settings.sandboxesShowMore": undefined;
   "settings.sandboxesShowingOf": { shown: string; total: string };
