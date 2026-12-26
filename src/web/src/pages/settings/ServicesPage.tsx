@@ -33,9 +33,9 @@ import { DailyChart, ShareBar } from './SandboxUsageCharts';
 const QUERY_KEY = 'services';
 const ENABLE_TITLE = 'Enable hosted services';
 const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
-const ACTIVE_POLL_STATES = new Set<ServiceState>(['PROVISIONING', 'BUILDING', 'DEPLOYING', 'STOPPING', 'DELETING']);
+const ACTIVE_POLL_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'STOPPING', 'QUEUED']);
 const RUNNING_STATES = new Set<ServiceState>(['RUNNING']);
-const LIVE_LOG_STATES = new Set<ServiceState>(['PROVISIONING', 'BUILDING', 'DEPLOYING', 'RUNNING', 'CRASH_LOOP']);
+const LIVE_LOG_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'RUNNING', 'CRASH_LOOP']);
 
 export type ServiceBadgeTone = 'healthy' | 'deploying' | 'warning' | 'danger' | 'stopped';
 
@@ -44,9 +44,10 @@ export function serviceStateInfo(state: ServiceState): { label: string; tone: Se
     case 'RUNNING':
       return { label: 'Healthy', tone: 'healthy' };
     case 'PROVISIONING':
-    case 'BUILDING':
     case 'DEPLOYING':
       return { label: 'Deploying', tone: 'deploying' };
+    case 'QUEUED':
+      return { label: 'Queued', tone: 'deploying' };
     case 'AWAITING_SECRETS':
       return { label: 'Awaiting secrets', tone: 'warning' };
     case 'CRASH_LOOP':
@@ -54,9 +55,9 @@ export function serviceStateInfo(state: ServiceState): { label: string; tone: Se
       return { label: state === 'FAILED' ? 'Failed' : 'Crash loop', tone: 'danger' };
     case 'STOPPED':
     case 'STOPPING':
-    case 'DELETING':
     case 'DELETED':
-      return { label: state === 'DELETING' ? 'Deleting' : 'Stopped', tone: 'stopped' };
+    default:
+      return { label: 'Stopped', tone: 'stopped' };
   }
 }
 
@@ -404,9 +405,9 @@ function ServiceDetailDrawer({
   if (!service) return null;
 
   const canStart = ['STOPPED', 'FAILED', 'CRASH_LOOP', 'AWAITING_SECRETS'].includes(service.state);
-  const canStop = ['RUNNING', 'DEPLOYING', 'PROVISIONING', 'BUILDING', 'CRASH_LOOP'].includes(service.state);
+  const canStop = ['RUNNING', 'DEPLOYING', 'PROVISIONING', 'QUEUED', 'CRASH_LOOP'].includes(service.state);
   const canRestart = ['RUNNING', 'DEPLOYING', 'CRASH_LOOP'].includes(service.state);
-  const isBusy = action.isPending || ['STOPPING', 'DELETING'].includes(service.state);
+  const isBusy = action.isPending || service.state === 'STOPPING';
   const isPublic = service.visibility === 'public';
 
   const handleAddSecret = (event: FormEvent) => {

@@ -595,17 +595,16 @@ export const revokeAdminPreview = (id: string): Promise<{ id: string; revoked: t
   });
 
 export type ServiceState =
-  | 'PROVISIONING'
-  | 'BUILDING'
-  | 'DEPLOYING'
   | 'AWAITING_SECRETS'
+  | 'PROVISIONING'
+  | 'DEPLOYING'
   | 'RUNNING'
-  | 'CRASH_LOOP'
-  | 'STOPPED'
   | 'STOPPING'
-  | 'DELETING'
-  | 'DELETED'
-  | 'FAILED';
+  | 'STOPPED'
+  | 'CRASH_LOOP'
+  | 'QUEUED'
+  | 'FAILED'
+  | 'DELETED';
 
 export interface ServiceSecretStatus {
   name: string;
@@ -629,7 +628,7 @@ export interface ServiceView {
   visibility: 'owner' | 'public';
   publicUntil: string | null;
   pendingPublicApproval: boolean;
-  sourceKind: 'SANDBOX_PROMOTE' | 'OCI_IMAGE';
+  sourceKind: 'SANDBOX' | 'IMAGE';
   sourceSandboxId: string | null;
   imageRef: string | null;
   imageDigest: string | null;

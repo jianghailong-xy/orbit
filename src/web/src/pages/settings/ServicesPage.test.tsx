@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ServiceView } from '../../api';
+import type { ServiceState, ServiceView } from '../../api';
 import type { SandboxUsageView } from '@orbit/shared';
 import payloads from '../../test/servicePayloads.json';
 
@@ -38,7 +38,7 @@ const {
   putServiceSecret,
   deleteServiceSecret,
 } = await import('../../api');
-const { ServicesSettingsPage } = await import('./ServicesPage');
+const { ServicesSettingsPage, serviceStateInfo } = await import('./ServicesPage');
 
 let services: ServiceView[] = [];
 let preferences = { servicesEnabled: true };
@@ -148,6 +148,22 @@ describe('Settings → Services', () => {
     expect(text).toContain('Awaiting secrets');
     expect(text).toContain('Crash loop');
     expect(text).toContain('Stopped');
+  });
+
+  it('describes QUEUED and falls back for a state this client does not know', () => {
+    expect(serviceStateInfo('QUEUED')).toEqual({ label: 'Queued', tone: 'deploying' });
+    expect(serviceStateInfo('SOMETHING_NEW' as ServiceState)).toEqual({ label: 'Stopped', tone: 'stopped' });
+  });
+
+  it('renders a QUEUED service and lets it be stopped from the drawer', async () => {
+    services = [{ ...services[0], state: 'QUEUED' }];
+    await open(services[0].id);
+    const badge = container!.querySelector('.service-state-badge[data-service-state="QUEUED"]');
+    expect(badge?.textContent).toBe('Queued');
+    const stopBtn = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
+      (b) => b.textContent?.trim() === 'Stop',
+    )!;
+    expect(stopBtn.disabled).toBe(false);
   });
 
   it('asks before turning off servicesEnabled and saves on confirm', async () => {
