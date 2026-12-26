@@ -1,0 +1,186 @@
+diff --git a/src/web/src/components/settings/Settings.css b/src/web/src/components/settings/Settings.css
+index da14c687f8..506a789486 100644
+--- a/src/web/src/components/settings/Settings.css
++++ b/src/web/src/components/settings/Settings.css
+@@ -1493,6 +1493,20 @@
+   background: var(--bg-raised);
+   text-align: center;
+ }
++button.sandbox-type {
++  width: 100%;
++  height: 100%;
++  font: inherit;
++  cursor: pointer;
++}
++button.sandbox-type:hover {
++  background: var(--bg-hover);
++}
++button.sandbox-type[aria-pressed='true'] {
++  border-color: var(--brand);
++  background: var(--brand-tint);
++  box-shadow: inset 0 0 0 1px var(--brand);
++}
+ .sandbox-type .anticon {
+   margin-bottom: 6px;
+   font-size: 26px;
+@@ -1507,6 +1521,12 @@
+   font-size: 12px;
+   color: var(--text-2);
+ }
++/* Four tiles in a row leave no room for what each is for. */
++@media (max-width: 600px) {
++  .sandbox-type-use {
++    display: none;
++  }
++}
+ .sandbox-hero {
+   padding: 20px 0 18px;
+ }
+diff --git a/src/web/src/pages/settings/SandboxesPage.tsx b/src/web/src/pages/settings/SandboxesPage.tsx
+index cb7324c0ce..baa5f047b6 100644
+--- a/src/web/src/pages/settings/SandboxesPage.tsx
++++ b/src/web/src/pages/settings/SandboxesPage.tsx
+@@ -109,6 +109,7 @@ export function SandboxesSettingsPage() {
+   const [asking, setAsking] = useState(false);
+   const [askingPreviews, setAskingPreviews] = useState(false);
+   const [troubleOpen, setTroubleOpen] = useState(false);
++  const [picked, setPicked] = useState<string | null>(null);
+   const [monthsBack, setMonthsBack] = useState(0);
+   const enabled = prefs.sandboxesEnabled ?? true;
+   const previewsAvailable = me?.previewsAvailable === true;
+@@ -160,7 +161,8 @@ export function SandboxesSettingsPage() {
+     historyPages.data?.pages.length,
+   ]);
+ 
+-  const activeRows = activeList.data?.items ?? [];
++  const allActive = activeList.data?.items ?? [];
++  const activeRows = picked ? allActive.filter((row) => row.kind === picked) : allActive;
+   const historyRows = (() => {
+     const seen = new Set<string>();
+     const out: AccountSandboxView[] = [];
+@@ -168,21 +170,23 @@ export function SandboxesSettingsPage() {
+       for (const row of page.items) {
+         if (seen.has(row.id)) continue;
+         seen.add(row.id);
+-        out.push(row);
++        if (!picked || row.kind === picked) out.push(row);
+       }
+     }
+     return out;
+   })();
+-  const totalCount = historyPages.data?.pages[0]?.total ?? activeList.data?.total ?? 0;
++  const totalCount = picked ? (historyPages.data ? historyRows.length : ((usage.data as any)?.countByKind?.[picked] ?? 0)) : (historyPages.data?.pages[0]?.total ?? activeList.data?.total ?? 0);
+ 
+   // The types this server has turned on; none from an apiserver that does not say.
+   const kinds = (usage.data?.kinds ?? []).filter((kind) => SANDBOX_OS[kind]);
++  const pickedName = picked ? t(SANDBOX_OS[picked]!.name) : null;
++  const shownUsage = picked ? { ...usage.data!, months: ((usage.data as any).byKind[picked] ?? []) as NonNullable<typeof usage.data>['months'] } : usage.data;
+   const current = usage.data?.months[0];
+   const isCurrentMonth = monthsBack === 0;
+   const viewedMonth = current ? shiftMonth(current.month, -monthsBack) : null;
+-  const viewedData = viewedMonth ? usage.data?.months.find((m) => m.month === viewedMonth) : undefined;
++  const viewedData = viewedMonth ? shownUsage?.months.find((m) => m.month === viewedMonth) : undefined;
+   const viewedDays = viewedMonth
+-    ? (viewedData?.days ?? (usage.data?.days ?? []).filter((d) => d.day.startsWith(viewedMonth)))
++    ? (viewedData?.days ?? (picked ? [] : (usage.data?.days ?? []).filter((d) => d.day.startsWith(viewedMonth))))
+     : [];
+ 
+   const handleHeroTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+@@ -211,7 +215,7 @@ export function SandboxesSettingsPage() {
+     onError: (error: Error) => toast.error(error.message),
+   });
+ 
+-  const stopping = stoppedByTurningOff(activeRows);
++  const stopping = stoppedByTurningOff(allActive);
+   const question = turnOffQuestion(
+     stopping.length,
+     stopping.filter((row) => row.kind === 'ANDROID').length,
+@@ -237,20 +241,6 @@ export function SandboxesSettingsPage() {
+     <div className="settings-page sandboxes-page">
+       <SettingsHeader title={t('settings.pageSandboxes')} description={t('settings.sandboxesPageDescription')} />
+ 
+-      {kinds.length > 0 && (
+-        <SettingsSection title={t('settings.sandboxesTypesHeader')}>
+-          <ul className="sandbox-types">
+-            {kinds.map((kind) => (
+-              <li key={kind} className="sandbox-type" data-kind={kind}>
+-                <SandboxOsIcon kind={kind} />
+-                <span className="sandbox-type-name">{t(SANDBOX_OS[kind]!.name)}</span>
+-                <span className="sandbox-type-use">{t(SANDBOX_OS[kind]!.use)}</span>
+-              </li>
+-            ))}
+-          </ul>
+-        </SettingsSection>
+-      )}
+-
+       {/* Then the switch, in a card of its own: whether agents may use sandboxes at all (board 05). */}
+       <SettingsCard>
+         <SettingsRow
+@@ -288,6 +278,25 @@ export function SandboxesSettingsPage() {
+         )}
+       </SettingsCard>
+ 
++      {kinds.length > 0 && (
++        <SettingsSection
++          title={t('settings.sandboxesTypesHeader')}
++          action={picked ? <Button size="small" onClick={() => setPicked(null)}>Show all types</Button> : null}
++        >
++          <ul className="sandbox-types">
++            {kinds.map((kind) => (
++              <li key={kind}>
++                <button type="button" className="sandbox-type" data-kind={kind} aria-pressed={picked === kind} onClick={() => setPicked((now) => (now === kind ? null : kind))}>
++                  <SandboxOsIcon kind={kind} />
++                  <span className="sandbox-type-name">{t(SANDBOX_OS[kind]!.name)}</span>
++                  <span className="sandbox-type-use">{t(SANDBOX_OS[kind]!.use)}</span>
++                </button>
++              </li>
++            ))}
++          </ul>
++        </SettingsSection>
++      )}
++
+       <SettingsCard>
+         <div
+           className="sandbox-hero"
+@@ -297,6 +306,7 @@ export function SandboxesSettingsPage() {
+         >
+           <div className="sandbox-hero-header">
+             <div className="sandbox-hero-label">
++              {pickedName && `${pickedName} · `}
+               {viewedMonth
+                 ? isCurrentMonth
+                   ? t('settings.sandboxesMonthSoFar', { month: monthLabel(viewedMonth, locale) })
+@@ -352,7 +362,7 @@ export function SandboxesSettingsPage() {
+         <SettingsCard>
+           {active.length === 0 ? (
+             <div className="settings-row settings-empty">
+-              {activeList.isFetched ? t('settings.sandboxesEmptyRunning') : t('settings.sandboxesLoading')}
++              {pickedName ? `No ${pickedName} sandbox is running or starting.` : activeList.isFetched ? t('settings.sandboxesEmptyRunning') : t('settings.sandboxesLoading')}
+             </div>
+           ) : (
+             active.map(({ row, coreHours }) => (
+@@ -397,7 +407,7 @@ export function SandboxesSettingsPage() {
+         />
+       )}
+ 
+-      {previewsAvailable && (
++      {previewsAvailable && (!picked || picked === 'LINUX') && (
+         <ActivePreviewsSection
+           rows={activeRows}
+           loaded={activeList.isFetched}
+@@ -412,13 +422,13 @@ export function SandboxesSettingsPage() {
+         <SettingsCard>
+           {totalCount === 0 ? (
+             <div className="settings-row settings-empty">
+-              {activeList.isFetched ? t('settings.sandboxesEmptyHistory') : t('settings.sandboxesLoading')}
++              {pickedName ? `No ${pickedName} sandbox yet.` : activeList.isFetched ? t('settings.sandboxesEmptyHistory') : t('settings.sandboxesLoading')}
+             </div>
+           ) : (
+             <>
+               <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={troubleOpen} onClick={() => setTroubleOpen((o) => !o)}>
+                 <RightOutlined className="sandbox-fold-chevron" data-open={troubleOpen || undefined} />
+-                <span>{t('settings.sandboxesAllSandboxes')}</span>
++                <span>{pickedName ? `All ${pickedName} sandboxes` : t('settings.sandboxesAllSandboxes')}</span>
+                 <span className="sandbox-fold-count">{totalCount}</span>
+               </button>
+               {troubleOpen && (

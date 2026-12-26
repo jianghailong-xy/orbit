@@ -625,3 +625,106 @@ func TestSessionMoveIsDeclaredInTheRunnerHandshake(t *testing.T) {
 	}
 	t.Errorf("runner capabilities %q do not declare session-move/v1", declared)
 }
+
+// Moved to a workspace on another runner and back, the session finds the conversation it left here before it went, under
+// the same id. The turns it had on the other runner are only in Orbit's record, so it is rebuilt from there, whether it
+// returns to the directory it left or to another of this runner's.
+func TestSessionMoveBackFromAnotherRunnerRebuildsTheConversation(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		otherDir bool
+	}{
+		{"to the workspace it left", false},
+		{"to another workspace here", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ORBIT_HOME", t.TempDir())
+			configDir := t.TempDir()
+			t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+			firstDir := t.TempDir()
+			backDir := firstDir
+			if tc.otherDir {
+				backDir = t.TempDir()
+			}
+
+			// The first stay on A.
+			first := moveJob()
+			scratch := runDir(first.SessionID)
+			if err := os.MkdirAll(scratch, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeSessionMeta(scratch, first, firstDir)
+			left, _ := claudeTranscriptPathIn(configDir, firstDir, first.SessionUUID)
+			putFile(t, left, moveTranscript(t, first.SessionUUID, firstDir, "rename the widget", "renamed it"), time.Now().Add(-time.Hour))
+
+			// Then turns on B, which only Orbit's record has.
+			failing := true
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if failing {
+					http.Error(w, "down", http.StatusBadGateway)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(StoredEventsResponse{Events: []StoredEvent{
+					ev(1, evUser, map[string]interface{}{"text": "rename the widget"}),
+					ev(2, evAssistant, map[string]interface{}{"text": "renamed it"}),
+					ev(3, evUser, map[string]interface{}{"text": "said on runner B"}),
+					ev(4, evAssistant, map[string]interface{}{"text": "answered on runner B"}),
+				}})
+			}))
+			t.Cleanup(api.Close)
+
+			// Back on A: the claim, as the control plane sends it.
+			job := moveJob()
+			if err := json.Unmarshal([]byte(`{"resume":true,"maxSeq":4,"ranElsewhere":true}`), job); err != nil {
+				t.Fatal(err)
+			}
+			path, _ := claudeTranscriptPathIn(configDir, backDir, job.SessionUUID)
+			ensure := func() string {
+				t.Helper()
+				if !ensureClaudeTranscript(context.Background(), NewTransport(api.URL, "runner-token"), job, backDir, noEmit) {
+					t.Fatal("nothing to resume")
+				}
+				data, _ := os.ReadFile(path)
+				return string(data)
+			}
+			noteConversationRanElsewhere(job)
+			writeSessionMeta(scratch, job, backDir)
+			// While Orbit's record cannot be read, the old conversation is still not resumed, nor by a claim that
+			// follows, which no longer says where the session ran.
+			for range 2 {
+				if got := ensure(); got != "" {
+					t.Fatalf("without the record, the conversation left here before is resumed:\n%s", got)
+				}
+				job = claimedSessionFromReclaim(ReclaimSession{SessionID: job.SessionID, SessionUUID: job.SessionUUID,
+					Provider: providerClaude, Branch: job.Branch, MaxSeq: 5})
+				noteConversationRanElsewhere(job)
+			}
+			failing = false
+			got := ensure()
+			for _, want := range []string{"rename the widget", "said on runner B", "answered on runner B",
+				"the working directory of this session has changed. It is now " + backDir, "in the previous workspace"} {
+				if strings.Count(got, want) != 1 {
+					t.Errorf("the resumed conversation says %q %d times, want once:\n%s", want, strings.Count(got, want), got)
+				}
+			}
+
+			// Continued here, it is this runner's: a respawn keeps it.
+			continued := string(moveTranscript(t, job.SessionUUID, backDir, "said on runner B", "answered on runner B", "continued on A"))
+			putFile(t, path, []byte(continued), time.Now())
+			if got := ensure(); got != continued {
+				t.Fatalf("a respawn replaced the conversation continued here:\n%s", got)
+			}
+		})
+	}
+}
+
+// The reclaim a restarted runner starts the session from says it too.
+func TestReclaimCarriesThatTheConversationRanElsewhere(t *testing.T) {
+	var row ReclaimSession
+	if err := json.Unmarshal([]byte(`{"ranElsewhere":true}`), &row); err != nil {
+		t.Fatal(err)
+	}
+	if !claimedSessionFromReclaim(row).RanElsewhere {
+		t.Fatal("the reclaimed job does not say the conversation ran elsewhere")
+	}
+}
