@@ -28,6 +28,8 @@ type fakeDriver struct {
 	instance  string        // what a restored guest's agent answers
 	skew      time.Duration // of the guest's clock
 	silent    bool          // the agent does not answer
+	asking    int           // status calls that have not returned
+	mostAsked int           // the most of them at once
 	dies      *Failure      // the VM ends as soon as it starts
 	network   []wire.Check  // answers in order; the last one stays
 	asked     []string      // the targets of each check-network
@@ -126,6 +128,10 @@ func (d *fakeDriver) Exec(ctx context.Context, name string, args []string, stdio
 		return 1, nil
 	default:
 	}
+	if args[0] == "status" {
+		d.set(func() { d.asking++; d.mostAsked = max(d.mostAsked, d.asking) })
+		defer d.set(func() { d.asking-- })
+	}
 	if silent || args[0] == "attach" { // attach stands for a call that lasts
 		<-ctx.Done()
 		return 0, context.Cause(ctx)
@@ -209,6 +215,7 @@ func newTestHost(t *testing.T) *testHost {
 	h := &testHost{d: newFake(), free: 100}
 	h.Host = NewHost(h.d, "macos26-dev", Clean{Name: "clean", Instance: "baked"}, "/", log.New(&h.log, "", 0))
 	h.BootTimeout, h.HeartbeatEvery, h.MinFreeBytes = 300*time.Millisecond, 20*time.Millisecond, 10
+	h.AnswerLimit, h.SilenceLimit = 100*time.Millisecond, 400*time.Millisecond
 	h.NetworkTimeout, h.NetworkEvery = 300*time.Millisecond, 10*time.Millisecond
 	h.Network = wire.NetworkCheck{Blocked: []string{"10.0.0.1:22"}, BlockedUDP: []string{"10.0.0.1:53"}, PublicHost: "example.com"}
 	h.ConsoleLocked = func(context.Context) (bool, error) {
@@ -429,18 +436,59 @@ func TestWatchdog(t *testing.T) {
 		}
 		h.d.left(t)
 	})
-	t.Run("two missed heartbeats are none", func(t *testing.T) {
+	t.Run("the disk fills while a status hangs", func(t *testing.T) {
+		h := newTestHost(t)
+		h.AnswerLimit, h.SilenceLimit = time.Hour, time.Hour
+		m := h.create(t)
+		h.d.set(func() { h.d.silent = true })
+		time.Sleep(60 * time.Millisecond)
+		h.set(func() { h.free = 9 })
+		if s := wait(t, m); s.Failure == nil || s.Failure.Reason != DiskFull {
+			t.Fatalf("state %+v", s)
+		}
+		h.d.left(t)
+	})
+	t.Run("a silence within the limit is none", func(t *testing.T) {
+		h := newTestHost(t)
+		h.SilenceLimit = 2 * time.Second
+		m := h.create(t)
+		for i := 0; i < 2; i++ {
+			h.d.set(func() { h.d.silent = true })
+			time.Sleep(400 * time.Millisecond) // several statuses run into their limit
+			before := m.State()
+			h.d.set(func() { h.d.silent = false })
+			time.Sleep(300 * time.Millisecond)
+			if s := m.State(); !s.Ready || !s.LastProbeAt.After(before.LastProbeAt) {
+				t.Fatalf("state %+v, failure %v", s, s.Failure)
+			}
+		}
+		h.d.set(func() {
+			if h.d.mostAsked != 1 {
+				t.Errorf("%d statuses at once", h.d.mostAsked)
+			}
+		})
+		if !strings.Contains(h.log.String(), "of silence") {
+			t.Errorf("the silence is not logged: %s", h.log.String())
+		}
+	})
+	t.Run("a silent guest is given up in time", func(t *testing.T) {
 		h := newTestHost(t)
 		m := h.create(t)
-		for i := 0; i < 3; i++ {
-			h.d.set(func() { h.d.silent = true })
-			time.Sleep(35 * time.Millisecond)
-			h.d.set(func() { h.d.silent = false })
-			time.Sleep(60 * time.Millisecond)
+		h.d.set(func() { h.d.silent = true })
+		s := wait(t, m)
+		if silence := time.Since(s.LastProbeAt); silence < h.SilenceLimit || silence > h.SilenceLimit+time.Second {
+			t.Errorf("given up after %s", silence)
 		}
-		if s := m.State(); !s.Ready {
-			t.Fatalf("state %+v, failure %v", s, s.Failure)
+		if s.Failure == nil || !strings.Contains(s.Failure.Message, "has not answered for 0 s: context deadline exceeded") {
+			t.Errorf("failure %v", s.Failure)
 		}
+		time.Sleep(50 * time.Millisecond) // the last one ends with the watch
+		h.d.set(func() {
+			if h.d.asking != 0 {
+				t.Errorf("%d statuses outlived the machine", h.d.asking)
+			}
+		})
+		h.d.left(t)
 	})
 }
 

@@ -937,6 +937,10 @@ in `~/orbit-macvm/prod` of the user `long`, and answers 10.66.0.4 alone. What th
   `could not create image from display`, and goes on failing: the guest has lost its main display. Commands are not affected.
   `orbit sandbox reset` cleared it in the one sandbox where it was tried, and discards the checkout and what was installed. Running `screencapture` as a sandbox command is no way
   out, since macOS allows it only to what Tart's agent starts. The fix needs a new guest image.
+- **A guest that has really hung holds the slot for up to 65 s,** and its teardown comes on top. The channel asks the guest agent for its status one call at a time, each
+  with 20 s to answer, and gives the guest up at the first 5 s beat after 60 s without an answer. The sandbox is then `LOST` with `AGENT_OFFLINE`. The limit is that long because a
+  heavy build can keep a healthy guest from answering for 10 s and more. A VM that ends is noticed at once, and a disk at its floor within 5 s. The channel's log names every silence of more than
+  15 s that ended with an answer (`of silence`).
 - **`--seed checkout` needs runner 0.2.4-beta.32 or later** on the session's own machine (the fix is `6a53f91a6d`). With an older one the sandbox runs without the checkout and says `/Users/orbit/work is not empty`,
   because of a file that the image has there. There, remove `/Users/orbit/work/.metadata_never_index` and copy the files in with `orbit sandbox cp`.
 

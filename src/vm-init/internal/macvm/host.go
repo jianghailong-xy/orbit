@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	heartbeatMiss  = 3
 	maxSkew        = 2 * time.Second
 	maxAnswer      = 256 << 10
 	callLimit      = 30 * time.Second
@@ -45,7 +44,9 @@ type Host struct {
 	BootTimeout    time.Duration     // from the VM's start to the agent's answer
 	NetworkTimeout time.Duration     // of the network's proof, the wait for the network included
 	NetworkEvery   time.Duration     // the pause before the guest tries its network again
-	HeartbeatEvery time.Duration     // and the disk's check
+	HeartbeatEvery time.Duration     // the watchdog's beat: the disk's check, and a status if none is out
+	AnswerLimit    time.Duration     // of one heartbeat's status
+	SilenceLimit   time.Duration     // since the last answer; the beat after it gives the guest up
 	MinFreeBytes   uint64            // the host keeps at least this much disk free
 	Network        wire.NetworkCheck // what a guest must and must not reach
 	Log            *log.Logger
@@ -57,7 +58,8 @@ type Host struct {
 // NewHost has the plan's limits; the caller sets MinFreeBytes and Network for its Mac.
 func NewHost(d VmDriver, profile string, clean Clean, bundles string, logger *log.Logger) *Host {
 	return &Host{Driver: d, Profile: profile, Clean: clean, BootTimeout: time.Minute, NetworkTimeout: 20 * time.Second,
-		NetworkEvery: 500 * time.Millisecond, HeartbeatEvery: 5 * time.Second, Log: logger,
+		NetworkEvery: 500 * time.Millisecond, HeartbeatEvery: 5 * time.Second,
+		AnswerLimit: 20 * time.Second, SilenceLimit: time.Minute, Log: logger,
 		ConsoleLocked: ConsoleIsLocked, FreeBytes: func() (uint64, error) { return freeBytes(bundles) }}
 }
 
