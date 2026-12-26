@@ -101,7 +101,9 @@ function AdminNav() {
   const github = useQuery(githubAppQuery());
   const modelTiers = useQuery(modelTiersQuery());
   // Sandboxes is a page only where the server has them (GET /users/me `sandboxesAvailable`).
-  const sandboxes = useQuery(meQuery()).data?.sandboxesAvailable === true;
+  const me = useQuery(meQuery()).data;
+  const sandboxes = me?.sandboxesAvailable === true;
+  const services = me?.servicesAvailable === true;
   const googleOn = google.data
     ? google.data.enabled && google.data.clientId !== '' && google.data.hasSecret && !google.data.secretUnreadable
     : undefined;
@@ -132,6 +134,7 @@ function AdminNav() {
             trailing={modelTiers.data ? <span className="settings-nav-meta">{modelTiers.data.rows.length}</span> : undefined}
           />
           {sandboxes && <NavRow to="/admin/sandboxes" icon={<CloudServerOutlined />} label={t('admin.navSandboxes')} />}
+          {services && <NavRow to="/admin/services" icon={<CloudServerOutlined />} label={t('admin.navServices')} />}
           <NavRow to="/admin/help-feedback" icon={<QuestionCircleOutlined />} label={t('admin.navHelpFeedback')} />
         </NavGroup>
         <NavGroup title={t('admin.navGroupIntegrations')}>

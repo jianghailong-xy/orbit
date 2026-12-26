@@ -6165,10 +6165,22 @@ export interface SandboxCoreHours {
  * account's total, each sandbox's share, and that month's UTC days with any usage. `sandboxes` is each sandbox's total
  * over all its runs; top-level `days` duplicates the current month's UTC days for backwards compatibility.
  */
+export interface ServiceCoreHours {
+  serviceId: string;
+  coreHours: number;
+}
+
 export interface SandboxUsageView {
   asOf: string;
-  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; days?: SandboxDayUsage[] }>;
+  months: Array<{
+    month: string;
+    coreHours: number;
+    sandboxes: SandboxCoreHours[];
+    services?: ServiceCoreHours[];
+    days?: SandboxDayUsage[];
+  }>;
   sandboxes: SandboxCoreHours[];
+  services?: ServiceCoreHours[];
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
   /** The types of sandbox this server has turned on; absent from an older apiserver and from the administrator's read. */
@@ -6191,6 +6203,7 @@ export interface SandboxDayUsage {
   day: string;
   coreHours: number;
   sandboxes: number;
+  services?: number;
 }
 
 /** A deployment that never set "Largest sandbox (CPU cores)" has this one, in cores. */
@@ -6223,6 +6236,37 @@ export interface AdminPublicPreviewView {
   host: string;
   port: number;
   publicUntil: string;
+  userId: string;
+  ownerEmail: string;
+}
+
+/**
+ * Admin → Services (`GET` and `PUT /api/admin/services`, docs/cloud-services-design.md §6), an administrator's only.
+ * `largestCpu` is the most CPU one service may ask for, in cores (steps of 0.25); `maxServicesPerAccount` is the
+ * per-account cap. Null on either is no limit beyond the namespace's ResourceQuota.
+ */
+export interface ServiceAdminSettings {
+  largestCpu: number | null;
+  maxServicesPerAccount: number | null;
+  memoryGiBPerCore: number;
+  diskGiBPerCore: number;
+  publicPreviews: boolean;
+}
+
+/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, or both. */
+export interface ServiceAdminChange {
+  largestCpu?: number | null;
+  maxServicesPerAccount?: number | null;
+}
+
+/** One active public hosted service route as Admin → Services lists it (`GET /admin/services/routes`). */
+export interface AdminPublicServiceRouteView {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  host: string;
+  port: number;
+  publicUntil: string | null;
   userId: string;
   ownerEmail: string;
 }

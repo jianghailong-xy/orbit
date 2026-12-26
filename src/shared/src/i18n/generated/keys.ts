@@ -457,6 +457,7 @@ export interface MessageParams {
   "settings.pageSecrets": undefined;
   "settings.pageStorage": undefined;
   "settings.pageSandboxes": undefined;
+  "settings.pageServices": undefined;
   "settings.pageFeishu": undefined;
   "settings.pageGithub": undefined;
   "settings.pageApiKeys": undefined;
@@ -654,6 +655,7 @@ export interface MessageParams {
   "settings.sharedLinksKindProject": undefined;
   "settings.sharedLinksKindWiki": undefined;
   "settings.sharedLinksKindPreview": undefined;
+  "settings.sharedLinksKindService": undefined;
   "settings.sharedLinksPreviewCannotReshare": undefined;
   "settings.sharedLinksPausedDetail": undefined;
   "settings.sharedLinksTurnedOffCount": { count: number };
@@ -13208,6 +13210,7 @@ export interface MessageParams {
   "admin.navEmail": undefined;
   "admin.navModelTiers": undefined;
   "admin.navSandboxes": undefined;
+  "admin.navServices": undefined;
   "admin.navHelpFeedback": undefined;
   "admin.navFeishuBots": undefined;
   "admin.navGithubApp": undefined;

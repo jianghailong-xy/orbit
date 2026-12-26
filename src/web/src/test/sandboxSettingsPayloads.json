@@ -16,6 +16,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "previewsAvailable": false,
+    "servicesAvailable": false,
     "changedBy": {},
     "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
@@ -531,6 +532,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "previewsAvailable": false,
+    "servicesAvailable": false,
     "changedBy": {},
     "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
@@ -1094,6 +1096,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "previewsAvailable": false,
+    "servicesAvailable": false,
     "changedBy": {},
     "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
