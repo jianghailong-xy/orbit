@@ -188,8 +188,8 @@ func TestExecStreamsAndExitCode(t *testing.T) {
 	if e := finish(t, r.open("command=tar-out&command=/x")); len(e.stdout) != 0 || e.status["status"] != "Success" {
 		t.Errorf("tar-out without a stdout: %d bytes, %v", len(e.stdout), e.status)
 	}
-	if e := finish(t, r.open(argv("screenshot"))); string(e.stdout) != "\x89PNG" || e.status["status"] != "Success" {
-		t.Errorf("screenshot: %q, %v", e.stdout, e.status)
+	if e := finish(t, r.open(argv("screenshot"))); string(e.stdout) != "\x89PNG" || string(e.stderr) != "it may be incomplete" || e.status["status"] != "Success" {
+		t.Errorf("screenshot: %q, stderr %q, %v", e.stdout, e.stderr, e.status)
 	}
 	if e := finish(t, r.open(argv("kill", strings.Repeat("ab", 8)))); e.status["reason"] != "InternalError" || e.status["code"] != 500.0 {
 		t.Errorf("a call that was lost: %v", e.status)

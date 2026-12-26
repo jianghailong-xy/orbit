@@ -23,7 +23,7 @@ func TestScreenshotReportsCaptureError(t *testing.T) {
 	t.Cleanup(func() { screenCapturePath = old })
 
 	var out, errw bytes.Buffer
-	code := screenshot(&out, &errw)
+	code := screenshot(filepath.Join(t.TempDir(), "redrawing"), &out, &errw)
 	if code != ctl.ExitRefused || !strings.Contains(errw.String(), "could not create image from display") ||
 		!strings.Contains(errw.String(), "exit status 1") {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out.String(), errw.String())
