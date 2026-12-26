@@ -684,6 +684,34 @@ region, and the sum over the process's regions is about 4.4 GiB, so the counter 
 - **Two sandboxes need two clean states**, one for each slot (M1c above). The disk estimate counts both.
 - **Still to prove on the production Mac:** two suites at once, and one `swift test` through production (M10).
 
+### M10 results: production on the owner's Mac (2026-12-26, one VM)
+
+The channel runs on 10.66.0.5 for production, with image `186d4f63`, one slot, 4 GiB. The limits that follow from this Mac are in [sandbox operations](sandbox-operations.md#productions-mac-and-its-limits).
+
+**Some clean states wake without a network.** The first two creates that failed (`GUEST_CHECK_FAILED`, "network is unreachable") did so on a Mac with a load of 24 to 405, but load was not the cause. The same check, on a calm Mac (load 1.5 to 3.1):
+
+| Clean state | Restores | Old check failed | Guest when its agent first answers | HTTPS works |
+| --- | --- | --- | --- | --- |
+| Production's first bake (`bgj_5852e513358a`, `bgj_a4bb6485d819`) | 7 | 7 | No address and no route on `en0` (sampled in 3) | 2.2–2.9 s after the agent |
+| The lab's `orbit-35l8-clean` (`bgj_a4bb6485d819`) | 3 | 0 | Address and route there | At once |
+| Production's first bake, new check (`bgj_2643dc8daa9b`) | 4 | 0 | As in the first row | The check waited 2.2–3.2 s |
+
+- **The old check gave up after 0.2 to 0.4 s,** because both of its tries fail at once without a route. Its second try also left out the private targets, which had "passed" for lack of a network. The new one (`0f12531bd0`) tries the public targets for up to 20 s,
+  and only one call with the private and the public targets together makes a guest ready.
+- **The network filter is not the cause.** Both states ran under the same build of it.
+- **The clock goes with it.** In the states without a network it is behind by the state's age; in the lab's it was within 14 ms. `set-time` corrected it to within 40 ms, and it was within 0.5 s about 9 s later.
+- **Open question: why two bakes of one image wake differently.** A second bake, on a calm Mac, wakes without a network too. It was not looked into further.
+
+**20 creates in a row through the production channel** (`bgj_783634490bb1`, load 1.4 at the start, 2.7 at the end): 20 of 20 succeeded, in 9.7 / 10.7 / 11.3 s (least, median, most). All 20 waited for the network, 1.6 to 3.6 s after the agent's answer, and passed with all 19 blocked endpoints in the deciding call.
+In the last one, M9b's matrix reached 0 of 31 private targets, and all three public sites answered 200.
+
+**`screencapture` failed in 5 of those 20**, the failure left open above, now with a state to it: `CGMainDisplayID()` is 0 while display 1 is online, active and awake. `screencapture` without `-D` takes the main display. It does not heal by itself, and one `reset` cleared it in the guest that was kept (`bgj_18cdd1d25d3a`).
+Load is not needed. `screencapture -D 1` works when Tart's agent starts it, as it starts `ctl`, so the agent can be fixed that way in a next image. As a sandbox command `screencapture` never works, with or without `-D 1`, in good guests too.
+
+**The first production sandbox** (`7gc5sGjCE3RUE67uqSr4N0`) was running 9.2 s after it was asked for. **Its checkout was not copied in:** the runner of the session (v0.2.4-beta.30) lacks `6a53f91a6d`, the fix for the Spotlight marker that M9a found, and so does v0.2.4-beta.31. The files of the
+session's sparse checkout were then copied in by hand with `orbit sandbox cp`, and `swift test` of OrbitKit ran through `bg_run {sandbox}` (`bgj_00626fdc408e`): 7,313 tests, 5 skipped, 0 failures, exit 0; build 91 s, tests 62 s.
+Meanwhile the Mac had a load of at most 4.1, at least 24.1 GiB free (25.6 at the start), an unchanged 2.6 GiB of swap and at least 58% of its memory free, with 6.5 GiB resident in the VM's processes. The guest used 7 MiB of swap at the end.
+
 ## 6. Decisions for the owner
 
 | # | Question | Recommendation |

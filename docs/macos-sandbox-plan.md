@@ -147,14 +147,14 @@ and 0 of the private targets connect.
 | M7 | Runner CLI, `bg_run`, seed, copy, MCP schema and guide | M6 | `bg_run {sandbox}` runs `swift build` on a seeded checkout | M |
 | M8 | Clients: mock board, then web, macOS, iOS, Android rows | M6 (board can start at M0) | Owner's OK on the board; shots against web | M |
 | M9 | Lab acceptance on 10.66.0.5: the W§9 list for macOS, plus console-lock refusal and recovery | M7, M8 | Every check with evidence | M |
-| M10 | Production host: a dedicated Mac on the mesh, channel enabled in the profile, canary green | M9, hardware | One real `swift test` of `src/macos/OrbitKit` through `bg_run {sandbox}` in production | M |
+| M10 | Production host: the owner's current Mac for now (§9 M2), channel enabled in the profile, canary green | M9 | One real `swift test` of `src/macos/OrbitKit` through `bg_run {sandbox}` in production | M |
 
 ## 9. Decisions for the owner
 
 | # | Question | Recommendation |
 | --- | --- | --- |
 | M1 | Lab host | 10.66.0.5, VMs on its internal SSD, one at a time (research §6 M1). |
-| M2 | Production host | A dedicated Mac: M4, ≥ 32 GB, ≥ 512 GB, automatic login, screen never locks, FileVault off, no personal files. |
+| M2 | Production host | **Decided 2026-12-26: go live on the owner's current Mac first** (10.66.0.5, M4, 16 GiB, their desktop). It runs one sandbox at a time with 4 GiB, and none while it is locked, off, or below 15 GiB free ([limits](sandbox-operations.md#productions-mac-and-its-limits)). The recommendation stands for later: a dedicated Mac, M4, ≥ 32 GB, ≥ 512 GB, automatic login, screen never locks, FileVault off, no personal files; [how to move](sandbox-operations.md#productions-mac-and-its-limits). |
 | M3 | VM layer | **Decided 2026-12-12: wrap Tart/Lume.** Tart driver for v1 (proven); Lume evaluated in M1 and required before any other account gets macOS (licence, §1). Code-Hex/vz (MIT Go binding) stays the fallback if neither covers `VmDriver`. |
 | M4 | Accounts | Owner-only, as Windows O1. |
 | M5 | Lifetime | Ephemeral, restored from a per-Mac `clean` state (§2). |
