@@ -69,6 +69,7 @@ struct ComposerBandFold: ViewModifier {
 @available(iOS 26.0, *)
 struct FoldedBandBar: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     /// Whether it draws its own capsule of glass: only under Reduce Motion. Otherwise its glass is the
     /// composer card's, shrunk to it (`ConsoleView.bandGlass`), and the pill is only what it says.
@@ -108,7 +109,7 @@ struct FoldedBandBar: View {
                 case .marks:
                     marks(tasks: tasks, branch: branch)
                 case .placeholder:
-                    Text(console.replyContext?.placeholder ?? FoldedBand.placeholder)
+                    Text(console.replyContext?.placeholder ?? l10n.t(OrbitL10n.Sessions.composerMessagePlaceholder))
                         .font(.orbitLabel)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
@@ -120,7 +121,7 @@ struct FoldedBandBar: View {
         }
         .buttonStyle(.plain)
         .modifier(PillGlass(draws: drawsGlass))
-        .accessibilityLabel("Show the composer")
+        .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptBandShow))
         .accessibilityValue(spoken(draft: draft, turnActive: turnActive, tasks: tasks, branch: branch))
     }
 
@@ -140,7 +141,7 @@ struct FoldedBandBar: View {
                 mark("terminal", processes)
             }
             if let tasks {
-                let part = FoldedBand.tasks(tasks)
+                let part = FoldedBand.tasks(tasks, l10n: l10n)
                 mark("checkmark.square", part.text, tint: part.failed ? .red : nil)
             }
             if let agents {
@@ -155,7 +156,7 @@ struct FoldedBandBar: View {
                     Text(words).font(.orbitLabel.weight(.semibold)).foregroundStyle(.green)
                         .truncationMode(.tail)
                 case .merging:
-                    Text(FoldedBand.merging).font(.orbitLabel).foregroundStyle(.secondary)
+                    Text(l10n.t(OrbitL10n.Sessions.transcriptBandMerging)).font(.orbitLabel).foregroundStyle(.secondary)
                 case .changes(let added, let deleted):
                     // The branch bar's own count (`WorktreeBar.statView`). Not fixed: the pill's last
                     // give, cut at its tail only when even the pill's narrow margins can't hold the row.
@@ -188,7 +189,7 @@ struct FoldedBandBar: View {
         FoldedBand.processes(console.state.background,
                              clearedAt: BackgroundRowRule.clearedAt(items: console.state.items,
                                                                     lastAgentTurnStartedAt: console.state.agentTurnStartedAt),
-                             sessionLive: console.isLive)
+                             sessionLive: console.isLive, l10n: l10n)
     }
 
     /// The Agents line's own reading (`AgentsBandRow`).
@@ -224,7 +225,7 @@ struct FoldedBandBar: View {
                                  mergeTarget: d.mergeTarget, targets: d.mergeTargets ?? [],
                                  diverged: (d.worktreeBranch.map { !$0.isEmpty && $0 != tracked }) ?? false,
                                  recovering: d.mergeRecovery != nil && d.mergeRecoverySupported == true,
-                                 added: added, deleted: deleted)
+                                 added: added, deleted: deleted, l10n: l10n)
     }
 
     /// A card the band shows now and then, about the message being sent — the managed runner's
@@ -240,26 +241,29 @@ struct FoldedBandBar: View {
         guard let d = console.worktree.detail else { return false }
         return d.mergeRecovery != nil
             || WorktreeBarLogic.failureMessage(mergeStatus: d.mergeStatus, mergeError: d.mergeError,
-                                               commitStatus: d.commitStatus, commitError: d.commitError) != nil
+                                               commitStatus: d.commitStatus, commitError: d.commitError, l10n: l10n) != nil
     }
 
     /// What VoiceOver reads for the bar: the draft, then each card's count.
     private func spoken(draft: String?, turnActive: Bool, tasks: SessionTaskCard?,
                         branch: FoldedBand.Branch?) -> String {
-        var parts = [draft ?? "Empty"]
-        if turnActive { parts.append("Working") }
-        if needsAttention { parts.append("Needs attention") }
-        if let watching { parts.append("Watching: \(watching)") }
-        if let processes { parts.append("Background processes: \(processes)") }
-        if let tasks { parts.append("\(SessionCreatedTasksCopy.title): \(FoldedBand.tasks(tasks).text)") }
-        if let agents { parts.append("Agents: \(agents.capsule)") }
+        func counted(_ key: String, _ count: String) -> String { l10n.t(key, ["count": .text(count)]) }
+        var parts = [draft ?? l10n.t(OrbitL10n.Sessions.transcriptBandEmpty)]
+        if turnActive { parts.append(l10n.t(OrbitL10n.Sessions.transcriptAgentWorking)) }
+        if needsAttention { parts.append(l10n.t(OrbitL10n.Sessions.transcriptBandAttention)) }
+        if let watching { parts.append(counted(OrbitL10n.Sessions.transcriptBandWatching, "\(watching)")) }
+        if let processes { parts.append(counted(OrbitL10n.Sessions.transcriptBandProcesses, processes)) }
+        if let tasks { parts.append(counted(OrbitL10n.Sessions.transcriptBandTasks, FoldedBand.tasks(tasks, l10n: l10n).text)) }
+        if let agents { parts.append(l10n.t(OrbitL10n.Sessions.subagentSpoken, ["band": .text(agents.capsule)])) }
         switch branch {
         case .landed(let words): parts.append(words)
-        case .merging: parts.append(FoldedBand.merging)
-        case .changes(let added, let deleted): parts.append("\(added) lines added, \(deleted) removed")
+        case .merging: parts.append(l10n.t(OrbitL10n.Sessions.transcriptBandMerging))
+        case .changes(let added, let deleted):
+            parts.append(l10n.t(OrbitL10n.Sessions.transcriptBandLines,
+                                ["added": .text("\(added)"), "deleted": .text("\(deleted)")]))
         case nil: break
         }
-        return parts.joined(separator: ", ")
+        return parts.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator))
     }
 }
 

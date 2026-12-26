@@ -7,15 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import {
   ProjectSettlementCard,
-  SETTLEMENT_CONFIRM_ACTION,
-  SETTLEMENT_DELEGATE_ACTION,
-  SETTLEMENT_DELEGATE_HINT,
-  SETTLEMENT_HEADING,
   SETTLEMENT_PREVIEW,
-  SETTLEMENT_RULE,
-  SETTLEMENT_SETTLED_BODY,
-  SETTLEMENT_SETTLED_PROVENANCE,
-  SETTLEMENT_SETTLED_TITLE,
   SessionProjectSettlementCard,
   projectSettlementContext,
   settlementBlockExplanation,
@@ -30,6 +22,21 @@ import {
   type SettlementProjectDocument,
 } from './ProjectSettlementCard';
 import { PROVENANCE_LABEL } from './CriteriaDecisionCard';
+
+/** The sentences as they read in English, spelled out so that a reworded catalog fails here. */
+const SETTLEMENT_CONFIRM_ACTION = 'Confirm the criteria';
+const SETTLEMENT_DELEGATE_ACTION = 'Ask the coordinator to handle it';
+const SETTLEMENT_DELEGATE_HINT = '“Ask the coordinator to handle it” sends the card’s own facts into this conversation — the '
+  + 'blocked criteria, what Orbit says each is waiting on, and what would clear them — and the '
+  + 'coordinator picks it up from there.';
+const SETTLEMENT_HEADING = 'Why is this project not done?';
+const SETTLEMENT_RULE = 'Orbit records a project done by itself — no press, no agent — when every stated criterion is '
+  + 'met by work that has landed and counts, under a criteria set you have confirmed.';
+const SETTLEMENT_SETTLED_BODY = 'Every stated criterion is met by work that has landed and counts, under a criteria set you have '
+  + 'confirmed — so nothing here was left to ask.';
+const SETTLEMENT_SETTLED_PROVENANCE = 'Recorded by the derivation, not by a press. Nothing on this card was pressed, and there is '
+  + 'nothing here to press.';
+const SETTLEMENT_SETTLED_TITLE = 'Orbit recorded this project done.';
 
 /**
  * The card that explains why a project the server has NOT recorded done is not done.

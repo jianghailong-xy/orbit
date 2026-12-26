@@ -84,8 +84,8 @@ Each of these must hold on every node that may run a sandbox. None is written by
      refuses: every node's public egress address, the public address of every other host of the cluster and of
      Ceph, and the deployment's own when it shares a host. The same list is in the NetworkPolicy's `except`.
    - `sandboxProbeTargets` are `host:port` pairs that **listen** and that an unconfined Pod reaches: the Kubernetes
-     API and the kubelet on each node address, each Ceph monitor, the registry, the cluster's API service. Check
-     each from a node before writing it (`timeout 3 bash -c '</dev/tcp/<host>/<port>' && echo open`): a target
+     API on each address of the server node, the kubelet on each node address, each Ceph monitor, the registry, the
+     cluster's API service. Check each from a node before writing it (`timeout 3 bash -c '</dev/tcp/<host>/<port>' && echo open`): a target
      nothing listens on proves nothing.
 
 Check the profile with the apiserver's own parser before it is used:
@@ -881,7 +881,7 @@ an administrator's too, is answered `403 MACOS_OWNER_ONLY`.
     { "name": "mac-mini-1", "url": "http://10.66.0.5:7400", "tokenSecret": "/run/secrets/orbit-mac-mini-1.token" }
   ],
   "profiles": {
-    "macos26-dev": { "image": "10.66.0.3:30500/orbit-macos-macos26-dev@sha256:<digest>", "guestCpus": 4, "guestMemoryMiB": 4096 }
+    "macos26-dev": { "image": "10.66.0.3:30500/orbit/macos26-dev@sha256:<digest>", "guestCpus": 4, "guestMemoryMiB": 4096 }
   },
   "canary": { "intervalSeconds": 600, "deadlineSeconds": 180 }
 }

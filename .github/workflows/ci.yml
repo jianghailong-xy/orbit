@@ -72,6 +72,8 @@ jobs:
         run: npm run prisma:generate
       - name: Build workspaces
         run: npm run build
+      - name: Check generated i18n catalogs
+        run: node scripts/gen-i18n.mjs --check
       - name: Test shared
         run: npm test -w @orbit/shared
       # This step does NOT collect `*.pg.spec.js`, and that is the repair rather than an omission.

@@ -4060,6 +4060,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
       '2320_source_work_dir_not_git',
+      // Catalog-only widening of the same constraint with CHECKOUT_FAILED. Written as 2319, renumbered above
+      // main's 2320 when the project line synced main in.
+      '2321_checkout_failed_refusal_code',
       // 2322 records acceptance end reasons and retry state, widens the open item kind check and adds a default-false
       // session flag. It leaves legacy exit codes, the task's declaration, preserved triggers and the DONE fence intact.
       // Written as 2320, renumbered to 2322 because the help-ask project's candidates already use 2319 to 2321.
@@ -4081,6 +4084,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
       // preserved relation or DONE fence changes, and no row is written.
       '2331_session_non_live_trigger_fast_path',
+      // 2332 adds nullable `locale` columns to `client_version`, `device_token`, and `email_outbox`. Catalog only: no row
+      // is written, and no `task`, ledger table or preserved trigger/function is named.
+      '2332_client_device_email_locale',
       // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2335_attachment_image_size',
@@ -4157,6 +4163,8 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2424 adds a default-false sandbox setting, widens owner_request kind/payload checks for PUBLIC_PREVIEW, and adds
       // its partial pending index. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
       '2424_public_preview_controls',
+      // Adds nullable runner.worktree_reclaim_* columns with no judgment or ledger change.
+      '2430_runner_worktree_reclaim',
       // 2440 creates four tables keyed to dingtalk_app and adds nullable columns to dingtalk_app and
       // dingtalk_inbound_event. 2441 admits DINGTALK in three closed CHECKs: "session".opened_by, "activity".credential_kind
       // and "approval".decided_credential_kind; 2442 validates them. 2443 and 2444 replace one partial index

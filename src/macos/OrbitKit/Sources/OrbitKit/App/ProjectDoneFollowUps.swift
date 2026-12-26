@@ -188,161 +188,239 @@ public struct ConfirmCriterionBody: Encodable, Equatable, Sendable {
 
 // MARK: - the words
 
-public extension ProjectDone {
+public extension ProjectDone.Words {
     // The follow-up details (boards 02 G/I, 03 Confirm sheet and stale row).
-    static let movedOutCriterion = "Criterion {n} moved to"
-    static let movedOutUnnumbered = "A criterion moved to"
-    static let movedFrom = "Moved from"
-    static let movedByYou = "by you"
-    static let confirmSheetScreenshot = "Screenshot"
-    static let confirmSheetAttach = "Attach a screenshot"
-    static let confirmSheetDrop = "Drop an image or paste it here"
-    static let confirmSheetNotAnImage = "Attach an image: a PNG, JPEG, GIF or WebP file."
-    static let confirmSheetUploading = "Uploading…"
-    static let confirmSheetRemove = "Remove"
-    static let confirmSheetNotUploaded = "The screenshot was not uploaded"
-    static let criterionScreenshot = "Screenshot"
-    static let criterionOneScreenshot = "1 screenshot"
-    static let criterionScreenshots = "{n} screenshots"
-    static let criterionWhatChanged = "What changed"
-    static let criterionHideChanges = "Hide changes"
-    static let criterionWordingConfirmed = "Confirmed · revision {r}"
-    static let criterionWordingNow = "Now · revision {r}"
-    static let criterionWordingNotKept = "The wording confirmed then was not kept."
+    func movedOutLead(_ ordinal: Int?) -> String {
+        guard let ordinal, ordinal > 0 else { return t(OrbitL10n.Projects.criteriaMovedOutUnnumbered) }
+        return t(OrbitL10n.Projects.criteriaMovedOutCriterion, ["n": .text(String(ordinal))])
+    }
+    var movedFrom: String { t(OrbitL10n.Projects.criteriaMovedFrom) }
+    var movedByYou: String { t(OrbitL10n.Projects.criteriaMovedByYou) }
+    var confirmSheetScreenshot: String { t(OrbitL10n.Projects.confirmSheetScreenshot) }
+    var confirmSheetAttach: String { t(OrbitL10n.Projects.confirmSheetAttach) }
+    var confirmSheetDrop: String { t(OrbitL10n.Projects.confirmSheetDrop) }
+    var confirmSheetNotAnImage: String { t(OrbitL10n.Projects.confirmSheetNotAnImage) }
+    var confirmSheetUploading: String { t(OrbitL10n.Projects.confirmSheetUploading) }
+    var confirmSheetRemove: String { t(OrbitL10n.Projects.confirmSheetRemove) }
+    var confirmSheetNotUploaded: String { t(OrbitL10n.Projects.confirmSheetNotUploaded) }
+    func screenshots(_ count: Int) -> String { t(OrbitL10n.Projects.criteriaScreenshots, ["count": .number(count)]) }
+    var criterionWhatChanged: String { t(OrbitL10n.Projects.criteriaWhatChanged) }
+    var criterionHideChanges: String { t(OrbitL10n.Projects.criteriaHideChanges) }
+    func criterionWordingConfirmed(_ revision: Int) -> String {
+        t(OrbitL10n.Projects.criteriaWordingConfirmed, ["r": .text(String(revision))])
+    }
+    func criterionWordingNow(_ revision: Int) -> String {
+        t(OrbitL10n.Projects.criteriaWordingNow, ["r": .text(String(revision))])
+    }
+    var criterionWordingNotKept: String { t(OrbitL10n.Projects.criteriaWordingNotKept) }
 
     // The done card's findings, grouped by criterion with the unmet ones first (decided board ③ B–D).
-    static let standsInWayOne = "1 thing stands in the way"
-    static let standsInWay = "{n} things stand in the way"
-    static let findingsHeadingOne = "Orbit can’t prove 1 thing"
-    static let checkUnmetOpenTask = "Criterion {n} is not met — 1 task is still open"
-    static let checkUnmetOpenTasks = "Criterion {n} is not met — {m} tasks are still open"
-    static let checkUnmetNoTask = "Criterion {n} is not met — no task serves it"
-    static let checkUnmetUnconfirmed = "Criterion {n} is not met — it waits for confirmation"
-    static let checkNoBranch = "Criterion {n}: {tasks} ran without a branch, so Orbit can’t see whether their changes reached {main}. Check {main} yourself before recording it done."
-    static let checkOnProjectBranch = "Criterion {n} is on the project branch, not on {main} yet"
-    static let checkInFlight = "Criterion {n} is being landed on {main}"
-    static let checkNothingToLand = "Criterion {n} has nothing to land"
-    static let checkCodeless = "Criterion {n} has no code to land"
-    static let cardOpen = "Open"
-    static let moveToFollowUp = "Move to a follow-up…"
-    static let moveHint = "takes criterion {n} and its open tasks out of this project"
-    static let anywayKeeps = "If you record it done anyway, Orbit keeps {criteria} as the gap you accepted."
-    static let cardWaitConfirmation = "{n} wait for confirmation"
-    static let landingRanWithoutBranch = "Ran without a branch"
-    static let landingNoCodeToLand = "No code to land"
+    func standsInWay(_ count: Int) -> String { t(OrbitL10n.Projects.doneCardStandsInWay, ["count": .number(count)]) }
+    func findingsHeading(_ count: Int) -> String {
+        t(OrbitL10n.Projects.doneCardFindingsHeading, ["count": .number(count)])
+    }
+    func checkUnmetOpenTasks(_ n: Int, count: Int) -> String {
+        t(OrbitL10n.Projects.doneCheckUnmetOpenTasks, ["n": .text(String(n)), "count": .number(count)])
+    }
+    func checkUnmetNoTask(_ n: Int) -> String { t(OrbitL10n.Projects.doneCheckUnmetNoTask, ["n": .text(String(n))]) }
+    func checkUnmetUnconfirmed(_ n: Int) -> String {
+        t(OrbitL10n.Projects.doneCheckUnmetUnconfirmed, ["n": .text(String(n))])
+    }
+    func checkNoBranch(_ n: Int, tasks: String, main: String) -> String {
+        t(OrbitL10n.Projects.doneCheckNoBranch, ["n": .text(String(n)), "tasks": .text(tasks), "main": .text(main)])
+    }
+    func tasksCount(_ count: Int) -> String { t(OrbitL10n.Projects.doneCheckTasksCount, ["count": .number(count)]) }
+    func checkOnProjectBranch(_ n: Int, main: String) -> String {
+        t(OrbitL10n.Projects.doneCheckOnProjectBranch, ["n": .text(String(n)), "main": .text(main)])
+    }
+    func checkInFlight(_ n: Int, main: String) -> String {
+        t(OrbitL10n.Projects.doneCheckInFlight, ["n": .text(String(n)), "main": .text(main)])
+    }
+    func checkNothingToLand(_ n: Int) -> String { t(OrbitL10n.Projects.doneCheckNothingToLand, ["n": .text(String(n))]) }
+    func checkCodeless(_ n: Int) -> String { t(OrbitL10n.Projects.doneCheckCodeless, ["n": .text(String(n))]) }
+    var cardOpen: String { t(OrbitL10n.Projects.doneCardOpen) }
+    var moveToFollowUp: String { t(OrbitL10n.Projects.doneCardMoveToFollowUp) }
+    func moveHint(_ n: Int) -> String { t(OrbitL10n.Projects.doneCardMoveHint, ["n": .text(String(n))]) }
+    func anywayKeeps(_ criteria: String) -> String {
+        t(OrbitL10n.Projects.doneCardAnywayKeeps, ["criteria": .text(criteria)])
+    }
+    func cardWaitConfirmation(_ n: Int) -> String {
+        t(OrbitL10n.Projects.doneCardWaitConfirmation, ["n": .text(String(n))])
+    }
+    var landingRanWithoutBranch: String { t(OrbitL10n.Projects.doneLandingRanWithoutBranch) }
+    var landingNoCodeToLand: String { t(OrbitL10n.Projects.doneLandingNoCodeToLand) }
 
     // A criterion met by confirmation (board 03).
-    static let criterionMetBy = "Met by"
-    static let criterionMetByTasks = "its tasks"
-    static let criterionMetByConfirmation = "confirmation"
-    static let criterionModeTasks = "Its tasks"
-    static let criterionModeTasksHint = "Met when the work filed under it is done."
-    static let criterionModeConfirmation = "Confirmation"
-    static let criterionModeConfirmationHint = "Met when you, the coordinator or an Agent check confirms it. For facts outside the code: filings, approvals, accounts."
-    static let criterionModeNotChanged = "How this criterion is met was not changed"
-    static let criterionConfirmedByYou = "Met · confirmed by you"
-    static let criterionConfirmedByCoordinator = "Met · confirmed by the coordinator"
-    static let criterionCheckPassed = "Met · Agent check passed"
-    static let criterionCheckFailed = "Not met · Agent check failed"
-    static let criterionCheckRunning = "Checking… · Agent check running"
-    static let criterionStale = "Not met · confirmed for an earlier wording"
-    static let criterionStaleDetail = "{who} confirmed revision {r} on {date}. The wording has changed since."
-    static let criterionWaitsConfirmation = "Waits for confirmation"
-    static let criterionCheckStarted = "started {ago}"
-    static let criterionPassNote = "PASS — {note}"
-    static let criterionFailNote = "FAIL — {note}"
-    static let criterionWhoYou = "You"
-    static let criterionWhoCoordinator = "The coordinator"
-    static let criterionWhoCheck = "An Agent check"
-    static let checkItsWork = "its work"
-    static let criterionWithdraw = "Withdraw"
-    static let criterionViewRun = "View run"
-    static let criterionOpenConversation = "Open conversation"
-    static let criterionConfirm = "Confirm…"
-    static let criterionConfirmAgain = "Confirm again…"
-    static let criterionRunCheck = "Run an Agent check"
-    static let criterionRunCheckAgain = "Run the check again"
-    static let criterionActionFailed = "That did not go through"
-    static let confirmSheetTitle = "Confirm criterion {n}"
-    static let confirmSheetHowChecked = "How it’s checked:"
-    static let confirmSheetWhatChecked = "What did you check?"
-    static let confirmSheetOptional = "optional"
-    static let confirmSheetPlaceholder = "e.g. the filing number you saw, and where"
-    static let confirmSheetFootnote = "Your name and the time are kept with it. If the wording of this criterion changes, it goes back to not met until someone confirms it again."
-    static let confirmSheetConfirm = "Confirm"
-    static let confirmSheetCancel = "Cancel"
-    static let confirmSheetNotRecorded = "The confirmation was not recorded"
-    static let rowByYou = "by you"
-    static let rowByCoordinator = "by the coordinator"
-    static let rowCheckPass = "Agent check PASS"
-    static let rowCheckFailed = "Agent check failed"
-    static let rowWaits = "waits for confirmation"
-    static let rowStale = "confirmed for an earlier wording"
-    static let rowChecking = "checking…"
-    static let rowConfirmedByYou = "Confirmed by you"
-    static let rowConfirmedByCoordinator = "Confirmed by the coordinator"
-    static let rowConfirmedByCheck = "Confirmed by an Agent check"
-    static let acceptanceStandingMixed = "{n} criteria stated. {a} met by their tasks; {b} by a confirmation — from you, the coordinator, or an Agent check."
-    static let acceptanceNoteMixed = "A criterion met by its tasks is read off the work filed under it. A criterion met by confirmation says who confirmed it, when, and what they checked; it goes back to not met when its wording changes or the confirmation is withdrawn."
+    var criterionMetBy: String { t(OrbitL10n.Projects.criteriaMetBy) }
+    var criterionMetByTasks: String { t(OrbitL10n.Projects.criteriaMetByTasks) }
+    var criterionMetByConfirmation: String { t(OrbitL10n.Projects.criteriaMetByConfirmation) }
+    var criterionModeTasks: String { t(OrbitL10n.Projects.criteriaModeTasks) }
+    var criterionModeTasksHint: String { t(OrbitL10n.Projects.criteriaModeTasksHint) }
+    var criterionModeConfirmation: String { t(OrbitL10n.Projects.criteriaModeConfirmation) }
+    var criterionModeConfirmationHint: String { t(OrbitL10n.Projects.criteriaModeConfirmationHint) }
+    var criterionModeNotChanged: String { t(OrbitL10n.Projects.criteriaModeNotChanged) }
+    var criterionConfirmedByYou: String { t(OrbitL10n.Projects.criteriaConfirmedByYou) }
+    var criterionConfirmedByCoordinator: String { t(OrbitL10n.Projects.criteriaConfirmedByCoordinator) }
+    var criterionCheckPassed: String { t(OrbitL10n.Projects.criteriaCheckPassed) }
+    var criterionCheckFailed: String { t(OrbitL10n.Projects.criteriaCheckFailed) }
+    var criterionCheckRunning: String { t(OrbitL10n.Projects.criteriaCheckRunning) }
+    var criterionStale: String { t(OrbitL10n.Projects.criteriaStale) }
+    func criterionStaleDetail(who: String, revision: Int, date: String) -> String {
+        t(OrbitL10n.Projects.criteriaStaleDetail, ["who": .text(who), "r": .text(String(revision)), "date": .text(date)])
+    }
+    var criterionWaitsConfirmation: String { t(OrbitL10n.Projects.criteriaWaitsConfirmation) }
+    func criterionCheckStarted(_ ago: String) -> String { t(OrbitL10n.Projects.criteriaCheckStarted, ["ago": .text(ago)]) }
+    func criterionPassNote(_ note: String) -> String { t(OrbitL10n.Projects.criteriaPassNote, ["note": .text(note)]) }
+    func criterionFailNote(_ note: String) -> String { t(OrbitL10n.Projects.criteriaFailNote, ["note": .text(note)]) }
+    var criterionWhoYou: String { t(OrbitL10n.Projects.criteriaWhoYou) }
+    var criterionWhoCoordinator: String { t(OrbitL10n.Projects.criteriaWhoCoordinator) }
+    var criterionWhoCheck: String { t(OrbitL10n.Projects.criteriaWhoCheck) }
+    var checkItsWork: String { t(OrbitL10n.Projects.doneCheckItsWork) }
+    var criterionWithdraw: String { t(OrbitL10n.Projects.criteriaWithdraw) }
+    var criterionViewRun: String { t(OrbitL10n.Projects.criteriaViewRun) }
+    var criterionOpenConversation: String { t(OrbitL10n.Projects.criteriaOpenConversation) }
+    var criterionConfirm: String { t(OrbitL10n.Projects.criteriaConfirm) }
+    var criterionConfirmAgain: String { t(OrbitL10n.Projects.criteriaConfirmAgain) }
+    var criterionRunCheck: String { t(OrbitL10n.Projects.criteriaRunCheck) }
+    var criterionRunCheckAgain: String { t(OrbitL10n.Projects.criteriaRunCheckAgain) }
+    var criterionActionFailed: String { t(OrbitL10n.Projects.criteriaActionFailed) }
+    func confirmSheetTitle(_ n: Int) -> String { t(OrbitL10n.Projects.confirmSheetTitle, ["n": .text(String(n))]) }
+    var confirmSheetHowChecked: String { t(OrbitL10n.Projects.confirmSheetHowChecked) }
+    var confirmSheetWhatChecked: String { t(OrbitL10n.Projects.confirmSheetWhatChecked) }
+    var confirmSheetOptional: String { t(OrbitL10n.Projects.confirmSheetOptional) }
+    var confirmSheetPlaceholder: String { t(OrbitL10n.Projects.confirmSheetPlaceholder) }
+    var confirmSheetFootnote: String { t(OrbitL10n.Projects.confirmSheetFootnote) }
+    var confirmSheetConfirm: String { t(OrbitL10n.Common.confirm) }
+    var confirmSheetCancel: String { t(OrbitL10n.Common.cancel) }
+    var confirmSheetNotRecorded: String { t(OrbitL10n.Projects.confirmSheetNotRecorded) }
+    var rowMet: String { t(OrbitL10n.Projects.doneRowMet) }
+    var rowNotMet: String { t(OrbitL10n.Projects.doneRowNotMet) }
+    var rowByYou: String { t(OrbitL10n.Projects.doneRowByYou) }
+    var rowByCoordinator: String { t(OrbitL10n.Projects.doneRowByCoordinator) }
+    var rowCheckPass: String { t(OrbitL10n.Projects.doneRowCheckPass) }
+    var rowCheckFailed: String { t(OrbitL10n.Projects.doneRowCheckFailed) }
+    var rowWaits: String { t(OrbitL10n.Projects.doneRowWaits) }
+    var rowStale: String { t(OrbitL10n.Projects.doneRowStale) }
+    var rowChecking: String { t(OrbitL10n.Projects.doneRowChecking) }
+    var rowConfirmedByYou: String { t(OrbitL10n.Projects.doneRowConfirmedByYou) }
+    var rowConfirmedByCoordinator: String { t(OrbitL10n.Projects.doneRowConfirmedByCoordinator) }
+    var rowConfirmedByCheck: String { t(OrbitL10n.Projects.doneRowConfirmedByCheck) }
+    func acceptanceStanding(total: Int, confirmed: Int) -> String {
+        t(OrbitL10n.Projects.acceptStandingMixed, ["n": .text(String(total)), "a": .text(String(total - confirmed)),
+                                                   "b": .text(String(confirmed))])
+    }
+    var acceptanceNoteMixed: String { t(OrbitL10n.Projects.acceptNoteMixed) }
 
     // Move to a follow-up… (board 02 ⑥): one sheet, two steps.
-    static let moveTitle = "Move to a follow-up"
-    static let moveMoves = "Moves"
-    static let moveAndOneOpenTask = "and its 1 open task"
-    static let moveAndOpenTasks = "and its {n} open tasks"
-    static let moveStays = "Stays here: its done and cancelled tasks, as this project’s history."
-    static let moveKeeps = "This project keeps {n} criteria."
-    static let moveKeepsAllMet = "This project keeps {n} criteria, all met."
-    static let moveTo = "To"
-    static let moveNewProject = "New project"
-    static let moveExistingProject = "Existing project"
-    static let moveFollowUpTitle = "{title} · follow-up"
-    static let moveFollowUpGoal = "Follow-up of “{title}”: criterion {n}."
-    static let moveNewHint = "It starts not started, in the same workspace, with this criterion and its tasks. You start it when you’re ready."
-    static let moveSearch = "Search open projects"
-    static let moveOpenOnly = "Open projects only."
-    static let moveProjectTasks = "{n} tasks"
-    static let moveNoOpenProjects = "No other open project."
-    static let moveNext = "Next"
-    static let moveCancel = "Cancel"
-    static let moveBack = "Back"
-    static let moveConfirmTitle = "Move criterion {n} to “{project}”?"
-    static let moveConfirmThisAllMet = "This project keeps {n} criteria, all met. You can record it as done right after."
-    static let moveConfirmNew = "{project} is created, not started, and gets criterion {n} {tasks}."
-    static let moveConfirmExisting = "{project} gets criterion {n} {tasks}, after its own criteria."
-    static let moveConfirmRecord = "Both projects record the move: who moved it and when. Nothing is deleted."
-    static let moveConfirmAction = "Move criterion {n}"
-    static let moveNotMoved = "The criterion was not moved"
+    var moveTitle: String { t(OrbitL10n.Projects.criteriaMoveTitle) }
+    var moveMoves: String { t(OrbitL10n.Projects.criteriaMoveMoves) }
+    func moveTasksPhrase(_ count: Int) -> String { t(OrbitL10n.Projects.criteriaMoveOpenTasks, ["count": .number(count)]) }
+    var moveStays: String { t(OrbitL10n.Projects.criteriaMoveStays) }
+    var moveTo: String { t(OrbitL10n.Projects.criteriaMoveTo) }
+    var moveNewProject: String { t(OrbitL10n.Projects.criteriaMoveNewProject) }
+    var moveExistingProject: String { t(OrbitL10n.Projects.criteriaMoveExistingProject) }
+    var moveNewHint: String { t(OrbitL10n.Projects.criteriaMoveNewHint) }
+    var moveSearch: String { t(OrbitL10n.Projects.criteriaMoveSearch) }
+    var moveOpenOnly: String { t(OrbitL10n.Projects.criteriaMoveOpenOnly) }
+    func moveProjectTasks(_ n: Int) -> String { t(OrbitL10n.Projects.criteriaMoveProjectTasks, ["n": .text(String(n))]) }
+    var moveNoOpenProjects: String { t(OrbitL10n.Projects.criteriaMoveNoOpenProjects) }
+    var moveNext: String { t(OrbitL10n.Projects.criteriaMoveNext) }
+    var moveCancel: String { t(OrbitL10n.Common.cancel) }
+    var moveBack: String { t(OrbitL10n.Common.back) }
+    var moveConfirmRecord: String { t(OrbitL10n.Projects.criteriaMoveConfirmRecord) }
+    var moveNotMoved: String { t(OrbitL10n.Projects.criteriaMoveNotMoved) }
+}
+
+public extension ProjectDone {
+    // The English words, as the callers that draw no language and the tests read them.
+    static var movedFrom: String { en.movedFrom }
+    static var movedByYou: String { en.movedByYou }
+    static var confirmSheetScreenshot: String { en.confirmSheetScreenshot }
+    static var confirmSheetAttach: String { en.confirmSheetAttach }
+    static var confirmSheetDrop: String { en.confirmSheetDrop }
+    static var confirmSheetNotAnImage: String { en.confirmSheetNotAnImage }
+    static var confirmSheetUploading: String { en.confirmSheetUploading }
+    static var confirmSheetRemove: String { en.confirmSheetRemove }
+    static var confirmSheetNotUploaded: String { en.confirmSheetNotUploaded }
+    static var criterionWhatChanged: String { en.criterionWhatChanged }
+    static var criterionHideChanges: String { en.criterionHideChanges }
+    static var criterionWordingNotKept: String { en.criterionWordingNotKept }
+    static var cardOpen: String { en.cardOpen }
+    static var moveToFollowUp: String { en.moveToFollowUp }
+    static var landingRanWithoutBranch: String { en.landingRanWithoutBranch }
+    static var landingNoCodeToLand: String { en.landingNoCodeToLand }
+    static var criterionMetBy: String { en.criterionMetBy }
+    static var criterionMetByTasks: String { en.criterionMetByTasks }
+    static var criterionMetByConfirmation: String { en.criterionMetByConfirmation }
+    static var criterionModeTasks: String { en.criterionModeTasks }
+    static var criterionModeTasksHint: String { en.criterionModeTasksHint }
+    static var criterionModeConfirmation: String { en.criterionModeConfirmation }
+    static var criterionModeConfirmationHint: String { en.criterionModeConfirmationHint }
+    static var criterionModeNotChanged: String { en.criterionModeNotChanged }
+    static var checkItsWork: String { en.checkItsWork }
+    static var criterionWithdraw: String { en.criterionWithdraw }
+    static var criterionViewRun: String { en.criterionViewRun }
+    static var criterionOpenConversation: String { en.criterionOpenConversation }
+    static var criterionActionFailed: String { en.criterionActionFailed }
+    static var confirmSheetHowChecked: String { en.confirmSheetHowChecked }
+    static var confirmSheetWhatChecked: String { en.confirmSheetWhatChecked }
+    static var confirmSheetOptional: String { en.confirmSheetOptional }
+    static var confirmSheetPlaceholder: String { en.confirmSheetPlaceholder }
+    static var confirmSheetFootnote: String { en.confirmSheetFootnote }
+    static var confirmSheetConfirm: String { en.confirmSheetConfirm }
+    static var confirmSheetCancel: String { en.confirmSheetCancel }
+    static var confirmSheetNotRecorded: String { en.confirmSheetNotRecorded }
+    static var acceptanceNoteMixed: String { en.acceptanceNoteMixed }
+    static var moveTitle: String { en.moveTitle }
+    static var moveMoves: String { en.moveMoves }
+    static var moveStays: String { en.moveStays }
+    static var moveTo: String { en.moveTo }
+    static var moveNewProject: String { en.moveNewProject }
+    static var moveExistingProject: String { en.moveExistingProject }
+    static var moveNewHint: String { en.moveNewHint }
+    static var moveSearch: String { en.moveSearch }
+    static var moveOpenOnly: String { en.moveOpenOnly }
+    static var moveNoOpenProjects: String { en.moveNoOpenProjects }
+    static var moveNext: String { en.moveNext }
+    static var moveCancel: String { en.moveCancel }
+    static var moveBack: String { en.moveBack }
+    static var moveConfirmRecord: String { en.moveConfirmRecord }
+    static var moveNotMoved: String { en.moveNotMoved }
 }
 
 // MARK: - the derivations
 
 public extension ProjectDone {
     /// `movedOutLead` — "Criterion 4 moved to", the words before the destination's name.
-    static func movedOutLead(_ moved: CriterionMovedOut) -> String {
-        guard let ordinal = moved.ordinal, ordinal > 0 else { return movedOutUnnumbered }
-        return movedOutCriterion.replacingOccurrences(of: "{n}", with: String(ordinal))
+    static func movedOutLead(_ moved: CriterionMovedOut, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).movedOutLead(moved.ordinal)
     }
 
     /// `movedByLine` — "by you · Nov 11, 19:40" (or with the date only), the words after the name.
-    static func movedByLine(_ movedAt: String, withTime: Bool = true, timeZone: TimeZone = .current) -> String {
-        let when = withTime ? dateTime(movedAt, timeZone: timeZone) : date(movedAt, timeZone: timeZone)
-        return when.map { "\(movedByYou) · \($0)" } ?? movedByYou
+    static func movedByLine(_ movedAt: String, withTime: Bool = true, timeZone: TimeZone = .current,
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let when = withTime ? dateTime(movedAt, timeZone: timeZone, l10n: l10n)
+            : date(movedAt, timeZone: timeZone, l10n: l10n)
+        let byYou = Words(l10n).movedByYou
+        return when.map { "\(byYou) · \($0)" } ?? byYou
     }
 
     /// `screenshotCount` — "1 screenshot", "2 screenshots", or nil for none.
-    static func screenshotCount(_ count: Int) -> String? {
-        guard count > 0 else { return nil }
-        return count == 1 ? criterionOneScreenshot
-            : criterionScreenshots.replacingOccurrences(of: "{n}", with: String(count))
+    static func screenshotCount(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        count > 0 ? Words(l10n).screenshots(count) : nil
     }
 
     /// `criteriaPhrase` — "criterion 4", "criteria 3 and 4", "criteria 2, 3 and 4".
-    static func criteriaPhrase(_ ordinals: [Int]) -> String {
+    static func criteriaPhrase(_ ordinals: [Int], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard ordinals.count > 1, let last = ordinals.last else {
-            return "criterion \(ordinals.first ?? 0)"
+            return l10n.t(OrbitL10n.Projects.donePhraseOne, ["n": .text(String(ordinals.first ?? 0))])
         }
-        return "criteria \(ordinals.dropLast().map(String.init).joined(separator: ", ")) and \(last)"
+        return l10n.t(OrbitL10n.Projects.donePhraseMany,
+                      ["head": .text(listed(ordinals.dropLast(), l10n)), "last": .text(String(last))])
+    }
+
+    private static func listed(_ ordinals: ArraySlice<Int>, _ l10n: OrbitL10n) -> String {
+        ordinals.map(String.init).joined(separator: l10n.t(OrbitL10n.Sessions.ownerRequestListSeparator))
     }
 
     /// How many criteria met by confirmation are not met yet — the tally's "2 wait for confirmation".
@@ -351,8 +429,9 @@ public extension ProjectDone {
     }
 
     /// The card's tally for a subject: its counts, and what waits for a confirmation.
-    static func cardTally(_ subject: ProjectDoneSubject) -> String {
-        cardTally(subject.counts, main: subject.main, waitingConfirmation: waitingConfirmation(subject.derivedDone))
+    static func cardTally(_ subject: ProjectDoneSubject, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        cardTally(subject.counts, main: subject.main, waitingConfirmation: waitingConfirmation(subject.derivedDone),
+                  l10n: l10n)
     }
 
     /// `doneCriterionRowState`: one criterion's state on the done card's rows — met or not, then,
@@ -360,22 +439,25 @@ public extension ProjectDone {
     /// project that reads landing, where its work is. An unmet criterion is "not met" and nothing
     /// more. `warn` is the yellow gap.
     static func criterionRowState(_ criterion: ProjectDoneCriterion,
-                                  main: String = RunSettings.defaultMainBranch) -> (text: String, warn: Bool) {
-        let met = criterion.satisfied ? "met" : "not met"
+                                  main: String = RunSettings.defaultMainBranch,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> (text: String, warn: Bool) {
+        let words = Words(l10n)
+        let met = criterion.satisfied ? words.rowMet : words.rowNotMet
         if criterion.satisfiedBy == .confirmation {
             let standing = criterion.confirmation
             if criterion.satisfied {
                 let kind = standing?.current?.confirmerKind
-                let by = kind == "COORDINATOR" ? rowByCoordinator : kind == "AGENT_CHECK" ? rowCheckPass : rowByYou
+                let by = kind == "COORDINATOR" ? words.rowByCoordinator
+                    : kind == "AGENT_CHECK" ? words.rowCheckPass : words.rowByYou
                 return ("\(met) · \(by)", false)
             }
-            let why = standing?.checkRunning != nil ? rowChecking
-                : standing?.state == "CHECK_FAILED" ? rowCheckFailed
-                : standing?.state == "STALE" ? rowStale : rowWaits
+            let why = standing?.checkRunning != nil ? words.rowChecking
+                : standing?.state == "CHECK_FAILED" ? words.rowCheckFailed
+                : standing?.state == "STALE" ? words.rowStale : words.rowWaits
             return ("\(met) · \(why)", standing?.state == "STALE")
         }
         if !criterion.satisfied { return (met, false) }
-        return ("\(met) · \(landingReasonLabel(criterion.landingReason, main: main))",
+        return ("\(met) · \(landingReasonLabel(criterion.landingReason, main: main, l10n: l10n))",
                 criterion.landingReason == .noBranch
                     || criterion.landingReason == .onProjectBranch
                     || criterion.landingReason == .noReceipt)
@@ -383,12 +465,14 @@ public extension ProjectDone {
 
     /// `confirmationLine` — the line under a confirmed criterion's row: who confirmed it, when, what
     /// they said, and how many screenshots.
-    static func confirmationLine(_ view: CriterionConfirmationView?, timeZone: TimeZone = .current) -> String? {
+    static func confirmationLine(_ view: CriterionConfirmationView?, timeZone: TimeZone = .current,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let view else { return nil }
-        let who = view.confirmerKind == "COORDINATOR" ? rowConfirmedByCoordinator
-            : view.confirmerKind == "AGENT_CHECK" ? rowConfirmedByCheck : rowConfirmedByYou
-        return [who, date(view.at, timeZone: timeZone), view.note.map { "“\($0)”" },
-                screenshotCount(view.attachmentIds.count)]
+        let words = Words(l10n)
+        let who = view.confirmerKind == "COORDINATOR" ? words.rowConfirmedByCoordinator
+            : view.confirmerKind == "AGENT_CHECK" ? words.rowConfirmedByCheck : words.rowConfirmedByYou
+        return [who, date(view.at, timeZone: timeZone, l10n: l10n), view.note.map { "“\($0)”" },
+                screenshotCount(view.attachmentIds.count, l10n: l10n)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -416,21 +500,15 @@ public extension ProjectDone {
         public var blocking: [ProjectDoneFinding] { unmet + otherRefusals }
 
         /// "1 thing stands in the way", "2 things stand in the way"; nil when nothing does.
-        public var blockingHeading: String? {
-            switch blocking.count {
-            case 0: return nil
-            case 1: return ProjectDone.standsInWayOne
-            default: return ProjectDone.standsInWay.replacingOccurrences(of: "{n}", with: String(blocking.count))
-            }
+        public var blockingHeading: String? { blockingHeading(OrbitL10n(.en)) }
+        public func blockingHeading(_ l10n: OrbitL10n) -> String? {
+            blocking.isEmpty ? nil : Words(l10n).standsInWay(blocking.count)
         }
 
         /// "Orbit can’t prove 1 thing", "Orbit can’t prove 2 things"; nil when there is nothing.
-        public var warningsHeading: String? {
-            switch warnings.count {
-            case 0: return nil
-            case 1: return ProjectDone.findingsHeadingOne
-            default: return ProjectDone.findingsHeading.replacingOccurrences(of: "{n}", with: String(warnings.count))
-            }
+        public var warningsHeading: String? { warningsHeading(OrbitL10n(.en)) }
+        public func warningsHeading(_ l10n: OrbitL10n) -> String? {
+            warnings.isEmpty ? nil : Words(l10n).findingsHeading(warnings.count)
         }
 
         /// Whether any warning is ON_PROJECT_BRANCH (commits staged on project branch, not on main yet).
@@ -439,43 +517,42 @@ public extension ProjectDone {
         }
 
         /// Collapse 2+ ON_PROJECT_BRANCH warnings into one summary line while preserving other warnings.
-        public func summarizedWarningLines(main: String) -> [String] {
+        public func summarizedWarningLines(main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
             let onBranch = warnings.filter { $0.code == "DONE_CRITERION_UNLANDED" && $0.reason == .onProjectBranch }
             let others = warnings.filter { !($0.code == "DONE_CRITERION_UNLANDED" && $0.reason == .onProjectBranch) }
             var lines: [String] = []
             if onBranch.count >= 2 {
                 let ordinals = onBranch.compactMap { $0.criterion?.ordinal }.filter { $0 > 0 }
-                lines.append(
-                    ProjectDone.checkOnProjectBranchGroup
-                        .replacingOccurrences(of: "{criteria}", with: ProjectDone.criteriaRangePhrase(ordinals))
-                        .replacingOccurrences(of: "{main}", with: main)
-                )
+                lines.append(Words(l10n).checkOnProjectBranchGroup(
+                    ProjectDone.criteriaRangePhrase(ordinals, l10n: l10n), main: main))
             } else {
-                for finding in onBranch { lines.append(finding.line(main: main)) }
+                for finding in onBranch { lines.append(finding.line(main: main, l10n: l10n)) }
             }
-            for finding in others { lines.append(finding.line(main: main)) }
+            for finding in others { lines.append(finding.line(main: main, l10n: l10n)) }
             return lines
         }
 
         /// What pressing anyway keeps: the unmet criteria by number, or the gaps in general.
-        public var explanation: String {
-            unmet.isEmpty ? ProjectDone.findingsAccepted
-                : ProjectDone.anywayKeeps.replacingOccurrences(
-                    of: "{criteria}", with: ProjectDone.criteriaPhrase(unmet.map { $0.criterion?.ordinal ?? 0 }))
+        public var explanation: String { explanation(OrbitL10n(.en)) }
+        public func explanation(_ l10n: OrbitL10n) -> String {
+            let words = Words(l10n)
+            return unmet.isEmpty ? words.findingsAccepted
+                : words.anywayKeeps(ProjectDone.criteriaPhrase(unmet.map { $0.criterion?.ordinal ?? 0 }, l10n: l10n))
         }
     }
 
     /// Capitalized range phrase for grouped warnings: "Criteria 1–5", "Criteria 1 and 3".
-    static func criteriaRangePhrase(_ ordinals: [Int]) -> String {
+    static func criteriaRangePhrase(_ ordinals: [Int], l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let sorted = Array(Set(ordinals.filter { $0 > 0 })).sorted()
-        guard let first = sorted.first else { return "Criteria" }
-        if sorted.count == 1 { return "Criterion \(first)" }
+        guard let first = sorted.first, let last = sorted.last else { return l10n.t(OrbitL10n.Projects.donePhraseNone) }
+        if sorted.count == 1 { return l10n.t(OrbitL10n.Projects.donePhraseCapitalOne, ["n": .text(String(first))]) }
         let contiguous = zip(sorted, sorted.dropFirst()).allSatisfy { $0.1 == $0.0 + 1 }
-        if contiguous && sorted.count >= 3, let last = sorted.last {
-            return "Criteria \(first)–\(last)"
+        if contiguous && sorted.count >= 3 {
+            return l10n.t(OrbitL10n.Projects.donePhraseCapitalRange,
+                          ["first": .text(String(first)), "last": .text(String(last))])
         }
-        let head = sorted.dropLast().map(String.init).joined(separator: ", ")
-        return "Criteria \(head) and \(sorted.last!)"
+        return l10n.t(OrbitL10n.Projects.donePhraseCapitalMany,
+                      ["head": .text(listed(sorted.dropLast(), l10n)), "last": .text(String(last))])
     }
 
     /// Whether a finding is about a criterion met by confirmation — its line then says it waits for
@@ -486,18 +563,18 @@ public extension ProjectDone {
     }
 
     /// "takes criterion 4 and its open tasks out of this project".
-    static func moveHint(_ ordinal: Int) -> String {
-        moveHint.replacingOccurrences(of: "{n}", with: String(ordinal))
+    static func moveHint(_ ordinal: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).moveHint(ordinal)
     }
 
     /// The Confirm sheet's title: "Confirm criterion 6".
-    static func confirmSheetTitle(_ ordinal: Int) -> String {
-        confirmSheetTitle.replacingOccurrences(of: "{n}", with: String(ordinal))
+    static func confirmSheetTitle(_ ordinal: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).confirmSheetTitle(ordinal)
     }
 
     /// The press on an unmet criterion met by confirmation: Confirm again… on a stale one.
-    static func confirmLabel(_ standing: CriterionConfirmationStanding?) -> String {
-        standing?.state == "STALE" ? criterionConfirmAgain : criterionConfirm
+    static func confirmLabel(_ standing: CriterionConfirmationStanding?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        standing?.state == "STALE" ? Words(l10n).criterionConfirmAgain : Words(l10n).criterionConfirm
     }
 
     // MARK: the acceptance criteria's confirmation rows (board 03 ⑤)
@@ -523,7 +600,8 @@ public extension ProjectDone {
     }
 
     static func confirmationRow(_ standing: CriterionConfirmationStanding?, now: Date = Date(),
-                                timeZone: TimeZone = .current) -> ConfirmationRow {
+                                timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> ConfirmationRow {
+        let words = Words(l10n)
         let current = standing?.current
         let running = standing?.checkRunning
         let state = standing?.state ?? "UNCONFIRMED"
@@ -531,34 +609,30 @@ public extension ProjectDone {
         var met = false
         var note: String?
         if state == "CONFIRMED", let current {
-            sentence = current.confirmerKind == "COORDINATOR" ? criterionConfirmedByCoordinator
-                : current.confirmerKind == "AGENT_CHECK" ? criterionCheckPassed : criterionConfirmedByYou
+            sentence = current.confirmerKind == "COORDINATOR" ? words.criterionConfirmedByCoordinator
+                : current.confirmerKind == "AGENT_CHECK" ? words.criterionCheckPassed : words.criterionConfirmedByYou
             met = true
             if let said = current.note {
-                note = current.confirmerKind == "AGENT_CHECK"
-                    ? criterionPassNote.replacingOccurrences(of: "{note}", with: said) : "“\(said)”"
+                note = current.confirmerKind == "AGENT_CHECK" ? words.criterionPassNote(said) : "“\(said)”"
             }
         } else if state == "CHECK_FAILED", let current {
-            sentence = criterionCheckFailed
-            note = current.note.map { criterionFailNote.replacingOccurrences(of: "{note}", with: $0) }
+            sentence = words.criterionCheckFailed
+            note = current.note.map { words.criterionFailNote($0) }
         } else if state == "STALE", let current {
-            sentence = criterionStale
-            let who = current.confirmerKind == "OWNER" ? criterionWhoYou
-                : current.confirmerKind == "COORDINATOR" ? criterionWhoCoordinator : criterionWhoCheck
-            note = criterionStaleDetail
-                .replacingOccurrences(of: "{who}", with: who)
-                .replacingOccurrences(of: "{r}", with: String(current.revision))
-                .replacingOccurrences(of: "{date}", with: date(current.at, timeZone: timeZone) ?? "")
+            sentence = words.criterionStale
+            let who = current.confirmerKind == "OWNER" ? words.criterionWhoYou
+                : current.confirmerKind == "COORDINATOR" ? words.criterionWhoCoordinator : words.criterionWhoCheck
+            note = words.criterionStaleDetail(who: who, revision: current.revision,
+                                              date: date(current.at, timeZone: timeZone, l10n: l10n) ?? "")
         } else {
-            sentence = running != nil ? criterionCheckRunning : criterionWaitsConfirmation
+            sentence = running != nil ? words.criterionCheckRunning : words.criterionWaitsConfirmation
         }
         let shown = running != nil && state != "CONFIRMED" ? running : current
         let when: String?
         if let shown, let running, shown == running {
-            when = criterionCheckStarted.replacingOccurrences(
-                of: "{ago}", with: RelativeTime.ago(running.at, now: now) ?? "")
+            when = words.criterionCheckStarted(RelativeTime.ago(running.at, now: now).map(l10n.agoWords) ?? "")
         } else {
-            when = shown.flatMap { dateTime($0.at, timeZone: timeZone) }
+            when = shown.flatMap { dateTime($0.at, timeZone: timeZone, l10n: l10n) }
         }
         return ConfirmationRow(
             sentence: sentence, met: met, stale: state == "STALE", failed: state == "CHECK_FAILED",
@@ -570,64 +644,73 @@ public extension ProjectDone {
     }
 
     /// The press that starts an Agent check: again, after a failed one.
-    static func runCheckLabel(_ standing: CriterionConfirmationStanding?) -> String {
-        standing?.state == "CHECK_FAILED" ? criterionRunCheckAgain : criterionRunCheck
+    static func runCheckLabel(_ standing: CriterionConfirmationStanding?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        standing?.state == "CHECK_FAILED" ? Words(l10n).criterionRunCheckAgain : Words(l10n).criterionRunCheck
     }
 
     /// The acceptance criteria's standing line when some are met by confirmation.
-    static func acceptanceStanding(total: Int, confirmed: Int) -> String {
-        acceptanceStandingMixed
-            .replacingOccurrences(of: "{n}", with: String(total))
-            .replacingOccurrences(of: "{a}", with: String(total - confirmed))
-            .replacingOccurrences(of: "{b}", with: String(confirmed))
+    static func acceptanceStanding(total: Int, confirmed: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).acceptanceStanding(total: total, confirmed: confirmed)
     }
 
     /// "Met by: its tasks" — the mode menu's label.
-    static func metByLabel(_ mode: CriterionSatisfiedBy) -> String {
-        "\(criterionMetBy): \(mode == .confirmation ? criterionMetByConfirmation : criterionMetByTasks)"
+    static func metByLabel(_ mode: CriterionSatisfiedBy, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = Words(l10n)
+        return "\(words.criterionMetBy): \(mode == .confirmation ? words.criterionMetByConfirmation : words.criterionMetByTasks)"
+    }
+
+    /// "Confirmed · revision 2" / "Now · revision 3": the two sides of What changed.
+    static func criterionWordingConfirmed(_ revision: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).criterionWordingConfirmed(revision)
+    }
+    static func criterionWordingNow(_ revision: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).criterionWordingNow(revision)
     }
 
     // MARK: Move to a follow-up…
 
     /// "and its 1 open task", "and its 3 open tasks".
-    static func moveTasksPhrase(_ count: Int) -> String {
-        count == 1 ? moveAndOneOpenTask : moveAndOpenTasks.replacingOccurrences(of: "{n}", with: String(count))
+    static func moveTasksPhrase(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).moveTasksPhrase(count)
+    }
+
+    /// "12 tasks" — an existing project's row in the picker.
+    static func moveProjectTasks(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        Words(l10n).moveProjectTasks(count)
     }
 
     /// The follow-up a new project is called by default: "<title> · follow-up".
-    static func moveFollowUpTitle(_ title: String) -> String {
-        moveFollowUpTitle.replacingOccurrences(of: "{title}", with: title)
+    static func moveFollowUpTitle(_ title: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.criteriaMoveFollowUpTitle, ["title": .text(title)])
     }
 
-    static func moveFollowUpGoal(_ title: String, ordinal: Int) -> String {
-        moveFollowUpGoal.replacingOccurrences(of: "{title}", with: title)
-            .replacingOccurrences(of: "{n}", with: String(ordinal))
+    static func moveFollowUpGoal(_ title: String, ordinal: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.criteriaMoveFollowUpGoal, ["title": .text(title), "n": .text(String(ordinal))])
     }
 
     /// "This project keeps 3 criteria, all met." — under Moves; and the confirm step's own line.
-    static func moveKeepsLine(_ keeps: Int, allMet: Bool, confirming: Bool = false) -> String {
-        let template = allMet ? (confirming ? moveConfirmThisAllMet : moveKeepsAllMet) : moveKeeps
-        return template.replacingOccurrences(of: "{n}", with: String(keeps))
+    static func moveKeepsLine(_ keeps: Int, allMet: Bool, confirming: Bool = false,
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let key = allMet
+            ? (confirming ? OrbitL10n.Projects.criteriaMoveConfirmThisAllMet : OrbitL10n.Projects.criteriaMoveKeepsAllMet)
+            : OrbitL10n.Projects.criteriaMoveKeeps
+        return l10n.t(key, ["n": .text(String(keeps))])
     }
 
-    static func moveConfirmTitle(_ ordinal: Int, project: String) -> String {
-        moveConfirmTitle.replacingOccurrences(of: "{n}", with: String(ordinal))
-            .replacingOccurrences(of: "{project}", with: project)
+    static func moveConfirmTitle(_ ordinal: Int, project: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.criteriaMoveConfirmTitle, ["n": .text(String(ordinal)), "project": .text(project)])
     }
 
     /// What the destination becomes: "<project> is created, not started, and gets criterion 4 and
     /// its 1 open task."
-    static func moveConfirmDestination(_ project: String, ordinal: Int, openTasks: Int, newProject: Bool) -> String {
-        (newProject ? moveConfirmNew : moveConfirmExisting)
-            .replacingOccurrences(of: "{project}", with: project)
-            .replacingOccurrences(of: "{n}", with: String(ordinal))
-            .replacingOccurrences(of: "{tasks}", with: openTasks > 0 ? moveTasksPhrase(openTasks) : "")
-            .replacingOccurrences(of: " ,", with: ",")
-            .replacingOccurrences(of: " .", with: ".")
+    static func moveConfirmDestination(_ project: String, ordinal: Int, openTasks: Int, newProject: Bool,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(newProject ? OrbitL10n.Projects.criteriaMoveConfirmNew : OrbitL10n.Projects.criteriaMoveConfirmExisting,
+               ["project": .text(project), "n": .text(String(ordinal)), "count": .number(max(0, openTasks))])
     }
 
-    static func moveConfirmAction(_ ordinal: Int) -> String {
-        moveConfirmAction.replacingOccurrences(of: "{n}", with: String(ordinal))
+    static func moveConfirmAction(_ ordinal: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.criteriaMoveConfirmAction, ["n": .text(String(ordinal))])
     }
 }
 

@@ -6,13 +6,18 @@
  * three and the two clients are held to one set of cases: `src/shared/src/wiki-space.fixture.json`,
  * which `wikiSpace.test.ts` reads here and OrbitKit's tests read there.
  */
+import { currentTranslator, englishTranslator, type Translator } from './localeState';
 import {
   wikiProposalsToReview,
   wikiSpaceWaiting,
   type WikiSpaceRow,
 } from './wiki';
 import { wikiCount } from './wikiArticles';
-import { WIKI_NO_DOCUMENTS, wikiDocumentCount } from './wikiDocs';
+import { wikiDocumentCount } from './wikiDocs';
+
+type WikiT = Translator['t'];
+const enT: WikiT = englishTranslator.t;
+const activeT = (): WikiT => currentTranslator().t;
 
 // ── The name ────────────────────────────────────────────────────────────────────────────────────
 
@@ -134,25 +139,29 @@ export function wikiWaiting(spaces: readonly Counted[]): number {
  * Activity's first banner (mock 31 ⑤): the current space's proposals — `3 proposals to review` — and nothing of
  * another space's, which is reviewed in its own wiki (owner, 2026-12-17). Null with none waiting here.
  */
-export function wikiProposalsBanner(spaces: readonly (Counted & { id: string })[], currentId: string): string | null {
+export function wikiProposalsBanner(
+  spaces: readonly (Counted & { id: string })[],
+  currentId: string,
+  t: WikiT = activeT(),
+): string | null {
   const waiting = spaces.find((space) => space.id === currentId)?.pendingOps ?? 0;
-  return waiting > 0 ? wikiProposalsToReview(waiting) : null;
+  return waiting > 0 ? wikiProposalsToReview(waiting, t) : null;
 }
 
 /** A space as the picker lists it (mock 31 ④): its name, and what waits in it when anything does. */
-export function wikiSpaceOption(name: string, space: Counted): string {
+export function wikiSpaceOption(name: string, space: Counted, t: WikiT = activeT()): string {
   const waiting = wikiWaitingIn(space);
-  return waiting > 0 ? `${name} ${wikiSpaceWaiting(waiting)}` : name;
+  return waiting > 0 ? `${name} ${wikiSpaceWaiting(waiting, t)}` : name;
 }
 
 // ── The /wiki directory (board docs/mocks/wiki-index, Option A + Variant 1) ────────────────────
 
-export const WIKI_ALL_WIKIS = 'All wikis';
-export const WIKI_VIEW_ALL = 'View all wikis';
-export const WIKI_SEARCH_ALL_PLACEHOLDER = 'Search all wikis';
-export const WIKI_NEW_BUTTON = 'New wiki';
-export const WIKI_WAITING_SECTION = 'Waiting on you';
-export const WIKI_MAINTENANCE_OFF = 'Maintenance off';
+export const WIKI_ALL_WIKIS = enT('wiki.allWikis');
+export const WIKI_VIEW_ALL = enT('wiki.viewAllWikis');
+export const WIKI_SEARCH_ALL_PLACEHOLDER = enT('wiki.searchAllPlaceholder');
+export const WIKI_NEW_BUTTON = enT('wiki.newWikiButton');
+export const WIKI_WAITING_SECTION = enT('wiki.waitingSection');
+export const WIKI_MAINTENANCE_OFF = enT('wiki.maintenanceOff');
 
 export interface WikiDirectorySections<T> {
   waiting: T[];
@@ -196,29 +205,29 @@ export function wikiDirectorySections<
 }
 
 /** Per-wiki waiting breakdown for a directory row: `4 proposals · 1 plan · 1 chat`, or null at zero. */
-export function wikiWaitingBreakdown(space: Counted): string | null {
+export function wikiWaitingBreakdown(space: Counted, t: WikiT = activeT()): string | null {
   const parts: string[] = [];
   const proposals = space.pendingOps ?? 0;
   const plan = space.planWaiting ?? 0;
   const chat = space.chatWaiting ?? 0;
-  if (proposals > 0) parts.push(`${wikiCount(proposals)} proposal${proposals === 1 ? '' : 's'}`);
-  if (plan > 0) parts.push(`${wikiCount(plan)} plan`);
-  if (chat > 0) parts.push(`${wikiCount(chat)} chat`);
+  if (proposals > 0) parts.push(t('wiki.waitingBreakdownProposals', { count: proposals, formatted: wikiCount(proposals) }));
+  if (plan > 0) parts.push(t('wiki.waitingBreakdownPlan', { count: wikiCount(plan) }));
+  if (chat > 0) parts.push(t('wiki.waitingBreakdownChat', { count: wikiCount(chat) }));
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 /** One wiki's document progress line on the `/wiki` directory. */
-export function wikiSpaceDocsSummary(docs: WikiSpaceRow['docs']): string {
-  if (!docs || docs.total === 0) return WIKI_NO_DOCUMENTS;
-  if (docs.written >= docs.total) return wikiDocumentCount(docs.total);
-  if (docs.written === 0) return `${wikiDocumentCount(docs.total)} · Not written yet`;
-  return `${wikiCount(docs.written)} of ${wikiCount(docs.total)} written`;
+export function wikiSpaceDocsSummary(docs: WikiSpaceRow['docs'], t: WikiT = activeT()): string {
+  if (!docs || docs.total === 0) return t('wiki.noDocuments');
+  if (docs.written >= docs.total) return wikiDocumentCount(docs.total, t);
+  if (docs.written === 0) return t('wiki.docsNotWrittenYet', { docs: wikiDocumentCount(docs.total, t) });
+  return t('wiki.spaceDocsProgress', { written: wikiCount(docs.written), total: wikiCount(docs.total) });
 }
 
 /** Footer summary on the `/wiki` directory: `5 wikis · 95 documents written`. */
-export function wikiDirectorySummary(spaces: readonly Pick<WikiSpaceRow, 'docs'>[]): string {
-  const wikiPart = `${wikiCount(spaces.length)} wiki${spaces.length === 1 ? '' : 's'}`;
+export function wikiDirectorySummary(spaces: readonly Pick<WikiSpaceRow, 'docs'>[], t: WikiT = activeT()): string {
+  const wikis = t('wiki.directorySummary', { count: spaces.length, formatted: wikiCount(spaces.length) });
   const written = spaces.reduce((sum, space) => sum + (space.docs?.written ?? 0), 0);
-  if (written === 0) return wikiPart;
-  return `${wikiPart} · ${wikiCount(written)} document${written === 1 ? '' : 's'} written`;
+  if (written === 0) return wikis;
+  return t('wiki.directorySummaryWritten', { wikis, written, writtenFormatted: wikiCount(written) });
 }

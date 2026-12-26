@@ -108,42 +108,88 @@ public struct TaskStart: Sendable, Equatable, Codable {
     }
 }
 
-/// What the card says, in the web's own words: `lib/taskStartCard.ts`, which
-/// `TaskStartCopyParityTests` holds this end to.
+/// What the card says, by the web's own catalog keys (`lib/taskStartCard.ts`, `TaskStartCard.tsx`),
+/// which `TaskStartCopyParityTests` holds this end to.
 public enum TaskStartCard {
+    /// The card's words in one language; the statics below are the English ones.
+    public struct Words: Sendable {
+        private let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        /// The card's name, on its head.
+        public var header: String { l10n.t(OrbitL10n.Projects.taskStartLabel) }
+        /// The chip a run started by one of the automatic doors carries.
+        public var autoLabel: String { l10n.t(OrbitL10n.Projects.taskStartAuto) }
+        public var showDetails: String { l10n.t(OrbitL10n.Projects.taskStartShowDetails) }
+        public var hideDetails: String { l10n.t(OrbitL10n.Projects.taskStartHideDetails) }
+        public var criteriaHeading: String { l10n.t(OrbitL10n.Projects.taskStartCriteria) }
+        public var instructionsHeading: String { l10n.t(OrbitL10n.Projects.taskStartInstructions) }
+        public var showCommand: String { l10n.t(OrbitL10n.Projects.taskStartShowCommand) }
+        public var hideCommand: String { l10n.t(OrbitL10n.Common.showLess) }
+        public var openTask: String { l10n.t(OrbitL10n.Projects.taskStartOpenTask) }
+        /// The fold the brief the agent read stays behind.
+        public var rawSummary: String { l10n.t(OrbitL10n.Projects.taskStartRaw) }
+        public var undelivered: String { l10n.t(OrbitL10n.Projects.taskStartUndelivered) }
+
+        /// "Project <title>": the words before and after the project's title, which the card draws as
+        /// its link (`projects.taskStartProject`, whose `<0>` is the title).
+        public func projectRow(_ title: String) -> (before: String, after: String) {
+            var before = "", after = "", seenTitle = false
+            for segment in l10n.segments(OrbitL10n.Projects.taskStartProject, ["title": .text(title)]) {
+                switch segment {
+                case .tag: seenTitle = true
+                case .text(let text): if seenTitle { after += text } else { before += text }
+                }
+            }
+            return (before.trimmingCharacters(in: .whitespaces), after.trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
+
     /// The card's name, on its head.
-    public static let header = "Task started"
+    public static let header = en.header
     /// The chip a run started by one of the automatic doors carries.
-    public static let autoLabel = "Auto-started"
-    public static let projectLabel = "Project"
-    public static let showDetails = "Show details"
-    public static let hideDetails = "Hide details"
-    public static let criteriaHeading = "Acceptance criteria"
-    public static let instructionsHeading = "List instructions"
-    public static let showCommand = "Show full command"
-    public static let hideCommand = "Show less"
-    public static let openTask = "Open the task ↗"
+    public static let autoLabel = en.autoLabel
+    public static let projectLabel = en.projectRow("").before
+    public static let showDetails = en.showDetails
+    public static let hideDetails = en.hideDetails
+    public static let criteriaHeading = en.criteriaHeading
+    public static let instructionsHeading = en.instructionsHeading
+    public static let showCommand = en.showCommand
+    public static let hideCommand = en.hideCommand
+    public static let openTask = en.openTask
     /// The fold the brief the agent read stays behind.
-    public static let rawSummary = "What the agent was told"
-    public static let undelivered = "The session has not confirmed it received this."
+    public static let rawSummary = en.rawSummary
+    public static let undelivered = en.undelivered
+
+    /// The judgment each criterion declares, as the catalog keys the web's `TASK_START_JUDGED_BY`
+    /// names — the words the task panel's chip already uses.
+    public static let judgedByKeys: [TaskStartCriterion: String] = [
+        .executable: OrbitL10n.Sessions.approvalBatchJudgedCommand,
+        .verification: OrbitL10n.Sessions.approvalBatchJudgedCheck,
+        .evidenceJudgment: OrbitL10n.Sessions.approvalBatchJudgedEvidence,
+        .ownerConfirmed: OrbitL10n.Sessions.approvalBatchJudgedOwner,
+    ]
 
     /// The judgment the task declared, in the words the task panel's chip already uses
     /// (`TaskJudgmentCopy.completionCriterionChip`); nil when it declared none.
-    public static func judgedBy(_ card: TaskStart) -> String? {
-        card.completionCriterion.flatMap { TaskJudgmentCopy.completionCriterionChip[$0.rawValue] }
+    public static func judgedBy(_ card: TaskStart, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        card.completionCriterion.flatMap { judgedByKeys[$0] }.map { l10n.t($0) }
     }
 
     /// What the declared judgment means for this run, in one line.
-    public static func judgedHow(_ card: TaskStart) -> String? {
+    public static func judgedHow(_ card: TaskStart, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch card.completionCriterion {
         case .executable:
-            return "Runs after each turn: exit \(card.acceptanceExpectedExitCode ?? 0) → Done, else Failed."
+            return l10n.t(OrbitL10n.Projects.taskStartHowCommand,
+                          ["code": .text(String(card.acceptanceExpectedExitCode ?? 0))])
         case .ownerConfirmed:
-            return "You confirm it in Orbit once the run says it is done — or send it back."
+            return l10n.t(OrbitL10n.Projects.taskStartHowOwner)
         case .evidenceJudgment:
-            return "The run submits evidence; an independent session confirms it."
+            return l10n.t(OrbitL10n.Projects.taskStartHowEvidence)
         case .verification:
-            return "A separate verification task judges the work; this run does not settle it."
+            return l10n.t(OrbitL10n.Projects.taskStartHowVerification)
         case nil:
             return nil
         }
@@ -174,9 +220,10 @@ public enum TaskStartCard {
     }
 
     /// "Task 34TcwNgAIo6tGUiIKjqnQ · just now" — the task in the public spelling the web draws it in.
-    public static func meta(_ card: TaskStart, ts: String? = nil, now: Date = Date()) -> String {
-        var line = "Task \(PublicID.toPublic(card.taskId))"
-        if let ts, let relative = RelativeTime.format(ts, now: now) { line += " · \(relative)" }
+    public static func meta(_ card: TaskStart, ts: String? = nil, now: Date = Date(),
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var line = l10n.t(OrbitL10n.Projects.taskStartTaskId, ["id": .text(PublicID.toPublic(card.taskId))])
+        if let ts, let relative = RelativeTime.format(ts, now: now) { line += " · \(l10n.agoWords(relative))" }
         return line
     }
 

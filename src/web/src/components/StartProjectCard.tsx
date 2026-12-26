@@ -27,11 +27,6 @@ import type {
   StartProjectRequestBody,
   OwnerCardTranslation,
 } from '@orbit/shared';
-import {
-  LANDING_POLICY_SETTINGS_COPY,
-  START_ADD_LANDING_POLICY,
-  START_LANDING_POLICY_COPY,
-} from '../lib/landingPolicy';
 import { useClampHides } from '../lib/useClampHides';
 import './LandingPolicy.css';
 import { api } from '../api';
@@ -43,32 +38,7 @@ import {
 } from '../lib/queries';
 import {
   DEFAULT_MAIN_BRANCH,
-  RUN_AT_MOST,
-  RUN_DELIVERY,
-  RUN_DELIVERY_AGENT_PUSH,
-  RUN_DELIVERY_PLATFORM,
-  RUN_LINE_PROJECT_BRANCH,
-  RUN_LINE_PROJECT_BRANCH_HINT,
-  RUN_MAIN_BRANCH,
-  RUN_TASKS_LAND_ON,
-  START_COMES_TO_YOU,
-  START_COORDINATOR,
-  START_HOW_IT_RUNS,
-  START_NO_LINE,
-  START_LESS,
-  START_MORE,
-  START_NOT_RECORDED,
-  START_NOW,
-  START_OPENS_COORDINATOR,
-  START_PROJECT_ACTION,
-  START_PROJECT_TITLE,
-  START_REQUEST_GONE,
-  START_TASK_GRAPH,
-  START_VIEW_TASKS,
-  START_VIEW_DETAILS,
-  START_VIEW_DETAILS_AND_ACT,
   startPreviewSummary,
-  START_YOU,
   mainBranchRef,
   planLevels,
   planTaskLabel,
@@ -98,9 +68,6 @@ import {
   type PlanTask,
 } from '../lib/projectStart';
 import {
-  ACCEPTANCE_PROVENANCE_TITLE,
-  ACCEPTANCE_SHOW_LESS_LABEL,
-  CONFIRMATION_UNREAD_EXPLANATION,
   acceptanceReadLabel,
   type ConfirmationCriterion,
   type ConfirmationProjectDocument,
@@ -109,11 +76,11 @@ import {
 import { AppLink } from './AppLink';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, refreshCardKeys, useDecisionCardKeys } from './CardHotkey';
-import { PROVENANCE_LABEL, shortSeal } from './CriteriaDecisionCard';
+import { shortSeal } from './CriteriaDecisionCard';
 import { LazyBoundary } from './ErrorBoundary';
 import { MainBranchSelect } from './MainBranchSelect';
-import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
-import { ago } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
+import { useLocale } from '../lib/locale';
 import './ReviewCard.css';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { START_REVIEW_COMPACT_BELOW, START_REVIEW_WIDE_FROM } from '../lib/startCardSystem';
@@ -274,7 +241,7 @@ export function startBody(
     // With a main line only: the door refuses AGENT_PUSH anywhere else (409
     // DELIVERY_MODE_NEEDS_MAIN_LINE), and a card that offered no choice records none.
     ...(draft.line === 'MAIN' && draft.deliveryMode ? { deliveryMode: draft.deliveryMode } : {}),
-    // A policy the owner added on the card (`START_ADD_LANDING_POLICY`) and left blank is none.
+    // A policy the owner added on the card (`+ Add landing policy`) and left blank is none.
     ...(draft.landingPolicy && (request.settings.landingPolicy || draft.landingPolicy.policyText.trim())
       ? {
           landingPolicy: {
@@ -380,6 +347,7 @@ export function StartProjectCard({
   /** Opens the tasks this conversation created, below the card. */
   onViewTasks?: () => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const listId = useId();
   // The review is wide enough for two columns (its own width, `StartReviewSurface`): the plan's graph
   // then fills one of them.
@@ -420,17 +388,17 @@ export function StartProjectCard({
     ownerConfirmed: plan.ownerConfirmed,
     main,
     deliveryMode: agentPushes ? 'AGENT_PUSH' : 'PLATFORM',
-  });
+  }, t);
   const set = (patch: Partial<StartSettingsDraft>) => onDraft({ ...draft, ...patch });
   // The two lines the menu offers, each with what it means and, for a project branch, its name.
   const lines = [
-    { value: 'PROJECT_BRANCH' as const, label: RUN_LINE_PROJECT_BRANCH, hint: RUN_LINE_PROJECT_BRANCH_HINT, branch },
-    { value: 'MAIN' as const, label: runLineMain(main), hint: runLineMainHint(main), branch: null },
+    { value: 'PROJECT_BRANCH' as const, label: t('projects.startRunLineProjectBranch'), hint: t('projects.startRunLineProjectBranchHint'), branch },
+    { value: 'MAIN' as const, label: runLineMain(main, t), hint: runLineMainHint(main, t), branch: null },
   ];
   // The two ways the work reaches main, each with what it means (§10.5 O-L1).
   const deliveries = [
-    { value: 'PLATFORM' as const, label: RUN_DELIVERY_PLATFORM, hint: runDeliveryPlatformHint(main) },
-    { value: 'AGENT_PUSH' as const, label: RUN_DELIVERY_AGENT_PUSH, hint: runDeliveryAgentPushHint(main) },
+    { value: 'PLATFORM' as const, label: t('projects.startRunDeliveryPlatform'), hint: runDeliveryPlatformHint(main, t) },
+    { value: 'AGENT_PUSH' as const, label: t('projects.startRunDeliveryAgentPush'), hint: runDeliveryAgentPushHint(main, t) },
   ];
   const landingPolicy = draft.landingPolicy ?? null;
   const hasLandingPolicy = landingPolicy !== null;
@@ -438,20 +406,20 @@ export function StartProjectCard({
   const policyEdited = landingPolicy !== null
     && landingPolicy.policyText.trim() !== (request.settings.landingPolicy?.policyText ?? '').trim();
   const policyRowValue = landingPolicy === null || landingPolicy.policyText.trim() === ''
-    ? START_LANDING_POLICY_COPY.POLICY_NONE
+    ? t('projects.startPolicyNone')
     : policyEdited
-      ? START_LANDING_POLICY_COPY.POLICY_CUSTOM
-      : START_LANDING_POLICY_COPY.POLICY_PROPOSED;
+      ? t('projects.startPolicyCustom')
+      : t('projects.startPolicyProposed');
   const authorityOptions = [
     {
       value: 'AUTOMATIC' as const,
-      label: START_LANDING_POLICY_COPY.AUTHORITY_AUTOMATIC_VALUE,
-      hint: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_AUTOMATIC_HINT,
+      label: t('projects.startPolicyAutomatic'),
+      hint: t('projects.startPolicyAutomaticHint'),
     },
     {
       value: 'ASK_OWNER' as const,
-      label: START_LANDING_POLICY_COPY.AUTHORITY_ASK_OWNER_VALUE,
-      hint: LANDING_POLICY_SETTINGS_COPY.AUTHORITY_ASK_OWNER_HINT,
+      label: t('projects.startPolicyAskOwner'),
+      hint: t('projects.startPolicyAskOwnerHint'),
     },
   ];
   // One setting's row: its name, its current value, and the chevron a press turns.
@@ -485,13 +453,13 @@ export function StartProjectCard({
             <span className="start-card-task">
               <b>{level[0]!.label}</b>
               <span className="start-card-task-title">{planTaskRest(level[0]!.title, level[0]!.label)}</span>
-              {level[0]!.now ? <span className="start-card-pill is-now">{START_NOW}</span> : null}
-              {level[0]!.you ? <span className="start-card-pill is-you">{START_YOU}</span> : null}
+              {level[0]!.now ? <span className="start-card-pill is-now">{t('projects.startNow')}</span> : null}
+              {level[0]!.you ? <span className="start-card-pill is-you">{t('projects.startYou')}</span> : null}
             </span>
           ) : (
             <span className="start-card-task">
               <b>{level.map((task) => task.label).join(' · ')}</b>
-              <span className="start-card-parallel">{startInParallel(level.length)}</span>
+              <span className="start-card-parallel">{startInParallel(level.length, t)}</span>
             </span>
           )}
         </li>
@@ -512,19 +480,19 @@ export function StartProjectCard({
         {/* Who is asking, and in their own words: the card is the coordinator asking to begin. */}
         <div className="start-card-project">{projectTitle}</div>
         <div className="settlement-card-meta">
-          {asked ? startAskedLine(ago(askedAt, Date.now())) : startNobodyAskedLine(facts.hasCoordinator)}
+          {asked ? startAskedLine(cardAgo(askedAt, Date.now(), t), t) : startNobodyAskedLine(facts.hasCoordinator, t)}
         </div>
         </div>
         <div className="start-card-main">
         {asked && request.why ? (
           <div className="start-card-quote">
-            <div className="start-card-quote-head">{START_COORDINATOR}</div>
+            <div className="start-card-quote-head">{t('projects.startCoordinator')}</div>
             <p ref={whyText} className={whyOpen ? 'start-card-quote-text is-open' : 'start-card-quote-text'}>
               {why}
             </p>
             {whyOpen || whyHides ? (
               <button type="button" className="start-card-link" onClick={() => setWhyOpen((open) => !open)}>
-                {whyOpen ? START_LESS : START_MORE}
+                {whyOpen ? t('projects.startLess') : t('projects.startMore')}
               </button>
             ) : null}
             {translated.foot}
@@ -535,13 +503,13 @@ export function StartProjectCard({
             listed — then one row per setting: its name, its current value and a chevron.
             A press opens that setting's editor where the row is; every hint is inside an editor or a
             menu, none stands under a row (docs/design/start-card-system.md §5). */}
-        <div className="start-card-section">{START_HOW_IT_RUNS}</div>
+        <div className="start-card-section">{t('projects.startHowItRuns')}</div>
         {hasLandingPolicy && landingPolicy ? (
           <div className="start-card-settings" data-start-landing-policy="true">
             <div className="start-card-row">
               <div className="start-card-comes">
-                <div className="start-card-comes-head">{START_COMES_TO_YOU}</div>
-                <div className="start-card-hint">{START_LANDING_POLICY_COPY.COMES_TO_YOU_POLICY}</div>
+                <div className="start-card-comes-head">{t('projects.startComesToYou')}</div>
+                <div className="start-card-hint">{t('projects.startPolicyComesToYou')}</div>
                 {plan.ownerConfirmed.length > 0 ? (
                   <ul>
                     {plan.ownerConfirmed.map((task) => (
@@ -553,10 +521,10 @@ export function StartProjectCard({
                   </ul>
                 ) : null}
               </div>
-              {opensCoordinator ? <div className="start-card-opens">{START_OPENS_COORDINATOR}</div> : null}
+              {opensCoordinator ? <div className="start-card-opens">{t('projects.startOpensCoordinator')}</div> : null}
             </div>
             <div className="start-card-row">
-              {editorRow('upstream', <span>{START_LANDING_POLICY_COPY.LANDS_INTO}</span>,
+              {editorRow('upstream', <span>{t('projects.startPolicyLandsInto')}</span>,
                 <span className="main-branch-option">{main}</span>)}
               {editing === 'upstream' ? (
                 <div className="start-card-editor">
@@ -569,7 +537,7 @@ export function StartProjectCard({
                     onChange={(upstream) => set({ upstream })}
                   />
                   {lastMainBranch && main === lastMainBranch.branch ? (
-                    <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository)}</div>
+                    <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository, t)}</div>
                   ) : null}
                 </div>
               ) : null}
@@ -577,7 +545,7 @@ export function StartProjectCard({
             <div className="start-card-row">
               <Select
                 className="start-card-setting-select"
-                aria-label={START_LANDING_POLICY_COPY.INTO_BRANCH(main)}
+                aria-label={t('projects.startPolicyIntoBranch', { branch: main })}
                 value={landingPolicy.authority}
                 disabled={!editable}
                 matchTriggerWidth={false}
@@ -592,7 +560,7 @@ export function StartProjectCard({
                 renderValue={(value) => (
                   <span className="start-card-row-head">
                     {rowHead(
-                      <span>{START_LANDING_POLICY_COPY.INTO_BRANCH(main)}</span>,
+                      <span>{t('projects.startPolicyIntoBranch', { branch: main })}</span>,
                       authorityOptions.find((entry) => entry.value === value)?.label,
                     )}
                   </span>
@@ -608,31 +576,31 @@ export function StartProjectCard({
               />
             </div>
             <div className="start-card-row" data-start-policy-row="true">
-              {editorRow('policy', <span>{START_LANDING_POLICY_COPY.LANDING_POLICY}</span>, policyRowValue)}
+              {editorRow('policy', <span>{t('projects.startPolicyLabel')}</span>, policyRowValue)}
               {editing === 'policy' ? (
                 <div className="start-card-editor" data-start-policy-editor="true">
                   {effectiveWikiGuidesCount > 0 ? (
                     <div className="start-policy-editor-head">
                       <span className="start-policy-wiki-chip">
-                        {`✦ ${START_LANDING_POLICY_COPY.GROUNDED_IN_WIKI(effectiveWikiGuidesCount)}`}
+                        {t('projects.startPolicyGrounded', { count: effectiveWikiGuidesCount })}
                       </span>
                     </div>
                   ) : null}
                   <Textarea
                     value={landingPolicy.policyText}
-                    placeholder={START_LANDING_POLICY_COPY.POLICY_PLACEHOLDER}
+                    placeholder={t('projects.startPolicyPlaceholder')}
                     disabled={!editable}
-                    aria-label={START_LANDING_POLICY_COPY.LANDING_POLICY}
+                    aria-label={t('projects.startPolicyLabel')}
                     autoSize={{ minRows: 3, maxRows: 10 }}
                     onChange={(event) => set({ landingPolicy: { ...landingPolicy, policyText: event.target.value } })}
                   />
-                  <div className="start-card-hint">{START_LANDING_POLICY_COPY.POLICY_EDITOR_HINT}</div>
+                  <div className="start-card-hint">{t('projects.startPolicyEditorHint')}</div>
                 </div>
               ) : null}
             </div>
             <div className="start-card-row">
-              {editorRow('count', <span>{RUN_AT_MOST}</span>,
-                `${draft.maxConcurrentTasks ?? '—'} ${runTasksAtATime(draft.maxConcurrentTasks)}`)}
+              {editorRow('count', <span>{t('projects.startRunAtMost')}</span>,
+                `${draft.maxConcurrentTasks ?? '—'} ${runTasksAtATime(draft.maxConcurrentTasks, t)}`)}
               {editing === 'count' ? (
                 <div className="start-card-editor">
                   <span className="start-card-inline">
@@ -643,10 +611,10 @@ export function StartProjectCard({
                       precision={0}
                       value={draft.maxConcurrentTasks}
                       disabled={!editable}
-                      aria-label={RUN_AT_MOST}
+                      aria-label={t('projects.startRunAtMost')}
                       onValueChange={(value) => set({ maxConcurrentTasks: value })}
                     />
-                    <span>{runTasksAtATime(draft.maxConcurrentTasks)}</span>
+                    <span>{runTasksAtATime(draft.maxConcurrentTasks, t)}</span>
                   </span>
                 </div>
               ) : null}
@@ -657,12 +625,12 @@ export function StartProjectCard({
           <div className="start-card-row">
             <div className="start-card-hint">
               {agentPushes
-                ? runAutomaticSaysAgentPush(main)
-                : runAutomaticSays(draft.line, hasMergeCheck, main)}
+                ? runAutomaticSaysAgentPush(main, t)
+                : runAutomaticSays(draft.line, hasMergeCheck, main, t)}
             </div>
-            {opensCoordinator ? <div className="start-card-opens">{START_OPENS_COORDINATOR}</div> : null}
+            {opensCoordinator ? <div className="start-card-opens">{t('projects.startOpensCoordinator')}</div> : null}
             <div className="start-card-comes">
-              <div className="start-card-comes-head">{START_COMES_TO_YOU}</div>
+              <div className="start-card-comes-head">{t('projects.startComesToYou')}</div>
               <ul>
                 {comesToYou.map((item) => (
                   <li key={item.text}>
@@ -675,13 +643,13 @@ export function StartProjectCard({
           </div>
           {draft.line === null ? (
             <div className="start-card-row start-card-no-line" data-no-line="true">
-              <div className="start-card-hint">{START_NO_LINE}</div>
+              <div className="start-card-hint">{t('projects.startNoLine')}</div>
             </div>
           ) : <>
           <div className="start-card-row">
             <Select
               className="start-card-setting-select"
-              aria-label={RUN_TASKS_LAND_ON}
+              aria-label={t('projects.startRunTasksLandOn')}
               value={draft.line}
               disabled={!editable}
               matchTriggerWidth={false}
@@ -696,7 +664,7 @@ export function StartProjectCard({
               options={lines.map(({ value, label }) => ({ value, label }))}
               renderValue={(value) => (
                 <span className="start-card-row-head">
-                  {rowHead(<span>{RUN_TASKS_LAND_ON}</span>, lines.find((entry) => entry.value === value)?.label)}
+                  {rowHead(<span>{t('projects.startRunTasksLandOn')}</span>, lines.find((entry) => entry.value === value)?.label)}
                 </span>
               )}
               renderOption={(option) => {
@@ -719,7 +687,7 @@ export function StartProjectCard({
             <div className="start-card-row">
               <Select
                 className="start-card-setting-select start-card-delivery"
-                aria-label={RUN_DELIVERY}
+                aria-label={t('projects.startRunDelivery')}
                 value={agentPushes ? 'AGENT_PUSH' : 'PLATFORM'}
                 disabled={!editable}
                 matchTriggerWidth={false}
@@ -733,7 +701,7 @@ export function StartProjectCard({
                 options={deliveries.map(({ value, label }) => ({ value, label }))}
                 renderValue={(value) => (
                   <span className="start-card-row-head">
-                    {rowHead(<span>{RUN_DELIVERY}</span>, deliveries.find((entry) => entry.value === value)?.label)}
+                    {rowHead(<span>{t('projects.startRunDelivery')}</span>, deliveries.find((entry) => entry.value === value)?.label)}
                   </span>
                 )}
                 renderOption={(option) => (
@@ -752,7 +720,7 @@ export function StartProjectCard({
               and lock together. A project with no repository has no branch to name, and no row. */}
           {draft.upstream !== null ? (
             <div className="start-card-row">
-              {editorRow('upstream', <span>{RUN_MAIN_BRANCH}</span>,
+              {editorRow('upstream', <span>{t('projects.startRunMainBranch')}</span>,
                 <span className="main-branch-option">{draft.upstream}</span>)}
               {editing === 'upstream' ? (
                 <div className="start-card-editor">
@@ -765,15 +733,15 @@ export function StartProjectCard({
                     onChange={(upstream) => set({ upstream })}
                   />
                   {lastMainBranch && draft.upstream === lastMainBranch.branch ? (
-                    <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository)}</div>
+                    <div className="start-card-hint">{runLastChoiceFor(lastMainBranch.repository, t)}</div>
                   ) : null}
                 </div>
               ) : null}
             </div>
           ) : null}
           <div className="start-card-row">
-            {editorRow('count', <span>{RUN_AT_MOST}</span>,
-              `${draft.maxConcurrentTasks ?? '—'} ${runTasksAtATime(draft.maxConcurrentTasks)}`)}
+            {editorRow('count', <span>{t('projects.startRunAtMost')}</span>,
+              `${draft.maxConcurrentTasks ?? '—'} ${runTasksAtATime(draft.maxConcurrentTasks, t)}`)}
             {editing === 'count' ? (
               <div className="start-card-editor">
                 <span className="start-card-inline">
@@ -784,10 +752,10 @@ export function StartProjectCard({
                     precision={0}
                     value={draft.maxConcurrentTasks}
                     disabled={!editable}
-                    aria-label={RUN_AT_MOST}
+                    aria-label={t('projects.startRunAtMost')}
                     onValueChange={(value) => set({ maxConcurrentTasks: value })}
                   />
-                  <span>{runTasksAtATime(draft.maxConcurrentTasks)}</span>
+                  <span>{runTasksAtATime(draft.maxConcurrentTasks, t)}</span>
                 </span>
               </div>
             ) : null}
@@ -805,19 +773,19 @@ export function StartProjectCard({
                   setEditing('policy');
                 }}
               >
-                {START_ADD_LANDING_POLICY}
+                {t('projects.startPolicyAdd')}
               </button>
             </div>
           ) : null}
         </div>
         )}
         <p className="start-card-note">
-          {startHowItRunsNote(asked)}
+          {startHowItRunsNote(asked, t)}
         </p>
 
         {/* Done when: what a press confirms, open — each clamped to two lines, the toggle taking the
             clamp off while the clamp hides anything. A folded list is an invitation to sign unread. */}
-        <div className="start-card-section">{startDoneWhenHead(items.length)}</div>
+        <div className="start-card-section">{startDoneWhenHead(items.length, t)}</div>
         {items.length > 0 ? (
           <>
             <ol
@@ -839,12 +807,12 @@ export function StartProjectCard({
                 aria-controls={listId}
                 onClick={() => setCriteriaOpen((open) => !open)}
               >
-                {criteriaOpen ? ACCEPTANCE_SHOW_LESS_LABEL : acceptanceReadLabel(items.length)}
+                {criteriaOpen ? t('common.showLess') : acceptanceReadLabel(items.length, t)}
               </button>
             ) : null}
           </>
         ) : null}
-        <p className="start-card-note">{startExplanation(items.length)}</p>
+        <p className="start-card-note">{startExplanation(items.length, t)}</p>
         </div>
         <div className="start-card-side">
 
@@ -853,7 +821,7 @@ export function StartProjectCard({
             together, the task that needs the owner) only where there is no graph to draw. A drawn
             graph's rows are its layout's, not levels, so its head counts tasks only. */}
         <div className="start-card-section">
-          {startPlanHead(plan.count, graphDrawn ? 1 : (plan.levels?.length ?? 1))}
+          {startPlanHead(plan.count, graphDrawn ? 1 : (plan.levels?.length ?? 1), t)}
         </div>
         <div className="start-card-plan">
           {graph ? (
@@ -865,14 +833,14 @@ export function StartProjectCard({
           )}
           {onViewTasks ? (
             <button type="button" className="start-card-link" onClick={onViewTasks}>
-              {START_VIEW_TASKS}
+              {t('projects.startViewTasks')}
             </button>
           ) : (
-            <AppLink className="start-card-link" to={projectHref}>{START_VIEW_TASKS}</AppLink>
+            <AppLink className="start-card-link" to={projectHref}>{t('projects.startViewTasks')}</AppLink>
           )}
           {graph && !graphDrawn ? (
             <button type="button" className="start-card-link start-card-graph-link" onClick={() => setGraphOpen(true)}>
-              {START_TASK_GRAPH} <span aria-hidden="true">⤢</span>
+              {t('projects.startTaskGraph')} <span aria-hidden="true">⤢</span>
             </button>
           ) : null}
           {graph && graphOpen ? (
@@ -886,7 +854,7 @@ export function StartProjectCard({
           <Alert
             className="settlement-card-error"
             type="error"
-            title={START_NOT_RECORDED}
+            title={t('projects.startNotRecorded')}
             description={error.message}
           />
         ) : null}
@@ -898,29 +866,22 @@ export function StartProjectCard({
           {stale ? <p className="settlement-card-stale start-card-stale">{stale}</p> : null}
           {onChatAbout ? (
             <CardActionButton tone="secondary" disabled={criteria === null} onClick={onChatAbout}>
-              {OWNER_SEND_BACK_ACTION}
+              {t('sessions.ownerRequestChat')}
             </CardActionButton>
           ) : null}
           <CardActionButton tone="primary" disabled={!startable} onClick={onStart}>
-            {START_PROJECT_ACTION}
+            {t('projects.startProjectAction')}
             {keys && startable && <span className="approval-kbd">{ENTER_HINT}</span>}
           </CardActionButton>
         </CardActions>
         <p className="start-card-caption">
-          {(() => {
-            const base = startBarCaption({
-              opensCoordinator,
-              startsNow: plan.startsNow,
-              criteria: items.length,
-              seal: shortSeal(request.criteriaDigest),
-            });
-            return hasLandingPolicy
-              ? base.replace(
-                  /(confirms (?:this criterion|these \d+ criteria))/i,
-                  `$1 ${START_LANDING_POLICY_COPY.SEALS_LANDING_POLICY}`,
-                )
-              : base;
-          })()}
+          {startBarCaption({
+            opensCoordinator,
+            startsNow: plan.startsNow,
+            criteria: items.length,
+            seal: shortSeal(request.criteriaDigest, t),
+            policy: hasLandingPolicy,
+          }, t)}
         </p>
       </div>
     </div>
@@ -1022,6 +983,7 @@ export function SessionStartProjectCard({
   onChatAbout?: (plan: SettlementPlanChat) => void;
   onViewTasks?: () => void;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const [reviewOpen, setReviewOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   // Which card holds the keys moves as the review opens and closes (`CardHotkey.ts`).
@@ -1109,7 +1071,7 @@ export function SessionStartProjectCard({
   const gone = request !== null && (
     live === null || (standing !== null && standing.currentVersion.digest !== request.criteriaDigest)
   );
-  const stale = unread ? CONFIRMATION_UNREAD_EXPLANATION : gone ? START_REQUEST_GONE : null;
+  const stale = unread ? t('projects.confirmUnreadExplanation') : gone ? t('projects.startRequestGone') : null;
 
   const criteria = document?.acceptanceCriteriaItems ?? null;
   const title = document?.title || project;
@@ -1151,7 +1113,7 @@ export function SessionStartProjectCard({
         <Spinner />
       </div>
     ) : (
-      <Alert type="info" title={unread ? CONFIRMATION_UNREAD_EXPLANATION : START_REQUEST_GONE} />
+      <Alert type="info" title={unread ? t('projects.confirmUnreadExplanation') : t('projects.startRequestGone')} />
     );
   }
   const card = (
@@ -1191,11 +1153,11 @@ export function SessionStartProjectCard({
   // closing the dialog keeps what was edited and opened in it.
   const preview = (
     <>
-      <span className="review-card-title">{START_PROJECT_TITLE}</span>
-      <span className="review-card-summary">{startPreviewSummary(title, criteria?.length ?? 0, document?._count?.tasks ?? 0)}</span>
+      <span className="review-card-title">{t('projects.startProjectTitle')}</span>
+      <span className="review-card-summary">{startPreviewSummary(title, criteria?.length ?? 0, document?._count?.tasks ?? 0, t)}</span>
       {stale ? <span className="review-card-meta">{stale}</span> : null}
       <span className="start-card-preview-open">
-        {stale ? START_VIEW_DETAILS : START_VIEW_DETAILS_AND_ACT}
+        {stale ? t('projects.startViewDetails') : t('projects.startViewDetailsAndAct')}
         <span aria-hidden="true">›</span>
       </span>
     </>
@@ -1280,6 +1242,7 @@ function OwnerStartProjectCard({
   onStarted: () => void;
   onViewTasks?: () => void;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const standingRead = useQuery(acceptanceConfirmationQuery(projectId));
   const documentRead = useQuery({
@@ -1326,7 +1289,7 @@ function OwnerStartProjectCard({
   });
 
   const unread = standingRead.isError || documentRead.isError || integrationRead.isError;
-  const stale = unread ? CONFIRMATION_UNREAD_EXPLANATION : null;
+  const stale = unread ? t('projects.confirmUnreadExplanation') : null;
   const press = (): void => {
     if (!request || !draft || stale !== null || !startDraftComplete(draft)) return;
     start.mutate(startBody(request, draft, null));
@@ -1339,7 +1302,7 @@ function OwnerStartProjectCard({
   });
   if (!request || !draft) {
     return unread ? (
-      <Alert type="error" title={CONFIRMATION_UNREAD_EXPLANATION} />
+      <Alert type="error" title={t('projects.confirmUnreadExplanation')} />
     ) : (
       <div className="start-card-dialog-loading">
         <Spinner />
@@ -1453,11 +1416,12 @@ function StartReviewSurface({ open, children }: { open: boolean; children: React
 
 /** The review's one heading, with Orbit's mark beside it: the card inside has no head of its own. */
 function StartReviewTitle(): JSX.Element {
+  const { t } = useLocale();
   return (
     <span className="start-review-title">
-      <span className="start-review-heading">{START_PROJECT_TITLE}</span>
-      <Tooltip content={ACCEPTANCE_PROVENANCE_TITLE} delay={TEXT_TOOLTIP_DELAY_MS}>
-        <span className="criteria-provenance prov-brand">{PROVENANCE_LABEL}</span>
+      <span className="start-review-heading">{t('projects.startProjectTitle')}</span>
+      <Tooltip content={t('projects.confirmProvenanceTitle')} delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="criteria-provenance prov-brand">{t('projects.doneFromOrbit')}</span>
       </Tooltip>
     </span>
   );

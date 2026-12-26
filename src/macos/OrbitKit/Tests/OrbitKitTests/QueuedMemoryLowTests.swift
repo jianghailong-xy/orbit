@@ -33,16 +33,26 @@ final class QueuedMemoryLowTests: XCTestCase {
 
     func testTheWordsAreTheWebs() throws {
         let web = try repoSource("src/web/src/lib/runnerSlots.ts")
-        XCTAssertTrue(web.contains("export const MEMORY_LOW_TITLE = '\(QueuedMemoryLow.title)';"))
-        XCTAssertTrue(web.contains("export const MEMORY_LOW_WAIT = '\(QueuedMemoryLow.wait)';"))
         XCTAssertTrue(web.contains("case '\(QueuedMemoryLow.reason)':"))
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        for (name, key, swift) in [
+            ("MEMORY_LOW_TITLE", OrbitL10n.Projects.runnerMemoryLow, QueuedMemoryLow.title),
+            ("MEMORY_LOW_WAIT", OrbitL10n.Projects.runnerMemoryLowWait, QueuedMemoryLow.wait),
+        ] {
+            XCTAssertTrue(web.contains("export const \(name) = englishT('\(key)');"), "\(name) -> \(key)")
+            XCTAssertEqual(swift, en.t(key), name)
+            XCTAssertNotEqual(zh.t(key), en.t(key), "\(name) zh-Hans")
+        }
+        XCTAssertEqual(QueuedMemoryLow.title(zh), zh.t(OrbitL10n.Projects.runnerMemoryLow))
+        XCTAssertEqual(QueuedMemoryLow.wait(zh), zh.t(OrbitL10n.Projects.runnerMemoryLowWait))
     }
 
     func testInSessionWaitCardIsWired() throws {
         let views = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/RunnerUpdatingViews.swift")
         XCTAssertTrue(views.contains("struct MemoryLowCardView: View"))
-        XCTAssertTrue(views.contains("Text(QueuedMemoryLow.title)"))
-        XCTAssertTrue(views.contains("Text(QueuedMemoryLow.wait)"))
+        XCTAssertTrue(views.contains("Text(QueuedMemoryLow.title(l10n))"))
+        XCTAssertTrue(views.contains("Text(QueuedMemoryLow.wait(l10n))"))
         XCTAssertTrue(views.contains(".accessibilityIdentifier(\"memory-low-card\")"))
 
         let consoleView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")

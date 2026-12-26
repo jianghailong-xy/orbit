@@ -1,5 +1,8 @@
 package io.orbitd.android.composer
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,10 +30,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.Ink
 import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.management.AgentSetupPromptBox
-import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.copyText
 import kotlinx.coroutines.CancellationException
@@ -110,6 +113,14 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
     var pending by mutableStateOf<ManagedPendingUpdate?>(null)
         private set
 
+    /** The page's language, which [rememberManagedRunner] sets: what [shown] and a refusal say. */
+    var l10n: OrbitL10n = ENGLISH
+        set(value) {
+            if (field.language == value.language) return
+            field = value
+            shown = shown?.let { it.copy(display = ManagedRunner.display(it.status, value) ?: it.display) }
+        }
+
     suspend fun read() {
         val status = runCatching { ManagedRunner.status(api.get("managed-runner")) }.getOrNull()
         adopt(status)
@@ -122,7 +133,7 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
         if (finished != null && finished != updated) pending = null
         updated = finished
         ManagedRunnerRunningBuild.build = status?.update?.running
-        shown = ManagedRunner.display(status)?.let { ManagedRunner.Shown(status!!, it) }
+        shown = ManagedRunner.display(status, l10n)?.let { ManagedRunner.Shown(status!!, it) }
     }
 
     /** What pressing Update Now… came to: taken (the card turns to Restarting), busy (confirm, then [updateNow] with interrupt), or refused. */
@@ -134,7 +145,7 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
 
     /** The owner's Update Now. Without [interruptTurns] a busy runner answers [UpdateResult.Busy] with what it would stop. */
     suspend fun updateNow(interruptTurns: Boolean, turns: Int, to: ManagedBuild): UpdateResult {
-        if (busy) return UpdateResult.Failed(ManagedRunnerCopy.NOW_FAILED)
+        if (busy) return UpdateResult.Failed(ManagedRunnerCopy.nowFailed(l10n))
         busy = true
         try {
             val answer = api.post(ManagedRunnerUpdateLogic.POST_PATH, buildJsonObject { put("interruptTurns", interruptTurns) })
@@ -145,15 +156,15 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
         catch (e: Exception) {
             ManagedRunnerUpdateLogic.busy(e)?.let { return UpdateResult.Busy(it) }
             read()
-            return UpdateResult.Failed((e as? ApiError)?.messages?.joinToString("; ")?.takeIf { it.isNotBlank() } ?: ManagedRunnerCopy.NOW_FAILED)
+            return UpdateResult.Failed((e as? ApiError)?.messages?.joinToString("; ")?.takeIf { it.isNotBlank() } ?: ManagedRunnerCopy.nowFailed(l10n))
         } finally { busy = false }
     }
 
-    suspend fun retry() = act("Couldn't retry the managed runner") { status ->
+    suspend fun retry() = act(l10n.t(Sessions.consoleManagedRetryFailed)) { status ->
         api.post("managed-runner/retry", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()); put("revision", status.revision) })
     }
 
-    suspend fun ensure() = act("Couldn't set up the managed runner") {
+    suspend fun ensure() = act(l10n.t(Sessions.consoleManagedSetUpFailed)) {
         api.post("managed-runner/ensure", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()) })
     }
 
@@ -166,7 +177,7 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
         } catch (cancel: CancellationException) { throw cancel }
         catch (e: Exception) {
             val why = (e as? ApiError)?.messages?.joinToString("; ")?.takeIf { it.isNotBlank() } ?: e.message
-            listOfNotNull("Couldn't wake the managed runner", why?.takeIf { it.isNotBlank() }).joinToString(": ")
+            listOfNotNull(l10n.t(Sessions.consoleManagedWakeFailed), why?.takeIf { it.isNotBlank() }).joinToString(": ")
         }
         read()
         return refused
@@ -193,6 +204,8 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
 @Composable
 internal fun rememberManagedRunner(api: ManagementApi, ask: Boolean): ManagedRunnerReader {
     val reader = remember(api) { ManagedRunnerReader(api) }
+    val l10n = LocalOrbitL10n.current
+    SideEffect { reader.l10n = l10n }
     val offeredRead = rememberManagedOffered(api, ask)
     val offered = offeredRead == true
     // No managed runners on this server (or for this account): no machine is Orbit Cloud, whatever an earlier read said.
@@ -217,8 +230,8 @@ internal fun FollowManagedRunner(reader: ManagedRunnerReader, follow: Boolean) {
  * src/web/src/components/RunnerSignIn.tsx). Its main button is the shared card's own "Sign in to <engine>".
  */
 internal object WelcomeSignInCopy {
-    const val USE_API_KEY_INSTEAD = "Use an API key instead"
-    const val KEY_HINT = "Signing in fixes this runner. A key is account-wide — switch to its model to use it."
+    val USE_API_KEY_INSTEAD get() = ENGLISH.t(Sessions.welcomeUseApiKey)
+    val KEY_HINT get() = ENGLISH.t(Sessions.welcomeKeyHint)
 }
 
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
@@ -239,6 +252,7 @@ internal fun WelcomeSurface(tag: String, content: @Composable ColumnScope.() -> 
 /** The card's head: who it greets and what Orbit is, in one sentence. */
 @Composable
 internal fun WelcomeHead(name: String?) {
+    val words = WelcomeCopy.Words(LocalOrbitL10n.current)
     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(
             Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
@@ -248,8 +262,8 @@ internal fun WelcomeHead(name: String?) {
                 modifier = Modifier.size(18.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(WelcomeCopy.welcomeTitle(name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(WelcomeCopy.WELCOME_LEAD, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(words.title(name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(words.lead, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -275,11 +289,12 @@ private fun LinkText(text: String, onClick: () -> Unit, modifier: Modifier = Mod
 /** The last step: three first messages to try. Picking one only fills the composer. */
 @Composable
 internal fun WelcomeExamples(step: Int, picked: String, onPick: (String) -> Unit) {
+    val words = WelcomeCopy.Words(LocalOrbitL10n.current)
     SetupStepRow(number = step, done = false) {
-        StepTitle(WelcomeCopy.WELCOME_FIRST)
-        StepHelp(WelcomeCopy.WELCOME_FIRST_HELP)
+        StepTitle(words.first)
+        StepHelp(words.firstHelp)
         Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            WelcomeCopy.WELCOME_EXAMPLES.forEach { text ->
+            words.examples.forEach { text ->
                 val on = picked.trim() == text
                 Surface(
                     onClick = { onPick(text) },
@@ -299,6 +314,7 @@ internal fun WelcomeExamples(step: Int, picked: String, onPick: (String) -> Unit
  */
 @Composable
 internal fun ManagedRunnerNotice(reader: ManagedRunnerReader, shown: ManagedRunner.Shown, onOpenRunner: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     val display = shown.display
     val attention = display.kind in ManagedRunner.ATTENTION
@@ -321,9 +337,9 @@ internal fun ManagedRunnerNotice(reader: ManagedRunnerReader, shown: ManagedRunn
         if (display.retry || display.ensure || display.signIn) Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             val runnerId = shown.status.runnerId
-            if (display.signIn && runnerId != null) TextButton(onClick = { onOpenRunner(runnerId) }) { Text(ManagedRunner.SIGN_IN) }
-            if (display.retry) OutlinedButton(enabled = !reader.busy, onClick = { scope.launch { reader.retry() } }) { Text(ManagedRunner.RETRY) }
-            if (display.ensure) Button(enabled = !reader.busy, onClick = { scope.launch { reader.ensure() } }) { Text(ManagedRunner.ENSURE) }
+            if (display.signIn && runnerId != null) TextButton(onClick = { onOpenRunner(runnerId) }) { Text(ManagedRunner.signIn(l10n)) }
+            if (display.retry) OutlinedButton(enabled = !reader.busy, onClick = { scope.launch { reader.retry() } }) { Text(ManagedRunner.retry(l10n)) }
+            if (display.ensure) Button(enabled = !reader.busy, onClick = { scope.launch { reader.ensure() } }) { Text(ManagedRunner.ensure(l10n)) }
         }
         reader.refusal?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.red) }
     }
@@ -337,6 +353,8 @@ internal fun ManagedRunnerNotice(reader: ManagedRunnerReader, shown: ManagedRunn
 @Composable
 internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: () -> Unit, onArrived: () -> Unit) {
     val context = LocalContext.current
+    val l10n = LocalOrbitL10n.current
+    val words = WelcomeCopy.Words(l10n)
     var platform by rememberSaveable { mutableStateOf("Linux") }
     var copied by remember { mutableStateOf(false) }
     val origin = RunnerPage.origin(api.handle.account.server)
@@ -354,42 +372,42 @@ internal fun NoMachineWelcomeCard(name: String?, api: ManagementApi, onTrouble: 
         WelcomeHead(name)
         HorizontalDivider(Modifier.padding(top = 12.dp))
         SetupStepRow(number = 1, done = false) {
-            StepTitle(WelcomeCopy.WELCOME_COMPUTER)
-            StepHelp(WelcomeCopy.WELCOME_COMPUTER_OWN)
+            StepTitle(words.computer)
+            StepHelp(words.computerOwn)
             // The agent already on that computer does the setup (docs/mocks/add-runner-with-agent, welcome-card): copy, or share it there.
             AgentSetupPromptBox(origin, Modifier.padding(top = 8.dp))
-            StepHelp(WelcomeCopy.WELCOME_RUN_YOURSELF, Modifier.padding(top = 12.dp))
+            StepHelp(words.runYourself, Modifier.padding(top = 12.dp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 listOf("Linux", "macOS", "Windows").forEachIndexed { index, choice ->
                     SegmentedButton(selected = platform == choice, onClick = { platform = choice },
                         shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(choice) }
                 }
             }
-            if (platform == "Windows") StepHelp(RunnerCopy.WINDOWS_NOTE, Modifier.padding(top = 8.dp))
+            if (platform == "Windows") StepHelp(l10n.t(Settings.runnerWindowsNote), Modifier.padding(top = 8.dp))
             Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1C1C1E)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SelectionContainer { Text(buildAnnotatedString { withStyle(SpanStyle(color = Color.Gray)) { append("$ ") }; append(command) },
                     color = Color.White, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
-                FilledTonalButton(onClick = { copyText(context, "Install command", command); copied = true }) {
-                    Text(if (copied) "Copied" else RunnerCopy.COPY)
+                FilledTonalButton(onClick = { copyText(context, l10n.t(Sessions.welcomeInstallCommand), command); copied = true }) {
+                    Text(l10n.t(if (copied) Settings.shareCopied else Settings.runnerCopy))
                 }
             }
-            Text(WelcomeCopy.WELCOME_WAITING_CONNECT, style = MaterialTheme.typography.bodySmall,
+            Text(words.waitingConnect, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             // The Add Runner sheet has the code entry for a machine with no browser, and the way to tell what went wrong.
-            LinkText(WelcomeCopy.WELCOME_NO_BROWSER, onTrouble)
-            LinkText(WelcomeCopy.WELCOME_HAVING_TROUBLE, onTrouble)
+            LinkText(words.noBrowser, onTrouble)
+            LinkText(words.havingTrouble, onTrouble)
         }
         HorizontalDivider()
         SetupStepRow(number = 2, done = false) {
-            StepTitle(WelcomeCopy.WELCOME_MODEL)
-            StepHelp(WelcomeCopy.WELCOME_MODEL_HELP)
-            Later(WelcomeCopy.WELCOME_AFTER_STEP_ONE)
+            StepTitle(words.model)
+            StepHelp(words.modelHelp)
+            Later(words.afterStepOne)
         }
         HorizontalDivider()
         SetupStepRow(number = 3, done = false) {
-            StepTitle(WelcomeCopy.WELCOME_FIRST)
-            Later(WelcomeCopy.WELCOME_AFTER_STEP_ONE)
+            StepTitle(words.first)
+            Later(words.afterStepOne)
         }
     }
 }

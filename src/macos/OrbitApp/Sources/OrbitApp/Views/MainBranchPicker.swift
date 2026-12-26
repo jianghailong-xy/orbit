@@ -18,6 +18,7 @@ struct MainBranchPicker: View {
     let remembered: String?
     let onPick: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     @State private var query = ""
 
     var body: some View {
@@ -25,29 +26,29 @@ struct MainBranchPicker: View {
             List {
                 Section {
                     ForEach(RunSettings.branchChoices(branches: branches, remembered: remembered,
-                                                      current: current, query: query)) { choice in
+                                                      current: current, query: query, l10n: l10n)) { choice in
                         row(choice)
                     }
                 } header: {
-                    Text(RunSettings.branchesHead(branches))
+                    Text(RunSettings.branchesHead(branches, l10n: l10n))
                 } footer: {
-                    Text(RunSettings.mainBranchHint)
+                    Text(RunSettings.Words(l10n).mainBranchHint)
                 }
             }
             .listStyle(.plain)
             .softTopEdgeEffect()
             #if os(iOS)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: RunSettings.typeABranch)
+                        prompt: RunSettings.Words(l10n).typeABranch)
             .textInputAutocapitalization(.never)
             .navigationBarTitleDisplayMode(.inline)
             #else
-            .searchable(text: $query, prompt: RunSettings.typeABranch)
+            .searchable(text: $query, prompt: RunSettings.Words(l10n).typeABranch)
             #endif
             .autocorrectionDisabled()
-            .navigationTitle(RunSettings.mainBranch)
+            .navigationTitle(RunSettings.Words(l10n).mainBranch)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(l10n.t(OrbitL10n.Common.cancel)) { dismiss() } }
             }
         }
         #if os(iOS)
@@ -75,7 +76,7 @@ struct MainBranchPicker: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if choice.lastChosen {
-                        Text(RunSettings.lastChosen).font(.orbitLabel).foregroundStyle(.secondary)
+                        Text(RunSettings.Words(l10n).lastChosen).font(.orbitLabel).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 8)

@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { DEFAULT_HELP_LANGUAGE, isHelpLanguage, type HelpLanguage } from '@orbit/shared';
 import { getToken } from '../../api';
+import { useLocale } from '../locale';
 import { meQuery } from '../queries';
 
 /**
@@ -46,14 +47,33 @@ function useStoredHelpLanguage(): HelpLanguage | null {
 }
 
 /**
- * The language articles are read in: the one chosen in the help center, else the signed-in account's Translation ›
- * Your language when the help library has it, else English. A choice made in the help center wins from then on.
+ * Resolve the Help Center language in priority order:
+ *   1. explicit Help picker (`orbit.help.language`);
+ *   2. resolved `uiLanguage` (if supported by the help library);
+ *   3. `preferences.translationLanguage` (if supported by the help library);
+ *   4. `'en'` (`DEFAULT_HELP_LANGUAGE`).
+ */
+export function resolveHelpLanguage(input: {
+  stored: unknown;
+  uiLanguage: unknown;
+  translationLanguage: unknown;
+}): HelpLanguage {
+  if (isHelpLanguage(input.stored)) return input.stored;
+  if (isHelpLanguage(input.uiLanguage)) return input.uiLanguage;
+  if (isHelpLanguage(input.translationLanguage)) return input.translationLanguage;
+  return DEFAULT_HELP_LANGUAGE;
+}
+
+/**
+ * The language articles are read in: explicit Help picker -> resolved `uiLanguage` (if supported) ->
+ * signed-in account's `preferences.translationLanguage` (if supported) -> `'en'`.
  */
 export function useHelpLanguage(): { language: HelpLanguage; setLanguage: (language: HelpLanguage) => void } {
   const stored = useStoredHelpLanguage();
+  const { resolved: uiLanguage } = useLocale();
   const signedIn = !!getToken();
   const me = useQuery({ ...meQuery(), enabled: signedIn });
   const preferred = me.data?.preferences?.translationLanguage;
-  const language = stored ?? (isHelpLanguage(preferred) ? preferred : DEFAULT_HELP_LANGUAGE);
+  const language = resolveHelpLanguage({ stored, uiLanguage, translationLanguage: preferred });
   return { language, setLanguage: setHelpLanguage };
 }

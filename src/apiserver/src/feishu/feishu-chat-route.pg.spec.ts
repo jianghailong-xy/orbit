@@ -112,7 +112,7 @@ test('Feishu: a group is connected only by the owner\'s connect and the confirm 
 
   const ownerId = randomUUID();
   const email = `feishu-chat-route-${RUN}@feishu-chat-route.invalid`;
-  await db.user.create({ data: { id: ownerId, email, name: 'Feishu groups', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' } });
+  await db.user.create({ data: { id: ownerId, email, name: 'Feishu groups', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER', preferences: { uiLanguage: 'en' } } });
   const runnerId = randomUUID();
   const workspaceId = randomUUID();
   await db.runner.create({ data: { id: runnerId, ownerId, name: 'group runner', tokenHash: `feishu-chat-route-${runnerId}` } });

@@ -23,6 +23,7 @@ struct OrbitLinkCardView: View {
     var compact: Bool = false
 
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.l10n) private var l10n
     /// In a phone's conversation, what the card opens is pushed over it (see `opensPagesOverConsole`).
     @Environment(\.opensPagesOverConsole) private var overConsole
     /// On a wide shell, a task the card names opens over the page (see `opensTasksOverPage`).
@@ -202,7 +203,7 @@ struct OrbitLinkCardView: View {
                 // The marks after the state (`SessionDisplay`); none from an older server.
                 if !content.sessionMarks.isEmpty { SessionMarkPills(marks: content.sessionMarks) }
             } else if let trust = content.wikiTrust, trust != .unknown {
-                WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
             }
         }
         .frame(height: 20)
@@ -305,8 +306,8 @@ struct OrbitLinkCardView: View {
 
     @ViewBuilder private var menu: some View {
         if let url = cards?.pageURL(for: ref) {
-            Button("Open in Safari") { app?.openExternal(url) }
-            Button("Copy link") { PlatformPasteboard.copyString(url.absoluteString) }
+            Button(l10n.t(OrbitL10n.Common.openInSafari)) { app?.openExternal(url) }
+            Button(l10n.t(OrbitL10n.Common.sharedWithMeCopyLink)) { PlatformPasteboard.copyString(url.absoluteString) }
         }
     }
 
@@ -357,13 +358,14 @@ struct OrbitLinkRunPress: View {
     @Binding var failure: String?
 
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         if let cards = app?.linkCards, cards.canRun {
             let busy = cards.starting.contains(ref.target.key)
             Button {
                 failure = nil
-                Task { failure = await cards.run(ref) }
+                Task { failure = await cards.run(ref, l10n: l10n) }
             } label: {
                 HStack(spacing: 4) {
                     if busy {

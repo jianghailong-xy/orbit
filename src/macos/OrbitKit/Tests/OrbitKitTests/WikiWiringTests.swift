@@ -100,7 +100,7 @@ final class WikiWiringTests: XCTestCase {
         assertOrder(placeholder, ["if wiki.disabled {", "WikiDisabledNote()", "} else if state.lastLoadFailed {"],
                     "the home's placeholder")
         let note = try slice(screens, from: "struct WikiDisabledNote: View {", to: "struct WikiContentsScreen: View {")
-        XCTAssertTrue(note.contains("description: Text(WikiCopy.disabledNote)"))
+        XCTAssertTrue(note.contains("description: Text(WikiCopy.disabledNote(l10n))"))
         let pane = try slice(screens, from: "struct WikiDetailPane: View {", to: "struct WikiDisabledNote: View {")
         XCTAssertTrue(pane.contains("} else if model.wiki?.disabled == true {\n            WikiDisabledNote()"))
         let entryPage = try slice(screens, from: "struct WikiEntryView: View {", to: ".task { await wiki.loadEntry(entryID) }")
@@ -170,10 +170,10 @@ final class WikiWiringTests: XCTestCase {
         }
         XCTAssertFalse(projects.contains("waiting"), "the Projects row carries no count, as the web's has none")
         XCTAssertTrue(wiki.contains("let waiting = model.wiki?.waiting ?? 0"))
-        XCTAssertTrue(wiki.contains(".accessibilityLabel(WikiCopy.waitingOnYou(waiting))"))
+        XCTAssertTrue(wiki.contains(".accessibilityLabel(WikiCopy.waitingOnYou(waiting, l10n: l10n))"))
         XCTAssertEqual(WikiCopy.waitingOnYou(3), "3 waiting on you")
         XCTAssertTrue(wiki.contains("Image(systemName: AppSection.wiki.systemImage)"))
-        XCTAssertTrue(wiki.contains("Text(AppSection.wiki.title)"))
+        XCTAssertTrue(wiki.contains("Text(AppSection.wiki.title(l10n: l10n))"))
         // A press is the Projects row's own: the section's destination (its root, unless it is the
         // one showing), and the drawer closes.
         XCTAssertTrue(projects.contains("open(.section(.projects))"))
@@ -285,7 +285,7 @@ final class WikiWiringTests: XCTestCase {
                     "the header")
         XCTAssertFalse(header.contains("WikiCopy.title"), "the head says Wiki again")
         XCTAssertTrue(page.contains(".navigationTitle(besideContents || headerOnScreen ? \"\" : spaceName)"))
-        XCTAssertTrue(page.contains("TextField(WikiCopy.searchPlaceholder, text: $search.query)"))
+        XCTAssertTrue(page.contains("TextField(WikiCopy.searchPlaceholder(l10n), text: $search.query)"))
         XCTAssertTrue(page.contains("WikiSearchResults(run: search, openEntry: actions.openEntry, openSection: actions.openSection)"))
         XCTAssertTrue(page.contains(".redacted(reason: .placeholder)"), "grey bars while the first read is out")
         // The documents: a category a section, in the plan page's own rows, the rest folded.
@@ -293,14 +293,14 @@ final class WikiWiringTests: XCTestCase {
                                  to: "private func topics(")
         assertOrder(category, ["ForEach(category.written) { doc in",
                                "WikiDocRow(mark: .number(doc.number), title: doc.title, line: doc.lead, lead: true, fresh: doc.fresh)",
-                               "if let folded = WikiDocLogic.notWrittenRow(category) {", "WikiDocFoldedRow(text: folded, open: open)",
-                               "ForEach(category.notWritten) { doc in", "line: WikiDocCopy.notWrittenShort, muted: true"],
+                               "if let folded = WikiDocLogic.notWrittenRow(category, l10n: l10n) {", "WikiDocFoldedRow(text: folded, open: open)",
+                               "ForEach(category.notWritten) { doc in", "line: WikiDocCopy.notWrittenShort(l10n), muted: true"],
                     "a category")
         let principles = try slice(page, from: "private var principlesBand: some View {", to: "private var documentsBand: some View {")
         assertOrder(principles, ["allPrinciples ? principles : Array(principles.prefix(WikiLogic.principlesShown))",
                                  "WikiDocRow(mark: .pin, title: entry.displayTitle,", "end: WikiLogic.shortDay(entry.validFrom) ?? \"\"",
-                                 "Text(WikiCopy.principles)", "WikiBadge(text: WikiCopy.trustLabel(.owner), tone: .owner)",
-                                 "WikiCopy.allPrinciples(principles.count)"], "the principles")
+                                 "Text(WikiCopy.principles(l10n))", "WikiBadge(text: WikiCopy.trustLabel(.owner, l10n: l10n), tone: .owner)",
+                                 "WikiCopy.allPrinciples(principles.count, l10n: l10n)"], "the principles")
         let documents = try slice(page, from: "private var documentsBand: some View {", to: "private func category(")
         assertOrder(documents, ["case .loading:", "if failed { failure } else { skeleton }",
                                 "case .categories(let categories, let nothingWritten):", "if nothingWritten { startCard }",
@@ -324,8 +324,8 @@ final class WikiWiringTests: XCTestCase {
         let toolbar = try slice(page, from: ".toolbar {", to: ".task(id: search.key) {")
         assertOrder(toolbar, ["Button(action: actions.openContents)", "Image(systemName: \"list.bullet\")",
                               "Button(action: actions.openActivity)", "WikiActivityGlyph(waiting: waiting)",
-                              ".accessibilityLabel(WikiCopy.activity)",
-                              ".accessibilityValue(waiting > 0 ? WikiCopy.waitingOnYou(waiting) : \"\")",
+                              ".accessibilityLabel(WikiCopy.activity(l10n))",
+                              ".accessibilityValue(waiting > 0 ? WikiCopy.waitingOnYou(waiting, l10n: l10n) : \"\")",
                               "Button(action: actions.openShare)", "WikiShareGlyph(live: shareLive)",
                               ".accessibilityLabel(SharePanelCopy.share)",
                               ".accessibilityValue(shareLive ? SharePanelCopy.liveLink : \"\")",
@@ -380,7 +380,7 @@ final class WikiWiringTests: XCTestCase {
                            "if wikiMenuIconsDrawAmber, let symbol = row.waitingSymbol { wikiAmberSymbol(symbol) }",
                            "Text(row.subtitle(sayWaiting: !wikiMenuIconsDrawAmber))",
                            "Divider()", "Button(action: manage)",
-                           "Label(WikiCopy.manageSpaces, systemImage: \"gearshape\")"], "the space menu")
+                           "Label(WikiCopy.manageSpaces(l10n), systemImage: \"gearshape\")"], "the space menu")
         let amber = code(try source("Views/WikiView.swift"))
         XCTAssertTrue(amber.contains(".withTintColor(.systemOrange, renderingMode: .alwaysOriginal)"),
                       "the number keeps its amber in a menu row's icon cell")
@@ -399,15 +399,15 @@ final class WikiWiringTests: XCTestCase {
                             "ForEach(banners.filter { $0.band == band }) { banner in",
                             "case .runs:", "if content.health?.serverExecutes == true {",
                             "runsHeader", "Button { actions.openJob(job.id) } label: {",
-                            "WikiRunListRow(row: WikiRunsLogic.row(job, now: now), tier: WikiRunsLogic.tier(job))", "rows.empty(WikiRunsCopy.none)",
+                            "WikiRunListRow(row: WikiRunsLogic.row(job, now: now, l10n: l10n), tier: WikiRunsLogic.tier(job, l10n: l10n))", "rows.empty(WikiRunsCopy.none(l10n))",
                             "case .recentDecisions:", "case .recentlyChanged:",
-                            "WikiCopy.newSinceLastLooked(newRows)", "rows.changeRow(item, new: isNew(item.at))",
+                            "WikiCopy.newSinceLastLooked(newRows, l10n: l10n)", "rows.changeRow(item, new: isNew(item.at))",
                             "rows.runRow(changesetId, origin: origin, at: at, changes: items.count, new: isNew(at))",
                             "case .agentsUsed:"], "Activity's bands")
         XCTAssertFalse(bands.contains("principles"), "Principles are content, not Activity")
-        assertOrder(page, [".navigationTitle(WikiCopy.activity)", "ToolbarItem(placement: .principal) { titleBlock }",
-                           "Text(WikiCopy.activity).font(.headline)", "Text(spaceName).font(.caption2)"], "Review's bar")
-        XCTAssertTrue(page.contains("let parts = content.statusParts(now: now, narrow: narrow)"), "the status line")
+        assertOrder(page, [".navigationTitle(WikiCopy.activity(l10n))", "ToolbarItem(placement: .principal) { titleBlock }",
+                           "Text(WikiCopy.activity(l10n)).font(.headline)", "Text(spaceName).font(.caption2)"], "Review's bar")
+        XCTAssertTrue(page.contains("let parts = content.statusParts(now: now, narrow: narrow, l10n: l10n)"), "the status line")
         XCTAssertTrue(page.contains("Text(wikiStatusText(parts))"), "the status line")
         let screen = try slice(view, from: "struct WikiActivityView: View {", to: "private func name(of space:")
         assertOrder(screen, [".task(id: wiki.currentSpace?.slug) {", "seen = wiki.seenBefore(slug)", "wiki.moveSeen(slug)",
@@ -420,8 +420,8 @@ final class WikiWiringTests: XCTestCase {
                              ".refreshable {"], "Activity's runs, read and read again")
         XCTAssertTrue(view.contains("openJob: { id in model.push(.wikiJob(jobID: id)) }"), "a run's row opens its page")
         let header = try slice(page, from: "private var runsHeader: some View {", to: "private var newRows: Int")
-        assertOrder(header, ["Text(WikiRunsCopy.runs)", "if let model = content.health?.systemModel {",
-                             "Text(WikiRunsCopy.systemModelLabel(model.model))", "WikiModelStateText(model: model)"],
+        assertOrder(header, ["Text(WikiRunsCopy.runs(l10n))", "if let model = content.health?.systemModel {",
+                             "Text(WikiRunsCopy.systemModelLabel(model.model, l10n: l10n))", "WikiModelStateText(model: model)"],
                     "the Runs band's head: the System model and its state, never where it answers")
         XCTAssertTrue(view.contains("WikiSpaceLogic.activityBanners(spaces: wiki.spaces, current: space, plans: plans,"))
         XCTAssertTrue(view.contains("case .review:\n            model.push(.wikiReview)"), "the first banner opens Review")
@@ -445,9 +445,9 @@ final class WikiWiringTests: XCTestCase {
     func testAServerRunHasItsOwnPageAndLinksToNoSession() throws {
         let view = code(try source("Views/WikiJobView.swift"))
         let page = try slice(view, from: "struct WikiJobPage: View {", to: "struct WikiJobView: View {")
-        assertOrder(page, ["let row = WikiRunsLogic.row(job, now: now)", "Text(wikiRunStateLine(row, font: .orbitProse))", "Text(row.when)",
-                           "Text(WikiRunsLogic.foot(job))", "if !job.requests.isEmpty {", "ForEach(job.requests) { call in",
-                           "WikiCallListRow(row: WikiRunsLogic.callRow(call, now: now))", "Text(WikiRunsCopy.callsTitle)",
+        assertOrder(page, ["let row = WikiRunsLogic.row(job, now: now, l10n: l10n)", "Text(wikiRunStateLine(row, font: .orbitProse))", "Text(row.when)",
+                           "Text(WikiRunsLogic.foot(job, l10n: l10n))", "if !job.requests.isEmpty {", "ForEach(job.requests) { call in",
+                           "WikiCallListRow(row: WikiRunsLogic.callRow(call, now: now, l10n: l10n))", "Text(WikiRunsCopy.callsTitle(l10n))",
                            "Text(\"\\(job.calls.total)\")", ".navigationTitle(row.kind)"], "a run's page")
         let call = try slice(view, from: "struct WikiCallListRow: View {", to: "struct WikiJobPage: View {")
         assertOrder(call, ["Text(row.call)", "Text(row.state)", "[row.retries, row.line.isEmpty ? nil : row.line]",
@@ -545,16 +545,16 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertTrue(page.contains(".wikiEntryListStyle()"))
         XCTAssertTrue(view.contains("self.listStyle(.insetGrouped)"), "grouped cards on iOS")
         let toolbar = try slice(page, from: ".toolbar {", to: "private var head: some View {")
-        assertOrder(toolbar, ["Button(WikiCopy.edit, action: actions.edit)", "OrbitMenu(",
-                              "OrbitMenuAction(WikiCopy.supersede, systemImage:",
-                              "OrbitMenuAction(WikiCopy.retire, systemImage:", "role: .destructive, action: actions.retire)",
-                              "OrbitMenuAction(WikiCopy.copyLink, systemImage:", "\"ellipsis\""],
+        assertOrder(toolbar, ["Button(WikiCopy.edit(l10n), action: actions.edit)", "OrbitMenu(",
+                              "OrbitMenuAction(WikiCopy.supersede(l10n), systemImage:",
+                              "OrbitMenuAction(WikiCopy.retire(l10n), systemImage:", "role: .destructive, action: actions.retire)",
+                              "OrbitMenuAction(WikiCopy.copyLink(l10n), systemImage:", "\"ellipsis\""],
                     "the entry's actions")
         let sections = try slice(page, from: "private func section(_ section: WikiLogic.EntrySection) -> some View {",
                                  to: "private func countedHeader")
         assertOrder(sections, ["case .details:", "case .sources:", "case .anchors:", "case .whereUsed:", "case .history:"],
                     "the sections' arms")
-        XCTAssertTrue(sections.contains("Text(WikiCopy.anchorsNote)"), "the anchors' footnote")
+        XCTAssertTrue(sections.contains("Text(WikiCopy.anchorsNote(l10n))"), "the anchors' footnote")
         // The forms those actions open write through the model, one owner write each.
         let screens = code(try source("Views/WikiScreens.swift"))
         for write in ["await wiki.edit(detail.entry, title: title, summary: summary)",
@@ -578,13 +578,13 @@ final class WikiWiringTests: XCTestCase {
         let card = code(try slice(try source("Views/WikiView.swift"),
                                   from: "struct WikiReviewCard: View {", to: "/// The op's chip and the kind"))
         let answers = try slice(card, from: "ApprovalActions {", to: ".disabled(busy)")
-        assertOrder(answers, ["Text(WikiCopy.reviewRetire)", "Text(WikiCopy.keep)",
-                              "Text(WikiModeCopy.reconfirm)", "Text(WikiModeCopy.amendAnswer)",
-                              "Text(WikiModeCopy.retireAnswer)",
-                              "Text(WikiCopy.accept)", "Text(WikiCopy.reviewEdit)", "Text(WikiCopy.reject)"],
+        assertOrder(answers, ["Text(WikiCopy.reviewRetire(l10n))", "Text(WikiCopy.keep(l10n))",
+                              "Text(WikiModeCopy.reconfirm(l10n))", "Text(WikiModeCopy.amendAnswer(l10n))",
+                              "Text(WikiModeCopy.retireAnswer(l10n))",
+                              "Text(WikiCopy.accept(l10n))", "Text(WikiCopy.reviewEdit(l10n))", "Text(WikiCopy.reject(l10n))"],
                     "a card's answers — a challenge's between a retirement's and the rest")
         XCTAssertTrue(answers.contains("actions.decide(card, .reject, .notTrue)"), "Keep is a rejection as Not true")
-        XCTAssertTrue(answers.contains("OrbitMenuSection(WikiCopy.rejectReasonFoot)"))
+        XCTAssertTrue(answers.contains("OrbitMenuSection(WikiCopy.rejectReasonFoot(l10n))"))
         XCTAssertTrue(answers.contains("for reason in WikiRejectReason.allCases"))
         XCTAssertEqual(answers.components(separatedBy: ".approvalActionLabel()").count - 1, 8,
                        "every answer spans the card, as the approval cards' do")
@@ -594,20 +594,20 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertEqual(challenge.components(separatedBy: ".buttonStyle(.bordered)").count - 1, 3)
         // Amend… only for a kind that can be amended (a decision is superseded, never amended).
         let amend = try slice(challenge, from: "if WikiModeLogic.amendable(WikiLogic.cardKind(card, entry: entry)) {",
-                              to: "Text(WikiModeCopy.amendAnswer)")
+                              to: "Text(WikiModeCopy.amendAnswer(l10n))")
         XCTAssertTrue(amend.contains("actions.amend(card)"))
         // Retire… is the destructive one, and asks first: it opens the dialog rather than deciding.
         let retire = try slice(challenge, from: "Button(role: .destructive) { actions.retire(card) } label: {",
-                               to: "Text(WikiModeCopy.retireAnswer)")
+                               to: "Text(WikiModeCopy.retireAnswer(l10n))")
         XCTAssertFalse(retire.isEmpty)
         // …and red on the Mac too, where a bordered button's destructive role keeps the plain label colour.
-        let retireLabel = try slice(challenge, from: "Text(WikiModeCopy.retireAnswer)", to: ".buttonStyle(.bordered)")
+        let retireLabel = try slice(challenge, from: "Text(WikiModeCopy.retireAnswer(l10n))", to: ".buttonStyle(.bordered)")
         assertOrder(retireLabel, ["#if os(macOS)", ".foregroundStyle(.red)", "#endif"], "Retire… is red on the Mac")
         XCTAssertFalse(challenge.contains("actions.decide(card, .retire"), "Retire… decides straight from the card")
-        let accept = try slice(answers, from: "Text(WikiCopy.accept)", to: "Text(WikiCopy.reviewEdit)")
+        let accept = try slice(answers, from: "Text(WikiCopy.accept(l10n))", to: "Text(WikiCopy.reviewEdit(l10n))")
         XCTAssertTrue(accept.contains(".buttonStyle(.borderedProminent)"), "Accept is the one filled answer")
         let page = try slice(view, from: "struct WikiReviewPage: View {", to: "struct WikiReviewCard: View {")
-        XCTAssertTrue(page.contains("Text(WikiCopy.ofCount(at + 1, count))"), "1 of N")
+        XCTAssertTrue(page.contains("Text(WikiCopy.ofCount(at + 1, count, l10n: l10n))"), "1 of N")
         XCTAssertTrue(page.contains(".pickerStyle(.segmented)"))
         XCTAssertTrue(page.contains("WikiLogic.clampedIndex(index, count: visible.count)"))
         let screens = code(try source("Views/WikiScreens.swift"))
@@ -623,8 +623,8 @@ final class WikiWiringTests: XCTestCase {
         let card = code(try slice(try source("Views/WikiView.swift"),
                                   from: "struct WikiReviewCard: View {", to: "/// The op's chip and the kind"))
         let afterRow = try slice(card, from: "if isRetire { retireFields } else { content }", to: "ApprovalActions {")
-        assertOrder(afterRow, ["if isChallenge {", "labelled(WikiCopy.afterLabel,",
-                               "WikiModeLogic.challengeAfter(kind: WikiLogic.cardKind(card, entry: entry)).map(afterText)"],
+        assertOrder(afterRow, ["if isChallenge {", "labelled(WikiCopy.afterLabel(l10n),",
+                               "WikiModeLogic.challengeAfter(kind: WikiLogic.cardKind(card, entry: entry), l10n: l10n).map(afterText)"],
                     "a challenge's After row, after the content and above the answers")
         let after = try slice(view, from: "private func afterText(_ line: WikiModeLogic.AfterLine) -> Text {", to: "}")
         assertOrder(after, ["Text(line.answer).bold()", "line.destructive ? Color.red : nil", "Text(\" · \" + line.effect)"],
@@ -634,22 +634,22 @@ final class WikiWiringTests: XCTestCase {
 
         let screens = code(try source("Views/WikiScreens.swift"))
         let review = try slice(screens, from: "struct WikiReviewView: View {", to: "private struct WikiChallengeAmendForm: View {")
-        let dialog = try slice(review, from: ".alert(WikiCopy.retire, isPresented:", to: "Text(WikiCopy.retireNote)")
+        let dialog = try slice(review, from: ".alert(WikiCopy.retire(l10n), isPresented:", to: "Text(WikiCopy.retireNote(l10n))")
         assertOrder(dialog, ["presenting: retiring) { card in",
-                             "TextField(WikiCopy.reasonPlaceholder, text: $retireReason)",
-                             "Button(\"Cancel\", role: .cancel)",
-                             "Button(WikiCopy.retireConfirm, role: .destructive) {",
+                             "TextField(WikiCopy.reasonPlaceholder(l10n), text: $retireReason)",
+                             "Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel)",
+                             "Button(WikiCopy.retireConfirm(l10n), role: .destructive) {",
                              "await wiki.decide(card, .retire, note: why)",
                              "finish(answer, card: card, action: .retire)",
                              ".disabled(retireReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)",
-                             "Text(WikiCopy.retireNote)"], "a challenge's Retire… dialog")
+                             "Text(WikiCopy.retireNote(l10n))"], "a challenge's Retire… dialog")
         let open = try slice(review, from: "retire: { card in", to: "retiring = card")
         XCTAssertTrue(open.contains("retireReason = card.op.payload?[\"reason\"]?.stringValue ?? \"\""),
                       "the dialog opens with the challenge's own reason")
         // The entry page's dialog is the same one: its note, its field and its two buttons.
-        let entry = try slice(screens, from: ".alert(WikiCopy.retire, isPresented: $retiring) {", to: "Text(WikiCopy.retireNote)")
-        for part in ["TextField(WikiCopy.reasonPlaceholder, text: $reason)", "Button(\"Cancel\", role: .cancel)",
-                     "Button(WikiCopy.retireConfirm, role: .destructive) {"] {
+        let entry = try slice(screens, from: ".alert(WikiCopy.retire(l10n), isPresented: $retiring) {", to: "Text(WikiCopy.retireNote(l10n))")
+        for part in ["TextField(WikiCopy.reasonPlaceholder(l10n), text: $reason)", "Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel)",
+                     "Button(WikiCopy.retireConfirm(l10n), role: .destructive) {"] {
             XCTAssertTrue(entry.contains(part), "the entry page's Retire… dialog lost \(part)")
         }
 
@@ -677,7 +677,7 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertFalse(decide.contains("_ = try await api.decideWikiChangeset("), "a decide drops the server's answer")
         XCTAssertTrue(decide.contains("answer = try await api.decideWikiChangeset("))
         let refused = try slice(decide, from: "if let refusal = WikiLogic.decisionRefusal(", to: "answered.insert(card.op.id)")
-        assertOrder(refused, ["WikiLogic.recordedDecision(answer, opID: card.op.id)", "op: card.op.op, action: action)",
+        assertOrder(refused, ["WikiLogic.recordedDecision(answer, opID: card.op.id)", "op: card.op.op, action: action, l10n: l10n)",
                               "await reloadAfterWrite()", "return refusal", "answered.insert(card.op.id)"],
                     "a refusal the server recorded, ahead of the card leaving the queue")
     }
@@ -711,28 +711,28 @@ final class WikiWiringTests: XCTestCase {
     /// Alerts say which write failed, while their message remains the server's reason.
     func testWikiFailureAlertsNameTheActionAndKeepTheReason() throws {
         let settings = code(try source("Views/WikiSettingsView.swift"))
-        XCTAssertTrue(settings.contains(".alert(WikiCopy.settingsSaveFailed, isPresented:"))
+        XCTAssertTrue(settings.contains(".alert(WikiCopy.settingsSaveFailed(l10n), isPresented:"))
         XCTAssertTrue(settings.contains("Text(notice ?? \"\")"))
 
         let run = code(try source("Views/WikiRunView.swift"))
         let revert = try slice(run, from: "if let answer = await wiki.revert(changeset) {", to: "} else {")
-        assertOrder(revert, ["noticeTitle = WikiCopy.runRevertFailed", "notice = answer"], "a failed revert")
+        assertOrder(revert, ["noticeTitle = WikiCopy.runRevertFailed(l10n)", "notice = answer"], "a failed revert")
         let reject = try slice(run, from: "if let answer = await wiki.reject(id, reason: reason) {", to: "} else {")
-        assertOrder(reject, ["noticeTitle = WikiCopy.entryRejectFailed", "notice = answer"], "a failed rejection")
+        assertOrder(reject, ["noticeTitle = WikiCopy.entryRejectFailed(l10n)", "notice = answer"], "a failed rejection")
         XCTAssertTrue(run.contains(".alert(noticeTitle, isPresented:"))
         XCTAssertTrue(run.contains("Text(notice ?? \"\")"))
 
         let plan = code(try source("Views/WikiDocScreens.swift"))
         let draft = try slice(plan, from: "private func redraft(", to: "private func confirm(")
-        XCTAssertTrue(draft.contains("failure: String = WikiCopy.planDraftFailed"))
-        assertOrder(draft, ["noticeTitle = failure", "notice = refusal"], "a failed plan draft")
-        XCTAssertTrue(plan.contains("redraft(wiki, words, failure: WikiCopy.planRedraftFailed)"))
+        XCTAssertTrue(draft.contains("noticeTitle = failure ?? WikiCopy.planDraftFailed(l10n)"))
+        assertOrder(draft, ["noticeTitle = failure ?? WikiCopy.planDraftFailed(l10n)", "notice = refusal"], "a failed plan draft")
+        XCTAssertTrue(plan.contains("redraft(wiki, words, failure: WikiCopy.planRedraftFailed(l10n))"))
         let confirm = try slice(plan, from: "private func confirm(", to: "private func accept(")
-        XCTAssertTrue(confirm.contains("noticeTitle = WikiCopy.planConfirmFailed"))
+        XCTAssertTrue(confirm.contains("noticeTitle = WikiCopy.planConfirmFailed(l10n)"))
         let accept = try slice(plan, from: "private func accept(", to: "private func reject(")
-        XCTAssertTrue(accept.contains("noticeTitle = edit ? WikiCopy.changeEditFailed : WikiCopy.changeAcceptFailed"))
+        XCTAssertTrue(accept.contains("noticeTitle = edit ? WikiCopy.changeEditFailed(l10n) : WikiCopy.changeAcceptFailed(l10n)"))
         let changeReject = try slice(plan, from: "private func reject(", to: "private func save(")
-        XCTAssertTrue(changeReject.contains("noticeTitle = WikiCopy.changeRejectFailed"))
+        XCTAssertTrue(changeReject.contains("noticeTitle = WikiCopy.changeRejectFailed(l10n)"))
         XCTAssertTrue(plan.contains(".alert(noticeTitle, isPresented:"))
         XCTAssertTrue(plan.contains("Text(notice ?? \"\")"))
 
@@ -743,7 +743,7 @@ final class WikiWiringTests: XCTestCase {
         }
         XCTAssertTrue(entry.contains(".alert(noticeTitle, isPresented:"))
         assertOrder(entry, ["noticeTitle = failure", "notice = answer"], "an entry's refusal")
-        XCTAssertTrue(screens.contains(".alert(WikiCopy.decideFailed, isPresented:"))
+        XCTAssertTrue(screens.contains(".alert(WikiCopy.decideFailed(l10n), isPresented:"))
 
         let model = code(try source("WikiModel.swift"))
         let reason = try slice(model, from: "private static func refusal(_ error: Error) -> String {", to: "private func reloadAfterWrite()")
@@ -770,7 +770,7 @@ final class WikiWiringTests: XCTestCase {
                       "a reconnect re-reads the Wiki while it is on screen")
         XCTAssertTrue(connected.contains("} else if let wiki, wiki.spacesState.hasLoaded {\n            Task { await wiki.loadSpaces() }"),
                       "and otherwise its spaces: the drawer's number is on screen beside every section")
-        XCTAssertTrue(app.contains("wiki = WikiModel(baseURL: url, tokenStore: tokenStore)"))
+        XCTAssertTrue(app.contains("let wikiModel = WikiModel(baseURL: url, tokenStore: tokenStore)"))
     }
 
     /// An `orbit-wiki:` card wears the Wiki's book, names the entry's kind beside the type, badges its
@@ -779,7 +779,7 @@ final class WikiWiringTests: XCTestCase {
         let view = code(try source("Views/OrbitLinkCardView.swift"))
         XCTAssertTrue(view.contains("case .wiki:    return AppSection.wiki.systemImage"))
         XCTAssertTrue(view.contains("Text(content.typeName)"))
-        XCTAssertTrue(view.contains("WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))"))
+        XCTAssertTrue(view.contains("WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))"))
         XCTAssertTrue(view.contains("if let mark = line.anchorMark {"))
         let cards = code(try source("OrbitLinkCards.swift"))
         XCTAssertTrue(cards.contains("case .wikiEntry(let id): openWikiEntry(id, overConsole: overConsole)"))

@@ -2,17 +2,16 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// The task detail page says the browser's words. Every constant in `TaskDetailCopy` is looked up in
-/// the web source it was ported from — anchored on the markup or the declaration around it, so a
-/// comment that happens to contain the sentence cannot satisfy the check — with string
-/// concatenations joined and runs of whitespace read as one space (JSX wraps its text).
-///
-/// A sentence with values in it is rendered with sentinel numbers and the sentinels are replaced by
-/// the web's own interpolations, so the whole sentence has to match, not the words around a number.
+/// The task detail page says the browser's words. Both ends read them from the shared catalog
+/// (`src/shared/locales`), so this checks that every key `TaskDetailCopy` reads is the key the web
+/// source it was ported from reads — `t('projects.taskNow')` there, `OrbitL10n.Projects.taskNow`
+/// here — that the English the page renders is still the sentence it was, and that the Simplified
+/// Chinese catalog draws the page in Chinese.
 ///
 /// Deliberately not compared: the section counts (the web writes `Runs (1)`, the phone draws the
 /// count beside the heading), and the comment box's placeholder (the web's names a desktop
-/// shortcut, which a phone does not have).
+/// shortcut, which a phone does not have). Native-only keys (the picker's Add prerequisite, the
+/// graph's snapshot note, a task with no title) are listed in `nativeOnly`.
 ///
 /// A missing counterpart is a FAILURE, never an `XCTSkip`.
 final class TaskDetailCopyParityTests: XCTestCase {
@@ -23,14 +22,19 @@ final class TaskDetailCopyParityTests: XCTestCase {
     private static let inputs = "src/web/src/components/TaskInputs.tsx"
     private static let attributionCard = "src/web/src/components/TaskAttributionCard.tsx"
     private static let attribution = "src/web/src/lib/attribution.ts"
-    private static let crossingsCard = "src/web/src/components/ProjectCrossingsCard.tsx"
     private static let followedBy = "src/web/src/components/WatchRelations.tsx"
     private static let watchEditor = "src/web/src/components/WatchEditor.tsx"
     private static let dependencyList = "src/web/src/components/TaskDependencyList.tsx"
     private static let sharedTask = "src/web/src/pages/SharedTaskPage.tsx"
-    /// The Agent's settings: RunnerDetailPage.tsx is gone, and its switch is a row of the workspace's Settings page.
-    private static let workspaceSettings = "src/web/src/components/settings/WorkspaceSettingsPage.tsx"
     private static let workspace = "src/web/src/components/WorkspaceView.tsx"
+
+    private static let nativeCopy = ["src/macos/OrbitKit/Sources/OrbitKit/App/TaskDetailPage.swift",
+                                     "src/macos/OrbitKit/Sources/OrbitKit/App/TaskDetailAgentFirst.swift"]
+
+    /// Keys only the native page reads: the web has no picker sheet, no snapshot note under its graph,
+    /// and never draws a task without its title.
+    private static let nativeOnly = ["projects.depAddPrerequisite", "projects.depSnapshotLimit",
+                                     "projects.depSnapshotLimitEdges", "projects.taskUntitled", "settings.statusNotSet"]
 
     private struct Missing: Error, CustomStringConvertible {
         let file: String
@@ -46,8 +50,6 @@ final class TaskDetailCopyParityTests: XCTestCase {
             let candidate = dir.appendingPathComponent(relative)
             if FileManager.default.fileExists(atPath: candidate.path) {
                 return try String(contentsOf: candidate, encoding: .utf8)
-                    .replacingOccurrences(of: "['`]\\s*\\+\\s*['`]", with: "", options: .regularExpression)
-                    .replacingOccurrences(of: "&apos;", with: "'")
                     .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             }
             dir = dir.deletingLastPathComponent()
@@ -55,82 +57,117 @@ final class TaskDetailCopyParityTests: XCTestCase {
         throw Missing(file: relative)
     }
 
-    /// The native task page, read the same way (whitespace folded), for the pieces it draws the web's
-    /// words with.
-    private func nativeTasksView() throws -> String {
-        try source("src/macos/OrbitApp/Sources/OrbitApp/Views/TasksView.swift")
+    private static func swiftName(_ key: String) -> String {
+        let parts = key.split(separator: ".")
+        return "OrbitL10n.\(parts[0].prefix(1).uppercased() + parts[0].dropFirst()).\(parts[1])"
     }
 
-    private func assertSays(_ web: String, _ anchored: String, in file: String, line: UInt = #line) {
-        XCTAssertTrue(web.contains(anchored), "\(file) no longer says: \(anchored)", line: line)
+    /// `file` reads each key (`'ns.key'`) and the native copy reads it as `OrbitL10n.Ns.key`.
+    private func assertShared(_ keys: [String], in file: String, line: UInt = #line) throws {
+        let web = try source(file)
+        let native = try Self.nativeCopy.map(source).joined(separator: "\n")
+        for key in keys {
+            XCTAssertTrue(web.contains("'\(key)'"), "\(file) no longer reads \(key)", line: line)
+            XCTAssertTrue(native.contains(Self.swiftName(key)), "TaskDetailCopy no longer reads \(Self.swiftName(key))",
+                          line: line)
+        }
+    }
+
+    // MARK: every key has its counterpart
+
+    /// Every key the native copy reads is read by one of the web sources the page was ported from,
+    /// or is one of the few the native page alone says.
+    func testEveryKeyTheNativePageReadsIsTheWebsOrNamedNativeOnly() throws {
+        let native = try Self.nativeCopy.map(source).joined(separator: "\n")
+        let webFiles = [Self.panel, Self.schedule, Self.acceptance, Self.inputs, Self.attributionCard, Self.attribution,
+                        Self.followedBy, Self.watchEditor, Self.dependencyList, Self.sharedTask, Self.workspace,
+                        "src/web/src/components/TaskStatusPill.tsx", "src/web/src/lib/timeWords.ts",
+                        "src/web/src/components/Transcript.tsx"]
+        let web = try webFiles.map(source).joined(separator: "\n")
+        let regex = try NSRegularExpression(pattern: "OrbitL10n\\.([A-Z]\\w*)\\.(\\w+)")
+        let range = NSRange(native.startIndex..., in: native)
+        var keys = Set<String>()
+        for match in regex.matches(in: native, range: range) {
+            let ns = String(native[Range(match.range(at: 1), in: native)!])
+            let name = String(native[Range(match.range(at: 2), in: native)!])
+            keys.insert(ns.prefix(1).lowercased() + ns.dropFirst() + "." + name)
+        }
+        XCTAssertGreaterThan(keys.count, 150, "the native copy reads its words from the catalog")
+        for key in keys.sorted() where !Self.nativeOnly.contains(key) {
+            XCTAssertTrue(web.contains("'\(key)'"), "no web source of the task page reads \(key)")
+        }
+        for key in Self.nativeOnly {
+            XCTAssertTrue(native.contains(Self.swiftName(key)), "\(key) is listed native-only but no longer read")
+            let parts = key.split(separator: ".")
+            for locale in ["en", "zh-Hans"] {
+                let catalog = try source("src/shared/locales/\(locale)/\(parts[0]).json")
+                XCTAssertTrue(catalog.contains("\"\(parts[1])\":"), "\(key) is missing from the \(locale) catalog")
+            }
+        }
     }
 
     // MARK: the panel
 
     func testTheSectionHeadingsAndTheDetailsLabels() throws {
-        let web = try source(Self.panel)
-        // 2026-11-12 (docs/mocks/task-detail-agent-first): the web panel leads with the run, under its
-        // own headings. The native pages keep Details / Dependencies / Description / Acceptance /
-        // Runs / Comments until their own board; these are the web's words, pinned here so the two
-        // are told apart on purpose rather than drift.
-        for heading in ["Now", "Done means", "In the plan", "Runs with", "Activity"] {
-            assertSays(web, "<div className=\"tdp-section-title\">\(heading)</div>", in: Self.panel)
-        }
-        assertSays(web, "{q.data?.status === 'DONE' ? 'Delivered' : 'Evidence'}", in: Self.panel)
-        // Behind Runs with → Edit, the same field labels as the native Details.
-        for label in [TaskDetailCopy.assigneeLabel, TaskDetailCopy.providerLabel, TaskDetailCopy.modelLabel,
-                      TaskDetailCopy.listLabel] {
-            assertSays(web, "<span className=\"tdp-field-label\">\(label)</span>", in: Self.panel)
-        }
-        assertSays(web, ": '\(TaskDetailCopy.runNow)'", in: Self.panel)
-        // The Run's hint on the task nothing else starts: the panel's `runNowHint`, the rule with the words.
-        assertSays(web, "if (status === 'OPEN' && !projectId && prerequisites === 0) { return '"
-                    + TaskDetailCopy.nothingStartsThisTask + "'; }", in: Self.panel)
+        try assertShared(["projects.taskNow", "projects.taskDoneMeans", "projects.taskInPlan", "projects.taskRunsWith",
+                          "projects.taskActivity", "projects.taskDelivered", "projects.taskEvidenceTitle",
+                          "projects.taskAssignee", "sessions.pickerProvider", "sessions.pickerModel",
+                          "projects.taskListLabel", "sessions.transcriptCapacityRunNow", "projects.taskHintNothingStarts"],
+                         in: Self.panel)
+        XCTAssertEqual([TaskDetailCopy.nowHeading, TaskDetailCopy.doneMeansHeading, TaskDetailCopy.planHeading,
+                        TaskDetailCopy.runsWithHeading, TaskDetailCopy.activityHeading, TaskDetailCopy.deliveredHeading,
+                        TaskDetailCopy.evidenceHeading],
+                       ["Now", "Done means", "In the plan", "Runs with", "Activity", "Delivered", "Evidence"])
+        XCTAssertEqual([TaskDetailCopy.assigneeLabel, TaskDetailCopy.providerLabel, TaskDetailCopy.modelLabel,
+                        TaskDetailCopy.listLabel, TaskDetailCopy.runNow], ["Assignee", "Provider", "Model", "List", "Run now"])
+        XCTAssertEqual(TaskDetailCopy.nothingStartsThisTask,
+                       "Nothing starts this task by itself: auto-run needs a prerequisite or a project, and it has neither.")
     }
 
     /// The page led by the run (docs/mocks/task-detail-agent-first): every word the native page says
-    /// in its new blocks, as the web panel declares it.
+    /// in its new blocks, as the web panel reads it.
     func testTheRunLedPageSaysTheBrowsersWords() throws {
-        let web = try source(Self.panel)
-        for heading in [TaskDetailCopy.nowHeading, TaskDetailCopy.doneMeansHeading, TaskDetailCopy.planHeading,
-                        TaskDetailCopy.runsWithHeading, TaskDetailCopy.activityHeading] {
-            assertSays(web, "<div className=\"tdp-section-title\">\(heading)</div>", in: Self.panel)
-        }
-        assertSays(web, "'\(TaskDetailCopy.deliveredHeading)' : '\(TaskDetailCopy.evidenceHeading)'", in: Self.panel)
-        assertSays(web, ">\(TaskDetailCopy.briefHeading)<", in: Self.panel)
-        assertSays(web, "'\(TaskDetailCopy.hideGraph)' : '\(TaskDetailCopy.showGraph)'", in: Self.panel)
-        assertSays(web, "label: '\(TaskDetailCopy.runAgain)',", in: Self.panel)
-        assertSays(web, TaskDetailCopy.changesApplyToNextRun, in: Self.panel)
-        assertSays(web, "{ label: '\(TaskDetailCopy.toTheRun)', value: 'run' }", in: Self.panel)
-        assertSays(web, "{ label: '\(TaskDetailCopy.comment)', value: 'comment' }", in: Self.panel)
-        assertSays(web, "message.success('\(TaskDetailCopy.sentToTheRun)')", in: Self.panel)
-        assertSays(web, "`Message ${task?.assignee?.name ?? '\(TaskDetailCopy.theAgentInASentence)'} while it works…`",
-                   in: Self.panel)
+        try assertShared(["projects.taskBrief", "projects.taskHideGraph", "projects.taskShowGraph", "projects.taskRunAgain",
+                          "projects.taskChangesNextRun", "projects.taskToTheRun", "projects.taskComment",
+                          "projects.taskSentToRun", "projects.taskMessageAgent", "projects.taskMessageTheAgent",
+                          "projects.taskAgentWorking", "projects.taskTheAgentWorking", "projects.taskEvidenceAccepted",
+                          "projects.taskEvidenceSentBack", "projects.taskEvidenceAwaiting", "projects.taskNotCovered",
+                          "projects.taskFiled", "projects.taskFiledBy", "projects.taskFiledFrom", "projects.taskFiledByFrom",
+                          "projects.taskFiledFromHint", "projects.taskPlanNothingBlocks", "projects.taskPlanPrerequisiteDone",
+                          "projects.taskPlanPrerequisitesDone", "projects.taskPlanWaits", "projects.taskPlanWaitMore",
+                          "projects.taskEvidenceMetaSubmitted", "projects.taskEvidenceToolCall", "projects.taskEvidenceCommit",
+                          "projects.taskEvidenceArtifact", "projects.taskEvidenceFile", "projects.taskElapsedUnderMinute",
+                          "projects.taskStartedAt", "projects.taskLastProgress", "projects.taskStep", "projects.taskStepOf"],
+                         in: Self.panel)
+        XCTAssertEqual([TaskDetailCopy.briefHeading, TaskDetailCopy.hideGraph, TaskDetailCopy.showGraph,
+                        TaskDetailCopy.runAgain, TaskDetailCopy.toTheRun, TaskDetailCopy.comment, TaskDetailCopy.sentToTheRun],
+                       ["Brief for the agent", "Hide graph", "Show graph", "Run again", "To the run", "Comment",
+                        "Sent to the run"])
+        XCTAssertEqual(TaskDetailCopy.changesApplyToNextRun,
+                       "Changes apply to the next run. The run going now keeps what it started with.")
         XCTAssertEqual(TaskDetailCopy.messageWhileItWorks("orbit"), "Message orbit while it works…")
-        assertSays(web, "?? '\(TaskDetailCopy.theAgent)'} is working`", in: Self.panel)
+        XCTAssertEqual(TaskDetailCopy.messageWhileItWorks(nil), "Message the agent while it works…")
         XCTAssertEqual(TaskDetailCopy.isWorking("orbit"), "orbit is working")
-        assertSays(web, "label: '\(TaskDetailCopy.evidenceAccepted)', tone: 'green'", in: Self.panel)
-        assertSays(web, "label: '\(TaskDetailCopy.evidenceSentBack)', tone: 'amber'", in: Self.panel)
-        assertSays(web, "label: '\(TaskDetailCopy.evidenceAwaiting)', tone: 'muted'", in: Self.panel)
-        assertSays(web, "\(TaskDetailCopy.notCovered){", in: Self.panel)
-        assertSays(web, "<strong>\(TaskDetailCopy.filed)</strong>", in: Self.panel)
-        // The plan's sentence and the evidence line are built the same way on both sides.
-        for fragment in ["'Nothing blocks this task.'", "'Its prerequisite is done.'", "prerequisites are done.`",
-                         "” waits on it.`", "more wait on it.`", "`Evidence r${row.revision} · submitted ${when(row.submittedAt)}`",
-                         "'you' : 'a reviewing agent'", "`Tool call ${check.ref}`", "`Commit ${check.ref.slice(0, 9)}`",
-                         "`Artifact ${check.ref}`", "`File ${check.ref}`", "return '<1m';"] {
-            assertSays(web, fragment, in: Self.panel)
-        }
+        XCTAssertEqual(TaskDetailCopy.isWorking(nil), "The agent is working")
+        let en = OrbitL10n(.en).taskDetail
+        XCTAssertEqual(en.notCovered("tests"), "Not covered: tests")
+        XCTAssertEqual(en.startedAt("Dec 9, 5:10 AM"), "Started Dec 9, 5:10 AM")
+        XCTAssertEqual(en.lastProgress("Dec 9, 5:10 AM"), "Last progress Dec 9, 5:10 AM")
+        let filed = en.filed(by: "orbit", from: "Plan")
+        XCTAssertEqual(filed.map(\.plainText).joined(), "Filed by orbit from Plan")
+        XCTAssertEqual(filed.first, .tag(0, [.text("Filed")]), "Filed is the bold run")
+        XCTAssertEqual(filed.last, .tag(1, [.text("Plan")]), "the session is the link")
+        XCTAssertEqual(en.filed(by: nil, from: nil), [.tag(0, [.text("Filed")])])
     }
 
     /// The panel shows no money, and neither does the page: the header's model line and the live run's
     /// line end at the model.
     func testTheRunLedPageShowsNoMoneyAsTheBrowserShowsNone() throws {
         let web = try source(Self.panel)
-        assertSays(web, "{latestModel && <span className=\"tdp-meta-item muted\">{modelLabel(latestModel)}</span>}",
-                   in: Self.panel)
-        assertSays(web, "`Started ${fmt(liveRun.createdAt)}`, liveRun.model ? modelLabel(liveRun.model) : null, ]",
-                   in: Self.panel)
+        XCTAssertTrue(web.contains("{latestModel && <span className=\"tdp-meta-item muted\">{modelLabel(latestModel)}</span>}"))
+        XCTAssertTrue(web.contains("t('projects.taskStartedAt', { time: when(liveRun.createdAt) }), "
+                                   + "liveRun.model ? modelLabel(liveRun.model) : null,"),
+                      "the live run's line: Started, then the model, and nothing after it")
         XCTAssertFalse(web.contains("costUsd"), "the web panel reads no run's cost")
         for file in ["OrbitKit/Sources/OrbitKit/App/TaskDetailPage.swift",
                      "OrbitKit/Sources/OrbitKit/App/TaskDetailAgentFirst.swift",
@@ -147,12 +184,13 @@ final class TaskDetailCopyParityTests: XCTestCase {
     /// Provider field's "Engine default" and what it stands for on each engine, and the groups of
     /// credentials under it — the web panel's words.
     func testTheEnginePinSaysWhatTheWebsSays() throws {
-        let web = try source(Self.panel)
-        assertSays(web, "<span className=\"tdp-field-label\">\(TaskDetailCopy.engineLabel)</span>", in: Self.panel)
-        assertSays(web, "{ value: '', label: \"\(TaskDetailCopy.assigneesEngine)\" },", in: Self.panel)
-        assertSays(web, ": `\(TaskDetailCopy.assigneesEngine) · ${ENGINE_CLI_NAMES[assigneeEngine]}`}", in: Self.panel)
-        assertSays(web, "{ value: '', label: '\(TaskDetailCopy.engineDefault)' },", in: Self.panel)
-        assertSays(web, "placeholder={`\(TaskDetailCopy.engineDefault) · ${engineDefaultLabel}`}", in: Self.panel)
+        try assertShared(["sessions.listEngine", "projects.taskAssigneeOwn", "projects.taskAssigneeEngine",
+                          "sessions.approvalSettingsEngineDefault", "projects.taskEngineDefaultOf"], in: Self.panel)
+        XCTAssertEqual([TaskDetailCopy.engineLabel, TaskDetailCopy.assigneesEngine, TaskDetailCopy.engineDefault],
+                       ["Engine", "Assignee's", "Engine default"])
+        let en = OrbitL10n(.en).taskDetail
+        XCTAssertEqual(en.assigneesEngine("Claude Code"), "Assignee's · Claude Code")
+        XCTAssertEqual(en.engineDefault("runner sign-in"), "Engine default · runner sign-in")
         // What "Engine default" stands for: the first DeepSeek key, OpenCode's own sign-in, the runner's.
         XCTAssertEqual(TaskRunPin.engineDefaultLabel(engine: "dsh", firstDeepSeekKey: nil, runnerName: nil), "first DeepSeek key")
         XCTAssertEqual(TaskRunPin.engineDefaultLabel(engine: "dsh", firstDeepSeekKey: "DeepSeek 2", runnerName: nil), "DeepSeek 2")
@@ -160,241 +198,160 @@ final class TaskDetailCopyParityTests: XCTestCase {
                        "OpenCode's own sign-in")
         XCTAssertEqual(TaskRunPin.engineDefaultLabel(engine: "claude", firstDeepSeekKey: nil, runnerName: "hpc"), "sign-in on hpc")
         XCTAssertEqual(TaskRunPin.engineDefaultLabel(engine: "codex", firstDeepSeekKey: nil, runnerName: nil), "runner sign-in")
-        assertSays(web, "? (engineDefaultKey?.label ?? 'first DeepSeek key')", in: Self.panel)
-        assertSays(web, "? \"OpenCode's own sign-in\"", in: Self.panel)
-        assertSays(web, "? `sign-in on ${assigneeRunnerName}`", in: Self.panel)
-        assertSays(web, ": 'runner sign-in';", in: Self.panel)
-        assertSays(web, "{ label: 'Account pools', rows: pinCredentials.filter((c) => c.kind === 'pool') },", in: Self.panel)
-        assertSays(web, "{ label: runEngine === AgentProvider.DSH ? 'Your DeepSeek keys' : 'Your keys', rows:", in: Self.panel)
-        let native = try nativeTasksView()
-        for piece in ["Section(\"Account pools\")", "Section(pin.runEngine == \"dsh\" ? \"Your DeepSeek keys\" : \"Your keys\")",
-                      "Text(\"\\(TaskDetailCopy.engineDefault) · \\(engineDefault)\")",
+        let web = try source(Self.panel)
+        for key in ["projects.taskOpenCodeSignIn", "projects.taskSignInOn", "projects.taskRunnerSignIn",
+                    "settings.pageAccountPools", "projects.taskYourDeepSeekKeys", "projects.taskYourKeys"] {
+            XCTAssertTrue(web.contains("t('\(key)'"), "the panel no longer reads \(key)")
+        }
+        let native = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/TasksView.swift")
+        for piece in ["Section(l10n.t(OrbitL10n.Settings.pageAccountPools))",
+                      "Section(l10n.t(pin.runEngine == \"dsh\" ? OrbitL10n.Projects.taskYourDeepSeekKeys : OrbitL10n.Projects.taskYourKeys))",
+                      "Text(l10n.taskDetail.engineDefault(engineDefault))",
                       "ForEach(pin.engineChoices, id: \\.self) { engine in"] {
             XCTAssertTrue(native.contains(piece), "the task's pins lost `\(piece)`")
         }
     }
 
     func testTheDependenciesWords() throws {
-        let web = try source(Self.panel)
-        assertSays(web, "<div className=\"tdp-muted\">\(TaskDetailCopy.noDependencies)</div>", in: Self.panel)
-        assertSays(web, "<span>\(TaskDetailCopy.autoRunWhenReady)</span>", in: Self.panel)
-        assertSays(web, "{ label: '\(TaskDetailCopy.graphView)', value: 'graph' }", in: Self.panel)
-        assertSays(web, "{ label: '\(TaskDetailCopy.listView)', value: 'list' }", in: Self.panel)
-        assertSays(web, "'\(TaskDetailCopy.failedPrerequisites(1))'", in: Self.panel)
-        assertSays(web, "`" + TaskDetailCopy.failedPrerequisites(23)
-                    .replacingOccurrences(of: "23", with: "${failedDirectPrerequisites}") + "`", in: Self.panel)
-        assertSays(web, "`" + TaskDetailCopy.completedPrerequisites(23, of: 29)
-                    .replacingOccurrences(of: "23", with: "${completedDirectPrerequisites}")
-                    .replacingOccurrences(of: "29", with: "${dependsOn.length}") + "`", in: Self.panel)
-        // The count line is JSX: the same sentence with the web's expressions where the numbers go.
-        let summary = TaskDetailCopy.dependencySummary(connected: 23, loaded: true, upstream: 29, downstream: 31)
-        XCTAssertEqual(summary, "23 connected loaded · 29 upstream · 31 downstream")
-        assertSays(web, "{connectedCount} connected{dependencyGraph.truncated ? ' loaded' : ''} · {upstreamCount} upstream ·{' '} {downstreamCount} downstream",
-                   in: Self.panel)
-        let snapshot = TaskDetailCopy.graphSnapshotLimit(maxDepth: 23, maxNodes: 29, maxEdges: 31)
-            .replacingOccurrences(of: "23", with: "${dependencyGraph.limits?.maxDepth ?? 8}")
-            .replacingOccurrences(of: "29", with: "${dependencyGraph.limits?.maxNodes ?? 100}")
-            .replacingOccurrences(of: " or 31 relationships",
-                                  with: "${dependencyGraph.limits?.maxEdges ? ` or ${dependencyGraph.limits.maxEdges} relationships` : ''}")
-        assertSays(web, "`" + snapshot, in: Self.panel)
-        assertSays(web, "'\(TaskDetailCopy.graphLimitReached)'", in: Self.panel)
-
-        let list = try source(Self.dependencyList)
-        assertSays(list, "<span className=\"tdg-current-tag\">\(TaskDetailCopy.currentTask)</span>", in: Self.dependencyList)
-        assertSays(list, "'\(TaskDetailCopy.noAdjacentRelationships)'", in: Self.dependencyList)
-        assertSays(list, "title=\"\(TaskDetailCopy.removePrerequisiteTitle)\"", in: Self.dependencyList)
-        assertSays(list, "description=\"\(TaskDetailCopy.removePrerequisiteDetail)\"", in: Self.dependencyList)
-        assertSays(list, "confirmText=\"\(TaskDetailCopy.remove)\"", in: Self.dependencyList)
-        // The relationship line (`TaskDetailLogic.dependencyRows`).
-        assertSays(list, "prerequisites ? `Depends on ${prerequisites}` : ''", in: Self.dependencyList)
-        assertSays(list, "targets ? `Required by ${targets}` : ''", in: Self.dependencyList)
-        assertSays(list, ".join(' · ')", in: Self.dependencyList)
+        try assertShared(["projects.taskNoDependencies", "projects.taskAutoRunLabel", "projects.taskViewGraph",
+                          "projects.taskPrerequisiteFailed", "projects.taskPrerequisitesComplete",
+                          "projects.taskConnectedLoaded", "projects.taskSharedConnected", "projects.taskGraphLimitReached"],
+                         in: Self.panel)
+        try assertShared(["projects.depListCurrent", "projects.depListNoRelations", "projects.depRemoveTitle",
+                          "projects.depRemoveDetail", "projects.taskRemove", "projects.depListDependsOn",
+                          "projects.depListRequiredBy", "projects.depRemoveLabel"], in: Self.dependencyList)
+        XCTAssertEqual(TaskDetailCopy.failedPrerequisites(1),
+                       "A direct prerequisite failed or was cancelled — resolve it before running.")
+        XCTAssertEqual(TaskDetailCopy.failedPrerequisites(2),
+                       "2 direct prerequisites failed or were cancelled — resolve them before running.")
+        XCTAssertEqual(TaskDetailCopy.completedPrerequisites(23, of: 29),
+                       "23 of 29 direct prerequisites complete. All are required.")
+        XCTAssertEqual(TaskDetailCopy.dependencySummary(connected: 23, loaded: true, upstream: 29, downstream: 31),
+                       "23 connected loaded · 29 upstream · 31 downstream")
+        XCTAssertEqual(TaskDetailCopy.dependencySummary(connected: 23, loaded: false, upstream: 29, downstream: 31),
+                       "23 connected · 29 upstream · 31 downstream")
+        XCTAssertEqual(TaskDetailCopy.graphSnapshotLimit(maxDepth: 23, maxNodes: 29, maxEdges: 31),
+                       "The initial snapshot is limited to 23 hops or 29 tasks or 31 relationships.")
+        XCTAssertEqual(TaskDetailCopy.graphSnapshotLimit(maxDepth: nil, maxNodes: nil, maxEdges: nil),
+                       "The initial snapshot is limited to 8 hops or 100 tasks.")
+        XCTAssertEqual(TaskDetailCopy.addPrerequisite, "Add prerequisite")
+        XCTAssertEqual(OrbitL10n(.en).taskDetail.removePrerequisiteLabel("Ship"), "Remove Ship as a prerequisite")
     }
 
     func testLongTextFoldsWithTheSharedPagesWords() throws {
-        let web = try source(Self.sharedTask)
-        assertSays(web, "{open ? '\(TaskDetailCopy.showLess)' : '\(TaskDetailCopy.showMore)'}", in: Self.sharedTask)
+        try assertShared(["sessions.messageShowMore", "common.showLess"], in: Self.sharedTask)
+        XCTAssertEqual([TaskDetailCopy.showMore, TaskDetailCopy.showLess], ["Show more", "Show less"])
     }
 
     // MARK: start at
 
     func testTheStartAtWords() throws {
-        let web = try source(Self.schedule)
-        assertSays(web, "\(TaskDetailCopy.startAtLabel) </label>", in: Self.schedule)
-        assertSays(web, "> \(TaskDetailCopy.saveSchedule) </Button>", in: Self.schedule)
-        assertSays(web, "> \(TaskDetailCopy.cancelSchedule) </Button>", in: Self.schedule)
-        assertSays(web, "message.success('\(TaskDetailCopy.scheduleSaved)')", in: Self.schedule)
-        assertSays(web, "message.success('\(TaskDetailCopy.scheduleCancelled)')", in: Self.schedule)
-        assertSays(web, "'\(TaskDetailCopy.scheduleHintUnscheduled)'", in: Self.schedule)
-        assertSays(web, "'\(TaskDetailCopy.scheduleHintUnreadable)'", in: Self.schedule)
-        assertSays(web, "`" + TaskDetailCopy.scheduleHint(startingOn: "SENTINEL")
-                    .replacingOccurrences(of: "SENTINEL", with: "${scheduledLocal}") + "`", in: Self.schedule)
+        try assertShared(["projects.scheduleStartAt", "projects.scheduleStartSave", "projects.scheduleStartCancel",
+                          "projects.scheduleStartSaved", "projects.scheduleStartCancelled", "projects.scheduleStartOptional",
+                          "projects.scheduleStartUnreadable", "projects.scheduleStartHint"], in: Self.schedule)
+        XCTAssertEqual(TaskDetailCopy.startAtLabel, "Start at")
+        XCTAssertEqual(TaskDetailCopy.scheduleHint(startingOn: "Sep 27, 9:00 AM"),
+                       "Starts once, on Sep 27, 9:00 AM, in your own time zone. Run now starts immediately and clears "
+                        + "this scheduled start.")
     }
 
     // MARK: the project line
 
     func testTheCancelledProjectNote() throws {
-        let web = try source(Self.panel)
-        assertSays(web, "PROJECT_CANCELLED_NOTE = '\(TaskDetailCopy.projectCancelledNote)'", in: Self.panel)
+        try assertShared(["projects.taskProjectCancelledNote"], in: Self.panel)
+        XCTAssertFalse(TaskDetailCopy.projectCancelledNote.isEmpty)
     }
 
     // MARK: acceptance
 
     func testTheAcceptanceWords() throws {
-        let web = try source(Self.acceptance)
-        let declared: [(String, String)] = [
-            ("ACCEPTANCE_EMPTY", TaskDetailCopy.acceptanceEmpty),
-            ("ACCEPTANCE_AUTOMATIC_HINT", TaskDetailCopy.acceptanceAutomaticHint),
-            ("ACCEPTANCE_PAIR_INCOMPLETE", TaskDetailCopy.acceptancePairIncomplete),
-            ("ACCEPTANCE_EXIT_CODE_NOT_AN_INTEGER", TaskDetailCopy.acceptanceExitCodeNotAnInteger),
-        ]
-        for (name, value) in declared {
-            assertSays(web, "export const \(name) = '\(value)';", in: Self.acceptance)
-        }
-        assertSays(web, "<span className=\"tdp-acceptance-label\">\(TaskDetailCopy.acceptanceCriteriaLabel)</span>",
-                   in: Self.acceptance)
-        assertSays(web, "<span className=\"tdp-acceptance-label\">\(TaskDetailCopy.automaticJudgementLabel)</span>",
-                   in: Self.acceptance)
-        assertSays(web, "placeholder=\"\(TaskDetailCopy.acceptanceCriteriaPlaceholder)\"", in: Self.acceptance)
-        assertSays(web, "placeholder=\"\(TaskDetailCopy.acceptanceCommandPlaceholder)\"", in: Self.acceptance)
-        assertSays(web, "> \(TaskDetailCopy.acceptanceCommandLabel) </label>", in: Self.acceptance)
-        assertSays(web, "> \(TaskDetailCopy.doneWhenItExits) </label>", in: Self.acceptance)
-        assertSays(web, "> \(TaskDetailCopy.edit) </Button>", in: Self.acceptance)
-        assertSays(web, "> \(TaskDetailCopy.saveAcceptance) </Button>", in: Self.acceptance)
-        assertSays(web, "> \(TaskDetailCopy.cancel) </Button>", in: Self.acceptance)
-        assertSays(web, "message.success('\(TaskDetailCopy.acceptanceSaved)')", in: Self.acceptance)
+        try assertShared(["projects.taskAcceptanceEmpty", "projects.taskAcceptanceHint", "projects.taskAcceptanceIncomplete",
+                          "projects.taskAcceptanceNotInteger", "projects.taskStartCriteria", "projects.taskAcceptanceAutomatic",
+                          "projects.taskAcceptancePlaceholder", "projects.taskAcceptanceCommandExample",
+                          "sessions.composerMenuCommand", "projects.taskAcceptanceExits", "common.edit",
+                          "projects.taskAcceptanceSave", "common.cancel", "projects.taskAcceptanceSaved"], in: Self.acceptance)
+        XCTAssertEqual(TaskDetailCopy.acceptanceCommandPlaceholder, "e.g. npm test -w @orbit/web")
+        XCTAssertEqual(TaskDetailCopy.acceptanceCommandLabel, "Command")
+        XCTAssertEqual([TaskDetailCopy.edit, TaskDetailCopy.cancel], ["Edit", "Cancel"])
     }
 
     // MARK: inputs
 
     func testTheInputsWords() throws {
-        let web = try source(Self.inputs)
-        assertSays(web, "<div className=\"tdp-section-title\">\(TaskDetailCopy.inputsHeading) ({inputs.length})</div>",
-                   in: Self.inputs)
-        assertSays(web, "> \(TaskDetailCopy.inputsHint) </div>", in: Self.inputs)
-        assertSays(web, "> \(TaskDetailCopy.addFile) </Button>", in: Self.inputs)
-        assertSays(web, "title=\"\(TaskDetailCopy.removeInputTitle)\"", in: Self.inputs)
-        assertSays(web, "description=\"\(TaskDetailCopy.removeInputDetail)\"", in: Self.inputs)
-        assertSays(web, "confirmText=\"\(TaskDetailCopy.remove)\"", in: Self.inputs)
+        try assertShared(["projects.taskInputsTitle", "projects.taskInputsHint", "projects.taskInputAdd",
+                          "projects.taskInputRemoveTitle", "projects.taskInputRemoveDetail", "projects.taskRemove",
+                          "projects.taskInputRemove"], in: Self.inputs)
+        XCTAssertEqual(OrbitL10n(.en).taskDetail.inputsHeading(count: 3), "Inputs (3)")
+        XCTAssertEqual(TaskDetailCopy.remove, "Remove")
     }
 
     // MARK: attribution
 
     func testTheAttributionWords() throws {
-        let card = try source(Self.attributionCard)
-        for label in [TaskDetailCopy.countsTowardsLabel, TaskDetailCopy.noticedInLabel, TaskDetailCopy.crossingLabel,
-                      TaskDetailCopy.blockedByLabel] {
-            assertSays(card, "<Row label=\"\(label)\">", in: Self.attributionCard)
-        }
-        assertSays(card, "<Card title=\"\(TaskDetailCopy.attributionHeading)\"", in: Self.attributionCard)
-        assertSays(card, "'\(TaskDetailCopy.notReported)'", in: Self.attributionCard)
-        assertSays(card, "'\(TaskDetailCopy.evidenceOnly)'", in: Self.attributionCard)
-        assertSays(card, "<span className=\"orbit-typography orbit-typography-secondary\">\(TaskDetailCopy.trigger) </span>", in: Self.attributionCard)
-        assertSays(card, "title=\"\(TaskDetailCopy.attributionUnavailable)\"", in: Self.attributionCard)
-        // The lines `TaskDetailLogic.noticedIn` and `blockedBy` build.
-        assertSays(card, "<div>Task: {view.discovery.task.title}</div>", in: Self.attributionCard)
-        assertSays(card, "<div>Session: {view.discovery.session.title ?? 'untitled'}</div>", in: Self.attributionCard)
-        assertSays(card, "owner {view.blocker.owner}", in: Self.attributionCard)
-        assertSays(card, "Next checked {new Date(view.blocker.nextCheckAt).toLocaleString()}", in: Self.attributionCard)
-
+        try assertShared(["projects.taskAttrCountsTowards", "projects.taskAttrNoticedIn", "projects.taskAttrCrossing",
+                          "projects.taskAttrBlockedBy", "projects.taskAttrCard", "projects.taskAttrNotReported",
+                          "projects.taskAttrEvidenceOnly", "projects.taskAttrTriggerEvent", "projects.taskAttrLoadFailed",
+                          "projects.taskAttrTask", "projects.taskAttrSession", "projects.taskAttrUntitled",
+                          "projects.taskAttrOwner", "projects.taskAttrNextChecked"], in: Self.attributionCard)
+        let keyTables = [TaskDetailCopy.absentReasonKey, TaskDetailCopy.crossingStateLabelKey,
+                         TaskDetailCopy.crossingStateMeaningKey, TaskDetailCopy.moveTaskStateMeaningKey]
+        try assertShared(keyTables.flatMap { $0.values }, in: Self.attribution)
+        // Each code maps to the key the web's table maps it to.
         let lib = try source(Self.attribution)
-        for (code, text) in TaskDetailCopy.absentReason {
-            assertSays(lib, "\(code): '\(text)',", in: Self.attribution)
+        for table in keyTables {
+            for (code, key) in table {
+                XCTAssertTrue(lib.contains("\(code): '\(key)'"), "attribution.ts maps \(code) elsewhere than \(key)")
+            }
         }
-        for (state, text) in TaskDetailCopy.crossingStateLabel {
-            assertSays(lib, "\(state): '\(text)',", in: Self.attribution)
-        }
-        for (state, text) in TaskDetailCopy.crossingStateMeaning {
-            assertSays(lib, "\(state): '\(text)',", in: Self.attribution)
-        }
-        XCTAssertEqual(TaskDetailCopy.absentReason.count, 4)
-        XCTAssertEqual(Set(TaskDetailCopy.crossingStateLabel.keys), ["PENDING", "APPROVED", "DENIED", "APPLIED"])
-
-        // A request to move the task: the card picks the crossings card's `MOVE_TASK_STATE_MEANING`
-        // for it, as `TaskDetailLogic.crossing` picks `moveTaskStateMeaning`, and each sentence is
-        // read out of that declaration alone.
-        assertSays(card, "import { MOVE_TASK_STATE_MEANING } from './ProjectCrossingsCard';", in: Self.attributionCard)
-        assertSays(card, "view.crossing.kind === 'MOVE_TASK' ? MOVE_TASK_STATE_MEANING : CROSSING_STATE_MEANING",
-                   in: Self.attributionCard)
-        let crossings = try source(Self.crossingsCard)
-        let declaration = "export const MOVE_TASK_STATE_MEANING: Readonly<Record<CrossingState, string>> = {"
-        assertSays(crossings, declaration, in: Self.crossingsCard)
-        let moveMeanings = crossings.components(separatedBy: declaration).dropFirst().first?
-            .components(separatedBy: "};").first ?? ""
-        for (state, text) in TaskDetailCopy.moveTaskStateMeaning {
-            assertSays(moveMeanings, "\(state): '\(text)',", in: Self.crossingsCard)
-        }
-        XCTAssertEqual(Set(TaskDetailCopy.moveTaskStateMeaning.keys), ["PENDING", "APPROVED", "DENIED", "APPLIED"])
+        XCTAssertEqual(TaskDetailCopy.absentReasonKey.count, 4)
+        XCTAssertEqual(Set(TaskDetailCopy.crossingStateLabelKey.keys), ["PENDING", "APPROVED", "DENIED", "APPLIED"])
+        XCTAssertEqual(Set(TaskDetailCopy.moveTaskStateMeaningKey.keys), ["PENDING", "APPROVED", "DENIED", "APPLIED"])
+        let en = OrbitL10n(.en).taskDetail
+        XCTAssertEqual([TaskDetailCopy.countsTowardsLabel, TaskDetailCopy.noticedInLabel],
+                       ["Counts towards", "Noticed in"])
+        XCTAssertEqual(en.trigger("push"), "Trigger push")
+        XCTAssertEqual(en.discoveryTask("Ship"), "Task: Ship")
+        XCTAssertEqual(en.blockerOwner("orbit"), "owner orbit")
+        XCTAssertEqual(en.nextChecked("Oct 3"), "Next checked Oct 3")
     }
 
     // MARK: followed by
 
     func testTheFollowedByWords() throws {
-        let web = try source(Self.followedBy)
-        assertSays(web, "<span>\(TaskDetailCopy.followedByHeading) ({live.length})</span>", in: Self.followedBy)
-        assertSays(web, "> \(TaskDetailCopy.followTask) </Button>", in: Self.followedBy)
-        assertSays(web, "<div className=\"tdp-muted\">\(TaskDetailCopy.loadingWatches)</div>", in: Self.followedBy)
-        assertSays(web, "<div className=\"tdp-muted\">\(TaskDetailCopy.watchesUnavailable)</div>", in: Self.followedBy)
-        assertSays(web, "<div className=\"tdp-muted\">\(TaskDetailCopy.nothingWatching)</div>", in: Self.followedBy)
-
-        let editor = try source(Self.watchEditor)
-        assertSays(editor, "> \(TaskDetailCopy.follow) </Button>", in: Self.watchEditor)
+        try assertShared(["projects.watchFollowedBy", "projects.watchFollowedByCount", "projects.watchFollowTask",
+                          "projects.watchLoading", "projects.watchLoadFailed", "projects.watchNoneOnTask"],
+                         in: Self.followedBy)
+        try assertShared(["projects.watchFollow", "sessions.transcriptTasksWatching", "projects.watchEditorWaitUntil",
+                          "projects.watchNounTask", "projects.watchEditorThen", "projects.watchEditorNotify",
+                          "projects.watchEditorStopAfter", "projects.watchEditorExpires", "projects.watchEditorAlreadyTrue",
+                          "projects.watchEditorFollowing"], in: Self.watchEditor)
+        XCTAssertEqual(OrbitL10n(.en).taskDetail.followedByHeading(count: 2), "Followed by (2)")
         XCTAssertEqual(TaskDetailCopy.followTask, "\(TaskDetailCopy.follow) task", "the sheet's title for one task")
-        assertSays(editor, "`Follow ${several ? `${targets.length} ${noun}s` : noun}`", in: Self.watchEditor)
-        assertSays(editor, "<div className=\"watch-editor-label\">\(TaskDetailCopy.watchingLabel)</div>", in: Self.watchEditor)
-        assertSays(editor, "`" + TaskDetailCopy.waitUntilTheTask.replacingOccurrences(of: "task", with: "${noun}") + "`",
-                   in: Self.watchEditor)
-        assertSays(editor, "<div className=\"watch-editor-label\">\(TaskDetailCopy.thenLabel)</div>", in: Self.watchEditor)
-        assertSays(editor, "<span className=\"watch-editor-option\">\(TaskDetailCopy.notifyMe)</span>", in: Self.watchEditor)
-        assertSays(editor, "<div className=\"watch-editor-label\">\(TaskDetailCopy.stopWatchingAfter)</div>", in: Self.watchEditor)
-        // The hint, with the web's resume-only clause where the phone (Notify me only) has nothing.
-        let hint = TaskDetailCopy.followDeadlineHint.replacingOccurrences(
-            of: "expires.", with: "expires {action === 'RESUME_SESSION' ? ' and tells the session so' : ''}.")
-        assertSays(editor, hint, in: Self.watchEditor)
-        assertSays(editor, "'\(TaskDetailCopy.followMatchedAtOnce)'", in: Self.watchEditor)
-        assertSays(editor, ": '\(TaskDetailCopy.following)')", in: Self.watchEditor)
+        XCTAssertEqual(TaskDetailCopy.waitUntilTheTask, "Wait until the task…")
+        XCTAssertEqual(TaskDetailCopy.followDeadlineHint,
+                       "If the condition has not held by then, the watch expires. Pausing does not stop this clock.")
     }
 
     // MARK: smart model selection (docs/model-routing-design.md §9)
 
     func testTheSuggestedPickersWords() throws {
+        try assertShared(["projects.taskSuggested", "projects.taskHintNone", "projects.taskHintNoneDetail",
+                          "projects.taskCoordinatorReason", "projects.taskSmartSelection"]
+                            + TaskDetailCopy.modelHintDetailKey.values, in: Self.panel)
+        XCTAssertEqual(Set(TaskDetailCopy.modelHintDetailKey.keys), Set(TaskDetailLogic.modelHintLevels))
         let web = try source(Self.panel)
-        assertSays(web, "<span className=\"tdp-field-label\">\(TaskDetailCopy.suggestedLabel)</span>", in: Self.panel)
-        assertSays(web, "export const NO_SUGGESTION = '\(TaskDetailCopy.noSuggestion)';", in: Self.panel)
-        assertSays(web, "export const NO_SUGGESTION_DETAIL = \"\(TaskDetailCopy.noSuggestionDetail)\";", in: Self.panel)
-        XCTAssertEqual(Set(TaskDetailCopy.modelHintDetail.keys), Set(TaskDetailLogic.modelHintLevels))
-        for level in TaskDetailLogic.modelHintLevels {
-            assertSays(web, "\(level): '\(TaskDetailCopy.modelHintDetail[level] ?? "")',", in: Self.panel)
-        }
-        assertSays(web, "export const MODEL_HINT_LEVELS: readonly ModelHintLevel[] = ['S', 'M', 'L', 'XL'];",
-                   in: Self.panel)
-        // A tier's name: the tier, then the model and effort the server resolved it to, where it did.
-        assertSays(web, "return [level, option?.label, option?.effort].filter(Boolean).join(' · ');", in: Self.panel)
-        assertSays(web, "<span className=\"tdp-field-note\">"
-                    + TaskDetailCopy.coordinatorReason("{q.data.modelHintReason}") + "</span>", in: Self.panel)
-        assertSays(web, "export const SMART_SELECTION_PLACEHOLDER = '\(TaskDetailCopy.smartSelectionPlaceholder)';",
-                   in: Self.panel)
-        // A pick by hand clears the coordinator's reason with it; No suggestion clears both.
-        assertSays(web, "body: { modelHint, modelHintReason: null }", in: Self.panel)
+        XCTAssertTrue(web.contains("export const MODEL_HINT_LEVELS: readonly ModelHintLevel[] = ['S', 'M', 'L', 'XL'];"))
+        XCTAssertTrue(web.contains("body: { modelHint, modelHintReason: null }"),
+                      "a pick by hand clears the coordinator's reason with it")
+        XCTAssertEqual(TaskDetailCopy.coordinatorReason("small fix"), "Coordinator: small fix")
     }
 
     func testTheRunsSayWhatEachRunWasRoutedToAndWhy() throws {
-        let web = try source(Self.panel)
-        assertSays(web, "{ranOn && ` · ${modelLabel(ranOn)} · ${ranAt ?? '\(TaskDetailCopy.defaultEffort)'}`}",
-                   in: Self.panel)
-        assertSays(web, "export const routeTierTag = (route: TaskRunRoute): string => `✦ ${route.level}${route.escalated ? ' ↑' : ''}`;",
-                   in: Self.panel)
-        assertSays(web, "> " + TaskDetailCopy.wouldHavePicked("{routePick(route)}", level: "{route.level}") + " </button>",
-                   in: Self.panel)
-        assertSays(web, "<div className=\"tdp-route-why-title\">" + TaskDetailCopy.why("{routePick(route)}") + "</div>",
-                   in: Self.panel)
-        assertSays(web, "[`Policy v${route.policyVersion}`, `decided ${fmt(route.decidedAt)}`, ...(route.escalated ? [USAGE_LIMIT_NOTE] : [])] .join(' · ')",
-                   in: Self.panel)
-        assertSays(web, "export const USAGE_LIMIT_NOTE = '\(TaskDetailCopy.usageLimitNote)';", in: Self.panel)
-        assertSays(web, "[route.model ? modelLabel(route.model) : route.provider, route.effort].filter(Boolean).join(' · ')",
-                   in: Self.panel)
-
-        // The sentences the native rows build, rendered with sentinels where the web interpolates.
+        try assertShared(["projects.taskDefaultEffort", "projects.taskRouteWould", "projects.taskRouteWhy",
+                          "projects.taskRoutePolicy", "projects.taskRouteDecided", "projects.taskRouteUsageLimit"],
+                         in: Self.panel)
+        XCTAssertEqual(TaskDetailCopy.wouldHavePicked("Opus 5.5", level: "L"), "✦ Smart selection would have picked Opus 5.5 (L)")
+        XCTAssertEqual(TaskDetailCopy.why("Opus 5.5"), "Why Opus 5.5")
         let route = TaskRunRoute(level: "L", provider: "claude", model: "claude-opus-5-5", effort: "high", applied: true,
                                  escalated: true, reasons: [], policyVersion: 23,
                                  decidedAt: "2026-10-03T02:24:00.000Z")
@@ -407,19 +364,44 @@ final class TaskDetailCopyParityTests: XCTestCase {
     }
 
     func testTheComposersModelMenuSaysWhyItIsThisModel() throws {
+        try assertShared(["sessions.pickerSmartTier", "sessions.pickerSmartNote", "sessions.pickerOpenTask",
+                          "sessions.pickerPickedBySmart"], in: Self.workspace)
+        XCTAssertEqual(TaskDetailCopy.pickedBySmartSelection(tier: "L"),
+                       OrbitL10n(.en).t(OrbitL10n.Sessions.pickerSmartTier, ["level": .text("L")]))
         let web = try source(Self.workspace)
-        assertSays(web, "<span className=\"composer-model-spark\">✦</span> "
-                    + TaskDetailCopy.pickedBySmartSelection(tier: "{smartRoute.level}") + " </div>", in: Self.workspace)
-        assertSays(web, "{smartRoute.reasons[0] && <div className=\"composer-route-reason\">{smartRoute.reasons[0]}</div>}",
-                   in: Self.workspace)
-        assertSays(web, "<div className=\"composer-route-reason\"> \(TaskDetailCopy.modelChangeAppliesToThisRun) </div>",
-                   in: Self.workspace)
-        assertSays(web, "<span className=\"composer-route-open\">\(TaskDetailCopy.openTask)</span>", in: Self.workspace)
-        // The chip's name aloud, and what it ends on while it carries the ✦.
-        assertSays(web, "aria-label={freeTrialLabel ? `Model ${freeTrialLabel}` : `Model ${shownModelLabel}, effort ${shownEffortLabel}${ smartRoute ? '"
-                    + TaskDetailCopy.chipPickedBySmartSelection + "' : '' }`}", in: Self.workspace)
         // Only while the chip still shows the pick (`ComposerLogic.smartRoute`).
-        assertSays(web, "selected?.taskId && route?.applied && route.level && route.model === shownModel ? route : null",
-                   in: Self.workspace)
+        XCTAssertTrue(web.contains("selected?.taskId && route?.applied && route.level && route.model === shownModel ? route : null"))
+    }
+
+    // MARK: Simplified Chinese
+
+    /// The same page in Simplified Chinese: every word comes from the zh-Hans catalog, not English.
+    func testThePageRendersInSimplifiedChinese() {
+        let zh = OrbitL10n(.zhHans)
+        let words = zh.taskDetail
+        let pairs: [(String, String)] = [
+            (words.nowHeading, OrbitL10n.Projects.taskNow),
+            (words.doneMeansHeading, OrbitL10n.Projects.taskDoneMeans),
+            (words.planHeading, OrbitL10n.Projects.taskInPlan),
+            (words.activityHeading, OrbitL10n.Projects.taskActivity),
+            (words.runAgain, OrbitL10n.Projects.taskRunAgain),
+            (words.noDependencies, OrbitL10n.Projects.taskNoDependencies),
+            (words.addPrerequisite, OrbitL10n.Projects.depAddPrerequisite),
+            (words.acceptanceEmpty, OrbitL10n.Projects.taskAcceptanceEmpty),
+            (words.followTask, OrbitL10n.Projects.watchFollowTask),
+            (words.attributionHeading, OrbitL10n.Projects.taskAttrCard),
+            (words.usageLimitNote, OrbitL10n.Projects.taskRouteUsageLimit),
+        ]
+        for (rendered, key) in pairs {
+            XCTAssertEqual(rendered, zh.t(key), key)
+            XCTAssertNotEqual(rendered, OrbitL10n(.en).t(key), "\(key) is still English in zh-Hans")
+        }
+        XCTAssertEqual(words.isWorking("orbit"), zh.t(OrbitL10n.Projects.taskAgentWorking, ["name": .text("orbit")]))
+        XCTAssertNotEqual(words.isWorking("orbit"), TaskDetailCopy.isWorking("orbit"))
+        XCTAssertEqual(words.failedPrerequisites(2),
+                       zh.t(OrbitL10n.Projects.taskPrerequisiteFailed, ["count": .number(2)]))
+        XCTAssertNotEqual(words.failedPrerequisites(2), TaskDetailCopy.failedPrerequisites(2))
+        XCTAssertEqual(words.absentReason["NO_DISCOVERY_RECORDED"], zh.t(OrbitL10n.Projects.taskAttrNoDiscovery))
+        XCTAssertNotEqual(words.absentReason["NO_DISCOVERY_RECORDED"], TaskDetailCopy.absentReason["NO_DISCOVERY_RECORDED"])
     }
 }

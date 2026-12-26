@@ -8,13 +8,18 @@ import {
   PoweroffOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import type {
-  OwnerConfirmationAnswer,
-  OwnerConfirmationIfConfirmed,
-  OwnerConfirmationReviewView,
-  OwnerConfirmationStart,
-  ReplyTranslation,
+import {
+  formatUiNumber,
+  t as englishT,
+  type createTranslator,
+  type OwnerConfirmationAnswer,
+  type OwnerConfirmationIfConfirmed,
+  type OwnerConfirmationReviewView,
+  type OwnerConfirmationStart,
+  type ReplyTranslation,
+  type UiLanguage,
 } from '@orbit/shared';
+import { currentLanguage } from '../lib/localeState';
 import { Alert } from './ui/Alert';
 import { RefusedAnswerFoot, useOwnerCardFlip } from './TranslationParts';
 import { answerRefusedUntranslated } from '../lib/translation';
@@ -26,12 +31,12 @@ import { ownerConfirmationQuery } from '../lib/queries';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { ReviewCard } from './ReviewCard';
+import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { useIsMobile } from '../lib/useMediaQuery';
-import { PROVENANCE_LABEL } from './CriteriaDecisionCard';
 import { revealOwnerConfirmationCard } from './DecisionRail';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import {
-  BEFORE_REVIEW,
   OwnerAnswers,
   OwnerConfirmationReviewBar,
   reviewAnswered,
@@ -45,6 +50,8 @@ import {
 import { streamPoll } from '../lib/listBudget';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { MD } from './Transcript';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The card that asks the account owner whether an OWNER_CONFIRMED task is done.
@@ -161,47 +168,43 @@ export interface OwnerConfirmationView {
 
 export type OwnerDecision = 'CONFIRM' | 'SEND_BACK';
 
-export const OWNER_CONFIRMATION_HEADING = 'Confirm this task is done?';
-export const OWNER_CONFIRM_ACTION = 'Confirm done';
+export const OWNER_CONFIRMATION_HEADING = englishT('projects.confirmTaskHeading');
+export const OWNER_CONFIRM_ACTION = englishT('projects.evidenceDecisionConfirm');
 /** The other answer, and the same words the question card and Orbit's own asks use for it: three
  *  cards, one control, because all three do the same thing — hand the reply to the main composer,
  *  where the next send carries it to that card's door. */
-export const OWNER_SEND_BACK_ACTION = 'Chat about this';
+export const OWNER_SEND_BACK_ACTION = englishT('sessions.ownerRequestChat');
 /** What the composer asks for while it is armed: the reason's label, as the card used to print it
  *  over its own box. */
-export const OWNER_SEND_BACK_LABEL = "What's missing?";
+export const OWNER_SEND_BACK_LABEL = englishT('projects.confirmTaskSendBackLabel');
 /** What the action promises, printed under the buttons rather than hidden in the second one's
  *  tooltip: the door refuses a send-back carrying no note and writes nothing at all, and a
  *  confirmation sent back is not a task closed. A promise a phone cannot show is a promise the
  *  reader does not have — and this is the one that says pressing it does not close anything. */
-export const OWNER_SEND_BACK_HINT = 'Your next message goes to this agent. The task stays open.';
+export const OWNER_SEND_BACK_HINT = englishT('projects.confirmTaskSendBackHint');
 /** What the composer says it is about to answer while armed, ahead of the task's own title. */
-export const OWNER_SENDING_BACK_PREFIX = 'Replying to: ';
+export const OWNER_SENDING_BACK_PREFIX = englishT('projects.confirmTaskReplyingTo');
 /** The two boxes' keys, in the words somebody who has never read Orbit's source would use for
  *  them: what the task is measured against, and what the thing that did the work said about it.
  *  "Settles" and "the run reported" are this system's vocabulary, not a reader's. */
-export const WHAT_SETTLES_IT = 'WHAT COUNTS AS DONE';
-export const WHAT_THE_RUN_REPORTED = 'WHAT THE AGENT SAID';
-export const OWNER_CONFIRMATION_SHOW_ALL = 'Show all';
-export const OWNER_CONFIRMATION_SHOW_LESS = 'Show less';
-export const OWNER_CONFIRMATION_NO_CRITERIA = 'Nobody wrote down what counts as done.';
-export const OWNER_CONFIRMATION_NO_REPORT = 'The agent finished without saying anything.';
+export const WHAT_SETTLES_IT = englishT('projects.confirmTaskWhatCounts');
+export const WHAT_THE_RUN_REPORTED = englishT('projects.confirmTaskAgentSaid');
+export const OWNER_CONFIRMATION_SHOW_ALL = englishT('sessions.approvalShowAll');
+export const OWNER_CONFIRMATION_NO_CRITERIA = englishT('projects.confirmTaskNoCriteria');
+export const OWNER_CONFIRMATION_NO_REPORT = englishT('projects.confirmTaskNoReport');
 /** What the line under the title says now: which completion criterion this task carries, as the
  *  fact it is about the reader rather than as the enum `OWNER_CONFIRMED`. The id stays beside it,
  *  quieter, because it is an address somebody occasionally copies and never reads. */
-export const OWNER_CONFIRMATION_YOURS = 'You decide when this is done';
-export const OWNER_CONFIRMED_HEADING = 'Confirmed done';
-export const OWNER_SENT_BACK_HEADING = 'Asked for more';
-export const OWNER_SHOW_WHAT_SETTLED_IT = 'Show what counted as done';
-export const OWNER_HIDE_WHAT_SETTLED_IT = 'Hide what counted as done';
+export const OWNER_CONFIRMATION_YOURS = englishT('projects.confirmTaskYours');
+export const OWNER_CONFIRMED_HEADING = englishT('projects.confirmTaskConfirmed');
+export const OWNER_SENT_BACK_HEADING = englishT('projects.confirmTaskSentBack');
+export const OWNER_SHOW_WHAT_SETTLED_IT = englishT('projects.confirmTaskShowCounted');
 /** What a session row and the session header say while one of these cards is waiting. */
-export const WAITING_FOR_CONFIRMATION = 'Waiting for your confirmation';
+export const WAITING_FOR_CONFIRMATION = englishT('projects.confirmTaskWaiting');
 
 /** What the mark says about itself, now that an agent's words can stand on the card twice — the
  *  report and the review — each in a box naming who wrote it (contract §10 G3). */
-export const OWNER_CONFIRMATION_AUTHORSHIP_TITLE =
-  'Orbit composed this card and authorised its buttons. Anything an agent wrote is shown in a box '
-  + 'that names who wrote it.';
+export const OWNER_CONFIRMATION_AUTHORSHIP_TITLE = englishT('projects.confirmTaskAuthorship');
 
 /** The door's refusals that mean "this card is out of date", in the door's own spelling — the two a
  *  review adds among them (§7 Q3): the review the card drew is not the one waiting now, or its
@@ -224,44 +227,46 @@ export const REPORT_CLAMP = 240;
 /** What the folded criteria row counts: `6 items`. Top-level list items when the criteria are a list,
  *  paragraphs when they are not; null when nobody wrote any, and the box says so instead of folding.
  *  Counted on the plain lines, which keep a bullet as `•` and an ordered item's number. */
-export function criteriaItemsLabel(acceptanceCriteria: string | null | undefined): string | null {
+export function criteriaItemsLabel(
+  acceptanceCriteria: string | null | undefined,
+  t: TranslateFn = englishT,
+): string | null {
   const lines = markdownToPlainLines(acceptanceCriteria).split('\n');
   let items = lines.filter((line) => /^(?:• |[0-9]{1,9}[.)][ \t]|[0-9]{1,9}[、）])/u.test(line)).length;
   if (items === 0) {
     items = lines.filter((line, i) => line.trim() !== '' && (i === 0 || lines[i - 1].trim() === '')).length;
   }
-  return items === 0 ? null : counted(items, 'item', 'items');
+  return items === 0 ? null : t('projects.confirmTaskItems', { count: items });
 }
 
 /** The block right above Confirm done: what the press sets off, as Orbit computed it from its own
  *  records. It wears no author — the two boxes above it quote the task and the agent, this does not. */
-export const IF_YOU_CONFIRM = 'IF YOU CONFIRM';
-export const IF_CONFIRMED_NOT_ON_MAIN = 'Not on main yet';
-export const IF_CONFIRMED_NO_RECORD_ON_MAIN = 'No record of this branch on main';
-export const IF_CONFIRMED_DOES_NOT_MERGE = 'confirming doesn’t merge it';
+export const IF_YOU_CONFIRM = englishT('projects.confirmIfYouConfirm');
+export const IF_CONFIRMED_NOT_ON_MAIN = englishT('projects.confirmIfNotOnMain', { branch: DEFAULT_MAIN_BRANCH });
+export const IF_CONFIRMED_NO_RECORD_ON_MAIN = englishT('projects.confirmIfNoRecord', { branch: DEFAULT_MAIN_BRANCH });
 /** The branch row when the branch has no changes and the read says nothing lands (§10.5 O-L8). */
-export const IF_CONFIRMED_NO_CHANGES = 'No changes on this branch, so nothing lands';
-export const IF_CONFIRMED_LINE_THEN_OWNER = 'Goes onto the integration line; merging into main asks you again';
-export const IF_CONFIRMED_AUTO_MAIN = 'Lands on main by itself if the checks pass';
+export const IF_CONFIRMED_NO_CHANGES = englishT('projects.confirmIfNoChanges');
+export const IF_CONFIRMED_LINE_THEN_OWNER = englishT('projects.confirmIfLineThenOwner', { branch: DEFAULT_MAIN_BRANCH });
+export const IF_CONFIRMED_AUTO_MAIN = englishT('projects.confirmIfAutoMain', { branch: DEFAULT_MAIN_BRANCH });
 /** An AGENT_PUSH project's task (§10.5 O-L2): no merge card follows the confirmation — the agent
  *  pushes the work itself, and an observation records the landing once it sees the commit. */
-export const IF_CONFIRMED_AGENT_PUSHED = 'Pushed to main by the agent; Orbit records it once it sees the commit there';
-export const IF_CONFIRMED_ENDS_SESSION = 'Ends this session';
+export const IF_CONFIRMED_AGENT_PUSHED = englishT('projects.confirmIfAgentPushed', { branch: DEFAULT_MAIN_BRANCH });
+export const IF_CONFIRMED_ENDS_SESSION = englishT('projects.confirmIfEndsSession');
 /** The four above that name main, said of the project's main branch (`ifConfirmed.mainBranch`). */
-export function ifConfirmedNotOn(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Not on ${main} yet`;
+export function ifConfirmedNotOn(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): string {
+  return t('projects.confirmIfNotOnMain', { branch: main });
 }
-export function ifConfirmedNoRecordOn(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `No record of this branch on ${main}`;
+export function ifConfirmedNoRecordOn(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): string {
+  return t('projects.confirmIfNoRecord', { branch: main });
 }
-export function ifConfirmedLineThenOwner(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Goes onto the integration line; merging into ${main} asks you again`;
+export function ifConfirmedLineThenOwner(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): string {
+  return t('projects.confirmIfLineThenOwner', { branch: main });
 }
-export function ifConfirmedAutoMain(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Lands on ${main} by itself if the checks pass`;
+export function ifConfirmedAutoMain(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): string {
+  return t('projects.confirmIfAutoMain', { branch: main });
 }
-export function ifConfirmedAgentPushed(main: string = DEFAULT_MAIN_BRANCH): string {
-  return `Pushed to ${main} by the agent; Orbit records it once it sees the commit there`;
+export function ifConfirmedAgentPushed(main: string = DEFAULT_MAIN_BRANCH, t: TranslateFn = englishT): string {
+  return t('projects.confirmIfAgentPushed', { branch: main });
 }
 
 /** One row of the block: its symbol, its first line, the branch's added lines said after it in the
@@ -273,21 +278,16 @@ export interface IfConfirmedRow {
   detail: string | null;
 }
 
-function counted(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
 /** The line for the tasks of one tier — and when the project holds them until the work lands, that
  *  they start then and not at the press. */
-function startsLine(starts: OwnerConfirmationStart, n: number, afterLanding: boolean): string {
-  const tasks = counted(n, 'task', 'tasks');
-  if (starts === 'NOW') return afterLanding ? `Starts ${tasks} once this lands` : `Starts ${tasks} waiting on this one`;
-  if (starts === 'WHEN_SLOT_FREES') {
-    const start = n === 1 ? 'starts' : 'start';
-    return afterLanding ? `${tasks} ${start} once this lands and a slot frees` : `${tasks} ${start} when a slot frees`;
+function startsLine(starts: OwnerConfirmationStart, n: number, afterLanding: boolean, t: TranslateFn): string {
+  if (starts === 'NOW') {
+    return t(afterLanding ? 'projects.confirmIfStartsNowLanded' : 'projects.confirmIfStartsNow', { count: n });
   }
-  const become = n === 1 ? 'becomes' : 'become';
-  return afterLanding ? `${tasks} ${become} ready to start once this lands` : `${tasks} ${become} ready to start`;
+  if (starts === 'WHEN_SLOT_FREES') {
+    return t(afterLanding ? 'projects.confirmIfStartsSlotLanded' : 'projects.confirmIfStartsSlot', { count: n });
+  }
+  return t(afterLanding ? 'projects.confirmIfReadyLanded' : 'projects.confirmIfReady', { count: n });
 }
 
 const START_TIERS: readonly OwnerConfirmationStart[] = ['NOW', 'WHEN_SLOT_FREES', 'MANUAL'];
@@ -305,7 +305,10 @@ const START_TIERS: readonly OwnerConfirmationStart[] = ['NOW', 'WHEN_SLOT_FREES'
  * (§10.5 O-L8). `files` alone cannot say it: a line that still lands other work sends 0 for this
  * branch too.
  */
-export function ifConfirmedRows(ifConfirmed: OwnerConfirmationIfConfirmed | null | undefined): IfConfirmedRow[] {
+export function ifConfirmedRows(
+  ifConfirmed: OwnerConfirmationIfConfirmed | null | undefined,
+  t: TranslateFn = englishT,
+): IfConfirmedRow[] {
   if (!ifConfirmed) return [];
   const rows: IfConfirmedRow[] = [];
   for (const starts of START_TIERS) {
@@ -313,7 +316,7 @@ export function ifConfirmedRows(ifConfirmed: OwnerConfirmationIfConfirmed | null
     if (tasks.length === 0) continue;
     rows.push({
       kind: 'START',
-      lead: startsLine(starts, tasks.length, ifConfirmed.startsAfterLanding === true),
+      lead: startsLine(starts, tasks.length, ifConfirmed.startsAfterLanding === true, t),
       added: null,
       detail: tasks.map((task) => task.title).join(' · '),
     });
@@ -322,34 +325,34 @@ export function ifConfirmedRows(ifConfirmed: OwnerConfirmationIfConfirmed | null
   const main = mainBranchName(ifConfirmed.mainBranch);
   if (branch && (branch.onMain === 'NO' || branch.onMain === 'UNKNOWN')) {
     rows.push(landing === 'NONE' && branch.files === 0
-      ? { kind: 'BRANCH', lead: IF_CONFIRMED_NO_CHANGES, added: null, detail: branch.name }
+      ? { kind: 'BRANCH', lead: t('projects.confirmIfNoChanges'), added: null, detail: branch.name }
       : {
         kind: 'BRANCH',
-        lead: branch.onMain === 'NO' ? ifConfirmedNotOn(main) : ifConfirmedNoRecordOn(main),
-        added: branch.onMain === 'NO' && branch.linesAdded > 0 ? `+${branch.linesAdded.toLocaleString('en-US')}` : null,
+        lead: branch.onMain === 'NO' ? ifConfirmedNotOn(main, t) : ifConfirmedNoRecordOn(main, t),
+        added: branch.onMain === 'NO' && branch.linesAdded > 0 ? `+${formatUiNumber(branch.linesAdded, currentLanguage())}` : null,
         detail: landing === 'NONE' || landing === 'LINE_THEN_OWNER' || landing === 'AGENT_PUSHED'
-          ? `${branch.name} — ${IF_CONFIRMED_DOES_NOT_MERGE}`
+          ? t('projects.confirmIfBranchNotMerged', { branch: branch.name })
           : branch.name,
       });
   }
   if (landing === 'LINE_THEN_OWNER' || landing === 'AUTO_MAIN') {
     rows.push({
       kind: 'LANDING',
-      lead: landing === 'LINE_THEN_OWNER' ? ifConfirmedLineThenOwner(main) : ifConfirmedAutoMain(main),
+      lead: landing === 'LINE_THEN_OWNER' ? ifConfirmedLineThenOwner(main, t) : ifConfirmedAutoMain(main, t),
       added: null,
       detail: null,
     });
   }
   if (landing === 'AGENT_PUSHED') {
-    rows.push({ kind: 'LANDING', lead: ifConfirmedAgentPushed(main), added: null, detail: null });
+    rows.push({ kind: 'LANDING', lead: ifConfirmedAgentPushed(main, t), added: null, detail: null });
   }
   if (endsSession) {
     const jobs = endsSession.runningBgJobs;
     rows.push({
       kind: 'ENDS_SESSION',
       lead: jobs > 0
-        ? `${IF_CONFIRMED_ENDS_SESSION} · ${counted(jobs, 'background job', 'background jobs')} ${jobs === 1 ? 'stops' : 'stop'}`
-        : IF_CONFIRMED_ENDS_SESSION,
+        ? `${t('projects.confirmIfEndsSession')} · ${t('projects.confirmIfJobsStop', { count: jobs })}`
+        : t('projects.confirmIfEndsSession'),
       added: null,
       detail: null,
     });
@@ -458,23 +461,36 @@ export function refreshOwnerConfirmationViews(qc: QueryClient, taskId: string): 
 }
 
 /** A refusal of a press, said as staleness when that is what the door's code means. */
-export function ownerDecisionRefusal(error: Error): { stale: boolean; title: string } {
+export function ownerDecisionRefusal(error: Error, t: TranslateFn = englishT): { stale: boolean; title: string } {
   const code = (error as { code?: unknown }).code;
   if (typeof code === 'string' && OWNER_CONFIRMATION_STALE_CODES.includes(code)) {
-    return { stale: true, title: 'Not recorded: this card is out of date' };
+    return { stale: true, title: t('projects.confirmTaskStale') };
   }
-  return { stale: false, title: 'Not recorded' };
+  return { stale: false, title: t('projects.evidenceDecisionRefused') };
 }
 
 /** The receipt's line: which answer, by whom, and when. */
-export function ownerDecisionReceiptLine(decided: RecordedOwnerDecision, now?: Date): string {
-  const action = decided.decision === 'CONFIRM' ? OWNER_CONFIRMED_HEADING : OWNER_SENT_BACK_HEADING;
-  return `${action} by you · ${decisionReceiptTime(decided.decidedAt, now)}`;
+export function ownerDecisionReceiptLine(
+  decided: RecordedOwnerDecision,
+  now?: Date,
+  t: TranslateFn = englishT,
+  language: UiLanguage = 'en',
+): string {
+  const time = decisionReceiptTime(decided.decidedAt, now, dateLocales(language));
+  return decided.decision === 'CONFIRM'
+    ? t('projects.confirmTaskConfirmedByYou', { time })
+    : t('projects.confirmTaskSentBackByYou', { time });
 }
 
 /** A box's heading for the report: when the run said it, when it said anything. */
-export function whatTheRunReported(report: OwnerConfirmationReport | null, now?: Date): string {
-  return report ? `${WHAT_THE_RUN_REPORTED} · ${decisionReceiptTime(report.reportedAt, now)}` : WHAT_THE_RUN_REPORTED;
+export function whatTheRunReported(
+  report: OwnerConfirmationReport | null,
+  now?: Date,
+  t: TranslateFn = englishT,
+  language: UiLanguage = 'en',
+): string {
+  const said = t('projects.confirmTaskAgentSaid');
+  return report ? `${said} · ${decisionReceiptTime(report.reportedAt, now, dateLocales(language))}` : said;
 }
 
 /** A Drive file or an upload an agent named by its bare id — `(orbit-drive:<id>)` in a sentence
@@ -507,10 +523,11 @@ function OwnerConfirmationBoxes({
   /** Fold the criteria to one row that opens in place — the card's, whose buttons need the height. */
   foldCriteria?: boolean;
 }): JSX.Element {
+  const { t, resolved } = useLocale();
   const [open, setOpen] = useState(false);
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const criteria = markdownToPlainLines(acceptanceCriteria);
-  const items = foldCriteria ? criteriaItemsLabel(acceptanceCriteria) : null;
+  const items = foldCriteria ? criteriaItemsLabel(acceptanceCriteria, t) : null;
   const said = markdownToPlainLines(report?.text);
   const long = said.length > REPORT_CLAMP;
   return (
@@ -523,17 +540,17 @@ function OwnerConfirmationBoxes({
             aria-expanded={criteriaOpen}
             onClick={() => setCriteriaOpen(!criteriaOpen)}
           >
-            <span className="owner-confirmation-key">{WHAT_SETTLES_IT}</span>
+            <span className="owner-confirmation-key">{t('projects.confirmTaskWhatCounts')}</span>
             <span className="owner-confirmation-count">{items}</span>
             {criteriaOpen ? <DownOutlined /> : <RightOutlined />}
           </button>
         ) : (
-          <div className="owner-confirmation-key">{WHAT_SETTLES_IT}</div>
+          <div className="owner-confirmation-key">{t('projects.confirmTaskWhatCounts')}</div>
         )}
         {items === null || criteriaOpen ? (
           criteria === '' ? (
             <div className="owner-confirmation-value">
-              <span className="decision-ask-quiet">{OWNER_CONFIRMATION_NO_CRITERIA}</span>
+              <span className="decision-ask-quiet">{t('projects.confirmTaskNoCriteria')}</span>
             </div>
           ) : (
             <OwnerConfirmationMarkdown text={acceptanceCriteria ?? ''} />
@@ -541,10 +558,10 @@ function OwnerConfirmationBoxes({
         ) : null}
       </div>
       <div className="owner-confirmation-box">
-        <div className="owner-confirmation-key">{whatTheRunReported(report)}</div>
+        <div className="owner-confirmation-key">{whatTheRunReported(report, undefined, t, resolved)}</div>
         {said === '' ? (
           <div className="owner-confirmation-value">
-            <span className="decision-ask-quiet">{OWNER_CONFIRMATION_NO_REPORT}</span>
+            <span className="decision-ask-quiet">{t('projects.confirmTaskNoReport')}</span>
           </div>
         ) : long && !open ? (
           // Folded, a preview in plain lines; opened, the document with its files.
@@ -559,7 +576,7 @@ function OwnerConfirmationBoxes({
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
-            {open ? OWNER_CONFIRMATION_SHOW_LESS : OWNER_CONFIRMATION_SHOW_ALL}
+            {open ? t('common.showLess') : t('sessions.approvalShowAll')}
           </button>
         )}
       </div>
@@ -580,11 +597,12 @@ function OwnerConfirmationIfYouConfirm({
 }: {
   ifConfirmed: OwnerConfirmationIfConfirmed | null | undefined;
 }): JSX.Element | null {
-  const rows = ifConfirmedRows(ifConfirmed);
+  const { t } = useLocale();
+  const rows = ifConfirmedRows(ifConfirmed, t);
   if (rows.length === 0) return null;
   return (
     <div className="owner-confirmation-if">
-      <div className="owner-confirmation-key">{IF_YOU_CONFIRM}</div>
+      <div className="owner-confirmation-key">{t('projects.confirmIfYouConfirm')}</div>
       {rows.map((row) => (
         <div key={`${row.kind}:${row.lead}`} className={`owner-confirmation-if-row is-${row.kind.toLowerCase()}`}>
           <span className="owner-confirmation-if-symbol" aria-hidden="true">
@@ -640,20 +658,21 @@ export function OwnerConfirmationActions({
   /** Hand the reply to the composer; the reason is whatever is sent next. */
   onSendBack: () => void;
 }): JSX.Element {
+  const { t } = useLocale();
   return (
     <>
       <CardActions className="decision-ask-actions">
         <CardActionButton tone="primary" disabled={disabled || confirmDisabled} onClick={onConfirm}>
-          {OWNER_CONFIRM_ACTION}
+          {t('projects.evidenceDecisionConfirm')}
           {keys && !disabled && !confirmDisabled && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         <CardActionButton tone="secondary" disabled={disabled} onClick={onSendBack}>
-          {OWNER_SEND_BACK_ACTION}
+          {t('sessions.ownerRequestChat')}
         </CardActionButton>
       </CardActions>
       {/* Under the buttons and not inside the second one's tooltip: a touch screen has no hover,
           so the only sentence saying the task stays open was unreadable on a phone. */}
-      <div className="owner-confirmation-hint">{OWNER_SEND_BACK_HINT}</div>
+      <div className="owner-confirmation-hint">{t('projects.confirmTaskSendBackHint')}</div>
     </>
   );
 }
@@ -693,7 +712,8 @@ export function OwnerConfirmationCard({
   /** Hand the send-back to the composer. The door is pressed by the send that follows, not here. */
   onSendBack: () => void;
 }): JSX.Element {
-  const refusal = error && !refused ? ownerDecisionRefusal(error) : null;
+  const { t } = useLocale();
+  const refusal = error && !refused ? ownerDecisionRefusal(error, t) : null;
   // The run's report, the review and its problems are the agent-written words: one flip for all
   // of them (board 04-owner-cards.html).
   const flip = useOwnerCardFlip(
@@ -712,10 +732,10 @@ export function OwnerConfirmationCard({
       data-owner-confirmation={waiting.requestId}
     >
       <div className="approval-head decision-ask-head">
-        <span className="evidence-decision-heading">{OWNER_CONFIRMATION_HEADING}</span>
-        <Tooltip content={OWNER_CONFIRMATION_AUTHORSHIP_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="evidence-decision-heading">{t('projects.confirmTaskHeading')}</span>
+        <Tooltip content={t('projects.confirmTaskAuthorship')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>
@@ -723,7 +743,7 @@ export function OwnerConfirmationCard({
         <section className="decision-ask-q">
           <div className="decision-ask-claim owner-confirmation-lead">{view.title}</div>
           <div className="owner-confirmation-yours">
-            {OWNER_CONFIRMATION_YOURS}
+            {t('projects.confirmTaskYours')}
             <span className="owner-confirmation-id">{view.taskId}</span>
           </div>
           <OwnerConfirmationBoxes acceptanceCriteria={view.acceptanceCriteria} report={report} foldCriteria />
@@ -779,6 +799,7 @@ export function SessionOwnerConfirmationCard({
    *  title, and the send that follows presses the door. */
   onSendBack: (waiting: OwnerConfirmationWaiting, title: string) => void;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const [reviewOpen, setReviewOpen] = useState(false);
   const narrow = useIsMobile();
   const qc = useQueryClient();
@@ -853,8 +874,8 @@ export function SessionOwnerConfirmationCard({
 
   if (!taskId || !read.data || !waiting) return null;
   return (
-    <ReviewCard id="owner-confirmation-preview" title={OWNER_CONFIRMATION_HEADING} summary={read.data.title}
-      meta="Review the report and what confirming changes"
+    <ReviewCard id="owner-confirmation-preview" title={t('projects.confirmTaskHeading')} summary={read.data.title}
+      meta={t('projects.confirmTaskPreviewMeta')}
       open={reviewOpen} onOpenChange={setReviewOpen}>
     <OwnerConfirmationCard
       ref={anchor}
@@ -896,6 +917,7 @@ export function OwnerDecisionReceipt({
   /** Reopen task, drawn when the review that came in after the decision found problems (§9 L4). */
   reopen?: ReactNode;
 }): JSX.Element {
+  const { t, resolved } = useLocale();
   const [open, setOpen] = useState(false);
   const confirmed = decided.decision === 'CONFIRM';
   return (
@@ -908,20 +930,20 @@ export function OwnerDecisionReceipt({
           <span className="evidence-decision-receipt-mark" aria-hidden="true">✓</span>
         )}
         <span className="evidence-decision-heading">
-          {confirmed ? OWNER_CONFIRMED_HEADING : OWNER_SENT_BACK_HEADING}
+          {confirmed ? t('projects.confirmTaskConfirmed') : t('projects.confirmTaskSentBack')}
         </span>
-        <Tooltip content={OWNER_CONFIRMATION_AUTHORSHIP_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <Tooltip content={t('projects.confirmTaskAuthorship')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>
       <div className="approval-body is-questions decision-ask-body">
         <section className="decision-ask-q">
           <div className="decision-ask-chip">{view.title}</div>
-          <div className="decision-ask-picked">{ownerDecisionReceiptLine(decided)}</div>
+          <div className="decision-ask-picked">{ownerDecisionReceiptLine(decided, undefined, t, resolved)}</div>
           {reviewCameInAfter(decided) ? (
-            <div className="owner-confirmation-before-review">{BEFORE_REVIEW}</div>
+            <div className="owner-confirmation-before-review">{t('projects.confirmReviewBefore')}</div>
           ) : null}
           {/* The answered report's review as it stands now — including one that came in after the
               decision — and what the owner answered its questions with (contract §9 L3). */}
@@ -936,7 +958,7 @@ export function OwnerDecisionReceipt({
               aria-expanded={open}
               onClick={() => setOpen(!open)}
             >
-              {open ? `${OWNER_HIDE_WHAT_SETTLED_IT} ▴` : `${OWNER_SHOW_WHAT_SETTLED_IT} ▾`}
+              {open ? `${t('projects.confirmTaskHideCounted')} ▴` : `${t('projects.confirmTaskShowCounted')} ▾`}
             </button>
           )}
           {confirmed && open ? (
@@ -962,16 +984,17 @@ export function ReviewerReturnRecord({
   view: Pick<OwnerConfirmationView, 'title'>;
   returned: ReviewerReturnedRequest;
 }): JSX.Element {
+  const { t } = useLocale();
   return (
     <div
       className="approval-card decision-ask evidence-decision evidence-decision-receipt owner-confirmation"
       data-owner-confirmation-returned={returned.requestId}
     >
       <div className="approval-head decision-ask-head">
-        <span className="evidence-decision-heading">{OWNER_CONFIRMATION_HEADING}</span>
-        <Tooltip content={OWNER_CONFIRMATION_AUTHORSHIP_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="evidence-decision-heading">{t('projects.confirmTaskHeading')}</span>
+        <Tooltip content={t('projects.confirmTaskAuthorship')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>

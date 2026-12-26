@@ -21,7 +21,9 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { Prisma } from '@prisma/client';
+import { RunEventType } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import type { UploadedFile } from '../attachments/attachments.media';
 import { AccountClosure } from './account-closure';
 import { AVATAR_MAX_BYTES, readAvatar } from './avatar';
@@ -86,6 +88,9 @@ export class UsersController {
     // The account's sandbox switch acts here: turning it off stops what runs (docs/sandbox-design.md §3). Optional
     // for the same harnesses; the global ManagedRunnerModule provides it.
     @Optional() private readonly sandboxes?: SandboxControl,
+    // Broadcasts `preferences.changed` to other open tabs and devices after a preferences PATCH commits.
+    // Optional for the same harnesses; the global RealtimeModule provides it.
+    @Optional() private readonly realtime?: RealtimeService,
     // The preview switch acts here: Settings › Sandboxes lists previews only while it is on
     // (docs/cloud-services-design.md §6). Optional for the same harnesses; the global preview gate module provides it.
     @Optional() @Inject(MANAGED_RUNNER_PREVIEW_GATE) private readonly previews?: ManagedRunnerPreviewGate,
@@ -237,6 +242,8 @@ export class UsersController {
     }, loggedRetry(this.logger, 'users.updatePreferences'));
     // Committed off: every sandbox of the account that runs stops now, its storage kept.
     if (dto.sandboxesEnabled === false) await this.sandboxes?.accountTurnedOff(user.userId);
+    // Notify the owner's other open tabs and devices to re-read `GET /users/me` (`preferences.changed`).
+    this.realtime?.publishForUser(user.userId, RunEventType.PREFERENCES_CHANGED, user.userId);
     return this.answer(account);
   }
 }

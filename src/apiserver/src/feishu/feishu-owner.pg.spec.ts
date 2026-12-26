@@ -95,7 +95,7 @@ test('Feishu owner identity: only a one-time code from Settings, sent in a direc
   async function account(name: string) {
     const id = randomUUID();
     const email = `feishu-owner-${name}-${RUN}@feishu-owner.invalid`;
-    await db.user.create({ data: { id, email, name: `Feishu ${name}`, passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' } });
+    await db.user.create({ data: { id, email, name: `Feishu ${name}`, passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER', preferences: { uiLanguage: 'en' } } });
     return { id, bearer: await jwt.signAsync({ sub: id, email }) };
   }
   const a = await account('a');

@@ -502,6 +502,15 @@ describe('the task panel’s header action', () => {
     ).toBe('Open the run');
   });
 
+  it('points at a run that is between turns while its background job goes on', () => {
+    const parked = { id: LIVE_RUN, status: 'AWAITING_INPUT', released: false, runningBgCount: 1 };
+    const out = renderPanel(task({ sessions: [{ ...parked, phase: 'RUNNING', activity: 'BACKGROUND_JOB' }] }));
+    expect(primaryAction(out)).toEqual({ label: 'Open the run', disabled: false });
+    expect(out).toContain('Builder is working');
+    // Parked with nothing going: the task can be run.
+    expect(primaryAction(renderPanel(task({ sessions: [{ ...parked, phase: 'IDLE' }] })))!.label).toBe('Run now');
+  });
+
   it('is still a retry once nothing of the task is going', () => {
     const out = renderPanel(task({ status: 'FAILED', sessions: [{ id: LIVE_RUN, status: 'FAILED' }] }));
     expect(primaryAction(out)).toEqual({ label: 'Retry', disabled: false });
@@ -1069,7 +1078,7 @@ describe('what a successful Run now refreshes', () => {
     // the start for the moment before /tasks/:id resolves and refresh no project at all. Neither
     // binding reaches markup or a mutation, which is why this one is read from the source.
     expect(source).toContain(
-      'const execute = useMutation(runNowMutationOptions(qc, message, taskId, q.data?.projectId));',
+      'const execute = useMutation(runNowMutationOptions(qc, message, taskId, q.data?.projectId, t));',
     );
     expect(source).toContain(
       '<TaskScheduleEditor taskId={taskId} runAt={q.data?.runAt} projectId={q.data?.projectId} />',

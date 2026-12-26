@@ -354,20 +354,21 @@ describe('the folded card, in each state', () => {
 
 describe('the opened card', () => {
   it('shows the command, where and when it ran, the last 40 lines with Show all, and each time it woke the agent', async () => {
-    const long = Array.from({ length: 214 }, (_, i) => `line ${i + 1}`);
+    const long = Array.from({ length: 214 }, (_, i) => `${i % 2 ? 'odd' : 'even'} line ${i + 1}`);
     await mount([...launch(), ended('failed', { exitCode: 1 }), wakeTurn(wakeBlock(['ended｜failed｜exit code 1'], long), ENDED, 'acknowledged')]);
     openCard();
     const detail = card().querySelector('.chat-job-detail')!;
     expect(detail.querySelector('.chat-pre-wrap.cmd')?.textContent).toBe(`$ ${COMMAND}`);
     const meta = detail.querySelector('.chat-job-meta')!.textContent!;
     expect(meta.startsWith(`${JOB} · watch · started `)).toBe(true);
-    expect(meta.endsWith(' · ran 12m 40s · on workstation')).toBe(true);
-    const output = detail.querySelector('.chat-job-output pre')!;
-    expect(output.textContent!.split('\n')).toEqual(long.slice(-40));
-    const all = detail.querySelector<HTMLButtonElement>('.chat-job-output button')!;
+    expect(meta.endsWith(' · on workstation')).toBe(true);
+    expect(detail.querySelector('.job-out-foot')?.textContent).toMatch(/^Ended 20 Nov, \d\d:\d\d · exit 1 · ran 12m 40s$/);
+    const shown = () => [...detail.querySelectorAll('.chat-job-output .job-out-line')].map((el) => el.textContent);
+    expect(shown()).toEqual(long.slice(-40));
+    const all = detail.querySelector<HTMLButtonElement>('.chat-job-output > button')!;
     expect(all.textContent).toBe('Show all 214 lines');
     act(() => all.click());
-    expect(detail.querySelector('.chat-job-output pre')!.textContent!.split('\n')).toHaveLength(214);
+    expect(shown()).toHaveLength(214);
 
     const wakes = detail.querySelector('.chat-job-wakes')!;
     expect(wakes.querySelector('.chat-subagent-end-head')?.textContent).toBe('Woke the agent 1 time');
@@ -378,6 +379,34 @@ describe('the opened card', () => {
     expect(raw.hasAttribute('open')).toBe(false);
     expect(raw.querySelector('summary')?.textContent).toBe('What the agent read');
     expect(raw.querySelector('pre')?.textContent).toContain(`${JOB}｜watch｜`);
+  });
+
+  it('says why there are no lines, rather than nothing: a runner too old to read them', async () => {
+    await mount(launch());
+    openCard();
+    expect(card().querySelector('.job-out-say')?.textContent).toBe(
+      "The runner on workstation is too old to show output here. Update it to see the job's lines.",
+    );
+  });
+
+  it('asks for an ended job’s lines when opened with none known', async () => {
+    tailMock.mockResolvedValue(tailAnswer(['one', 'boom'], 'failed', 1));
+    await mount([...launch(), ended('failed', { exitCode: 1 })]);
+    expect(tailMock, 'not while it is folded').not.toHaveBeenCalled();
+    await act(async () => row().click());
+    expect(tailMock).toHaveBeenCalledTimes(1);
+    expect([...card().querySelectorAll('.job-out-line')].map((el) => el.textContent)).toEqual(['one', 'boom']);
+  });
+
+  it('keeps the context above a long progress count, with how many lines folded', async () => {
+    const context = ['pushing config...', 'pushing disk... this will take a while...'];
+    // Its trailing blank line is not drawn, and the counts still stand at their lines.
+    tailMock.mockResolvedValue({ ...tailAnswer([...context, '98%', '99%', '']), lineCounts: [1, 1, 99, 1, 1] });
+    await mount(launch());
+    expect(card().querySelector('.chat-job-line')?.textContent).toBe('99%');
+    openCard();
+    const lines = () => [...card().querySelectorAll('.job-out-line')].map((el) => el.textContent);
+    expect(lines()).toEqual([...context, '99%99 more like this ›']);
   });
 
   it('counts every wake, one row each: new output, quiet, then its end', async () => {

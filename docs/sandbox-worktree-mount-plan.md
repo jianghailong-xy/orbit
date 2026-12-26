@@ -1189,7 +1189,23 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   A sweep, subtree expansion under TRUST off, or settled-generation re-read may still be in progress
   when the runner queues PONG. None supplies a missing watcher change for that drain. An unsettled
   generation still prevents contents caching, and an untrusted subtree still requires round trips.
-  Dirty paths from the drain are refreshed before PONG, even when that requires waiting for a walk.
+  Dirty paths from the drain are refreshed before PONG without waiting for an optional walk to finish.
+  A waiting refresh interrupts a scan or deferred expansion at its next entry boundary. The directory
+  read saves its next unread position and charges the entries read to the walk budget, so the retry
+  resumes with new progress instead of restarting under continuous changes. Starting or restarting a
+  rescan advances a generation: older saved reads are discarded and read afresh, and an active pass
+  from the old generation aborts only before its listing is committed. Once a listing is committed,
+  the scan always queues every difference and deletion even if another rescan starts; that rescan
+  reads the directory again and sends anything newer. A saved read belongs to its tracked directory
+  state, so dropping the directory discards the read and the same inode returning later cannot revive
+  it. A refresh or settlement that ran while the read was paused replaces the saved view of every
+  name it updated; the resumed read therefore cannot publish an older view. Settlement yields between independent paths.
+  If interruption leaves a newly served directory's subtree unexpanded, that directory and the
+  remaining queued subtrees are marked TRUST off and queued for later expansion. The completed scan
+  still sends every later difference and deletion before TRUST on. This stays sound because every
+  dirty path of the PING's own drain is read again and its CHANGE queued before PONG, saved optional
+  listings are reconciled with intervening refreshes, and the daemon cannot mistake an unexpanded
+  directory for an empty or complete one while it is untrusted.
   The daemon answers from its tree and contents only within **750 ms** of the newest P it holds a PONG for. Past that
   (a stream stalled, slow or lost), each such request waits until a PONG brings the view back within 750 ms, or the
   reattach (§6.5), or `EIO` at L (§6.4.5). On a working stream the newest answered P is at most the 250 ms between
@@ -2142,6 +2158,53 @@ bytes over the row. Pressure is over each row, from totals sampled each second. 
   change loop answers an owed PING once the keys of its drain are read again, and reads none while a walk step is in
   flight, which on a disk at 24 IOPS lasts seconds while the write or the touch loop keeps keys dirty. Follow-up:
   task 35Ghef1tal8VIWAz4Fq0q.
+
+**PONGs with resumable optional walks and dirty refreshes (2026-12-25 UTC, task
+35Ghef1tal8VIWAz4Fq0q; §6.3.8).** The same Linux FUSE rig and loop-device throttle ran final build
+`34067a1c5b` twice through row 13, with a 12 MB/s relay, 12 ms RTT and `RIG_STRESS=0`. The original
+24-hour k3s soak had reported and no other soak was active. Tree population was throttled too; local
+payloads, build products and outputs were on tmpfs. The rig's global `sync` calls were removed for HPC
+safety. k3s `/readyz` had no failure or latency over 2 s (2,434 samples, maximum 299 ms). Each cell
+is run 1 / run 2 in the following row table. PONG times are nearest-rank percentiles of the trace's
+per-message PING-to-delivery RTT; PSI is from the cumulative totals around each row. The send-clock
+split uses the smallest small-message arrival-minus-send-clock offset.
+
+| Row | Time s | PONGs | p50 ms | p95 ms | Max ms | PONGs >=750 ms | Send-clock p95: up+runner / down ms | Host I/O PSI some/full % | Runner cgroup I/O PSI some/full % |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 13, cold grep beside a 500 MiB write | 183.0 / 197.5 | 732 / 790 | 12.5 / 12.6 | **481.1 / 478.8** | 561.2 / 537.0 | 0 / 0 | 471.8 / 7.2; 472.0 / 6.6 | 18.8/15.9 / 24.6/22.5 | 85.6/85.2 / 88.6/88.3 |
+| 13, cold tar beside a touch loop | 73.7 / 73.7 | 294 / 295 | 64.1 / 64.6 | **109.7 / 109.6** | 128.5 / 156.1 | 0 / 0 | 102.6 / 7.5; 102.7 / 7.4 | 37.4/32.3 / 40.6/36.5 | 98.4/97.9 / 98.1/97.6 |
+
+The daemon's nonzero PONG histogram buckets below are `[lower, upper)` milliseconds, with omitted buckets
+at zero; each count is run 1 / run 2. The p95 bucket is `[262.144, 524.288)` for both grep runs and
+`[65.536, 131.072)` for both tar runs.
+
+- **Cold grep:** `[8.192, 16.384)`: 553 / 611; `[16.384, 32.768)`: 2 / 2;
+  `[32.768, 65.536)`: 0 / 2; `[65.536, 131.072)`: 2 / 0; `[131.072, 262.144)`: 1 / 1;
+  `[262.144, 524.288)`: 171 / 170; `[524.288, 1048.576)`: 3 / 4.
+- **Cold tar:** `[8.192, 16.384)`: 9 / 8; `[16.384, 32.768)`: 47 / 46;
+  `[32.768, 65.536)`: 96 / 96; `[65.536, 131.072)`: 142 / 143; `[131.072, 262.144)`: 0 / 2.
+
+The runner's `pongMaxNs` was **100.8 / 100.4 ms**. Its `walkStepHist` counted 866 / 866 steps, including
+requeued interrupted reads; 0 / 3 steps were at least 4.194 s. Its nonzero buckets were:
+
+| Walk-step bucket `[lower, upper)` ms | Run 1 | Run 2 |
+| --- | ---: | ---: |
+| `[0, 0.002)` | 2 | 1 |
+| `[0.004, 0.008)` | 0 | 1 |
+| `[0.008, 0.016)` | 4 | 0 |
+| `[0.016, 0.032)` | 209 | 147 |
+| `[0.032, 0.064)` | 357 | 303 |
+| `[0.064, 0.128)` | 189 | 243 |
+| `[0.128, 0.256)` | 65 | 102 |
+| `[0.256, 0.512)` | 20 | 34 |
+| `[0.512, 1.024)` | 11 | 19 |
+| `[1.024, 2.048)` | 7 | 8 |
+| `[2.048, 4.096)` | 2 | 5 |
+| `[4194.304, 8388.608)` | 0 | 3 |
+
+Thus the row-13 p95 stayed below 750 ms in both runs while the drain's dirty paths still preceded every
+PONG. The three multi-second run-2 steps did not hold the runner's PONG queueing past 100.4 ms; saved
+read positions let those walks progress without restarting under the continuing changes.
 
 ### 6.9 Spike B1c: the design in the lab
 

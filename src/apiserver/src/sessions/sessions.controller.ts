@@ -1122,6 +1122,8 @@ export class SessionsController {
   /**
    * The newest lines of one bg_run job's output (`?lines=N`, at most and by default 40; at most 8 KB in all), without
    * terminal colour codes, read just now from the job's file by the runner hosting the session, over the runner link.
+   * Lines in a row that differ only in their numbers (a progress count) take one of the N where there is not room for
+   * them all: `lineCounts` then says how many lines each of `lines` stands for.
    * A running job answers what it has written so far; one that ended answers from its file while its runner still
    * holds it, else 404 BACKGROUND_JOB_OUTPUT_GONE, and the client shows the end of the output the job's wake carried.
    * 404 BACKGROUND_JOB_NOT_FOUND for a job the session never ran; 409 RUNNER_CANNOT_READ_JOB_OUTPUT for a runner

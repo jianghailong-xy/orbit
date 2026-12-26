@@ -425,6 +425,16 @@ spec:
         spec:
           serviceAccountName: registry-prune
           restartPolicy: Never
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchExpressions:
+                      - key: app
+                        operator: In
+                        values:
+                          - registry
+                  topologyKey: kubernetes.io/hostname
           containers:
             - name: prune
               image: 10.66.0.3:30500/orbit-registry-prune@sha256:111085bc652d186ac42767c2fee05eacb4e16a7375d94a06fa38b8ef642ecaec # 1.37.3-openssh, prune-image/Dockerfile

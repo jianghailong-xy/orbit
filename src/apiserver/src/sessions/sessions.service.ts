@@ -1080,7 +1080,7 @@ export class SessionNotSendable extends ConflictException {
   static trashed(sessionId: string): SessionNotSendable {
     return new SessionNotSendable(sessionRecoveryBody('SESSION_TRASHED', 'the session is in Trash; restore it before sending a message', {
       resources: [{ type: 'SESSION', id: sessionId }],
-      extra: { sessionId, resumeBlockedReason: 'TRASHED' },
+      extra: { sessionId, resumeBlockedReason: 'TRASHED', errorKey: 'server.errSessionInTrash' },
     }));
   }
 
@@ -1088,7 +1088,7 @@ export class SessionNotSendable extends ConflictException {
   static ended(sessionId: string): SessionNotSendable {
     return new SessionNotSendable(sessionRecoveryBody('SESSION_ENDED', 'the session has ended', {
       resources: [{ type: 'SESSION', id: sessionId }],
-      extra: { sessionId },
+      extra: { sessionId, errorKey: 'server.errSessionEnded' },
     }));
   }
 }
@@ -1503,6 +1503,13 @@ export class SessionsService {
        */
       translate?: boolean;
       /**
+       * The opening message, translated already by a door that refuses it whole when the translation fails
+       * (dingtalk-direct.service.ts), as `createTurn`'s `translated`: `dto.prompt` is what the owner typed, kept
+       * for display, and `content` is what the engine receives. The opening turn is laid down with the session, DONE.
+       * For a plain session of a workspace only.
+       */
+      translated?: { content: string; from: TranslationLanguage };
+      /**
        * Which Orbit door opened this conversation on its own (Session.openedBy, migration 0670). Absent
        * is PERSON: a person's own new session, the one the workspace default is read from
        * (workspace-provider.ts). Internal: public session creation cannot claim it.
@@ -1613,6 +1620,7 @@ export class SessionsService {
       dto.prompt === '' && !dto.shell && (dto.attachmentIds?.length ?? 0) > 0;
     if (!dto.prompt && !attachmentsAlone) throw new BadRequestException('prompt is required');
     assertPromptSize(dto.prompt, 'prompt');
+    if (opts?.translated) assertPromptSize(opts.translated.content, 'prompt');
     // An account id, never a path: which account is stored here, and where it lives is only ever
     // what the runner reports. CreateSessionDto is an interface, so nothing upstream checked it.
     if (
@@ -2012,8 +2020,10 @@ export class SessionsService {
             insertSession,
           )
         : heldFrom
-          ? this.createWithHeldOpening(insertSession, heldFrom)
-          : this.writeFenced(opts?.fence, insertSession, { transaction: !!(lostRun || start.recordTrialConsent || attachmentId) })
+          ? this.createWithOpening(insertSession, (tx, created) => this.insertHeldOpeningLocked(tx, created, heldFrom))
+          : opts?.translated
+            ? this.createWithOpening(insertSession, (tx, created) => this.insertTranslatedOpeningLocked(tx, created, opts.translated!))
+            : this.writeFenced(opts?.fence, insertSession, { transaction: !!(lostRun || start.recordTrialConsent || attachmentId) })
     ).catch(async (e: unknown) => {
       // The same request twice at once: the other one's INSERT won the key's index, so this one answers with the
       // session that one made. Re-read rather than parsed out of the error, as below.
@@ -2048,8 +2058,8 @@ export class SessionsService {
         where: { id: { in: attachmentIds }, sessionId: null, turnId: null, taskId: null },
         data: { sessionId: session.id },
       });
-      // A held opening is already laid down, so no claim will seed it and link them: link them now.
-      if (heldFrom) await this.linkHeldOpeningAttachments(this.prisma, session.id);
+      // A held or translated opening is already laid down, so no claim will seed it and link them: link them now.
+      if (heldFrom || opts?.translated) await this.linkHeldOpeningAttachments(this.prisma, session.id);
     }
     // A shell-first session (composed from a `!cmd` draft): seed its first turn as a 'shell'
     // turn now, using the SAME fixed clientTurnId the claim uses, so buildSession sees a turn
@@ -7937,12 +7947,13 @@ export class SessionsService {
       });
     }
     if (answer.outcome !== 'OK') throw gone();
-    const bounded = boundTailLines(answer.text, lines);
+    const bounded = boundTailLines(answer.text, lines, BG_JOB_TAIL_MAX_BYTES, answer.lineCounts);
     return {
       jobId,
       status: answer.status,
       exitCode: answer.exitCode,
       lines: bounded.lines,
+      ...(bounded.lineCounts ? { lineCounts: bounded.lineCounts } : {}),
       truncated: answer.truncated || bounded.cut,
       outputBytes: answer.outputBytes,
       readAt: new Date().toISOString(),
@@ -8454,16 +8465,32 @@ export class SessionsService {
     });
   }
 
-  /** `create`'s INSERT with its held opening, in one transaction, so no claim ever sees the session without it. */
-  private async createWithHeldOpening<S extends { id: string; prompt: string }>(
+  /** A new session's opening message whose translation its door already has (`create`'s `translated`): the same seed turn, ready for the claim. */
+  private async insertTranslatedOpeningLocked(
+    tx: Prisma.TransactionClient,
+    session: { id: string; prompt: string },
+    translated: { content: string; from: TranslationLanguage },
+  ): Promise<ConversationTurn> {
+    return this.insertTurnLocked(tx, session.id, {
+      kind: 'message',
+      content: translated.content,
+      clientTurnId: SessionsService.initialTurnClientId(session.id),
+      displayPrompt: session.prompt,
+      translationState: 'DONE',
+      translationLang: translated.from,
+    });
+  }
+
+  /** `create`'s INSERT with its held or translated opening, in one transaction, so no claim ever sees the session without it. */
+  private async createWithOpening<S extends { id: string; prompt: string }>(
     insertSession: (tx: Prisma.TransactionClient) => PromiseLike<S>,
-    from: TranslationLanguage,
+    insertOpening: (tx: Prisma.TransactionClient, created: S) => Promise<ConversationTurn>,
   ): Promise<S> {
     return withTransactionRetry(this.prisma, async (tx) => {
       const created = await insertSession(tx);
-      await this.insertHeldOpeningLocked(tx, created, from);
+      await insertOpening(tx, created);
       return created;
-    }, loggedRetry(this.logger, 'sessions.createWithHeldOpening'));
+    }, loggedRetry(this.logger, 'sessions.createWithOpening'));
   }
 
   /** The session's compose-page uploads, joined to its held opening as the claim's seed would join them. */

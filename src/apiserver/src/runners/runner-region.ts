@@ -12,7 +12,9 @@ import {
   type ClaudeRegionRefusal,
   type RunnerRegion,
   type RunnerRegionView,
+  type UiLanguage,
 } from '@orbit/shared';
+import { serverTranslator } from '../common/server-locale';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { ResolvedCredential } from '../providers/engine-provider';
 
@@ -253,8 +255,8 @@ export function claudeRegionSignInRefusal(machine: string, region: string): stri
 }
 
 /** Board 04's push (flip) sentence (§10). */
-export function claudeRegionPushBody(machine: string, region: string): string {
-  return `Claude Code can’t use Anthropic on ${machine} — its connection is now in ${region}. Sessions on Anthropic accounts or keys there wait until you switch provider or move them.`;
+export function claudeRegionPushBody(machine: string, region: string, locale: UiLanguage = 'en'): string {
+  return serverTranslator(locale).t('server.pushClaudeRegionBlocked', { machine, region });
 }
 
 /** The 409 body of a create refused for the region (§12, ClaudeRegionRefusal), or null when `runner` gates nothing. */

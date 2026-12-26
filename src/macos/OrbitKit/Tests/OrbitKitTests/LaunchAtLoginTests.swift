@@ -71,11 +71,11 @@ final class LaunchAtLoginTests: XCTestCase {
         XCTAssertTrue(pane.contains("struct LaunchAtLoginMacSection: View"))
         XCTAssertTrue(pane.contains("serviceSection\n        LaunchAtLoginMacSection(runnerConnected: control.serviceInstalled)"))
         XCTAssertTrue(pane.contains("LaunchAtLoginMacSection(runnerConnected: false)\n        proxySection(forConnect: true)"))
-        XCTAssertTrue(pane.contains("SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle)"))
-        XCTAssertTrue(pane.contains("title: LaunchAtLoginCopy.runnerTitle"))
-        XCTAssertTrue(pane.contains("SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)"))
+        XCTAssertTrue(pane.contains("SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle(l10n))"))
+        XCTAssertTrue(pane.contains("title: LaunchAtLoginCopy.runnerTitle(l10n)"))
+        XCTAssertTrue(pane.contains("SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle(l10n), isOn: toggleBinding)"))
         XCTAssertTrue(pane.contains(".task { await launchAtLogin.refresh() }"))
-        XCTAssertTrue(pane.contains("set: { enabled in Task { await launchAtLogin.setEnabled(enabled) } }"),
+        XCTAssertTrue(pane.contains("set: { enabled in Task { await launchAtLogin.setEnabled(enabled, l10n: l10n) } }"),
                       "the switch must not call SMAppService on the main thread")
         XCTAssertTrue(pane.contains(".onChange(of: scenePhase)"))
 

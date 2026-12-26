@@ -10,6 +10,14 @@ import Foundation
 /// the web sources.
 public enum ProjectPage {
 
+    typealias P = OrbitL10n.Projects
+
+    /// A catalog sentence in English: what the static words below say to callers and tests that
+    /// name no language. The page itself passes the reader's `OrbitL10n`.
+    static func english(_ key: String, _ params: [String: OrbitL10n.Argument] = [:]) -> String {
+        OrbitL10n(.en).t(key, params)
+    }
+
     // MARK: - Work overview
 
     /// The shape a cell carries beside its label, so lanes can be told apart without colour.
@@ -35,8 +43,8 @@ public enum ProjectPage {
     /// What Ready's footnote says on a project nobody has started (mock board3 ②): its ready tasks
     /// start when the owner starts the project and not before, so "can start now" would be the one
     /// untrue thing about them.
-    public static let readyUntilStarted = "starts when you start"
-    public static let readyWhilePaused = "project is paused"
+    public static var readyUntilStarted: String { OrbitL10n(.en).t(OrbitL10n.Projects.projectReadyUntilStarted) }
+    public static var readyWhilePaused: String { OrbitL10n(.en).t(OrbitL10n.Projects.projectReadyWhilePaused) }
 
     /// The cells the card draws, in reading order. A project that integrates splits Done into
     /// Pending landing / On project branch / On main (the branch lane dropped on a `MAIN` line), and draws
@@ -47,60 +55,69 @@ public enum ProjectPage {
     public static func overviewCells(_ b: ProjectPanoramaBuckets, taskCount: Int,
                                      line: IntegrationLine?, started: Bool? = nil,
                                      paused: Bool = false, manualReadyCount: Int = 0,
-                                     main: String = RunSettings.defaultMainBranch) -> [OverviewCell] {
-        let readyFootnote = started == false ? readyUntilStarted : paused ? readyWhilePaused
-            : b.ready > 0 && manualReadyCount == b.ready ? "can start manually" : "can start now"
+                                     main: String = RunSettings.defaultMainBranch,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> [OverviewCell] {
+        typealias P = OrbitL10n.Projects
+        func w(_ key: String, _ params: [String: OrbitL10n.Argument] = [:]) -> String { l10n.t(key, params) }
+        let readyFootnote = started == false ? w(P.projectReadyUntilStarted) : paused ? w(P.projectReadyWhilePaused)
+            : b.ready > 0 && manualReadyCount == b.ready ? w(P.projectLaneCanStartManually) : w(P.projectLaneCanStart)
+        let running = w(OrbitL10n.Common.running), ready = w(P.projectScopeReady)
+        let waiting = w(P.projectAttentionWaiting), awaiting = w(P.projectBucketAwaitingVerification)
+        let done = w(OrbitL10n.Common.statusDone), failed = w(OrbitL10n.Common.statusFailed)
+        let cancelled = w(OrbitL10n.Common.statusCancelled)
         if reportsIntegrationLanes(b) {
             var lanes: [OverviewCell] = [
-                OverviewCell(key: "running", label: "Running", value: b.running,
-                             footnote: "task work in progress", glyph: .disc),
-                OverviewCell(key: "ready", label: "Ready", value: b.ready,
+                OverviewCell(key: "running", label: running, value: b.running,
+                             footnote: w(P.projectLaneInProgress), glyph: .disc),
+                OverviewCell(key: "ready", label: ready, value: b.ready,
                              footnote: readyFootnote, glyph: .triangle),
-                OverviewCell(key: "blocked", label: "Waiting", value: b.blocked,
+                OverviewCell(key: "blocked", label: waiting, value: b.blocked,
                              footnote: (b.waitingForLanding ?? 0) > 0
-                                ? "\(b.waitingForLanding ?? 0) waiting for a prerequisite to land" : "waiting on dependencies",
+                                ? w(P.projectLaneWaitingLanding, ["count": .number(b.waitingForLanding ?? 0)])
+                                : w(P.projectLaneWaitingDependencies),
                              glyph: .square),
-                OverviewCell(key: "integrating", label: "Pending landing", value: b.integrating ?? 0,
-                             footnote: "no landing receipt yet", glyph: .hourglass),
+                OverviewCell(key: "integrating", label: w(P.projectGroupPendingLanding), value: b.integrating ?? 0,
+                             footnote: w(P.projectLaneNoReceipt), glyph: .hourglass),
             ]
             if line != .main {
-                lanes.append(OverviewCell(key: "onIntegrationLine", label: "On project branch",
+                lanes.append(OverviewCell(key: "onIntegrationLine", label: w(P.projectLaneOnProjectBranch),
                                           value: b.onIntegrationLine ?? 0,
-                                          footnote: "not on \(main) yet", glyph: .branch))
+                                          footnote: w(P.projectLaneNotOnMain, ["branch": .text(main)]), glyph: .branch))
             }
-            lanes.append(OverviewCell(key: "onUpstream", label: "On \(main)", value: b.onUpstream ?? 0,
-                                      footnote: "landed on \(main)", glyph: .check))
+            lanes.append(OverviewCell(key: "onUpstream", label: w(P.projectLandedOn, ["branch": .text(main)]),
+                                      value: b.onUpstream ?? 0,
+                                      footnote: w(P.projectLaneLandedOn, ["branch": .text(main)]), glyph: .check))
             let extras = [
-                OverviewCell(key: "doneNotIntegrated", label: "Done", value: b.doneNotIntegrated ?? 0,
-                             footnote: "nothing to land", glyph: .check),
-                OverviewCell(key: "awaitingVerification", label: "Awaiting verification",
-                             value: b.awaitingVerification, footnote: "verifier must conclude",
+                OverviewCell(key: "doneNotIntegrated", label: done, value: b.doneNotIntegrated ?? 0,
+                             footnote: w(P.projectLaneNothingToLand), glyph: .check),
+                OverviewCell(key: "awaitingVerification", label: awaiting,
+                             value: b.awaitingVerification, footnote: w(P.projectLaneVerifier),
                              glyph: .hourglass),
-                OverviewCell(key: "failed", label: "Failed", value: b.failed,
-                             footnote: "coordinated continuation", glyph: .cross),
-                OverviewCell(key: "cancelled", label: "Cancelled", value: b.cancelled,
-                             footnote: "closed without completion", glyph: .slash),
+                OverviewCell(key: "failed", label: failed, value: b.failed,
+                             footnote: w(P.projectLaneContinuation), glyph: .cross),
+                OverviewCell(key: "cancelled", label: cancelled, value: b.cancelled,
+                             footnote: w(P.projectLaneClosed), glyph: .slash),
             ].filter { $0.value > 0 }
             return lanes + extras
         }
         let complete = taskCount > 0
-            ? "\(Int((Double(b.done) / Double(taskCount) * 100).rounded()))% complete"
-            : "no tasks yet"
+            ? w(P.projectPercentComplete, ["percent": .number(Int((Double(b.done) / Double(taskCount) * 100).rounded()))])
+            : w(P.projectLaneNoTasks)
         return [
-            OverviewCell(key: "running", label: "Running", value: b.running,
-                         footnote: "task work in progress", glyph: .disc),
-            OverviewCell(key: "ready", label: "Ready", value: b.ready,
+            OverviewCell(key: "running", label: running, value: b.running,
+                         footnote: w(P.projectLaneInProgress), glyph: .disc),
+            OverviewCell(key: "ready", label: ready, value: b.ready,
                          footnote: readyFootnote, glyph: .triangle),
-            OverviewCell(key: "blocked", label: "Waiting", value: b.blocked,
-                         footnote: "waiting on dependencies", glyph: .square),
-            OverviewCell(key: "awaitingVerification", label: "Awaiting verification",
-                         value: b.awaitingVerification, footnote: "verifier must conclude",
+            OverviewCell(key: "blocked", label: waiting, value: b.blocked,
+                         footnote: w(P.projectLaneWaitingDependencies), glyph: .square),
+            OverviewCell(key: "awaitingVerification", label: awaiting,
+                         value: b.awaitingVerification, footnote: w(P.projectLaneVerifier),
                          glyph: .hourglass),
-            OverviewCell(key: "done", label: "Done", value: b.done, footnote: complete, glyph: .check),
-            OverviewCell(key: "failed", label: "Failed", value: b.failed,
-                         footnote: "coordinated continuation", glyph: .cross),
-            OverviewCell(key: "cancelled", label: "Cancelled", value: b.cancelled,
-                         footnote: "closed without completion", glyph: .slash),
+            OverviewCell(key: "done", label: done, value: b.done, footnote: complete, glyph: .check),
+            OverviewCell(key: "failed", label: failed, value: b.failed,
+                         footnote: w(P.projectLaneContinuation), glyph: .cross),
+            OverviewCell(key: "cancelled", label: cancelled, value: b.cancelled,
+                         footnote: w(P.projectLaneClosed), glyph: .slash),
         ]
     }
 
@@ -122,17 +139,19 @@ public enum ProjectPage {
         public let counts: [StatusCount]
     }
 
-    public static let noTasksYet = "No tasks yet"
+    public static var noTasksYet: String { OrbitL10n(.en).t(OrbitL10n.Projects.projectNoTasksYet) }
 
     public static func statusLine(_ cells: [OverviewCell], taskCount: Int, started: Bool?,
-                                  paused: Bool) -> StatusLine {
-        guard taskCount > 0 else { return StatusLine(total: noTasksYet, counts: []) }
+                                  paused: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> StatusLine {
+        guard taskCount > 0 else { return StatusLine(total: l10n.t(OrbitL10n.Projects.projectNoTasksYet), counts: []) }
         let held = started == false || paused
         let counts = cells.filter { $0.value > 0 }.map { cell in
-            let text = "\(cell.value) \(cell.label.lowercased())"
+            let text = l10n.t(OrbitL10n.Projects.projectTallyCount,
+                              ["count": .number(cell.value), "label": .text(cell.label.lowercased())])
             return StatusCount(cell: cell, text: cell.key == "ready" && held ? "\(text) · \(cell.footnote)" : text)
         }
-        return StatusLine(total: plural(taskCount, "task", "tasks"), counts: counts)
+        return StatusLine(total: l10n.t(OrbitL10n.Projects.projectTaskCount, ["count": .number(taskCount)]),
+                          counts: counts)
     }
 
     // MARK: - Work overview: the landing in flight
@@ -216,9 +235,12 @@ public enum ProjectPage {
         }
 
         /// The head's two slots (`landingHead`), from this line's own facts.
-        public var head: LandingHead {
+        public var head: LandingHead { head(OrbitL10n(.en)) }
+
+        /// The same, its own words in `l10n`'s language: pass the language the line was read in.
+        public func head(_ l10n: OrbitL10n) -> LandingHead {
             ProjectPage.landingHead(state: state, timedOut: timedOut, clockLabel: clockLabel,
-                                    clock: clock, wait: wait, updated: updated, liveness: liveness)
+                                    clock: clock, wait: wait, updated: updated, liveness: liveness, l10n: l10n)
         }
     }
 
@@ -284,25 +306,27 @@ public enum ProjectPage {
     }
 
     // The job list's words, held to the web's by `ProjectPageSectionsCopyParityTests`.
-    public static let landingTimedOut = "Timed out"
-    public static let landingNoReportFor = "No report for"
-    public static let landingRetry = "Retry"
-    public static let landingRetryFailed = "Retry failed"
-    public static let landingNoPushRecorded = "no push recorded"
-    public static let landingMayHaveBeenPushed = "may have been pushed"
-    public static let landingRetriedByOwner = "retried by you"
-    public static let landingRetriedByCoordinator = "retried by the coordinator"
+    // Each is the catalog's English; `Words` says them in the reader's language.
+    public static var landingTimedOut: String { english(P.projectLandingTimedOut) }
+    public static var landingNoReportFor: String { english(P.projectLandingNoReportForLabel) }
+    public static var landingRetry: String { english(OrbitL10n.Common.retry) }
+    public static var landingRetryFailed: String { english(P.projectLandingRetryFailed) }
+    public static var landingNoPushRecorded: String { english(P.projectLandingNoPush) }
+    public static var landingMayHaveBeenPushed: String { english(P.projectLandingMayHavePushed) }
+    public static var landingRetriedByOwner: String { english(P.projectLandingRetriedByYou) }
+    public static var landingRetriedByCoordinator: String { english(P.projectLandingRetriedByCoordinator) }
     /// The owner's skip of a landing still in flight (§2.4 J-S5), in the web's `LANDING_WORDS`
     /// (`SKIP_CHECK_*`): the press, its question and two answers, its refusal, the reason it
     /// records, and the two notes that say where a skip stands in the place of "Nothing to do".
-    public static let landingSkipCheck = "Land without the check"
-    public static let landingSkipCheckConfirm = "The landing check won't run for this landing. It stops now and lands again without the check, recorded as skipped by you."
-    public static let landingSkipCheckGo = "Land without it"
-    public static let landingSkipCheckCancel = "Keep checking"
-    public static let landingSkipCheckFailed = "Could not skip the check"
+    public static var landingSkipCheck: String { english(P.projectLandingSkipCheck) }
+    public static var landingSkipCheckConfirm: String { english(P.projectLandingSkipCheckConfirm) }
+    public static var landingSkipCheckGo: String { english(P.projectLandingSkipCheckGo) }
+    public static var landingSkipCheckCancel: String { english(P.projectLandingSkipCheckCancel) }
+    public static var landingSkipCheckFailed: String { english(P.projectLandingSkipCheckFailed) }
+    /// Sent to the server as the skip's recorded reason, so it stays English.
     public static let landingSkipCheckReason = "The owner chose to land this without waiting for the landing check."
-    public static let landingSkipCheckStopping = "Stopping — it lands again without the landing check."
-    public static let landingSkipCheckSkipped = "Landing without the landing check — you skipped it."
+    public static var landingSkipCheckStopping: String { english(P.projectLandingSkipCheckStopping) }
+    public static var landingSkipCheckSkipped: String { english(P.projectLandingSkipCheckSkipped) }
     /// The card's own three: the branch the work lands on ("onto project/…"), the sentence that
     /// takes the reader off the hook while it lands, and the way into the jobs from the card that
     /// also offers Retry.
@@ -313,8 +337,9 @@ public enum ProjectPage {
     /// row's old `Waited` was a column heading, and this is a sentence.
     public static let landingWaited = "waited"
     /// §7.2 V6's words (board docs/mocks/landing-session/v4, 05): held to the web's
-    /// `LANDING_LIVENESS_WORDS` by `ProjectPageSectionsCopyParityTests`, and the only words Kotlin's
-    /// `ProjectPage` may use for the same facts.
+    /// `LANDING_LIVENESS_WORDS` by `ProjectPageSectionsCopyParityTests`. The clauses the head draws
+    /// are whole catalog sentences (`projectLiveness*`), in the reader's language; these English
+    /// fragments are only what the two clients' word lists are compared by.
     public static let landingOutput = "Output"
     public static let landingNoOutputFor = "No output for"
     public static let landingWithinIts = "within its"
@@ -330,7 +355,7 @@ public enum ProjectPage {
     public static let landingUsually = "usually"
     /// The state word of a claimed job waiting for its runner's local lock: it has not started its
     /// work, so it is not fetching and has no output to be quiet about. Web: `LANDING_LIVENESS_WORDS.WAITING`.
-    public static let landingWaiting = "waiting"
+    public static var landingWaiting: String { english(P.projectLandingWaiting) }
 
     /// The server's sentence about a claimed job waiting for its runner's local lock, naming the job
     /// holding it — or nil for any other job. A SILENT runner keeps its own words. Web: `localLockWait`.
@@ -348,34 +373,38 @@ public enum ProjectPage {
     /// "round 2 of 3" for a task's landing, "round 1" for a merge check or a merge into main (web
     /// `landingRoundClause`): the M is the kind's own most rounds per claim, never the check's
     /// count, and a kind with one round — or one this client does not know — names no M.
-    public static func landingRoundClause(_ round: Int, kind: String?) -> String {
-        if kind == "LAND_TASK" { return "\(landingRound) \(round) \(landingOf) \(landTaskRoundsPerClaim)" }
-        return "\(landingRound) \(round)"
+    public static func landingRoundClause(_ round: Int, kind: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if kind == "LAND_TASK" {
+            return l10n.t(P.projectLivenessRoundOf, ["round": .number(round), "total": .number(landTaskRoundsPerClaim)])
+        }
+        return l10n.t(P.projectLivenessRound, ["round": .number(round)])
     }
 
-    public static let integrationJobWords = [
-        "LAND_TASK": "Landing",
-        "CHECK_PROMOTION": "Merge check",
-        "LAND_PROMOTION": "Merge to main",
-        "PREPARE_CANDIDATE": "Preparing candidate",
-        "LANDING_STEP_SHELL": "Verifying",
-        "LAND_CANDIDATE": "Landing to main",
-    ]
-    public static let integrationPhaseWords = [
-        "FETCH": "fetching", "MAIN_SYNC": "syncing main", "REBASE": "rebasing", "MERGE": "merging",
-        "CHECK": "checking", "VERIFY": "verifying", "PUSH": "pushing",
-    ]
+    public static var integrationJobWords: [String: String] { integrationJobWords(RunSettings.defaultMainBranch) }
+    public static var integrationPhaseWords: [String: String] { integrationPhaseWords(RunSettings.defaultMainBranch) }
 
     /// The two above for a project whose main branch is `main` by name — web's `jobWords` and
     /// `jobPhases`: a merge names the branch it goes into, and the sync takes that branch in.
-    public static func integrationJobWords(_ main: String) -> [String: String] {
-        integrationJobWords.merging([
-            "LAND_PROMOTION": "Merge to \(main)",
-            "LAND_CANDIDATE": "Landing to \(main)",
-        ]) { $1 }
+    public static func integrationJobWords(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> [String: String] {
+        [
+            "LAND_TASK": l10n.t(OrbitL10n.Sessions.projectJobLanding),
+            "CHECK_PROMOTION": l10n.t(P.projectJobMergeCheck),
+            "LAND_PROMOTION": l10n.t(P.projectJobMergeTo, ["branch": .text(main)]),
+            "PREPARE_CANDIDATE": l10n.t(OrbitL10n.Sessions.projectJobPreparing),
+            "LANDING_STEP_SHELL": l10n.t(OrbitL10n.Sessions.projectJobVerifying),
+            "LAND_CANDIDATE": l10n.t(OrbitL10n.Sessions.projectJobLandingTo, ["branch": .text(main)]),
+        ]
     }
-    public static func integrationPhaseWords(_ main: String) -> [String: String] {
-        integrationPhaseWords.merging(["MAIN_SYNC": "syncing \(main)"]) { $1 }
+    public static func integrationPhaseWords(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> [String: String] {
+        [
+            "FETCH": l10n.t(OrbitL10n.Sessions.projectPhaseFetching),
+            "MAIN_SYNC": l10n.t(OrbitL10n.Sessions.projectPhaseSyncing, ["branch": .text(main)]),
+            "REBASE": l10n.t(OrbitL10n.Sessions.projectPhaseRebasing),
+            "MERGE": l10n.t(OrbitL10n.Sessions.projectPhaseMerging),
+            "CHECK": l10n.t(OrbitL10n.Sessions.projectPhaseChecking),
+            "VERIFY": l10n.t(P.projectPhaseVerifying),
+            "PUSH": l10n.t(OrbitL10n.Sessions.projectPhasePushing),
+        ]
     }
 
     /// The state word for a job whose runner has stopped reporting — web's `LANDING_NO_REPORT`.
@@ -383,11 +412,13 @@ public enum ProjectPage {
     /// A fact about the REPORTS and nothing else: the runner is silent, which is not "this job is
     /// broken" and is not "this job timed out". A timeout is the job's own verdict, and the only
     /// thing that ever words one is the server's `blockingReason` (`LandTaskStatus` prints it).
-    public static let landingNoReport = "No report"
+    public static var landingNoReport: String { english(P.projectLandingNoReport) }
     /// The same fact with its age, for the row's right-hand slot.
-    public static func landingNoReportFor(_ minutes: Int) -> String { "No report for \(minutes)m" }
+    public static func landingNoReportFor(_ minutes: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.projectLandingNoReportFor, ["count": .number(minutes)])
+    }
     /// And for a job claimed whose runner has never reported at all.
-    public static let landingNoReportYet = "No report yet"
+    public static var landingNoReportYet: String { english(P.projectLandingNoReportYet) }
 
     /// "1m 20s" — the landing clock, minutes and seconds ALWAYS, at every length.
     ///
@@ -397,19 +428,20 @@ public enum ProjectPage {
     /// passing rather than stalled — so the seconds are the part that has to be there. Minutes are
     /// not folded into hours either: a wait is read here in the unit it started in, and "65m 0s"
     /// says "over an hour" as honestly as "1h 5m" does.
-    public static func landingClock(_ seconds: TimeInterval) -> String {
+    public static func landingClock(_ seconds: TimeInterval, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let whole = Int(Swift.max(0, seconds))
-        return "\(whole / 60)m \(whole % 60)s"
+        return l10n.t(P.projectClock, ["minutes": .number(whole / 60), "seconds": .number(whole % 60)])
     }
 
     /// The name slot when more than one job is in flight: "2 jobs", or "2 jobs · 1 timed out".
-    public static func landingJobsCount(_ jobs: Int, timedOut: Int) -> String {
-        timedOut > 0 ? "\(jobs) jobs · \(timedOut) timed out" : "\(jobs) jobs"
+    public static func landingJobsCount(_ jobs: Int, timedOut: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        timedOut > 0 ? l10n.t(P.projectLandingJobsTimedOut, ["count": .number(jobs), "timedOut": .number(timedOut)])
+            : l10n.t(P.projectLandingJobs, ["count": .number(jobs)])
     }
 
     /// A timed-out job's limit, in minutes rounded as the web's `Math.round` rounds them: "limit 10m".
-    public static func landingLimit(_ seconds: Int) -> String {
-        "limit \(Int((Double(seconds) / 60).rounded()))m"
+    public static func landingLimit(_ seconds: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.projectLandingLimit, ["count": .number(Int((Double(seconds) / 60).rounded()))])
     }
 
     /// The job list's title: "1 job in flight", "2 jobs in flight".
@@ -443,7 +475,8 @@ public enum ProjectPage {
     ///
     /// A merge and a sync name the project's main branch, which the view carries (`upstreamRef`).
     public static func landingLine(_ view: ProjectIntegrationView, now: Date = Date(),
-                                   updatedAt: Date? = nil, refreshFailed: Bool = false) -> LandingLine? {
+                                   updatedAt: Date? = nil, refreshFailed: Bool = false,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> LandingLine? {
         guard let inFlight = view.inFlight else { return nil }
         let running = inFlight.state == "RUNNING"
         let jobs = view.integratingCount + view.queuedCount
@@ -460,17 +493,18 @@ public enum ProjectPage {
             && (heartbeatAt.map { now.timeIntervalSince($0) > 600 } ?? true)
         let unavailable = cannotRead(now: now, updatedAt: updatedAt, refreshFailed: refreshFailed)
         let main = RunSettings.mainBranchName(view.upstreamRef)
-        let word = integrationJobWords(main)[inFlight.kind ?? ""] ?? "Integration"
+        let word = integrationJobWords(main, l10n: l10n)[inFlight.kind ?? ""]
+            ?? l10n.t(OrbitL10n.Sessions.projectJobIntegration)
         // A merge lands no single task (§2.9): a task title on the row would attribute the round to
         // work it never touched, whatever a server puts in `taskTitle`.
         let mergeJob = ProjectMergeCard.mergeJobKinds.contains(inFlight.kind ?? "")
-        let what = jobs > 1 ? landingJobsCount(jobs, timedOut: timedOutJobs)
+        let what = jobs > 1 ? landingJobsCount(jobs, timedOut: timedOutJobs, l10n: l10n)
             : mergeJob ? nil : inFlight.taskTitle
         // What the job waited for a runner before it was claimed — the row's own `inFlight` carries
         // it, and only a CLAIMED job has one to show: a queued job's whole clock is that wait.
-        let wait = running ? waitLine(inFlight.waitMs) : nil
+        let wait = running ? waitLine(inFlight.waitMs, l10n: l10n) : nil
         if !unavailable, let lead = listed?.first, lead.timedOut {
-            return timedOutLine(lead, word: word, what: what, now: now, wait: wait)
+            return timedOutLine(lead, word: word, what: what, now: now, wait: wait, l10n: l10n)
         }
         return liveLine(word: word, what: what, running: running, phase: inFlight.phase,
                         startedAt: inFlight.startedAt, heartbeatAt: inFlight.heartbeatAt, now: now,
@@ -481,7 +515,7 @@ public enum ProjectPage {
                         livenessWord: inFlight.liveness,
                         firstStartedAt: firstStartedAt(view, jobId: inFlight.jobId),
                         blockingReason: inFlight.blockingReason,
-                        heldOnPullRequest: inFlight.state == "PULL_REQUEST")
+                        heldOnPullRequest: inFlight.state == "PULL_REQUEST", l10n: l10n)
     }
 
     /// When the attempt behind a job FIRST started: the `landTask` row's own `startedAt` is the
@@ -508,7 +542,8 @@ public enum ProjectPage {
     /// the freshness's own capital folded away, because the line reads as one sentence.
     public static func landingHead(state: String, timedOut: Bool, clockLabel: String, clock: String,
                                    wait: String?, updated: String?,
-                                   liveness: LandingLiveness? = nil) -> LandingHead {
+                                   liveness: LandingLiveness? = nil,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> LandingHead {
         if timedOut {
             let silence = "\(clockLabel) \(clock)"  // "No report for 110m"
             return LandingHead(right: state, isClock: false,
@@ -521,11 +556,11 @@ public enum ProjectPage {
             return LandingHead(right: liveness.clock, isClock: true,
                                detail: ([state] + liveness.clauses).joined(separator: " · "))
         }
-        if state == landingNoReport {
+        if state == l10n.t(P.projectLandingNoReport) || state == landingNoReport {
             return LandingHead(right: clock, isClock: true, detail: updated ?? state)
         }
         var parts = [state]
-        if let wait { parts.append("\(landingWaited) \(wait)") }
+        if let wait { parts.append(l10n.t(P.projectLandingWaited, ["duration": .text(wait)])) }
         if let updated { parts.append(lowercasingFirst(updated)) }
         return LandingHead(right: clock, isClock: true, detail: parts.joined(separator: " · "))
     }
@@ -538,8 +573,8 @@ public enum ProjectPage {
 
     /// What a job waited for a runner before its clock began, from the server's own measurement:
     /// nil when it never waited, the server does not say, or nothing was waited for.
-    private static func waitLine(_ waitMs: Int?) -> String? {
-        waitMs.flatMap { $0 > 0 ? landingClock(Double($0) / 1000) : nil }
+    private static func waitLine(_ waitMs: Int?, l10n: OrbitL10n) -> String? {
+        waitMs.flatMap { $0 > 0 ? landingClock(Double($0) / 1000, l10n: l10n) : nil }
     }
 
     /// Every job in flight, one line each in `inFlightJobs`' order; none from a server that does not
@@ -547,15 +582,16 @@ public enum ProjectPage {
     /// slot (never a count), on the row's terms: the app unable to read the server first, then the
     /// server's judgement that the runner went silent, then the job's own clock.
     public static func landingJobLines(_ view: ProjectIntegrationView, now: Date = Date(),
-                                       updatedAt: Date? = nil, refreshFailed: Bool = false) -> [LandingJobLine] {
+                                       updatedAt: Date? = nil, refreshFailed: Bool = false,
+                                       l10n: OrbitL10n = OrbitL10n(.en)) -> [LandingJobLine] {
         let unavailable = cannotRead(now: now, updatedAt: updatedAt, refreshFailed: refreshFailed)
         let main = RunSettings.mainBranchName(view.upstreamRef)
         return (view.inFlightJobs ?? []).map { job in
-            let word = integrationJobWords(main)[job.kind] ?? "Integration"
+            let word = integrationJobWords(main, l10n: l10n)[job.kind] ?? l10n.t(OrbitL10n.Sessions.projectJobIntegration)
             let mergeJob = ProjectMergeCard.mergeJobKinds.contains(job.kind)
             let what = mergeJob ? nil : job.taskTitle
             let line = job.timedOut && !unavailable
-                ? timedOutLine(job, word: word, what: what, now: now)
+                ? timedOutLine(job, word: word, what: what, now: now, l10n: l10n)
                 : liveLine(word: word, what: what, running: job.state == "RUNNING", phase: job.phase,
                            startedAt: job.startedAt, heartbeatAt: job.heartbeatAt, now: now,
                            updatedAt: updatedAt, unavailable: unavailable, main: main,
@@ -564,10 +600,10 @@ public enum ProjectPage {
                            typicalMs: job.typicalMs, livenessWord: job.liveness,
                            firstStartedAt: firstStartedAt(view, jobId: job.jobId),
                            blockingReason: job.blockingReason,
-                           heldOnPullRequest: job.state == "PULL_REQUEST")
+                           heldOnPullRequest: job.state == "PULL_REQUEST", l10n: l10n)
             return LandingJobLine(
                 jobId: job.jobId, taskId: job.taskId, line: line,
-                detail: landingJobDetail(job, main: main), retryable: job.retryable,
+                detail: landingJobDetail(job, main: main, l10n: l10n), retryable: job.retryable,
                 landingSessionId: job.landingSessionId,
                 mergeJob: ProjectMergeCard.mergeJobKinds.contains(job.kind),
                 skippable: job.skippable, skipCheck: job.skipCheck)
@@ -593,7 +629,7 @@ public enum ProjectPage {
                                         check: ProjectIntegrationCheck?, stepStartedAt: String?,
                                         outputMovedAt: String?, typicalMs: Int?, runner: String?,
                                         firstStartedAt: String?, now: Date, updatedAt: Date?,
-                                        lockWait: String? = nil) -> LandingLiveness? {
+                                        lockWait: String? = nil, l10n: OrbitL10n) -> LandingLiveness? {
         guard let liveness, liveness != "LEASE_EXPIRED", running else { return nil }
         let stepStart = RelativeTime.parse(stepStartedAt ?? startedAt)
         let heartbeat = heartbeatAt.flatMap(RelativeTime.parse)
@@ -611,7 +647,7 @@ public enum ProjectPage {
         } else {
             elapsedAt = updatedAt ?? now
         }
-        let stepClock = landingClock(stepStart.map { elapsedAt.timeIntervalSince($0) } ?? 0)
+        let stepClock = landingClock(stepStart.map { elapsedAt.timeIntervalSince($0) } ?? 0, l10n: l10n)
         let budget = check.map { Int((Double($0.budgetSeconds) / 60).rounded()) }
         func minutes(_ at: Date) -> Int { max(0, Int(now.timeIntervalSince(at)) / 60) }
         // The liveness sentence leads the line, right after the step word: the narrow cards (the
@@ -625,39 +661,45 @@ public enum ProjectPage {
             clauses.append(lockWait)
         } else if liveness == "LIVE" {
             if let outputMoved {
-                clauses.append("\(lowercasingFirst(landingOutput)) "
-                    + "\(max(0, Int(now.timeIntervalSince(outputMoved).rounded())))s ago")
+                clauses.append(l10n.t(P.projectLivenessOutput,
+                                      ["count": .number(max(0, Int(now.timeIntervalSince(outputMoved).rounded())))]))
             }
         } else if liveness == "QUIET" {
             if let outputMoved {
-                clauses.append("\(lowercasingFirst(landingNoOutputFor)) \(minutes(outputMoved))m")
+                clauses.append(l10n.t(P.projectLivenessNoOutput, ["count": .number(minutes(outputMoved))]))
             }
-            if let budget { clauses.append("\(landingWithinIts) \(budget)m \(landingBudget)") }
+            if let budget { clauses.append(l10n.t(P.projectLivenessBudget, ["count": .number(budget)])) }
         } else if liveness == "SILENT" {
             let since = heartbeat ?? stepStart ?? now
-            let who = runner.flatMap { $0.isEmpty ? nil : "\(lowercasingFirst(landingNoWordFromRunner)) \($0)" }
-                ?? lowercasingFirst(landingNoWordFromTheRunner)
-            clauses.append("\(who) for \(minutes(since))m")
+            if let runner, !runner.isEmpty {
+                clauses.append(l10n.t(P.projectLivenessNoWordFrom,
+                                      ["runner": .text(runner), "count": .number(minutes(since))]))
+            } else {
+                clauses.append(l10n.t(P.projectLivenessNoWord, ["count": .number(minutes(since))]))
+            }
         } else if liveness == "LEGACY" {
-            clauses.append(lowercasingFirst(landingReportsOnlyBetweenSteps))
+            clauses.append(l10n.t(P.projectLivenessLegacy))
         }
         if check?.name == "MERGE_CHECK", let typicalMs {
-            clauses.append("\(landingUsually) ~\(Int((Double(typicalMs) / 60_000).rounded()))m")
+            clauses.append(l10n.t(P.projectLivenessUsually,
+                                  ["count": .number(Int((Double(typicalMs) / 60_000).rounded()))]))
         }
         if let claim, claim >= 1 {
-            clauses.append("\(landingClaim) \(claim)")
-            if let round { clauses.append(landingRoundClause(round, kind: kind)) }
+            clauses.append(l10n.t(P.projectLivenessClaim, ["claim": .number(claim)]))
+            if let round { clauses.append(landingRoundClause(round, kind: kind, l10n: l10n)) }
         }
         if let claim, claim > 1, let claimedAt = RelativeTime.parse(startedAt) {
             if let first = firstStartedAt.flatMap(RelativeTime.parse) {
-                clauses.append("\(landingTakenOver) \(landingClockTime(claimedAt)) · "
-                    + "\(landingFirstStarted) \(landingClockTime(first))")
+                clauses.append(l10n.t(P.projectLivenessTakenOverFirst,
+                                      ["time": .text(landingClockTime(claimedAt)), "first": .text(landingClockTime(first))]))
             } else {
-                clauses.append("\(landingTakenOver) \(landingClockTime(claimedAt))")
+                clauses.append(l10n.t(P.projectLivenessTakenOver, ["time": .text(landingClockTime(claimedAt))]))
             }
         }
-        return LandingLiveness(clock: budget.map { "\(stepClock) \(landingOf) \($0)m" } ?? stepClock,
-                               clauses: clauses, ticking: ticking)
+        return LandingLiveness(
+            clock: budget.map { l10n.t(P.projectLivenessClockOf, ["clock": .text(stepClock), "count": .number($0)]) }
+                ?? stepClock,
+            clauses: clauses, ticking: ticking)
     }
 
     /// A job running or waiting its turn, as the row draws it. `unavailable` freezes the clock at the
@@ -673,7 +715,7 @@ public enum ProjectPage {
                                  typicalMs: Int? = nil, livenessWord: String? = nil,
                                  firstStartedAt: String? = nil,
                                  blockingReason: LandTaskBlockingReason? = nil,
-                                 heldOnPullRequest: Bool = false) -> LandingLine {
+                                 heldOnPullRequest: Bool = false, l10n: OrbitL10n) -> LandingLine {
         let lockWait = localLockWait(running: running, liveness: livenessWord, blockingReason: blockingReason)
         // A queued job's heartbeat and phase can be an earlier claim's: only a running job's count.
         let reported = heartbeatAt.flatMap(RelativeTime.parse)
@@ -688,65 +730,74 @@ public enum ProjectPage {
         // putting a false "Updated" on itself.
         let report: String?
         if silent {
-            report = (reported != nil ? age.map { landingNoReportFor($0) } : nil) ?? landingNoReportYet
+            report = (reported != nil ? age.map { landingNoReportFor($0, l10n: l10n) } : nil)
+                ?? l10n.t(P.projectLandingNoReportYet)
         } else {
-            report = age.map { $0 == 0 ? "Updated just now" : "Updated \($0)m ago" }
+            report = age.map {
+                $0 == 0 ? l10n.t(P.projectLandingUpdatedNow) : l10n.t(P.projectLandingUpdatedAgo, ["count": .number($0)])
+            }
         }
         let v6 = unavailable ? nil : landingLiveness(
             liveness: livenessWord, running: running, startedAt: startedAt, heartbeatAt: heartbeatAt,
             kind: kind, claim: claim, round: round, check: check, stepStartedAt: stepStartedAt,
             outputMovedAt: outputMovedAt, typicalMs: typicalMs, runner: runner,
-            firstStartedAt: firstStartedAt, now: now, updatedAt: updatedAt, lockWait: lockWait)
+            firstStartedAt: firstStartedAt, now: now, updatedAt: updatedAt, lockWait: lockWait, l10n: l10n)
         return LandingLine(what: what,
                            // A legacy claim's runner reports only between steps, so its quiet is
                            // not a stall: the ring keeps turning and the line says why. SILENT is
                            // the state that stops it.
                            running: running && !unavailable && !silent && livenessWord != "SILENT",
-                           state: unavailable ? "Update unavailable"
-                               : silent ? landingNoReport
-                                   : running && lockWait != nil ? landingWaiting
-                                       : running ? (integrationPhaseWords(main)[phase ?? ""] ?? "running")
+                           state: unavailable ? l10n.t(P.projectLandingUpdateUnavailable)
+                               : silent ? l10n.t(P.projectLandingNoReport)
+                                   : running && lockWait != nil ? l10n.t(P.projectLandingWaiting)
+                                       : running ? (integrationPhaseWords(main, l10n: l10n)[phase ?? ""]
+                                                    ?? l10n.t(P.projectLandingRunning))
                                            // Held on its pull request, not queued: GitHub is what it waits for (design §4.2).
-                                           : heldOnPullRequest ? "waiting for GitHub" : "queued",
-                           clock: v6?.clock ?? landingClock(elapsed), word: word,
-                           clockLabel: running ? "Elapsed" : "Queued for",
+                                           : heldOnPullRequest ? l10n.t(P.projectLandingWaitingGitHub)
+                                               : l10n.t(P.projectLandingQueuedState),
+                           clock: v6?.clock ?? landingClock(elapsed, l10n: l10n), word: word,
+                           clockLabel: running ? l10n.t(P.projectLandingElapsed) : l10n.t(P.projectLandingQueuedFor),
                            updated: report, wait: wait, liveness: v6)
     }
 
     /// A job the server judged timed out: how long its runner has said nothing, in whole minutes,
     /// against the limit it went past — no elapsed clock that only looks like it stopped.
     private static func timedOutLine(_ job: ProjectIntegrationJob, word: String, what: String?,
-                                     now: Date, wait: String? = nil) -> LandingLine {
+                                     now: Date, wait: String? = nil, l10n: OrbitL10n) -> LandingLine {
         let silentSince = RelativeTime.parse(job.heartbeatAt ?? job.startedAt)
         let minutes = silentSince.map { max(0, Int(now.timeIntervalSince($0)) / 60) } ?? 0
-        return LandingLine(what: what, running: false, state: landingTimedOut, clock: "\(minutes)m",
-                           word: word, clockLabel: landingNoReportFor,
-                           updated: landingLimit(job.limitSeconds ?? 600), wait: wait, timedOut: true)
+        return LandingLine(what: what, running: false, state: l10n.t(P.projectLandingTimedOut),
+                           clock: l10n.t(P.projectClockMinutes, ["count": .number(minutes)]),
+                           word: word, clockLabel: l10n.t(P.projectLandingNoReportForLabel),
+                           updated: landingLimit(job.limitSeconds ?? 600, l10n: l10n), wait: wait, timedOut: true)
     }
 
     /// The line under a job: what a timed-out job's runner did, or which generation a retried job is
     /// and who asked for it. Whether a push may have happened is read off the step it stopped at —
     /// a sync, of `main`, the project's main branch by name.
-    private static func landingJobDetail(_ job: ProjectIntegrationJob, main: String) -> String? {
+    private static func landingJobDetail(_ job: ProjectIntegrationJob, main: String, l10n: OrbitL10n) -> String? {
         // An instant the clock cannot read is said to be one, as the web says it, never a wrong time.
         func time(_ iso: String) -> String {
             RelativeTime.parse(iso).map { landingClockTime($0) } ?? "--:--"
         }
         if job.timedOut {
             // A runner with no name is "The runner", as the web's truthiness reads an empty one.
-            let runner = job.runnerName.flatMap { $0.isEmpty ? nil : "Runner \($0)" } ?? "The runner"
-            let step = integrationPhaseWords(main)[job.phase ?? ""] ?? "running"
+            let step = integrationPhaseWords(main, l10n: l10n)[job.phase ?? ""] ?? l10n.t(P.projectLandingRunning)
             // A merge check never pushes: J12's "may have been pushed" is about a landing's push,
             // and a check that stopped has nothing to say about one.
             let push = job.kind == "CHECK_PROMOTION" ? nil
-                : job.phase == "PUSH" || job.phase == "VERIFY" ? landingMayHaveBeenPushed : landingNoPushRecorded
-            var line = "\(runner) took it at \(time(job.startedAt)) · stopped at \(step)"
+                : job.phase == "PUSH" || job.phase == "VERIFY" ? l10n.t(P.projectLandingMayHavePushed)
+                    : l10n.t(P.projectLandingNoPush)
+            var line = job.runnerName.flatMap { $0.isEmpty ? nil : $0 }.map {
+                l10n.t(P.projectLandingTookItRunner,
+                       ["runner": .text($0), "time": .text(time(job.startedAt)), "step": .text(step)])
+            } ?? l10n.t(P.projectLandingTookIt, ["time": .text(time(job.startedAt)), "step": .text(step)])
             if let push { line += " · \(push)" }
             return line
         }
         guard let retriedBy = job.retriedBy else { return nil }
-        let who = retriedBy == "OWNER" ? landingRetriedByOwner : landingRetriedByCoordinator
-        return "Generation \(job.generation) · \(who) at \(time(job.queuedAt))"
+        return l10n.t(retriedBy == "OWNER" ? P.projectLandingGenerationYou : P.projectLandingGenerationCoordinator,
+                      ["generation": .number(job.generation), "time": .text(time(job.queuedAt))])
     }
 
     /// One formatter for every clock time, built once: the job list redraws each second, and an ICU
@@ -832,26 +883,26 @@ public enum ProjectPage {
         satisfied == true ? ProjectDone.landingReasonLabel(landingReason, main: main) : nil
     }
 
-    public static let metByItsWork = "Met by its work"
-    public static let notMetByItsWork = "Not met by its work"
+    public static var metByItsWork: String { english(P.acceptMet) }
+    public static var notMetByItsWork: String { english(P.acceptNotMet) }
 
     public static func criterionMark(_ c: ProjectCriterion) -> CriterionMark {
         guard let satisfied = c.satisfied else { return .unanswered }
         return satisfied ? .met : .unmet
     }
 
+    /// Catalog keys, said with `l10n.t` where the card draws them.
     private static let unmetClause: [String: String] = [
-        "NO_WORK_SERVES_IT": "No task says it serves this criterion.",
-        "SERVING_WORK_UNSETTLED": "Work filed under it has not settled by the criterion that work declared.",
-        "DECLARATION_STALE": "Work here was filed against an earlier wording of this criterion.",
+        "NO_WORK_SERVES_IT": P.acceptClauseNoWork,
+        "SERVING_WORK_UNSETTLED": P.acceptClauseUnsettled,
+        "DECLARATION_STALE": P.acceptClauseStale,
     ]
 
     private static let requiredActionSentence: [String: String] = [
-        "RUN_ACCEPTANCE_COMMAND": "needs its acceptance command to run",
-        "OBTAIN_INDEPENDENT_VERIFICATION_PASS": "needs an independent verification pass",
-        "RECORD_VERIFICATION_VERDICT": "needs its verdict recorded",
-        "SUBMIT_EVIDENCE_AND_AWAIT_INDEPENDENT_DECISION":
-            "needs evidence submitted, then an independent decision",
+        "RUN_ACCEPTANCE_COMMAND": P.acceptActionCommand,
+        "OBTAIN_INDEPENDENT_VERIFICATION_PASS": P.acceptActionVerification,
+        "RECORD_VERIFICATION_VERDICT": P.acceptActionVerdict,
+        "SUBMIT_EVIDENCE_AND_AWAIT_INDEPENDENT_DECISION": P.acceptActionEvidence,
     ]
 
     /// The criterion's work in words, or nil when the read did not answer for it (which is also
@@ -859,7 +910,8 @@ public enum ProjectPage {
     /// dropping it would under-report exactly when there is more to say. Where met work is says
     /// `main`, the project's main branch by name.
     public static func criterionWork(_ c: ProjectCriterion, integrationRef: String?,
-                                     main: String = RunSettings.defaultMainBranch) -> CriterionWork? {
+                                     main: String = RunSettings.defaultMainBranch,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> CriterionWork? {
         guard let satisfied = c.satisfied else { return nil }
         var landing: String?
         var warning: String?
@@ -869,25 +921,27 @@ public enum ProjectPage {
         } else if satisfied, let raw = c.landing {
             switch raw {
             case "ON_INTEGRATION_LINE":
-                landing = "on \(integrationRef ?? "the project branch")"
-                warning = "not on \(main) yet"
-            case "LANDED": landing = "on \(main)"
-            case "UNKNOWN": landing = "no merge receipt either way"
+                landing = integrationRef.map { l10n.t(P.acceptLandingOn, ["branch": .text($0)]) }
+                    ?? l10n.t(P.acceptLandingOnProjectBranch)
+                warning = l10n.t(P.acceptLandingNotOn, ["main": .text(main)])
+            case "LANDED": landing = l10n.t(P.acceptLandingOn, ["branch": .text(main)])
+            case "UNKNOWN": landing = l10n.t(P.acceptLandingUnknown)
             default: landing = raw
             }
         }
         let reasons = c.unmet.map { reason in
             CriterionWork.Reason(
-                sentence: unmetClause[reason.clause] ?? reason.clause,
+                sentence: unmetClause[reason.clause].map { l10n.t($0) } ?? reason.clause,
                 heldUpBy: reason.heldUpBy.map {
                     CriterionWork.HeldUp(taskId: $0.taskId, title: $0.title,
-                                         action: requiredActionSentence[$0.requiredAction] ?? $0.requiredAction)
+                                         action: requiredActionSentence[$0.requiredAction].map { l10n.t($0) }
+                                            ?? $0.requiredAction)
                 })
         }
         let flagged = c.landingReasonRead
             ? c.landingReason == .noReceipt || c.landingReason == .noBranch
             : c.landing == "UNKNOWN"
-        return CriterionWork(state: satisfied ? metByItsWork : notMetByItsWork,
+        return CriterionWork(state: l10n.t(satisfied ? P.acceptMet : P.acceptNotMet),
                              landing: landing, landingWarning: warning,
                              landingFlagged: satisfied && flagged,
                              reasons: reasons)
@@ -911,25 +965,25 @@ public enum ProjectPage {
         status.state == .live && status.coordination.session?.lifecycleState == .completed
     }
 
-    public static func coordinatorPill(_ status: ProjectCoordinatorStatus) -> Pill {
+    public static func coordinatorPill(_ status: ProjectCoordinatorStatus, l10n: OrbitL10n = OrbitL10n(.en)) -> Pill {
         if status.state == .live, let session = status.coordination.session,
            !coordinatorFinished(status) {
             // What waits on the reader — a card, or an owner decision drawn in the conversation, both
             // counted in `pendingApprovals` — is asked before "Working": a pending approval blocks
             // INSIDE a turn. A turn that ended on its own is the coordinator's resting state between
             // wake-ups, and reads "Idle" (owner decision, 2026-10-15).
-            if session.pendingApprovals > 0 { return Pill(label: "Needs you", tone: .warning) }
+            if session.pendingApprovals > 0 { return Pill(label: l10n.t(OrbitL10n.Common.needsYou), tone: .warning) }
             if session.runState == .running
                 || (session.runState == .awaitingInput && session.engineTurnActive) {
-                return Pill(label: "Working", tone: .brand)
+                return Pill(label: l10n.t(OrbitL10n.Sessions.listSectionWorking), tone: .brand)
             }
-            return Pill(label: "Idle", tone: .neutral)
+            return Pill(label: l10n.t(OrbitL10n.Sessions.displayIdle), tone: .neutral)
         }
-        if coordinatorFinished(status) { return Pill(label: "Completed", tone: .neutral) }
+        if coordinatorFinished(status) { return Pill(label: l10n.t(OrbitL10n.Common.statusCompleted), tone: .neutral) }
         switch status.state {
-        case .neverOpened: return Pill(label: "Not started", tone: .neutral)
-        case .trashed: return Pill(label: "Deleted", tone: .neutral)
-        default: return Pill(label: "Cannot be opened", tone: .error)
+        case .neverOpened: return Pill(label: l10n.t(P.projectCoordinatorNotStarted), tone: .neutral)
+        case .trashed: return Pill(label: l10n.t(P.projectCoordinatorDeleted), tone: .neutral)
+        default: return Pill(label: l10n.t(P.projectCoordinatorUnavailable), tone: .error)
         }
     }
 
@@ -942,23 +996,28 @@ public enum ProjectPage {
     }
 
     /// The row's label, before the workspace it runs in.
-    public static let coordinatorRowLabel = "Coordinator"
+    public static var coordinatorRowLabel: String { english(P.projectCoordinator) }
 
+    /// Catalog keys for the wake-up states.
     private static let wakeupWord: [String: String] = [
-        "DELIVERED": "delivered", "QUEUED": "queued", "RETURNED": "returned", "NONE": "none yet",
+        "DELIVERED": P.projectWakeupDelivered, "QUEUED": P.projectWakeupQueued,
+        "RETURNED": P.projectWakeupReturned, "NONE": P.projectWakeupNone,
     ]
 
     /// "delivered · last 4m ago".
-    public static func wakeupsLine(_ w: ProjectCoordinatorStatus.Wakeups, now: Date) -> String {
-        let word = wakeupWord[w.state] ?? w.state
-        guard let at = w.at, let ago = RelativeTime.ago(at, now: now) else { return word }
-        return w.state == "DELIVERED" ? "\(word) · last \(ago)" : "\(word) · \(ago)"
+    public static func wakeupsLine(_ w: ProjectCoordinatorStatus.Wakeups, now: Date,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let word = wakeupWord[w.state].map { l10n.t($0) } ?? w.state
+        guard let at = w.at, let ago = RelativeTime.ago(at, now: now).map(l10n.agoWords) else { return word }
+        return w.state == "DELIVERED" ? "\(word) · \(l10n.t(P.projectWakeupLast, ["ago": .text(ago)]))" : "\(word) · \(ago)"
     }
 
     /// "6 of 30", "6 · no limit", "30 of 30 · paused".
-    public static func selfStartedLine(_ f: ProjectCoordinatorStatus.Fuse) -> String {
-        let count = f.limit.map { "\(f.selfStartedToday) of \($0)" } ?? "\(f.selfStartedToday) · no limit"
-        return f.paused ? "\(count) · paused" : count
+    public static func selfStartedLine(_ f: ProjectCoordinatorStatus.Fuse, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let count = f.limit.map {
+            l10n.t(P.projectSelfStartedOf, ["count": .number(f.selfStartedToday), "limit": .number($0)])
+        } ?? l10n.t(P.projectSelfStartedNoLimit, ["count": .number(f.selfStartedToday)])
+        return f.paused ? "\(count) · \(l10n.t(P.projectSelfStartedPaused))" : count
     }
 
     /// How full the day's allowance is, 0…1, or nil when there is no limit to measure against.
@@ -969,19 +1028,22 @@ public enum ProjectPage {
 
     // MARK: - Open items
 
-    public static let openItemsHeading = "Open items"
-    public static let needsYouGroup = "Needs you"
+    public static var openItemsHeading: String { english(P.projectOpenItems) }
+    public static var needsYouGroup: String { english(P.projectNeedsYouGroup) }
 
     public struct OpenItemsSummary: Equatable, Sendable {
         public let needsYou: Int
         public var count: Int { needsYou }
 
-        public var attention: String? {
+        public var attention: String? { attention(OrbitL10n(.en)) }
+        public var subtitle: String { subtitle(OrbitL10n(.en)) }
+
+        public func attention(_ l10n: OrbitL10n) -> String? {
             guard needsYou > 0 else { return nil }
-            return needsYou == 1 ? "1 item needs you" : "\(needsYou) items need you"
+            return l10n.t(P.projectNativeItemsNeedYou, ["count": .number(needsYou)])
         }
 
-        public var subtitle: String { attention ?? "No open items" }
+        public func subtitle(_ l10n: OrbitL10n) -> String { attention(l10n) ?? l10n.t(P.projectNativeNoOpenItems) }
     }
 
     /// A missing read is not an empty inbox. A start request counts only while the page can answer
@@ -1038,33 +1100,35 @@ public enum ProjectPage {
         case unreadable
     }
 
-    public static let nothingNeedsYou = "Nothing needs you."
-    public static let openItemsUnreadable = "Couldn't check what needs you."
-    public static let openItemsRetry = "Retry"
+    public static var nothingNeedsYou: String { english(P.projectNothingNeedsYou) }
+    public static var openItemsUnreadable: String { english(P.projectNeedsYouUnread) }
+    public static var openItemsRetry: String { english(OrbitL10n.Common.retry) }
 
     /// The block, from the open-items read and whether the last one failed; nil — nothing drawn,
     /// nothing claimed — while the first read is on its way.
     public static func openItemsBlock(status: ProjectStatus, started: Bool?, derivedDone: ProjectDerivedDone?,
-                                      items: ProjectOpenItemsView?, readFailed: Bool) -> OpenItemsBlock? {
+                                      items: ProjectOpenItemsView?, readFailed: Bool,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> OpenItemsBlock? {
         if readFailed { return .unreadable }
         guard items != nil else { return nil }
-        return openItemsSection(status: status, started: started, derivedDone: derivedDone, items: items)
+        return openItemsSection(status: status, started: started, derivedDone: derivedDone, items: items, l10n: l10n)
             .map(OpenItemsBlock.items) ?? .nothingNeedsYou
     }
 
     /// The group's heading with its count: `Being fixed by its session · 1`.
-    public static func beingFixedHeading(_ count: Int) -> String {
-        "\(LandingFixCopy.beingFixedByItsSession) · \(count)"
+    public static func beingFixedHeading(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(l10n.t(P.landingFixGroup)) · \(count)"
     }
 
     /// The header's detail, in web's words. The pause is drawn as a card and not counted, as web
     /// keeps it out of the group; the coordinator's items are not drawn here, as web's are not.
-    public static func openItemsHint(needsYou: Int) -> String {
-        "\(needsYou) need you · oldest first"
+    public static func openItemsHint(needsYou: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.projectNeedYouOldest, ["count": .number(needsYou)])
     }
 
     public static func openItemsSection(status: ProjectStatus, started: Bool?, derivedDone: ProjectDerivedDone?,
-                                        items: ProjectOpenItemsView?) -> OpenItemsSection? {
+                                        items: ProjectOpenItemsView?,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> OpenItemsSection? {
         guard let items else { return nil }
         let start = StartProject.pageRow(status: status, started: started, openItems: items)?.request
         let done = ProjectDone.pageRow(status: status, derivedDone: derivedDone, openItems: items)?.request
@@ -1073,7 +1137,7 @@ public enum ProjectPage {
             + (start == nil ? 0 : 1)
             + (ProjectDone.live(openItems: items, status: status.rawValue) == nil ? 0 : 1)
         let section = OpenItemsSection(
-            hint: openItemsHint(needsYou: counted), start: start, done: done, needsYou: needsYou,
+            hint: openItemsHint(needsYou: counted, l10n: l10n), start: start, done: done, needsYou: needsYou,
             beingFixed: items.withWorkSession)
         return section.drawsNeedsYou || !section.beingFixed.isEmpty ? section : nil
     }
@@ -1085,30 +1149,30 @@ public enum ProjectPage {
     }
 
     /// "You" / "Coordinator".
-    public static func who(_ row: ProjectOpenItemRow) -> String {
-        row.assignee == .coordinator ? "Coordinator" : "You"
+    public static func who(_ row: ProjectOpenItemRow, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(row.assignee == .coordinator ? P.projectCoordinator : P.projectWhoYou)
     }
 
     /// How long an item has waited, or when it escalated to the owner.
-    public static func waitingLabel(_ row: ProjectOpenItemRow, now: Date) -> String {
+    public static func waitingLabel(_ row: ProjectOpenItemRow, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let since = RelativeTime.parse(row.waitingSince) ?? now
-        let waited = RelativeTime.span(now.timeIntervalSince(since))
+        let waited = l10n.spanWords(RelativeTime.span(now.timeIntervalSince(since)))
         if row.assignee == .owner, let escalatedAt = row.escalatedAt,
-           let ago = RelativeTime.ago(escalatedAt, now: now) {
-            return "escalated \(ago)"
+           let ago = RelativeTime.ago(escalatedAt, now: now).map(l10n.agoWords) {
+            return l10n.t(P.projectEscalatedAgo, ["ago": .text(ago)])
         }
-        return "waiting \(waited)"
+        return l10n.t(P.projectWaited, ["span": .text(waited)])
     }
 
     /// The presses a row may lead with, in the web's words. The write actions (Retry, Cancel task)
     /// live on the item's card in the coordinator conversation.
-    public static func actionLabel(_ action: ProjectOpenItemAction) -> String? {
+    public static func actionLabel(_ action: ProjectOpenItemAction, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch action {
-        case .review: return "Review"
-        case .answer: return "Answer"
-        case .resume: return "Resume"
-        case .openCoordinator: return "Open coordinator"
-        case .openTaskSession: return "Open task session"
+        case .review: return l10n.t(P.projectActionReview)
+        case .answer: return l10n.t(P.projectActionAnswer)
+        case .resume: return l10n.t(P.projectActionResume)
+        case .openCoordinator: return l10n.t(P.projectOpenCoordinator)
+        case .openTaskSession: return l10n.t(P.projectActionOpenTaskSession)
         default: return nil
         }
     }
@@ -1145,25 +1209,28 @@ public enum ProjectPage {
     /// The line row's facts, in order: "⎇ project/x", "7 commits ahead of main", "synced with main
     /// 12m ago", "Running jobs 1 · Queued 0", "Last landing check ✓ passing". Nil when no
     /// line has been decided. Main is the project's main branch by name, which the view carries.
-    public static func integrationFacts(_ view: ProjectIntegrationView, now: Date) -> [String]? {
+    public static func integrationFacts(_ view: ProjectIntegrationView, now: Date,
+                                        l10n: OrbitL10n = OrbitL10n(.en)) -> [String]? {
         guard let line = view.line, line != .unknown else { return nil }
         let branchLine = line == .projectBranch
         let main = RunSettings.mainBranchName(view.upstreamRef)
-        var facts: [String] = [branchLine ? (view.ref ?? "project branch") : (view.upstreamRef ?? "main")]
+        // "project branch" names a branch nobody named: a fallback, like `main` beside it.
+        var facts: [String] = [branchLine ? (view.ref ?? l10n.t(P.projectNativeProjectBranch)) : (view.upstreamRef ?? "main")]
         if branchLine, let ahead = view.commitsAheadOfUpstream {
-            facts.append("\(ahead) commit\(ahead == 1 ? "" : "s") ahead of \(main) at last measurement")
+            facts.append(l10n.t(P.projectCommitsAhead, ["count": .number(ahead), "main": .text(main)]))
         }
-        if branchLine, let synced = view.lastUpstreamSyncAt, let ago = RelativeTime.ago(synced, now: now) {
-            facts.append("synced with \(main) \(ago)")
+        if branchLine, let synced = view.lastUpstreamSyncAt, let ago = RelativeTime.ago(synced, now: now).map(l10n.agoWords) {
+            facts.append(l10n.t(P.projectSyncedWith, ["main": .text(main), "ago": .text(ago)]))
         }
-        facts.append("Running jobs \(view.integratingCount) · Queued \(view.queuedCount)")
+        facts.append("\(l10n.t(P.projectRunningJobs)) \(view.integratingCount) · "
+            + "\(l10n.t(P.projectQueuedJobs)) \(view.queuedCount)")
         let tip: String
         switch view.mergeCheckOnTip {
-        case "PASSING": tip = "✓ passing"
-        case "FAILING": tip = "✕ failing"
-        default: tip = "not checked"
+        case "PASSING": tip = l10n.t(P.projectTipPassing)
+        case "FAILING": tip = l10n.t(P.projectTipFailing)
+        default: tip = l10n.t(P.projectTipNotChecked)
         }
-        facts.append("Last landing check \(tip)")
+        facts.append("\(l10n.t(P.projectLastLandingCheck)) \(tip)")
         return facts
     }
 
@@ -1217,60 +1284,60 @@ public enum ProjectPage {
     }
 
     /// A running task whose background jobs have said nothing for ten minutes (`runStalled`).
-    public static let runStalled = "no output 10+ min"
+    public static var runStalled: String { english(P.projectRunStalled) }
     /// A task set to start by hand (`autoRunWhenReady: false`), as its row says it: the Project
     /// started card's words for the same tasks. Web's `PROJECT_TASK_STARTS_BY_HAND`.
-    public static let startsByHand = "set to start by hand"
+    public static var startsByHand: String { english(P.startTaskByHand) }
 
     private static let runReasonLabel: [String: String] = [
-        "TURN": "Turn in progress",
-        "BACKGROUND_JOB": "Background job",
-        "WAITING": "Waiting to be woken",
+        "TURN": P.projectRunReasonTurn,
+        "BACKGROUND_JOB": P.projectRunReasonBackground,
+        "WAITING": P.projectRunReasonWaiting,
     ]
 
     /// What a running task says it is doing: "Running · Background job", and "· no output 10+ min"
     /// when it stalled; nil when the server gave no reason. Web's `runningLabel`.
-    public static func runningLabel(runReason: String?, runStalled: Bool?) -> String? {
+    public static func runningLabel(runReason: String?, runStalled: Bool?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let reason = runReason, !reason.isEmpty else { return nil }
-        let label = "Running · \(runReasonLabel[reason] ?? reason)"
-        return runStalled == true ? "\(label) · \(Self.runStalled)" : label
+        let label = "\(l10n.t(OrbitL10n.Common.running)) · \(runReasonLabel[reason].map { l10n.t($0) } ?? reason)"
+        return runStalled == true ? "\(label) · \(l10n.t(P.projectRunStalled))" : label
     }
 
     /// The row's lane as a tag ("Ready · can start now", "Running", "Failed", …), or nil where the
     /// lane goes without saying (done, cancelled, or waiting on a landing the other tag names).
-    public static func workTag(_ t: ProjectTaskRow) -> Tag? {
+    public static func workTag(_ t: ProjectTaskRow, l10n: OrbitL10n = OrbitL10n(.en)) -> Tag? {
         let state = workState(t)
         // Held for a person to start (G5): said on the row in the Project started card's words.
         // `false`, not absent — an older server sends no flag, and that is no claim.
         if t.autoRunWhenReady == false, state == "READY" || (state == "BLOCKED" && !waitsForLanding(t)) {
             return state == "READY"
-                ? Tag(text: "Ready · \(startsByHand)", tone: .warning)
-                : Tag(text: "Blocked · \(startsByHand)", tone: .neutral)
+                ? Tag(text: l10n.t(P.projectWorkReadyByHand), tone: .warning)
+                : Tag(text: l10n.t(P.projectWorkBlockedByHand), tone: .neutral)
         }
         switch state {
         case "READY":
-            return Tag(text: t.autoRunWhenReady == true ? "Ready · automatic dispatch" : "Ready · can start now",
+            return Tag(text: l10n.t(t.autoRunWhenReady == true ? P.projectWorkReadyAutomatic : P.projectWorkReadyNow),
                        tone: .warning)
         case "RUNNING":
             // A stalled run (G4) says so on its row as well as in the run queue.
             return t.runStalled == true
-                ? Tag(text: "Running · \(runStalled)", tone: .warning)
-                : Tag(text: "Running", tone: .brand)
+                ? Tag(text: l10n.t(P.projectWorkRunningStalled), tone: .warning)
+                : Tag(text: l10n.t(OrbitL10n.Common.running), tone: .brand)
         case "BLOCKED":
-            return waitsForLanding(t) ? nil : Tag(text: "Blocked", tone: .neutral)
+            return waitsForLanding(t) ? nil : Tag(text: l10n.t(P.projectWorkBlocked), tone: .neutral)
         case "AWAITING_VERIFICATION":
-            let text: String
+            let key: String
             switch t.verificationState {
-            case "FAILED": text = "Verification failed"
-            case "MISSING": text = "Missing verifier"
-            case "RUNNING": text = "Awaiting verification · verifier running"
-            case "BLOCKED": text = "Awaiting verification · verifier blocked"
-            case "PASSED": text = "Awaiting verification · applying result"
-            default: text = "Awaiting verification"
+            case "FAILED": key = P.projectVerificationFailed
+            case "MISSING": key = P.projectVerifierMissing
+            case "RUNNING": key = P.projectAwaitingVerifierRunning
+            case "BLOCKED": key = P.projectAwaitingVerifierBlocked
+            case "PASSED": key = P.projectAwaitingApplyingResult
+            default: key = P.projectAwaitingVerification
             }
-            return Tag(text: text, tone: t.verificationState == "FAILED" ? .danger : .verification)
+            return Tag(text: l10n.t(key), tone: t.verificationState == "FAILED" ? .danger : .verification)
         case "FAILED":
-            return Tag(text: "Failed", tone: .danger)
+            return Tag(text: l10n.t(OrbitL10n.Common.statusFailed), tone: .danger)
         default:
             return nil
         }
@@ -1279,39 +1346,50 @@ public enum ProjectPage {
     /// §10.9's tag for an AGENT_PUSH task its line has not been seen to carry yet: "Waiting to be seen
     /// on main · 9f1c2ab" — the delivered commit, short — and the words alone while the identity is
     /// not frozen. Once seen, the row reads `On <branch>`. The browser's `waitingToBeSeenOn`.
-    public static func waitingToBeSeenOn(_ branch: String, deliveredSha: String?) -> String {
-        let words = "Waiting to be seen on \(branch)"
+    public static func waitingToBeSeenOn(_ branch: String, deliveredSha: String?,
+                                         l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = l10n.t(P.projectWaitingToBeSeen, ["branch": .text(branch)])
         guard let sha = deliveredSha, !sha.isEmpty else { return words }
         return "\(words) · \(String(sha.prefix(7)))"
     }
 
     /// Where a row stands between "done" and "on main", naming who has a failure.
-    public static func integrationTag(_ t: ProjectTaskRow, ref: String?, upstreamRef: String?) -> Tag? {
+    public static func integrationTag(_ t: ProjectTaskRow, ref: String?, upstreamRef: String?,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> Tag? {
         if waitsForLanding(t) {
-            let n = t.landingWaitCount ?? 0
-            return Tag(text: "Waits for \(n) task\(n == 1 ? "" : "s") to land", tone: .neutral)
+            return Tag(text: l10n.t(P.projectWaitsToLand, ["count": .number(t.landingWaitCount ?? 0)]), tone: .neutral)
         }
         guard let integration = t.integration else { return nil }
-        let who = integration.handler == "OWNER" ? "you" : "coordinator"
+        let owner = integration.handler == "OWNER"
         switch integration.state {
         case "QUEUED":
-            return Tag(text: "Queued for integration", tone: .neutral)
+            return Tag(text: l10n.t(P.projectLandingQueued), tone: .neutral)
         case "RUNNING":
-            guard integration.checksRunningForMs != nil else { return Tag(text: "Integrating", tone: .brand) }
-            return Tag(text: "Integrating · checking", tone: .brand)
-        case "CONFLICT": return Tag(text: "Conflict · \(who)", tone: .danger)
-        case "CHECK_FAILED": return Tag(text: "Checks failed · \(who)", tone: .danger)
-        case "ERROR": return Tag(text: "Integration error · \(who)", tone: .danger)
+            guard integration.checksRunningForMs != nil else {
+                return Tag(text: l10n.t(P.projectLandingIntegrating), tone: .brand)
+            }
+            return Tag(text: l10n.t(P.projectLandingChecking), tone: .brand)
+        case "CONFLICT":
+            return Tag(text: l10n.t(owner ? P.projectLandingConflictYou : P.projectLandingConflictCoordinator), tone: .danger)
+        case "CHECK_FAILED":
+            return Tag(text: l10n.t(owner ? P.projectLandingChecksFailedYou : P.projectLandingChecksFailedCoordinator),
+                       tone: .danger)
+        case "ERROR":
+            return Tag(text: l10n.t(owner ? P.projectLandingErrorYou : P.projectLandingErrorCoordinator), tone: .danger)
         // Revision 42 (§12.7): the task's own session is fixing the failed landing; pressing the row
         // opens that session (`fixingSessionID`).
-        case "FIXING": return Tag(text: LandingFixCopy.landingFixing, tone: .verification)
-        case "AWAITING_OWNER": return Tag(text: "Awaiting your approval", tone: .warning)
+        case "FIXING": return Tag(text: l10n.t(P.projectLandingFixing), tone: .verification)
+        case "AWAITING_OWNER": return Tag(text: l10n.t(P.projectLandingAwaitingApproval), tone: .warning)
         case "AWAITING_OBSERVATION":
             return Tag(text: waitingToBeSeenOn(RunSettings.mainBranchName(upstreamRef),
-                                               deliveredSha: integration.deliveredSha),
+                                               deliveredSha: integration.deliveredSha, l10n: l10n),
                        tone: .neutral)
-        case "ON_INTEGRATION_LINE": return Tag(text: "On \(ref ?? "the project branch")", tone: .success)
-        case "ON_UPSTREAM": return Tag(text: "On \(RunSettings.mainBranchName(upstreamRef))", tone: .success)
+        case "ON_INTEGRATION_LINE":
+            return Tag(text: ref.map { l10n.t(P.projectLandedOn, ["branch": .text($0)]) }
+                        ?? l10n.t(P.projectLandedOnProjectBranch), tone: .success)
+        case "ON_UPSTREAM":
+            return Tag(text: l10n.t(P.projectLandedOn, ["branch": .text(RunSettings.mainBranchName(upstreamRef))]),
+                       tone: .success)
         default: return nil
         }
     }
@@ -1337,7 +1415,7 @@ public enum ProjectPage {
     /// verification, failed or waiting on a landing; then what is blocked, by topological level;
     /// then what has landed; finished work last. It only partitions — the server's order inside a
     /// band is kept.
-    public static func taskGroups(_ items: [ProjectTaskRow]) -> [TaskGroup] {
+    public static func taskGroups(_ items: [ProjectTaskRow], l10n: OrbitL10n = OrbitL10n(.en)) -> [TaskGroup] {
         var running: [ProjectTaskRow] = [], integrating: [ProjectTaskRow] = []
         var ready: [ProjectTaskRow] = [], awaiting: [ProjectTaskRow] = []
         var failed: [ProjectTaskRow] = [], waitingForLanding: [ProjectTaskRow] = []
@@ -1360,19 +1438,19 @@ public enum ProjectPage {
         func add(_ key: String, _ heading: String, _ tasks: [ProjectTaskRow], settled: Bool = false) {
             if !tasks.isEmpty { groups.append(TaskGroup(key: key, heading: heading, tasks: tasks, settled: settled)) }
         }
-        add("running", "Running", running)
-        add("integrating", "Pending landing", integrating)
-        add("ready", "Ready · can start now", ready)
-        add("awaiting-verification", "Awaiting verification · subject work must not be started", awaiting)
-        add("failed", "Failed · coordinated continuation", failed)
-        add("waiting-for-landing", "Waiting · for a prerequisite to land", waitingForLanding)
+        add("running", l10n.t(OrbitL10n.Common.running), running)
+        add("integrating", l10n.t(P.projectGroupPendingLanding), integrating)
+        add("ready", l10n.t(P.projectWorkReadyNow), ready)
+        add("awaiting-verification", l10n.t(P.projectGroupAwaitingVerification), awaiting)
+        add("failed", l10n.t(P.projectGroupFailed), failed)
+        add("waiting-for-landing", l10n.t(P.projectGroupWaitingForLanding), waitingForLanding)
         for level in byLevel.keys.sorted() {
             add("level-\(level)",
-                level == 0 ? "Blocked · no executable work at this level" : "Blocked · topology level \(level)",
+                level == 0 ? l10n.t(P.projectGroupBlocked) : l10n.t(P.projectGroupBlockedLevel, ["level": .number(level)]),
                 byLevel[level] ?? [])
         }
-        add("landed", "Landed", landed)
-        add("settled", "Done / Cancelled", settled, settled: true)
+        add("landed", l10n.t(P.projectGroupLanded), landed)
+        add("settled", l10n.t(P.projectGroupSettled), settled, settled: true)
         return groups
     }
 
@@ -1386,12 +1464,6 @@ public enum ProjectPage {
         case "FAILED": return .cross
         default: return .square
         }
-    }
-
-    // MARK: - words
-
-    private static func plural(_ n: Int, _ one: String, _ many: String) -> String {
-        "\(n) \(n == 1 ? one : many)"
     }
 }
 

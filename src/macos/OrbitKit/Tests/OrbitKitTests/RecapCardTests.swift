@@ -90,13 +90,18 @@ final class RecapCardTests: XCTestCase {
                                             showWorkingIndicator: false).contains { $0.id == "session-recap" })
     }
 
-    /// The card's words are the web card's (`RECAP_CARD_COPY` in components/SessionRecapCard.tsx).
+    /// The card's words are the web card's (components/SessionRecapCard.tsx), by the same catalog keys.
     /// The web card dropped its ⋯ menu and Refresh (the owner, 2026-11-16), so only the words both
     /// still say are held here.
     func testTheWordsAreTheWebCardsWords() throws {
         let web = try webSource("src/web/src/components/SessionRecapCard.tsx")
-        XCTAssertTrue(web.contains("word: '\(RecapCard.word)'"))
-        XCTAssertTrue(web.contains("hide: '\(RecapCard.hide)'"))
+        let view = try webSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/RecapCardView.swift")
+        for key in ["listRecap", "listHideRecap"] {
+            XCTAssertTrue(web.contains("t('sessions.\(key)')"), "the web card is missing sessions.\(key)")
+            XCTAssertTrue(view.contains("OrbitL10n.Sessions.\(key)"), "RecapCardView.swift is missing OrbitL10n.Sessions.\(key)")
+        }
+        XCTAssertEqual([OrbitL10n.Sessions.listRecap, OrbitL10n.Sessions.listHideRecap].map { OrbitL10n(.en).t($0) },
+                       [RecapCard.word, RecapCard.hide])
     }
 
     private func webSource(_ relative: String) throws -> String {

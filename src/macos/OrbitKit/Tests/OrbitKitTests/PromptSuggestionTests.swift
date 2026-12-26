@@ -176,7 +176,7 @@ final class PromptSuggestionTests: XCTestCase {
         XCTAssertTrue(composer.contains("PromptSuggestionLine(text: suggestion)"),
                       "the iPhone line has no Use, and the hint stays")
         XCTAssertFalse(composer.contains("suggestionDoubleTapLearned"), "no learned flag: the hint stays")
-        XCTAssertTrue(composer.contains("suggestion: offeredSuggestion, useSuggestion: useSuggestionByTouch)"),
+        XCTAssertTrue(composer.contains("suggestion: offeredSuggestion, useSuggestion: useSuggestionByTouch, l10n: l10n)"),
                       "the field takes the double-tap only while a guess is on offer")
 
         let byTouch = try XCTUnwrap(composer.range(of: "private func useSuggestionByTouch() {"))
@@ -195,12 +195,13 @@ final class PromptSuggestionTests: XCTestCase {
                       "with one, the field's taps wait on the double-tap, UIKit's multi-tap text gesture included")
         XCTAssertTrue(field.contains("shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {\n            gestureRecognizer === doubleTap"),
                       "and nothing of the field's that begins stops it")
-        XCTAssertTrue(field.contains("UIAccessibilityCustomAction(name: \"Use suggestion\")"), "VoiceOver's way to take it")
-        XCTAssertTrue(field.contains("view.accessibilityHint = suggestion.map { \"Suggested reply: \\($0).\" }"))
+        XCTAssertTrue(field.contains("UIAccessibilityCustomAction(\n            name: self.parent.l10n.t(OrbitL10n.Sessions.composerSuggestionUseAction))"),
+                      "VoiceOver's way to take it")
+        XCTAssertTrue(field.contains("view.accessibilityHint = suggestion.map {\n            l10n.t(OrbitL10n.Sessions.composerSuggestionReply, [\"text\": .text($0)])"))
 
         let line = try XCTUnwrap(composer.range(of: "private struct PromptSuggestionLine: View {"))
         let lineBody = String(composer[line.lowerBound...].prefix(3_000))
-        XCTAssertTrue(lineBody.contains("Text(\"Double-tap\")"))
+        XCTAssertTrue(lineBody.contains("Text(l10n.t(OrbitL10n.Sessions.composerSuggestionDoubleTap))"))
         XCTAssertTrue(lineBody.contains(".accessibilityHidden(true)"), "VoiceOver hears it from the field")
         XCTAssertTrue(lineBody.contains("Text(\"Tab\")"), "the Mac says Tab, as the web does")
         XCTAssertFalse(lineBody.contains("Button("), "no platform draws a button to take it")
@@ -220,10 +221,10 @@ final class PromptSuggestionTests: XCTestCase {
     /// Every touch client says it the same way and offers the same action to a screen reader.
     func testTheTouchClientsShareTheHintAndTheAction() throws {
         let web = try repoSource("src/web/src/components/WorkspaceView.tsx")
-        XCTAssertTrue(web.contains("aria-hidden=\"true\">\n            Double-tap\n"), "the phone web's hint")
-        XCTAssertTrue(web.contains("Use suggestion: ${offeredSuggestion}"), "and its screen-reader button")
+        XCTAssertTrue(web.contains("aria-hidden=\"true\">\n            {t('sessions.composerSuggestionDoubleTap')}\n"), "the phone web's hint")
+        XCTAssertTrue(web.contains("t('sessions.composerSuggestionUseNamed', { text: offeredSuggestion })"), "and its screen-reader button")
         let android = try repoSource("src/android/app/src/main/kotlin/io/orbitd/android/composer/SessionComposer.kt")
-        XCTAssertTrue(android.contains("Text(\"Double-tap\", Modifier"), "Android's hint")
-        XCTAssertTrue(android.contains("\"Use suggestion\""), "and its TalkBack action")
+        XCTAssertTrue(android.contains("Text(LocalOrbitL10n.current.t(Sessions.composerSuggestionDoubleTap), Modifier"), "Android's hint")
+        XCTAssertTrue(android.contains("CustomAccessibilityAction(l10n.t(Sessions.composerSuggestionUseAction))"), "and its TalkBack action")
     }
 }

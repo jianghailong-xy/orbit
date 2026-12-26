@@ -67,7 +67,10 @@ final class AppModel {
 
     // data
     var user: User? {
-        didSet { refreshAvatar() }
+        didSet {
+            refreshAvatar()
+            if !adoptingCachedAccount || cachedUiLanguage == nil { rememberUiLanguage() }
+        }
     }
     /// The account's profile photo, once fetched — drawn wherever the account's avatar is
     /// (`AccountAvatar`). Nil while the account has none, or before it has arrived; the name's first
@@ -891,6 +894,7 @@ final class AppModel {
         apiGeneration &+= 1
         sessionDetails.removeAll()
         baseURL = url
+        cachedUiLanguage = UiLanguageCache.preference(for: url)
         let client = APIClient(baseURL: url, tokenStore: tokenStore)
         api = client
         openListReader = OpenListReader(api: client)
@@ -942,37 +946,47 @@ final class AppModel {
         // macOS has no APNs path, so a NOTIFY_USER watch that matched is announced from the refetch;
         // iOS already gets the server's push for it (PushService.notifyWatchMatched).
         watchesModel.onMatched = { [weak self] event in
-            self?.notifications.post(Notifications.content(for: event))
+            if let self { self.notifications.post(Notifications.content(for: event, l10n: self.l10n)) }
         }
         #endif
         watches = watchesModel
         let ownerRequestsModel = OwnerRequestsModel(baseURL: url, tokenStore: tokenStore)
         // "Delivered to Runner HPC": the runner a key goes to, by the name the owner knows it by.
         ownerRequestsModel.runnerName = { [weak self] id in
-            guard let names = self?.agents?.runnerNames else { return "this runner" }
+            let unnamed = (self?.l10n ?? OrbitL10n(.en)).t(OrbitL10n.Sessions.ownerRequestThisRunner)
+            guard let names = self?.agents?.runnerNames else { return unnamed }
             return names[id] ?? names.first { PublicID.storageKey($0.key) == PublicID.storageKey(id) }?.value
-                ?? "this runner"
+                ?? unnamed
         }
         ownerRequestsModel.runnerRow = { [weak self] id in
             self?.agents?.runnerRows.first { PublicID.storageKey($0.id) == PublicID.storageKey(id) }
         }
         ownerRequests = ownerRequestsModel
         projects = ProjectsModel(baseURL: url, tokenStore: tokenStore)
-        wiki = WikiModel(baseURL: url, tokenStore: tokenStore)
+        let wikiModel = WikiModel(baseURL: url, tokenStore: tokenStore)
+        wikiModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
+        wiki = wikiModel
         let scheduledModel = ScheduledModel(baseURL: url, tokenStore: tokenStore)
         scheduledModel.onDeleted = { [weak self] id in
             self?.nav.clearScheduleColumn(scheduleID: id)
         }
         scheduled = scheduledModel
         let driveModel = DriveModel(baseURL: url, tokenStore: tokenStore)
+        driveModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
         driveModel.onToast = { [weak self] message, subtitle, tone, undo in
             self?.showToast(message, subtitle: subtitle, tone: tone, undo: undo)
         }
         driveModel.openSession = { [weak self] id in self?.route(to: .session(id)) }
         drive = driveModel
-        wikiChat = WikiChatModel(baseURL: url, tokenStore: tokenStore)
-        driveChat = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .drive)
-        scheduledChat = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .scheduled)
+        let wikiChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore)
+        wikiChatModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
+        wikiChat = wikiChatModel
+        let driveChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .drive)
+        driveChatModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
+        driveChat = driveChatModel
+        let scheduledChatModel = WikiChatModel(baseURL: url, tokenStore: tokenStore, origin: .scheduled)
+        scheduledChatModel.l10nProvider = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
+        scheduledChat = scheduledChatModel
         consoleRegistry = ConsoleRegistry(baseURL: url, tokenStore: tokenStore,
                                           store: ConsoleRegistry.defaultStore(for: url))
         launchSnapshots = LaunchSnapshotStore.defaultStore(for: url)
@@ -1013,6 +1027,7 @@ final class AppModel {
         }
         #if os(macOS)
         runnerControl = RunnerControl(baseURL: url, tokenStore: tokenStore)
+        runnerControl?.l10n = { [weak self] in self?.l10n ?? OrbitL10n(.en) }
         runnerControl?.onRunnerChanged = { [weak self] in
             self?.scheduleLibraryRefresh(.agents)
             Task { await self?.runners?.load() }
@@ -1049,6 +1064,69 @@ final class AppModel {
         Task {
             await savePreferences(UpdatePreferencesRequest(theme: value))
             if pendingTheme == value { pendingTheme = nil }
+        }
+    }
+
+    /// A UI language picked but not yet answered by the server. The UI follows it at once rather
+    /// than waiting a round trip for `updatePreferences` to return.
+    private var pendingUiLanguage: String?
+    private var cachedUiLanguage: UiLanguagePreference?
+    private var systemUiLanguage = matchUiLanguage(Locale.preferredLanguages)
+    @ObservationIgnored private var adoptingCachedAccount = false
+
+    private func rememberUiLanguage() {
+        guard let user, let baseURL else { return }
+        let previous = resolvedUiLanguage
+        let preference = UiLanguagePreference(stored: user.preferences?.uiLanguage)
+        cachedUiLanguage = preference
+        UiLanguageCache.save(UiLanguagePreference(stored: uiLanguage), server: baseURL, userID: user.id)
+        if previous != resolvedUiLanguage { refreshLocaleHooks() }
+    }
+
+    func systemLocaleChanged() {
+        let previous = resolvedUiLanguage
+        systemUiLanguage = matchUiLanguage(Locale.preferredLanguages)
+        if previous != resolvedUiLanguage { refreshLocaleHooks() }
+    }
+
+    var l10n: OrbitL10n { OrbitL10n(resolvedUiLanguage) }
+
+    func refreshLocaleHooks() {
+        notifications.updateLocale(l10n)
+        if signedIn {
+            writeShareSnapshot()
+            #if os(iOS)
+            updatePushLocale()
+            #endif
+        }
+    }
+
+    /// The UI language preference on screen ("system" | "en" | "zh-Hans"): the pick in flight, else the account's.
+    var uiLanguage: String { pendingUiLanguage ?? cachedUiLanguage?.rawValue ?? "system" }
+
+    /// Resolved UI language (`en` | `zh-Hans`) for the active preference.
+    var resolvedUiLanguage: UiLanguage {
+        if let explicit = UiLanguage(rawValue: uiLanguage) { return explicit }
+        return systemUiLanguage
+    }
+
+    /// Show `value` now and save it to the account; a failed save puts the account's UI language back.
+    func saveUiLanguage(_ value: String) {
+        guard value != uiLanguage else { return }
+        let previous = resolvedUiLanguage
+        pendingUiLanguage = value
+        if let baseURL, let user {
+            UiLanguageCache.save(UiLanguagePreference(stored: value), server: baseURL, userID: user.id)
+        }
+        if previous != resolvedUiLanguage { refreshLocaleHooks() }
+        Task {
+            await savePreferences(UpdatePreferencesRequest(uiLanguage: value))
+            if pendingUiLanguage == value {
+                let previous = resolvedUiLanguage
+                pendingUiLanguage = nil
+                rememberUiLanguage()
+                if previous != resolvedUiLanguage { refreshLocaleHooks() }
+            }
         }
     }
 
@@ -1097,7 +1175,7 @@ final class AppModel {
             user = try await api.updateProfile(UpdateProfileRequest(name: ProfileEdit.name(name)))
             return nil
         } catch {
-            return SettingsCopy.nameNotSaved(APIClient.failureReason(error))
+            return SettingsCopy.nameNotSaved(APIClient.failureReason(error), l10n: l10n)
         }
     }
 
@@ -1115,7 +1193,7 @@ final class AppModel {
             user = account
             return nil
         } catch {
-            return SettingsCopy.photoNotSaved(APIClient.failureReason(error))
+            return SettingsCopy.photoNotSaved(APIClient.failureReason(error), l10n: l10n)
         }
     }
 
@@ -1126,7 +1204,7 @@ final class AppModel {
             user = try await api.removeAvatar()
             return nil
         } catch {
-            return SettingsCopy.photoNotSaved(APIClient.failureReason(error))
+            return SettingsCopy.photoNotSaved(APIClient.failureReason(error), l10n: l10n)
         }
     }
 
@@ -1179,7 +1257,7 @@ final class AppModel {
     func login() async {
         errorText = nil
         guard let url = ServerURL.normalize(instanceField) else {
-            errorText = "Enter a valid instance URL"
+            errorText = l10n.t(OrbitL10n.Auth.serverInvalidUrl)
             return
         }
         configure(url)
@@ -1198,7 +1276,7 @@ final class AppModel {
             password = ""
             signedIn = true
         } catch {
-            errorText = LoginFailure.message(for: error)
+            errorText = LoginFailure.message(for: error, l10n: l10n)
         }
     }
 
@@ -1243,11 +1321,11 @@ final class AppModel {
         guard !busy, !googleBusy else { return }
         errorText = nil
         guard let url = ServerURL.normalize(instanceField) else {
-            errorText = "Enter a valid instance URL"
+            errorText = l10n.t(OrbitL10n.Auth.serverInvalidUrl)
             return
         }
         guard let anchor = googleSignInAnchor else {
-            errorText = LoginFailure.googleUnavailable
+            errorText = l10n.t(OrbitL10n.Auth.errorGoogleUnavailable)
             return
         }
         configure(url)
@@ -1265,7 +1343,7 @@ final class AppModel {
         } catch GoogleSignInError.cancelled {
             // The sheet was closed: the page stays as it was.
         } catch {
-            errorText = LoginFailure.googleMessage(for: error)
+            errorText = LoginFailure.googleMessage(for: error, l10n: l10n)
         }
     }
 
@@ -1281,17 +1359,17 @@ final class AppModel {
             authorization = value
         case .failure(let error):
             if (error as? ASAuthorizationError)?.code == .canceled { return }
-            errorText = LoginFailure.appleFailed
+            errorText = l10n.t(OrbitL10n.Auth.errorAppleFailed)
             return
         }
         guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
               let tokenData = credential.identityToken,
               let identityToken = String(data: tokenData, encoding: .utf8) else {
-            errorText = LoginFailure.appleFailed
+            errorText = l10n.t(OrbitL10n.Auth.errorAppleFailed)
             return
         }
         guard let url = ServerURL.normalize(instanceField) else {
-            errorText = "Enter a valid instance URL"
+            errorText = l10n.t(OrbitL10n.Auth.serverInvalidUrl)
             return
         }
         configure(url)
@@ -1311,7 +1389,7 @@ final class AppModel {
             password = ""
             signedIn = true
         } catch {
-            errorText = LoginFailure.appleMessage(for: error)
+            errorText = LoginFailure.appleMessage(for: error, l10n: l10n)
         }
     }
 
@@ -1404,9 +1482,14 @@ final class AppModel {
         if let baseURL {
             tokenStore.setToken(nil, for: baseURL)
             tokenStore.setRefreshToken(nil, for: baseURL)
+            UiLanguageCache.clearActive(server: baseURL)
         }
+        cachedUiLanguage = nil
+        pendingUiLanguage = nil
+        user = nil
         UserDefaults.standard.set(false, forKey: Self.signedInKey)
         signedIn = false
+        refreshLocaleHooks()
         machineSetups = [:]
         newWorkspaceRunners = []
         sharedWithMe = []
@@ -1462,8 +1545,17 @@ final class AppModel {
     }
 
     /// Wire up notifications. Call once at launch.
+    @ObservationIgnored private var localeObserver: NSObjectProtocol?
+
     func bootstrap() {
-        notifications.configure()
+        notifications.configure(l10n: l10n)
+        if localeObserver == nil {
+            localeObserver = NotificationCenter.default.addObserver(
+                forName: NSLocale.currentLocaleDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.systemLocaleChanged() }
+            }
+        }
         notifications.onIntent = { [weak self] intent in self?.handle(intent) }
         #if os(macOS)
         // A Mac an older app enrolled runs a LaunchAgent that keeps its runner from updating
@@ -1564,7 +1656,7 @@ final class AppModel {
             // A restored-token launch sets `signedIn` in `init` without going through `login()`, so
             // `user` is nil or the launch snapshot's copy — read it once so the account footer shows
             // the real name and the preferences are this run's. A failed read keeps what is there.
-            if let self, let me = try? await self.api?.me() { self.assignIfChanged(\.user, me) }
+            if let self, let me = try? await self.api?.me() { self.assignIfChanged(\.user, me); self.rememberUiLanguage() }
             while !Task.isCancelled {
                 guard let self else { return }
                 await poll.tick(at: Date(), visible: self.appVisible, live: self.controlPlaneLive)
@@ -2109,7 +2201,7 @@ final class AppModel {
         case .account:
             whenSeen("account") { app in
                 Task { @MainActor [weak app] in
-                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\.user, me) }
+                    if let app, let me = try? await app.api?.me() { app.assignIfChanged(\.user, me); app.rememberUiLanguage() }
                 }
             }
         // One of the account's owner requests was filed, answered, declined, withdrawn or expired
@@ -2516,7 +2608,7 @@ final class AppModel {
         if notify, let prev = lastSnapshot {
             post(SessionDelta.diff(previous: prev, current: list,
                                    focusedSessionID: focusedConsoleSessionID, filed: filedSessions,
-                                   finishedDepartures: finishedDepartures))
+                                   finishedDepartures: finishedDepartures, l10n: l10n))
         }
         // A filing has done its silencing once a snapshot without the row lands: `lastSnapshot` no
         // longer holds it either, so nothing later can read its absence as a finish. Releasing here
@@ -2565,7 +2657,7 @@ final class AppModel {
             // worded alert for the same run.
             if case .finished = event { continue }
             #endif
-            notifications.post(Notifications.content(for: event))
+            notifications.post(Notifications.content(for: event, l10n: l10n))
         }
     }
 
@@ -2607,7 +2699,7 @@ final class AppModel {
         let old = sessions[index]
         // Every other row is unchanged, so this row's diff is the whole list's.
         post(SessionDelta.diff(previous: [old], current: [row],
-                               focusedSessionID: focusedConsoleSessionID, filed: filedSessions))
+                               focusedSessionID: focusedConsoleSessionID, filed: filedSessions, l10n: l10n))
         // Drop `lastSnapshot`'s shared CoW reference before mutating `sessions` in place, and
         // signal `sessions.didSet` to take the O(1) single-row patch path.
         lastSnapshot = nil
@@ -2958,8 +3050,8 @@ final class AppModel {
         switch place.page {
         case .sandboxes:     openSettings(page: .sandboxes)
         case .notifications: openSettings(page: .notifications)
+        case .appearance:    openSettings(page: .appearance)
         case .general:       openSettings(page: .general)
-        case nil where place.key == "theme": openSettings(page: .appearance)
         default:             selectedSection = .settings
         }
         #endif
@@ -3005,7 +3097,7 @@ final class AppModel {
 
     /// The account read again, for the marks a just-applied card wrote.
     func reloadUser() async {
-        if let me = try? await api?.me() { assignIfChanged(\.user, me) }
+        if let me = try? await api?.me() { assignIfChanged(\.user, me); rememberUiLanguage() }
     }
 
     /// Where a held task's account row is, and its Check again: Machines & models (contract §3 Open account).
@@ -3296,7 +3388,7 @@ final class AppModel {
         defer { needsYouSeen = keys }
         guard let seen = needsYouSeen else { return }
         let fresh = NeedsYouLogic.newlyWaiting(needsYouSessions, seen: seen, excluding: focusedConsoleSessionID,
-                                               announced: Set(needsYouAnnounced))
+                                               announced: Set(needsYouAnnounced), l10n: l10n)
         for notice in fresh {
             showNeedsYouToast(notice)
         }
@@ -3416,7 +3508,7 @@ final class AppModel {
             _ = await loadSessions()
             return nil
         } catch {
-            return "\(ExceptionCards.notAccepted) — \(APIClient.failureReason(error))."
+            return "\(ExceptionCards.Words(l10n).notAccepted) — \(APIClient.failureReason(error))."
         }
     }
 
@@ -3571,7 +3663,7 @@ final class AppModel {
             return
         }
         guard canCompleteCurrentSession else {
-            errorText = "This session can't be completed right now."
+            errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCantComplete)
             return
         }
         sessionCompletionConfirmation = prepareSessionCompletion(id) { [weak self] withdraw in
@@ -3582,7 +3674,7 @@ final class AppModel {
     private func performCurrentSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canComplete != false else {
-            errorText = "This session can't be completed right now."
+            errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCantComplete)
             return
         }
         filedSessions.insert(id)
@@ -3594,7 +3686,7 @@ final class AppModel {
                 try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions)
             } catch {
                 revealTrashedSession(id)
-                errorText = "Couldn't complete the session."
+                errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCompleteFailed)
                 await reloadSessionLists()
                 return
             }
@@ -3614,9 +3706,9 @@ final class AppModel {
         do {
             try await api.startAnyway(id)
         } catch APIError.http(_, let body) {
-            failure = ComposerLogic.serverMessage(body) ?? QueuedDiskLow.startAnywayFailed
+            failure = ComposerLogic.serverMessage(body) ?? QueuedDiskLow.startAnywayFailed(l10n)
         } catch {
-            failure = QueuedDiskLow.startAnywayFailed
+            failure = QueuedDiskLow.startAnywayFailed(l10n)
         }
         await reloadSessionLists()
         return failure
@@ -3630,9 +3722,9 @@ final class AppModel {
         do {
             try await api.runNow(id)
         } catch APIError.http(_, let body) {
-            failure = ComposerLogic.serverMessage(body) ?? QueuedCapacity.RUN_NOW_FAILED
+            failure = ComposerLogic.serverMessage(body) ?? l10n.t(OrbitL10n.Sessions.transcriptCapacityRunNowFailed)
         } catch {
-            failure = QueuedCapacity.RUN_NOW_FAILED
+            failure = l10n.t(OrbitL10n.Sessions.transcriptCapacityRunNowFailed)
         }
         await reloadSessionLists()
         return failure
@@ -3826,8 +3918,8 @@ final class AppModel {
 
     /// The server's own words for the card's diagnostic line, when it sent any — web shows
     /// `e.message` the same way. Falls back to nothing rather than to a restatement of the headline.
-    private static func toastDetail(_ error: Error) -> String? {
-        if case APIError.unauthorized = error { return "Session expired — sign in again." }
+    private func toastDetail(_ error: Error) -> String? {
+        if case APIError.unauthorized = error { return l10n.t(OrbitL10n.Sessions.listSessionExpired) }
         guard case APIError.http(_, let body) = error else { return nil }
         let trimmed = body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
@@ -3881,14 +3973,14 @@ final class AppModel {
             perform(false)
             return nil
         }
-        return SessionCompletionConfirmation(count: count, confirm: { perform(true) })
+        return SessionCompletionConfirmation(count: count, l10n: l10n, confirm: { perform(true) })
     }
 
     /// Complete a session from its row or console, drop it from any open pane and offer Undo.
     func completeSession(_ id: String) -> SessionCompletionConfirmation? {
         guard api != nil else { return nil }
         guard session(id: id)?.capabilities?.canComplete != false else {
-            errorText = "This session can't be completed right now."
+            errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCantComplete)
             return nil
         }
         return prepareSessionCompletion(id) { [weak self] withdraw in
@@ -3899,7 +3991,7 @@ final class AppModel {
     private func performSessionCompletion(_ id: String, withdrawPendingQuestions: Bool) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canComplete != false else {
-            errorText = "This session can't be completed right now."
+            errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCantComplete)
             return
         }
         let name = toastSessionTitle(id)
@@ -3911,13 +4003,13 @@ final class AppModel {
             do { try await api.completeSession(id, withdrawPendingQuestions: withdrawPendingQuestions) }
             catch {
                 revealTrashedSession(id)
-                showToast("Couldn't complete the session", sessionID: id, sessionTitle: name,
-                          detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.listCompleteFailed), sessionID: id, sessionTitle: name,
+                          detail: toastDetail(error), tone: .error)
                 await reloadSessionLists()
                 return
             }
             sessionDetails.remove(id)
-            showToast("Session completed", sessionID: id, sessionTitle: name, canUndo: true)
+            showToast(l10n.t(OrbitL10n.Sessions.listCompletedToast), sessionID: id, sessionTitle: name, canUndo: true)
             await reloadSessionLists()
             revealTrashedSession(id)
             if withdrawPendingQuestions { await ownerRequests?.load() }
@@ -3934,8 +4026,8 @@ final class AppModel {
             defer { filedSessions.subtract(members) }
             do { _ = try await api.completeProjectSessions(row.projectId) }
             catch {
-                showToast("Couldn't complete the project's sessions", subtitle: row.title,
-                          detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.listCompleteProjectFailed), subtitle: row.title,
+                          detail: toastDetail(error), tone: .error)
                 return
             }
             for id in Set(members + [row.coordinator?.id].compactMap { $0 }) {
@@ -3957,8 +4049,8 @@ final class AppModel {
                 return
             }
             await projects?.load()
-            showToast(SessionProjectCopy.pausedTitle, subtitle: row.title,
-                      detail: SessionProjectCopy.pausedStill(running: row.runningCount),
+            showToast(SessionProjectCopy.Words(l10n).pausedTitle, subtitle: row.title,
+                      detail: SessionProjectCopy.pausedStill(running: row.runningCount, l10n: l10n),
                       icon: "pause.fill", undo: { [weak self] in self?.resumeProject(row) })
         }
     }
@@ -3983,8 +4075,8 @@ final class AppModel {
             }
             await projects?.load()
             if calls.contains(where: { if case .fuse = $0 { return true } else { return false } }) {
-                showToast(SessionProjectCopy.resumedTitle, subtitle: row.title,
-                          detail: SessionProjectCopy.resumedLimitNote, icon: "play.fill")
+                showToast(SessionProjectCopy.Words(l10n).resumedTitle, subtitle: row.title,
+                          detail: SessionProjectCopy.Words(l10n).resumedLimitNote, icon: "play.fill")
             }
         }
     }
@@ -3993,8 +4085,8 @@ final class AppModel {
         var status: Int?
         var body: String?
         if case APIError.http(let code, let text) = error { status = code; body = text }
-        showToast(SessionProjectCopy.refusedTitle(resuming: resuming), subtitle: row.title,
-                  detail: SessionProjectCopy.refusedReason(status: status, body: body, resuming: resuming),
+        showToast(SessionProjectCopy.refusedTitle(resuming: resuming, l10n: l10n), subtitle: row.title,
+                  detail: SessionProjectCopy.refusedReason(status: status, body: body, resuming: resuming, l10n: l10n),
                   tone: .error)
     }
 
@@ -4002,7 +4094,7 @@ final class AppModel {
     func moveSessionToOpen(_ id: String) {
         guard let api else { return }
         guard session(id: id)?.capabilities?.canRestore != false else {
-            errorText = "This session can't be moved to Open right now."
+            errorText = l10n.t(OrbitL10n.Sessions.consoleMoreCantOpen)
             return
         }
         let name = toastSessionTitle(id)
@@ -4012,13 +4104,13 @@ final class AppModel {
         Task { @MainActor in
             do { try await api.restoreSession(id) }
             catch {
-                showToast("Couldn't move to Open", sessionID: id, sessionTitle: name,
-                          detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.listMoveToOpenFailed), sessionID: id, sessionTitle: name,
+                          detail: toastDetail(error), tone: .error)
                 return
             }
             sessionDetails.remove(id)
             await reloadSessionLists()
-            showToast("Moved to Open", sessionID: id, sessionTitle: name, tone: .info)
+            showToast(l10n.t(OrbitL10n.Sessions.listMovedToOpen), sessionID: id, sessionTitle: name, tone: .info)
         }
     }
 
@@ -4037,13 +4129,13 @@ final class AppModel {
             do { try await api.deleteSession(id) }
             catch {
                 revealTrashedSession(id)
-                showToast("Couldn't move to Trash", sessionID: id, sessionTitle: name,
-                          detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.listMoveToTrashFailed), sessionID: id, sessionTitle: name,
+                          detail: toastDetail(error), tone: .error)
                 await reloadSessionLists()
                 return
             }
             sessionDetails.remove(id)
-            showToast("Moved to Trash", sessionID: id, sessionTitle: name,
+            showToast(l10n.t(OrbitL10n.Sessions.listMovedToTrash), sessionID: id, sessionTitle: name,
                       tone: .neutral, icon: "trash", canUndo: true)
             await reloadSessionLists()
             revealTrashedSession(id)
@@ -4056,16 +4148,13 @@ final class AppModel {
         guard let api else { return }
         Task { @MainActor in
             do { try await api.purgeSession(id) }
-            catch { errorText = "Couldn't delete the session permanently."; return }
+            catch { errorText = l10n.t(OrbitL10n.Sessions.consoleMorePurgeFailed); return }
             discardMissingSession(id)
             await reloadSessionLists()
         }
     }
 
     // MARK: rows picked with Shift/⌘-click, and Empty Trash (docs/mocks/session-multi-select-trash)
-
-    /// The words a toast uses for several sessions.
-    static func sessionCount(_ n: Int) -> String { n == 1 ? "1 session" : "\(n) sessions" }
 
     /// Each id through the route one row's action uses, side by side; answers the ids the server took
     /// and the first refusal's words.
@@ -4084,7 +4173,7 @@ final class AppModel {
                 if let failure { firstError = firstError ?? failure } else { done.append(id) }
             }
         }
-        return (done, ids.count - done.count, firstError.flatMap { Self.toastDetail($0) ?? $0.localizedDescription })
+        return (done, ids.count - done.count, firstError.flatMap { toastDetail($0) ?? $0.localizedDescription })
     }
 
     /// Move several picked sessions to Trash at once, with one Undo that brings them all back. The rows
@@ -4102,10 +4191,10 @@ final class AppModel {
             for id in ids where !done.contains(id) { revealTrashedSession(id) }
             for id in done { sessionDetails.remove(id) }
             if failed > 0 {
-                showToast("Couldn't move \(failed) of \(ids.count) to Trash", detail: error, tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.consoleTrashSomeFailed, ["failed": .number(failed), "total": .number(ids.count)]), detail: error, tone: .error)
             }
             if !done.isEmpty {
-                showToast("\(Self.sessionCount(done.count)) moved to Trash", tone: .neutral, icon: "trash",
+                showToast(l10n.t(OrbitL10n.Sessions.consoleTrashedCount, ["count": .number(done.count)]), tone: .neutral, icon: "trash",
                           undo: { [weak self] in self?.restoreSessions(done, toast: false) })
             }
             await reloadSessionLists()
@@ -4130,10 +4219,10 @@ final class AppModel {
             for id in ids where !done.contains(id) { revealTrashedSession(id) }
             for id in done { sessionDetails.remove(id) }
             if failed > 0 {
-                showToast("Couldn't complete \(failed) of \(ids.count)", detail: error, tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.consoleCompleteSomeFailed, ["failed": .number(failed), "total": .number(ids.count)]), detail: error, tone: .error)
             }
             if !done.isEmpty {
-                showToast("\(Self.sessionCount(done.count)) completed",
+                showToast(l10n.t(OrbitL10n.Sessions.consoleCompletedCount, ["count": .number(done.count)]),
                           undo: { [weak self] in self?.restoreSessions(done, toast: false) })
             }
             await reloadSessionLists()
@@ -4156,9 +4245,9 @@ final class AppModel {
             for id in done { sessionDetails.remove(id) }
             await reloadSessionLists()
             if failed > 0 {
-                showToast("Couldn't move \(failed) of \(ids.count) to Open", detail: error, tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.consoleOpenSomeFailed, ["failed": .number(failed), "total": .number(ids.count)]), detail: error, tone: .error)
             }
-            if toast, !done.isEmpty { showToast("\(Self.sessionCount(done.count)) moved to Open", tone: .info) }
+            if toast, !done.isEmpty { showToast(l10n.t(OrbitL10n.Sessions.consoleOpenedCount, ["count": .number(done.count)]), tone: .info) }
         }
     }
 
@@ -4170,10 +4259,10 @@ final class AppModel {
             for id in done { discardMissingSession(id) }
             await reloadSessionLists()
             if failed > 0 {
-                showToast("Couldn't delete \(failed) of \(ids.count) permanently", detail: error, tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.consolePurgeSomeFailed, ["failed": .number(failed), "total": .number(ids.count)]), detail: error, tone: .error)
             }
             if !done.isEmpty {
-                showToast("\(Self.sessionCount(done.count)) permanently deleted", tone: .neutral, icon: "trash")
+                showToast(l10n.t(OrbitL10n.Sessions.consolePurgedCount, ["count": .number(done.count)]), tone: .neutral, icon: "trash")
             }
         }
     }
@@ -4187,10 +4276,10 @@ final class AppModel {
             do {
                 let purged = try await api.emptySessionTrash(workspaceID: workspaceID)
                 for id in listed { discardMissingSession(id) }
-                showToast("Trash emptied", detail: "\(Self.sessionCount(purged)) permanently deleted",
+                showToast(l10n.t(OrbitL10n.Sessions.consoleTrashEmptied), detail: l10n.t(OrbitL10n.Sessions.consolePurgedCount, ["count": .number(purged)]),
                           tone: .neutral, icon: "trash")
             } catch {
-                showToast("Couldn't empty Trash", detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.consoleEmptyTrashFailed), detail: toastDetail(error), tone: .error)
             }
             await reloadSessionLists()
         }
@@ -4213,8 +4302,8 @@ final class AppModel {
         Task { @MainActor in
             do { try await api.renameSession(id, title: title) }
             catch {
-                showToast("Couldn't rename the session", sessionID: id,
-                          detail: Self.toastDetail(error), tone: .error)
+                showToast(l10n.t(OrbitL10n.Sessions.listRenameFailed), sessionID: id,
+                          detail: toastDetail(error), tone: .error)
             }
             await reloadSessionLists()
         }
@@ -4270,7 +4359,7 @@ final class AppModel {
         guard let api else { return }
         Task { @MainActor in
             do { _ = try await api.createSessionTag(name: name, color: color) }
-            catch { errorText = "Couldn't create the tag."; return }
+            catch { errorText = l10n.t(OrbitL10n.Sessions.consoleMoreTagCreateFailed); return }
             await loadSessionTags()
         }
     }
@@ -4281,7 +4370,7 @@ final class AppModel {
         guard let api else { return }
         Task { @MainActor in
             do { _ = try await api.updateSessionTag(id, name: name, color: color) }
-            catch { errorText = "Couldn't update the tag."; return }
+            catch { errorText = l10n.t(OrbitL10n.Sessions.consoleMoreTagUpdateFailed); return }
             await loadSessionTags()
             await reloadSessionLists()
         }
@@ -4293,7 +4382,7 @@ final class AppModel {
         guard let api else { return }
         Task { @MainActor in
             do { try await api.deleteSessionTag(id) }
-            catch { errorText = "Couldn't delete the tag."; return }
+            catch { errorText = l10n.t(OrbitL10n.Sessions.consoleMoreTagDeleteFailed); return }
             await loadSessionTags()
             await reloadSessionLists()
         }
@@ -4324,10 +4413,10 @@ final class AppModel {
         Task { @MainActor in
             do { _ = try await api.updateAgent(workspaceID, UpdateAgentRequest(autoInitGit: true)) }
             catch {
-                showToast(WorktreeBarLogic.gitSetupFailed, detail: APIClient.failureReason(error), tone: .error)
+                showToast(WorktreeBarLogic.gitSetupFailed(l10n: l10n), detail: APIClient.failureReason(error), tone: .error)
                 return
             }
-            showToast(WorktreeBarLogic.gitSetupQueued, detail: workDir)
+            showToast(WorktreeBarLogic.gitSetupQueued(l10n: l10n), detail: workDir)
             await agents?.load()
         }
     }
@@ -4341,13 +4430,14 @@ final class AppModel {
         Task { @MainActor in
             do { _ = try await api.updateAgent(workspaceID, UpdateAgentRequest(enableWorktree: on)) }
             catch {
-                showToast(on ? WorktreeBarLogic.worktreeIsolationOnFailed : WorktreeBarLogic.worktreeIsolationOffFailed,
+                showToast(on ? WorktreeBarLogic.worktreeIsolationOnFailed(l10n: l10n)
+                             : WorktreeBarLogic.worktreeIsolationOffFailed(l10n: l10n),
                           detail: APIClient.failureReason(error), tone: .error)
                 return
             }
             if !on {
-                showToast(WorktreeBarLogic.worktreeIsolationOff(workspaceName: name),
-                          detail: WorktreeBarLogic.worktreeIsolationOffDetail, tone: .neutral,
+                showToast(WorktreeBarLogic.worktreeIsolationOff(workspaceName: name, l10n: l10n),
+                          detail: WorktreeBarLogic.worktreeIsolationOffDetail(l10n: l10n), tone: .neutral,
                           undo: { [weak self] in self?.setWorktreeIsolation(true, inWorkspace: workspaceID) },
                           key: "keep-shared-\(workspaceID)")
             }
@@ -5365,7 +5455,7 @@ final class AppModel {
             ))
             return true
         }
-        showToast("Couldn't open that file", detail: name, tone: .error)
+        showToast(l10n.t(OrbitL10n.Sessions.transcriptOpenFailed), detail: name, tone: .error)
         return true
         #else
         return false
@@ -5443,7 +5533,7 @@ final class AppModel {
         guard let api, let row = session(id: id), row.folderId != folderID else { return }
         let origin = row.folderId
         let name = toastSessionTitle(id)
-        let moved = SessionMoveCopy.moved(to: sessionFolder(folderID), from: sessionFolder(origin))
+        let moved = SessionMoveCopy.moved(to: sessionFolder(folderID), from: sessionFolder(origin), l10n: l10n)
         patchSessionFolder(id, to: folderID)
         Task { @MainActor in
             do {
@@ -5451,7 +5541,7 @@ final class AppModel {
                 showToast(moved, sessionID: id, sessionTitle: name, tone: .info, icon: "folder")
             } catch {
                 patchSessionFolder(id, to: origin)
-                showToast(SessionMoveCopy.moveFailed, sessionID: id, sessionTitle: name,
+                showToast(SessionMoveCopy.Words(l10n).moveFailed, sessionID: id, sessionTitle: name,
                           detail: APIClient.failureReason(error), tone: .error)
             }
             await reloadSessionLists()
@@ -5470,7 +5560,7 @@ final class AppModel {
             moveSession(sessionID, toFolder: folder.id)
             return nil
         } catch {
-            return SessionMoveCopy.createFailure(error, name: name, workspace: workspace.name)
+            return SessionMoveCopy.createFailure(error, name: name, workspace: workspace.name, l10n: l10n)
         }
     }
 
@@ -5484,7 +5574,7 @@ final class AppModel {
             if !sessionFolders.contains(where: { $0.id == folder.id }) { sessionFolders.append(folder) }
             return nil
         } catch {
-            return SessionMoveCopy.createFailure(error, name: name, workspace: workspace.name)
+            return SessionMoveCopy.createFailure(error, name: name, workspace: workspace.name, l10n: l10n)
         }
     }
 
@@ -5503,8 +5593,8 @@ final class AppModel {
             return nil
         } catch {
             let workspace = sessionFolders.first { $0.id == id }
-                .flatMap { folder in agents?.agent(folder.workspaceId)?.name } ?? "this workspace"
-            return SessionFolderCopy.renameFailure(error, name: name, workspace: workspace)
+                .flatMap { folder in agents?.agent(folder.workspaceId)?.name } ?? l10n.t(OrbitL10n.Sessions.folderThisWorkspace)
+            return SessionFolderCopy.renameFailure(error, name: name, workspace: workspace, l10n: l10n)
         }
     }
 
@@ -5541,7 +5631,7 @@ final class AppModel {
         do {
             try await api.deleteSessionFolder(id)
         } catch {
-            return SessionFolderCopy.deleteFailure(error)
+            return SessionFolderCopy.deleteFailure(error, l10n: l10n)
         }
         sessionFolders.removeAll { $0.id == id }
         nav.leaveFolder(id)
@@ -5614,7 +5704,7 @@ final class AppModel {
         defer { Task { await reloadSessionLists() } }
         if let failure { return failure }
         patchSessionWorkspace(id, to: target, folder: folderID)
-        showToast(SessionMoveCopy.movedToWorkspace(target.name), sessionID: id, sessionTitle: name,
+        showToast(SessionMoveCopy.movedToWorkspace(target.name, l10n: l10n), sessionID: id, sessionTitle: name,
                   tone: .info, icon: "folder")
         return nil
     }
@@ -5671,6 +5761,11 @@ final class AppModel {
         selectedSection = .projects
         nav.path = [.projectDetail(projectID: id)]
     }
+
+    /// Where on a project page a Brief row's press should land (contract §13.5): the row of the
+    /// blocker or open item it names, or "Is this project done?" for a done request. The page takes
+    /// it once it has drawn that row, and clears it.
+    var projectPageAnchor: (projectID: String, anchor: String)?
 
     /// The project line on a task's page. Over that project's own page — one of its rows opened the
     /// task, on the phone's Projects stack or in the wide shells' Projects pane — it goes back down
@@ -6289,7 +6384,11 @@ final class AppModel {
                                      workspacesAnswered: agents.loadState.hasLoaded,
                                      openListAnswered: openListAnswered)
         guard !fillIn.isEmpty else { return }
-        if let account = fillIn.user { user = account }
+        if let account = fillIn.user {
+            adoptingCachedAccount = true
+            user = account
+            adoptingCachedAccount = false
+        }
         if let workspaces = fillIn.workspaces {
             let landing = snapshot.landingAgentID(
                 lastAgentID: UserDefaults.standard.string(forKey: Self.lastAgentKey))

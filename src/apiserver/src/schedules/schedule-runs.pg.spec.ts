@@ -24,7 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 
 import { BadRequestException } from '@nestjs/common';
-import { PermissionMode, SCHEDULE_COPY } from '@orbit/shared';
+import { PermissionMode, SCHEDULE_COPY, t as englishT } from '@orbit/shared';
 import { Prisma, PrismaClient, RunnerStatus, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -1469,7 +1469,7 @@ test('§7.2 a run still waiting for a full runner past its catch-up deadline is 
   assert.notEqual(missed.failureReason, 'RUNNER_UNAVAILABLE');
   assert.equal(missed.attempt, 1, 'one attempt, one session, the whole time');
   assert.notEqual(SCHEDULE_COPY.failureReasons.RUNNER_FULL, SCHEDULE_COPY.failureReasons.RUNNER_UNAVAILABLE);
-  assert.match(SCHEDULE_COPY.failureReasons.RUNNER_FULL, /full runner/);
+  assert.match(englishT(SCHEDULE_COPY.failureReasons.RUNNER_FULL), /full runner/);
   assert.deepEqual(calls, [{ op: 'end', sessionId }], 'its session is retired');
   assert.equal(wordOf((await db.session.findUniqueOrThrow({ where: { id: sessionId } }))), 'CANCELLED', 'ended: no claim takes it');
   assert.equal((await liveSessionsOf(run.id)).length, 0);

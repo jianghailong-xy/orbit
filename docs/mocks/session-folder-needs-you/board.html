@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Needs you in an expanded folder</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef0f3;font:14px/1.45 -apple-system,"Inter","Noto Sans",system-ui,sans-serif;color:#1f2329}
+.board{width:1600px;padding:36px;background:#f5f6f8}
+h1{font-size:28px;margin:0 0 6px}.lede{color:#555;margin:0 0 26px;max-width:1300px}
+.cols{display:flex;gap:24px;align-items:flex-start}.col{width:364px}
+h2{font-size:16px;margin:0 0 10px;display:flex;gap:8px;align-items:center}
+.num{width:22px;height:22px;border-radius:11px;border:1.5px solid;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+.rec{background:#e7f0ff;color:#2563eb;font-size:11px;padding:2px 7px;border-radius:6px}
+.list{background:#fff;border-radius:14px;box-shadow:0 1px 3px #0001;padding:10px 12px;height:438px;overflow:hidden}
+.f{display:flex;align-items:center;height:44px;padding:0 8px}.tri{width:16px;margin-right:12px;color:#a8acb3;font-size:9px;text-align:center}
+.f svg{margin-right:12px;flex:none}.nm{flex:1}
+.cap{background:#fff4e6;color:#c2710c;font-size:12px;font-weight:600;line-height:18px;padding:0 7px;border-radius:9px}
+.r{display:flex;gap:12px;padding:9px 8px;height:62px}.in .r{margin-left:28px}
+.g{width:16px;flex:none;position:relative;padding-top:12px;color:#3370ff}.g svg{display:block}
+.g i{position:absolute;right:-3px;top:23px;width:6px;height:6px;border-radius:50%;background:#c2710c;box-shadow:0 0 0 2px #fff}
+.idle{width:14px;height:14px;border:1.5px solid #a8acb3;border-radius:50%}
+.m{flex:1;min-width:0}.l1,.l2{display:flex;gap:6px;align-items:center}
+.t,.p{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.tm{font-size:12.5px;color:#a8acb3}
+.p{font-size:13px;color:#8f959e}.p.you{color:#fa8c16}
+.bar{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 4px;border:1px solid #dee0e3;border-radius:4px;font-size:10px;color:#8f959e}
+.bar b{width:32px;height:4px;border-radius:2px;background:linear-gradient(90deg,#1a7f37 64%,#a8acb3 64%)}
+.h{font-size:12px;font-weight:600;color:#a8acb3;padding:12px 2px 4px}.in .h{padding:4px 0 0 64px}
+.back{font-weight:600;font-size:15px;padding:10px 2px}
+.note{font-size:13px;color:#555;margin:10px 2px}
+.ask{margin-top:26px;background:#fff8e6;border:1px solid #f5d48a;border-radius:14px;padding:16px 22px}.ask h3{margin:0 0 6px;font-size:16px}
+</style>
+<div class="board"><h1>“Needs you” in an expanded folder</h1>
+<p class="lede">Web session list. The project’s coordinator is idle, but its member session S3 is waiting on you. Colors, spacing and row layout follow the current web styles. DingTalk is from your screenshot; the other sessions are sample data.</p>
+<div class="cols" id="c"></div>
+<div class="ask"><h3>For you to decide</h3>Ship ① as it is, or add the label in ②? Neither changes the folder’s own page.</div></div>
+<script>
+const folder='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5856d6" stroke-width="2"><path d="M3 5h6l2.5 3H21v12H3z" stroke-linejoin="round"/></svg>';
+const grid='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="2.5" width="7.5" height="7.5" rx="1.8"/><rect x="14" y="2.5" width="7.5" height="7.5" rx="1.8"/><rect x="2.5" y="14" width="7.5" height="7.5" rx="1.8"/><rect x="14" y="14" width="7.5" height="7.5" rx="1.8"/></svg>';
+const f=(n,o,c)=>`<div class="f"><span class="tri">${o?'▼':'▶'}</span>${folder}<span class="nm">${n}</span>${c?`<span class="cap">${c}</span>`:''}</div>`;
+const r=(t,tm,p)=>`<div class="r"><div class="g"><div class="idle"></div></div><div class="m"><div class="l1"><span class="t">${t}</span><span class="tm">${tm}</span></div><div class="p">${p}</div></div></div>`;
+const d=y=>`<div class="r"><div class="g">${grid}${y?'<i></i>':''}</div><div class="m"><div class="l1"><span class="t">DingTalk bot integration</span><span class="tm">37m ago</span></div><div class="l2"><span class="bar"><b></b>7/11</span><span class="p ${y?'you':''}">${y?'Waiting for approval · S3':'S3 still waits on your sitting 1 of 2 card; run is healthy'}</span></div></div></div>`;
+const a=r('Slack bot reply formatting','12m ago','Replies now keep code blocks'),b=r('Webhook retry policy','2h ago','Retries back off up to five minutes');
+const h=t=>`<div class="h">${t}</div>`;
+const tail=f('Cloud')+h('Today')+r('Move sessions to another workspace','3h ago','Moved all five ended sessions');
+const cols=[
+['0','Before','',f('Bot',1,1)+`<div class="in">${a+d(0)+b}</div>`+tail,'The badge says 1, but no row says which one. The project shows its coordinator’s last message.'],
+['1','Fixed on this branch','<span class="rec">Recommended</span>',f('Bot',1,1)+`<div class="in">${d(1)+a+b}</div>`+tail,'The waiting project moves to the top, with an amber dot and an amber line naming S3. No extra height.'],
+['2','① + label','',f('Bot',1,1)+`<div class="in">${h('Needs you')+d(1)+h('Other sessions')+a+b}</div>`+tail,'Says “Needs you” in words. It needs a second label to show where the waiting rows end, so it adds two lines to each folder with something waiting.'],
+['3','The folder’s own page (today)','','<div class="back">‹ &nbsp;Bot</div>'+h('Needs you')+d(1)+h('Today')+a+b,'For comparison. The project row is the same as in ① and ②; the page groups rows under headings.']];
+c.innerHTML=cols.map(([n,t,x,l,s])=>`<div class="col"><h2><span class="num">${n}</span>${t}${x}</h2><div class="list">${l}</div><p class="note">${s}</p></div>`).join('');
+</script></html>

@@ -26,18 +26,6 @@ import { wikiPlanDroppedIds } from '../lib/wikiPlanPreview';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
 import {
   WIKI_CHAT_ACTION_PRESS,
-  WIKI_CHAT_CARD_UNREAD,
-  WIKI_CHAT_CANCEL,
-  WIKI_CHAT_EDIT_LINE,
-  WIKI_CHAT_EDIT_NOTE,
-  WIKI_CHAT_EDIT_TITLE,
-  WIKI_CHAT_EDIT_TITLE_FIELD,
-  WIKI_CHAT_REDO_MESSAGE,
-  WIKI_CHAT_REWRITES,
-  WIKI_CHAT_SIMILAR,
-  WIKI_CHAT_SOURCES,
-  WIKI_CHAT_WEB,
-  WIKI_CHAT_WEB_NOTE,
   WIKI_CHAT_PARAM,
   pressWikiChatDraft,
   sendWikiChatTurn,
@@ -58,6 +46,8 @@ import {
   type WikiChatPressAnswer,
 } from '../lib/wikiChat';
 import { Tooltip } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * What drawing a card needs of the place it is drawn in: the panel beside the wiki, or the full session page of the
@@ -138,6 +128,7 @@ export function useWikiChatSessionCards(sessionId: string | null, spaceId: strin
  * sentence comparison of each section it wrote, and opening a settled rewrite tells the server it was seen.
  */
 export function WikiDraftCard({ draftId }: { draftId: string }) {
+  useLocale();
   const host = useWikiDraftCardHost();
   const read = useQuery(wikiChatDraftQuery(draftId));
   const view = read.data ?? null;
@@ -145,7 +136,7 @@ export function WikiDraftCard({ draftId }: { draftId: string }) {
     return (
       <div className="wk-draft" data-draft={draftId}>
         <div className="wk-draft-card quiet">
-          <div className="wk-draft-none">{WIKI_CHAT_CARD_UNREAD}</div>
+          <div className="wk-draft-none">{currentTranslator().t('wiki.chatCardUnread')}</div>
         </div>
       </div>
     );
@@ -155,6 +146,7 @@ export function WikiDraftCard({ draftId }: { draftId: string }) {
 }
 
 function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: WikiDraftCardHost }) {
+  useLocale();
   const qc = useQueryClient();
   const look = wikiChatCardLook(view);
   const face = wikiChatCardFace(view);
@@ -170,7 +162,8 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
   const droppedStops = [...review.decisions.values()].filter((one) => one === 'dropped').length;
   const reviewing = previewing && (review.open || review.decisions.size > 0);
   // Two or more documents are counted in the heading; each has its row below it (board 04 ① b).
-  const planHeading = planPreview && planPreview.docs.length > 1 ? `${planPreview.docs.length} documents` : face.heading;
+  const t = currentTranslator().t;
+  const planHeading = planPreview && planPreview.docs.length > 1 ? t('wiki.previewCardDocsHeading', { count: String(planPreview.docs.length) }) : face.heading;
   const result = wikiChatResultLook(view);
   const open = view.state === 'draft' || view.state === 'changed';
   const [busy, setBusy] = useState<WikiChatAction | null>(null);
@@ -238,7 +231,7 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
     if (action === 'open_in_plan') return previewing ? openPreview() : host.openPlan(view.change?.docs[0]?.slug);
     setBusy(action);
     try {
-      if (action === 'redo') await host.send(WIKI_CHAT_REDO_MESSAGE);
+      if (action === 'redo') await host.send(currentTranslator().t('wiki.chatCardRedoMessage'));
       else {
         const kind = WIKI_CHAT_ACTION_PRESS[action];
         if (kind) {
@@ -280,8 +273,10 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
           <span>{look.title}</span>
           {reviewing && (
             <span className="wk-pv-pill">
-              {review.open ? `Previewing · ${Math.min(review.at, stops.length - 1) + 1} of ${stops.length}` : `${review.decisions.size} of ${stops.length} reviewed`}
-              {droppedStops > 0 && ` · ${droppedStops} dropped`}
+              {review.open
+                ? t('wiki.previewCardPreviewing', { at: String(Math.min(review.at, stops.length - 1) + 1), total: String(stops.length) })
+                : t('wiki.previewDirProgressOpen', { decided: String(review.decisions.size), total: String(stops.length) })}
+              {droppedStops > 0 && t('wiki.previewCardDroppedSuffix', { count: String(droppedStops) })}
             </span>
           )}
         </div>
@@ -301,7 +296,7 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
         {view.tainted && (
           <div className="wk-draft-web">
             <ExclamationCircleFilled className="ic" />
-            <b>{WIKI_CHAT_WEB}</b> · {WIKI_CHAT_WEB_NOTE}
+            <b>{currentTranslator().t('wiki.chatCardWeb')}</b> · {currentTranslator().t('wiki.chatCardWebNote')}
           </div>
         )}
         {previewing ? (
@@ -309,7 +304,7 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
             type="button"
             className="wk-pv-door-b"
             onClick={openPreview}
-            aria-label={`Preview in wiki: ${planHeading}`}
+            aria-label={t('wiki.previewCardAriaLabel', { heading: planHeading ?? '' })}
             aria-describedby={`wk-pv-sum-${view.id}`}
           >
             <span className="wk-draft-ti">
@@ -318,10 +313,10 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
             </span>
             <WikiPlanCardSummary preview={planPreview!} id={`wk-pv-sum-${view.id}`} />
             {/* While its preview is open the card is the preview's tab: the rows and the Why are beside it. */}
-            {!review.open && face.rows.find((row) => row.label === 'Why') && (
+            {!review.open && face.rows.find((row) => row.label === t('wiki.chatFaceWhy')) && (
               <span className="wk-pv-why">
-                <b>Why</b>
-                {face.rows.find((row) => row.label === 'Why')!.value}
+                <b>{t('wiki.chatFaceWhy')}</b>
+                {face.rows.find((row) => row.label === t('wiki.chatFaceWhy'))!.value}
               </span>
             )}
           </button>
@@ -346,7 +341,7 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
                 </FaceRow>
               ))}
               {face.sources.length > 0 && (
-                <FaceRow label={WIKI_CHAT_SOURCES}>
+                <FaceRow label={currentTranslator().t('wiki.chatCardSources')}>
                   {face.sources.map((source) => (
                     <span key={source} className="wk-draft-src">
                       <CheckOutlined className="okm" /> {source}
@@ -355,7 +350,7 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
                 </FaceRow>
               )}
               {view.rewrites.length > 0 && (
-                <FaceRow label={WIKI_CHAT_REWRITES}>
+                <FaceRow label={currentTranslator().t('wiki.chatCardRewrites')}>
                   {wikiChatRewritesRow(view).map((link, index) => (
                     <span key={`${link.doc}#${link.key}`}>
                       {index > 0 && ' · '}
@@ -373,7 +368,7 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
                 </FaceRow>
               )}
               {view.state === 'draft' && view.similar.length > 0 && (
-                <FaceRow label={WIKI_CHAT_SIMILAR}>
+                <FaceRow label={currentTranslator().t('wiki.chatSimilar')}>
                   {view.similar.slice(0, 3).map((similar, index) => (
                     <span key={similar.id}>
                       {index > 0 && ' · '}
@@ -403,7 +398,7 @@ function WikiDraftCardView({ view, host }: { view: WikiChatDraftView; host: Wiki
               </Button>
             ))}
             {/* What the card's click does, said where the buttons are; the heading's button is its keyboard way. */}
-            {previewing && <span className="wk-pv-door-lk" aria-hidden="true">{review.open ? 'Back to preview ›' : 'Preview in wiki ›'}</span>}
+            {previewing && <span className="wk-pv-door-lk" aria-hidden="true">{review.open ? t('wiki.previewCardBackLink') : t('wiki.previewCardOpenLink')}</span>}
           </div>
         )}
         {failed && (
@@ -475,6 +470,7 @@ const RESULT_ICON = {
 } as const;
 
 function FaceRow({ label, children }: { label: string; children: ReactNode }) {
+  useLocale();
   return (
     <>
       <span className="l">{label}</span>
@@ -505,6 +501,7 @@ function WikiDraftEditor({
   onApply: (body: Record<string, unknown>) => Promise<unknown>;
   onClose: () => void;
 }) {
+  useLocale();
   const editable = view.ops.filter((op) => op.op === 'add' || op.op === 'supersede' || op.op === 'amend');
   const [opened] = useState(() => new Map(editable.map((op) => [op.seq, opWords(op)])));
   const [words, setWords] = useState(() => new Map(editable.map((op) => [op.seq, opWords(op)])));
@@ -536,19 +533,19 @@ function WikiDraftEditor({
   return (
     <Dialog
       open
-      title={WIKI_CHAT_EDIT_TITLE}
+      title={currentTranslator().t('wiki.chatEditTitle')}
       onClose={onClose}
       className="wk-proposal-dialog wk-draft-edit"
       footer={
         <>
-          <Button onClick={onClose}>{WIKI_CHAT_CANCEL}</Button>
+          <Button onClick={onClose}>{currentTranslator().t('wiki.cancel')}</Button>
           <Button variant="primary" disabled={edits.length === 0 || blank} loading={saving} onClick={() => void submit()}>
             {wikiChatActionLabel('apply')}
           </Button>
         </>
       }
     >
-      <p className="wk-modal-note">{WIKI_CHAT_EDIT_NOTE}</p>
+      <p className="wk-modal-note">{currentTranslator().t('wiki.chatEditNote')}</p>
       {editable.map((op) => {
         const now = words.get(op.seq)!;
         const set = (next: Partial<{ title: string; summary: string }>) =>
@@ -556,17 +553,17 @@ function WikiDraftEditor({
         return (
           <div key={op.seq} className="wk-draft-edit-op" data-seq={op.seq}>
             <Input
-              aria-label={WIKI_CHAT_EDIT_TITLE_FIELD}
+              aria-label={currentTranslator().t('wiki.chatEditTitleField')}
               value={now.title}
               onChange={(event) => set({ title: event.target.value })}
-              placeholder={WIKI_CHAT_EDIT_TITLE_FIELD}
+              placeholder={currentTranslator().t('wiki.chatEditTitleField')}
             />
             <Textarea
-              aria-label={WIKI_CHAT_EDIT_LINE}
+              aria-label={currentTranslator().t('wiki.chatEditLine')}
               rows={3}
               value={now.summary}
               onChange={(event) => set({ summary: event.target.value })}
-              placeholder={WIKI_CHAT_EDIT_LINE}
+              placeholder={currentTranslator().t('wiki.chatEditLine')}
               style={{ marginTop: 8 }}
             />
           </div>

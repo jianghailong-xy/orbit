@@ -35,6 +35,7 @@ struct OpenItemDeliveryCardView: View {
     /// the card then says so instead of pointing at nothing (board card-ui-polish ②).
     var revealItemCard: ((String) -> Bool)? = nil
 
+    @Environment(\.l10n) private var l10n
     @Environment(\.openURL) private var openURL
     /// The app's own link door: the task, session and landing this card names are pushed over a
     /// phone's conversation (see `opensPagesOverConsole`), so the back swipe returns to it.
@@ -53,8 +54,8 @@ struct OpenItemDeliveryCardView: View {
     /// The card's one tone. An exception item is the project's business and asks nothing of whoever
     /// is watching, so it is drawn in the product's attention colour rather than an alarm's.
     private var tone: Color { .orange }
-    private var why: String? { OpenItemDeliveryCard.headline(card) }
-    private var landing: (text: String, landed: Bool)? { OpenItemDeliveryCard.landingLine(card) }
+    private var why: String? { OpenItemDeliveryCard.headline(card, l10n: l10n) }
+    private var landing: (text: String, landed: Bool)? { OpenItemDeliveryCard.landingLine(card, l10n: l10n) }
     private var files: [String] {
         allFiles ? card.files : Array(card.files.prefix(OpenItemDeliveryCard.filesShown))
     }
@@ -74,14 +75,14 @@ struct OpenItemDeliveryCardView: View {
             if !card.files.isEmpty { fileList }
             if let landing { facts(landing) }
             links
-            if let foot = OpenItemDeliveryCard.meta(card, ts: ts) {
+            if let foot = OpenItemDeliveryCard.meta(card, ts: ts, l10n: l10n) {
                 Text(foot)
                     .font(.orbitMeta).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if undelivered {
                 // Amber, not red: the turn was handed to a session that has not confirmed it.
-                Text(OpenItemDeliveryCard.undelivered)
+                Text(OpenItemDeliveryCard.undelivered(l10n))
                     .font(.orbitMeta).foregroundStyle(.orange)
             }
             raw
@@ -107,7 +108,7 @@ struct OpenItemDeliveryCardView: View {
     private func queuedFoot(_ cancel: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             QueuedWord()
-            Button("Cancel") { cancel() }
+            Button(l10n.t(OrbitL10n.Common.cancel)) { cancel() }
                 .buttonStyle(.plain)
                 .font(.orbitMeta)
                 .foregroundStyle(.tint)
@@ -120,11 +121,11 @@ struct OpenItemDeliveryCardView: View {
         HStack(spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.orbitMeta).foregroundStyle(tone)
-            Text(OpenItemDeliveryCard.header)
+            Text(OpenItemDeliveryCard.header(l10n))
                 .font(.orbitLabel.weight(.semibold)).foregroundStyle(tone)
                 .lineLimit(1)
             Spacer(minLength: 6)
-            Text(OpenItemDeliveryCard.kindLabel(card.kind))
+            Text(OpenItemDeliveryCard.kindLabel(card.kind, l10n: l10n))
                 .font(.orbitMeta).foregroundStyle(.secondary)
                 .lineLimit(1)
                 .padding(.horizontal, 7).padding(.vertical, 2)
@@ -138,7 +139,7 @@ struct OpenItemDeliveryCardView: View {
     private func taskRow(_ task: OpenItemDeliveryTask) -> some View {
         let url = OpenItemDeliveryCard.taskLink(card)
         return HStack(spacing: 4) {
-            Text("Task").font(.orbitLabel).foregroundStyle(.secondary)
+            Text(OpenItemDeliveryCard.taskLabel(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
             if let url {
                 Button {
                     openLink(url)
@@ -176,7 +177,7 @@ struct OpenItemDeliveryCardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
             if let toggle = OpenItemDeliveryCard.filesToggle(total: card.files.count,
-                                                              expanded: allFiles) {
+                                                              expanded: allFiles, l10n: l10n) {
                 Button(toggle) { allFiles.toggle() }
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
             }
@@ -211,20 +212,20 @@ struct OpenItemDeliveryCardView: View {
     private var links: some View {
         FlowLayout(spacing: 12) {
             if cardMissing {
-                Text(OpenItemDeliveryCard.itemCardNotHere)
+                Text(OpenItemDeliveryCard.itemCardNotHere(l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
             } else {
-                Button(OpenItemDeliveryCard.goToItemCard) {
+                Button(OpenItemDeliveryCard.goToItemCard(l10n)) {
                     cardMissing = !(revealItemCard?(card.itemId) ?? false)
                 }
                 .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
             }
             if let url = OpenItemDeliveryCard.taskLink(card) {
-                Button(OpenItemDeliveryCard.openTask) { openLink(url) }
+                Button(OpenItemDeliveryCard.openTask(l10n)) { openLink(url) }
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
             }
             if let url = OpenItemDeliveryCard.sessionLink(card) {
-                Button(OpenItemDeliveryCard.openSession) { openLink(url) }
+                Button(OpenItemDeliveryCard.openSession(l10n)) { openLink(url) }
                     .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
             }
         }
@@ -244,7 +245,7 @@ struct OpenItemDeliveryCardView: View {
     private var raw: some View {
         DisclosureGroup(isExpanded: $showingRaw) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(OpenItemDeliveryCard.rawItemId(card))
+                Text(OpenItemDeliveryCard.rawItemId(card, l10n: l10n))
                     .font(.orbitMeta)
                     .foregroundStyle(.secondary)
                 Text(text)
@@ -255,7 +256,7 @@ struct OpenItemDeliveryCardView: View {
             }
             .padding(.top, 4)
         } label: {
-            Text(OpenItemDeliveryCard.rawSummary)
+            Text(OpenItemDeliveryCard.rawSummary(l10n))
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
         }

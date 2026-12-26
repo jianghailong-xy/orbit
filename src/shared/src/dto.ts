@@ -1386,6 +1386,44 @@ export interface RepoCleanupCommand {
   requestedAt?: string;
 }
 
+export const WORKTREE_RECLAIM_CAPABILITY = 'worktree-reclaim/v1';
+
+/** Control plane → runner: reclaim eligible checkouts inside the owning runner process. */
+export interface WorktreeReclaimCommand {
+  operationId: string;
+  includeIdle?: boolean;
+  requestedAt?: string;
+}
+
+export interface WorktreeReclaimSkip {
+  id: string;
+  reason: string;
+  detail?: string;
+}
+
+/** Runner → control plane and operation → caller: what a fenced reclaim actually did. */
+export interface WorktreeReclaimResult {
+  operationId: string;
+  status: 'done' | 'failed';
+  reclaimed: string[];
+  reclaimedCount: number;
+  skipped: WorktreeReclaimSkip[];
+  skippedCount: number;
+  freeBytesBefore: number | null;
+  freeBytesAfter: number | null;
+  queuedBytes: number;
+  error?: string;
+}
+
+/** POST/GET /runners/:id/worktree-reclaim and their orchestration equivalents. */
+export interface WorktreeReclaimAnswer {
+  operationId: string;
+  status: 'pending' | 'done' | 'failed';
+  includeIdle: boolean;
+  requestedAt: string;
+  result?: WorktreeReclaimResult;
+}
+
 /** Control plane → runner: what local Claude Code history sits under one working directory.
  *
  *  Answered only by the runner, because only the runner can see `~/.claude/projects` — the control
@@ -1916,6 +1954,9 @@ export interface RunnerHeartbeatResponse {
   /** A checkout repair the user started after seeing it reported wedged. Absent on older control
    *  planes, and whenever no repair is in flight for this runner. */
   repoCleanupRequest?: RepoCleanupCommand;
+  /** A fenced on-demand checkout reclaim, redelivered until the runner's result is accepted.
+   *  Sent only to a runner that declared worktree-reclaim/v1. */
+  worktreeReclaimRequest?: WorktreeReclaimCommand;
   /** Main checkout reads and actions for a runner that declared `main-checkout-git/v1`
    *  (docs/main-checkout-git-contract.md §10). Each is handed out once. Absent otherwise. */
   mainCheckoutRequests?: MainCheckoutRunnerRequest[];
@@ -2184,9 +2225,13 @@ export interface BackgroundJobTailResponse {
   /** Its exit code once it has exited; null while it runs, and for a job killed before it exited. */
   exitCode: number | null;
   /** The output's last lines, oldest first, without terminal colour codes: at most BG_JOB_TAIL_MAX_LINES of them and
-   *  BG_JOB_TAIL_MAX_BYTES together. The last one may still be being written. */
+   *  BG_JOB_TAIL_MAX_BYTES together. The last one may still be being written. Of three or more in a row that differ
+   *  only in their numbers, the older ones may be left out here and counted in `lineCounts`. */
   lines: string[];
-  /** Whether the output holds older lines than `lines`. */
+  /** How many of the output's lines each of `lines` stands for: itself, and those right before it that differ from it
+   *  only in their numbers and were not sent. Absent when each stands for itself, as from a runner that does not fold. */
+  lineCounts?: number[];
+  /** Whether the output holds older lines than `lines`, not counting those in `lineCounts`. */
   truncated: boolean;
   /** How long the output file was when it was read, in bytes. */
   outputBytes: number;

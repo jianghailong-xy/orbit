@@ -43,55 +43,95 @@ final class ProjectAttentionCopyParityTests: XCTestCase {
                                   options: .regularExpression)
     }
 
-    func testLaneTitlesAndNotesAreTheWebsOwn() throws {
-        let web = try web()
-        for section in ProjectAttentionSection.allCases {
-            XCTAssertTrue(web.contains("key: '\(section.rawValue)',"),
-                          "the web no longer has a lane keyed \(section.rawValue)")
-            XCTAssertTrue(web.contains("title: '\(section.title)',"),
-                          "lane \(section.rawValue): the web no longer titles it \(section.title.debugDescription)")
-            XCTAssertTrue(web.contains("note: '\(section.note)',"),
-                          "lane \(section.rawValue): the web's note drifted from \(section.note.debugDescription)")
+    private static let swiftSource = "src/macos/OrbitKit/Sources/OrbitKit/App/ProjectAttention.swift"
+
+    private func swift() throws -> String {
+        try String(contentsOf: try repoRoot().appendingPathComponent(Self.swiftSource), encoding: .utf8)
+    }
+
+    /// Both ends draw each word from the same catalog key: the web names it `'projects.<key>'` and
+    /// this end `OrbitL10n.Projects.<key>`.
+    private func assertSharedKeys(_ keys: [String], web: String, swift: String,
+                                  file: StaticString = #filePath, line: UInt = #line) {
+        for key in keys {
+            XCTAssertTrue(web.contains("'projects.\(key)'"), "\(Self.webSource) no longer says projects.\(key)",
+                          file: file, line: line)
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(key)"), "ProjectAttention.swift no longer says projects.\(key)",
+                          file: file, line: line)
         }
     }
 
-    /// One of this end's sentences about main, as the browser writes it for whichever branch is the
-    /// project's main branch: each `main` put back as the template's `${main}`. A project on main then
-    /// reads the same sentence at both ends.
-    private static func onMainBranch(_ sentence: String) -> String {
-        sentence.replacingOccurrences(of: "\\bmain\\b", with: "${main}", options: .regularExpression)
+    func testLaneTitlesAndNotesAreTheWebsOwn() throws {
+        let web = try web()
+        let swift = try swift()
+        let keys: [ProjectAttentionSection: (String, String)] = [
+            .attention: ("projectAttentionNeeds", "projectAttentionNeedsNote"),
+            .running: ("projectAttentionRunning", "projectAttentionRunningNote"),
+            .ready: ("projectAttentionReady", "projectAttentionReadyNote"),
+            .waiting: ("projectAttentionWaiting", "projectAttentionWaitingNote"),
+            .definition: ("projectAttentionDefinition", "projectAttentionDefinitionNote"),
+            .completed: ("projectAttentionCompleted", "projectAttentionCompletedNote"),
+        ]
+        let zh = OrbitL10n(.zhHans)
+        for section in ProjectAttentionSection.allCases {
+            let (title, note) = try XCTUnwrap(keys[section])
+            XCTAssertTrue(web.contains("key: '\(section.rawValue)',\n    title: 'projects.\(title)',"),
+                          "lane \(section.rawValue): the web no longer titles it projects.\(title)")
+            XCTAssertTrue(web.contains("note: 'projects.\(note)',"),
+                          "lane \(section.rawValue): the web's note is no longer projects.\(note)")
+            assertSharedKeys([title, note], web: web, swift: swift)
+            XCTAssertEqual(section.title(zh), zh.t("projects.\(title)"))
+            XCTAssertEqual(section.note(zh), zh.t("projects.\(note)"))
+            XCTAssertNotEqual(section.title(zh), section.title)
+            XCTAssertNotEqual(section.note(zh), section.note)
+        }
+        XCTAssertEqual(ProjectAttentionSection.allCases.map(\.title),
+                       ["Needs attention", "Running", "Ready", "Waiting", "Needs definition", "Completed"])
+        XCTAssertEqual(ProjectAttentionSection.definition.note, "No tasks filed yet · title A–Z")
     }
 
     func testOwnerItemChipsAreTheWebsOwn() throws {
         let web = try web()
+        let swift = try swift()
         func item(_ kind: OwnerItemKind, _ count: Int) -> ProjectListOwnerItem {
             ProjectListOwnerItem(kind: kind, count: count, oldestWaitingSince: "2026-01-01T00:00:00Z")
         }
         // The merge approval names the project's main branch, which the row carries (`mainBranch`).
-        XCTAssertTrue(web.contains(
-            "PROMOTION_APPROVAL: (_item, main) => `\(Self.onMainBranch(ProjectAttention.ownerItemSays(item(.promotionApproval, 1))!))`,"),
-                      "the merge approval's chip drifted")
-        XCTAssertTrue(web.contains("const says = OWNER_ITEM_SAYS[item.kind](item, mainBranchName(project.mainBranch));"),
+        for (kind, key) in [("PROMOTION_APPROVAL: (_item, main, t) => t('projects.projectNeedsMergeApproval', { main })", "projectNeedsMergeApproval"),
+                            ("COORDINATOR_QUESTION: (item, _main, t) => t('projects.projectNeedsAnswer', { count: item.count })", "projectNeedsAnswer"),
+                            ("ESCALATED: (item, _main, t) => t('projects.projectNeedsEscalated', { count: String(item.count) })", "projectNeedsEscalated"),
+                            ("FUSE_PAUSED: (_item, _main, t) => t('projects.projectFusePaused')", "projectFusePaused"),
+                            ("LANDED_WITHOUT_CONFIRMATION: (_item, _main, t) => t('projects.projectNeedsLandedUnconfirmed')", "projectNeedsLandedUnconfirmed")] {
+            XCTAssertTrue(web.contains(kind), "the web's chip drifted: \(kind)")
+            assertSharedKeys([key], web: web, swift: swift)
+        }
+        XCTAssertTrue(web.contains("const says = OWNER_ITEM_SAYS[item.kind](item, mainBranchName(project.mainBranch), t);"),
                       "the chip no longer takes the main branch off the row")
-        XCTAssertTrue(web.contains(
-            "FUSE_PAUSED: () => '\(ProjectAttention.ownerItemSays(item(.fusePaused, 1))!)',"))
-        XCTAssertTrue(web.contains(
-            "LANDED_WITHOUT_CONFIRMATION: () => '\(ProjectAttention.ownerItemSays(item(.landedWithoutConfirmation, 1))!)',"),
-                      "the fifth's chip drifted")
 
-        // Rendered with a sentinel count and put back into the web's template spelling.
-        let escalated = ProjectAttention.ownerItemSays(item(.escalated, 23))!
-            .replacingOccurrences(of: "23", with: "${item.count}")
-        XCTAssertTrue(web.contains("ESCALATED: (item) => `\(escalated)`,"),
-                      "the escalated chip drifted from \(escalated.debugDescription)")
-
+        // English, as it always read.
+        XCTAssertEqual(ProjectAttention.ownerItemSays(item(.promotionApproval, 1)), "Needs you · Approve merge to main")
+        XCTAssertEqual(ProjectAttention.ownerItemSays(item(.promotionApproval, 1), main: "master"),
+                       "Needs you · Approve merge to master")
+        XCTAssertEqual(ProjectAttention.ownerItemSays(item(.fusePaused, 1)), "Paused · coordinator stopped itself")
+        XCTAssertEqual(ProjectAttention.ownerItemSays(item(.landedWithoutConfirmation, 1)),
+                       "Needs you · Landed without your confirmation")
+        XCTAssertEqual(ProjectAttention.ownerItemSays(item(.escalated, 23)), "Needs you · 23 escalated to you")
         XCTAssertEqual(ProjectAttention.ownerItemSays(item(.coordinatorQuestion, 1)),
                        "Needs you · 1 question from coordinator")
         XCTAssertEqual(ProjectAttention.ownerItemSays(item(.coordinatorQuestion, 2)),
                        "Needs you · 2 questions from coordinator")
-        XCTAssertTrue(web.contains(
-            "`Needs you · ${item.count} question${item.count === 1 ? '' : 's'} from coordinator`"),
-                      "the question chip's template drifted")
+
+        // Simplified Chinese, from the same keys.
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ProjectAttention.ownerItemSays(item(.promotionApproval, 1), main: "master", l10n: zh),
+                       zh.t(OrbitL10n.Projects.projectNeedsMergeApproval, ["main": "master"]))
+        XCTAssertEqual(ProjectAttention.ownerItemSays(item(.coordinatorQuestion, 2), l10n: zh),
+                       zh.t(OrbitL10n.Projects.projectNeedsAnswer, ["count": .number(2)]))
+        XCTAssertEqual(ProjectAttention.ownerItemSays(item(.escalated, 23), l10n: zh),
+                       zh.t(OrbitL10n.Projects.projectNeedsEscalated, ["count": .number(23)]))
+        for kind in [OwnerItemKind.promotionApproval, .coordinatorQuestion, .escalated, .fusePaused, .landedWithoutConfirmation] {
+            XCTAssertNotEqual(ProjectAttention.ownerItemSays(item(kind, 2), l10n: zh), ProjectAttention.ownerItemSays(item(kind, 2)))
+        }
     }
 
     /// The fifth thing a row can wait on the owner for: its coordinator asking to start the project.
@@ -103,16 +143,15 @@ final class ProjectAttentionCopyParityTests: XCTestCase {
                       "the web no longer has a reason keyed \(ProjectAttentionReason.readyToStart.rawValue)")
         XCTAssertTrue(web.contains("'\(ProjectAttentionReason.readyToStart.rawValue)': 1,"),
                       "the web no longer ranks a start request in the owner tier")
-        XCTAssertTrue(web.contains("export const READY_TO_START_SAYS = `Needs you · ${READY_TO_START}`;"),
+        XCTAssertTrue(web.contains("const readyToStartSays = (t: TranslateFn = englishT) => t('projects.projectNeedsStart');"),
                       "the start request's chip drifted from the web's")
+        assertSharedKeys(["projectNeedsStart"], web: web, swift: try swift())
         XCTAssertEqual(ProjectAttention.readyToStartSays, "Needs you · \(StartProject.readyToStart)")
-        XCTAssertTrue(web.contains("text: [READY_TO_START_SAYS, age].filter(Boolean).join(' · ')"),
+        XCTAssertTrue(web.contains("text: [readyToStartSays(t), age].filter(Boolean).join(' · ')"),
                       "the chip says how long the request has waited, as the four do")
-
-        let start = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/projectStart.ts"),
-                               encoding: .utf8)
-        XCTAssertTrue(start.contains("export const READY_TO_START = '\(StartProject.readyToStart)';"),
-                      "READY_TO_START drifted from \(StartProject.readyToStart.debugDescription)")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ProjectAttention.readyToStartSays(zh), zh.t(OrbitL10n.Projects.projectNeedsStart))
+        XCTAssertNotEqual(ProjectAttention.readyToStartSays(zh), ProjectAttention.readyToStartSays)
     }
 
     /// The sixth: its coordinator asking to record the project done (criterion 2: "the projects list
@@ -127,14 +166,8 @@ final class ProjectAttentionCopyParityTests: XCTestCase {
                       "the index no longer carries the done request")
         XCTAssertTrue(shared.contains("row names it as waiting on the owner (\"\(ProjectAttention.readyToCloseSays)\")"),
                       "the read model no longer says the row names it \(ProjectAttention.readyToCloseSays.debugDescription)")
-        let words = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/projectDone.ts"),
-                               encoding: .utf8)
-        XCTAssertTrue(words.contains("export const READY_TO_CLOSE = '\(ProjectDone.readyToClose)';"),
-                      "READY_TO_CLOSE drifted from \(ProjectDone.readyToClose.debugDescription)")
         let web = try web()
-        XCTAssertTrue(web.contains("export const READY_TO_START_SAYS = `Needs you · ${READY_TO_START}`;"),
-                      "the owner tier's request chips no longer open with Needs you ·")
-        XCTAssertTrue(web.contains("text: [READY_TO_START_SAYS, age].filter(Boolean).join(' · ')"),
+        XCTAssertTrue(web.contains("text: [readyToStartSays(t), age].filter(Boolean).join(' · ')"),
                       "a request's chip no longer says how long it has waited")
         XCTAssertEqual(ProjectAttention.readyToCloseSays, "Needs you · \(ProjectDone.readyToClose)")
         XCTAssertNotEqual(ProjectAttentionReason.doneRequest.rawValue, ProjectAttentionReason.readyToClose.rawValue,
@@ -145,10 +178,14 @@ final class ProjectAttentionCopyParityTests: XCTestCase {
                       "the web no longer has a reason keyed \(ProjectAttentionReason.doneRequest.rawValue)")
         XCTAssertTrue(web.contains("'\(ProjectAttentionReason.doneRequest.rawValue)': 1,"),
                       "the web no longer ranks a done request in the owner tier")
-        XCTAssertTrue(web.contains("export const READY_TO_CLOSE_SAYS = `Needs you · ${READY_TO_CLOSE}`;"),
+        XCTAssertTrue(web.contains("const readyToCloseSays = (t: TranslateFn = englishT) => t('projects.projectNeedsClose');"),
                       "the done request's chip drifted from the web's")
-        XCTAssertTrue(web.contains("text: [READY_TO_CLOSE_SAYS, age].filter(Boolean).join(' · ')"),
+        assertSharedKeys(["projectNeedsClose"], web: web, swift: try swift())
+        XCTAssertTrue(web.contains("text: [readyToCloseSays(t), age].filter(Boolean).join(' · ')"),
                       "the chip says how long the request has waited, as the start request's does")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ProjectAttention.readyToCloseSays(zh), zh.t(OrbitL10n.Projects.projectNeedsClose))
+        XCTAssertNotEqual(ProjectAttention.readyToCloseSays(zh), ProjectAttention.readyToCloseSays)
         // Who leads when several wait: the longest, and on a tie the four, then the start, then this.
         XCTAssertTrue(web.contains("['ready-to-start', startRequestOf(project)],\n    ['done-request', doneRequestOf(project)],"),
                       "the order a tie is settled in drifted")
@@ -163,12 +200,12 @@ final class ProjectAttentionCopyParityTests: XCTestCase {
     func testADoneProjectsRowSaysWhoRecordedIt() throws {
         let page = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/pages/ProjectsPage.tsx"),
                               encoding: .utf8)
-        XCTAssertTrue(page.contains("{p.status === 'DONE' ? (\n                        <span className=\"project-row-done-provenance\">{doneProvenance(p)}</span>"),
+        XCTAssertTrue(page.contains("{p.status === 'DONE' ? (\n                        <span className=\"project-row-done-provenance\">{doneProvenance(p, t)}</span>"),
                       "the web's projects list no longer says who recorded a done project")
         let words = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/projectDone.ts"),
                                encoding: .utf8)
-        XCTAssertTrue(words.contains("return `${PROJECT_DONE_COPY.recordedByYou} · ${n} ${PROJECT_DONE_COPY.gapsAccepted}`;"))
-        XCTAssertTrue(words.contains("return PROJECT_DONE_COPY.recordedByOrbit;"))
+        XCTAssertTrue(words.contains("return `${t('projects.doneProjectRecordedByYou')} · ${t('projects.doneCountGapsAccepted', { count: String(n) })}`;"))
+        XCTAssertTrue(words.contains("return t('projects.doneProjectRecordedByOrbit');"))
         let gaps = [AcceptedGap(criterionKey: "a"), AcceptedGap(criterionKey: "b")]
         XCTAssertEqual(ProjectSummary(id: "p", title: "t", status: .done, doneBy: .owner, acceptedGaps: gaps).doneProvenance,
                        "recorded by you · 2 gaps accepted")
@@ -180,21 +217,51 @@ final class ProjectAttentionCopyParityTests: XCTestCase {
 
     func testCoordinatorAndBlockerWordsAreTheWebsOwn() throws {
         let web = try web()
+        let swift = try swift()
         let phrases: [(String, String)] = [
-            ("INTEGRATION_CONFLICT", "resolving a merge conflict"),
-            ("INTEGRATION_CHECK_FAILED", "checks failed"),
-            ("INTEGRATION_ERROR", "handling an integration error"),
-            ("TASK_FAILED", "handling a failed task"),
-            ("LANDING_UNOBSERVED", "handling work not on the line yet"),
+            ("INTEGRATION_CONFLICT", "projectLeadConflict"),
+            ("INTEGRATION_CHECK_FAILED", "projectLeadCheckFailed"),
+            ("INTEGRATION_ERROR", "projectLeadIntegrationError"),
+            ("TASK_FAILED", "projectLeadTaskFailed"),
+            ("DELIVERY_REVIEW", "projectLeadDeliveryReview"),
+            ("LANDING_UNOBSERVED", "projectLeadUnobserved"),
         ]
-        for (kind, phrase) in phrases {
-            XCTAssertTrue(web.contains("\(kind): '\(phrase)',"), "coordinator phrase for \(kind) drifted")
+        for (kind, key) in phrases {
+            XCTAssertTrue(web.contains("\(kind): 'projects.\(key)',"), "coordinator phrase for \(kind) drifted")
         }
-        for literal in ["'Coordinator'", "'Needs you'", "'Auto-remediation'", "'Coordinator-owned'",
-                        "CRITICAL: 'Critical'", "WARNING: 'Warning'", "INFO: 'Info'",
-                        "tasks settled · project still open`", "`Running · no activity ${days}d`",
-                        "`Ready · no activity ${days}d`"] {
+        assertSharedKeys(phrases.map(\.1) + [
+            "projectCoordinator", "projectAutoRemediation", "projectCoordinatorOwned", "projectBlockerCount",
+            "projectNeedYou", "projectSeverityCritical", "projectSeverityWarning", "projectSeverityInfo",
+            "projectSettledStillOpen", "projectQuietRunning", "projectQuietReady",
+        ], web: web, swift: swift)
+        for literal in ["CRITICAL: 'projects.projectSeverityCritical'", "WARNING: 'projects.projectSeverityWarning'",
+                        "INFO: 'projects.projectSeverityInfo'", "t('common.needsYou'),",
+                        "t('projects.projectQuietRunning', { days: String(days) })",
+                        "t('projects.projectQuietReady', { days: String(days) })",
+                        "`<${t('sessions.ownerRequestSpanDays', { count: String(1) })}`",
+                        "`<${t('sessions.ownerRequestSpanMinutes', { count: String(1) })}`"] {
             XCTAssertTrue(web.contains(literal), "the web no longer says \(literal)")
         }
+        for literal in ["OrbitL10n.Common.needsYou", "OrbitL10n.Sessions.ownerRequestSpanDays",
+                        "OrbitL10n.Sessions.ownerRequestSpanMinutes", "OrbitL10n.Sessions.ownerRequestSpanHours"] {
+            XCTAssertTrue(swift.contains(literal), "ProjectAttention.swift no longer says \(literal)")
+        }
+    }
+
+    /// A chip renders in Simplified Chinese from the same keys, and still in English by default.
+    func testAChipRendersInEitherLanguage() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let since = RelativeTime.isoString(from: now.addingTimeInterval(-3 * 86_400))
+        let project = ProjectSummary(
+            id: "p", title: "t", status: .open, taskCount: 3,
+            attention: ProjectListAttention(userBlockers: 2, maxSeverity: .critical, attentionSinceAt: since))
+        let english = try XCTUnwrap(ProjectAttention.chip(of: project, now: now))
+        XCTAssertEqual(english.text, "Needs you · Critical · 3d · 2 blockers")
+        let zh = OrbitL10n(.zhHans)
+        let chinese = try XCTUnwrap(ProjectAttention.chip(of: project, now: now, l10n: zh))
+        XCTAssertEqual(chinese.text, [zh.t(OrbitL10n.Common.needsYou), zh.t(OrbitL10n.Projects.projectSeverityCritical),
+                                      zh.t(OrbitL10n.Sessions.ownerRequestSpanDays, ["count": .number(3)]),
+                                      zh.t(OrbitL10n.Projects.projectBlockerCount, ["count": .number(2)])].joined(separator: " · "))
+        XCTAssertNotEqual(chinese.text, english.text)
     }
 }

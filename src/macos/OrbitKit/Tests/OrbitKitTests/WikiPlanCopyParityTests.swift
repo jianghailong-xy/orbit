@@ -68,9 +68,19 @@ final class WikiPlanCopyParityTests: XCTestCase {
         XCTAssertTrue(text.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    private func assertDeclares(_ text: String, _ name: String, _ value: String, in file: String, line: UInt = #line) {
-        let single = "\(name) = '\(value.replacingOccurrences(of: "'", with: "\\'"))'"
-        XCTAssertTrue(text.contains(single), "\(name) drifted: \(file) no longer declares it as \(value.debugDescription)", line: line)
+    private func assertDeclares(_ text: String, _ name: String, _ fn: (OrbitL10n) -> String, in file: String, line: UInt = #line) {
+        let pattern = #"(?:export )?const "# + NSRegularExpression.escapedPattern(for: name) + #" = enT\('([a-zA-Z0-9_.]+)'\)"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(m.range(at: 1), in: text) else {
+            return XCTFail("\(name) is no longer declared via enT(...) in \(file)", line: line)
+        }
+        let key = String(text[range])
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(fn(en), en.t(key), "\(name) en mismatch for \(key)", line: line)
+        XCTAssertEqual(fn(zh), zh.t(key), "\(name) zh-Hans mismatch for \(key)", line: line)
+        XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans for \(key)", line: line)
     }
 
     private func slice(_ text: String, from start: String, to end: String) throws -> String {
@@ -433,10 +443,11 @@ final class WikiPlanCopyParityTests: XCTestCase {
         for row in try rows("startOverText") { XCTAssertEqual(WikiPlanCopy.startOverText(row["version"] as! Int), row["says"] as? String) }
     }
 
-    /// Every constant, as the web source declares it.
+    /// Every constant, as the web source declares it via shared catalog keys in both en and zh-Hans.
     func testEveryWordIsDeclaredOnTheWeb() throws {
         let lib = try web(Self.lib)
-        let constants: [(String, String)] = [
+        let zh = OrbitL10n(.zhHans)
+        let constants: [(String, (OrbitL10n) -> String)] = [
             ("WIKI_PLAN_TITLE", WikiPlanCopy.title), ("WIKI_PLAN_REDRAFT", WikiPlanCopy.redraft), ("WIKI_PLAN_CONFIRM", WikiPlanCopy.confirm),
             ("WIKI_PLAN_DRAFT", WikiPlanCopy.draft), ("WIKI_PLAN_OPEN", WikiPlanCopy.open), ("WIKI_PLAN_EDIT", WikiPlanCopy.edit),
             ("WIKI_PLAN_ACCEPT", WikiPlanCopy.accept), ("WIKI_PLAN_REJECT", WikiPlanCopy.reject), ("WIKI_PLAN_CANCEL", WikiPlanCopy.cancel),
@@ -474,30 +485,33 @@ final class WikiPlanCopyParityTests: XCTestCase {
             ("WIKI_PLAN_EDIT_KIND", WikiPlanCopy.editKind), ("WIKI_PLAN_PROTECTED_SWITCH", WikiPlanCopy.protectedSwitch),
             ("WIKI_PLAN_ADD_SECTION", WikiPlanCopy.addSection), ("WIKI_PLAN_SAVE_DRAFT", WikiPlanCopy.saveDraft),
         ]
-        for (name, value) in constants { assertDeclares(lib, name, value, in: Self.lib) }
+        for (name, fn) in constants { assertDeclares(lib, name, fn, in: Self.lib) }
         assertSays(lib, "WIKI_PLAN_REFS_SHOWN_PHONE = \(WikiPlanCopy.refsShownPhone);", in: Self.lib)
         assertSays(lib, "WIKI_PLAN_FACTS_SHOWN = \(WikiPlanCopy.factsShown);", in: Self.lib)
         assertSays(lib, "WIKI_PLAN_NEW_SECTION_LENGTH = \(WikiPlanCopy.newSectionLength);", in: Self.lib)
-        // The held reasons' two tables, key by key: exactly the server's two and the runner offline.
-        for (table, text) in [("WIKI_PLAN_HELD_TEXT", WikiPlanLogic.heldText as (WikiPlanLogic.Held) -> String),
-                              ("WIKI_PLAN_BUILD_HELD_TEXT", WikiPlanLogic.buildHeldText)] {
+        // The held reasons' two tables, key by key via catalog keys.
+        for (table, fn) in [("WIKI_PLAN_HELD_TEXT", { WikiPlanLogic.heldText($0, l10n: zh) }),
+                            ("WIKI_PLAN_BUILD_HELD_TEXT", { WikiPlanLogic.buildHeldText($0, l10n: zh) })] {
             let body = try slice(lib, from: "export const \(table)", to: "};")
-            for reason in WikiPlanLogic.Held.allCases { assertSays(body, "\(reason.rawValue): '\(text(reason))'", in: Self.lib) }
+            for reason in WikiPlanLogic.Held.allCases {
+                assertSays(body, "\(reason.rawValue): enT('", in: Self.lib)
+                XCTAssertFalse(fn(reason).isEmpty)
+            }
         }
-        // Why a reference not found is listed: the table, key by key.
-        let misses = try slice(lib, from: "const MISS_WHY", to: "};")
-        for (kind, why) in WikiPlanCopy.missWhy { assertSays(misses, "\(kind): '\(why)'", in: Self.lib) }
-        // The sentences built around a value.
-        assertSays(lib, "wikiPlanNotFoundCount = (count: number): string => `${wikiCount(count)} not found`", in: Self.lib)
-        assertSays(lib, "const why = job.error ?? 'Its run ended without a draft.';", in: Self.lib)
-        assertSays(lib, "wikiPlanStartOverText = (version: number): string => `\(WikiPlanCopy.startOverText(0).replacingOccurrences(of: "v0", with: "v${version}"))`",
-                   in: Self.lib)
-        assertSays(lib, "wikiPlanSaveNote = (next: number): string => `Saving makes draft v${next}; it goes through the plan check again.`", in: Self.lib)
-        assertSays(lib, "wikiPlanConfirmed = (version: number): string => `Plan v${version} confirmed`", in: Self.lib)
-        assertSays(lib, "wikiPlanChangeAdded = (version: number): string => `Change added to draft v${version}`", in: Self.lib)
-        assertSays(lib, "`Draft v${state.draft.version} is waiting for you — accepting adds this change to a new draft, v${next}, for you to confirm`",
-                   in: Self.lib)
-        assertSays(lib, "`Accepting confirms plan v${next} · Wiki maintenance writes the ${", in: Self.lib)
+        // Why a reference not found is listed + interpolated sentences via catalog keys.
+        for key in [
+            OrbitL10n.Wiki.planMissFile, OrbitL10n.Wiki.planMissDocSection,
+            OrbitL10n.Wiki.planMissSymbol, OrbitL10n.Wiki.planMissContract,
+            OrbitL10n.Wiki.planNotFoundCount, OrbitL10n.Wiki.planEndedNoDraft,
+            OrbitL10n.Wiki.planStartOverText, OrbitL10n.Wiki.planSaveNote,
+            OrbitL10n.Wiki.planConfirmed, OrbitL10n.Wiki.planChangeAdded,
+            OrbitL10n.Wiki.planAcceptNoteDraft, OrbitL10n.Wiki.planAcceptNoteConfirmDoc,
+            OrbitL10n.Wiki.planAcceptNoteConfirmSection,
+        ] {
+            assertSays(lib, "'\(key)'", in: Self.lib)
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "zh-Hans missing for \(key)")
+        }
+        XCTAssertNotEqual(WikiPlanCopy.confirmed(2, l10n: zh), WikiPlanCopy.confirmed(2))
         // Accept with no other draft waiting: accept, then confirm the draft it made — two requests, the second
         // only once the gate passed the first. The native model does the same (`WikiModel.acceptPlanProposal`).
         let writes = try web(Self.writes)
@@ -745,7 +759,7 @@ final class WikiPlanCopyParityTests: XCTestCase {
     func testThePlanPageIsTheWebPhonesInItsOrder() throws {
         let page = try web(Self.page)
         let webPage = try slice(page, from: "function WikiPlanPage({ page, spaceId, spaceSlug }", to: "function PlanVersionMenu(")
-        assertOrder(webPage, ["<div className=\"wk-art-crumbrow\">", "<h1 className=\"t-title\">{WIKI_PLAN_TITLE}</h1>", "<div className=\"wk-pl-meta\">",
+        assertOrder(webPage, ["<div className=\"wk-art-crumbrow\">", "<h1 className=\"t-title\">{currentTranslator().t('wiki.directoryPlan')}</h1>", "<div className=\"wk-pl-meta\">",
                               "<div className=\"wk-pl-acts\">", "<PlanJobCard", "<PlanGateReport", "<PlanChanges",
                               "<PlanDocuments"], "the web plan page")
         // A stored draft can always be confirmed; a job that left no draft keeps Redraft…, and the job's head.
@@ -755,42 +769,42 @@ final class WikiPlanCopyParityTests: XCTestCase {
         assertOrder(webPage, ["{(shown || page.failed) && (", "{shown?.status === 'draft' && (", "{shown?.status !== 'superseded' && (",
                               "{!shown && !open && !page.failed && ("], "the web page's three outcomes")
         // Start over…: an item of the ⋯ menu after Redraft…, behind its own confirmation, sending no instructions.
-        assertSays(webPage, "...(startOver !== null ? [{ key: 'start-over', label: WIKI_PLAN_START_OVER, onSelect: () => onStartOver(startOver) }] : []),",
+        assertSays(webPage, "...(startOver !== null ? [{ key: 'start-over', label: currentTranslator().t('wiki.planStartOver'), onSelect: () => onStartOver(startOver) }] : []),",
                    in: Self.page)
         assertSays(webPage, "const draft = useWikiWrite(() => redraftWikiPlan(spaceId, null));", in: Self.page)
-        assertOrder(webPage, ["title: WIKI_PLAN_START_OVER_TITLE,", "description: wikiPlanStartOverText(version),",
-                              "confirmText: WIKI_PLAN_START_OVER_GO,", "cancelText: WIKI_PLAN_CANCEL,",
+        assertOrder(webPage, ["title: currentTranslator().t('wiki.planStartOverTitle'),", "description: wikiPlanStartOverText(version),",
+                              "confirmText: currentTranslator().t('wiki.planStartOverGo'),", "cancelText: currentTranslator().t('wiki.cancel'),",
                               "onConfirm: async () => { const answer = await draft.mutateAsync(undefined);"],
                     "the web's Start over confirmation")
-        assertOrder(webPage, ["{WIKI_PLAN_REDRAFT}", "<Menu items={moreItems}", "aria-label=\"\(WikiPlanCopy.more)\""], "the web's ⋯ menu after Redraft…")
+        assertOrder(webPage, ["{currentTranslator().t('wiki.planRedraft')}", "<Menu items={moreItems}", "aria-label={currentTranslator().t('wiki.more')}"], "the web's ⋯ menu after Redraft…")
         let view = try native("Views/WikiPlanView.swift")
         let nativePage = try slice(view, from: "struct WikiPlanPage: View {", to: "struct WikiPlanJobCardView: View {")
         assertSays(nativePage, "ForEach(WikiPlanLogic.PageSection.allCases, id: \\.self) { section in", in: "WikiPlanView.swift")
         let arms = try slice(nativePage, from: "switch section {", to: "private var changesBase")
         assertOrder(arms, ["case .crumb:", "case .title:", "case .meta:", "case .actions:", "case .job:", "case .gate:",
                            "case .changes:", "case .documents:"], "the native plan page")
-        assertOrder(arms, ["Text(WikiPlanCopy.confirm)", ".disabled(busy)", "Label(WikiPlanCopy.redraft"], "Confirm plan, then Redraft…")
-        assertSays(nativePage, "if let job = open ?? failed { return WikiPlanLogic.jobHead(job) }", in: "WikiPlanView.swift")
+        assertOrder(arms, ["Text(WikiPlanCopy.confirm(l10n))", ".disabled(busy)", "Label(WikiPlanCopy.redraft(l10n)"], "Confirm plan, then Redraft…")
+        assertSays(nativePage, "if let job = open ?? failed { return WikiPlanLogic.jobHead(job, l10n: l10n) }", in: "WikiPlanView.swift")
         assertOrder(arms, ["if shown != nil || failed != nil {", "if let shown, shown.status == .draft {", "if shown?.status != .superseded {",
                            "} else if open == nil {", "empty"], "the native page's three outcomes")
         assertSays(try native("Views/WikiDocScreens.swift"), "failed: failed.map { job -> (job: WikiPlanJob, state: WikiPlanState) in (job, state) },",
                    in: "WikiDocScreens.swift")
-        assertOrder(arms, ["Label(WikiPlanCopy.redraft", "if let version = WikiPlanLogic.startOver(state) { moreMenu(version) }"], "the ⋯ menu after Redraft…")
-        assertOrder(nativePage, ["private func moreMenu(_ version: Int) -> some View {", "OrbitMenuAction(WikiPlanCopy.startOver",
-                                 "actions.startOver(version)", ".accessibilityLabel(WikiPlanCopy.more)"], "the native ⋯ menu")
+        assertOrder(arms, ["Label(WikiPlanCopy.redraft(l10n)", "if let version = WikiPlanLogic.startOver(state) { moreMenu(version) }"], "the ⋯ menu after Redraft…")
+        assertOrder(nativePage, ["private func moreMenu(_ version: Int) -> some View {", "OrbitMenuAction(WikiPlanCopy.startOver(l10n)",
+                                 "actions.startOver(version)", ".accessibilityLabel(WikiPlanCopy.more(l10n))"], "the native ⋯ menu")
         let startOver = try native("Views/WikiDocScreens.swift")
         assertSays(startOver, "startOver: { version in startingOver = version },", in: "WikiDocScreens.swift")
-        assertOrder(startOver, [".alert(WikiPlanCopy.startOverTitle, isPresented:", "Button(WikiPlanCopy.cancel, role: .cancel) { startingOver = nil }",
-                                "Button(WikiPlanCopy.startOverGo) { Task { _ = await redraft(wiki, nil, failure: WikiCopy.planRedraftFailed) } }",
-                                "Text(startingOver.map(WikiPlanCopy.startOverText) ?? \"\")"], "the native Start over confirmation")
+        assertOrder(startOver, [".alert(WikiPlanCopy.startOverTitle(l10n), isPresented:", "Button(WikiPlanCopy.cancel(l10n), role: .cancel) { startingOver = nil }",
+                                "Button(WikiPlanCopy.startOverGo(l10n)) { Task { _ = await redraft(wiki, nil, failure: WikiCopy.planRedraftFailed(l10n)) } }",
+                                "Text(startingOver.map({ WikiPlanCopy.startOverText($0, l10n: l10n) }) ?? \"\")"], "the native Start over confirmation")
         // The empty page: what a plan is, Draft plan, and where and how long it runs — the System model's
         // (`WIKI_PLAN_EMPTY_TEXT`, `WIKI_PLAN_EMPTY_NOTE_SERVER`, `WikiServerExecutionCopyParityTests`).
         let webEmpty = try slice(page, from: "function PlanEmpty(", to: "function PlanGateReport(")
-        assertOrder(webEmpty, ["{WIKI_PLAN_EMPTY_TITLE}", "{WIKI_PLAN_EMPTY_TEXT}", "{WIKI_PLAN_DRAFT}", "{WIKI_PLAN_EMPTY_NOTE_SERVER}"],
+        assertOrder(webEmpty, ["{currentTranslator().t('wiki.planEmptyTitle')}", "{currentTranslator().t('wiki.planEmptyText')}", "{currentTranslator().t('wiki.planDraft')}", "{currentTranslator().t('wiki.planEmptyNoteServer')}"],
                     "the web's empty plan")
         let nativeEmpty = try slice(nativePage, from: "private var empty: some View {", to: "private func docRow(")
-        assertOrder(nativeEmpty, ["Text(WikiPlanCopy.emptyTitle)", "Text(WikiPlanCopy.emptyText)", "Text(WikiPlanCopy.draft)",
-                                  "Text(WikiPlanCopy.emptyNoteServer)"],
+        assertOrder(nativeEmpty, ["Text(WikiPlanCopy.emptyTitle(l10n))", "Text(WikiPlanCopy.emptyText(l10n))", "Text(WikiPlanCopy.draft(l10n))",
+                                  "Text(WikiPlanCopy.emptyNoteServer(l10n))"],
                     "the native empty plan")
     }
 
@@ -798,10 +812,10 @@ final class WikiPlanCopyParityTests: XCTestCase {
     func testTheCardsAreTheWebsInTheirOrder() throws {
         let page = try web(Self.page)
         let webJob = try slice(page, from: "function PlanJobCard(", to: "function PlanEmpty(")
-        assertOrder(webJob, ["<b>{card.title}</b>", "{card.text}", "{link.label}", "{WIKI_PLAN_WRITING_NOW} <b>{card.progress.now}</b>"], "the web job card")
+        assertOrder(webJob, ["<b>{card.title}</b>", "{card.text}", "{link.label}", "{currentTranslator().t('wiki.planWritingNow')} <b>{card.progress.now}</b>"], "the web job card")
         let view = try native("Views/WikiPlanView.swift")
         let nativeJob = try slice(view, from: "struct WikiPlanJobCardView: View {", to: "struct WikiPlanGateView: View {")
-        assertOrder(nativeJob, ["Text(card.title)", "Text(card.text)", "Button(link.label)", "Text(WikiPlanCopy.writingNow)"], "the native job card")
+        assertOrder(nativeJob, ["Text(card.title)", "Text(card.text)", "Button(link.label)", "Text(WikiPlanCopy.writingNow(l10n))"], "the native job card")
 
         let webGate = try slice(page, from: "function PlanGateReport(", to: "function PlanChanges(")
         assertOrder(webGate, ["<b>{gate.title}</b>", "{gate.line}", "{row.title}", "{row.text}", "<span className=\"at\">{ref.where}</span>",
@@ -811,21 +825,21 @@ final class WikiPlanCopyParityTests: XCTestCase {
         assertSays(webGate, "{at === refsAt && gate.refs.length > 0 && (", in: Self.page)
         let nativeGate = try slice(view, from: "struct WikiPlanGateView: View {", to: "struct WikiPlanChangeCard: View {")
         assertOrder(nativeGate, ["Label(gate.title", "Text(([gate.line]", "Text(row.title)", "Text(row.text)", "Text(ref.where_)",
-                                 "WikiArticleCopy.showMore(gate.refs.count - shown.count)"], "the native gate report")
+                                 "WikiArticleCopy.showMore(gate.refs.count - shown.count, l10n: l10n)"], "the native gate report")
         assertSays(nativeGate, "gate.rows.firstIndex { $0.check == .references }", in: "WikiPlanView.swift")
         assertSays(nativeGate, "ForEach(Array(gate.rows.enumerated()), id: \\.offset) { at, row in", in: "WikiPlanView.swift")
         assertSays(nativeGate, "if at == refsAt && !gate.refs.isEmpty { refs }", in: "WikiPlanView.swift")
 
         let webChange = try slice(page, from: "function PlanChangeCard(", to: "function PlanDocuments(")
-        assertOrder(webChange, ["{WIKI_PLAN_OP_LABELS[change.op]}", "{change.title}", "{WIKI_PLAN_WHY}", "{WIKI_PLAN_CHANGE}", "{WIKI_PLAN_SOURCES}",
-                                "{WIKI_PLAN_FROM}", "{WIKI_PLAN_CHECK}", "{WIKI_PLAN_ACCEPT}", "{WIKI_PLAN_EDIT}", "{WIKI_PLAN_REJECT}",
+        assertOrder(webChange, ["{wikiPlanOpLabel(change.op)}", "{change.title}", "{currentTranslator().t('wiki.planWhy')}", "{currentTranslator().t('wiki.planChange')}", "{currentTranslator().t('wiki.planSources')}",
+                                "{currentTranslator().t('wiki.planFrom')}", "{currentTranslator().t('wiki.planCheck')}", "{currentTranslator().t('wiki.planAccept')}", "{currentTranslator().t('wiki.planEdit')}", "{currentTranslator().t('wiki.planReject')}",
                                 "{wikiPlanAcceptNote(plan, change.op)}"], "the web change card")
         let nativeChange = try slice(view, from: "struct WikiPlanChangeCard: View {", to: "private func field<Content: View>")
         assertSays(nativeChange, "ForEach(WikiPlanLogic.ChangePart.allCases, id: \\.self) { part in", in: "WikiPlanView.swift")
-        assertOrder(nativeChange, ["case .head:", "Text(change.op.label)", "case .title:", "Text(change.title)", "case .why:", "field(WikiPlanCopy.why)",
-                                   "case .change:", "field(WikiPlanCopy.change)", "case .sources:", "field(WikiPlanCopy.sources)", "case .from:",
-                                   "field(WikiPlanCopy.from)", "case .check:", "field(WikiPlanCopy.check)", "case .actions:", "Text(WikiPlanCopy.accept)",
-                                   "Text(WikiPlanCopy.edit)", "Text(WikiPlanCopy.reject)", "Text(acceptNote)"], "the native change card")
+        assertOrder(nativeChange, ["case .head:", "Text(change.op.label(l10n))", "case .title:", "Text(change.title)", "case .why:", "field(WikiPlanCopy.why(l10n))",
+                                   "case .change:", "field(WikiPlanCopy.change(l10n))", "case .sources:", "field(WikiPlanCopy.sources(l10n))", "case .from:",
+                                   "field(WikiPlanCopy.from(l10n))", "case .check:", "field(WikiPlanCopy.check(l10n))", "case .actions:", "Text(WikiPlanCopy.accept(l10n))",
+                                   "Text(WikiPlanCopy.edit(l10n))", "Text(WikiPlanCopy.reject(l10n))", "Text(acceptNote)"], "the native change card")
     }
 
     /// A plan document's page and a section's page, and the Redraft and Edit sheets.
@@ -835,43 +849,43 @@ final class WikiPlanCopyParityTests: XCTestCase {
         assertOrder(webDoc, ["<PlanSubCrumb", "<h1 className=\"t-title\">", "<div className=\"wk-pl-meta\">", "<PlanDocFields",
                              "<div className=\"wk-pl-secs phone\">"], "the web plan document page")
         let webFields = try slice(page, from: "function PlanDocFields(", to: "function PlanSections(")
-        assertOrder(webFields, ["{WIKI_PLAN_QUESTION}", "{WIKI_PLAN_WRITTEN_FOR}", "{WIKI_PLAN_COVERS}", "{WIKI_PLAN_NOT_COVERED}", "{WIKI_PLAN_LENGTH}",
-                                "{WIKI_PLAN_PROTECTED}", "{WIKI_PLAN_DRAWS_ON}"], "the web document fields")
+        assertOrder(webFields, ["{currentTranslator().t('wiki.docQuestion')}", "{currentTranslator().t('wiki.docWrittenFor')}", "{currentTranslator().t('wiki.docCovers')}", "{currentTranslator().t('wiki.docNotCovered')}", "{currentTranslator().t('wiki.planLength')}",
+                                "{currentTranslator().t('wiki.planProtected')}", "{currentTranslator().t('wiki.planDrawsOn')}"], "the web document fields")
         let webSection = try slice(page, from: "function WikiPlanSectionPage(", to: "function PlanRedraftModal(")
-        assertOrder(webSection, ["<PlanSubCrumb", "<h1 className=\"t-title\">", "wikiPlanSectionMeta(shown, section)", "{WIKI_PLAN_COVERS}", "<PlanSources"],
+        assertOrder(webSection, ["<PlanSubCrumb", "<h1 className=\"t-title\">", "wikiPlanSectionMeta(shown, section)", "{currentTranslator().t('wiki.docCovers')}", "<PlanSources"],
                     "the web plan section page")
         let webSources = try slice(page, from: "function PlanSources(", to: "function PlanSubCrumb(")
-        assertOrder(webSources, ["{WIKI_PLAN_SOURCE_DOCS}", "{WIKI_PLAN_SOURCE_CODE}", "{WIKI_PLAN_SOURCE_CONTRACTS}", "WIKI_PLAN_SOURCE_SESSIONS_SHORT",
-                                 "{WIKI_PLAN_SESSION_PROJECTS}", "{WIKI_PLAN_SESSION_TIME}", "{WIKI_PLAN_SESSION_KEYWORDS}", "{WIKI_PLAN_SESSION_ANCHORS}",
-                                 "{WIKI_PLAN_SESSION_KINDS}", "{WIKI_PLAN_SESSION_TOPICS}", "{WIKI_PLAN_SESSION_EVIDENCE}"], "the web section sources")
+        assertOrder(webSources, ["{currentTranslator().t('wiki.planSourceDocs')}", "{currentTranslator().t('wiki.planSourceCode')}", "{currentTranslator().t('wiki.planSourceContracts')}", "t('wiki.planSourceSessionsShort')",
+                                 "{currentTranslator().t('wiki.planSessionProjects')}", "{currentTranslator().t('wiki.planSessionTime')}", "{currentTranslator().t('wiki.planSessionKeywords')}", "{currentTranslator().t('wiki.planSessionAnchors')}",
+                                 "{currentTranslator().t('wiki.planSessionKinds')}", "{currentTranslator().t('wiki.planSessionTopics')}", "{currentTranslator().t('wiki.planSessionEvidence')}"], "the web section sources")
 
         let view = try native("Views/WikiPlanView.swift")
         let nativeDoc = try slice(view, from: "struct WikiPlanDocPage: View {", to: "struct WikiPlanSectionPage: View {")
         assertSays(nativeDoc, "ForEach(WikiPlanLogic.DocSection.allCases, id: \\.self) { section in", in: "WikiPlanView.swift")
-        assertOrder(nativeDoc, ["case .crumb:", "case .title:", "case .meta:", "case .fields:", "field(WikiPlanCopy.question)",
-                                "field(WikiPlanCopy.writtenFor)", "field(WikiPlanCopy.covers)", "field(WikiPlanCopy.notCovered)",
-                                "field(WikiPlanCopy.length)", "field(WikiPlanCopy.protected)", "field(WikiPlanCopy.drawsOn)", "case .sections:"],
+        assertOrder(nativeDoc, ["case .crumb:", "case .title:", "case .meta:", "case .fields:", "field(WikiPlanCopy.question(l10n))",
+                                "field(WikiPlanCopy.writtenFor(l10n))", "field(WikiPlanCopy.covers(l10n))", "field(WikiPlanCopy.notCovered(l10n))",
+                                "field(WikiPlanCopy.length(l10n))", "field(WikiPlanCopy.protected(l10n))", "field(WikiPlanCopy.drawsOn(l10n))", "case .sections:"],
                     "the native plan document page")
         let nativeSection = try slice(view, from: "struct WikiPlanSectionPage: View {", to: "struct WikiPlanRedraftSheet: View {")
         assertSays(nativeSection, "ForEach(WikiPlanLogic.SectionSection.allCases, id: \\.self) { part in", in: "WikiPlanView.swift")
-        assertOrder(nativeSection, ["case .crumb:", "case .title:", "case .meta:", "WikiPlanLogic.sectionMeta(shown, section: section)", "case .covers:",
-                                    "Section(WikiPlanCopy.covers)", "case .sources:", "Section(WikiPlanCopy.sourceDocs)", "Section(WikiPlanCopy.sourceCode)",
-                                    "Section(WikiPlanCopy.sourceContracts)", "Section(WikiPlanCopy.sourceSessions)",
-                                    "condition(WikiPlanCopy.sessionProjects)", "condition(WikiPlanCopy.sessionTime)",
-                                    "condition(WikiPlanCopy.sessionKeywords)", "condition(WikiPlanCopy.sessionAnchors)",
-                                    "condition(WikiPlanCopy.sessionKinds)", "condition(WikiPlanCopy.sessionTopics)",
-                                    "condition(WikiPlanCopy.sessionEvidence)"], "the native plan section page")
+        assertOrder(nativeSection, ["case .crumb:", "case .title:", "case .meta:", "WikiPlanLogic.sectionMeta(shown, section: section, l10n: l10n)", "case .covers:",
+                                    "Section(WikiPlanCopy.covers(l10n))", "case .sources:", "Section(WikiPlanCopy.sourceDocs(l10n))", "Section(WikiPlanCopy.sourceCode(l10n))",
+                                    "Section(WikiPlanCopy.sourceContracts(l10n))", "Section(WikiPlanCopy.sourceSessions(l10n))",
+                                    "condition(WikiPlanCopy.sessionProjects(l10n))", "condition(WikiPlanCopy.sessionTime(l10n))",
+                                    "condition(WikiPlanCopy.sessionKeywords(l10n))", "condition(WikiPlanCopy.sessionAnchors(l10n))",
+                                    "condition(WikiPlanCopy.sessionKinds(l10n))", "condition(WikiPlanCopy.sessionTopics(l10n))",
+                                    "condition(WikiPlanCopy.sessionEvidence(l10n))"], "the native plan section page")
 
         // Redraft…: the note, the owner's words, the protected documents kept, Cancel and Redraft.
         let webRedraft = try slice(page, from: "function PlanRedraftModal(", to: "const KIND_OPTIONS")
-        for literal in ["{WIKI_PLAN_REDRAFT_GO}", "{wikiPlanRedraftNote(newest ?", "placeholder={WIKI_PLAN_REDRAFT_PLACEHOLDER}",
-                        "{wikiPlanProtectedKept(protectedDocs)}", "{WIKI_PLAN_REDRAFT_TITLE}",
+        for literal in ["{currentTranslator().t('wiki.planRedraftGo')}", "{wikiPlanRedraftNote(newest ?", "placeholder={currentTranslator().t('wiki.planRedraftPlaceholder')}",
+                        "{wikiPlanProtectedKept(protectedDocs)}", "{currentTranslator().t('wiki.planRedraftTitle')}",
                         "useState(() => wikiPlanRedraftWords(plan))", "disabled={!wikiPlanRedraftReady(plan, words)}"] {
             assertSays(webRedraft, literal, in: Self.page)
         }
         let nativeRedraft = try slice(view, from: "struct WikiPlanRedraftSheet: View {", to: "struct WikiPlanEditSheet: View {")
-        for literal in ["TextEditor(text: $words)", "Text(WikiPlanCopy.redraftPlaceholder)", "Text(WikiPlanCopy.protectedKept(protectedDocs))",
-                        ".navigationTitle(WikiPlanCopy.redraftTitle)", "Button(WikiPlanCopy.cancel)", "Button(WikiPlanCopy.redraftGo)",
+        for literal in ["TextEditor(text: $words)", "Text(WikiPlanCopy.redraftPlaceholder(l10n))", "Text(WikiPlanCopy.protectedKept(protectedDocs, l10n: l10n))",
+                        ".navigationTitle(WikiPlanCopy.redraftTitle(l10n))", "Button(WikiPlanCopy.cancel(l10n))", "Button(WikiPlanCopy.redraftGo(l10n))",
                         "_words = State(initialValue: WikiPlanLogic.redraftWords(state))",
                         ".disabled(sending || !WikiPlanLogic.redraftReady(state, words: words))"] {
             assertSays(nativeRedraft, literal, in: "WikiPlanView.swift")
@@ -881,13 +895,13 @@ final class WikiPlanCopyParityTests: XCTestCase {
         assertSays(screens, "WikiPlanCopy.redraftNote(from: newest.map", in: "WikiDocScreens.swift")
         // Edit: title, question, length, protected, the sections with Add section, and Save draft.
         let webEdit = try slice(page, from: "function PlanEditDrawer(", to: "function PlanSectionEditModal(")
-        assertOrder(webEdit, ["{WIKI_PLAN_EDIT_TITLE_FIELD}", "{WIKI_PLAN_QUESTION}", "{WIKI_PLAN_LENGTH}", "{WIKI_PLAN_PROTECTED}", "{WIKI_PLAN_SECTIONS}",
-                              "{WIKI_PLAN_ADD_SECTION}"], "the web edit drawer")
+        assertOrder(webEdit, ["{currentTranslator().t('wiki.planEditTitleField')}", "{currentTranslator().t('wiki.docQuestion')}", "{currentTranslator().t('wiki.planLength')}", "{currentTranslator().t('wiki.planProtected')}", "{currentTranslator().t('wiki.planSections')}",
+                              "{currentTranslator().t('wiki.planAddSection')}"], "the web edit drawer")
         assertSays(webEdit, "wikiPlanDocEdit(doc.stored!, form)", in: Self.page)
         let nativeEdit = try slice(view, from: "struct WikiPlanEditSheet: View {", to: "struct WikiPlanSectionEditSheet: View {")
-        assertOrder(nativeEdit, ["LabeledContent(WikiPlanCopy.editTitleField)", "Text(WikiPlanCopy.question)", "Text(WikiPlanCopy.length)",
-                                 "Text(WikiPlanCopy.protected)", "Label(WikiPlanCopy.addSection", "Text(WikiPlanCopy.sections)",
-                                 "Text(WikiPlanCopy.saveNote(nextVersion))", "Button(WikiPlanCopy.saveDraft)"], "the native edit sheet")
+        assertOrder(nativeEdit, ["LabeledContent(WikiPlanCopy.editTitleField(l10n))", "Text(WikiPlanCopy.question(l10n))", "Text(WikiPlanCopy.length(l10n))",
+                                 "Text(WikiPlanCopy.protected(l10n))", "Label(WikiPlanCopy.addSection(l10n)", "Text(WikiPlanCopy.sections(l10n))",
+                                 "Text(WikiPlanCopy.saveNote(nextVersion, l10n: l10n))", "Button(WikiPlanCopy.saveDraft(l10n))"], "the native edit sheet")
         assertSays(nativeEdit, "WikiPlanLogic.docEdit(stored, form: form)", in: "WikiPlanView.swift")
     }
 

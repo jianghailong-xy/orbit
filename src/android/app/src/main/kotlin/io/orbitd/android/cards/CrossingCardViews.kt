@@ -30,6 +30,10 @@ import io.orbitd.android.core.cards.text
 import io.orbitd.android.management.LocalTranslation
 import io.orbitd.android.projects.CrossingBatch
 import io.orbitd.android.projects.CrossingCards
+import io.orbitd.android.projects.CrossingCardsWords
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.projects.CrossingReceipt
 import io.orbitd.android.projects.ProjectCrossings
 import io.orbitd.android.translation.CardTranslationFoot
@@ -43,6 +47,8 @@ import io.orbitd.android.ui.LocalOrbitColors
  */
 @Composable
 fun CrossingCardView(asked: CrossingBatch, state: CrossingCardStore.State, onDecide: (Boolean) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val cards = CrossingCardsWords(l10n)
     // Each crossing's title and reason in the owner's language (Settings › Translation), the whole card flipped to the agent's
     // words by one foot; the answer goes by the rows' ids, which a translation does not change.
     var showOriginal by rememberSaveable(asked.id) { mutableStateOf(false) }
@@ -63,25 +69,25 @@ fun CrossingCardView(asked: CrossingBatch, state: CrossingCardStore.State, onDec
                 Box(Modifier.size(22.dp).background(tone.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_swap), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = tone)
                 }
-                Text(CrossingCards.title(batch), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                Text(cards.title(batch), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(CrossingCards.waitingLine(batch), Modifier.background(tone.copy(alpha = 0.16f), RoundedCornerShape(50))
+                Text(cards.waitingLine(batch), Modifier.background(tone.copy(alpha = 0.16f), RoundedCornerShape(50))
                     .padding(horizontal = 8.dp, vertical = 2.dp).testTag("${batch.id}:badge"),
                     style = MaterialTheme.typography.labelSmall, color = tone, maxLines = 1)
             }
             CrossingDetails(batch, state, all, { all = true }, translated.any { it != null }, showOriginal, { showOriginal = !showOriginal })
-            if (refused > 0) Text(CrossingCards.notRecorded(refused), Modifier.testTag("${batch.id}:not-recorded"),
+            if (refused > 0) Text(cards.notRecorded(refused), Modifier.testTag("${batch.id}:not-recorded"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             state.batchRefusals[batch.id]?.let { BatchRefusal(it, "${batch.id}:refused") }
             HorizontalDivider(color = tone.copy(alpha = 0.28f))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { onDecide(true) }, enabled = !sending,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("${batch.id}:approve")) {
-                    Text(CrossingCards.approveLabel(batch))
+                    Text(cards.approveLabel(batch))
                 }
                 OutlinedButton(onClick = { onDecide(false) }, enabled = !sending,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("${batch.id}:refuse")) {
-                    Text(CrossingCards.refuseLabel(batch))
+                    Text(cards.refuseLabel(batch))
                 }
             }
         }
@@ -91,30 +97,30 @@ fun CrossingCardView(asked: CrossingBatch, state: CrossingCardStore.State, onDec
     var expanded by rememberSaveable(batch.id) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val line = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-    val receipt = state.receipt(batch)
+    val receipt = state.receipt(batch, l10n)
     Column(Modifier.fillMaxWidth().testTag(batch.id)
         .background(MaterialTheme.colorScheme.surfaceVariant, shape).border(1.dp, line, shape).clip(shape)) {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .semantics { stateDescription = l10n.t(if (expanded) Sessions.trayExpanded else Sessions.trayCollapsed) }
             .testTag("${batch.id}:preview").padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.size(22.dp).background(secondary.copy(alpha = 0.16f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
                     Icon(painterResource(R.drawable.ic_swap), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = secondary)
                 }
-                Text(CrossingCards.title(batch), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
+                Text(cards.title(batch), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(CrossingCards.badge(batch), Modifier.background(secondary.copy(alpha = 0.14f), RoundedCornerShape(50))
+                Text(cards.badge(batch), Modifier.background(secondary.copy(alpha = 0.14f), RoundedCornerShape(50))
                     .padding(horizontal = 8.dp, vertical = 2.dp).testTag("${batch.id}:badge"),
                     style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
             }
-            Text(CrossingCards.summary(batch), Modifier.testTag("${batch.id}:summary"), style = MaterialTheme.typography.bodySmall,
+            Text(cards.summary(batch), Modifier.testTag("${batch.id}:summary"), style = MaterialTheme.typography.bodySmall,
                 color = secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
             receipt?.let { ReceiptLine(it, Modifier.testTag("${batch.id}:receipt")) }
             if (!expanded) {
                 HorizontalDivider(color = line)
                 Row(Modifier.testTag("${batch.id}:details"), verticalAlignment = Alignment.CenterVertically) {
-                    Text(CrossingCards.viewDetails, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    Text(cards.viewDetails, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary)
                     Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                 }
@@ -127,7 +133,7 @@ fun CrossingCardView(asked: CrossingBatch, state: CrossingCardStore.State, onDec
                 CrossingDetails(batch, state, all, { all = true }, translated.any { it != null }, showOriginal, { showOriginal = !showOriginal })
                 Row(Modifier.clickable(role = Role.Button) { expanded = false }.padding(vertical = 4.dp).testTag("${batch.id}:hide"),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(CrossingCards.hideDetails, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    Text(cards.hideDetails, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.primary)
                     Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp).rotate(180f), tint = MaterialTheme.colorScheme.primary)
                 }
@@ -147,16 +153,18 @@ private fun CrossingDetails(
     showOriginal: Boolean,
     onToggleOriginal: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
+    val cards = CrossingCardsWords(l10n)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val tag = batch.id
-    Text(CrossingCards.fromOrbit, style = MaterialTheme.typography.labelLarge, color = secondary)
+    Text(cards.fromOrbit, style = MaterialTheme.typography.labelLarge, color = secondary)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(buildAnnotatedString { withStyle(SpanStyle(color = secondary)) { append("From ") }; append(CrossingCards.sourceTitle(batch)) },
+        Text(buildAnnotatedString { withStyle(SpanStyle(color = secondary)) { append("${l10n.t(Sessions.messageFrom)} ") }; append(cards.sourceTitle(batch)) },
             Modifier.testTag("$tag:from"), style = MaterialTheme.typography.bodyMedium)
-        Text(buildAnnotatedString { withStyle(SpanStyle(color = secondary)) { append("To ") }; append(CrossingCards.toText(batch)) },
+        Text(buildAnnotatedString { withStyle(SpanStyle(color = secondary)) { append("${l10n.t(Projects.criteriaMoveTo)} ") }; append(cards.toText(batch)) },
             Modifier.testTag("$tag:to"), style = MaterialTheme.typography.bodyMedium)
     }
-    Text(CrossingCards.listHead(batch), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = secondary)
+    Text(cards.listHead(batch), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = secondary)
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             val shown = if (all) batch.rows else batch.rows.take(CrossingCards.shownRows)
@@ -165,7 +173,7 @@ private fun CrossingDetails(
                 CrossingRow(row, state.refusals[ProjectCrossings.doorId(row)].takeIf { ProjectCrossings.isAnswerable(row.text("state")) },
                     "$tag:row:${ProjectCrossings.doorId(row)}", CrossingCards.showsRowStates(batch))
             }
-            if (!all) CrossingCards.showMore(batch)?.let { more ->
+            if (!all) cards.showMore(batch)?.let { more ->
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(more, Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onShowAll).padding(vertical = 10.dp).testTag("$tag:more"),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
@@ -173,14 +181,14 @@ private fun CrossingDetails(
         }
     }
     val reasons = CrossingCards.reasons(batch)
-    if (reasons.isNotEmpty()) Text(CrossingCards.reasonsHead(reasons.size), Modifier.testTag("$tag:reasons-head"),
+    if (reasons.isNotEmpty()) Text(cards.reasonsHead(reasons.size), Modifier.testTag("$tag:reasons-head"),
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = secondary)
     reasons.forEach { reason ->
         Text(reason, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
     }
     // What a yes does, only while there is a yes to give.
-    if (batch.live) Text(CrossingCards.consequence(batch), Modifier.testTag("$tag:consequence"), style = MaterialTheme.typography.bodySmall, color = secondary)
+    if (batch.live) Text(cards.consequence(batch), Modifier.testTag("$tag:consequence"), style = MaterialTheme.typography.bodySmall, color = secondary)
     if (hasTranslation) CardTranslationFoot(showOriginal, onToggleOriginal)
 }
 
@@ -188,9 +196,11 @@ private fun CrossingDetails(
  * longer matched. Nothing was written, so the card still asks. */
 @Composable
 private fun BatchRefusal(refusal: ProjectCrossings.Refusal, tag: String) {
+    val l10n = LocalOrbitL10n.current
+    val cards = CrossingCardsWords(l10n)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(8.dp).testTag(tag),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(CrossingCards.refusalHead(refusal), Modifier.testTag("$tag:head"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+        Text(cards.refusalHead(refusal), Modifier.testTag("$tag:head"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.error)
         Text(refusal.message, style = MaterialTheme.typography.bodySmall)
     }
@@ -211,12 +221,14 @@ private fun ReceiptLine(receipt: CrossingReceipt, modifier: Modifier = Modifier)
 /** One crossing in the list: its subject, the criteria lines, its state once answered, and the door's refusal. */
 @Composable
 private fun CrossingRow(row: kotlinx.serialization.json.JsonObject, refusal: ProjectCrossings.Refusal?, tag: String, showState: Boolean) {
+    val l10n = LocalOrbitL10n.current
+    val cards = CrossingCardsWords(l10n)
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(CrossingCards.subject(row), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        CrossingCards.rowNotes(row, showState).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
+        cards.rowNotes(row, showState).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
         refusal?.let {
-            Text(CrossingCards.refusalHead(it), Modifier.testTag("$tag:refused"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            Text(cards.refusalHead(it), Modifier.testTag("$tag:refused"), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.error)
             Text(it.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }

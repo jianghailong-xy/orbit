@@ -55,38 +55,52 @@ public enum WorktreeBarLogic {
 
         /// The headline, with the folder kept apart so the view can set it in monospace:
         /// `lead` + `path` + `tail`. A folder nobody named is said in words instead.
-        public func headline(workDir: String?) -> (lead: String, path: String?, tail: String) {
+        public func headline(workDir: String?,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> (lead: String, path: String?, tail: String) {
             let path = workDir.flatMap { $0.isEmpty ? nil : $0 }
             switch self {
             case .notGit:
-                guard let path else { return ("⚠ This folder isn’t a git repository", nil, "") }
-                return ("⚠ ", path, " isn’t a git repository")
+                guard let path else { return (l10n.t(OrbitL10n.Sessions.consoleSharedFolderNotGitHere), nil, "") }
+                return WorktreeBarLogic.folderParts(l10n.segments(OrbitL10n.Sessions.consoleSharedFolderNotGit,
+                                                                  ["folder": .text(path)]))
             case .noBranch:
-                guard let path else { return ("⚠ No branch for this session: it edits the folder directly", nil, "") }
-                return ("⚠ No branch for this session: it edits ", path, " directly")
+                guard let path else { return (l10n.t(OrbitL10n.Sessions.consoleSharedFolderNoBranchHere), nil, "") }
+                return WorktreeBarLogic.folderParts(l10n.segments(OrbitL10n.Sessions.consoleSharedFolderNoBranch,
+                                                                  ["folder": .text(path)]))
             }
         }
 
         /// The second line: what editing the folder directly costs, or why git couldn't branch it.
-        public var detail: String {
-            switch self {
-            case .notGit:
-                return "Sessions here edit the folder directly: no branch or diff to review, and sessions"
-                    + " running at the same time can overwrite each other’s changes."
-            case .noBranch:
-                return "The folder is a git repository, but git couldn’t add a worktree for this session."
-                    + " A repository with no commits has nothing to branch from."
-            }
+        public var detail: String { detail(l10n: OrbitL10n(.en)) }
+
+        public func detail(l10n: OrbitL10n) -> String {
+            l10n.t(self == .notGit ? OrbitL10n.Sessions.consoleSharedFolderNotGitDetail
+                                   : OrbitL10n.Sessions.consoleSharedFolderNoBranchDetail)
         }
 
         /// What the ✕ is called, and what a Mac says while the pointer rests on it.
-        public var closeLabel: String {
-            self == .notGit ? "Keep it as a plain folder" : "Hide for this session"
+        public var closeLabel: String { closeLabel(l10n: OrbitL10n(.en)) }
+
+        public func closeLabel(l10n: OrbitL10n) -> String {
+            l10n.t(self == .notGit ? OrbitL10n.Sessions.consoleSharedFolderKeep : OrbitL10n.Sessions.consoleSharedFolderHide)
         }
 
-        public var closeHelp: String {
-            self == .notGit ? "Keep it as a plain folder: turns off worktree isolation for this workspace" : closeLabel
+        public var closeHelp: String { closeHelp(l10n: OrbitL10n(.en)) }
+
+        public func closeHelp(l10n: OrbitL10n) -> String {
+            self == .notGit ? l10n.t(OrbitL10n.Sessions.consoleSharedFolderKeepHelp) : closeLabel(l10n: l10n)
         }
+    }
+
+    /// A headline message with the folder as its one tag, split around it: what comes before, the
+    /// folder, and what comes after — whichever order the language puts them in.
+    static func folderParts(_ segments: [OrbitL10n.Segment]) -> (lead: String, path: String?, tail: String) {
+        var lead = "", path: String?, tail = ""
+        for segment in segments {
+            if case .tag = segment, path == nil { path = segment.plainText; continue }
+            if path == nil { lead += segment.plainText } else { tail += segment.plainText }
+        }
+        return (lead, path, tail)
     }
 
     /// Which notice a `shared-nogit` session shows, read off its workspace's record (web's
@@ -99,40 +113,62 @@ public enum WorktreeBarLogic {
         return workDirIsGit == true ? .noBranch : .notGit
     }
 
-    public static let initializeGit = "Initialize git…"
-    public static let initializeGitTitle = "Initialize git in this folder?"
-    public static let initializeGitConfirm = "Initialize git"
+    public static var initializeGit: String { initializeGit(l10n: OrbitL10n(.en)) }
+    public static func initializeGit(l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSharedFolderInitialize)
+    }
+    public static var initializeGitTitle: String { initializeGitTitle(l10n: OrbitL10n(.en)) }
+    public static func initializeGitTitle(l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSharedFolderConfirmTitle)
+    }
+    public static var initializeGitConfirm: String { initializeGitConfirm(l10n: OrbitL10n(.en)) }
+    public static func initializeGitConfirm(l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSharedFolderConfirm)
+    }
 
     /// Initialize git…'s confirmation in the words of web's `InitializeGitSteps`: the folder, then what
     /// the runner does to it when the workspace's next session starts. A folder nobody named is left out.
-    public static func initializeGitMessage(workDir: String?, workspaceName: String?) -> String {
-        let steps = """
-            When the next session starts in \(workspacePhrase(workspaceName)), Orbit will:
-            • run git init
-            • add a .gitignore for dependencies, build output and .env files, unless the folder has one
-            • commit the existing files as “orbit: baseline”. Nothing is pushed anywhere.
-
-            Each new session then works on its own branch, with a diff you review and merge. This session keeps editing the folder directly.
-            """
-        guard let workDir, !workDir.isEmpty else { return steps }
-        return workDir + "\n\n" + steps
+    public static func initializeGitMessage(workDir: String?, workspaceName: String?,
+                                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let name = workspaceName.flatMap { $0.isEmpty ? nil : $0 }
+        let will = name.map { l10n.t(OrbitL10n.Sessions.consoleSharedFolderWillIn, ["workspace": .text($0)]) }
+            ?? l10n.t(OrbitL10n.Sessions.consoleSharedFolderWillHere)
+        let steps = [will]
+            + [OrbitL10n.Sessions.consoleSharedFolderStepInit, OrbitL10n.Sessions.consoleSharedFolderStepIgnore,
+               OrbitL10n.Sessions.consoleSharedFolderStepCommit].map { "• " + l10n.t($0) }
+            + ["", l10n.t(OrbitL10n.Sessions.consoleSharedFolderAfter)]
+        let text = steps.joined(separator: "\n")
+        guard let workDir, !workDir.isEmpty else { return text }
+        return workDir + "\n\n" + text
     }
 
     /// What the notice's two answers say once the server has them, or that it didn't take them (web's
     /// `enableIsoMut` and `keepSharedMut`).
-    public static let gitSetupQueued = "Git will be set up when the next session starts"
-    public static let gitSetupFailed = "Couldn't turn on git setup"
-    public static func worktreeIsolationOff(workspaceName: String?) -> String {
-        "Worktree isolation is off for \(workspacePhrase(workspaceName))"
+    public static var gitSetupQueued: String { gitSetupQueued(l10n: OrbitL10n(.en)) }
+    public static func gitSetupQueued(l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSharedFolderGitQueued)
     }
-    public static let worktreeIsolationOffDetail = "Its sessions keep editing the folder directly, without this"
-        + " notice. Turn it back on in the workspace’s settings."
-    public static let worktreeIsolationOffFailed = "Couldn't turn off worktree isolation"
-    public static let worktreeIsolationOnFailed = "Couldn't turn worktree isolation back on"
-
-    /// A workspace as these sentences name it: in quotes, or "this workspace" when it has no name here.
-    private static func workspacePhrase(_ name: String?) -> String {
-        name.flatMap { $0.isEmpty ? nil : "“\($0)”" } ?? "this workspace"
+    public static var gitSetupFailed: String { gitSetupFailed(l10n: OrbitL10n(.en)) }
+    public static func gitSetupFailed(l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSharedFolderGitFailed)
+    }
+    /// A workspace in quotes, or "this workspace" when it has no name here.
+    public static func worktreeIsolationOff(workspaceName: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        workspaceName.flatMap { $0.isEmpty ? nil : $0 }
+            .map { l10n.t(OrbitL10n.Sessions.consoleSharedFolderIsolationOff, ["workspace": .text($0)]) }
+            ?? l10n.t(OrbitL10n.Sessions.consoleSharedFolderIsolationOffHere)
+    }
+    public static var worktreeIsolationOffDetail: String { worktreeIsolationOffDetail(l10n: OrbitL10n(.en)) }
+    public static func worktreeIsolationOffDetail(l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSharedFolderIsolationOffDetail)
+    }
+    public static var worktreeIsolationOffFailed: String { worktreeIsolationOffFailed(l10n: OrbitL10n(.en)) }
+    public static func worktreeIsolationOffFailed(l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSharedFolderOffFailed)
+    }
+    public static var worktreeIsolationOnFailed: String { worktreeIsolationOnFailed(l10n: OrbitL10n(.en)) }
+    public static func worktreeIsolationOnFailed(l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Sessions.consoleSharedFolderOnFailed)
     }
 
     /// The primary action offered on the bar.
@@ -203,12 +239,14 @@ public enum WorktreeBarLogic {
         public let tone: LandingPullRequestCard.Tone
     }
 
-    public static func mergePullRequestLine(_ pr: LandingPullRequestView?, target: String) -> MergePullRequestLine {
+    public static func mergePullRequestLine(_ pr: LandingPullRequestView?, target: String,
+                                            l10n: OrbitL10n = OrbitL10n(.en)) -> MergePullRequestLine {
         guard let pr else {
-            return MergePullRequestLine(label: "Pull request open", detail: pullRequestFallback(target: target),
+            return MergePullRequestLine(label: l10n.t(OrbitL10n.Sessions.consoleMergePrOpen),
+                                        detail: pullRequestFallback(target: target, l10n: l10n),
                                         url: nil, tone: .blue)
         }
-        let card = LandingPullRequestCard.make(pr, main: target)
+        let card = LandingPullRequestCard.make(pr, main: target, l10n: l10n)
         let number = card.stage == .merged ? "" : pr.number.map { " #\($0)" } ?? ""
         let right = card.right.map { " · \($0)" } ?? ""
         return MergePullRequestLine(label: card.head + number + right, detail: card.detail,
@@ -216,32 +254,36 @@ public enum WorktreeBarLogic {
     }
 
     /// The card a merge that opened a pull request reports (mirrors web's merge-result notice).
-    public static func mergePullRequestNotice(_ pr: LandingPullRequestView?, target: String) -> (headline: String, detail: String) {
-        let headline = pr?.number.map { "Opened pull request #\($0) into \(target)" } ?? "Opened a pull request into \(target)"
-        let detail = pr.map { LandingPullRequestCard.make($0, main: target).detail } ?? pullRequestFallback(target: target)
+    public static func mergePullRequestNotice(_ pr: LandingPullRequestView?, target: String,
+                                              l10n: OrbitL10n = OrbitL10n(.en)) -> (headline: String, detail: String) {
+        let headline = pr?.number.map {
+            l10n.t(OrbitL10n.Sessions.consoleOpenedPrNumber, ["number": .text(String($0)), "target": .text(target)])
+        } ?? l10n.t(OrbitL10n.Sessions.consoleOpenedPr, ["target": .text(target)])
+        let detail = pr.map { LandingPullRequestCard.make($0, main: target, l10n: l10n).detail }
+            ?? pullRequestFallback(target: target, l10n: l10n)
         return (headline, detail)
     }
 
-    private static func pullRequestFallback(target: String) -> String {
-        "\(target) requires a pull request. Orbit merges it once the branch's rules pass."
+    private static func pullRequestFallback(target: String, l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Sessions.consolePrRequired, ["target": .text(target)])
     }
 
     /// User-facing reason for the failed commit/merge state. The runner keeps raw git output in
     /// `mergeError` for conflicts and precondition failures; trim it but do not discard it, because
     /// native clients do not have web's hover-only tooltip as a fallback on iOS.
     public static func failureMessage(mergeStatus: String?, mergeError: String?,
-                                      commitStatus: String?, commitError: String?) -> String? {
+                                      commitStatus: String?, commitError: String?,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if commitStatus == "error" {
-            return trimmed(commitError) ?? "Commit failed — try again."
+            return trimmed(commitError) ?? l10n.t(OrbitL10n.Projects.worktreeCommitFailedTryAgain)
         }
         if mergeStatus == "conflict" {
-            guard let err = trimmed(mergeError) else {
-                return "Merge conflict — aborted, working tree left clean."
-            }
-            return "Merge conflict — aborted, working tree left clean.\n\(err)"
+            let aborted = l10n.t(OrbitL10n.Projects.worktreeMergeConflictAborted)
+            guard let err = trimmed(mergeError) else { return aborted }
+            return "\(aborted)\n\(err)"
         }
         if mergeStatus == "error" {
-            return trimmed(mergeError) ?? "Merge failed — try again."
+            return trimmed(mergeError) ?? l10n.t(OrbitL10n.Projects.worktreeMergeFailedTryAgain)
         }
         return nil
     }
@@ -259,7 +301,8 @@ public enum WorktreeBarLogic {
     }
 
     public static func commitFailure(commitStatus: String?, commitError: String?,
-                                     commitResultMessage: String?) -> CommitFailure? {
+                                     commitResultMessage: String?,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> CommitFailure? {
         guard commitStatus == "error" else { return nil }
         let raw = trimmed(commitError) ?? ""
         let lockBusy = raw.contains("index.lock")
@@ -267,17 +310,17 @@ public enum WorktreeBarLogic {
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty }
         let why = trimmed(commitResultMessage)
-            ?? (lockBusy ? "Another git process holds this worktree's index lock. Retry once it finishes, or hand it to the session." : nil)
+            ?? (lockBusy ? l10n.t(OrbitL10n.Projects.worktreeCommitLockBusy) : nil)
             ?? firstLine
-            ?? "Commit failed — try again."
+            ?? l10n.t(OrbitL10n.Projects.worktreeCommitFailedTryAgain)
         return CommitFailure(
-            headline: lockBusy ? "Couldn't commit — git is busy in this worktree" : "Couldn't commit",
+            headline: l10n.t(lockBusy ? OrbitL10n.Projects.worktreeCommitGitBusy : OrbitL10n.Sessions.consoleCommitFailed),
             why: why,
             gitOutput: !raw.isEmpty && raw != why ? raw : nil)
     }
 
     /// What "Resolve in session" asks the session's agent to do about a failed commit — word for word
-    /// what web sends (`resolveCommitPrompt`).
+    /// what web sends (`resolveCommitPrompt`). The agent reads it, so it stays English: pass the English `why`.
     public static func resolveCommitPrompt(branch: String, why: String) -> String {
         "The Commit button on the worktree bar could not commit this session's work. It said: \"\(why)\"\n\n"
             + "You're in this session's isolated git worktree, checked out on \(branch). Find out what stopped"
@@ -303,15 +346,17 @@ public enum WorktreeBarLogic {
     }
 
     public static func mergeConflict(mergeStatus: String?, mergeError: String?, mergeTarget: String?,
-                                     branch: String) -> MergeConflict? {
+                                     branch: String, l10n: OrbitL10n = OrbitL10n(.en)) -> MergeConflict? {
         guard mergeStatus == "conflict" else { return nil }
         let target = trimmed(mergeTarget) ?? "main"
+        let use = l10n.t(OrbitL10n.Sessions.consoleMergeConflictUse,
+                         ["action": .text(l10n.t(OrbitL10n.Common.resolveInSession))])
         return MergeConflict(
-            headline: "Merge conflict with \(target)",
-            why: "The merge was aborted and nothing changed. Use Resolve in session, or resolve it by hand:",
+            headline: l10n.t(OrbitL10n.Sessions.consoleMergeConflictWith, ["target": .text(target)]),
+            why: l10n.t(OrbitL10n.Sessions.consoleMergeConflictAborted) + " " + use,
             steps: [
-                .init(place: "In the session’s worktree", command: "git rebase \(target)"),
-                .init(place: "Then in the repo", command: "git merge --ff-only \(branch)"),
+                .init(place: l10n.t(OrbitL10n.Sessions.consoleMergeConflictInWorktree), command: "git rebase \(target)"),
+                .init(place: l10n.t(OrbitL10n.Sessions.consoleMergeConflictInRepo), command: "git merge --ff-only \(branch)"),
             ],
             gitOutput: trimmed(mergeError))
     }

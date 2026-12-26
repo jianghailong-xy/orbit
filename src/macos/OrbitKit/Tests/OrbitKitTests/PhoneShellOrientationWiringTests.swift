@@ -52,7 +52,7 @@ final class PhoneShellOrientationWiringTests: XCTestCase {
         XCTAssertTrue(page.contains("if let kept = DriveVideoKeeper.kept, kept.key == key"),
                       "a page of the same video takes the kept player")
         XCTAssertTrue(page.contains("DriveVideoKeeper.kept = (key, url, next)"), "a new player is kept")
-        XCTAssertTrue(page.contains("Button(DriveLogic.tryAgain) { DriveVideoKeeper.release(); attempt += 1 }"),
+        XCTAssertTrue(page.contains("Button(DriveLogic.tryAgain(l10n)) { DriveVideoKeeper.release(); attempt += 1 }"),
                       "Try again starts a fresh player")
     }
 }

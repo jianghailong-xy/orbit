@@ -14,6 +14,7 @@ struct WorktreeChangesColumns: View {
     var startOnAllChanges = false
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     /// The commit shown; nil is All changes.
     @State private var openCommit: String?
     @State private var openPath: String?
@@ -56,7 +57,7 @@ struct WorktreeChangesColumns: View {
                 if let active {
                     DiffFileView(console: console, file: active, wrapsLines: false).id(active.path)
                 } else {
-                    Text(shown.isEmpty ? "No changes" : "Select a file to view its diff")
+                    Text(l10n.t(shown.isEmpty ? OrbitL10n.Projects.worktreeNoChanges : OrbitL10n.Sessions.consoleDiffSelect))
                         .font(.orbitLabel).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -137,9 +138,9 @@ struct WorktreeChangesColumns: View {
                 if !wide { columns = .doubleColumn }
             })
         return List(selection: pick) {
-            Section("Changes") {
+            Section(l10n.t(OrbitL10n.Sessions.approvalMergeChanges)) {
                 HStack {
-                    Label("All changes", systemImage: "square.stack")
+                    Label(l10n.t(OrbitL10n.Projects.branchAllChanges), systemImage: "square.stack")
                     Spacer(minLength: 4)
                     Text("\(files.count)").foregroundStyle(.secondary).monospacedDigit()
                 }
@@ -157,15 +158,16 @@ struct WorktreeChangesColumns: View {
                     }
                 } header: {
                     Text(commits.count >= WorktreeBarLogic.commitsMax
-                         ? "Commits \(WorktreeBarLogic.commitsMax)+" : "Commits")
+                         ? l10n.t(OrbitL10n.Projects.branchCommitsTab, ["count": .text("\(WorktreeBarLogic.commitsMax)+")])
+                         : l10n.t(OrbitL10n.Projects.branchCommitsHeader))
                 } footer: {
                     if let based = WorktreeBarLogic.basedOn(mergeTarget: detail?.mergeTarget, baseSha: detail?.baseSha) {
-                        Text("Based on \(based)")
+                        Text(l10n.t(OrbitL10n.Projects.branchBasedOnFooter, ["base": .text(based)]))
                     }
                 }
             }
         }
-        .navigationTitle("Worktree changes")
+        .navigationTitle(l10n.t(OrbitL10n.Macos.worktreeChanges))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -181,14 +183,14 @@ struct WorktreeChangesColumns: View {
                     DiffFileRow(file: file).tag(file.path)
                 }
             } header: {
-                Text(files.count == 1 ? "1 file" : "\(files.count) files")
+                Text(WorktreeBarLogic.fileCountLabel(files.count, l10n: l10n))
             } footer: {
                 if let commit, WorktreeBarLogic.commitDiffsShowMore(commit, among: commits, worktreeDirty: worktreeDirty) {
-                    Text(WorktreeBarLogic.commitDiffsShowMoreNote)
+                    Text(WorktreeBarLogic.commitDiffsShowMoreNote(l10n: l10n))
                 }
             }
         }
-        .navigationTitle(commit.map { WorktreeBarLogic.shortSha($0.sha) } ?? "All changes")
+        .navigationTitle(commit.map { WorktreeBarLogic.shortSha($0.sha) } ?? l10n.t(OrbitL10n.Projects.branchAllChanges))
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -197,14 +199,14 @@ struct WorktreeChangesColumns: View {
     @ToolbarContentBuilder
     private func toolbar(nav: WorktreeDiff.Navigation) -> some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { if let p = nav.previous { openPath = p } } label: { Label("Previous File", systemImage: "chevron.up") }
+            Button { if let p = nav.previous { openPath = p } } label: { Label(l10n.t(OrbitL10n.Macos.previousFile), systemImage: "chevron.up") }
                 .disabled(nav.previous == nil)
                 .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-            Button { if let p = nav.next { openPath = p } } label: { Label("Next File", systemImage: "chevron.down") }
+            Button { if let p = nav.next { openPath = p } } label: { Label(l10n.t(OrbitL10n.Macos.nextFile), systemImage: "chevron.down") }
                 .disabled(nav.next == nil)
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option])
         }
-        ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+        ToolbarItem(placement: .confirmationAction) { Button(l10n.t(OrbitL10n.Common.done)) { dismiss() } }
     }
 }
 #endif

@@ -11,6 +11,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -21,6 +22,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"orbit/vm-init/internal/agent"
@@ -88,6 +90,8 @@ func homeDir() (string, error) {
 	return os.UserHomeDir()
 }
 
+var screenCapturePath = "/usr/sbin/screencapture"
+
 // screenshot runs in ctl, not in serve: macOS lets a program capture the screen by who started it, and the image grants
 // that to Tart's guest agent, which starts ctl.
 func screenshot(out, errw io.Writer) int {
@@ -103,11 +107,16 @@ func screenshot(out, errw io.Writer) int {
 	file := filepath.Join(dir, "screen.png")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/sbin/screencapture", "-x", "-t", "png", file)
-	cmd.Stderr = errw
+	cmd := exec.CommandContext(ctx, screenCapturePath, "-x", "-t", "png", file)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		if detail := strings.Join(strings.Fields(stderr.String()), " "); detail != "" {
+			err = fmt.Errorf("%w: %s", err, detail)
+		}
 		return fail(err)
 	}
+	_, _ = errw.Write(stderr.Bytes())
 	png, err := os.ReadFile(file)
 	if err == nil && len(png) > ctl.MaxScreen {
 		err = errors.New("it is over 32 MiB")

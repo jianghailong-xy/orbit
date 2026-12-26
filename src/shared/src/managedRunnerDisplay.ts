@@ -19,6 +19,12 @@ import {
   type ManagedRunnerReadState,
   type ManagedRunnerStatus,
 } from './managedRunner';
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+import type { PlainMessageKey } from './settingsIndex';
+
+/** A client passes the translator it loaded; left out, the words are English. */
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * `GET /api/auth/capabilities`, as a client reads it: managed UI only for this contract, switched on.
@@ -94,89 +100,89 @@ export interface ManagedRunnerDisplay {
   moving: boolean;
 }
 
-/** The fixed words. `managed-runner-states.fixture.json` carries the same for every state. */
-export const MANAGED_RUNNER_COPY = {
+/** The fixed words, as their catalog keys. */
+export const MANAGED_RUNNER_COPY_KEYS = {
   title: {
-    setup: 'Set up a managed runner',
-    notOffered: 'No managed runner',
-    preparing: 'Preparing your managed runner',
-    waking: 'Waking your managed runner',
-    modelUnavailable: 'Your managed runner needs a model',
-    waitingCapacity: 'Waiting for capacity',
-    available: 'Managed runner ready',
-    unresponsive: 'Managed runner not responding',
-    stopping: 'Managed runner going to sleep',
-    sleeping: 'Managed runner asleep',
-    waitingOperator: 'Waiting for an operator',
-    failed: 'Managed runner failed',
-    removing: 'Removing managed runner',
-    removed: 'Managed runner removed',
-  } satisfies Record<ManagedRunnerDisplayKind, string>,
+    setup: 'sessions.consoleManagedSetupTitle',
+    notOffered: 'sessions.consoleManagedNoneTitle',
+    preparing: 'sessions.consoleManagedPreparingTitle',
+    waking: 'sessions.consoleManagedWakingTitle',
+    modelUnavailable: 'sessions.consoleManagedNeedsModelTitle',
+    waitingCapacity: 'sessions.consoleManagedWaitingCapacity',
+    available: 'sessions.consoleManagedReadyTitle',
+    unresponsive: 'sessions.consoleManagedUnresponsiveTitle',
+    stopping: 'sessions.consoleManagedStoppingTitle',
+    sleeping: 'sessions.consoleManagedAsleepTitle',
+    waitingOperator: 'sessions.consoleManagedWaitingOperator',
+    failed: 'sessions.consoleManagedFailedTitle',
+    removing: 'sessions.consoleManagedRemovingTitle',
+    removed: 'sessions.consoleManagedRemovedTitle',
+  } satisfies Record<ManagedRunnerDisplayKind, PlainMessageKey>,
   /** Said when the server gave no reason. */
   detail: {
-    setup: 'This Orbit server can run a runner for you, so you can start sessions without setting up a machine of your own.',
-    notOffered: 'This Orbit server does not give your account a managed runner. Your own runners are unaffected.',
-    preparing: 'Orbit is setting up a runner for you. Sessions can start here once it is ready.',
-    waking: 'It is starting again. Messages sent meanwhile wait for it and run once it is up.',
-    modelUnavailable: 'None of its runtimes is signed in yet and none of your model keys runs on it, so it cannot start a session. Sign one in, or add a model key, from the Machines & models page.',
-    waitingCapacity: 'The managed environment has no room for it right now. It starts by itself when room frees up.',
-    available: 'Sessions here run on the runner Orbit manages for you.',
-    unresponsive: 'Orbit has not heard from it recently. Messages sent meanwhile wait for it.',
-    stopping: 'It was idle and is stopping. Work sent now waits, and starts it again once it has stopped.',
-    sleeping: 'It went to sleep while idle. Send a message to wake it; its workspace and files are kept.',
-    waitingOperator: 'Nothing proves its previous instance stopped, so no new one starts and its data is kept until an operator acts.',
-    failed: 'It could not be started.',
-    removing: 'It is being removed and is not recreated.',
-    removed: 'It was removed. Signing in again does not recreate it.',
-  } satisfies Record<ManagedRunnerDisplayKind, string>,
-  retry: 'Retry',
-  ensure: 'Set up',
-  signIn: 'Open Machines & models',
-  registerOwn: 'Register your own machine',
+    setup: 'sessions.consoleManagedSetupDetail',
+    notOffered: 'sessions.consoleManagedNoneDetail',
+    preparing: 'sessions.consoleManagedPreparingDetail',
+    waking: 'sessions.consoleManagedWakingDetail',
+    modelUnavailable: 'sessions.consoleManagedNeedsModelDetail',
+    waitingCapacity: 'sessions.consoleManagedWaitingCapacityDetail',
+    available: 'sessions.consoleManagedReadyDetail',
+    unresponsive: 'sessions.consoleManagedUnresponsiveDetail',
+    stopping: 'sessions.consoleManagedStoppingDetail',
+    sleeping: 'sessions.consoleManagedAsleepDetail',
+    waitingOperator: 'sessions.consoleManagedWaitingOperatorDetail',
+    failed: 'sessions.consoleManagedFailedDetail',
+    removing: 'sessions.consoleManagedRemovingDetail',
+    removed: 'sessions.consoleManagedRemovedDetail',
+  } satisfies Record<ManagedRunnerDisplayKind, PlainMessageKey>,
+  retry: 'common.retry',
+  ensure: 'sessions.consoleManagedSetUp',
+  signIn: 'sessions.consoleManagedOpenMachines',
+  registerOwn: 'sessions.managedNoticeRegisterOwn',
   /**
    * The state as a machine row's short label, in place of the heartbeat's Online/Offline: a managed
    * runner asleep is Asleep, never Offline (docs/managed-runner-existing-account-entry-design.md, D4).
    * `notOffered` has no row (D2).
    */
   short: {
-    setup: 'Set up',
-    preparing: 'Preparing',
-    waking: 'Waking up…',
-    modelUnavailable: 'Needs a model',
-    waitingCapacity: 'Waiting for capacity',
-    available: 'Ready',
-    unresponsive: 'Not responding',
-    stopping: 'Going to sleep',
-    sleeping: 'Asleep',
-    waitingOperator: 'Waiting for an operator',
-    failed: 'Failed',
-    removing: 'Removing',
-    removed: 'Removed',
-  } satisfies Record<ManagedRunnerRowKind, string>,
+    setup: 'sessions.consoleManagedSetUp',
+    preparing: 'sessions.consoleManagedPreparing',
+    waking: 'sessions.consoleManagedWaking',
+    modelUnavailable: 'sessions.consoleManagedNeedsModel',
+    waitingCapacity: 'sessions.consoleManagedWaitingCapacity',
+    available: 'sessions.consoleManagedReady',
+    unresponsive: 'sessions.consoleManagedUnresponsive',
+    stopping: 'sessions.consoleManagedStopping',
+    sleeping: 'sessions.consoleManagedAsleep',
+    waitingOperator: 'sessions.consoleManagedWaitingOperator',
+    failed: 'common.statusFailed',
+    removing: 'sessions.consoleManagedRemoving',
+    removed: 'sessions.consoleManagedRemoved',
+  } satisfies Record<ManagedRunnerRowKind, PlainMessageKey>,
   /** The machine list's entry for an account with no mapping that the server offers one (D1). */
   entry: {
-    title: 'Managed runner',
-    action: 'Set up',
+    title: 'sessions.consoleManagedEntry',
+    action: 'sessions.consoleManagedSetUp',
     /** The row's subtitle on iPhone and Android. */
-    subtitle: 'Orbit runs a runner for you on this server.',
+    subtitle: 'sessions.consoleManagedEntryDetail',
     /** The web's Set up page, beside the notice. */
-    page: 'Your own machines are not changed. Setting it up adds one machine and its workspace to this list.',
+    page: 'projects.managedSetupPageNote',
     /** On Add a machine, linking to the Set up entry. */
-    register: 'Or let Orbit run one for you',
+    register: 'projects.managedRegisterEntry',
   },
   /** Asked before Set up on an account that already has a runner or a workspace (D3). */
   confirm: {
-    title: 'Set up a managed runner?',
-    body: 'Orbit will start a runner for you on this server. Your own machines and workspaces stay as they are.',
-    cancel: 'Cancel',
-    confirm: 'Set up',
+    title: 'sessions.consoleManagedConfirm',
+    body: 'sessions.consoleManagedConfirmBody',
+    cancel: 'common.cancel',
+    confirm: 'sessions.consoleManagedSetUp',
   },
   /** Sleep is not a fault: a sending client wakes it, and nothing warns that it is offline. */
   asleep: {
     /** The machine row's detail line beside Asleep. */
-    row: 'Wakes automatically when you start a session',
+    row: 'sessions.consoleManagedAsleepRow',
     /** Above the composer of a workspace whose managed runner is asleep. */
-    composer: 'Your managed runner is asleep. Sending wakes it (about 10 s).',
+    composer: 'sessions.consoleManagedAsleepComposer',
   },
   /**
    * A managed runner's setup card while it is not up (`managedSetupState`; board
@@ -185,16 +191,29 @@ export const MANAGED_RUNNER_COPY = {
   setup: {
     /** The notice over the card, in place of the offline one. */
     notice: {
-      preparing: 'Orbit is setting up your managed runner. You can create the workspace now; your first session starts when it’s ready.',
-      asleep: 'Your managed runner is asleep. Your first message wakes it (about 10 s).',
+      preparing: 'sessions.consoleManagedNoticePreparing',
+      asleep: 'sessions.consoleManagedNoticeAsleep',
     },
     /** Under a typed folder name, which a runner that is not up cannot check. */
     folderUnchecked: {
-      preparing: 'Not checked until your managed runner is up: used if it’s there, created if not.',
-      asleep: 'Not checked while it’s asleep: used if it’s there, created if not.',
+      preparing: 'sessions.consoleManagedFolderPreparing',
+      asleep: 'sessions.consoleManagedFolderAsleep',
     },
   },
 } as const;
+
+type Words<T> = { readonly [K in keyof T]: T[K] extends string ? string : Words<T[K]> };
+
+const wordsOf = <T extends object>(keys: T, t: TranslateFn): Words<T> =>
+  Object.fromEntries(
+    Object.entries(keys).map(([name, key]) => [name, typeof key === 'string' ? t(key as PlainMessageKey) : wordsOf(key, t)]),
+  ) as Words<T>;
+
+/** MANAGED_RUNNER_COPY_KEYS in the UI language of `t`. */
+export const managedRunnerCopy = (t: TranslateFn = englishT) => wordsOf(MANAGED_RUNNER_COPY_KEYS, t);
+
+/** The same in English. `managed-runner-states.fixture.json` carries the same for every state. */
+export const MANAGED_RUNNER_COPY = managedRunnerCopy();
 
 /** Every display kind that has a machine row: all but `notOffered` (D2). */
 export type ManagedRunnerRowKind = Exclude<ManagedRunnerDisplayKind, 'notOffered'>;
@@ -243,18 +262,19 @@ export interface ManagedRunnerRow {
 export function managedRunnerRow(
   runnerId: string | null | undefined,
   status: ManagedRunnerStatus | null | undefined,
+  t: TranslateFn = englishT,
 ): ManagedRunnerRow | null {
   if (!runnerId || !status || status.runnerId !== runnerId) return null;
-  const display = managedRunnerDisplay(status);
+  const display = managedRunnerDisplay(status, t);
   if (!display || display.kind === 'notOffered') return null;
   const kind = display.kind;
   const tone = MANAGED_RUNNER_ROW_TONE[kind];
   return {
     kind,
-    label: MANAGED_RUNNER_COPY.short[kind],
+    label: t(MANAGED_RUNNER_COPY_KEYS.short[kind]),
     // A spinner only while it moves by itself (not while the environment is unavailable).
     tone: tone === 'progress' && !display.moving ? 'idle' : tone,
-    detail: kind === 'sleeping' && display.acceptsWork ? MANAGED_RUNNER_COPY.asleep.row : null,
+    detail: kind === 'sleeping' && display.acceptsWork ? t(MANAGED_RUNNER_COPY_KEYS.asleep.row) : null,
     acceptsWork: display.acceptsWork,
     asleep: (kind === 'sleeping' || kind === 'stopping') && display.acceptsWork,
   };
@@ -307,13 +327,14 @@ const STOPPED_CAUSES: ReadonlySet<string> = new Set([
  * The words under the cause of a runner restarting or failed with a next automatic try (`managedRunnerNextTry`). The
  * web draws them; OrbitKit and Android do not yet, so they are not in the fixture's shared copy.
  */
-export const MANAGED_RUNNER_NEXT_TRY_COPY = {
-  attempt: (attempt: number) => `Attempt ${attempt}`,
-  at: (time: string) => `next automatic try at ${time}`,
-  due: 'next automatic try as soon as work is waiting',
+export const managedRunnerNextTryCopy = (t: TranslateFn = englishT) => ({
+  attempt: (attempt: number) => t('projects.managedAttempt', { attempt: String(attempt) }),
+  at: (time: string) => t('projects.managedNextTryAt', { time }),
+  due: t('projects.managedNextTryDue'),
   /** Retry's label while an automatic try is scheduled anyway. */
-  retryNow: 'Retry now',
-} as const;
+  retryNow: t('sessions.transcriptRetryNow'),
+});
+export const MANAGED_RUNNER_NEXT_TRY_COPY = managedRunnerNextTryCopy();
 
 export interface ManagedRunnerNextTry {
   /** The try in a row it is on. */
@@ -373,7 +394,7 @@ function displayKind(status: ManagedRunnerStatus): ManagedRunnerDisplayKind | nu
 }
 
 /** The display for a status, or null when there is no managed UI for it. */
-export function managedRunnerDisplay(status: ManagedRunnerStatus | null | undefined): ManagedRunnerDisplay | null {
+export function managedRunnerDisplay(status: ManagedRunnerStatus | null | undefined, t: TranslateFn = englishT): ManagedRunnerDisplay | null {
   if (!status || status.enabled !== true || status.contractVersion !== MANAGED_RUNNER_CONTRACT_VERSION) return null;
   const kind = displayKind(status);
   if (!kind) return null;
@@ -385,8 +406,8 @@ export function managedRunnerDisplay(status: ManagedRunnerStatus | null | undefi
   const acceptsWork = !frozen && wakeable && (COMING_BACK.has(status.managementState) || slowRetryScheduled(status));
   return {
     kind,
-    title: MANAGED_RUNNER_COPY.title[kind],
-    detail: (kind !== 'available' && reason?.message) || resizeDetail(kind, status) || MANAGED_RUNNER_COPY.detail[kind],
+    title: t(MANAGED_RUNNER_COPY_KEYS.title[kind]),
+    detail: (kind !== 'available' && reason?.message) || resizeDetail(kind, status) || t(MANAGED_RUNNER_COPY_KEYS.detail[kind]),
     retry: status.managementState === 'FAILED' && status.actions.canRetry,
     ensure: status.managementState === 'NOT_PROVISIONED' && status.actions.canEnsure,
     signIn: reason?.code === MODEL_UNAVAILABLE && !!status.runnerId,

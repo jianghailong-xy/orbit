@@ -1,6 +1,11 @@
 package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.landing.ProjectListActiveCandidate
 import io.orbitd.android.directory.DirectorySession
 import io.orbitd.android.directory.SessionProjectGrouping
@@ -8,14 +13,19 @@ import io.orbitd.android.directory.isRunning
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 
-/** OrbitKit `ProjectAttentionSection`: the six lanes, in next-actor order. */
-enum class ProjectLane(val title: String, val note: String) {
-    ATTENTION("Needs attention", "Owner-only decisions, stale coordination, non-convergence, quiet work, or closure · reason/severity first, then oldest signal"),
-    RUNNING("Running", "Fresh work in flight · newest task activity first"),
-    READY("Ready", "Can start now, nothing running · oldest task activity first"),
-    WAITING("Waiting", "Dependency-blocked or verification-gated work remains · oldest task activity first"),
-    DEFINITION("Needs definition", "No tasks filed yet · title A–Z"),
-    COMPLETED("Completed", "Closed projects · newest task activity first · folded by default");
+/** OrbitKit `ProjectAttentionSection`: the six lanes, in next-actor order, each with the catalog keys of its title and note (the web's
+ * `SECTIONS`). [title] and [note] are the English words; [title]`(l10n)` and [note]`(l10n)` any language's. */
+enum class ProjectLane(private val titleKey: String, private val noteKey: String) {
+    ATTENTION(Projects.projectAttentionNeeds, Projects.projectAttentionNeedsNote),
+    RUNNING(Projects.projectAttentionRunning, Projects.projectAttentionRunningNote),
+    READY(Projects.projectAttentionReady, Projects.projectAttentionReadyNote),
+    WAITING(Projects.projectAttentionWaiting, Projects.projectAttentionWaitingNote),
+    DEFINITION(Projects.projectAttentionDefinition, Projects.projectAttentionDefinitionNote),
+    COMPLETED(Projects.projectAttentionCompleted, Projects.projectAttentionCompletedNote);
+    val title: String get() = title(OrbitL10n(UiLanguage.EN))
+    val note: String get() = note(OrbitL10n(UiLanguage.EN))
+    fun title(l10n: OrbitL10n) = l10n.t(titleKey)
+    fun note(l10n: OrbitL10n) = l10n.t(noteKey)
     val defaultCollapsed get() = this == COMPLETED
 }
 
@@ -58,9 +68,10 @@ object ProjectAttention {
     private const val DAY = 86_400.0
     /** The five owner items in the order a tie between them is settled — the contract's own order (§7.1 V1). */
     private val ownerItemOrder = listOf("PROMOTION_APPROVAL", "COORDINATOR_QUESTION", "ESCALATED", "FUSE_PAUSED", "LANDED_WITHOUT_CONFIRMATION")
-    const val readyToStartSays = "Needs you · ${StartProjectCopy.readyToStart}"
+    private val en = OrbitL10n(UiLanguage.EN)
+    val readyToStartSays: String get() = en.t(Projects.projectNeedsStart)
     /** The sixth, in the words the coordinator's session row and the project page say it: its coordinator asked to record it done. */
-    const val readyToCloseSays = "Needs you · ${ProjectDone.readyToClose}"
+    val readyToCloseSays: String get() = en.t(Projects.projectNeedsClose)
 
     private fun at(iso: String?): Double = ProjectTime.parse(iso)?.let { it.toEpochMilli() / 1000.0 } ?: Double.NEGATIVE_INFINITY
     private fun seconds(now: Instant) = now.toEpochMilli() / 1000.0
@@ -82,21 +93,22 @@ object ProjectAttention {
         val quiet = seconds(now) - at
         return if (quiet < DAY) null else (quiet / DAY).toInt()
     }
-    private fun elapsedDayLabel(iso: String?, now: Instant): String? {
+    /** `<` cannot be written in a catalog message, so it is put before the span's own words here (web's `elapsedDayLabel`). */
+    private fun elapsedDayLabel(iso: String?, now: Instant, l10n: OrbitL10n = en): String? {
         val at = at(iso)
         if (at == Double.NEGATIVE_INFINITY || at > seconds(now)) return null
         val days = ((seconds(now) - at) / DAY).toInt()
-        return if (days == 0) "<1d" else "${days}d"
+        return if (days == 0) "<${l10n.t(Sessions.ownerRequestSpanDays, mapOf("count" to 1))}" else l10n.t(Sessions.ownerRequestSpanDays, mapOf("count" to days))
     }
-    internal fun elapsedLabel(iso: String?, now: Instant): String? {
+    internal fun elapsedLabel(iso: String?, now: Instant, l10n: OrbitL10n = en): String? {
         val at = at(iso)
         if (at == Double.NEGATIVE_INFINITY || at > seconds(now)) return null
         val waited = seconds(now) - at
         return when {
-            waited < MINUTE -> "<1m"
-            waited < HOUR -> "${(waited / MINUTE).toInt()}m"
-            waited < DAY -> "${(waited / HOUR).toInt()}h"
-            else -> "${(waited / DAY).toInt()}d"
+            waited < MINUTE -> "<${l10n.t(Sessions.ownerRequestSpanMinutes, mapOf("count" to 1))}"
+            waited < HOUR -> l10n.t(Sessions.ownerRequestSpanMinutes, mapOf("count" to (waited / MINUTE).toInt()))
+            waited < DAY -> l10n.t(Sessions.ownerRequestSpanHours, mapOf("count" to (waited / HOUR).toInt()))
+            else -> l10n.t(Sessions.ownerRequestSpanDays, mapOf("count" to (waited / DAY).toInt()))
         }
     }
 
@@ -282,7 +294,10 @@ object ProjectAttention {
     }
 
     private fun severityRank(severity: String?) = when (severity) { "CRITICAL" -> 0; "WARNING" -> 1; "INFO" -> 2; else -> Int.MAX_VALUE }
-    private fun severityLabel(severity: String?) = when (severity) { "CRITICAL" -> "Critical"; "WARNING" -> "Warning"; "INFO" -> "Info"; else -> null }
+    private fun severityLabel(severity: String?, l10n: OrbitL10n) = when (severity) {
+        "CRITICAL" -> l10n.t(Projects.projectSeverityCritical); "WARNING" -> l10n.t(Projects.projectSeverityWarning)
+        "INFO" -> l10n.t(Projects.projectSeverityInfo); else -> null
+    }
 
     /** The visible order inside one lane. */
     fun ordered(projects: List<JsonObject>, lane: ProjectLane, now: Instant): List<JsonObject> =
@@ -320,66 +335,68 @@ object ProjectAttention {
         return ProjectLane.entries.map { it to ordered(grouped[it].orEmpty(), it, now) }
     }
 
-    private fun coordinatorLeadCopy(kind: String?) = when (kind) {
-        "INTEGRATION_CONFLICT" -> "resolving a merge conflict"
-        "INTEGRATION_CHECK_FAILED" -> "checks failed"
-        "INTEGRATION_ERROR" -> "handling an integration error"
-        "TASK_FAILED" -> "handling a failed task"
-        "DELIVERY_REVIEW" -> "reviewing a delivery"
+    /** What the coordinator is doing with the item it holds, by its kind (the web's `COORDINATOR_LEAD_COPY`). */
+    private fun coordinatorLeadCopy(kind: String?, l10n: OrbitL10n) = when (kind) {
+        "INTEGRATION_CONFLICT" -> l10n.t(Projects.projectLeadConflict)
+        "INTEGRATION_CHECK_FAILED" -> l10n.t(Projects.projectLeadCheckFailed)
+        "INTEGRATION_ERROR" -> l10n.t(Projects.projectLeadIntegrationError)
+        "TASK_FAILED" -> l10n.t(Projects.projectLeadTaskFailed)
+        "DELIVERY_REVIEW" -> l10n.t(Projects.projectLeadDeliveryReview)
         // §10.7: work not seen on its line, in the words its `need` uses (the browser's `COORDINATOR_LEAD_COPY`, settled by R29-10).
-        "LANDING_UNOBSERVED" -> "handling work not on the line yet"
+        "LANDING_UNOBSERVED" -> l10n.t(Projects.projectLeadUnobserved)
         else -> null
     }
 
     /** What the row says the owner must do, by the item's kind; a merge names the project's main branch, [main]. */
-    fun ownerItemSays(item: JsonObject, main: String = RunSettings.defaultMainBranch): String? {
+    fun ownerItemSays(item: JsonObject, main: String = RunSettings.defaultMainBranch, l10n: OrbitL10n = en): String? {
         val count = item.number("count") ?: 0
         return when (item.text("kind")) {
-            "PROMOTION_APPROVAL" -> "Needs you · Approve merge to $main"
-            "COORDINATOR_QUESTION" -> "Needs you · $count question${if (count == 1) "" else "s"} from coordinator"
-            "ESCALATED" -> "Needs you · $count escalated to you"
-            "FUSE_PAUSED" -> "Paused · coordinator stopped itself"
-            "LANDED_WITHOUT_CONFIRMATION" -> "Needs you · Landed without your confirmation"
+            "PROMOTION_APPROVAL" -> l10n.t(Projects.projectNeedsMergeApproval, mapOf("main" to main))
+            "COORDINATOR_QUESTION" -> l10n.t(Projects.projectNeedsAnswer, mapOf("count" to count))
+            "ESCALATED" -> l10n.t(Projects.projectNeedsEscalated, mapOf("count" to count))
+            "FUSE_PAUSED" -> l10n.t(Projects.projectFusePaused)
+            "LANDED_WITHOUT_CONFIRMATION" -> l10n.t(Projects.projectNeedsLandedUnconfirmed)
             else -> null
         }
     }
 
     private fun joined(vararg parts: String?) = parts.filterNotNull().joinToString(" · ")
-    private fun plural(n: Int, word: String) = "$n $word${if (n == 1) "" else "s"}"
 
     /** The chip beside the title, or null for a row that needs none (`ProjectAttention.chip(of:now:)`). */
-    fun chip(project: JsonObject, now: Instant): AttentionChip? {
+    fun chip(project: JsonObject, now: Instant, l10n: OrbitL10n = en): AttentionChip? {
         val reason = reason(project, now) ?: return null
         val attention = project.obj("attention")
+        fun blockers(n: Int) = l10n.t(Projects.projectBlockerCount, mapOf("count" to n))
         return when (reason) {
-            AttentionReason.READY_TO_START -> AttentionChip(true, joined(readyToStartSays, elapsedLabel(startRequest(project)?.text("waitingSince"), now)))
-            AttentionReason.DONE_REQUEST -> AttentionChip(true, joined(readyToCloseSays, elapsedLabel(doneRequest(project)?.text("waitingSince"), now)))
+            AttentionReason.READY_TO_START -> AttentionChip(true, joined(l10n.t(Projects.projectNeedsStart), elapsedLabel(startRequest(project)?.text("waitingSince"), now, l10n)))
+            AttentionReason.DONE_REQUEST -> AttentionChip(true, joined(l10n.t(Projects.projectNeedsClose), elapsedLabel(doneRequest(project)?.text("waitingSince"), now, l10n)))
             AttentionReason.APPROVE_MERGE_TO_MAIN, AttentionReason.COORDINATOR_QUESTION, AttentionReason.ESCALATED_TO_YOU, AttentionReason.FUSE_PAUSED,
             AttentionReason.LANDED_WITHOUT_CONFIRMATION -> {
                 val item = leadOwnerItem(project) ?: return null
                 // The row's `mainBranch` (`GET /projects`): the project's main branch, null with no repository bound.
-                val says = ownerItemSays(item, RunSettings.mainBranchName(project.text("mainBranch"))) ?: return null
-                AttentionChip(true, joined(says, elapsedLabel(item.text("oldestWaitingSince"), now)))
+                val says = ownerItemSays(item, RunSettings.mainBranchName(project.text("mainBranch")), l10n) ?: return null
+                AttentionChip(true, joined(says, elapsedLabel(item.text("oldestWaitingSince"), now, l10n)))
             }
             AttentionReason.COORDINATOR_HANDLING -> {
                 val held = attention?.obj("coordinatorItems") ?: return null
-                AttentionChip(false, joined("Coordinator", coordinatorLeadCopy(held.text("leadKind")), elapsedLabel(held.text("oldestWaitingSince"), now)))
+                AttentionChip(false, joined(l10n.t(Projects.projectCoordinator), coordinatorLeadCopy(held.text("leadKind"), l10n),
+                    elapsedLabel(held.text("oldestWaitingSince"), now, l10n)))
             }
-            AttentionReason.NEEDS_USER -> AttentionChip(true, joined("Needs you", severityLabel(attention?.text("maxSeverity")),
-                elapsedDayLabel(attention?.text("attentionSinceAt"), now), plural(attention?.number("userBlockers") ?: 0, "blocker")))
+            AttentionReason.NEEDS_USER -> AttentionChip(true, joined(l10n.t(Common.needsYou), severityLabel(attention?.text("maxSeverity"), l10n),
+                elapsedDayLabel(attention?.text("attentionSinceAt"), now, l10n), blockers(attention?.number("userBlockers") ?: 0)))
             AttentionReason.AUTO_REMEDIATION -> {
                 val user = attention?.number("userBlockers") ?: 0
-                AttentionChip(true, joined("Auto-remediation", "Coordinator-owned", severityLabel(attention?.text("maxSeverity")),
-                    elapsedDayLabel(attention?.text("attentionSinceAt"), now), plural(autoRemediationBlockers(project), "blocker"),
-                    if (user > 0) "$user need you" else null))
+                AttentionChip(true, joined(l10n.t(Projects.projectAutoRemediation), l10n.t(Projects.projectCoordinatorOwned),
+                    severityLabel(attention?.text("maxSeverity"), l10n), elapsedDayLabel(attention?.text("attentionSinceAt"), now, l10n),
+                    blockers(autoRemediationBlockers(project)), if (user > 0) l10n.t(Projects.projectNeedYou, mapOf("count" to user)) else null))
             }
             AttentionReason.READY_TO_CLOSE -> {
                 val settled = count(project, "done") + count(project, "cancelled")
                 val total = listOf("running", "ready", "blocked", "awaitingVerification").sumOf { count(project, it) } + failedTaskCount(project) + settled
-                AttentionChip(false, "$settled/$total tasks settled · project still open")
+                AttentionChip(false, l10n.t(Projects.projectSettledStillOpen, mapOf("settled" to settled, "total" to total)))
             }
-            AttentionReason.NO_ACTIVITY_RUNNING -> quietDays(project.text("lastActivityAt"), now)?.let { AttentionChip(true, "Running · no activity ${it}d") }
-            AttentionReason.NO_ACTIVITY_READY -> quietDays(project.text("lastActivityAt"), now)?.let { AttentionChip(true, "Ready · no activity ${it}d") }
+            AttentionReason.NO_ACTIVITY_RUNNING -> quietDays(project.text("lastActivityAt"), now)?.let { AttentionChip(true, l10n.t(Projects.projectQuietRunning, mapOf("days" to it))) }
+            AttentionReason.NO_ACTIVITY_READY -> quietDays(project.text("lastActivityAt"), now)?.let { AttentionChip(true, l10n.t(Projects.projectQuietReady, mapOf("days" to it))) }
         }
     }
 
@@ -404,16 +421,18 @@ object ProjectTime {
     fun parse(iso: String?): Instant? = iso?.let { runCatching { Instant.parse(it) }.getOrNull() }
     fun between(from: Instant, to: Instant): Double = (to.toEpochMilli() - from.toEpochMilli()) / 1000.0
     /** `RelativeTime.elapsed`: "42s", "5m", "3h", "2d". */
-    fun elapsed(iso: String?, now: Instant): String? {
+    fun elapsed(iso: String?, now: Instant, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? {
         val date = parse(iso) ?: return null
         val diff = maxOf(0.0, between(date, now))
-        return when {
+        return SpanWords.span(when {
             diff < 60 -> "${diff.toInt()}s"
             diff < 3_600 -> "${(diff / 60).toInt()}m"
             diff < 86_400 -> "${(diff / 3_600).toInt()}h"
             else -> "${(diff / 86_400).toInt()}d"
-        }
+        }, l10n)
     }
-    fun span(seconds: Double): String = io.orbitd.android.taskprojects.SharePanelCopy.span(seconds)
-    fun ago(iso: String?, now: Instant): String? = iso?.let { io.orbitd.android.taskprojects.SharePanelCopy.ago(it, now) }
+    fun span(seconds: Double, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        SpanWords.span(io.orbitd.android.taskprojects.SharePanelCopy.span(seconds), l10n)
+    fun ago(iso: String?, now: Instant, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        iso?.let { io.orbitd.android.taskprojects.SharePanelCopy.ago(it, now) }?.let { SpanWords.ago(it, l10n) }
 }

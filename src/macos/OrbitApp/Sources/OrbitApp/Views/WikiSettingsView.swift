@@ -36,6 +36,7 @@ struct WikiSettingsActions {
 
 /// The settings page, drawn from the space as the server kept it.
 struct WikiSettingsPage: View {
+    @Environment(\.l10n) private var l10n
     let space: WikiSpace
     /// Who is in the wiki and who can be added; nil until it has been read.
     var workspaces: WikiSpaceWorkspaces? = nil
@@ -55,9 +56,9 @@ struct WikiSettingsPage: View {
     @State private var confirmingFolder = false
 
     private var mode: WikiReviewMode { WikiModeLogic.mode(of: space.settings) }
-    private var repoCard: WikiRepoCard? { health.flatMap { WikiRepoCardLogic.card($0, now: now) } }
+    private var repoCard: WikiRepoCard? { health.flatMap { WikiRepoCardLogic.card($0, now: now, l10n: l10n) } }
     /// Run now, while the card has nothing to set right and so draws no Check again and run now.
-    private var runNow: WikiRunNow? { health.flatMap { WikiRepoCardLogic.runNow($0, now: now) } }
+    private var runNow: WikiRunNow? { health.flatMap { WikiRepoCardLogic.runNow($0, now: now, l10n: l10n) } }
     private var maintenance: WikiMaintenanceSettings { space.settings?.maintenance ?? .default }
 
     var body: some View {
@@ -78,7 +79,7 @@ struct WikiSettingsPage: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 // The space sent itself back to a mode the owner did not choose: say when and why.
-                if let fallback = WikiModeLogic.modeFallback(space.settings) {
+                if let fallback = WikiModeLogic.modeFallback(space.settings, l10n: l10n) {
                     fallbackBanner(fallback)
                         .listRowInsets(EdgeInsets())
                 }
@@ -87,7 +88,7 @@ struct WikiSettingsPage: View {
                 self.section(section)
             }
         }
-        .navigationTitle(WikiModeCopy.settingsTitle)
+        .navigationTitle(WikiModeCopy.settingsTitle(l10n))
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -101,65 +102,65 @@ struct WikiSettingsPage: View {
             Section {
                 ForEach(WikiModeLogic.modes, id: \.self) { value in modeRow(value) }
             } header: {
-                Text(section.title)
+                Text(section.title(l10n))
             } footer: {
-                (Text(WikiModeCopy.floorsLead).bold() + Text(" " + WikiModeCopy.floorsNote))
+                (Text(WikiModeCopy.floorsLead(l10n)).bold() + Text(" " + WikiModeCopy.floorsNote(l10n)))
             }
         case .workspaces:
             Section {
                 if let workspaces {
                     if workspaces.workspaces.isEmpty {
-                        Text(WikiModeCopy.workspacesEmpty).foregroundStyle(.secondary)
+                        Text(WikiModeCopy.workspacesEmpty(l10n)).foregroundStyle(.secondary)
                     }
                     ForEach(workspaces.workspaces) { row in workspaceRow(row) }
                     if !workspaces.addable.isEmpty { addWorkspaceMenu(workspaces.addable) }
                 }
             } header: {
-                Text(section.title)
+                Text(section.title(l10n))
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(WikiModeCopy.workspacesLead)
-                    Text(space.repoUrlNorm == nil ? WikiModeCopy.workspacesJoinNoRepository : WikiModeCopy.workspacesJoin)
+                    Text(WikiModeCopy.workspacesLead(l10n))
+                    Text(space.repoUrlNorm == nil ? WikiModeCopy.workspacesJoinNoRepository(l10n) : WikiModeCopy.workspacesJoin(l10n))
                 }
             }
         case .maintenance:
             Section {
                 if maintenance.enabled {
                     if let card = repoCard { repoRows(card) }
-                    LabeledContent(WikiModeCopy.status) {
+                    LabeledContent(WikiModeCopy.status(l10n)) {
                         HStack(spacing: 5) {
                             Circle().fill(.green).frame(width: 7, height: 7)
-                            Text(WikiModeCopy.on)
+                            Text(WikiModeCopy.on(l10n))
                         }
                     }
                     let place = maintenance.workspaceId.flatMap(workspaceLabel) ?? maintenance.workspaceId ?? "—"
-                    LabeledContent(WikiModeCopy.repoFrom, value: place)
+                    LabeledContent(WikiModeCopy.repoFrom(l10n), value: place)
                     if let server {
-                        LabeledContent(WikiModeCopy.model) { WikiModelValue(model: server) }
+                        LabeledContent(WikiModeCopy.model(l10n)) { WikiModelValue(model: server) }
                     }
-                    LabeledContent(WikiModeCopy.dailyLimit, value: WikiModeCopy.runsADay(maintenance.dailyRunLimit))
-                    LabeledContent(WikiModeCopy.lookback, value: WikiModeCopy.lookbackLabel(maintenance.lookbackDays))
+                    LabeledContent(WikiModeCopy.dailyLimit(l10n), value: WikiModeCopy.runsADay(maintenance.dailyRunLimit, l10n: l10n))
+                    LabeledContent(WikiModeCopy.lookback(l10n), value: WikiModeCopy.lookbackLabel(maintenance.lookbackDays, l10n: l10n))
                 } else {
-                    LabeledContent(WikiModeCopy.maintenanceName, value: WikiModeCopy.off)
-                    Button(WikiModeCopy.setUp, action: actions.setUp)
+                    LabeledContent(WikiModeCopy.maintenanceName(l10n), value: WikiModeCopy.off(l10n))
+                    Button(WikiModeCopy.setUp(l10n), action: actions.setUp)
                 }
             } header: {
-                Text(section.title)
+                Text(section.title(l10n))
             } footer: {
                 if server != nil {
                     VStack(alignment: .leading, spacing: 8) {
-                        if !maintenance.enabled { Text(WikiModeCopy.maintenanceNoteServer) }
-                        Text(WikiModeCopy.privacyNote)
+                        if !maintenance.enabled { Text(WikiModeCopy.maintenanceNoteServer(l10n)) }
+                        Text(WikiModeCopy.privacyNote(l10n))
                     }
                 } else if !maintenance.enabled {
-                    Text(WikiModeCopy.maintenanceNoteServer)
+                    Text(WikiModeCopy.maintenanceNoteServer(l10n))
                 }
             }
             if maintenance.enabled {
                 Section {
-                    Button(WikiModeCopy.maintenanceEdit + "…", action: actions.setUp)
+                    Button(WikiModeCopy.maintenanceEdit(l10n) + "…", action: actions.setUp)
                     if let runNow {
-                        Button(WikiRepoCardCopy.runNow) { actions.runNow(false) }
+                        Button(WikiRepoCardCopy.runNow(l10n)) { actions.runNow(false) }
                             .disabled(!runNow.canRun)
                         if let blocked = runNow.blocked {
                             Text(blocked)
@@ -167,16 +168,16 @@ struct WikiSettingsPage: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    Button(WikiModeCopy.turnOff, role: .destructive, action: actions.turnOff)
+                    Button(WikiModeCopy.turnOff(l10n), role: .destructive, action: actions.turnOff)
                 }
             }
         case .trash:
             Section {
-                Button(WikiModeCopy.trashOpen, role: .destructive, action: actions.moveToTrash)
+                Button(WikiModeCopy.trashOpen(l10n), role: .destructive, action: actions.moveToTrash)
             } header: {
-                Text(WikiModeLogic.SettingsSection.trash.title).foregroundStyle(.red)
+                Text(WikiModeLogic.SettingsSection.trash.title(l10n)).foregroundStyle(.red)
             } footer: {
-                Text(WikiModeCopy.trashNote)
+                Text(WikiModeCopy.trashNote(l10n))
             }
             if trashed > 0 { trashRow }
         }
@@ -196,17 +197,17 @@ struct WikiSettingsPage: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        Button(WikiRepoCardCopy.checkAndRun) { actions.runNow(false) }
+        Button(WikiRepoCardCopy.checkAndRun(l10n)) { actions.runNow(false) }
             .disabled(!card.canRun)
-        Button(WikiRepoCardCopy.changeWorkspace, action: actions.setUp)
+        Button(WikiRepoCardCopy.changeWorkspace(l10n), action: actions.setUp)
         if card.useFolder {
-            Button(WikiRepoCardCopy.useFolder) { confirmingFolder = true }
+            Button(WikiRepoCardCopy.useFolder(l10n)) { confirmingFolder = true }
                 .disabled(!card.canRun)
-                .orbitConfirmation(WikiRepoCardCopy.useFolderTitle, isPresented: $confirmingFolder) {
-                    Button(WikiRepoCardCopy.useFolder) { actions.runNow(true) }
-                    Button(WikiModeCopy.cancel, role: .cancel) {}
+                .orbitConfirmation(WikiRepoCardCopy.useFolderTitle(l10n), isPresented: $confirmingFolder) {
+                    Button(WikiRepoCardCopy.useFolder(l10n)) { actions.runNow(true) }
+                    Button(WikiModeCopy.cancel(l10n), role: .cancel) {}
                 } message: {
-                    Text(WikiRepoCardCopy.useFolderNote)
+                    Text(WikiRepoCardCopy.useFolderNote(l10n))
                 }
         }
         if let blocked = card.blocked {
@@ -230,13 +231,13 @@ struct WikiSettingsPage: View {
             Button(action: actions.openTrash) {
                 LabeledContent {
                     HStack(spacing: 6) {
-                        Text(WikiModeCopy.trashRowCount(trashed))
+                        Text(WikiModeCopy.trashRowCount(trashed, l10n: l10n))
                         Image(systemName: "chevron.forward")
                             .font(.orbitMeta.weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
                 } label: {
-                    Text(WikiModeCopy.trashPageTitle)
+                    Text(WikiModeCopy.trashPageTitle(l10n))
                 }
                 .contentShape(Rectangle())
             }
@@ -253,12 +254,12 @@ struct WikiSettingsPage: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(WikiModeCopy.modeLabel(value)).foregroundStyle(Color.primary)
+                        Text(WikiModeCopy.modeLabel(value, l10n: l10n)).foregroundStyle(Color.primary)
                         if value == WikiModeLogic.defaultMode {
-                            Text(WikiModeCopy.modeDefault).font(.orbitLabel).foregroundStyle(.secondary)
+                            Text(WikiModeCopy.modeDefault(l10n)).font(.orbitLabel).foregroundStyle(.secondary)
                         }
                     }
-                    Text(WikiModeCopy.modeNote(value))
+                    Text(WikiModeCopy.modeNote(value, l10n: l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -286,7 +287,7 @@ struct WikiSettingsPage: View {
                     Text(runner).font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 if !row.inWiki {
-                    Text(WikiModeCopy.workspaceLeftOut)
+                    Text(WikiModeCopy.workspaceLeftOut(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -299,7 +300,7 @@ struct WikiSettingsPage: View {
     /// two Texts is how a menu row gets a grey subtitle.
     private func addWorkspaceMenu(_ addable: [WikiSpaceWorkspaceRow]) -> some View {
         OrbitMenu(align: .leading, minWidth: 240) {
-            OrbitMenuSection(WikiModeCopy.addWorkspaceGroup) {
+            OrbitMenuSection(WikiModeCopy.addWorkspaceGroup(l10n)) {
                 for row in addable {
                     OrbitMenuAction(row.name, subtitle: row.runner) {
                         actions.setWorkspace(row.id, true)
@@ -307,7 +308,7 @@ struct WikiSettingsPage: View {
                 }
             }
         } label: { _ in
-            Text(WikiModeCopy.addWorkspace)
+            Text(WikiModeCopy.addWorkspace(l10n))
                 #if os(iOS)
                 // A menu in a form takes a press on its label alone: the label is the whole row, as a Button row is.
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -334,11 +335,12 @@ struct WikiSettingsPage: View {
 
 /// The System model as the settings page names it, read-only: its name over its state in its colour.
 struct WikiModelValue: View {
+    @Environment(\.l10n) private var l10n
     let model: WikiSystemModelStatus
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(WikiRunsCopy.systemModelLabel(model.model))
+            Text(WikiRunsCopy.systemModelLabel(model.model, l10n: l10n))
             WikiModelStateText(model: model).font(.orbitLabel)
         }
     }
@@ -372,6 +374,7 @@ extension WikiMaintenanceChoice {
 /// System model read-only, the daily limit and the look-back — then the answer. A sheet form: Cancel on the left, the
 /// answer on the right; it ends on where the wiki's material goes, and a refusal stays here and says why.
 struct WikiMaintenanceForm: View {
+    @Environment(\.l10n) private var l10n
     let title: String
     /// The sentence over the fields.
     let note: String
@@ -429,7 +432,7 @@ struct WikiMaintenanceForm: View {
     /// A workspace a row: a menu holds one line, so `offline` is said in it.
     private func options(_ choices: [WikiStartLogic.WorkspaceChoice]) -> some View {
         ForEach(choices) { workspace in
-            Text(WikiStartLogic.optionLabel(workspace)).tag(Optional(workspace.id))
+            Text(WikiStartLogic.optionLabel(workspace, l10n: l10n)).tag(Optional(workspace.id))
         }
     }
 
@@ -437,7 +440,7 @@ struct WikiMaintenanceForm: View {
     /// them pickable.
     private func greyed(_ choices: [WikiStartLogic.WorkspaceChoice]) -> some View {
         ForEach(choices) { workspace in
-            Text(WikiStartLogic.optionLabel(workspace))
+            Text(WikiStartLogic.optionLabel(workspace, l10n: l10n))
                 .foregroundStyle(.secondary)
                 .tag(Optional(workspace.id))
                 .selectionDisabled()
@@ -449,13 +452,13 @@ struct WikiMaintenanceForm: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker(WikiModeCopy.repoFrom, selection: Binding(get: { chosen }, set: { id in
+                    Picker(WikiModeCopy.repoFrom(l10n), selection: Binding(get: { chosen }, set: { id in
                         if let id, offeredIDs.contains(id) { choice.workspaceID = id }
                     })) {
-                        if chosen == nil { Text(WikiModeCopy.noWorkspace).tag(String?.none) }
+                        if chosen == nil { Text(WikiModeCopy.noWorkspace(l10n)).tag(String?.none) }
                         ForEach(groups) { group in
                             if let repository = group.repository, group.hasWiki {
-                                Section("\(repository) · \(WikiStartCopy.hasAWiki)") { greyed(group.choices) }
+                                Section("\(repository) · \(WikiStartCopy.hasAWiki(l10n))") { greyed(group.choices) }
                             } else if let repository = group.repository {
                                 Section(repository) { options(group.choices) }
                             } else {
@@ -476,7 +479,7 @@ struct WikiMaintenanceForm: View {
                             .font(.orbitLabel)
                             .textCase(nil)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(WikiModeCopy.repoFrom)
+                        Text(WikiModeCopy.repoFrom(l10n))
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
@@ -498,40 +501,40 @@ struct WikiMaintenanceForm: View {
                 if let server {
                     // Set by the deployment: shown, never picked, and nothing here writes a provider.
                     Section {
-                        LabeledContent(WikiModeCopy.model) { WikiModelValue(model: server) }
+                        LabeledContent(WikiModeCopy.model(l10n)) { WikiModelValue(model: server) }
                     } header: {
-                        Text(WikiModeCopy.model)
+                        Text(WikiModeCopy.model(l10n))
                     } footer: {
-                        Text(WikiModeCopy.modelNote)
+                        Text(WikiModeCopy.modelNote(l10n))
                     }
                 }
                 Section {
                     Stepper(value: $choice.dailyRunLimit, in: WikiMaintenanceSettings.dailyRunLimitRange) {
-                        Text(WikiModeCopy.runsADay(choice.dailyRunLimit))
+                        Text(WikiModeCopy.runsADay(choice.dailyRunLimit, l10n: l10n))
                     }
                 } header: {
-                    Text(WikiModeCopy.dailyLimit)
+                    Text(WikiModeCopy.dailyLimit(l10n))
                 } footer: {
-                    Text(WikiModeCopy.dailyLimitNote)
+                    Text(WikiModeCopy.dailyLimitNote(l10n))
                 }
                 Section {
-                    Picker(WikiModeCopy.lookback, selection: $choice.lookback) {
+                    Picker(WikiModeCopy.lookback(l10n), selection: $choice.lookback) {
                         ForEach(WikiModeLogic.LookbackChoice.allCases, id: \.self) { pick in
-                            Text(WikiModeCopy.lookbackLabel(WikiModeLogic.lookbackDays(pick, days: choice.lookbackDays))).tag(pick)
+                            Text(WikiModeCopy.lookbackLabel(WikiModeLogic.lookbackDays(pick, days: choice.lookbackDays), l10n: l10n)).tag(pick)
                         }
                     }
                     .pickerStyle(.menu)
                     if choice.lookback == .days {
                         Stepper(value: $choice.lookbackDays, in: 1...WikiMaintenanceSettings.lookbackDaysRange.upperBound) {
-                            Text(WikiModeCopy.lookbackLabel(choice.lookbackDays))
+                            Text(WikiModeCopy.lookbackLabel(choice.lookbackDays, l10n: l10n))
                         }
                     }
                 } header: {
-                    Text(WikiModeCopy.lookback)
+                    Text(WikiModeCopy.lookback(l10n))
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(WikiModeCopy.lookbackNote)
-                        if server != nil { Text(WikiModeCopy.privacyNote) }
+                        Text(WikiModeCopy.lookbackNote(l10n))
+                        if server != nil { Text(WikiModeCopy.privacyNote(l10n)) }
                     }
                 }
                 if let refusal {
@@ -546,7 +549,7 @@ struct WikiMaintenanceForm: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(WikiModeCopy.cancel) { dismiss() }
+                    Button(WikiModeCopy.cancel(l10n)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(submitLabel) {
@@ -576,6 +579,7 @@ struct WikiMaintenanceForm: View {
 /// section's read — the one the reader came from picked for them when its runner is up (`WikiStartLogic.opensOn`). The
 /// plan is read again after the write: turning maintenance on is what moves the card to its second step.
 struct WikiSetUpSheet: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let wiki: WikiModel
     let space: WikiSpace
@@ -584,18 +588,18 @@ struct WikiSetUpSheet: View {
         let current = space.settings?.maintenance ?? .default
         let offered = WikiStartLogic.setUpOffered(model.wikiWorkspaceChoices, members: wiki.spaceWorkspaces[space.id],
                                                   current: current.workspaceId)
-        WikiMaintenanceForm(title: WikiModeCopy.setUpTitle, note: WikiModeCopy.maintenanceNoteServer,
-                            submitLabel: current.enabled ? WikiModeCopy.save : WikiModeCopy.turnOn,
+        WikiMaintenanceForm(title: WikiModeCopy.setUpTitle(l10n), note: WikiModeCopy.maintenanceNoteServer(l10n),
+                            submitLabel: current.enabled ? WikiModeCopy.save(l10n) : WikiModeCopy.turnOn(l10n),
                             groups: [WikiStartLogic.WorkspaceGroup(repository: nil, choices: offered)],
                             opensOn: WikiStartLogic.opensOn(offered, current: current.workspaceId, from: wiki.fromWorkspaceID),
                             initial: WikiMaintenanceChoice(current), server: wiki.serverModel,
-                            workspaceNote: { _ in WikiModeCopy.repoFromNote },
+                            workspaceNote: { _ in WikiModeCopy.repoFromNote(l10n) },
                             probe: { workspaceID in await wiki.probeWorkspace(space, workspaceID: workspaceID) }) { choice in
             let answer = await wiki.updateSpace(space, WikiSpaceUpdate(maintenance: choice.maintenance))
             if answer == nil {
                 await wiki.loadPlan()
                 await wiki.loadSettingsHealth(space)
-                model.showToast(WikiCopy.settingsSaved)
+                model.showToast(WikiCopy.settingsSaved(l10n))
             }
             return answer
         }
@@ -616,6 +620,7 @@ struct WikiSetUpSheet: View {
 /// server's 409 WIKI_SPACE_EXISTS, whose message the form shows. `workspaceID` opens it on that workspace (a
 /// WIKI_CREATE card's Change settings…) when it can be picked.
 struct WikiCreateSheet: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
     let wiki: WikiModel
     var workspaceID: String? = nil
@@ -625,12 +630,12 @@ struct WikiCreateSheet: View {
     var body: some View {
         let groups = WikiStartLogic.repositoryGroups(model.wikiWorkspaceChoices, wikis: wiki.spaces.map(\.repoUrlNorm))
         let offered = WikiStartLogic.createOffered(groups)
-        WikiMaintenanceForm(title: WikiStartCopy.create, note: WikiStartCopy.createNote, submitLabel: WikiStartCopy.createAnswer,
+        WikiMaintenanceForm(title: WikiStartCopy.create(l10n), note: WikiStartCopy.createNote(l10n), submitLabel: WikiStartCopy.createAnswer(l10n),
                             groups: groups,
                             opensOn: WikiStartLogic.opensOn(offered, current: WikiStartLogic.asked(offered, workspaceId: workspaceID),
                                                             from: wiki.fromWorkspaceID),
                             initial: WikiMaintenanceChoice(.default), server: wiki.serverModel,
-                            workspaceNote: WikiStartLogic.createWorkspaceNote) { choice in
+                            workspaceNote: { WikiStartLogic.createWorkspaceNote($0, l10n: l10n) }) { choice in
             let picked = offered.first { $0.id == choice.workspaceID }
             guard let request = picked.flatMap({ WikiStartLogic.createRequest($0, maintenance: choice.maintenance) }) else { return nil }
             let refusal = await wiki.createSpace(request)
@@ -662,6 +667,7 @@ extension View {
 
 /// The screen: the space on the Wiki home, its settings page, and the Set up sheet.
 struct WikiSettingsView: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var model
 
     @State private var settingUp = false
@@ -683,21 +689,21 @@ struct WikiSettingsView: View {
                     await wiki.loadSpaceWorkspaces(space)
                 }
                 .task(id: space.id) { trashEntries = await wiki.entryCount(space) }
-                .orbitConfirmation(WikiModeCopy.trashQuestion(name(of: space, in: wiki)), isPresented: $confirmingMove) {
-                    Button(WikiModeCopy.trashConfirm, role: .destructive) { moveToTrash(space, from: wiki) }
-                    Button(WikiModeCopy.cancel, role: .cancel) {}
+                .orbitConfirmation(WikiModeCopy.trashQuestion(name(of: space, in: wiki), l10n: l10n), isPresented: $confirmingMove) {
+                    Button(WikiModeCopy.trashConfirm(l10n), role: .destructive) { moveToTrash(space, from: wiki) }
+                    Button(WikiModeCopy.cancel(l10n), role: .cancel) {}
                 } message: {
                     Text(WikiModeCopy.trashMessage(entries: trashEntries, documents: space.docs?.written ?? 0,
-                                                   repository: space.repoUrlNorm))
+                                                   repository: space.repoUrlNorm, l10n: l10n))
                 }
-                .alert(WikiModeCopy.trashFailed, isPresented: Binding(get: { moveRefusal != nil }, set: { if !$0 { moveRefusal = nil } })) {
-                    Button("OK", role: .cancel) { moveRefusal = nil }
+                .alert(WikiModeCopy.trashFailed(l10n), isPresented: Binding(get: { moveRefusal != nil }, set: { if !$0 { moveRefusal = nil } })) {
+                    Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { moveRefusal = nil }
                 } message: {
                     Text(moveRefusal ?? "")
                 }
                 .sheet(isPresented: $settingUp) { WikiSetUpSheet(wiki: wiki, space: space) }
-                .alert(WikiCopy.settingsSaveFailed, isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
-                    Button("OK", role: .cancel) { notice = nil }
+                .alert(WikiCopy.settingsSaveFailed(l10n), isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
+                    Button(l10n.t(OrbitL10n.Common.ok), role: .cancel) { notice = nil }
                 } message: {
                     Text(notice ?? "")
                 }
@@ -721,7 +727,7 @@ struct WikiSettingsView: View {
                     if let refused = await wiki.runMaintenanceNow(space, acceptFolder: acceptFolder) {
                         notice = refused
                     } else {
-                        model.showToast(WikiRepoCardCopy.runStarted)
+                        model.showToast(WikiRepoCardCopy.runStarted(l10n))
                     }
                 }
             })
@@ -733,7 +739,7 @@ struct WikiSettingsView: View {
 
     /// The page goes as soon as the wiki does, back to the one the Wiki opens now, or to its empty state.
     private func moveToTrash(_ space: WikiSpace, from wiki: WikiModel) {
-        let said = WikiModeCopy.movedToTrash(name(of: space, in: wiki))
+        let said = WikiModeCopy.movedToTrash(name(of: space, in: wiki), l10n: l10n)
         Task {
             moveRefusal = await wiki.moveSpaceToTrash(space) {
                 model.nav.pop()
@@ -747,13 +753,14 @@ struct WikiSettingsView: View {
     }
 
     private func finish(_ answer: String?) {
-        if let answer { notice = answer } else { model.showToast(WikiCopy.settingsSaved) }
+        if let answer { notice = answer } else { model.showToast(WikiCopy.settingsSaved(l10n)) }
     }
 }
 
 /// The probe's answer under the workspace picker (mock 44 ⑤): green for git, purple for a folder, amber for a folder that
 /// is not there, red for another repository's — Turn on is off then — grey when the runner could not be asked.
 struct WikiProbeAnswerView: View {
+    @Environment(\.l10n) private var l10n
     let answer: WikiRepoProbeAnswer?
     let checking: Bool
 
@@ -780,7 +787,7 @@ struct WikiProbeAnswerView: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: glyph)
             VStack(alignment: .leading, spacing: 2) {
-                Text(answer?.title ?? (checking ? WikiRepoCardCopy.probeChecking : WikiRepoCardCopy.probeFailed))
+                Text(answer?.title ?? (checking ? WikiRepoCardCopy.probeChecking(l10n) : WikiRepoCardCopy.probeFailed(l10n)))
                     .fontWeight(answer == nil ? .regular : .semibold)
                 if let note = answer?.note { Text(note) }
             }

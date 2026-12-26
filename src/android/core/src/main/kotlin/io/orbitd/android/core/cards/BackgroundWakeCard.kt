@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 import java.time.Duration
 import java.time.Instant
@@ -17,14 +20,12 @@ import java.util.Locale
 object BackgroundWakeCard {
     /** How much of a scheduled wakeup's prompt is shown before folding the rest away. */
     const val tailLines = 8
-    const val undelivered = "The session has not confirmed it received this."
-    const val rawSummary = "What the agent received"
-    // The words iOS and the web draw on the card itself, in English since bab3256a7 (`BackgroundWakeCopyParityTests`).
-    const val details = "Details"
-    const val title = "Scheduled wakeup"
-    const val meta = "Queued by a scheduled wakeup, not typed by you"
-    const val readInThisTurn = "Read in this turn"
-    const val readInThisTurnHere = "Read in this turn"
+    // The words iOS and the web draw on the card itself (`BackgroundWakeCopyParityTests`), as catalog keys.
+    const val undelivered = Sessions.messageUndelivered
+    const val rawSummary = Projects.watchWakeReceived
+    const val details = Sessions.transcriptDetails
+    const val title = Sessions.consoleHandoffWaitWakeup
+    const val meta = Projects.wakeQueuedBy
 
     fun jobs(wake: JsonObject) = wake.objects("jobs")
     fun wakeups(wake: JsonObject) = wake.objects("wakeups")
@@ -38,25 +39,22 @@ object BackgroundWakeCard {
         !queued && !note.isNullOrBlank() && words.isBlank() && !hasAttachments
 
     /** "Asked for 1h out · came due 4m ago". */
-    fun wakeupMeta(wakeup: JsonObject, now: Instant = Instant.now()): String = buildList {
-        wakeup.number("delaySeconds")?.let { add("Asked for ${duration(it.toLong())} out") }
-        wakeup.text("dueAt")?.let { relative(it, now) }?.let { add("came due $it") }
+    fun wakeupMeta(wakeup: JsonObject, now: Instant = Instant.now(), l10n: OrbitL10n = englishWords): String = buildList {
+        wakeup.number("delaySeconds")?.let { add(l10n.t(Projects.wakeAskedFor, mapOf("span" to SpanWords.span(duration(it.toLong()), l10n)))) }
+        wakeup.text("dueAt")?.let { relative(it, now) }?.let { add(l10n.t(Projects.wakeCameDue, mapOf("ago" to SpanWords.ago(it, l10n)))) }
     }.joinToString(" · ")
 
     /** How far a wake written into the running turn has got, in a steer's words (OrbitKit `SteerDelivery.state`) — null for every
      * other wake, and for one that never arrived, which [undelivered] says instead. */
-    fun steerState(steer: Boolean, delivery: String?, undelivered: Boolean): String? {
+    fun steerState(steer: Boolean, delivery: String?, undelivered: Boolean, l10n: OrbitL10n = englishWords): String? {
         if (!steer || undelivered || delivery == "failed" || delivery == "unconfirmed") return null
-        return when (delivery) {
-            "written" -> "Waiting to be read"
-            "acknowledged" -> readInThisTurn
-            "requeued" -> "Queued for next turn instead"
-            else -> "Sending…"
-        }
+        return l10n.t(when (delivery) {
+            "written" -> Sessions.trayStateWaiting
+            "acknowledged" -> Sessions.trayStateRead
+            "requeued" -> Sessions.trayStateRequeued
+            else -> Sessions.trayStateSending
+        })
     }
-
-    /** The receipt as this card says it: the delivery's own words, the confirmed one included, as iOS and the web say it (bab3256a7). */
-    fun steerReceipt(state: String?) = if (state == readInThisTurn) readInThisTurnHere else state
 
     /** "8s", "12m", "2h 5m", "3d" — a span (OrbitKit `WatchProjection.duration`). */
     fun duration(seconds: Long): String {

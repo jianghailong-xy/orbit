@@ -33,8 +33,22 @@ class LandingObservationCopyTest {
     private val b = "§1"
     private val main = "\${main}"
 
-    private fun assertDeclares(source: String, name: String, value: String) =
-        assertTrue("$name drifted: the web no longer declares it as '$value'", source.contains("export const $name = '$value';"))
+    private val en = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.EN)
+    private val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+    /** How it runs' words are the shared catalog's: the web's [source] draws `projects.[key]`, [said] is its English with [params], and a
+     * Simplified Chinese reader gets other words. */
+    private fun assertCatalog(source: String, key: String, said: String, params: Map<String, Any> = emptyMap()) {
+        assertTrue("the web no longer draws projects.$key", source.contains("'projects.$key'"))
+        assertEquals(en.t("projects.$key", params), said)
+        assertTrue("projects.$key reads the same in Simplified Chinese", zh.t("projects.$key", params) != said)
+    }
+
+    /** The web declares [name] as the English of catalog [key] (`englishT`), and this end's [value] is that English. */
+    private fun assertDeclaresKey(source: String, name: String, key: String, value: String) {
+        assertTrue("$name drifted: the web no longer declares it as englishT('$key')",
+            Regex("export const $name =\\s*englishT\\('" + Regex.escape(key) + "'\\);").containsMatchIn(source))
+        assertEquals("$name", en.t(key), value)
+    }
 
     /** [rendered] with each sentinel put back as the web's interpolation is one string or template literal of [source]. */
     private fun assertTemplate(source: String, rendered: String, vararg values: Pair<String, String>) {
@@ -45,49 +59,64 @@ class LandingObservationCopyTest {
     /** O-L1/O-L2: the Delivery row of the start card and How it runs, its two ways and what each means, why the agent's way needs a
      * main line, and the sentences that stop saying a merge into main asks the owner once the agent pushes. */
     @Test fun theDeliveryModesWordsAreTheWebs() {
-        assertDeclares(start, "RUN_DELIVERY", RunSettings.delivery)
-        assertDeclares(start, "RUN_DELIVERY_PLATFORM", RunSettings.deliveryPlatform)
-        assertDeclares(start, "RUN_DELIVERY_AGENT_PUSH", RunSettings.deliveryAgentPush)
-        assertTemplate(start, RunSettings.deliveryPlatformHint(b), b to main)
-        assertTemplate(start, RunSettings.deliveryAgentPushHint(b), b to main)
-        assertTemplate(start, RunSettings.deliveryNeedsMainLine(b), b to main)
-        assertTemplate(start, RunSettings.lineMainHintAgentPush(b), b to main)
-        assertTemplate(start, RunSettings.automaticHintAgentPush(b), b to main)
+        val branch = mapOf("main" to b)
+        // The row's own words are drawn by the two surfaces that carry the row.
+        val settings = web("components/ProjectRunSettings.tsx")
+        assertCatalog(settings, "startRunDelivery", RunSettings.delivery)
+        assertCatalog(settings, "startRunDeliveryPlatform", RunSettings.deliveryPlatform)
+        assertCatalog(settings, "startRunDeliveryAgentPush", RunSettings.deliveryAgentPush)
+        assertCatalog(start, "startRunDeliveryPlatformHint", RunSettings.deliveryPlatformHint(b), branch)
+        assertCatalog(start, "startRunDeliveryAgentPushHint", RunSettings.deliveryAgentPushHint(b), branch)
+        assertCatalog(start, "startRunDeliveryNeedsMainLine", RunSettings.deliveryNeedsMainLine(b), branch)
+        assertCatalog(start, "startRunLineMainHintAgentPush", RunSettings.lineMainHintAgentPush(b), branch)
+        assertCatalog(start, "startRunAutomaticHintAgentPush", RunSettings.automaticHintAgentPush(b), branch)
+        assertEquals(zh.t("projects.startRunDeliveryNeedsMainLine", branch), RunSettings.deliveryNeedsMainLine(b, zh))
         // docs/mocks/agent-push-delivery: the question asked before it takes over while a merge is
         // live, the Automatic sentence with no Delivery row to point at, and why the merge card asks.
-        assertTemplate(start, RunSettings.agentPushConfirmTitle(b), b to main)
-        assertTemplate(start, RunSettings.agentPushConfirmBody(b), b to main)
-        assertDeclares(start, "RUN_AGENT_PUSH_CONFIRM", RunSettings.agentPushConfirm)
-        assertTemplate(start, RunSettings.automaticHint("MAIN", b, hasDelivery = false), b to main)
+        assertCatalog(start, "startRunAgentPushConfirmTitle", RunSettings.agentPushConfirmTitle(b), branch)
+        assertCatalog(start, "startRunAgentPushConfirmBody", RunSettings.agentPushConfirmBody(b), branch)
+        assertCatalog(start, "startRunAgentPushConfirm", RunSettings.agentPushConfirm)
+        assertCatalog(start, "startRunAutomaticHintMainNoDelivery", RunSettings.automaticHint("MAIN", b, hasDelivery = false), branch)
         val card = web("components/ProjectPromotionCard.tsx")
-        assertTemplate(card, PromotionCards.askReason(b), b to main)
-        assertDeclares(card, "LET_THE_AGENT_PUSH_INSTEAD", PromotionCards.letAgentPushInstead)
+        assertTrue(card.contains("return t('projects.promoteAsksBecauseMain', { branch: main });"))
+        assertEquals(en.t("projects.promoteAsksBecauseMain", mapOf("branch" to b)), PromotionCards.askReason(b))
+        assertTrue(card.contains("export const LET_THE_AGENT_PUSH_INSTEAD = englishT('projects.promoteLetAgentPush');"))
+        assertEquals(en.t("projects.promoteLetAgentPush"), PromotionCards.letAgentPushInstead)
         // Every project is Automatic: the web says only the coordinator's half; "You decide" is this end's until its switch goes.
-        assertTemplate(start, RunSettings.automaticSaysAgentPush(b), b to main)
+        assertCatalog(start, "startRunAutomaticOnAgentPush", RunSettings.automaticSaysAgentPush(b), branch)
         // Comes to you drops the merge into main where the agent pushes, as the browser's `startComesToYou` does.
         assertTrue(start.contains("input.line === 'MAIN' && input.deliveryMode !== 'AGENT_PUSH'"))
-        assertTrue(start.contains("? [{ text: startEachMergeInto(input.main), detail: null }]"))
+        assertTrue(start.contains("? [{ text: startEachMergeInto(input.main, t), detail: null }]"))
     }
 
     /** §10.8's Accept on a card, what it says it does, and what its refusal says. */
     @Test fun acceptsWordsAreTheWebs() {
-        assertTrue(status.contains("ACCEPT: '${ExceptionCards.accept}',"))
-        assertTrue(status.contains("ACCEPT: '${ExceptionCards.actionConsequence(buildJsonObject { }, "ACCEPT")}',"))
-        assertDeclares(status, "ACCEPT_FAILED", ExceptionCards.notAccepted)
+        val row = buildJsonObject { }
+        assertTrue(status.contains("ACCEPT: 'projects.projectActionAccept',"))
+        assertTrue(status.contains("ACCEPT: 'projects.projectWhyAccept',"))
+        assertEquals(en.t("projects.projectActionAccept"), ExceptionCards.accept)
+        assertEquals(en.t("projects.projectWhyAccept"), ExceptionCards.actionConsequence(row, "ACCEPT"))
+        assertDeclaresKey(status, "ACCEPT_FAILED", "projects.projectAcceptFailed", ExceptionCards.notAccepted)
+        assertTrue("projects.projectActionAccept reads the same in Simplified Chinese", zh.t("projects.projectActionAccept") != ExceptionCards.accept)
     }
 
     /** What a card from birth is headed by, and the handling line (§4.7 H1, §10.8): the observation's own words and the rerun's, in
      * the browser's code, beside this end's output for the same handling. */
     @Test fun theCardsHeadAndHandlingLineAreTheWebs() {
-        assertDeclares(web("components/WorkspaceView.tsx"), "OWNER_ITEM_LANDED_WITHOUT_CONFIRMATION", ExceptionCards.landedTitle)
-        assertDeclares(status, "HANDLING_TAG", ExceptionCards.handlingLabel)
-        assertTrue(status.contains("<FactRow label=\"${ExceptionCards.reasonLabel}\">"))
-        assertTemplate(status, ExceptionCards.observing(b), b to "\${branch}")
-        listOf("return `\${observingLine(main)} — \${handling.state === 'RUNNING' ? 'running' : 'queued'} · asked \${ago(handling.startedAt, now)}`;",
-            "const where = handling.state === 'RUNNING' ? 'is running' : 'is queued';",
-            "return `\${rerunOf(row, handling.jobKind, main)} — generation \${handling.generation} \${where} · asked \${ago(handling.startedAt, now)}`;",
-            "return check ? `the re-check of the merge into \${main}` : 'the rerun of the landing';",
+        assertTrue(web("components/WorkspaceView.tsx").contains("LANDED_WITHOUT_CONFIRMATION: t('sessions.lineLandedUnconfirmed'),"))
+        assertEquals(ExceptionCards.landedTitle, NeedsYouLogic.kindWord("LANDED_WITHOUT_CONFIRMATION"))
+        assertDeclaresKey(status, "HANDLING_TAG", "projects.projectTagHandling", ExceptionCards.handlingLabel)
+        assertTrue(status.contains("<FactRow label={t('projects.projectFactReason')}>"))
+        assertEquals(en.t("projects.projectFactReason"), ExceptionCards.reasonLabel)
+        assertTrue(status.contains("return t('projects.projectObserving', { branch });"))
+        assertEquals(en.t("projects.projectObserving", mapOf("branch" to b)), ExceptionCards.observing(b))
+        listOf("? t('projects.projectHandlingObservingRunning', { line, ago: asked })",
+            ": t('projects.projectHandlingObservingQueued', { line, ago: asked });",
+            "? t('projects.projectHandlingRunning', args)", ": t('projects.projectHandlingQueued', args);",
+            "return check ? t('projects.projectRerunMerge', { branch: main }) : t('projects.projectRerunLanding');",
         ).forEach { assertTrue("ProjectProgressStatus.tsx no longer says $it", status.contains(it)) }
+        assertEquals("the re-check of the merge into $b", en.t("projects.projectRerunMerge", mapOf("branch" to b)))
+        assertEquals("the rerun of the landing", en.t("projects.projectRerunLanding"))
         assertTrue(web("lib/watches.ts").contains("return diff < 10 * SECOND ? 'just now' : `\${formatSpan(diff)} ago`;"))
         val now = Instant.parse("2026-10-29T03:00:00Z")
         fun handled(jobKind: String, state: String) = Json.parseToJsonElement("""{"kind":"LANDING_UNOBSERVED","handling":{"reason":"r",
@@ -102,7 +131,9 @@ class LandingObservationCopyTest {
     /** §10.9's second segment of a task row, and the lane it waits in. */
     @Test fun theTaskRowsWordsAreTheWebs() {
         val page = web("pages/ProjectsPage.tsx")
-        assertTemplate(page, ProjectPage.waitingToBeSeenOn(b, null), b to "\${branch}")
+        assertTrue(page.contains("const words = t('projects.projectWaitingToBeSeen', { branch });"))
+        assertEquals(en.t("projects.projectWaitingToBeSeen", mapOf("branch" to b)), ProjectPage.waitingToBeSeenOn(b, null))
+        assertTrue(zh.t("projects.projectWaitingToBeSeen", mapOf("branch" to b)) != ProjectPage.waitingToBeSeenOn(b, null))
         assertTrue(page.contains("return deliveredSha ? `\${words} · \${deliveredSha.slice(0, 7)}` : words;"))
         assertEquals("${ProjectPage.waitingToBeSeenOn(b, null)} · 9f1c2ab", ProjectPage.waitingToBeSeenOn(b, "9f1c2ab7e4d0b5a6c3f8e1d2a7b4c9e0f1a2b3c4"))
         assertTrue(page.contains("'QUEUED', 'RUNNING', 'CONFLICT', 'CHECK_FAILED', 'ERROR', 'FIXING', 'AWAITING_OWNER', 'AWAITING_OBSERVATION',"))
@@ -113,7 +144,8 @@ class LandingObservationCopyTest {
     @Test fun theFifthOwnerItemsWordsAreTheWebsAndItsPushTheServers() {
         val attention = web("lib/projectAttention.ts")
         val item = buildJsonObject { put("kind", "LANDED_WITHOUT_CONFIRMATION"); put("count", 1) }
-        assertTrue(attention.contains("LANDED_WITHOUT_CONFIRMATION: () => '${ProjectAttention.ownerItemSays(item)}',"))
+        assertTrue(attention.contains("LANDED_WITHOUT_CONFIRMATION: (_item, _main, t) => t('projects.projectNeedsLandedUnconfirmed'),"))
+        assertEquals(en.t("projects.projectNeedsLandedUnconfirmed"), ProjectAttention.ownerItemSays(item))
         assertTrue("a tie puts it last, after the pause", attention.contains("'FUSE_PAUSED',\n  'LANDED_WITHOUT_CONFIRMATION',\n];"))
         assertEquals(ExceptionCards.landedTitle, NeedsYouLogic.kindWord("LANDED_WITHOUT_CONFIRMATION"))
         // What the coordinator is doing with work not seen on its line: the list chip's words, and the session project row's.
@@ -124,8 +156,10 @@ class LandingObservationCopyTest {
         val chip = ProjectAttention.chip(holding, now)!!.text
         val lead = chip.removePrefix("Coordinator · ").removeSuffix(" · 18m")
         assertEquals("Coordinator · $lead · 18m", chip)
-        assertTrue(attention.contains("LANDING_UNOBSERVED: '$lead',"))
-        assertTrue(web("lib/sessionProjects.ts").contains("LANDING_UNOBSERVED: '${SessionProjectCopy.coordinatorLead("LANDING_UNOBSERVED")}',"))
+        assertTrue(attention.contains("LANDING_UNOBSERVED: 'projects.projectLeadUnobserved',"))
+        assertEquals(en.t("projects.projectLeadUnobserved"), lead)
+        assertTrue(web("lib/sessionProjects.ts").contains("LANDING_UNOBSERVED: 'sessions.projectLeadUnobserved',"))
+        assertEquals("Handling work not on the line yet", SessionProjectCopy.coordinatorLead("LANDING_UNOBSERVED"))
         // Every owner item's push slug the server sends (`OWNER_ITEM_PUSH_KINDS`) is one this build opens, and no other.
         val shared = File(root, "src/shared/src/project-progress.ts").readText()
             .substringAfter("export const OWNER_ITEM_PUSH_KINDS").substringBefore("};")

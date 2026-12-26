@@ -221,40 +221,80 @@ final class TaskRunCardCopyParityTests: XCTestCase {
         return ""
     }
 
-    func testTheReasonsAreTheSharedTables() throws {
+    /// The shared table holds catalog keys now (`TASK_STATUS_REASON_COPY`), and this end reads the
+    /// same ones.
+    func testTheReasonsAreTheSharedTablesKeys() throws {
         let table = try source("src/shared/src/taskStatusReason.ts")
-        XCTAssertTrue(table.contains("CHECK_EXITED: (exitCode: number) => `check exited ${exitCode}`"))
-        XCTAssertEqual(TaskStatusReason.checkExited(7).text, "check exited 7")
-        for (key, reason) in [("RUN_STOPPED", TaskStatusReason.runStopped), ("RUN_INTERRUPTED", .runInterrupted),
-                              ("OVER_BUDGET", .overBudget), ("RUNNER_LOST", .runnerLost), ("RUN_FAILED", .runFailed)] {
-            XCTAssertTrue(table.contains("\(key): '\(reason.text)'"), "\(key) says \(reason.text) on the web too")
+        let swift = try source("src/macos/OrbitKit/Sources/OrbitKit/App/TaskRunCard.swift")
+        for (key, catalog) in [("CHECK_EXITED", "taskReasonCheckExited"), ("RUN_STOPPED", "taskReasonRunStopped"),
+                               ("RUN_INTERRUPTED", "taskReasonRunInterrupted"), ("OVER_BUDGET", "taskReasonOverBudget"),
+                               ("RUNNER_LOST", "taskReasonRunnerLost"), ("RUN_FAILED", "taskReasonRunFailed")] {
+            XCTAssertTrue(table.contains("\(key): 'projects.\(catalog)'"), "\(key) drifted in the shared table")
+            XCTAssertTrue(swift.contains("OrbitL10n.Projects.\(catalog)"), "TaskRunCard.swift is missing projects.\(catalog)")
         }
+        XCTAssertTrue(table.contains("t(TASK_STATUS_REASON_COPY.CHECK_EXITED, { code: String(reason.exitCode) })"))
+        XCTAssertEqual(TaskStatusReason.checkExited(7).text, "check exited 7")
+        XCTAssertEqual([TaskStatusReason.runStopped, .runInterrupted, .overBudget, .runnerLost, .runFailed].map(\.text),
+                       ["run stopped", "run interrupted", "over budget", "runner lost", "run failed"])
+        let l10n = OrbitL10n(.zhHans)
+        XCTAssertEqual(TaskStatusReason.checkExited(7).text(l10n: l10n),
+                       l10n.t(OrbitL10n.Projects.taskReasonCheckExited, ["code": "7"]))
+        XCTAssertNotEqual(TaskStatusReason.runnerLost.text(l10n: l10n), TaskStatusReason.runnerLost.text)
     }
 
-    func testTheBlocksSayTheWebColumnsWords() throws {
-        // JSX wraps its text: `> Retry the task <` is the button's words.
+    /// The card's words are the web column's catalog keys.
+    func testTheBlocksSayTheWebColumnsKeys() throws {
         let panel = try source("src/web/src/components/TaskDetailPanel.tsx")
-            .replacingOccurrences(of: "> ", with: ">").replacingOccurrences(of: " <", with: "<")
-        for words in [TaskRunCardCopy.kicker, TaskRunCardCopy.reviewTheEvidence, TaskRunCardCopy.accept,
-                      TaskRunCardCopy.sendBack, TaskRunCardCopy.delivered, TaskRunCardCopy.whyItFailed,
-                      TaskRunCardCopy.output, TaskRunCardCopy.rerunTheCheck, TaskRunCardCopy.retryTheTask,
-                      TaskRunCardCopy.closeAsNotNeeded, TaskRunCardCopy.branch, TaskRunCardCopy.left,
-                      TaskRunCardCopy.landing, TaskRunCardCopy.doneMeans, TaskRunCardCopy.criteriaTextBrief,
-                      TaskRunCardCopy.runs, TaskRunCardCopy.edit] {
-            XCTAssertTrue(panel.contains(">\(words)<"), "the web column draws \(words)")
+        let swift = try source("src/macos/OrbitKit/Sources/OrbitKit/App/TaskRunCard.swift")
+        let keys = ["sessions.ownerRequestTask", "common.statusFailed", "common.needsYou", "projects.taskPillFailed",
+                    "projects.taskPillNeedsYouEvidence", "projects.taskReviewEvidence", "sessions.approvalAccept",
+                    "projects.evidenceDecisionSendBack", "projects.taskDelivered", "projects.taskEvidenceAcceptedAt",
+                    "projects.taskCheckExitedAt", "common.statusDone", "projects.taskWhyFailed", "projects.taskRound",
+                    "projects.taskRoundNone", "sessions.transcriptOutput", "projects.taskRoundNoOutput",
+                    "projects.taskLatestNote", "projects.taskUnknownAuthor", "projects.taskReadNote", "common.showLess",
+                    "projects.taskRerunCheck", "projects.taskRetry", "projects.taskCloseNotNeeded",
+                    "sessions.approvalMergeBranch", "projects.taskVsMain", "projects.taskInMain", "projects.taskAhead",
+                    "projects.taskCommitsLeft", "projects.taskMoreCommits", "sessions.projectJobLanding",
+                    "projects.taskMergedInto", "projects.taskNotLanded", "projects.taskLandsAfterAccept",
+                    "projects.taskLandsAfterDone", "projects.taskDoneMeans", "projects.taskCriteriaAndBrief",
+                    "sessions.optimizerShow", "sessions.optimizerHide", "projects.taskRuns", "projects.taskRunNumber",
+                    "projects.taskHereSuffix", "common.edit", "projects.taskActivityCount",
+                    "projects.taskActivityFiledFrom", "sessions.listUntitled"]
+        for key in keys {
+            let parts = key.split(separator: ".")
+            let swiftKey = "OrbitL10n.\(parts[0].prefix(1).uppercased() + parts[0].dropFirst()).\(parts[1])"
+            XCTAssertTrue(panel.contains("'\(key)'"), "the web column no longer draws \(key)")
+            XCTAssertTrue(swift.contains(swiftKey), "TaskRunCard.swift is missing \(swiftKey)")
         }
-        for words in ["'Failed'", "`Needs you · evidence r${latestEvidence.revision}`", "'Needs you'",
-                      "const compactMeta = compactState === 'RUNNING' ? null : (currentRun ? shortDay(currentRun.createdAt) : null);",
-                      "const sub = shortDay(s.createdAt);", "`Evidence r${latestEvidence.revision} accepted · ",
-                      "`Check exited ${newestRound.exitCode} · ", "{problem ?? `Acceptance check · exit ${round.exitCode ?? 'none'}, expected ${round.expectedExitCode}`} · {clock(round.finishedAt)}",
-                      "'It printed nothing.'", "`Latest note (${newestComment.authorName ?? 'Unknown'}, ",
-                      "'Show less' : 'Read'", "'Hide' : 'Show'", "`In ${mainBranch}`", "`${branchCommits.length} ahead`",
-                      "{branchCommits.length - 3} more", "`Merged into ${", "'Not landed'", "'After you accept'",
-                      "\"After it's done\"", "<strong>Run {sessions.length - i}</strong>", ">· this conversation<",
-                      "`Activity · ${activity.length}`", "` · Filed from ${q.data.creatorSession.title || 'Untitled session'}`",
-                      "vs {mainBranch}"] {
-            XCTAssertTrue(panel.contains(words), "the web column writes \(words)")
+        XCTAssertTrue(panel.contains("const compactMeta = compactState === 'RUNNING' ? null : (currentRun ? shortDay(currentRun.createdAt, locales) : null);"))
+        // English, unchanged.
+        XCTAssertEqual([TaskRunCardCopy.kicker, TaskRunCardCopy.reviewTheEvidence, TaskRunCardCopy.accept,
+                        TaskRunCardCopy.sendBack, TaskRunCardCopy.delivered, TaskRunCardCopy.whyItFailed,
+                        TaskRunCardCopy.output, TaskRunCardCopy.rerunTheCheck, TaskRunCardCopy.retryTheTask,
+                        TaskRunCardCopy.closeAsNotNeeded, TaskRunCardCopy.branch, TaskRunCardCopy.left,
+                        TaskRunCardCopy.landing, TaskRunCardCopy.doneMeans, TaskRunCardCopy.criteriaTextBrief,
+                        TaskRunCardCopy.runs, TaskRunCardCopy.edit],
+                       ["Task", "Review the evidence", "Accept", "Send back", "Delivered", "Why it failed", "Output",
+                        "Re-run the check", "Retry the task", "Close as not needed", "Branch", "Left", "Landing",
+                        "Done means", "Criteria text · Brief", "Runs", "Edit"])
+        XCTAssertEqual(TaskRunCardCopy.round(exit: nil, expected: 0, time: "13:10"),
+                       "Acceptance check · exit none, expected 0 · 13:10")
+        XCTAssertEqual(TaskRunCardCopy.latestNote("Ann", "Dec 3"), "Latest note (Ann, Dec 3): ")
+        XCTAssertEqual(TaskRunCardLogic.activityLine(count: 3, filedFrom: nil), "Activity · 3")
+        // Simplified Chinese, from the same keys.
+        let l10n = OrbitL10n(.zhHans)
+        let zh = TaskRunCardCopy.Words(l10n)
+        for (chinese, english) in [(zh.kicker, TaskRunCardCopy.kicker), (zh.reviewTheEvidence, TaskRunCardCopy.reviewTheEvidence),
+                                   (zh.delivered, TaskRunCardCopy.delivered), (zh.whyItFailed, TaskRunCardCopy.whyItFailed),
+                                   (zh.doneMeans, TaskRunCardCopy.doneMeans), (zh.runs, TaskRunCardCopy.runs),
+                                   (zh.run(2), TaskRunCardCopy.run(2)), (zh.mergedInto("main"), TaskRunCardCopy.mergedInto("main"))] {
+            XCTAssertNotEqual(chinese, english)
         }
+        XCTAssertEqual(TaskRunCardLogic.landingLine(landing: nil, mergeStatus: nil, mergeTarget: nil, main: "main",
+                                                    state: .needsYou, l10n: l10n),
+                       l10n.t(OrbitL10n.Projects.taskLandsAfterAccept))
+        XCTAssertEqual(TaskRunCardLogic.activityLine(count: 3, filedFrom: nil, l10n: l10n),
+                       l10n.t(OrbitL10n.Projects.taskActivityCount, ["count": "3"]))
     }
 }
 

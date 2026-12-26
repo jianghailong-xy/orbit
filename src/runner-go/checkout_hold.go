@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -56,11 +57,14 @@ func (p *sessionPool) holdCheckoutLocked(id string) func() {
 	}
 	held := make(chan struct{})
 	p.checkoutHolds[id] = held
+	var once sync.Once
 	return func() {
-		p.mu.Lock()
-		delete(p.checkoutHolds, id)
-		p.mu.Unlock()
-		close(held)
+		once.Do(func() {
+			p.mu.Lock()
+			delete(p.checkoutHolds, id)
+			p.mu.Unlock()
+			close(held)
+		})
 	}
 }
 
