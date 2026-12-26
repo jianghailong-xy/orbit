@@ -2,6 +2,9 @@
 
 package io.orbitd.android.wiki
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.i18n.LocalOrbitL10n
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,7 +106,7 @@ private sealed interface DocRow {
     data class GroupMore(val at: Int, val group: WikiDocLogic.EntryGroup) : DocRow { override val key: String get() = "group-more:$at" }
 }
 
-private fun docRows(doc: WikiDoc, allFootnotes: Boolean, expanded: Set<String>): List<DocRow> = WikiDocLogic.Section.entries.flatMap { section ->
+private fun docRows(doc: WikiDoc, allFootnotes: Boolean, expanded: Set<String>, l10n: OrbitL10n): List<DocRow> = WikiDocLogic.Section.entries.flatMap { section ->
     when (section) {
         WikiDocLogic.Section.CRUMB -> listOf(DocRow.Crumb)
         WikiDocLogic.Section.TITLE -> listOf(DocRow.Title)
@@ -127,7 +130,7 @@ private fun docRows(doc: WikiDoc, allFootnotes: Boolean, expanded: Set<String>):
         WikiDocLogic.Section.ENTRIES -> {
             val entries = doc.entries.orEmpty()
             if (entries.isEmpty()) emptyList() else listOf<DocRow>(DocRow.EntriesHeader(entries.size)) +
-                WikiDocLogic.entryGroups(entries).flatMapIndexed { g, group ->
+                WikiDocLogic.entryGroups(entries, l10n = l10n).flatMapIndexed { g, group ->
                     val all = group.title in expanded
                     val shown = if (all) group.entries else group.entries.take(WikiDocCopy.groupShownPhone)
                     listOf<DocRow>(DocRow.GroupHeader(g, group)) + shown.mapIndexed { i, entry -> DocRow.Entry(g, i, entry) } +
@@ -146,6 +149,7 @@ private fun docRows(doc: WikiDoc, allFootnotes: Boolean, expanded: Set<String>):
 @Composable
 internal fun WikiDocPage(doc: WikiDoc, github: String?, written: Pair<Int, Int>?, summaries: Map<String, String> = emptyMap(),
     section: String? = null, actions: WikiDocActions = WikiDocActions()) {
+    val l10n = LocalOrbitL10n.current
     var openNote by rememberSaveable(stateSaver = openDocNoteSaver) { mutableStateOf<WikiDocOpenNote?>(null) }
     var openMark by rememberSaveable(stateSaver = openMarkSaver) { mutableStateOf<WikiDocOpenMark?>(null) }
     var scopeOpen by rememberSaveable { mutableStateOf(false) }
@@ -156,7 +160,7 @@ internal fun WikiDocPage(doc: WikiDoc, github: String?, written: Pair<Int, Int>?
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val notes = remember(doc) { buildMap { doc.footnotes.orEmpty().forEach { putIfAbsent(it.n, it) } } }
-    val rows = remember(doc, allFootnotes, expanded) { docRows(doc, allFootnotes, expanded) }
+    val rows = remember(doc, allFootnotes, expanded, l10n) { docRows(doc, allFootnotes, expanded, l10n) }
     // A section address (from the Contents sheet, Browse or the index) opens the text at it — once.
     val target = section?.let { key -> rows.indexOfFirst { it is DocRow.Heading && it.section.key == key }.takeIf { it >= 0 } }
     LaunchedEffect(target) {
@@ -174,27 +178,27 @@ internal fun WikiDocPage(doc: WikiDoc, github: String?, written: Pair<Int, Int>?
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-doc-list"), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         items(rows, key = { it.key }) { row ->
             when (row) {
-                DocRow.Crumb -> Text(listOfNotNull(WikiCopy.title, doc.category?.title).joinToString(" · "), maxLines = 1,
+                DocRow.Crumb -> Text(listOfNotNull(WikiCopy.title(l10n), doc.category?.title).joinToString(" · "), maxLines = 1,
                     overflow = TextOverflow.Ellipsis, style = WikiType.label, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = actions.openBrowse).heightIn(min = 48.dp)
                         .padding(horizontal = 16.dp).wrapContentHeight(Alignment.CenterVertically).testTag("wiki-doc-crumb"))
                 DocRow.Title -> WikiPageTitle(doc.title, "wiki-doc-title")
                 DocRow.Tags -> WikiTagFlow(listOf(WikiTag(doc.category?.title ?: doc.category?.key ?: "", category = true)) +
-                    WikiDocLogic.tags(doc).map { WikiTag(it, category = false) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    WikiDocLogic.tags(doc, l10n = l10n).map { WikiTag(it, category = false) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 DocRow.Updated -> DocUpdated(doc, written)
                 DocRow.Review -> DocReviewBanner(doc) { nextMarked() }
                 DocRow.Scope -> DocScope(doc, scopeOpen, { scopeOpen = !scopeOpen }, actions.openDoc)
                 is DocRow.Heading -> DocSectionHeading(row.section)
-                is DocRow.Unwritten -> Text(WikiDocCopy.sectionNotWritten, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                is DocRow.Unwritten -> Text(WikiDocCopy.sectionNotWritten(l10n), Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     style = WikiType.subtext, color = WikiPalette.secondary)
                 is DocRow.Block -> DocBlockView(row, notes, openNote?.n, { n -> openNote = WikiDocOpenNote(n) }) { openMark = it }
-                is DocRow.FootnotesHeader -> WikiReadingHeader(WikiDocCopy.footnotes, WikiDocLogic.footnotesSummary(row.footnotes))
+                is DocRow.FootnotesHeader -> WikiReadingHeader(WikiDocCopy.footnotes(l10n), WikiDocLogic.footnotesSummary(row.footnotes, l10n = l10n))
                 is DocRow.Footnote -> DocFootnoteRow(row.note, viaEntry(doc, row.note)) { openNote = WikiDocOpenNote(row.note.n) }
-                is DocRow.FootnotesMore -> WikiReadingMore(WikiArticleCopy.showMore(row.hidden), "wiki-doc-footnotes-more") { allFootnotes = true }
-                is DocRow.EntriesHeader -> WikiReadingHeader(WikiDocCopy.entries, WikiDocCopy.entriesHint(row.count))
+                is DocRow.FootnotesMore -> WikiReadingMore(WikiArticleCopy.showMore(row.hidden, l10n = l10n), "wiki-doc-footnotes-more") { allFootnotes = true }
+                is DocRow.EntriesHeader -> WikiReadingHeader(WikiDocCopy.entries(l10n), WikiDocCopy.entriesHint(row.count, l10n = l10n))
                 is DocRow.GroupHeader -> WikiKindGroupHeader(row.group.title, row.group.entries.size, row.group.note)
                 is DocRow.Entry -> DocEntryRow(row.entry, doc, summaries) { actions.openEntry(row.entry.id) }
-                is DocRow.GroupMore -> WikiReadingMore(WikiArticleCopy.showMore(row.group.entries.size - WikiDocCopy.groupShownPhone),
+                is DocRow.GroupMore -> WikiReadingMore(WikiArticleCopy.showMore(row.group.entries.size - WikiDocCopy.groupShownPhone, l10n = l10n),
                     "wiki-doc-group-more:${row.at}") { expanded = expanded + row.group.title }
             }
         }
@@ -209,7 +213,7 @@ internal fun WikiDocPage(doc: WikiDoc, github: String?, written: Pair<Int, Int>?
             actions.openEntry(id)
         })
     }
-    val why = openMark?.let { markNote(doc, it) }
+    val why = openMark?.let { markNote(doc, it, l10n) }
     if (why != null) ModalBottomSheet(onDismissRequest = { openMark = null }, modifier = Modifier.testTag("wiki-doc-mark-bubble")) {
         WikiDocMarkBubble(why, openFootnote = { n ->
             openMark = null
@@ -226,10 +230,10 @@ private fun viaEntry(doc: WikiDoc, note: WikiDocFootnote): WikiDocViaEntry? =
     note.viaEntryId?.let { id -> doc.entries.orEmpty().firstOrNull { it.id == id } }
 
 /** Why a tapped sentence wears its mark, or nothing for a place the document no longer has. */
-private fun markNote(doc: WikiDoc, mark: WikiDocOpenMark): WikiDocLogic.MarkNote? {
+private fun markNote(doc: WikiDoc, mark: WikiDocOpenMark, l10n: OrbitL10n): WikiDocLogic.MarkNote? {
     val section = doc.sections.orEmpty().firstOrNull { it.key == mark.section } ?: return null
     val sentence = section.blocks.orEmpty().getOrNull(mark.block)?.sentences.orEmpty().getOrNull(mark.sentence) ?: return null
-    return WikiDocLogic.markNote(sentence, section, doc)
+    return WikiDocLogic.markNote(sentence, section, doc, l10n = l10n)
 }
 
 /** A row to the middle of the list, as iOS's `scrollTo(_, anchor: .center)` puts it. */
@@ -247,14 +251,15 @@ private suspend fun LazyListState.centerOn(index: Int) {
  * document under the threshold; or, for a document no run has written, that it is not written yet. */
 @Composable
 private fun DocUpdated(doc: WikiDoc, written: Pair<Int, Int>?) {
+    val l10n = LocalOrbitL10n.current
     val amber = WikiPalette.amber
     val text = if (doc.written) buildAnnotatedString {
         append(WikiDocLogic.updatedParts(doc).joinToString(" · "))
-        WikiDocLogic.updatedWarn(doc)?.let { warn -> append(" "); withStyle(SpanStyle(color = amber)) { append("· $warn") } }
+        WikiDocLogic.updatedWarn(doc, l10n = l10n)?.let { warn -> append(" "); withStyle(SpanStyle(color = amber)) { append("· $warn") } }
     } else buildAnnotatedString {
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiDocCopy.notWritten) }
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiDocCopy.notWritten(l10n)) }
         append(" ")
-        append(WikiDocLogic.notWrittenNote(written?.first, written?.second))
+        append(WikiDocLogic.notWrittenNote(written?.first, written?.second, l10n = l10n))
     }
     Text(text, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("wiki-doc-updated"), style = WikiType.label,
         color = WikiPalette.secondary)
@@ -263,28 +268,29 @@ private fun DocUpdated(doc: WikiDoc, written: Pair<Int, Int>?) {
 /** The banner over a document past the threshold (mock 24 ①): how many, why, the legend, Next marked ›. */
 @Composable
 private fun DocReviewBanner(doc: WikiDoc, nextMarked: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val amber = WikiPalette.amber
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).background(systemOrange.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
         .padding(12.dp).testTag("wiki-doc-review"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("⚠", Modifier.clearAndSetSemantics {}, style = WikiType.subtext, color = amber)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = amber)) { append(WikiDocCopy.needsReview) }
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = amber)) { append(WikiDocCopy.needsReview(l10n)) }
                 append(" · ")
-                append(WikiDocLogic.needsReviewText(doc))
+                append(WikiDocLogic.needsReviewText(doc, l10n = l10n))
             }, style = WikiType.subtext)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically) {
-                WikiDocLogic.legend(doc).forEach { item ->
+                WikiDocLogic.legend(doc, l10n = l10n).forEach { item ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         WikiDocMarkLabel(item.mark)
-                        Text(WikiArticleCopy.count(item.count), style = WikiType.label, color = WikiPalette.secondary)
+                        Text(WikiArticleCopy.count(item.count, l10n = l10n), style = WikiType.label, color = WikiPalette.secondary)
                     }
                 }
-                Text(WikiDocCopy.nextMarked, style = WikiType.label, color = MaterialTheme.colorScheme.primary,
+                Text(WikiDocCopy.nextMarked(l10n), style = WikiType.label, color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.clickable(role = Role.Button, onClick = nextMarked).heightIn(min = 48.dp)
                         .wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 4.dp).testTag("wiki-doc-next-marked")
-                        .semantics { contentDescription = WikiDocCopy.nextMarked.removeSuffix(" ›") })
+                        .semantics { contentDescription = WikiDocCopy.nextMarked(l10n).removeSuffix(" ›") })
             }
         }
     }
@@ -293,24 +299,25 @@ private fun DocReviewBanner(doc: WikiDoc, nextMarked: () -> Unit) {
 /** The reader and scope (mock 24 ①): the question, then the three fields folded into one row on a phone. */
 @Composable
 private fun DocScope(doc: WikiDoc, open: Boolean, toggle: () -> Unit, openDoc: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(12.dp)).padding(12.dp).animateContentSize()
         .testTag("wiki-doc-scope"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(WikiDocCopy.question, style = WikiType.label, color = WikiPalette.secondary)
+        Text(WikiDocCopy.question(l10n), style = WikiType.label, color = WikiPalette.secondary)
         Text(doc.question ?: "", style = WikiType.subtext.copy(fontWeight = FontWeight.SemiBold))
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = toggle).heightIn(min = 48.dp).testTag("wiki-doc-scope-toggle"),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(WikiDocCopy.scopeFolded, style = WikiType.subtext, color = MaterialTheme.colorScheme.onSurface)
-            Text(WikiDocLogic.scopeCounts(doc), Modifier.weight(1f), style = WikiType.label, color = WikiPalette.secondary)
+            Text(WikiDocCopy.scopeFolded(l10n), style = WikiType.subtext, color = MaterialTheme.colorScheme.onSurface)
+            Text(WikiDocLogic.scopeCounts(doc, l10n = l10n), Modifier.weight(1f), style = WikiType.label, color = WikiPalette.secondary)
             Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(14.dp).rotate(if (open) 180f else 0f), tint = WikiPalette.secondary)
         }
         if (open) {
-            DocScopeField(WikiDocCopy.writtenFor, doc.audience.orEmpty())
-            DocScopeField(WikiDocCopy.covers, doc.scopeIn.orEmpty())
+            DocScopeField(WikiDocCopy.writtenFor(l10n), doc.audience.orEmpty())
+            DocScopeField(WikiDocCopy.covers(l10n), doc.scopeIn.orEmpty())
             val out = doc.scopeOut.orEmpty()
             if (out.isNotEmpty()) {
-                Text(WikiDocCopy.notCovered, style = WikiType.label, color = WikiPalette.secondary)
+                Text(WikiDocCopy.notCovered(l10n), style = WikiType.label, color = WikiPalette.secondary)
                 out.forEach { line ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("•", Modifier.clearAndSetSemantics {}, style = WikiType.subtext)
@@ -345,6 +352,7 @@ private fun DocScopeField(title: String, lines: List<String>) {
 /** `1 会话运行模型与长连接：总览`, with Rewrite pending beside a section a withdrawal left waiting. */
 @Composable
 private fun DocSectionHeading(section: WikiDocSection) {
+    val l10n = LocalOrbitL10n.current
     val style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp).semantics(mergeDescendants = true) { heading() }
         .testTag("wiki-doc-section:${section.key}"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -353,7 +361,7 @@ private fun DocSectionHeading(section: WikiDocSection) {
         if (section.stale == true) Row(Modifier.alignByBaseline().background(WikiPalette.secondary.copy(alpha = 0.12f), CircleShape)
             .padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(10.dp), tint = WikiPalette.secondary)
-            Text(WikiDocCopy.rewritePending, style = WikiType.meta.copy(fontWeight = FontWeight.Medium), color = WikiPalette.secondary)
+            Text(WikiDocCopy.rewritePending(l10n), style = WikiType.meta.copy(fontWeight = FontWeight.Medium), color = WikiPalette.secondary)
         }
     }
 }
@@ -386,6 +394,7 @@ private fun DocBlockView(row: DocRow.Block, notes: Map<Int, WikiDocFootnote>, op
 @Composable
 private fun DocParagraph(row: DocRow.Block, notes: Map<Int, WikiDocFootnote>, openNote: Int?, onNote: (Int) -> Unit,
     onMark: (WikiDocOpenMark) -> Unit, spacing: Int, modifier: Modifier) {
+    val l10n = LocalOrbitL10n.current
     val accent = MaterialTheme.colorScheme.primary
     val red = MaterialTheme.colorScheme.error
     val secondary = WikiPalette.secondary
@@ -420,7 +429,7 @@ private fun DocParagraph(row: DocRow.Block, notes: Map<Int, WikiDocFootnote>, op
                 append(" ")
                 withLink(LinkAnnotation.Clickable("mark:${at.id}", TextLinkStyles(SpanStyle(color = color, background = color.copy(alpha = 0.14f),
                     fontSize = metaSize, fontWeight = FontWeight.SemiBold))) { onMark(at) }) {
-                    append(" ${mark.label} ")
+                    append(" ${mark.label(l10n)} ")
                 }
             }
             append(" ")
@@ -450,6 +459,7 @@ private fun DrawScope.underline(layout: TextLayoutResult, range: IntRange, color
 /** `9.  Code  src/…/realtime.service.ts · RealtimeService.waitForInbox  ✓` over its words and what they came through. */
 @Composable
 private fun DocFootnoteRow(note: WikiDocFootnote, entry: WikiDocViaEntry?, open: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val checked = note.verdict == "verified"
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp)
         .testTag("wiki-doc-footnote:${note.n}"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -458,21 +468,21 @@ private fun DocFootnoteRow(note: WikiDocFootnote, entry: WikiDocViaEntry?, open:
         Column(Modifier.weight(1f).alignByBaseline(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val tint = if (opensAtASessionRecord(note.kind)) MaterialTheme.colorScheme.primary else WikiPalette.secondary
-                Text(WikiDocCopy.footnoteKind(note.kind), style = WikiType.meta.copy(fontWeight = FontWeight.Medium), color = tint,
+                Text(WikiDocCopy.footnoteKind(note.kind, l10n = l10n), style = WikiType.meta.copy(fontWeight = FontWeight.Medium), color = tint,
                     modifier = Modifier.background(tint.copy(alpha = 0.12f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
                 Text(WikiDocLogic.footnoteWhere(note), Modifier.weight(1f), style = if (WikiDocLogic.isRepo(note)) WikiType.mono else WikiType.subtext,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // The row's words without the tick or the cross; the bare tick in the card's words ("quote verified").
-                Text(WikiDocCopy.verdictList(note.verdict), Modifier.semantics { contentDescription = listOf(WikiDocCopy.verdictList(note.verdict),
-                    WikiDocCopy.verdictCard(note.verdict)).map { words -> words.filter { it != '✓' && it != '✗' }.trim() }.first { it.isNotEmpty() } },
+                Text(WikiDocCopy.verdictList(note.verdict, l10n = l10n), Modifier.semantics { contentDescription = listOf(WikiDocCopy.verdictList(note.verdict, l10n = l10n),
+                    WikiDocCopy.verdictCard(note.verdict, l10n = l10n)).map { words -> words.filter { it != '✓' && it != '✗' }.trim() }.first { it.isNotEmpty() } },
                     style = WikiType.label, maxLines = 1,
                     color = if (checked) LocalOrbitColors.current.success else MaterialTheme.colorScheme.error)
             }
             // Read without its typographic quotes: inside the row TalkBack spoke an opening “ on its own.
-            Text(note.quote?.let(WikiDocLogic::quoted) ?: WikiDocCopy.noQuoteGiven, Modifier.semantics { contentDescription = note.quote ?: WikiDocCopy.noQuoteGiven.removePrefix("— ") },
+            Text(note.quote?.let(WikiDocLogic::quoted) ?: WikiDocCopy.noQuoteGiven(l10n), Modifier.semantics { contentDescription = note.quote ?: WikiDocCopy.noQuoteGiven(l10n).removePrefix("— ") },
                 style = WikiType.subtext, color = WikiPalette.secondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (note.verdict == "not_found") TextDecoration.LineThrough else null)
-            if (entry != null) Text("via ${entry.title}${WikiDocLogic.viaEntryStatus(entry)?.let { " · $it" } ?: ""}", style = WikiType.meta,
+            if (entry != null) Text("via ${entry.title}${WikiDocLogic.viaEntryStatus(entry, l10n = l10n)?.let { " · $it" } ?: ""}", style = WikiType.meta,
                 color = WikiPalette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -482,8 +492,9 @@ private fun DocFootnoteRow(note: WikiDocFootnote, entry: WikiDocViaEntry?, open:
  * became of it and of its sentences. */
 @Composable
 private fun DocEntryRow(entry: WikiDocViaEntry, doc: WikiDoc, summaries: Map<String, String>, open: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val gone = entry.status == "rejected" || entry.status == "retired" || entry.status == "superseded"
-    val line = if (gone) WikiDocLogic.viaEntryNote(entry, doc) else summaries[wikiKey(entry.id)]
+    val line = if (gone) WikiDocLogic.viaEntryNote(entry, doc, l10n = l10n) else summaries[wikiKey(entry.id)]
     Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp)
         .testTag("wiki-doc-entry:${entry.id}"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -493,8 +504,8 @@ private fun DocEntryRow(entry: WikiDocViaEntry, doc: WikiDoc, summaries: Map<Str
                     color = if (gone) WikiPalette.secondary else MaterialTheme.colorScheme.onSurface)
                 Text(entry.notes.orEmpty().joinToString("") { WikiDocCopy.noteLabel(it) }, style = WikiType.meta, color = MaterialTheme.colorScheme.primary)
             }
-            if (gone) WikiBadge(WikiCopy.statusLabel(entry.status), WikiTone.MUTED)
-            else wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it), WikiLogic.trustTone(it)) }
+            if (gone) WikiBadge(WikiCopy.statusLabel(entry.status, l10n = l10n), WikiTone.MUTED)
+            else wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it, l10n = l10n), WikiLogic.trustTone(it)) }
         }
         if (!line.isNullOrEmpty()) Text(line, style = WikiType.subtext, color = WikiPalette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -514,14 +525,16 @@ internal fun wikiMarkColor(mark: WikiDocLogic.Mark): Color = when (mark) {
 /** A mark's label (iOS `WikiDocMarkLabel`): No source (amber), Not verified (red), Withdrawn (grey). */
 @Composable
 internal fun WikiDocMarkLabel(mark: WikiDocLogic.Mark) {
+    val l10n = LocalOrbitL10n.current
     val color = wikiMarkColor(mark)
-    Text(mark.label, style = WikiType.meta.copy(fontWeight = FontWeight.SemiBold), color = color,
+    Text(mark.label(l10n), style = WikiType.meta.copy(fontWeight = FontWeight.SemiBold), color = color,
         modifier = Modifier.background(color.copy(alpha = 0.14f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
 }
 
 /** What a marked sentence's mark means (iOS `WikiDocMarkBubble`, mock 24 ②): the web's hover note, as a sheet. */
 @Composable
 internal fun WikiDocMarkBubble(note: WikiDocLogic.MarkNote, openFootnote: (Int) -> Unit, openEntry: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(note.title) }
@@ -529,10 +542,10 @@ internal fun WikiDocMarkBubble(note: WikiDocLogic.MarkNote, openFootnote: (Int) 
             append(note.text)
         }, Modifier.testTag("wiki-doc-mark-note"), style = WikiType.subtext)
         note.see?.let { see ->
-            TextButton(onClick = { openFootnote(see) }, modifier = Modifier.testTag("wiki-doc-mark-see")) { Text(WikiDocCopy.seeFootnote(see), style = WikiType.subtext) }
+            TextButton(onClick = { openFootnote(see) }, modifier = Modifier.testTag("wiki-doc-mark-see")) { Text(WikiDocCopy.seeFootnote(see, l10n = l10n), style = WikiType.subtext) }
         }
         note.entryId?.let { id ->
-            TextButton(onClick = { openEntry(id) }, modifier = Modifier.testTag("wiki-doc-mark-entry")) { Text(WikiDocCopy.openTheEntry, style = WikiType.subtext) }
+            TextButton(onClick = { openEntry(id) }, modifier = Modifier.testTag("wiki-doc-mark-entry")) { Text(WikiDocCopy.openTheEntry(l10n), style = WikiType.subtext) }
         }
         Spacer(Modifier.height(8.dp))
     }
@@ -545,6 +558,7 @@ internal fun WikiDocMarkBubble(note: WikiDocLogic.MarkNote, openFootnote: (Int) 
 @Composable
 internal fun WikiDocFootnoteSheet(footnote: WikiDocFootnote, entry: WikiDocViaEntry?, github: String?,
     openSource: (WikiDocLogic.OpenTarget) -> Unit, openEntry: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val green = LocalOrbitColors.current.success
     val red = MaterialTheme.colorScheme.error
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -554,12 +568,12 @@ internal fun WikiDocFootnoteSheet(footnote: WikiDocFootnote, entry: WikiDocViaEn
                     Text(WikiDocCopy.noteLabel(footnote.n), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.primary)
                     Text(wikiFootnoteGlyph(footnote.kind), Modifier.clearAndSetSemantics {}, style = WikiType.label, color = WikiPalette.secondary)
-                    Text(WikiDocCopy.footnoteKind(footnote.kind), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
+                    Text(WikiDocCopy.footnoteKind(footnote.kind, l10n = l10n), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
                     Row(Modifier.weight(1f)) {
-                        WikiDocLogic.subLabel(footnote)?.let { Text("· $it", style = WikiType.label, color = WikiPalette.secondary, maxLines = 1,
+                        WikiDocLogic.subLabel(footnote, l10n = l10n)?.let { Text("· $it", style = WikiType.label, color = WikiPalette.secondary, maxLines = 1,
                             overflow = TextOverflow.Ellipsis) }
                     }
-                    Text(WikiDocCopy.verdictCard(footnote.verdict), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold),
+                    Text(WikiDocCopy.verdictCard(footnote.verdict, l10n = l10n), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold),
                         color = if (footnote.verdict == "verified") green else red)
                 }
                 WikiDocLogic.CardPart.QUOTE -> {
@@ -578,25 +592,25 @@ internal fun WikiDocFootnoteSheet(footnote: WikiDocFootnote, entry: WikiDocViaEn
                                 }
                             }
                         }
-                        if (excerpt.second > 0) Text(WikiDocCopy.moreLines(excerpt.second), Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                        if (excerpt.second > 0) Text(WikiDocCopy.moreLines(excerpt.second, l10n = l10n), Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
                             style = WikiType.mono, color = WikiPalette.secondary)
                     } else if (quote != null) Text(WikiDocLogic.quoted(quote), Modifier.fillMaxWidth()
                         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f), RoundedCornerShape(10.dp)).padding(12.dp),
                         style = WikiType.prose, textDecoration = if (footnote.verdict == "not_found") TextDecoration.LineThrough else null)
                 }
-                WikiDocLogic.CardPart.PROBLEM -> WikiDocLogic.footnoteProblem(footnote)?.let { Text(it, style = WikiType.subtext, color = red) }
+                WikiDocLogic.CardPart.PROBLEM -> WikiDocLogic.footnoteProblem(footnote, l10n = l10n)?.let { Text(it, style = WikiType.subtext, color = red) }
                 WikiDocLogic.CardPart.PLACE -> Text(WikiDocLogic.footnotePlace(footnote), style = if (WikiDocLogic.isRepo(footnote)) WikiType.mono else WikiType.subtext,
                     color = WikiPalette.secondary)
                 WikiDocLogic.CardPart.VIA -> if (entry != null) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { openEntry(entry.id) }
                     .heightIn(min = 48.dp).testTag("wiki-doc-via-entry"), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(WikiDocCopy.viaEntry, style = WikiType.label, color = WikiPalette.secondary)
+                    Text(WikiDocCopy.viaEntry(l10n), style = WikiType.label, color = WikiPalette.secondary)
                     Text(wikiKindGlyph(entry.kind), Modifier.clearAndSetSemantics {}, style = WikiType.label, color = WikiPalette.secondary)
                     Text(entry.title, Modifier.weight(1f), style = WikiType.subtext.copy(fontWeight = FontWeight.SemiBold), maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
-                    wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it), WikiLogic.trustTone(it)) }
+                    wikiKnownTrust(entry.trust)?.let { WikiBadge(WikiCopy.trustLabel(it, l10n = l10n), WikiLogic.trustTone(it)) }
                 }
-                WikiDocLogic.CardPart.OPEN -> WikiDocLogic.footnoteOpen(footnote, github)?.let { open ->
+                WikiDocLogic.CardPart.OPEN -> WikiDocLogic.footnoteOpen(footnote, github, l10n = l10n)?.let { open ->
                     // The one button opens the original, never the entry: the entry is the Via entry row above it.
                     Button(onClick = { openSource(open.target) }, modifier = Modifier.padding(top = 4.dp).fillMaxWidth().testTag("wiki-doc-source-open")) {
                         Text(open.label)
@@ -620,12 +634,13 @@ internal fun wikiFootnoteGlyph(kind: String?) = when (kind) {
  * with the reader's question and their state, and each document's sections, one document open at a time. */
 @Composable
 internal fun WikiDocsBrowsePage(directory: WikiDocsDirectory, actions: WikiDocActions = WikiDocActions(), openSection: (String, String) -> Unit = { _, _ -> }) {
+    val l10n = LocalOrbitL10n.current
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     var all by rememberSaveable(stateSaver = wikiStringSetSaver) { mutableStateOf(emptySet<String>()) }
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-browse-list"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item(key = "head") { WikiReadingTitle(WikiArticleCopy.browse, WikiDocLogic.browseSummary(directory).joinToString(" · ")) }
+        item(key = "head") { WikiReadingTitle(WikiArticleCopy.browse(l10n), WikiDocLogic.browseSummary(directory, l10n = l10n).joinToString(" · ")) }
         directory.categories.filter { it.docs.orEmpty().isNotEmpty() }.forEachIndexed { c, category ->
-            item(key = "category:$c") { WikiCategoryLine("${category.number ?: 0} ${category.title}", WikiDocLogic.categoryLine(category)) }
+            item(key = "category:$c") { WikiCategoryLine("${category.number ?: 0} ${category.title}", WikiDocLogic.categoryLine(category, l10n = l10n)) }
             category.question?.takeIf { it.isNotEmpty() }?.let { question ->
                 item(key = "question:$c") {
                     Text(question, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), style = WikiType.subtext, color = WikiPalette.secondary)
@@ -649,7 +664,7 @@ internal fun WikiDocsBrowsePage(directory: WikiDocsDirectory, actions: WikiDocAc
                         }
                     }
                     if (sections.size > shown.size) item(key = "sections-more:$c:$d") {
-                        WikiReadingMore(WikiDocCopy.moreSections(sections.size - shown.size), "wiki-browse-sections-more:${doc.slug}", indent = true) {
+                        WikiReadingMore(WikiDocCopy.moreSections(sections.size - shown.size, l10n = l10n), "wiki-browse-sections-more:${doc.slug}", indent = true) {
                             all = all + doc.slug
                         }
                     }
@@ -662,7 +677,8 @@ internal fun WikiDocsBrowsePage(directory: WikiDocsDirectory, actions: WikiDocAc
 /** A document's row: its number and title — a link — its sections' count and state, its chevron, and its question. */
 @Composable
 private fun BrowseDocRow(doc: WikiDocsDirectory.Doc, expanded: Boolean, openDoc: (String) -> Unit, toggle: () -> Unit) {
-    val line = WikiDocLogic.docLine(doc)
+    val l10n = LocalOrbitL10n.current
+    val line = WikiDocLogic.docLine(doc, l10n = l10n)
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) {
@@ -674,7 +690,7 @@ private fun BrowseDocRow(doc: WikiDocsDirectory.Doc, expanded: Boolean, openDoc:
             }
             Text(line.first, style = WikiType.label, color = WikiPalette.secondary)
             line.second?.let { state ->
-                Text(state.text, style = WikiType.label,
+                Text(state.text(l10n), style = WikiType.label,
                     color = if (state == WikiDocLogic.DocState.NEEDS_REVIEW) WikiPalette.amber else WikiPalette.secondary)
             }
             if (doc.sections.orEmpty().isNotEmpty()) IconButton(onClick = toggle, modifier = Modifier.testTag("wiki-browse-doc-toggle:${doc.slug}")) {
@@ -695,6 +711,7 @@ private fun BrowseDocRow(doc: WikiDocsDirectory.Doc, expanded: Boolean, openDoc:
  * side. */
 @Composable
 internal fun WikiDocsIndexPage(items: List<WikiDocsIndex.Item>, actions: WikiDocActions = WikiDocActions(), openSection: (String, String) -> Unit = { _, _ -> }) {
+    val l10n = LocalOrbitL10n.current
     val groups = remember(items) { WikiDocLogic.indexGroups(items) }
     // The list's row of each letter: the head, then each group's letter and rows.
     val rows = remember(groups) {
@@ -702,7 +719,7 @@ internal fun WikiDocsIndexPage(items: List<WikiDocsIndex.Item>, actions: WikiDoc
         groups.associate { group -> group.letter to at.also { at += 1 + group.items.size } }
     }
     WikiIndexedList(groups.map { it.letter }, { rows[it] }) {
-        item(key = "head") { WikiReadingTitle(WikiArticleCopy.azIndex, WikiDocLogic.indexSummary(items)) }
+        item(key = "head") { WikiReadingTitle(WikiArticleCopy.azIndex(l10n), WikiDocLogic.indexSummary(items, l10n = l10n)) }
         groups.forEach { group ->
             item(key = "letter:${group.letter}") { WikiLetterRow(group.letter) }
             group.items.forEachIndexed { i, item ->
@@ -714,7 +731,7 @@ internal fun WikiDocsIndexPage(items: List<WikiDocsIndex.Item>, actions: WikiDoc
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(item.title, style = WikiType.prose.copy(fontWeight = if (item.kind == "doc") FontWeight.SemiBold else FontWeight.Normal),
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(WikiDocLogic.indexMeta(item), style = WikiType.subtext, color = WikiPalette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(WikiDocLogic.indexMeta(item, l10n = l10n), style = WikiType.subtext, color = WikiPalette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

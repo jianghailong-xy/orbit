@@ -918,6 +918,7 @@ export class SchedulesService {
         opens: { scheduleId: schedule.id },
         ownerRequestId: null,
         ...goalReachedCopy(schedule.title),
+        render: (locale) => goalReachedCopy(schedule.title, locale),
         collapseId: `schedule-ended-${schedule.id}-${schedule.revision}`,
       }]);
     }
@@ -1109,7 +1110,7 @@ export class SchedulesService {
         select: { scheduleRunId: true, scheduleRun: { select: { summary: true } } },
       });
       const before = envelopeOf(schedule);
-      const copy = widenCopy({
+      const widenInput = {
         title: schedule.title,
         reason: run?.scheduleRun?.summary ?? null,
         widens: judgment.widens,
@@ -1120,7 +1121,8 @@ export class SchedulesService {
         workspaceNames: Object.fromEntries(
           await workspaceNames(tx, schedule.ownerId, [before.workspaceId, judgment.next.workspaceId]),
         ),
-      });
+      };
+      const copy = widenCopy(widenInput);
       const itemId = await fileScheduleItem(tx, {
         kind: 'SCHEDULE_WIDEN',
         ownerId: schedule.ownerId,
@@ -1143,6 +1145,10 @@ export class SchedulesService {
           ownerRequestId: itemId,
           title: copy.title,
           body: copy.body,
+          render: (locale) => {
+            const localized = widenCopy(widenInput, locale);
+            return { title: localized.title, body: localized.body };
+          },
           collapseId: `owner-request-${itemId}`,
         });
       }

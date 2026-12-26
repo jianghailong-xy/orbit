@@ -12,6 +12,11 @@
  * say. The runner's own reading (runner-go antigravity_hook_trust.go) decides whether to ask at all.
  */
 
+import { t as englishT } from './i18n/generated/en.js';
+import type { createTranslator } from './i18n/generated/keys.js';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 /** The tool name the card is filed under. The runner and every client match on it. */
 export const AGY_HOOKS_TRUST_TOOL_NAME = 'orbit_agy_hooks_trust';
 
@@ -122,40 +127,44 @@ export function shortSha256(sha256: string): string {
  * Which tool calls a hook runs before, in words. A matcher that is a plain list of tool names (`a|b|c`) is read out
  * as one; anything else is shown as written, since it is a pattern only agy can evaluate.
  */
-export function agyHookMatcherWords(matcher: string): string {
+export function agyHookMatcherWords(matcher: string, t: TranslateFn = englishT): string {
   const trimmed = matcher.trim();
-  if (trimmed === '' || trimmed === '*' || trimmed === '.*') return 'every tool call';
+  if (trimmed === '' || trimmed === '*' || trimmed === '.*') return t('sessions.agyHooksMatcherEvery');
   const names = trimmed.split('|').map((name) => name.trim());
   if (names.every((name) => /^[A-Za-z0-9_.:-]+$/.test(name))) {
-    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-    return `${list} calls`;
+    const list = names.length === 1
+      ? names[0]
+      : t('sessions.agyHooksMatcherList', { head: names.slice(0, -1).join(', '), tail: names[names.length - 1]! });
+    return t('sessions.agyHooksMatcherCalls', { list });
   }
-  return `tool calls matching ${trimmed}`;
+  return t('sessions.agyHooksMatcherMatching', { matcher: trimmed });
 }
 
 /** The card's words, shared by the web client and the server's own text for it. Native clients carry the same. */
-export const AGY_HOOKS_TRUST_COPY = {
-  title: 'Antigravity found hooks in this folder',
-  lead: (path: string) => `${path} runs these before the session's tool calls:`,
-  before: (matcher: string) => `Before ${agyHookMatcherWords(matcher)}`,
-  timeout: (seconds: number) => `timeout ${seconds}s`,
-  pinned: 'Programs pinned with it',
-  trust: 'Review and trust',
-  openFile: 'Open file',
-  hideFile: 'Hide file',
-  useBypass: 'Use Bypass for this session',
-  /** The same button where the card is shown on the session that created the one asking. */
-  useBypassThere: 'Use Bypass for that session',
-  useBypassHint: 'Bypass turns off permission checks for the whole session. Nothing is trusted.',
-  bypassUnavailable: 'This runner runs as root, so its sessions can’t use Bypass.',
-  footnote:
-    'Trust stays while this file and the programs it runs are unchanged; any edit asks again. '
-    + 'A trusted hook can block a tool call, never approve one: Orbit’s own permission checks still apply.',
-  waiting: 'Waiting for you · message held',
-  trusted: (path: string, sha256: string) => `Trusted ${agyHooksShortPath(path)} (sha256 ${shortSha256(sha256)})`,
-  usedBypass: 'Not trusted · this session uses Bypass',
-  declined: (path: string) => `Not trusted · ${agyHooksShortPath(path)}`,
-} as const;
+export function agyHooksTrustCopy(t: TranslateFn = englishT) {
+  return {
+    title: t('sessions.agyHooksTrustTitle'),
+    lead: (path: string) => t('sessions.agyHooksTrustLead', { path }),
+    before: (matcher: string) => t('sessions.agyHooksTrustBefore', { matcher: agyHookMatcherWords(matcher, t) }),
+    timeout: (seconds: number) => t('sessions.agyHooksTrustTimeout', { seconds: String(seconds) }),
+    pinned: t('sessions.agyHooksTrustPinned'),
+    trust: t('sessions.agyHooksTrustAction'),
+    openFile: t('sessions.agyHooksTrustOpenFile'),
+    hideFile: t('sessions.agyHooksTrustHideFile'),
+    useBypass: t('sessions.agyHooksTrustUseBypass'),
+    /** The same button where the card is shown on the session that created the one asking. */
+    useBypassThere: t('sessions.agyHooksTrustUseBypassThere'),
+    useBypassHint: t('sessions.agyHooksTrustUseBypassHint'),
+    bypassUnavailable: t('sessions.agyHooksTrustBypassUnavailable'),
+    footnote: t('sessions.agyHooksTrustFootnote'),
+    waiting: t('sessions.agyHooksTrustWaiting'),
+    trusted: (path: string, sha256: string) =>
+      t('sessions.agyHooksTrustTrusted', { path: agyHooksShortPath(path), sha256: shortSha256(sha256) }),
+    usedBypass: t('sessions.agyHooksTrustUsedBypass'),
+    declined: (path: string) => t('sessions.agyHooksTrustDeclined', { path: agyHooksShortPath(path) }),
+  } as const;
+}
+export const AGY_HOOKS_TRUST_COPY = agyHooksTrustCopy();
 
 /** The system-event noticeKinds that tell the owner, on a session that created another, what stopped the other one. */
 export const AGY_REFUSAL_NOTICE_KINDS = {

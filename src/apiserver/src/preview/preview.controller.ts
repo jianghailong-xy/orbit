@@ -56,7 +56,7 @@ export class PreviewController {
   constructor(private readonly previews: PreviewService) {}
 
   @Get('preview/authorize')
-  async authorize(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
+  async authorize(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string, @Query('authRequest') authRequest?: string): Promise<void> {
     previewResponseHeaders(res);
     let answer;
     try {
@@ -75,6 +75,13 @@ export class PreviewController {
       if (!mapped) throw err;
       res.setHeader('X-Orbit-Preview-Action', mapped.action);
       res.status(mapped.status).end();
+      return;
+    }
+    if (answer.kind === 'RETRY') {
+      res.setHeader('Retry-After', String(answer.retryAfter));
+      res.setHeader('X-Orbit-Preview-Action', 'not-ready');
+      // Nginx auth_request accepts 403 and sends the client-facing 503 itself.
+      res.status(authRequest === '1' ? 403 : 503).end();
       return;
     }
     if (answer.kind === 'ALLOW') {

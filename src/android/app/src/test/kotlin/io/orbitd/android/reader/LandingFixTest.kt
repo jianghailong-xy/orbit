@@ -1,11 +1,16 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.cards.SpanWords
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.projects.ProjectPage
 import java.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -36,6 +41,24 @@ class LandingFixTest {
         val second = obj(held.replace("\"rounds\":0", "\"rounds\":1"))
         assertEquals(2, LandingFix.workSession(second)!!.round)
         assertTrue(LandingFix.beingFixed(obj("""{"needsYou":[]}""")).isEmpty())
+    }
+
+    /** The project page's words for a landing its task's session is fixing, in Chinese. */
+    @Test fun theBeingFixedWordsReadInChinese() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val words = LandingFixWindowWords(zh)
+        assertEquals(listOf(zh.t(Projects.landingFixTheTasksSessionIsOnIt), SpanWords.span("4m", zh),
+            zh.t(Projects.landingFixRound, mapOf("round" to 1, "limit" to 2)), zh.t(Projects.landingFixNothingPushed)).joinToString(" · "),
+            LandingFix.beingFixedLine(obj(held), now, zh))
+        assertNotEquals(LandingFix.beingFixedLine(obj(held), now), LandingFix.beingFixedLine(obj(held), now, zh))
+        assertEquals(zh.t(Projects.landingFixJustNow), LandingFix.age("2026-11-22T10:12:30Z", now, zh))
+        assertEquals(zh.t(Projects.landingFixNoneWaitingOnYou, mapOf("count" to 2)), words.noneWaitingOnYou(2))
+        assertEquals("2 · none waiting on you", LandingFixWindowCopy.noneWaitingOnYou(2))
+        listOf(words.BEING_FIXED_BY_ITS_SESSION to LandingFixWindowCopy.BEING_FIXED_BY_ITS_SESSION,
+            words.OPEN_SESSION_LINK to LandingFixWindowCopy.OPEN_SESSION_LINK, words.LANDING_FIXING to LandingFixWindowCopy.LANDING_FIXING,
+            words.noneWaitingOnYou(2) to LandingFixWindowCopy.noneWaitingOnYou(2)).forEach { (zhText, en) -> assertNotEquals(en, zhText) }
+        assertEquals("Open session ›", LandingFixWindowCopy.OPEN_SESSION_LINK)
+        assertEquals("Landing · fixing", LandingFixWindowCopy.LANDING_FIXING)
     }
 
     @Test fun ageIsJustNowUnderAMinute() {

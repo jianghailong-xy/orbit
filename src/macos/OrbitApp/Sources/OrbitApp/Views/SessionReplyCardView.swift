@@ -17,6 +17,7 @@ struct SessionRequestStatusView: View {
     let requestId: String
 
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var request: SessionRequestView?
 
     /// What moves when the request does: the asked session's row, as the list and the live summaries
@@ -31,10 +32,10 @@ struct SessionRequestStatusView: View {
         // Items of the card's grey foot line, no capsule (docs/mocks/session-message-bubble): only the
         // state word that needs the eye is coloured.
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(SessionRequestCopy.statusLine(request))
+            Text(SessionRequestCopy.statusLine(request, l10n: l10n))
             if let state = request?.state {
                 Text(" · ")
-                Text(SessionRequestCopy.stateLabel(state))
+                Text(SessionRequestCopy.stateLabel(state, l10n: l10n))
                     .foregroundStyle(tint(state))
             }
         }
@@ -76,6 +77,7 @@ struct SessionRequestStatusView: View {
 ///
 /// One view for both native clients. Web parity: `SessionReplyCard.tsx`.
 struct SessionReplyCardsView: View {
+    @Environment(\.l10n) private var l10n
     let replies: [SessionReply]
     var ts: String?
     var undelivered: Bool = false
@@ -91,11 +93,11 @@ struct SessionReplyCardsView: View {
                 SessionReplyCardView(reply: reply, ts: ts, revealed: revealed)
             }
             if undelivered {
-                Text(ProjectStartedCard.undelivered).font(.orbitMeta).foregroundStyle(.orange)
+                Text(l10n.t(OrbitL10n.Sessions.messageUndelivered)).font(.orbitMeta).foregroundStyle(.orange)
             } else if let onCancelQueued {
                 HStack(spacing: 8) {
                     QueuedWord()
-                    Button("Cancel") { onCancelQueued() }
+                    Button(l10n.t(OrbitL10n.Common.cancel)) { onCancelQueued() }
                         .buttonStyle(.plain)
                         .font(.orbitMeta)
                         .foregroundStyle(.tint)
@@ -113,23 +115,25 @@ struct SessionReplyCardView: View {
     var revealed: Bool = false
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
     @State private var expanded = false
     /// The reply's full height and one line of its font, measured as drawn: a long reply folds as a
     /// long message does (`FoldedProse`, `SessionMessageCard.folds`) — web parity: `SessionReplyCard.tsx`.
     @State private var bodyHeight: CGFloat = 0
     @State private var lineHeight: CGFloat = 0
 
+    private var words: SessionRequestCopy.Words { SessionRequestCopy.Words(l10n) }
     private var tall: Bool { SessionMessageCard.folds(height: bodyHeight, lineHeight: lineHeight) }
     private var clamped: Bool { tall && !expanded && !revealed }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             head
-            Text("\(SessionRequestCopy.youAsked) \(reply.requestPreview)")
+            Text("\(words.youAsked) \(reply.requestPreview)")
                 .font(.orbitMeta).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let option = reply.replyOption {
-                Text("\(SessionRequestCopy.chose) \(option). \(reply.replyOptionLabel ?? "")")
+                Text("\(words.chose) \(option). \(reply.replyOptionLabel ?? "")")
                     .font(.orbitMeta).foregroundStyle(.secondary)
             }
             if let text = reply.replyText {
@@ -141,17 +145,17 @@ struct SessionReplyCardView: View {
                         .textSelection(.enabled)
                 }
                 if tall && !revealed {
-                    Button(expanded ? SessionMessageCard.showLess : SessionMessageCard.showMore) { expanded.toggle() }
+                    Button(expanded ? SessionMessageCard.Words(l10n).showLess : SessionMessageCard.Words(l10n).showMore) { expanded.toggle() }
                         .buttonStyle(.plain).font(.orbitLabel).foregroundStyle(.tint)
                 }
             }
             if reply.outcome == .undelivered {
-                Text(SessionRequestCopy.neverSeen)
+                Text(words.neverSeen)
                     .font(.orbitMeta).foregroundStyle(.orange)
             }
             if reply.outcome != .replied, let excerpt = reply.excerpt {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(SessionRequestCopy.lastWords)
+                    Text(words.lastWords)
                         .font(.orbitMeta).foregroundStyle(.secondary)
                     MarkdownView(source: excerpt, base: .body, ink: .secondary)
                         .font(.orbitProse)
@@ -176,22 +180,22 @@ struct SessionReplyCardView: View {
         HStack(spacing: 6) {
             Image(systemName: "arrowshape.turn.up.left")
                 .font(.orbitMeta).foregroundStyle(.tint)
-            Text(SessionRequestCopy.replyFrom)
+            Text(words.replyFrom)
                 .font(.orbitLabel).foregroundStyle(.secondary)
             if let url = SessionRequestCopy.sessionLink(reply) {
                 Button {
                     openURL(url)
                 } label: {
-                    Text(SessionRequestCopy.title(reply))
+                    Text(SessionRequestCopy.title(reply, l10n: l10n))
                         .font(.orbitLabel.weight(.semibold))
                         .multilineTextAlignment(.leading)
                 }
                 .buttonStyle(.plain).foregroundStyle(.tint)
             } else {
-                Text(SessionRequestCopy.title(reply)).font(.orbitLabel.weight(.semibold))
+                Text(SessionRequestCopy.title(reply, l10n: l10n)).font(.orbitLabel.weight(.semibold))
             }
             Spacer(minLength: 6)
-            Text(SessionRequestCopy.outcomeLabel(reply.outcome))
+            Text(SessionRequestCopy.outcomeLabel(reply.outcome, l10n: l10n))
                 .font(.orbitMeta)
                 .foregroundStyle(reply.outcome == .replied ? Color.green : Color.orange)
                 .padding(.horizontal, 7).padding(.vertical, 2)
@@ -207,15 +211,15 @@ struct SessionReplyCardView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let url = SessionRequestCopy.requestLink(reply) {
-                Button(SessionRequestCopy.openRequest) { openURL(url) }
+                Button(words.openRequest) { openURL(url) }
                     .buttonStyle(.plain).font(.orbitMeta).foregroundStyle(.tint)
             }
         }
     }
 
     private var meta: String {
-        var line = SessionRequestCopy.notYou
-        if let ts, let relative = RelativeTime.format(ts) { line += " · \(relative)" }
+        var line = words.notYou
+        if let ts, let relative = RelativeTime.format(ts) { line += " · \(l10n.agoWords(relative))" }
         return line
     }
 }

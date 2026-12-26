@@ -11,20 +11,22 @@ import { ConfirmCriterionDialog } from './ConfirmCriterionDialog';
 import { AcceptanceCriteriaCard, type AcceptanceCriterionItem } from './ProjectAcceptanceCard';
 import { ProjectDoneCard } from './ProjectSettlementCard';
 import {
-  CONFIRM_SHEET_ATTACH,
-  CONFIRM_SHEET_CONFIRM,
-  CONFIRM_SHEET_DROP,
-  CONFIRM_SHEET_NOT_AN_IMAGE,
-  CONFIRM_SHEET_REMOVE,
-  CRITERION_HIDE_CHANGES,
-  CRITERION_WHAT_CHANGED,
-  CRITERION_WORDING_NOT_KEPT,
   confirmationLine,
   movedByLine,
   type CriterionConfirmationStanding,
   type CriterionConfirmationView,
   type ProjectDoneDocument,
 } from '../lib/projectDone';
+
+/** The sentences as they read in English, spelled out so that a reworded catalog fails here. */
+const CONFIRM_SHEET_ATTACH = 'Attach a screenshot';
+const CONFIRM_SHEET_CONFIRM = 'Confirm';
+const CONFIRM_SHEET_DROP = 'Drop an image or paste it here';
+const CONFIRM_SHEET_NOT_AN_IMAGE = 'Attach an image: a PNG, JPEG, GIF or WebP file.';
+const CONFIRM_SHEET_REMOVE = 'Remove';
+const CRITERION_HIDE_CHANGES = 'Hide changes';
+const CRITERION_WHAT_CHANGED = 'What changed';
+const CRITERION_WORDING_NOT_KEPT = 'The wording confirmed then was not kept.';
 
 /**
  * The three details the follow-up boards draw on top of the first pass: the move record on both projects (02 G/I), the Confirm sheet's screenshot (03 ④ D) and
@@ -175,7 +177,7 @@ describe('board 02 G/I — the move record', () => {
   });
 
   it('an older record with no number still reads', () => {
-    expect(movedByLine('2026-11-11T11:40:00.000Z', () => 'Nov 11')).toBe('by you · Nov 11');
+    expect(movedByLine('Nov 11')).toBe('by you · Nov 11');
   });
 });
 

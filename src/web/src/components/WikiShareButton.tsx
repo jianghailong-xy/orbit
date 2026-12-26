@@ -7,6 +7,8 @@ import { wikiSpacePath } from '../lib/wiki';
 import { ShareModal, shareLinkQueryKey } from './ShareModal';
 import { Button } from './ui/Button';
 import { Tooltip } from './ui/Tooltip';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * The Wiki head's way to the space's public link (docs/share-links-design.md §10, mock share-links
@@ -17,6 +19,7 @@ import { Tooltip } from './ui/Tooltip';
  * buttons to their icons (mock 12 ①).
  */
 export function WikiShareButton({ spaceId, spaceSlug }: { spaceId: string; spaceSlug: string }) {
+  useLocale();
   const phone = useMediaQuery(PHONE_QUERY);
   const [open, setOpen] = useState(false);
   const shareQ = useQuery({ queryKey: shareLinkQueryKey('WIKI', spaceId), queryFn: () => getShareLink('WIKI', spaceId) });
@@ -24,15 +27,15 @@ export function WikiShareButton({ spaceId, spaceSlug }: { spaceId: string; space
   return (
     <>
       {live ? (
-        <Tooltip content="Anyone with the link can view this wiki — open its sharing settings" side="bottom" align="end">
-          <button type="button" className="session-shared-pill" aria-label="Shared · Live" onClick={() => setOpen(true)}>
+        <Tooltip content={currentTranslator().t('wiki.shareLiveHint')} side="bottom" align="end">
+          <button type="button" className="session-shared-pill" aria-label={currentTranslator().t('wiki.shareLiveLabel')} onClick={() => setOpen(true)}>
             <GlobalOutlined />
-            {phone ? null : ' Shared · Live'}
+            {phone ? null : ` ${currentTranslator().t('wiki.shareLiveLabel')}`}
           </button>
         </Tooltip>
       ) : (
-        <Button icon={<GlobalOutlined />} aria-label="Share" onClick={() => setOpen(true)}>
-          {phone ? null : 'Share'}
+        <Button icon={<GlobalOutlined />} aria-label={currentTranslator().t('wiki.shareLabel')} onClick={() => setOpen(true)}>
+          {phone ? null : currentTranslator().t('wiki.shareLabel')}
         </Button>
       )}
       <ShareModal open={open} onClose={() => setOpen(false)} kind="WIKI" rootId={spaceId} appPath={wikiSpacePath(spaceSlug)} />

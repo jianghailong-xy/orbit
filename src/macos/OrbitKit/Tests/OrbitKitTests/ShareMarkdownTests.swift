@@ -87,6 +87,21 @@ final class ShareMarkdownTests: XCTestCase {
         ].joined(separator: "\n"), "no criterion declared, no chip invented")
     }
 
+    /// The same document in Simplified Chinese: every sentence from the zh-Hans catalog, the web's keys.
+    func testABareTaskIsWrittenInTheReadersLanguage() throws {
+        let zh = OrbitL10n(.zhHans)
+        let markdown = ShareMarkdown.task(try task(#"{"id":"t","title":"Bare","status":"OPEN"}"#), link: "L", l10n: zh)
+        XCTAssertEqual(markdown, [
+            "# Bare", "", zh.t(OrbitL10n.Projects.taskMdStatus, ["status": .text(zh.t(OrbitL10n.Common.statusOpen))]),
+            zh.t(OrbitL10n.Projects.taskMdLink, ["link": .text("L")]), "",
+            "## " + zh.t(OrbitL10n.Projects.taskAcceptanceTitle), "", zh.t(OrbitL10n.Projects.taskAcceptanceEmpty),
+            "", "## " + zh.t(OrbitL10n.Sessions.approvalDagDependencies), "", zh.t(OrbitL10n.Projects.taskNoDependencies),
+            "", "## " + zh.t(OrbitL10n.Projects.taskRuns), "", zh.t(OrbitL10n.Projects.taskNoRuns), "",
+        ].joined(separator: "\n"))
+        XCTAssertFalse(markdown.contains("No runs yet"))
+        XCTAssertNotEqual(ShareMarkdown.outcomeLabel(status: nil, terminalReason: "SUPERSEDED", l10n: zh), "Superseded")
+    }
+
     func testManyRunsAreCountedPastTheTenth() throws {
         let sessions = (0..<12).map {
             #"{"id":"s\#($0)","status":"FAILED","createdAt":"2026-09-2\#($0 % 9)T00:00:00.000Z"}"#

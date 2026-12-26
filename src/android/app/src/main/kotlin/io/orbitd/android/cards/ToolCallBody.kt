@@ -31,6 +31,10 @@ import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.cards.ToolCalls.Shape
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.CodeText
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
@@ -40,6 +44,7 @@ import kotlinx.serialization.json.JsonObject
  * press away — and the settings that change the risk as capsule chips under it. The tool name badge sits in `ApprovalCardHeader`. */
 @Composable
 internal fun ToolCallBody(card: InteractionCard, open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val tool = card.source.text("toolName").orEmpty()
     val input = card.source.obj("input") ?: JsonObject(emptyMap())
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -54,11 +59,11 @@ internal fun ToolCallBody(card: InteractionCard, open: (String) -> Unit) {
         Shape.EDIT -> {
             PathLine(ToolCalls.path(input))
             if (input["old_string"] != null || input["new_string"] != null)
-                CodeText(ToolCalls.diff(ToolCalls.str(input, "old_string"), ToolCalls.str(input, "new_string")), "diff")
+                CodeText(ToolCalls.diff(ToolCalls.str(input, "old_string"), ToolCalls.str(input, "new_string"), l10n), "diff")
         }
         Shape.MULTI_EDIT -> {
             PathLine(ToolCalls.path(input))
-            input.objects("edits").forEach { CodeText(ToolCalls.diff(ToolCalls.str(it, "old_string"), ToolCalls.str(it, "new_string")), "diff") }
+            input.objects("edits").forEach { CodeText(ToolCalls.diff(ToolCalls.str(it, "old_string"), ToolCalls.str(it, "new_string"), l10n), "diff") }
         }
         Shape.WRITE -> {
             PathLine(ToolCalls.path(input))
@@ -75,7 +80,7 @@ internal fun ToolCallBody(card: InteractionCard, open: (String) -> Unit) {
             Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).clickable(role = Role.Button) { raw = !raw }
                 .padding(vertical = 4.dp).testTag("tool-call:raw"),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(if (raw) ToolCalls.hideRaw else ToolCalls.showRaw,
+                Text(l10n.t(if (raw) Sessions.approvalToolHideRaw else Sessions.approvalToolShowRaw),
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = muted)
                 Icon(painterResource(R.drawable.ic_chevron_down), null,
                     Modifier.size(14.dp).rotate(if (raw) 180f else 0f).clearAndSetSemantics {}, tint = muted)
@@ -83,7 +88,7 @@ internal fun ToolCallBody(card: InteractionCard, open: (String) -> Unit) {
             if (raw) CodeText(ToolCalls.rawInput(input), "json")
         }
     }
-    ToolCalls.chips(tool, input).takeIf { it.isNotEmpty() }?.let { chips ->
+    ToolCalls.chips(tool, input, l10n).takeIf { it.isNotEmpty() }?.let { chips ->
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             chips.forEach { chip ->
                 val fg = if (chip.warn) LocalOrbitColors.current.needsYou else muted
@@ -123,6 +128,7 @@ private fun Mono(text: AnnotatedString) = SelectionContainer {
 /** A command (after a `$`) or a file's content, folded after [ToolCalls.foldLines] lines; Copy always copies all of it. */
 @Composable
 private fun FoldedMono(text: String, prompt: Boolean) {
+    val l10n = LocalOrbitL10n.current
     var open by rememberSaveable(text) { mutableStateOf(false) }
     val fold = ToolCalls.fold(text, open)
     val clipboard = LocalClipboardManager.current
@@ -139,15 +145,15 @@ private fun FoldedMono(text: String, prompt: Boolean) {
                     append(fold.shown)
                 }, Modifier.testTag("tool-call:mono"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, softWrap = false)
             }
-            if (prompt) Text("Copy", Modifier.align(Alignment.TopEnd)
+            if (prompt) Text(l10n.t(Settings.runnerCopy), Modifier.align(Alignment.TopEnd)
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(6.dp))
                 .border(1.dp, onSurface.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
                 .clickable(role = Role.Button) { clipboard.setText(AnnotatedString(text)) }
                 .padding(horizontal = 7.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.labelSmall, color = muted)
         }
-        fold.toggle?.let { more ->
-            Text(if (open) ToolCalls.showLess else more,
+        fold.toggle(l10n)?.let { more ->
+            Text(if (open) l10n.t(Common.showLess) else more,
                 Modifier.padding(top = 6.dp).clickable(role = Role.Button) { open = !open }.testTag("tool-call:fold"),
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium), color = primary)
         }

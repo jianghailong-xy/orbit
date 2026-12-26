@@ -10,7 +10,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
 import io.orbitd.android.TestOrbitApplication
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import io.orbitd.android.core.landing.*
+import io.orbitd.android.i18n.LocalOrbitL10n
+import androidx.compose.runtime.CompositionLocalProvider
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
 import kotlinx.serialization.json.Json
@@ -89,10 +94,11 @@ class InlineLandingAgentFirstFramesTest {
         onClearInjection: (suspend (ProjectLandingCandidate) -> String?)? = null,
         onCancel: (suspend (ProjectLandingCandidate) -> String?)? = { null },
         review: LandingReviewContext = LandingReviewContext(project = project),
+        l10n: OrbitL10n = OrbitL10n(UiLanguage.EN),
     ) {
         compose.runOnUiThread {
             compose.activity.setContent {
-                OrbitTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalOrbitL10n provides l10n) { OrbitTheme(darkTheme = false) {
                     key(candidate, compact) {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             InlineLandingCandidateCard(
@@ -109,7 +115,7 @@ class InlineLandingAgentFirstFramesTest {
                             )
                         }
                     }
-                }
+                } }
             }
         }
         compose.waitForIdle()
@@ -347,5 +353,34 @@ class InlineLandingAgentFirstFramesTest {
         assertNull(older.ownerBriefText)
         assertFalse(older.approvalQueued)
         assertTrue(older.ownerMayMerge)
+    }
+
+    /** The frames in Chinese: every word is the catalog's (`projects.landingReview…`, `landingCard…`), names and shas as they are. */
+    @Test fun theFramesReadInTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        show(n1(brief), l10n = zh)
+        node("title").assertTextEquals("◆ " + zh.t(Projects.mergeRecoveryReadyToMerge, mapOf("branch" to "main")))
+        node("brief:head").assertTextEquals(zh.t(Projects.landingReviewWhatChangesForYou))
+        node("verified-tree").assertTextEquals("✓ " + zh.t(Projects.landingReviewChecksDone, mapOf("count" to 3, "sha" to "4fa1906")) +
+            " · " + zh.t(Projects.landingReviewAlreadyOnMain, mapOf("count" to "1")))
+        compose.onNodeWithTag("$tag:decline").assertTextEquals(zh.t(Projects.landingReviewDeclineEllipsis))
+
+        show(n1(brief), compact = true, l10n = zh)
+        node("line").assertTextEquals(zh.t(Projects.landingReviewWhatChangesLead) + " " + brief)
+
+        show(e2(), l10n = zh)
+        node("title").assertTextEquals("◆ " + zh.t(Projects.landingReviewUntrustedTitle))
+        node("stages:land").assertTextEquals("◆ " + zh.t(Projects.landingReviewYourDecisionStage))
+        compose.onNodeWithText(zh.t(Projects.landingReviewUnfinished, mapOf("count" to 1)), substring = true).assertExists()
+        node("steps:criteria:sub").assertTextEquals(zh.t(Projects.landingReviewDidntRun))
+        compose.onNodeWithTag("$tag:clear-injection").assertTextEquals(zh.t(Projects.landingReviewLetAgentsContinue))
+
+        show(frameF(), l10n = zh)
+        node("title").assertTextEquals("◐ " + zh.t(Projects.landingReviewAgentsFixingTitle))
+        node("status").assertTextEquals(zh.t(Projects.landingReviewAgentsFixing))
+        node("foot").assertTextEquals(zh.t(Projects.landingReviewNothingForYouNotInNeedsYou))
+        compose.onNodeWithText(zh.t(Projects.landingReviewFixingStep, mapOf("step" to gofmt)) + " · " +
+            zh.t(Projects.landingReviewStillToRun, mapOf("count" to 2))).assertExists()
+        assertNotEquals("Agents fixing", zh.t(Projects.landingReviewAgentsFixing))
     }
 }

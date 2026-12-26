@@ -5,6 +5,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, SessionRunSource, type Schedule } from '@prisma/client';
 import {
   SCHEDULE_COPY,
+  SCHEDULE_SEPARATOR,
   scheduleCostsText,
   scheduleRuleText as sharedRuleText,
   scheduleRunsInText,
@@ -12,6 +13,7 @@ import {
   type ScheduleChangeConversationResponse,
   type ScheduleChangeOpening,
   type ScheduleRule as SharedRule,
+  t as englishT,
 } from '@orbit/shared';
 
 import type { AuthUser } from '../common/current-user.decorator';
@@ -84,7 +86,7 @@ export class ScheduleChangeConversations {
       user.userId,
       {
         workspaceId: schedule.workspaceId,
-        title: SCHEDULE_COPY.changeConversation.title.replace('{title}', schedule.title),
+        title: englishT(SCHEDULE_COPY.changeConversation.title, { title: schedule.title }),
         prompt: text.trim(),
         // The composer's picks, as a new session's (02-not-started ①): what is not named starts as its workspace's.
         ...(picks.model !== undefined ? { model: picks.model } : {}),
@@ -126,7 +128,7 @@ function whenText(schedule: Pick<Schedule, 'rule' | 'timezone'>): string {
   const rule = schedule.rule as unknown as ScheduleRule;
   if (rule.kind === 'WHEN') return sharedRuleText(rule as SharedRule, 'long');
   const when = rule.kind === 'ONCE' ? rule.at.replace('T', ' ') : sharedRuleText(rule as SharedRule, 'long');
-  return [when, schedule.timezone].join(SCHEDULE_COPY.separator);
+  return [when, schedule.timezone].join(SCHEDULE_SEPARATOR);
 }
 
 /** Orbit's opening, from the schedule as it is now. */
@@ -175,7 +177,7 @@ export async function appendScheduleChangeNote(
     `What was asked when it was created: ${schedule.intent}`,
     // The rest of the card the person sees above this conversation (docs/mocks/schedule-run-session/02-not-started).
     nextRunLine(schedule),
-    ...(schedule.note ? [`${SCHEDULE_COPY.inspector.notesForNextRun}: ${schedule.note}`] : []),
+    ...(schedule.note ? [`${englishT(SCHEDULE_COPY.inspector.notesForNextRun)}: ${schedule.note}`] : []),
     ...(last ? [lastRunLine(last, schedule.timezone)] : []),
     `Change it with mcp__orbit__schedule_update (scheduleId "${id}"), or pause, resume or end it with the schedule tools. `
       + 'A change inside what the person allowed applies at once and can be undone; one that needs more runs, '

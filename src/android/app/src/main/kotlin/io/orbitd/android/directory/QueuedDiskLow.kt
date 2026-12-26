@@ -1,5 +1,8 @@
 package io.orbitd.android.directory
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Projects
+
 /**
  * A new session held by Keep Free (queuedReason `disk_below_floor`): its workspace's disk has less free than its runner's floor, so the
  * server does not start it until the runner reports space above it. The list's and header's word, and the warning card above the
@@ -7,13 +10,13 @@ package io.orbitd.android.directory
  */
 internal object QueuedDiskLow {
     const val REASON = "disk_below_floor"
-    const val TITLE = "Low disk space"
-    const val WAIT = "This runner has less free disk space than its Keep Free setting. This session starts once space is freed."
+    fun title(l10n: OrbitL10n) = l10n.t(Projects.runnerDiskLow)
+    fun wait(l10n: OrbitL10n) = l10n.t(Projects.runnerDiskLowWait)
     /** The warning card's press (web `DISK_LOW_START_ANYWAY`): start this session below the floor regardless,
      *  `POST /sessions/:id/start-anyway`. */
-    const val START_ANYWAY = "Start anyway"
+    fun startAnyway(l10n: OrbitL10n) = l10n.t(Projects.runnerStartAnyway)
     /** What a refused press says (web `DISK_LOW_START_ANYWAY_FAILED`), above the server's reason. */
-    const val START_ANYWAY_FAILED = "Couldn't start it"
+    fun startAnywayFailed(l10n: OrbitL10n) = l10n.t(Projects.runnerStartAnywayFailed)
 
     fun isDiskHeld(gate: QueuedGate?): Boolean = gate?.queuedReason == REASON
 

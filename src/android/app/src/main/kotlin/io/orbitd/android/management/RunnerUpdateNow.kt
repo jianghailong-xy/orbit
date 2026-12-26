@@ -1,5 +1,11 @@
 package io.orbitd.android.management
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -26,31 +32,36 @@ internal object RunnerUpdateNow {
     const val CAPABILITY = "self-update-now/v1"
 
     // The words, as the web's runnerCopy.ts says them.
-    const val UPDATE_NOW = "Update Now…"
-    fun title(runner: String) = "Update $runner now?"
+    private val en = OrbitL10n(UiLanguage.EN)
+    fun updateNow(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateNow)
+    val UPDATE_NOW get() = updateNow()
+    fun title(runner: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateNowTitle, mapOf("runner" to runner))
     /** The confirmation's first paragraph, by how many turns it interrupts. */
-    fun message(version: String, turns: Int): String = when (turns) {
-        0 -> "No turn is running. It installs $version and restarts — usually under a minute."
-        1 -> "It stops this turn, installs $version and restarts — usually under a minute. It then continues where it stopped, with a note that the update interrupted it."
-        else -> "It stops these turns, installs $version and restarts — usually under a minute. Each one then continues where it stopped, with a note that the update interrupted it."
-    }
+    fun message(version: String, turns: Int, l10n: OrbitL10n = en): String = l10n.t(when (turns) {
+        0 -> Settings.runnerUpdateNowBodyNone
+        1 -> Settings.runnerUpdateNowBodyOne
+        else -> Settings.runnerUpdateNowBodyMany
+    }, mapOf("version" to version))
     /** Below the turns. A self-update re-execs the runner, which hands background jobs on; services stop. */
-    const val JOBS_NOTE = "Background jobs in those sessions keep running; services they started are stopped. Waiting work starts once it is back."
+    fun jobsNote(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateNowJobsNote)
+    val JOBS_NOTE get() = jobsNote()
     /** The red button: `Interrupt 2 Turns and Update`; with nothing running, `Update Now`. */
-    fun confirm(turns: Int): String = when (turns) {
-        0 -> "Update Now"
-        1 -> "Interrupt 1 Turn and Update"
-        else -> "Interrupt $turns Turns and Update"
+    fun confirm(turns: Int, l10n: OrbitL10n = en): String = when (turns) {
+        0 -> l10n.t(Settings.runnerUpdateNowConfirm)
+        1 -> l10n.t(Settings.runnerUpdateNowConfirmOne)
+        else -> l10n.t(Settings.runnerUpdateNowConfirmMany, mapOf("turns" to turns))
     }
-    const val FAILED = "Couldn’t update the runner"
+    fun failed(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateNowFailed)
+    val FAILED get() = failed()
     /** The toast once the server took it. */
-    fun toast(version: String) = "Restarting into $version…"
+    fun toast(version: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateNowToast, mapOf("version" to version))
 
     // The transcript: the interrupt the update made (a row title, as `Interrupted — the runner restarted` is), and the turn Orbit sent
     // to continue (shared `RUNNER_UPDATE_RESUME_NOTE`).
     /** The interrupt's `reason` when Update Now stopped the turn (shared `RUNNER_UPDATE_INTERRUPT_REASON`), with `targetVersion`. */
     const val INTERRUPT_REASON = "runner_update"
-    fun interruptedTitle(version: String?) = if (version.isNullOrEmpty()) "Interrupted — the runner updated" else "Interrupted — the runner updated to $version"
+    fun interruptedTitle(version: String?, l10n: OrbitL10n = en) = if (version.isNullOrEmpty()) l10n.t(Sessions.transcriptInterruptedByUpdate)
+        else l10n.t(Sessions.transcriptInterruptedByUpdateTo, mapOf("version" to version))
     const val RESUME_NOTE = "The runner update interrupted this turn; continue."
     /** Whether a user turn is the one Orbit sent to continue a turn the owner's Update Now cut — Orbit's words, not the owner's. */
     fun isResume(text: String?): Boolean = text?.startsWith("[Orbit] $RESUME_NOTE") == true
@@ -94,6 +105,7 @@ internal object RunnerUpdateNow {
 @Composable
 internal fun RunnerUpdateNowButton(runner: String, version: String, turns: () -> List<RunnerPage.UpdateTurn>, update: suspend () -> String?,
     modifier: Modifier = Modifier) {
+    val l10n = LocalOrbitL10n.current
     var shown by remember { mutableStateOf<List<RunnerPage.UpdateTurn>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pressed by remember { mutableStateOf(false) }
@@ -105,13 +117,13 @@ internal fun RunnerUpdateNowButton(runner: String, version: String, turns: () ->
         busy = false
         pressed = false
     }
-    OutlinedButton({ shown = turns() }, modifier.testTag("runner-update-now"), enabled = !busy) { Text(RunnerUpdateNow.UPDATE_NOW) }
+    OutlinedButton({ shown = turns() }, modifier.testTag("runner-update-now"), enabled = !busy) { Text(RunnerUpdateNow.updateNow(l10n)) }
     shown?.let { list ->
         ModalBottomSheet({ shown = null }, Modifier.testTag("runner-update-now-sheet")) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(RunnerUpdateNow.title(runner), Modifier.fillMaxWidth().testTag("runner-update-now-sheet:title"), textAlign = TextAlign.Center,
+                Text(RunnerUpdateNow.title(runner, l10n), Modifier.fillMaxWidth().testTag("runner-update-now-sheet:title"), textAlign = TextAlign.Center,
                     fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                Text(RunnerUpdateNow.message(version, list.size), Modifier.fillMaxWidth().testTag("runner-update-now-sheet:message"),
+                Text(RunnerUpdateNow.message(version, list.size, l10n), Modifier.fillMaxWidth().testTag("runner-update-now-sheet:message"),
                     textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (list.isNotEmpty()) Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column {
@@ -128,18 +140,18 @@ internal fun RunnerUpdateNowButton(runner: String, version: String, turns: () ->
                         }
                     }
                 }
-                if (list.isNotEmpty()) Text(RunnerUpdateNow.JOBS_NOTE, Modifier.fillMaxWidth().testTag("runner-update-now-sheet:jobs"),
+                if (list.isNotEmpty()) Text(RunnerUpdateNow.jobsNote(l10n), Modifier.fillMaxWidth().testTag("runner-update-now-sheet:jobs"),
                     textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider()
                 TextButton({ shown = null; pressed = true }, Modifier.fillMaxWidth().testTag("runner-update-now:confirm")) {
-                    Text(RunnerUpdateNow.confirm(list.size), color = MaterialTheme.colorScheme.error)
+                    Text(RunnerUpdateNow.confirm(list.size, l10n), color = MaterialTheme.colorScheme.error)
                 }
-                TextButton({ shown = null }, Modifier.fillMaxWidth()) { Text("Cancel") }
+                TextButton({ shown = null }, Modifier.fillMaxWidth()) { Text(l10n.t(Common.cancel)) }
             }
         }
     }
     failure?.let { why ->
-        AlertDialog({ failure = null }, confirmButton = { TextButton({ failure = null }) { Text("OK") } },
-            title = { Text(RunnerUpdateNow.FAILED) }, text = { Text(why) })
+        AlertDialog({ failure = null }, confirmButton = { TextButton({ failure = null }) { Text(l10n.t(Common.ok)) } },
+            title = { Text(RunnerUpdateNow.failed(l10n)) }, text = { Text(why) })
     }
 }

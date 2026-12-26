@@ -15,6 +15,8 @@ import io.orbitd.android.MainActivity
 import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.cards.ScheduledRunCards
 import io.orbitd.android.core.cards.transcriptCards
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitLinks
@@ -28,6 +30,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+private val EN = OrbitL10n(UiLanguage.EN)
 
 /**
  * A scheduled run's opening turn as the card the reader draws (docs/mocks/scheduled-run-opening-card; web
@@ -200,8 +204,8 @@ class ScheduledRunCardViewTest {
             payload(keys = 0, reportedMore = 0, note = false).forEach { (k, v) -> if (k != "lastRun") put(k, v) }
             put("lastRun", JsonNull)
         })
-        compose.onNodeWithText(ScheduledRunCards.firstRun, useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText(ScheduledRunCards.nothingReported, useUnmergedTree = true).assertIsDisplayed()
-        compose.onAllNodesWithText(ScheduledRunCards.note, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText(EN.t(ScheduledRunCards.firstRun), useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(EN.t(ScheduledRunCards.nothingReported), useUnmergedTree = true).assertIsDisplayed()
+        compose.onAllNodesWithText(EN.t(ScheduledRunCards.note), useUnmergedTree = true).assertCountEquals(0)
     }
 }

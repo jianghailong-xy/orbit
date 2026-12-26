@@ -504,16 +504,23 @@ final class BackgroundWakeTests: XCTestCase {
             XCTAssertNil(BgJobCard.wakeupsOnly(BackgroundWakeText.parse(fixture)), "a job's news drew a line")
         }
         let wakeup = try XCTUnwrap(BgJobCard.wakeupsOnly(BackgroundWakeText.parse(Fixture.enScheduled)))
-        XCTAssertEqual(BackgroundWakeCard.title(wakeup), "Scheduled wakeup")
+        XCTAssertNotNil(wakeup)
+        XCTAssertEqual(BackgroundWakeCard.title(), "Scheduled wakeup")
+        XCTAssertEqual(BackgroundWakeCard.title(OrbitL10n(.zhHans)),
+                       OrbitL10n(.zhHans).t(OrbitL10n.Sessions.consoleHandoffWaitWakeup))
         XCTAssertEqual(BackgroundWakeCard.lineName(wakeup), "waiting for CI run 4242")
     }
 
     func testTheFoldSaysNobodyTypedItAndKeepsTheOriginalBehindIt() throws {
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
         // When is on the line; the fold says only who queued it.
-        XCTAssertEqual(BackgroundWakeCard.meta, "Queued by a scheduled wakeup, not typed by you")
+        XCTAssertEqual(en.t(BackgroundWakeCard.meta), "Queued by a scheduled wakeup, not typed by you")
 
-        XCTAssertEqual(BackgroundWakeCard.rawSummary, "What the agent received")
-        XCTAssertEqual(BackgroundWakeCard.undelivered, "The session has not confirmed it received this.")
+        XCTAssertEqual(en.t(BackgroundWakeCard.rawSummary), "What the agent received")
+        XCTAssertEqual(en.t(BackgroundWakeCard.undelivered), "The session has not confirmed it received this.")
+        XCTAssertEqual(zh.t(BackgroundWakeCard.meta), "由定时唤醒排入，并非你输入")
+        XCTAssertEqual(zh.t(BackgroundWakeCard.rawSummary), "智能体收到的内容")
+        XCTAssertEqual(zh.t(BackgroundWakeCard.undelivered), "会话尚未确认已收到此消息。")
         XCTAssertEqual(BackgroundWakeCard.tailLines, 8)
     }
 
@@ -529,6 +536,10 @@ final class BackgroundWakeTests: XCTestCase {
         XCTAssertEqual(said("written"), "Waiting to be read")
         XCTAssertEqual(said("acknowledged"), "Read in this turn")
         XCTAssertEqual(said("requeued"), "Queued for next turn instead")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(BackgroundWakeCard.steerState(steer: true, delivery: "written", undelivered: false, l10n: zh),
+                       SteerDelivery.state("written", l10n: zh).label)
+        XCTAssertNotEqual(SteerDelivery.state("written", l10n: zh).label, SteerDelivery.state("written").label)
         XCTAssertNil(said("failed"))
         XCTAssertNil(said("unconfirmed"))
         XCTAssertNil(BackgroundWakeCard.steerState(steer: true, delivery: "written", undelivered: true))
@@ -586,6 +597,9 @@ final class BackgroundWakeTests: XCTestCase {
         let today = try XCTUnwrap(BackgroundWakeText.parse(Fixture.enScheduled)?.wakeups.first)
         XCTAssertEqual(BackgroundWakeCard.wakeupMeta(today, now: now),
                        "Asked for 10m out · came due 4m ago")
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(BackgroundWakeCard.wakeupMeta(today, now: now, l10n: zh),
+                       "设定在 \(zh.spanWords("10m"))后 · \(zh.agoWords("4m ago"))到点")
 
         let older = try XCTUnwrap(BackgroundWakeText.parse(Fixture.zhScheduled)?.wakeups.first)
         XCTAssertEqual(BackgroundWakeCard.wakeupMeta(

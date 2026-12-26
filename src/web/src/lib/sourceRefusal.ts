@@ -1,4 +1,11 @@
-import { SOURCE_FIX_ACTION_WHY, type SourceFixAction } from '@orbit/shared';
+import {
+  SOURCE_FIX_ACTION_WHY_KEYS,
+  t as englishT,
+  type createTranslator,
+  type SourceFixAction,
+} from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * A refused start's one-line diagnosis, per fixAction — the sentence that says which of §10.1's ten
@@ -17,11 +24,12 @@ import { SOURCE_FIX_ACTION_WHY, type SourceFixAction } from '@orbit/shared';
  *
  * The table is @orbit/shared's (sessionFailureCopy.ts): the failure card on every client says the same sentences.
  */
+export const SOURCE_FIX_ACTION_WHY = SOURCE_FIX_ACTION_WHY_KEYS;
 
 /** The one a newer server named, or a code this build cannot phrase. */
-const SOURCE_FIX_ACTION_WHY_OTHER = 'The runner refused this run’s baseline before it started.';
+const SOURCE_FIX_ACTION_WHY_OTHER = 'projects.projectRefusedOther';
 
 /** What to say about a refusal whose fixAction the server (or this build) may not have named. */
-export function sourceRefusalWhy(fixAction: string | null | undefined): string {
-  return (fixAction && SOURCE_FIX_ACTION_WHY[fixAction as SourceFixAction]) || SOURCE_FIX_ACTION_WHY_OTHER;
+export function sourceRefusalWhy(fixAction: string | null | undefined, t: TranslateFn = englishT): string {
+  return t((fixAction && SOURCE_FIX_ACTION_WHY[fixAction as SourceFixAction]) || SOURCE_FIX_ACTION_WHY_OTHER);
 }

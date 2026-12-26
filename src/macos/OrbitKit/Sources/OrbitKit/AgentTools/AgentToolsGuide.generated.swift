@@ -849,6 +849,22 @@ let agentToolsGuideJSON = #"""
       ]
     },
     {
+      "id": "services",
+      "label": "Orbit Cloud services",
+      "tools": [
+        "service_create",
+        "service_delete",
+        "service_deploy",
+        "service_get",
+        "service_list",
+        "service_logs",
+        "service_restart",
+        "service_secret_request",
+        "service_start",
+        "service_stop"
+      ]
+    },
+    {
       "id": "providers",
       "label": "Providers",
       "tools": [
@@ -896,6 +912,7 @@ let agentToolsGuideJSON = #"""
         "runner_engine_install",
         "runner_engine_install_status",
         "runner_list",
+        "runner_worktree_reclaim",
         "session_await",
         "session_complete",
         "session_create",

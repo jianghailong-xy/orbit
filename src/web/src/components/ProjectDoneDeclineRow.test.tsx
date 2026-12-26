@@ -3,7 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ProjectOpenItemsView } from '@orbit/shared';
 import { ProjectDoneDeclineRow } from './ProjectDoneDeclineRow';
-import { DONE_DECLINE_HEADING, DONE_DECLINE_HINT, formatDoneDateTime } from '../lib/projectDone';
+import { formatDoneDateTime } from '../lib/projectDone';
+
+/** The sentences as they read in English, spelled out so that a reworded catalog fails here. */
+const DONE_DECLINE_HEADING = 'You said not yet';
+const DONE_DECLINE_HINT = 'The card comes back after the coordinator changes something.';
 
 const items: ProjectOpenItemsView = {
   needsYou: [], withCoordinator: [],
@@ -26,11 +30,13 @@ describe('the owner’s Not yet row', () => {
   });
 });
 
-it('keeps the decline literals identical across web, iOS and Android', () => {
+it('keeps the decline sentences on the same catalog keys across web, iOS and Android', () => {
   const swift = readFileSync(new URL('../../../macos/OrbitKit/Sources/OrbitKit/App/ProjectDone.swift', import.meta.url), 'utf8');
   const kotlin = readFileSync(new URL('../../../android/app/src/main/kotlin/io/orbitd/android/projects/ProjectDone.kt', import.meta.url), 'utf8');
-  for (const [name, value] of [['declineHeading', DONE_DECLINE_HEADING], ['declineHint', DONE_DECLINE_HINT]]) {
-    expect(swift).toContain(`public static let ${name} = "${value}"`);
-    expect(kotlin).toContain(`const val ${name} = "${value}"`);
+  const catalog = JSON.parse(readFileSync(new URL('../../../shared/locales/en/projects.json', import.meta.url), 'utf8')) as Record<string, string>;
+  for (const [name, key, value] of [['declineHeading', 'doneDeclineHeading', DONE_DECLINE_HEADING], ['declineHint', 'doneDeclineHint', DONE_DECLINE_HINT]]) {
+    expect(catalog[key]).toBe(value);
+    expect(swift).toContain(`public var ${name}: String { t(OrbitL10n.Projects.${key}) }`);
+    expect(kotlin).toContain(`val ${name} get() = t(Projects.${key})`);
   }
 });

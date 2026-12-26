@@ -49,9 +49,9 @@ export const PROJECT_RULING_SUPERSEDES_NOT_LIVE = 'PROJECT_RULING_SUPERSEDES_NOT
 
 /** The project page's words for its rulings list. */
 export const PROJECT_RULING_COPY = {
-  title: 'Owner rulings',
-  fromQuestion: 'From an answered question',
-  fromConversation: 'From the coordinator conversation',
+  title: 'projects.criteriaRulings',
+  fromQuestion: 'projects.criteriaRulingFromQuestion',
+  fromConversation: 'projects.criteriaRulingFromConversation',
 } as const;
 
 /** One landing-check field's value, as a change's `oldValue` and `newValue` hold it. */

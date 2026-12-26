@@ -451,7 +451,7 @@ public extension Approvals {
 
     /// The body carried on an `orbit_task_create` / `orbit_project_create` approval, or nil for any
     /// other approval.
-    static func createPreview(toolName: String, from input: JSONValue) -> CreateApprovalPreview? {
+    static func createPreview(toolName: String, from input: JSONValue, l10n: OrbitL10n = OrbitL10n(.en)) -> CreateApprovalPreview? {
         let isProject = isProjectCreate(toolName: toolName)
         guard isProject || isTaskCreate(toolName: toolName) else { return nil }
         var criteria: [String] = []
@@ -473,22 +473,23 @@ public extension Approvals {
             preview: batchPreview(from: input),
             criterion: input["completionCriterion"]?.stringValue ?? "",
             brief: isProject ? input["brief"]?.stringValue ?? "" : "",
-            coordinatorLine: isProject ? coordinatorLine(input["coordinator"]) : "")
+            coordinatorLine: isProject ? coordinatorLine(input["coordinator"], l10n: l10n) : "")
     }
 
     /// Who will coordinate a new project, in web's words (`createInput` in `ApprovalPanel.tsx`): this
     /// session, or a new one the approval opens.
-    private static func coordinatorLine(_ coordinator: JSONValue?) -> String {
+    private static func coordinatorLine(_ coordinator: JSONValue?, l10n: OrbitL10n) -> String {
         func text(_ value: JSONValue?) -> String { value?.stringValue ?? "" }
         switch text(coordinator?["mode"]) {
         case "bind":
-            return "This session becomes this project's coordinator."
+            return l10n.t(OrbitL10n.Sessions.approvalCreateCoordinatorBind)
         case "new":
             let current = text(coordinator?["currentProject"]?["title"])
             let workspace = text(coordinator?["workspace"]?["name"])
-            return (current.isEmpty ? "" : "This session coordinates \(current) and stays with it. ")
-                + "Approving creates this project and opens a new coordinator session"
-                + (workspace.isEmpty ? "." : " in \(workspace).")
+            let stays = current.isEmpty ? "" : l10n.t(OrbitL10n.Sessions.approvalCreateCoordinatorStays, ["project": .text(current)]) + " "
+            let opens = workspace.isEmpty ? l10n.t(OrbitL10n.Sessions.approvalCreateCoordinatorNew)
+                : l10n.t(OrbitL10n.Sessions.approvalCreateCoordinatorNewIn, ["workspace": .text(workspace)])
+            return stays + opens
         default:
             return ""
         }
@@ -859,29 +860,23 @@ public struct AgyHooksTrustPreview: Equatable, Sendable {
 
 public extension Approvals {
     /// Copy and helpers for the Antigravity hooks-trust card (`src/shared/src/agyHookTrust.ts`,
-    /// pinned by `AgyHooksTrustCardCopyParityTests`).
+    /// pinned by `AgyHooksTrustCardCopyParityTests`). English from the shared catalog; a drawn card
+    /// reads `ApprovalWords` instead.
     static let agyHooksTrustToolName = "orbit_agy_hooks_trust"
-    static let agyHooksTrustTitle = "Antigravity found hooks in this folder"
-    static func agyHooksTrustLead(_ path: String) -> String {
-        "\(path) runs these before the session's tool calls:"
-    }
-    static func agyHooksTrustBefore(_ matcher: String) -> String {
-        "Before \(agyHookMatcherWords(matcher))"
-    }
-    static func agyHooksTrustTimeout(_ seconds: Int) -> String { "timeout \(seconds)s" }
-    static let agyHooksTrustPinned = "Programs pinned with it"
-    static let agyHooksTrustTrust = "Review and trust"
-    static let agyHooksTrustOpenFile = "Open file"
-    static let agyHooksTrustHideFile = "Hide file"
-    static let agyHooksTrustUseBypass = "Use Bypass for this session"
-    static let agyHooksTrustUseBypassHint =
-        "Bypass turns off permission checks for the whole session. Nothing is trusted."
-    static let agyHooksTrustBypassUnavailable =
-        "This runner runs as root, so its sessions can’t use Bypass."
-    static let agyHooksTrustFootnote =
-        "Trust stays while this file and the programs it runs are unchanged; any edit asks again. "
-        + "A trusted hook can block a tool call, never approve one: Orbit’s own permission checks still apply."
-    static let agyHooksTrustWaiting = "Waiting for you · message held"
+    private static var agyHooksTrustWords: ApprovalWords { ApprovalWords(OrbitL10n(.en)) }
+    static var agyHooksTrustTitle: String { agyHooksTrustWords.agyHooksTrustTitle }
+    static func agyHooksTrustLead(_ path: String) -> String { agyHooksTrustWords.agyHooksTrustLead(path) }
+    static func agyHooksTrustBefore(_ matcher: String) -> String { agyHooksTrustWords.agyHooksTrustBefore(matcher) }
+    static func agyHooksTrustTimeout(_ seconds: Int) -> String { agyHooksTrustWords.agyHooksTrustTimeout(seconds) }
+    static var agyHooksTrustPinned: String { agyHooksTrustWords.agyHooksTrustPinned }
+    static var agyHooksTrustTrust: String { agyHooksTrustWords.agyHooksTrustTrust }
+    static var agyHooksTrustOpenFile: String { agyHooksTrustWords.agyHooksTrustOpenFile }
+    static var agyHooksTrustHideFile: String { agyHooksTrustWords.agyHooksTrustHideFile }
+    static var agyHooksTrustUseBypass: String { agyHooksTrustWords.agyHooksTrustUseBypass }
+    static var agyHooksTrustUseBypassHint: String { agyHooksTrustWords.agyHooksTrustUseBypassHint }
+    static var agyHooksTrustBypassUnavailable: String { agyHooksTrustWords.agyHooksTrustBypassUnavailable }
+    static var agyHooksTrustFootnote: String { agyHooksTrustWords.agyHooksTrustFootnote }
+    static var agyHooksTrustWaiting: String { agyHooksTrustWords.agyHooksTrustWaiting }
 
     /// What "Use Bypass for this session" sends: deny trust and carry `useBypass: true`.
     static let agyHooksTrustUseBypassRequest = ApprovalDecisionRequest(behavior: .deny, useBypass: true)
@@ -894,22 +889,7 @@ public extension Approvals {
     /// Plain-English description of a hook's tool-name matcher. Mirrors `agyHookMatcherWords` in
     /// `src/shared/src/agyHookTrust.ts`.
     static func agyHookMatcherWords(_ matcher: String) -> String {
-        let trimmed = matcher.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty || trimmed == "*" || trimmed == ".*" { return "every tool call" }
-        let names = trimmed.split(separator: "|", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let isSimpleName: (String) -> Bool = { name in
-            !name.isEmpty && name.allSatisfy {
-                ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "_" || $0 == "." || $0 == ":" || $0 == "-"
-            }
-        }
-        if names.allSatisfy(isSimpleName) {
-            let list = names.count == 1
-                ? names[0]
-                : "\(names.dropLast().joined(separator: ", ")) and \(names[names.count - 1])"
-            return "\(list) calls"
-        }
-        return "tool calls matching \(trimmed)"
+        agyHooksTrustWords.agyHookMatcherWords(matcher)
     }
 
     /// The hooks-trust facts carried on an `orbit_agy_hooks_trust` approval, or nil for any other tool.

@@ -1,6 +1,8 @@
 package io.orbitd.android.cards
 
 import io.orbitd.android.core.cards.*
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.SessionSnapshot
 import kotlinx.serialization.json.*
@@ -38,6 +40,15 @@ class NeedsYouLogicTest {
     @Test fun `a request that is not pending, or sits ahead of older unloaded rows, does not count`() {
         assertTrue(NeedsYouLogic.ownerRequestRows(mapOf(0 to listOf(ask("a", "DONE"), ask("b", "DECLINED")))).isEmpty())
         assertTrue(NeedsYouLogic.ownerRequestRows(mapOf(-1 to listOf(ask("c", "PENDING"))), hasOlder = true).isEmpty())
+        val preWindow = NeedsYouLogic.ownerRequestRows(
+            placed = emptyMap(),
+            hasOlder = true,
+            allRequests = listOf(ask("pre1", "PENDING")),
+            detached = false,
+        )
+        assertEquals(1, preWindow.size)
+        assertEquals("owner-request:pre1", preWindow.single().rowId)
+        assertEquals("owner_request:pre1", preWindow.single().aroundTarget)
     }
 
     // the conversation's own capsule (the owner, 2026-11-15, docs/mocks/needs-you-capsule/07-console-one-capsule; OrbitKit's twin)
@@ -539,5 +550,15 @@ class NeedsYouLogicTest {
         })
         assertEquals(BelowRow("done:$project", true), asking("OPEN").last())
         assertTrue(asking("DONE").none { it.rowId.startsWith("done:") })
+    }
+
+    /** The capsule in Simplified Chinese: the same count and place, the catalog's words. */
+    @Test fun theConversationsOwnCapsuleSpeaksTheReadersLanguage() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val approvals = listOf(BelowRow("approval:a1", false))
+        val alone = NeedsYouLogic.here(emptyList(), approvals, null, zh)!!
+        assertEquals(NeedsYouLogic.below(approvals, ReaderSide.BELOW, zh)?.text, alone.text)
+        assertNotEquals(NeedsYouLogic.here(emptyList(), approvals, null)?.text, alone.text)
+        assertEquals(NeedsYouGlyph.HAND, alone.glyph)
     }
 }

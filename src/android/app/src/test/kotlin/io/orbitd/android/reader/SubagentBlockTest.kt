@@ -245,9 +245,9 @@ class SubagentBlockTest {
     @Test fun aSyncedRunNamesItsMachineAndBothCommits() {
         fun row(extra: String) = SubagentRun.from(json("""{"toolUseId":"t","status":"DONE","createdAt":"2026-11-11T11:02:31.000Z"$extra}""").jsonObject)!!
         assertEquals(listOf("mac-studio · synced 0123456", "returned 89abcde"),
-            row(""","targetMachineName":"mac-studio","syncBaseSha":"0123456789","syncResultSha":"89abcdef01"""").syncBadges)
+            row(""","targetMachineName":"mac-studio","syncBaseSha":"0123456789","syncResultSha":"89abcdef01"""").syncBadges())
         assertEquals("a removed machine still shows its sync", listOf("Removed machine · synced 0123456"),
-            row(""","targetMachineName":null,"syncBaseSha":"0123456789","syncResultSha":null""").syncBadges)
-        assertTrue("no sync, no badge", row("").syncBadges.isEmpty())
+            row(""","targetMachineName":null,"syncBaseSha":"0123456789","syncResultSha":null""").syncBadges())
+        assertTrue("no sync, no badge", row("").syncBadges().isEmpty())
     }
 }

@@ -1,3 +1,7 @@
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 /**
  * How the worktree bar speaks about a commit that failed — SessionOutputs' failure panel, the
  * "Commit failed" card, and what "Resolve in session" hands the session. The runner sends two
@@ -12,26 +16,25 @@ export interface CommitFailureCopy {
   gitOutput: string | null;
 }
 
-/** For a lock failure reported by a runner too old to explain it. */
-const LOCK_BUSY =
-  "Another git process holds this worktree's index lock. Retry once it finishes, or hand it to the session.";
-
 export function commitFailureCopy(
   commitError?: string | null,
   summary?: string | null,
+  t: TranslateFn = englishT,
 ): CommitFailureCopy {
   const raw = commitError?.trim() ?? '';
   const lockBusy = raw.includes('index.lock');
   const firstLine = raw.split('\n').find((line) => line.trim())?.trim() ?? '';
-  const why = summary?.trim() || (lockBusy ? LOCK_BUSY : firstLine) || 'Commit failed — try again.';
+  // The lock sentence is for a failure reported by a runner too old to explain it.
+  const why = summary?.trim() || (lockBusy ? t('projects.worktreeCommitLockBusy') : firstLine) || t('projects.worktreeCommitFailedTryAgain');
   return {
-    headline: lockBusy ? "Couldn't commit — git is busy in this worktree" : "Couldn't commit",
+    headline: t(lockBusy ? 'projects.worktreeCommitGitBusy' : 'sessions.consoleCommitFailed'),
     why,
     gitOutput: raw && raw !== why ? raw : null,
   };
 }
 
-/** What "Resolve in session" asks the session's agent to do about a failed commit. */
+/** What "Resolve in session" asks the session's agent to do about a failed commit. The agent reads it, so it stays
+ *  English: pass the English `why`. */
 export function resolveCommitPrompt(branch: string, why: string): string {
   return (
     'The Commit button on the worktree bar could not commit this session\'s work. It said: "' +

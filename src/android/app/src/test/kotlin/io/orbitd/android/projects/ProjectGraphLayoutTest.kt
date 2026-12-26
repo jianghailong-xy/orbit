@@ -171,15 +171,28 @@ class ProjectGraphLayoutTest {
         assertEquals(1, duplicate.placements.size)
     }
 
-    @Test fun theGraphWordsAreTheSwiftSources() {
+    /** The graph's words are the shared catalog's, drawn by the same keys as OrbitKit's `ProjectGraphLayout` and the app's graph view. */
+    @Test fun theGraphWordsAreTheSwiftSourcesKeys() {
         val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }.first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
         val swift = File(root, "src/macos/OrbitKit/Sources/OrbitKit/App/ProjectGraphLayout.swift").readText()
-        listOf("Ready to run", "Blocked", "Running", "Queued", "Verification failed", "Missing verifier", "Awaiting verification · verifier running",
-            "Awaiting verification · verifier blocked", "Awaiting verification · applying result", "Awaiting verification", "Finished · tap to open",
-            "dashed marks are folded", "The task list below has all of them, in dependency order.").forEach {
-            assertTrue("\"$it\" is not in ProjectGraphLayout.swift", swift.contains("\"$it\""))
-        }
+        val kotlin = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/projects/ProjectGraphLayout.kt").readText()
+        val keys = Regex("""\b(Projects|Common|Sessions)\.([a-z]\w*)""").findAll(kotlin).map { it.value }.toSet()
+        assertTrue(keys.size > 20)
+        val notInSwift = keys.filter { !swift.contains("OrbitL10n.$it") }
+        assertTrue("ProjectGraphLayout.swift does not draw $notInSwift", notInSwift.isEmpty())
         val view = File(root, "src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectGraphView.swift").readText()
-        listOf("Task graph", "Show the task graph full screen").forEach { assertTrue(view.contains("\"$it\"")) }
+        val graph = File(root, "src/android/app/src/main/kotlin/io/orbitd/android/projects/ProjectGraph.kt").readText()
+        listOf("Projects.projectTaskGraph", "Projects.projectNativeGraphFullScreen").forEach {
+            assertTrue("ProjectGraphView.swift does not draw $it", view.contains("OrbitL10n.$it"))
+            assertTrue("ProjectGraph.kt does not draw $it", graph.contains(it))
+        }
+        // The English each renders, and a Simplified Chinese reader's.
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        assertEquals("Queued", ProjectGraphLayout.meta(GraphMark(MarkKind.TASK, "q", "q", null, "q", "IN_PROGRESS", false, true, "RUNNING", null), 0))
+        val fold = ProjectGraphLayout.prepare(realShape, emptySet()).first.first { it.kind == MarkKind.SETTLED }
+        assertEquals(zh.t(io.orbitd.android.core.i18n.generated.Projects.projectNativeFoldFinishedTap), ProjectGraphLayout.foldLegend(fold, zh))
+        assertTrue(ProjectGraphLayout.foldLegend(fold, zh) != ProjectGraphLayout.foldLegend(fold))
+        assertEquals(zh.t(io.orbitd.android.core.i18n.generated.Projects.projectGraphTruncatedAt, mapOf("count" to "500")), ProjectGraphLayout.truncatedNotice(500, zh).first)
+        assertTrue(ProjectGraphLayout.meta(ready("a"), 0, zh) != ProjectGraphLayout.meta(ready("a"), 0))
     }
 }

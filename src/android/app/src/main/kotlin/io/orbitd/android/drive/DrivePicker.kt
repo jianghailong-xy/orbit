@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.core.drive.DriveEntry
 import io.orbitd.android.core.drive.DriveLogic
+import io.orbitd.android.core.i18n.generated.Drive
+import io.orbitd.android.i18n.LocalOrbitL10n
 import kotlinx.coroutines.delay
 
 /** Where the drive is mounted for an agent (design §4.5): a file's path in a message is this plus its place in Drive. */
@@ -35,6 +37,7 @@ fun projectFolderName(title: String): String = title.replace('/', '-').trim().ta
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DrivePickerSheet(store: DriveStore, projectTitle: String?, onDismiss: () -> Unit, onPick: (List<String>) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var trail by remember { mutableStateOf<List<Pair<String?, String>>?>(null) }
     var entries by remember { mutableStateOf<List<DriveEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -46,14 +49,14 @@ fun DrivePickerSheet(store: DriveStore, projectTitle: String?, onDismiss: () -> 
         val root = runCatching { store.api.folder(null) }.getOrNull()
         val wanted = projectTitle?.let(::projectFolderName)
         val folder = wanted?.let { w -> root?.entries?.firstOrNull { it.isFolder && it.name == w } ?: root?.entries?.firstOrNull { it.isFolder && it.name.startsWith("$w-") } }
-        trail = listOf<Pair<String?, String>>(null to DriveLogic.TITLE) + listOfNotNull(folder?.let { it.id to it.name })
+        trail = listOf<Pair<String?, String>>(null to l10n.t(Drive.title)) + listOfNotNull(folder?.let { it.id to it.name })
     }
     val here = trail?.last()
     LaunchedEffect(here) {
         val shown = trail ?: return@LaunchedEffect
         entries = null
         runCatching { store.api.folder(shown.last().first) }.onSuccess { entries = DriveLogic.sorted(it.entries); error = null }
-            .onFailure { error = store.failure("read the folder", it) }
+            .onFailure { error = store.failure(l10n.t(Drive.readFolderFailed), it, l10n) }
     }
     LaunchedEffect(query) {
         if (query.isBlank()) { found = null; return@LaunchedEffect }
@@ -63,9 +66,9 @@ fun DrivePickerSheet(store: DriveStore, projectTitle: String?, onDismiss: () -> 
     val folderPath = (listOf(DRIVE_MOUNT) + trail.orEmpty().drop(1).map { it.second }).joinToString("/")
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = sheetColor(), modifier = Modifier.testTag("drive-picker")) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Add from Drive", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Text(l10n.t(Drive.addFromDrive), Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
             TextButton(enabled = picked.isNotEmpty(), onClick = { onPick(picked.values.toList()) }, modifier = Modifier.testTag("drive-picker-add")) {
-                Text(if (picked.isEmpty()) "Add" else "Add ${picked.size}")
+                Text(if (picked.isEmpty()) l10n.t(Drive.pickerAdd) else l10n.t(Drive.pickerAddCount, mapOf("count" to picked.size)))
             }
         }
         SearchField(query, height = 44) { query = it }
@@ -86,7 +89,7 @@ fun DrivePickerSheet(store: DriveStore, projectTitle: String?, onDismiss: () -> 
             val rows = found ?: entries
             if (rows == null && error == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp)) }
             if (rows != null && rows.isEmpty()) item {
-                Text(if (found != null) "Nothing matches." else "This folder is empty.", Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (found != null) l10n.t(Drive.nothingMatches) else l10n.t(Drive.folderEmpty), Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(rows.orEmpty(), key = { it.id }) { entry ->
                 if (entry.isFolder) DriveRow(entry.name, null, Modifier.testTag("drive-picker-folder:${entry.name}"),
@@ -94,8 +97,8 @@ fun DrivePickerSheet(store: DriveStore, projectTitle: String?, onDismiss: () -> 
                     end = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.padding(end = 12.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) })
                 else {
                     val chosen = entry.id in picked
-                    val line = if (found != null) AnnotatedString(DriveLogic.searchFolder(entry.folderPath))
-                        else AnnotatedString(DriveLogic.fileLine(store.writerName(entry.lastWriter), entry))
+                    val line = if (found != null) AnnotatedString(DriveLogic.searchFolder(entry.folderPath, l10n))
+                        else AnnotatedString(DriveLogic.fileLine(store.writerName(entry.lastWriter, l10n), entry, l10n = l10n))
                     DriveRow(entry.name, line, Modifier.testTag("drive-picker-file:${entry.name}"), leading = { EntryIcon(DriveLogic.icon(entry)) },
                         selected = chosen, onClick = {
                             if (chosen) picked.remove(entry.id)
@@ -105,7 +108,7 @@ fun DrivePickerSheet(store: DriveStore, projectTitle: String?, onDismiss: () -> 
                 }
             }
         }
-        Text("Puts the file's path in your message; nothing is uploaded again.", Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
+        Text(l10n.t(Drive.pickerFootWeb), Modifier.padding(horizontal = 24.dp, vertical = 10.dp),
             fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

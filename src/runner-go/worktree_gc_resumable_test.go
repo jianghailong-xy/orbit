@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -28,6 +29,8 @@ import (
 //   - nothing else goes: every reason to keep a checkout has a case with a neighbour that does go, so
 //     the sweep is proved to have run, and each case ages the checkout again after setting itself up,
 //     so that this reason and no other is what keeps it (TestResumableSweepKeeps);
+//   - an ended session's checkout goes before one somebody is waiting on, and by the same rule: what only it
+//     holds keeps it, under the floor and past the cap (Test*EndedSession*, TestAFailedProbe*);
 //   - a roomy disk, and a control plane too old to answer, change nothing;
 //   - it comes back: on its branch, on the right fork point, and from every door a resting session
 //     wakes through (TestAReclaimedCheckout*);
@@ -46,7 +49,8 @@ type resumableFixture struct {
 	transport *Transport
 
 	mu sync.Mutex
-	// answers is "resumable" or "kept" per session; absent is removable.
+	// answers is "resumable", "ended", "ended for good" or "kept" per session; absent is removable. An ended
+	// session is in the resumable list too, as the real endpoint answers it, unless no message could resume it.
 	answers map[string]string
 	// branches is the branch the reply names for a resumable session, when not its orbit/ one.
 	branches map[string]string
@@ -125,18 +129,23 @@ func (f *resumableFixture) answer(w http.ResponseWriter, r *http.Request) {
 		Branch string `json:"branch"`
 	}
 	removable := []string{}
-	resumable := []session{}
+	resumable, ended := []session{}, []session{}
 	for _, id := range f.alsoAnswer {
 		resumable = append(resumable, session{ID: id, Branch: "orbit/" + id})
 	}
 	for _, id := range req.IDs {
+		branch := f.branches[id]
+		if branch == "" {
+			branch = "orbit/" + id
+		}
 		switch f.answers[id] {
 		case "resumable":
-			branch := f.branches[id]
-			if branch == "" {
-				branch = "orbit/" + id
-			}
 			resumable = append(resumable, session{ID: id, Branch: branch})
+		case "ended":
+			resumable = append(resumable, session{ID: id, Branch: branch})
+			ended = append(ended, session{ID: id, Branch: branch})
+		case "ended for good":
+			ended = append(ended, session{ID: id, Branch: branch})
 		case "kept":
 		default:
 			removable = append(removable, id)
@@ -145,6 +154,7 @@ func (f *resumableFixture) answer(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{"removable": removable}
 	if !f.oldControlPlane {
 		body["resumable"] = resumable
+		body["ended"] = ended
 	}
 	w.Header().Set("content-type", "application/json")
 	_ = json.NewEncoder(w).Encode(body)
@@ -220,18 +230,6 @@ func ignoring(t *testing.T, path string, patterns ...string) {
 	commitAndPush(t, path, ".gitignore", strings.Join(patterns, "\n")+"\n")
 }
 
-func writeUnder(t *testing.T, path, rel, content string) string {
-	t.Helper()
-	file := filepath.Join(path, rel)
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return file
-}
-
 // startProcess starts cmd, a sleeper, and stops it when the test ends.
 func startProcess(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
@@ -271,6 +269,7 @@ func TestResumableSweepReclaimsAnIdleCleanPushedCheckoutKeepingItsBranchAndBaseR
 	if !strings.Contains(logs, "gc: reclaimed checkout sess-parked — resumable session, clean, its work on its branch, last written 20 days ago, no process or job in it; under the free-space floor; its branch and base ref are kept") {
 		t.Fatalf("each reclaimed checkout says why in one line, got:\n%s", logs)
 	}
+	waitForAsyncWorktreeDeletes()
 	if entries, _ := os.ReadDir(worktreesDir()); len(entries) != 0 {
 		t.Fatalf("nothing may be left in the worktrees root, got %v", entries)
 	}
@@ -762,8 +761,9 @@ func TestResumableSweepDoesNotCountWritesInDependencyDirectories(t *testing.T) {
 // tried alone, at the top of the tree and further down.
 func TestResumableSweepTakesACheckoutHoldingOnlyEntriesARebuildPutsBack(t *testing.T) {
 	directories := []string{"node_modules", ".venv", "venv", "__pycache__", "vendor", "Pods", ".gradle",
-		"dist", "build", ".build", "target", ".next", ".turbo", "coverage"}
-	files := []string{"tsconfig.tsbuildinfo"}
+		"dist", "dist-bin", "build", ".build", "target", ".next", ".turbo", "coverage",
+		".swiftpm", "DerivedData", ".kotlin", ".gradle-user-home", "orbit-uploads"}
+	files := []string{"tsconfig.tsbuildinfo", ".DS_Store"}
 	if got, want := len(checkoutDependencyDirs)+len(checkoutBuildOutput), len(directories)+len(files); got != want {
 		t.Fatalf("the code lists %d names and this test %d: a name that decides what is deleted unread needs a reason here too", got, want)
 	}
@@ -774,7 +774,7 @@ func TestResumableSweepTakesACheckoutHoldingOnlyEntriesARebuildPutsBack(t *testi
 			commitAndPush(t, path, "src/web/index.txt", "tracked\n")
 			ignoring(t, path, name)
 			for _, at := range []string{name, "src/web/" + name} {
-				if name == "tsconfig.tsbuildinfo" {
+				if name == "tsconfig.tsbuildinfo" || name == ".DS_Store" {
 					writeUnder(t, path, at, "{}\n")
 				} else {
 					writeUnder(t, path, at+"/something", "x\n")
@@ -798,6 +798,7 @@ func TestResumableSweepTakesACheckoutHoldingOnlyEntriesARebuildPutsBack(t *testi
 			writeUnder(t, path, name+"/something", "x\n")
 		}
 		writeUnder(t, path, "tsconfig.tsbuildinfo", "{}\n")
+		writeUnder(t, path, ".DS_Store", "{}\n")
 		ageCheckout(t, path, 20)
 
 		sweepOnFullDisk(f)
@@ -873,6 +874,216 @@ func TestResumableSweepOverTheCapOnARoomyDiskTakesTheOldestDownToTheCap(t *testi
 	}
 	if f.queryCount() == asked {
 		t.Fatal("still more directories than the cap, so the sweep asks which are resting")
+	}
+}
+
+// wholeSweep is both halves of a sweep, as the runner runs them (worktreeSweeper): an ended session's checkout has to
+// come through the first as well as the second.
+func wholeSweep(f *resumableFixture, pressure worktreeGCPressure) {
+	gcWorktrees(f.transport, f.pool, pressure)
+	gcResumableCheckouts(f.transport, f.pool, pressure)
+}
+
+// endedCheckout is checkout for a session the control plane calls over.
+func (f *resumableFixture) endedCheckout(t *testing.T, session string) string {
+	t.Helper()
+	path := f.checkout(t, session)
+	f.set(func() { f.answers[session] = "ended" })
+	return path
+}
+
+// restingDirectories puts n directories of today's in the worktrees root that the control plane answers for and no
+// sweep can take, being no checkouts: the cheap way past a retention cap.
+func (f *resumableFixture) restingDirectories(t *testing.T, n int, answer string) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		name := fmt.Sprintf("sess-newer-%03d", i)
+		if err := os.MkdirAll(filepath.Join(worktreesDir(), name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f.set(func() { f.answers[name] = answer })
+	}
+}
+
+// nestedRepository makes a repository with a commit of its own at rel, below an ignored directory.
+func nestedRepository(t *testing.T, path, rel string) {
+	t.Helper()
+	nested := filepath.Join(path, rel)
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustGit(t, nested, "init", "-q", "-b", "main")
+	mustGit(t, nested, "config", "user.email", "test@orbit")
+	mustGit(t, nested, "config", "user.name", "Test")
+	commitFile(t, nested, "only-here.txt", "only here\n", "a commit nobody pushed")
+}
+
+// A session that ended without being Completed can still be resumed, and nobody has said its files may go. What only
+// its checkout holds keeps it, under the floor and past the cap alike, though `git status` is clean in every one of
+// these. One holding nothing but what a reinstall or a rebuild puts back goes.
+func TestAnEndedSessionsCheckoutStaysForWhatOnlyItHolds(t *testing.T) {
+	kept := []struct {
+		name    string
+		prepare func(t *testing.T, path string)
+	}{
+		{"an ignored .env", func(t *testing.T, path string) {
+			ignoring(t, path, ".env")
+			writeUnder(t, path, ".env", "SECRET=only here\n")
+		}},
+		{"an ignored report", func(t *testing.T, path string) {
+			ignoring(t, path, "reports/")
+			writeUnder(t, path, "reports/findings.md", "written by the session, kept nowhere else\n")
+		}},
+		{"a commit in a repository nested in ignored build output", func(t *testing.T, path string) {
+			ignoring(t, path, "dist/")
+			nestedRepository(t, path, "dist/clone")
+		}},
+		{"a commit in a repository nested in an ignored dependency directory", func(t *testing.T, path string) {
+			ignoring(t, path, "vendor/")
+			nestedRepository(t, path, "vendor/a-library")
+		}},
+		{"an edit under skip-worktree", func(t *testing.T, path string) {
+			mustGit(t, path, "update-index", "--skip-worktree", "base.txt")
+			writeUnder(t, path, "base.txt", "an edit git status will not show\n")
+		}},
+		{"an edit under assume-unchanged", func(t *testing.T, path string) {
+			mustGit(t, path, "update-index", "--assume-unchanged", "base.txt")
+			writeUnder(t, path, "base.txt", "an edit git status will not show\n")
+		}},
+		{"a rebase half done", func(t *testing.T, path string) {
+			if err := os.MkdirAll(filepath.Join(mustGit(t, path, "rev-parse", "--absolute-git-dir"), "rebase-merge"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a lock on the worktree", func(t *testing.T, path string) {
+			mustGit(t, path, "worktree", "lock", path)
+		}},
+	}
+	for _, short := range []struct {
+		name     string
+		pressure worktreeGCPressure
+		others   int
+	}{
+		{"under the floor", diskUnderTheFloor(), 0},
+		// Past the cap of finished sessions' checkouts too, the larger of the two.
+		{"past the cap on a roomy disk", roomyDisk(), maxRetainedEligibleCheckouts},
+	} {
+		t.Run(short.name, func(t *testing.T) {
+			f := newResumableFixture(t)
+			paths := make([]string, len(kept))
+			for i, c := range kept {
+				paths[i] = f.endedCheckout(t, fmt.Sprintf("sess-kept-%d", i))
+				c.prepare(t, paths[i])
+				if status := mustGit(t, paths[i], "status", "--porcelain"); status != "" {
+					t.Fatalf("%s: the point is a clean status, got %q", c.name, status)
+				}
+				ageCheckout(t, paths[i], 20)
+			}
+			rebuildable := f.endedCheckout(t, "sess-rebuildable")
+			ignoring(t, rebuildable, "node_modules/", "dist/")
+			writeUnder(t, rebuildable, "node_modules/left-pad/index.js", "x\n")
+			writeUnder(t, rebuildable, "dist/app.js", "x\n")
+			ageCheckout(t, rebuildable, 20)
+			f.restingDirectories(t, short.others, "ended")
+
+			wholeSweep(f, short.pressure)
+
+			requireCheckoutReclaimed(t, rebuildable, "one holding only dependencies and build output goes")
+			for i, c := range kept {
+				if _, err := git(paths[i], "rev-parse", "--verify", "HEAD"); err != nil {
+					t.Errorf("%s: the checkout must stay as it is: %v", c.name, err)
+				}
+			}
+		})
+	}
+}
+
+// Whatever still runs in an ended session's checkout may be a person's: the sweep keeps the checkout and leaves the
+// process alone. In a finished session's, which somebody marked Completed, it is stopped with the checkout.
+func TestAnEndedSessionsCheckoutStaysWhileAProcessIsInIt(t *testing.T) {
+	f := newResumableFixture(t)
+	path := f.endedCheckout(t, "sess-occupied")
+	neighbour := f.endedCheckout(t, "sess-neighbour")
+	cmd := sleeper(path)
+	startProcess(t, cmd)
+	exited := make(chan struct{})
+	go func() { _, _ = cmd.Process.Wait(); close(exited) }()
+
+	wholeSweep(f, diskUnderTheFloor())
+
+	requireCheckoutReclaimed(t, neighbour, "its neighbour goes, so the sweep did run")
+	requireCheckoutOnDisk(t, path, "a process works in it")
+	select {
+	case <-exited:
+		t.Fatal("the sweep stopped a process in an ended session's checkout")
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// Nobody is waiting on an ended session's checkout, so it goes before an older one of a session somebody may come back
+// to, and so does one no message could resume. What a resume needs stays with either.
+func TestAnEndedSessionsCheckoutGoesBeforeAnOlderOneSomebodyWaitsOn(t *testing.T) {
+	f := newResumableFixture(t)
+	waiting := f.checkout(t, "sess-waiting")
+	ageCheckout(t, waiting, 60)
+	ended := f.endedCheckout(t, "sess-ended")
+	ageCheckout(t, ended, 1)
+	forGood := f.endedCheckout(t, "sess-never-started")
+	ageCheckout(t, forGood, 2)
+	f.set(func() { f.answers["sess-never-started"] = "ended for good" })
+	f.restingDirectories(t, maxRetainedResumableCheckouts-1, "resumable")
+
+	logs := captureLogs(t, func() { wholeSweep(f, roomyDisk()) })
+
+	requireCheckoutReclaimed(t, ended, "over the cap by two, the ended ones go first")
+	requireCheckoutReclaimed(t, forGood, "over the cap by two, the ended ones go first")
+	requireCheckoutOnDisk(t, waiting, "older, but somebody may come back to it, and at the cap nothing more goes")
+	if want := "gc: reclaimed checkout sess-ended — ended session, clean, its work on its branch"; !strings.Contains(logs, want) {
+		t.Fatalf("the log says whose it was, want %q, got:\n%s", want, logs)
+	}
+	for _, session := range []string{"sess-ended", "sess-never-started"} {
+		if _, err := git(f.repo, "rev-parse", "--verify", "--quiet", "refs/heads/orbit/"+session); err != nil {
+			t.Errorf("%s must keep its branch: %v", session, err)
+		}
+		if _, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName(session)); err != nil {
+			t.Errorf("%s must keep its base ref: %v", session, err)
+		}
+	}
+
+	wholeSweep(f, diskUnderTheFloor())
+	requireCheckoutReclaimed(t, waiting, "under the floor it goes too")
+}
+
+// The two probes of 2026-12-18 ended FAILED on their first answer, the endpoint refusing the connection: no tool ran,
+// no file changed, HEAD still on a commit origin has, in a sparse checkout. A checkout like theirs goes under the
+// floor, and a message brings it back as it was.
+func TestAFailedProbesCheckoutGoesUnderTheFloorAndComesBack(t *testing.T) {
+	const session = "sess-failed-probe"
+	f := newResumableFixture(t)
+	commitFile(t, f.repo, "evidence.txt", "left out of a sparse checkout\n", "add evidence")
+	mustGit(t, f.repo, "push", "-q", "origin", "main")
+	branch := "orbit/" + session
+	tip := mustGit(t, f.repo, "rev-parse", "main")
+	path := filepath.Join(worktreesDir(), session)
+	mustGit(t, f.repo, "worktree", "add", "-q", "-b", branch, path, "main")
+	mustGit(t, f.repo, "update-ref", baseRefName(session), tip)
+	mustGit(t, path, "sparse-checkout", "set", "--no-cone", "/*", "!/evidence.txt")
+	if !checkoutAbsent(filepath.Join(path, "evidence.txt")) || mustGit(t, path, "status", "--porcelain", "--ignored") != "" {
+		t.Fatal("the point of this case is a sparse checkout nothing was written in")
+	}
+	f.set(func() { f.answers[session] = "ended" })
+
+	wholeSweep(f, roomyDisk())
+	requireCheckoutOnDisk(t, path, "above the floor and under the cap it stays")
+	wholeSweep(f, diskUnderTheFloor())
+	requireCheckoutReclaimed(t, path, "under the floor a failed probe's checkout goes, however recent")
+
+	job := manualWorktreePoolJob(session, branch)
+	if dir := setupWorktree(job, f.repo); dir != path || job.WT == nil {
+		t.Fatalf("a message must bring the checkout back at %s, got %q (refusal %+v)", path, dir, job.SourceRefusal)
+	}
+	if got := mustGit(t, path, "rev-parse", "HEAD"); got != tip || job.WT.BaseSha != tip {
+		t.Fatalf("it must come back at %s on that fork point, got %s on %s", tip, got, job.WT.BaseSha)
 	}
 }
 
@@ -1516,13 +1727,13 @@ func TestARestartGoesOnAsItDidWhereAnythingElseIsTheCase(t *testing.T) {
 		{name: "its branch has gone, its base ref has not, and nothing marks its checkout away", want: outcome{true, true, isoWorktree}, prepare: func(t *testing.T, f *resumableFixture, job *ClaimedSession) {
 			mustGit(t, f.repo, "update-ref", baseRefName(job.SessionID), "HEAD")
 		}},
-		{name: "an empty directory stands at its path", want: outcome{true, true, isoWorktree}, prepare: func(t *testing.T, f *resumableFixture, job *ClaimedSession) {
+		{name: "an empty directory stands at its path", want: outcome{true, false, isoWorktree}, prepare: func(t *testing.T, f *resumableFixture, job *ClaimedSession) {
 			mustGit(t, f.repo, "branch", job.Branch)
 			if err := os.MkdirAll(filepath.Join(worktreesDir(), job.SessionID), 0o755); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		{name: "an empty directory stands at a pinned run's path", want: outcome{true, true, isoWorktree}, prepare: func(t *testing.T, f *resumableFixture, job *ClaimedSession) {
+		{name: "an empty directory stands at a pinned run's path", want: outcome{true, false, isoWorktree}, prepare: func(t *testing.T, f *resumableFixture, job *ClaimedSession) {
 			mustGit(t, f.repo, "branch", job.Branch)
 			job.Source = &SessionSource{State: sourceStatePinned, BaseSha: mustGit(t, f.repo, "rev-parse", "HEAD")}
 			if err := os.MkdirAll(filepath.Join(worktreesDir(), job.SessionID), 0o755); err != nil {
@@ -1542,8 +1753,11 @@ func TestARestartGoesOnAsItDidWhereAnythingElseIsTheCase(t *testing.T) {
 
 			execDir := f.pool.setupSupervisorCheckout(job, f.repo, false)
 
-			if (execDir == path) != c.want.execDirIsCheckout || isGitRepo(path) != c.want.onDisk || job.IsolationStatus != c.want.isolation {
-				t.Fatalf("execDir %q, a checkout at %s: %v, isolation %q, refusal %+v", execDir, path, isGitRepo(path), job.IsolationStatus, job.SourceRefusal)
+			if (execDir == path) != c.want.execDirIsCheckout || (worktreeState(path) == ValidWorktree) != c.want.onDisk || job.IsolationStatus != c.want.isolation {
+				t.Fatalf("execDir %q, state at %s: %v, isolation %q, refusal %+v", execDir, path, worktreeState(path), job.IsolationStatus, job.SourceRefusal)
+			}
+			if job.SourceRefusal != nil {
+				t.Fatalf("unexpected refusal: %+v", job.SourceRefusal)
 			}
 		})
 	}
@@ -1899,7 +2113,7 @@ func TestAClaimOnAMissingCheckoutThatCannotComeBackEndsWithTheReason(t *testing.
 		t.Fatal("the claim must still reach its supervisor, to end the run")
 	}
 
-	if claim.SourceRefusal == nil || claim.SourceRefusal.Code != sourceRefusalWorktreeRequired {
+	if claim.SourceRefusal == nil || claim.SourceRefusal.Code != sourceRefusalCheckoutFailed {
 		t.Fatalf("the run must be refused, got %+v", claim.SourceRefusal)
 	}
 	reason, _ := claim.SourceRefusal.Detail["reason"].(string)
@@ -1946,9 +2160,11 @@ func TestAClaimRestoresTheCheckoutOnTheBranchItNames(t *testing.T) {
 	}
 }
 
-// A hand removal stopped halfway leaves a directory at the path, and an engine woken there works among the
-// remains. It is not the session's checkout, so the claim treats it as gone: git makes one in a directory
-// that is empty, and refuses one that is not, which ends the run with the reason.
+// A hand removal stopped halfway leaves non-git residue at the path, and an engine must never
+// wake among the remains. On an active claim, disposable residue (empty dirs, dependency/build
+// outputs) is atomically moved to _reclaiming-* for async deletion, while unknown files are
+// atomically quarantined to _retired-* so nothing is lost; in both cases a clean checkout is
+// restored at the path. If moving aside itself fails, the claim is refused and the remains stay put.
 func TestAClaimDoesNotTakeADirectoryForTheCheckout(t *testing.T) {
 	prepare := func(t *testing.T) (*resumableFixture, string, *ClaimedSession) {
 		f := newResumableFixture(t)
@@ -1967,25 +2183,95 @@ func TestAClaimDoesNotTakeADirectoryForTheCheckout(t *testing.T) {
 			t.Fatal(err)
 		}
 		restoreAbsentCheckout(f.pool, claim)
-		if claim.SourceRefusal != nil || !isGitRepo(path) {
-			t.Fatalf("refusal %+v, a checkout at %s: %v", claim.SourceRefusal, path, isGitRepo(path))
+		waitForAsyncWorktreeDeletes()
+		if claim.SourceRefusal != nil || worktreeState(path) != ValidWorktree {
+			t.Fatalf("refusal %+v, state at %s: %v", claim.SourceRefusal, path, worktreeState(path))
 		}
 		if got := mustGit(t, path, "symbolic-ref", "--short", "HEAD"); got != "orbit/sess-away" {
 			t.Fatalf("HEAD is on %q", got)
 		}
 	})
-	t.Run("one with something left in it", func(t *testing.T) {
+	t.Run("disposable dependency and build residue moves to _reclaiming-* and restores cleanly", func(t *testing.T) {
+		started, unblock := blockAsyncDeletes(t, nil)
+		f, path, claim := prepare(t)
+		writeUnder(t, path, "node_modules/pkg/index.js", "module.exports = 1;\n")
+		writeUnder(t, path, "src/web/node_modules/a/b.js", "export {};\n")
+		writeUnder(t, path, "dist/bundle.js", "console.log(1);\n")
+		writeUnder(t, path, "tsconfig.tsbuildinfo", "{}\n")
+		if err := os.MkdirAll(filepath.Join(path, "empty/nested"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		restoreAbsentCheckout(f.pool, claim)
+		if _, ok := f.pool.activatePrepared(claim, nil); !ok {
+			t.Fatal("claim must activate its supervisor")
+		}
+		aside := awaitPath(t, started, "disposable residue async delete")
+		if prefix := reclaimingCheckoutPrefix + "sess-away-"; !strings.HasPrefix(filepath.Base(aside), prefix) {
+			t.Fatalf("expected disposable residue under %s*, got %s", prefix, aside)
+		}
+		if claim.SourceRefusal != nil || worktreeState(path) != ValidWorktree {
+			t.Fatalf("refusal %+v, state at %s: %v", claim.SourceRefusal, path, worktreeState(path))
+		}
+		if got := mustGit(t, path, "symbolic-ref", "--short", "HEAD"); got != "orbit/sess-away" {
+			t.Fatalf("HEAD is on %q", got)
+		}
+		if _, err := os.Stat(filepath.Join(path, "node_modules")); !os.IsNotExist(err) {
+			t.Fatalf("restored checkout must not contain disposable residue: %v", err)
+		}
+		if matches, _ := filepath.Glob(filepath.Join(worktreesDir(), retiredCheckoutPrefix+"sess-away-*")); len(matches) != 0 {
+			t.Fatalf("disposable residue must not be quarantined to _retired-*, got %v", matches)
+		}
+		unblock()
+		waitForAsyncWorktreeDeletes()
+		if !checkoutAbsent(aside) {
+			t.Fatalf("expected async deleter to drain %s", aside)
+		}
+	})
+	t.Run("one with something left in it is quarantined to _retired-* and restores cleanly", func(t *testing.T) {
+		f, path, claim := prepare(t)
+		writeUnder(t, path, "left/behind.txt", "x\n")
+		restoreAbsentCheckout(f.pool, claim)
+		if _, ok := f.pool.activatePrepared(claim, nil); !ok {
+			t.Fatal("the claim must still reach its supervisor")
+		}
+		if claim.SourceRefusal != nil {
+			t.Fatalf("unknown residue must be quarantined instead of permanently refusing: %+v", claim.SourceRefusal)
+		}
+		if worktreeState(path) != ValidWorktree {
+			t.Fatalf("expected clean checkout restored at %s, got state %v", path, worktreeState(path))
+		}
+		if got := mustGit(t, path, "symbolic-ref", "--short", "HEAD"); got != "orbit/sess-away" {
+			t.Fatalf("HEAD is on %q", got)
+		}
+		if _, err := os.Stat(filepath.Join(path, "left/behind.txt")); !os.IsNotExist(err) {
+			t.Fatalf("no engine may start among the remains; left/behind.txt still at %s", path)
+		}
+		matches, err := filepath.Glob(filepath.Join(worktreesDir(), retiredCheckoutPrefix+"sess-away-*"))
+		if err != nil || len(matches) != 1 {
+			t.Fatalf("expected exactly one _retired-sess-away-* quarantine dir, got %v (err %v)", matches, err)
+		}
+		got, err := os.ReadFile(filepath.Join(matches[0], "left/behind.txt"))
+		if err != nil || string(got) != "x\n" {
+			t.Fatalf("quarantined file = %q (err %v), want %q", string(got), err, "x\n")
+		}
+	})
+	t.Run("residue that cannot be moved aside fails closed and leaves remains untouched", func(t *testing.T) {
 		f, path, claim := prepare(t)
 		left := writeUnder(t, path, "left/behind.txt", "x\n")
+		prev := moveCheckoutAsideFn
+		moveCheckoutAsideFn = func(_, _ string) error { return errors.New("injected rename failure") }
+		t.Cleanup(func() { moveCheckoutAsideFn = prev })
+
 		restoreAbsentCheckout(f.pool, claim)
 		if _, ok := f.pool.activatePrepared(claim, nil); !ok {
 			t.Fatal("the claim must still reach its supervisor, to end the run")
 		}
-		if claim.SourceRefusal == nil || claim.SourceRefusal.Code != sourceRefusalWorktreeRequired {
+		if claim.SourceRefusal == nil || claim.SourceRefusal.Code != sourceRefusalCheckoutFailed {
 			t.Fatalf("no engine may start among the remains, refusal %+v", claim.SourceRefusal)
 		}
 		if _, err := os.Stat(left); err != nil {
-			t.Fatalf("what was left there is not this runner's to remove: %v", err)
+			t.Fatalf("what was left there must stay untouched on rename failure: %v", err)
 		}
 	})
 	t.Run("a real checkout is left alone", func(t *testing.T) {
@@ -2095,7 +2381,7 @@ func TestACheckoutMissingForAnyOtherReason(t *testing.T) {
 				job.Source = &SessionSource{State: sourceStatePinned, BaseSha: base}
 			}
 			mustGit(t, f.repo, "checkout", "-q", "orbit/sess-other")
-			if execDir := setupWorktree(job, f.repo); execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired {
+			if execDir := setupWorktree(job, f.repo); execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed {
 				t.Fatalf("pinned %v: execDir %q, refusal %+v: it ran somewhere other than its checkout", pinned, execDir, job.SourceRefusal)
 			}
 			if job.IsolationStatus == isoSharedNoGit {
@@ -2118,7 +2404,7 @@ func TestACheckoutMissingForAnyOtherReason(t *testing.T) {
 				job.Source = &SessionSource{State: sourceStatePinned, BaseSha: mustGit(t, earlier, "rev-parse", "HEAD")}
 			}
 			execDir := setupWorktree(job, f.repo)
-			if execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired || job.IsolationStatus == isoSharedNoGit {
+			if execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed || job.IsolationStatus == isoSharedNoGit {
 				t.Fatalf("pinned %v: execDir %q, refusal %+v, isolation %q", pinned, execDir, job.SourceRefusal, job.IsolationStatus)
 			}
 			if out, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName("sess-later")); err == nil {
@@ -2134,7 +2420,8 @@ func TestACheckoutMissingForAnyOtherReason(t *testing.T) {
 			if pinned {
 				job.Source = &SessionSource{State: sourceStatePinned, BaseSha: mustGit(t, f.repo, "rev-parse", "HEAD")}
 			}
-			writeUnder(t, filepath.Join(worktreesDir(), "sess-new"), "in/the/way.txt", "x\n")
+			// A ref D/F conflict keeps branchExists("orbit/sess-new") false while making `git worktree add -b orbit/sess-new` fail.
+			mustGit(t, f.repo, "branch", "orbit/sess-new/conflict")
 			setupWorktree(job, f.repo)
 			if out, err := git(f.repo, "rev-parse", "--verify", "--quiet", baseRefName("sess-new")); err == nil {
 				t.Fatalf("pinned %v: a base ref with no branch and no checkout: %s", pinned, out)
@@ -2144,8 +2431,8 @@ func TestACheckoutMissingForAnyOtherReason(t *testing.T) {
 	t.Run("a new branch that cannot get a checkout does not run, never shared", func(t *testing.T) {
 		f := newResumableFixture(t)
 		job := &ClaimedSession{SessionID: "sess-new", Branch: "orbit/sess-new"}
-		writeUnder(t, filepath.Join(worktreesDir(), "sess-new"), "in/the/way.txt", "x\n")
-		if execDir := setupWorktree(job, f.repo); execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired || job.IsolationStatus == isoSharedNoGit {
+		mustGit(t, f.repo, "branch", "orbit/sess-new/conflict")
+		if execDir := setupWorktree(job, f.repo); execDir != "" || job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed || job.IsolationStatus == isoSharedNoGit {
 			t.Fatalf("execDir %q, refusal %+v, isolation %q: an isolated session fell back to the shared checkout", execDir, job.SourceRefusal, job.IsolationStatus)
 		}
 	})
@@ -2189,7 +2476,9 @@ func TestTheMarkGoesWhenTheCheckoutComesBack(t *testing.T) {
 	t.Run("a sweep that could not move the checkout aside", func(t *testing.T) {
 		f := newResumableFixture(t)
 		path := f.checkout(t, "sess-parked")
-		writeUnder(t, filepath.Join(worktreesDir(), reclaimingCheckoutPrefix+"sess-parked"), "in/the/way.txt", "x\n")
+		prevMove := moveCheckoutAsideFn
+		moveCheckoutAsideFn = func(string, string) error { return errors.New("move aside blocked") }
+		t.Cleanup(func() { moveCheckoutAsideFn = prevMove })
 		sweepOnFullDisk(f)
 		requireCheckoutOnDisk(t, path, "there was nowhere to move it")
 		requireNoMark(t, f, "sess-parked")
@@ -2219,13 +2508,24 @@ func TestResumeOnAReclaimedCheckoutSaysWhatHappenedAndWhatBringsItBack(t *testin
 		}
 	}
 	t.Run("a checkout that is there", func(t *testing.T) {
-		if err := os.MkdirAll(checkout, 0o755); err != nil {
+		repo := initRepo(t)
+		if err := os.MkdirAll(worktreesDir(), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		mustGit(t, repo, "worktree", "add", "-b", "orbit/resume-here", checkout, "HEAD")
 		t.Cleanup(func() { _ = os.RemoveAll(checkout) })
 		cmd, err := resumeCommand(sessionID, t.TempDir(), meta(providerClaude, checkout))
 		if err != nil || cmd == nil || cmd.Dir != checkout {
 			t.Fatalf("resume must go on as it did: cmd %v, err %v", cmd, err)
+		}
+	})
+	t.Run("non-git residue at the checkout path", func(t *testing.T) {
+		if err := os.MkdirAll(filepath.Join(checkout, "node_modules"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(checkout) })
+		if _, err := resumeCommand(sessionID, t.TempDir(), meta(providerClaude, checkout)); err == nil || !strings.Contains(err.Error(), "is not on this machine") {
+			t.Fatalf("non-git residue must report absent checkout notice, got: %v", err)
 		}
 	})
 	t.Run("a directory that is no checkout of this session", func(t *testing.T) {
@@ -2334,12 +2634,12 @@ func (s *resumableSchedule) removalsTaking(costs map[string]time.Duration) workt
 	return read()
 }
 
-// A host with nothing to take stays under its floor: one look, then an hour without one, down to the second, so
-// that what a look would find stays until the hour is up.
-func TestResumableSweepWaitsAnHourAfterALookThatFoundNothing(t *testing.T) {
+// A host with nothing to take stays under its floor: one look, then the short resumableBudgetSweepWait
+// backoff down to the second (not a 1-hour lockout), so what becomes reclaimable is picked up promptly.
+func TestResumableSweepWaitsShortBackoffAfterALookThatFoundNothingUnderFloor(t *testing.T) {
 	s := newResumableSchedule(t)
 	kept := s.checkoutTheRuleKeeps("sess-kept")
-	// The hour runs from when the look ended, however long it took.
+	// The wait runs from when the look ended, however long it took.
 	s.set(func() { s.atRequest = func([]string) { s.clock.Advance(30 * time.Second) } })
 
 	logs, looked := s.sweepAfter(0, diskUnderTheFloor())
@@ -2349,28 +2649,187 @@ func TestResumableSweepWaitsAnHourAfterALookThatFoundNothing(t *testing.T) {
 		t.Fatal("the first sweep looks")
 	}
 	requireCheckoutOnDisk(t, kept, "the rule keeps it")
-	want := resumableWaitLine + s.clock.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	want := resumableWaitLine + s.clock.Now().Add(resumableBudgetSweepWait).UTC().Format(time.RFC3339)
 	if !strings.Contains(logs, want) || strings.Count(logs, "\n") != 1 {
 		t.Fatalf("one line, saying until when (%q), got:\n%s", want, logs)
 	}
 
 	later := s.checkoutAged("sess-later", 20)
-	for elapsed := worktreeGCInterval; elapsed < time.Hour; elapsed += worktreeGCInterval {
-		logs, looked := s.sweepAfter(worktreeGCInterval, diskUnderTheFloor())
-		if looked || logs != "" {
-			t.Fatalf("%s into the wait it looked (%v), or logged:\n%s", elapsed, looked, logs)
-		}
+	if logs, looked := s.sweepAfter(worktreeGCInterval, diskUnderTheFloor()); looked || logs != "" {
+		t.Fatalf("%s into the wait it looked (%v), or logged:\n%s", worktreeGCInterval, looked, logs)
 	}
-	if _, looked := s.sweepAfter(4*time.Minute+59*time.Second, diskUnderTheFloor()); looked {
-		t.Fatal("it looked a second before the hour was up")
+	if _, looked := s.sweepAfter(resumableBudgetSweepWait-worktreeGCInterval-time.Second, diskUnderTheFloor()); looked {
+		t.Fatal("it looked a second before the short wait was up")
 	}
-	requireCheckoutOnDisk(t, later, "nothing looked for an hour")
+	requireCheckoutOnDisk(t, later, "nothing looked during the short wait")
 
 	if _, looked := s.sweepAfter(time.Second, diskUnderTheFloor()); !looked {
-		t.Fatal("the hour is up, and it did not look")
+		t.Fatal("the short wait is up, and it did not look")
 	}
-	requireCheckoutReclaimed(t, later, "the first look after the hour finds it")
+	requireCheckoutReclaimed(t, later, "the first look after the short wait finds it")
 	s.requireALookFindingNothingStartsAWait()
+}
+
+// Above the dispatch floor but still inside the proactive statfs high-watermark headroom band, a look
+// that found nothing waits the non-urgent hour (resumableSweepWait). Dropping below the real floor ends
+// that wait immediately so the sweep runs and switches to the short floor backoff if still empty.
+func TestResumableSweepWaitsAnHourInHighWatermarkBandAndWakesOnFloorDrop(t *testing.T) {
+	const gib = uint64(1 << 30)
+	// 100 GiB volume, 25 GiB floor -> 30 GiB GC high watermark. 28 GiB is above floor, below watermark.
+	inWatermarkBand := worktreeGCPressure{freeBytes: 28 * gib, totalBytes: 100 * gib, measured: true, floorMb: 25 * 1024}
+	belowRealFloor := worktreeGCPressure{freeBytes: 24 * gib, totalBytes: 100 * gib, measured: true, floorMb: 25 * 1024}
+
+	s := newResumableSchedule(t)
+	s.checkoutTheRuleKeeps("sess-kept")
+
+	logs, looked := s.sweepAfter(0, inWatermarkBand)
+	if !looked {
+		t.Fatal("in the high-watermark band, the first sweep looks")
+	}
+	want := resumableWaitLine + s.clock.Now().Add(resumableSweepWait).UTC().Format(time.RFC3339)
+	if !strings.Contains(logs, want) || !strings.Contains(logs, "still under its high watermark") {
+		t.Fatalf("expected non-urgent 1h wait (%q), got:\n%s", want, logs)
+	}
+
+	later := s.checkoutAged("sess-later", 20)
+	// Still in the proactive band at 10m (past the short backoff): stays quiet during the 1h wait.
+	if _, looked := s.sweepAfter(10*time.Minute, inWatermarkBand); looked {
+		t.Fatal("while still above the dispatch floor, it looked during the 1h watermark wait")
+	}
+	requireCheckoutOnDisk(t, later, "still waiting in the proactive band")
+
+	// Free space drops below the dispatch-blocking floor: wakes immediately and reclaims later.
+	if _, looked := s.sweepAfter(worktreeGCInterval, belowRealFloor); !looked {
+		t.Fatal("dropping below the dispatch floor must end the 1h watermark wait immediately")
+	}
+	requireCheckoutReclaimed(t, later, "woke on crossing below the dispatch floor")
+}
+
+// Recycling or parking a resident engine wakes a pending resumableWaitUntil and nudges the sweeper's
+// schedule when under disk pressure, so newly idle checkouts are reclaimed promptly instead of waiting
+// out a backoff. When not waiting under disk pressure, engine recycling does not nudge due().
+func TestResumableSweepWakesWhenResidentEngineRecyclesOrParks(t *testing.T) {
+	t.Run("engine recycle clears wait and nudges due", func(t *testing.T) {
+		s := newResumableSchedule(t)
+		s.sweeper = worktreeSweeper{interval: worktreeGCInterval, armed: true}
+		s.pool.setOnCheckoutIdle(s.sweeper.nudgeResumable)
+		t.Cleanup(func() { s.pool.setOnCheckoutIdle(nil) })
+
+		s.checkoutTheRuleKeeps("sess-kept")
+		path := s.checkoutAged("sess-warm", 5)
+		job := &ClaimedSession{SessionID: "sess-warm", Branch: "orbit/sess-warm"}
+		live, added := s.pool.register(job, func() {}, true)
+		if !added {
+			t.Fatal("register active session")
+		}
+		if !s.pool.waitActive(live, context.Background(), context.Background()) {
+			t.Fatal("acquire active permit")
+		}
+		permit := s.pool.permitGeneration(live)
+		gen, _, ok := s.pool.reserveEngine(live, context.Background(), context.Background())
+		if !ok {
+			t.Fatal("reserve resident engine")
+		}
+		s.pool.park(live, permit)
+		if !s.pool.checkoutDriven("sess-warm") {
+			t.Fatal("warm resident engine must keep checkoutDriven true")
+		}
+
+		// First scheduled sweep runs at T=0; warm engine keeps the checkout, so sweep enters a wait.
+		if !s.sweeper.due(s.clock.Now()) {
+			t.Fatal("initial sweep must be due")
+		}
+		logs, looked := s.sweepAfter(0, diskUnderTheFloor())
+		if !looked || !strings.Contains(logs, resumableWaitLine) {
+			t.Fatalf("empty sweep under floor must start a wait (looked=%v):\n%s", looked, logs)
+		}
+		requireCheckoutOnDisk(t, path, "warm engine still holds checkout")
+
+		// 1 minute later (before 5m interval and before 7.5m wait): not due yet and sweep stays waiting.
+		s.clock.Advance(time.Minute)
+		if s.sweeper.due(s.clock.Now()) {
+			t.Fatal("should not be due 1m after sweep without a recycle")
+		}
+		if _, looked := s.sweepAfter(0, diskUnderTheFloor()); looked {
+			t.Fatal("should still be waiting before engine recycles")
+		}
+
+		// Recycle the resident engine -> nudges due() immediately and wakes sweepResumable!
+		s.pool.engineStopped(live, gen)
+		if s.pool.checkoutDriven("sess-warm") {
+			t.Fatal("after engineStopped, checkoutDriven must be false")
+		}
+		if !s.sweeper.due(s.clock.Now()) {
+			t.Fatal("engine recycle while waiting under disk pressure must nudge due() immediately")
+		}
+		if _, looked := s.sweepAfter(0, diskUnderTheFloor()); !looked {
+			t.Fatal("engine recycle must wake pending resumableWaitUntil immediately")
+		}
+		requireCheckoutReclaimed(t, path, "newly cold checkout must be reclaimed promptly on wakeup")
+	})
+
+	t.Run("park without resident engine wakes wait", func(t *testing.T) {
+		s := newResumableSchedule(t)
+		s.sweeper = worktreeSweeper{interval: worktreeGCInterval, armed: true}
+		s.pool.setOnCheckoutIdle(s.sweeper.nudgeResumable)
+		t.Cleanup(func() { s.pool.setOnCheckoutIdle(nil) })
+
+		s.checkoutTheRuleKeeps("sess-kept")
+		path := s.checkoutAged("sess-active", 5)
+		job := &ClaimedSession{SessionID: "sess-active", Branch: "orbit/sess-active"}
+		live, added := s.pool.register(job, func() {}, true)
+		if !added {
+			t.Fatal("register active session")
+		}
+		if !s.pool.waitActive(live, context.Background(), context.Background()) {
+			t.Fatal("acquire active permit")
+		}
+		permit := s.pool.permitGeneration(live)
+
+		if !s.sweeper.due(s.clock.Now()) {
+			t.Fatal("initial sweep must be due")
+		}
+		logs, looked := s.sweepAfter(0, diskUnderTheFloor())
+		if !looked || !strings.Contains(logs, resumableWaitLine) {
+			t.Fatalf("empty sweep must start a wait (looked=%v):\n%s", looked, logs)
+		}
+		requireCheckoutOnDisk(t, path, "active session holds checkout")
+
+		s.clock.Advance(time.Minute)
+		s.pool.park(live, permit)
+		if !s.sweeper.due(s.clock.Now()) {
+			t.Fatal("parking a session while waiting under disk pressure must nudge due()")
+		}
+		if _, looked := s.sweepAfter(0, diskUnderTheFloor()); !looked {
+			t.Fatal("parking must clear pending resumableWaitUntil")
+		}
+		requireCheckoutReclaimed(t, path, "newly parked checkout must be reclaimed promptly")
+	})
+
+	t.Run("engine recycle does not nudge when not waiting", func(t *testing.T) {
+		s := newResumableSchedule(t)
+		s.sweeper = worktreeSweeper{interval: worktreeGCInterval, armed: true}
+		s.pool.setOnCheckoutIdle(s.sweeper.nudgeResumable)
+		t.Cleanup(func() { s.pool.setOnCheckoutIdle(nil) })
+
+		job := &ClaimedSession{SessionID: "sess-roomy", Branch: "orbit/sess-roomy"}
+		live, _ := s.pool.register(job, func() {}, true)
+		if !s.pool.waitActive(live, context.Background(), context.Background()) {
+			t.Fatal("acquire active permit")
+		}
+		permit := s.pool.permitGeneration(live)
+		gen, _, _ := s.pool.reserveEngine(live, context.Background(), context.Background())
+		s.pool.park(live, permit)
+
+		if !s.sweeper.due(s.clock.Now()) {
+			t.Fatal("initial sweep must be due")
+		}
+		s.clock.Advance(time.Minute)
+		s.pool.engineStopped(live, gen)
+		if s.sweeper.due(s.clock.Now()) {
+			t.Fatal("engine recycle with no pending disk-pressure wait must not nudge due() early")
+		}
+	})
 }
 
 // A wait is only for a disk that stays short. Room on it ends the wait: nothing happens while there is room, as
@@ -2425,10 +2884,10 @@ func TestResumableSweepWaitStandsWithoutRoomOnTheDisk(t *testing.T) {
 			s.startAWait()
 			later := s.checkoutAged("sess-later", 20)
 
-			if _, looked := s.sweepAfter(worktreeGCInterval, reading); looked {
+			if _, looked := s.sweepAfter(3*time.Minute, reading); looked {
 				t.Fatal("it looked during the wait")
 			}
-			if _, looked := s.sweepAfter(worktreeGCInterval, diskUnderTheFloor()); looked {
+			if _, looked := s.sweepAfter(3*time.Minute, diskUnderTheFloor()); looked {
 				t.Fatalf("%s ended the wait", name)
 			}
 			requireCheckoutOnDisk(t, later, name)
@@ -2486,8 +2945,10 @@ func TestResumableSweepWaitLeavesTheFirstHalfItsFiveMinutes(t *testing.T) {
 	if laps != 12 {
 		t.Fatalf("%d sweeps of the first half in an hour, want 12", laps)
 	}
-	if looks != 1 {
-		t.Fatalf("the second half looked %d times in that hour, want the one that started the wait", looks)
+	// Under belowFloor(), resumableBudgetSweepWait (7.5m) lets the second half look every other 5m lap (6 times in an hour)
+	// instead of locking it out for the whole hour, while the first half keeps its full 12 laps.
+	if looks != 6 {
+		t.Fatalf("the second half looked %d times in that hour, want 6 under the short floor backoff", looks)
 	}
 }
 
@@ -2555,10 +3016,11 @@ func TestResumableLookThatCouldNotRunStartsNoWait(t *testing.T) {
 		{
 			name: "it could not be moved aside",
 			inTheWay: func(t *testing.T, s *resumableSchedule, path string) func() {
-				// A directory with something in it where it has to go.
-				blocker := filepath.Join(worktreesDir(), reclaimingCheckoutPrefix+session)
-				writeUnder(t, blocker, "left", "in the way\n")
-				return func() { _ = os.RemoveAll(blocker) }
+				prevMove := moveCheckoutAsideFn
+				moveCheckoutAsideFn = func(string, string) error { return errors.New("move aside blocked") }
+				clear := func() { moveCheckoutAsideFn = prevMove }
+				t.Cleanup(clear)
+				return clear
 			},
 			says: "moving it aside failed",
 		},
@@ -2785,11 +3247,59 @@ func TestResumableSweepBudgetStopsItBetweenCheckouts(t *testing.T) {
 
 	logs, _ = s.sweepAfter(worktreeGCInterval, s.removalsTaking(map[string]time.Duration{fourth: 10 * time.Minute}))
 
-	requireCheckoutReclaimed(t, fourth, "the last one left")
-	if strings.Contains(logs, resumableBudgetLine) || strings.Contains(logs, resumableWaitLine) {
-		t.Fatalf("nothing was left to stop before, and it took something, got:\n%s", logs)
+	requireCheckoutReclaimed(t, fourth, "the last reclaimable one left")
+	// sess-kept is still an unjudged candidate behind fourth: because the budget is checked BEFORE probing
+	// the next candidate, the sweep stops on its budget without probing sess-kept, and starts no wait.
+	if !strings.Contains(logs, "the oldest of the 1 left") {
+		t.Fatalf("expected pre-probe budget stop before unjudged sess-kept, got:\n%s", logs)
+	}
+	if strings.Contains(logs, resumableWaitLine) {
+		t.Fatalf("a sweep that stopped on its budget took something, and that started a wait:\n%s", logs)
 	}
 	s.requireALookFindingNothingStartsAWait()
+}
+
+// Once resumableSweepBudget is spent, gcResumableCheckouts stops BEFORE calling checkoutHasNothingToLose
+// or checkoutIdleSince on the next candidate (even if that candidate is dirty), so a slow probe is never
+// started after the sweep budget is already exhausted.
+func TestResumableSweepBudgetChecksBeforeProbingNextCandidate(t *testing.T) {
+	s := newResumableSchedule(t)
+	first := s.checkoutAged("sess-a-first", 60)
+	dirty := s.checkoutTheRuleKeeps("sess-b-dirty")
+	ageCheckout(t, dirty, 50)
+	clean := s.checkoutAged("sess-c-clean", 40)
+
+	var probedNothingToLose []string
+	var probedIdleSince []string
+	prevNothingToLose := checkoutHasNothingToLoseFn
+	prevIdleSince := checkoutIdleSinceFn
+	checkoutHasNothingToLoseFn = func(path, branch string, inDependencies, branchKeeps bool) bool {
+		probedNothingToLose = append(probedNothingToLose, filepath.Base(path))
+		return prevNothingToLose(path, branch, inDependencies, branchKeeps)
+	}
+	checkoutIdleSinceFn = func(path string, idle time.Duration) (time.Time, bool) {
+		probedIdleSince = append(probedIdleSince, filepath.Base(path))
+		return prevIdleSince(path, idle)
+	}
+	t.Cleanup(func() {
+		checkoutHasNothingToLoseFn = prevNothingToLose
+		checkoutIdleSinceFn = prevIdleSince
+	})
+
+	logs, _ := s.sweepAfter(0, s.removalsTaking(map[string]time.Duration{first: resumableSweepBudget}))
+
+	requireCheckoutReclaimed(t, first, "the first checkout goes and spends the full budget")
+	requireCheckoutOnDisk(t, dirty, "budget was already spent before probing this candidate")
+	requireCheckoutOnDisk(t, clean, "budget was already spent before reaching this candidate")
+	if !strings.Contains(logs, "the oldest of the 2 left") {
+		t.Fatalf("expected budget stop with 2 unprobed candidates left, got:\n%s", logs)
+	}
+	if len(probedNothingToLose) != 1 || probedNothingToLose[0] != "sess-a-first" {
+		t.Fatalf("checkoutHasNothingToLose must only probe sess-a-first before budget exhaustion, got %v", probedNothingToLose)
+	}
+	if len(probedIdleSince) != 1 || probedIdleSince[0] != "sess-a-first" {
+		t.Fatalf("checkoutIdleSince must only probe sess-a-first before budget exhaustion, got %v", probedIdleSince)
+	}
 }
 
 // The budget is read between checkouts. Here it is running already, and it is spent at this checkout's second look,
@@ -2820,6 +3330,7 @@ func TestResumableSweepBudgetNeverCutsACheckoutShort(t *testing.T) {
 	if out := mustGit(t, s.repo, "worktree", "list"); strings.Contains(out, "sess-b-slow") {
 		t.Fatalf("git must not go on listing it:\n%s", out)
 	}
+	waitForAsyncWorktreeDeletes()
 	if entries, _ := os.ReadDir(worktreesDir()); len(entries) != 2 {
 		t.Fatalf("nothing of it may be left behind, the root holds %v", entries)
 	}
@@ -3046,6 +3557,9 @@ func TestTheRunLoopCallsEverySideOfTheResumableSweep(t *testing.T) {
 	if !strings.Contains(body, "worktreeGC := worktreeSweeper{interval: worktreeGCInterval, armed: reclaimed && !reclaimSkipped && startupStarts.finished()}\n") {
 		t.Error("a runner must start with one sweeper and no wait")
 	}
+	if !strings.Contains(body, "pool.setOnCheckoutIdle(worktreeGC.nudgeResumable)") {
+		t.Error("engine recycle and park events must nudge the sweeper when under disk pressure")
+	}
 	if got := strings.Count(body, "worktreeGC := "); got != 1 {
 		t.Errorf("a copy of the sweeper loses the wait: found %d", got)
 	}
@@ -3079,19 +3593,19 @@ func TestTheRunLoopCallsEverySideOfTheResumableSweep(t *testing.T) {
 func TestWorktreeCreationFailureNeverFallsBackToShared(t *testing.T) {
 	f := newResumableFixture(t)
 	job := &ClaimedSession{SessionID: "sess-blocked", Branch: "orbit/sess-blocked"}
-	writeUnder(t, filepath.Join(worktreesDir(), "sess-blocked"), "in/the/way.txt", "x\n")
+	mustGit(t, f.repo, "branch", "orbit/sess-blocked/conflict")
 	execDir := setupWorktree(job, f.repo)
 	if execDir != "" || job.WT != nil || job.IsolationStatus == isoShared || job.IsolationStatus == isoSharedNoGit {
 		t.Fatalf("execDir %q, WT %+v, isolation %q: it fell back to the shared checkout", execDir, job.WT, job.IsolationStatus)
 	}
-	if job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalWorktreeRequired ||
+	if job.SourceRefusal == nil || job.SourceRefusal.Code != sourceRefusalCheckoutFailed ||
 		!strings.Contains(job.SourceRefusal.Detail["reason"].(string), "git worktree add") {
 		t.Fatalf("refusal %+v", job.SourceRefusal)
 	}
 	var events []map[string]interface{}
 	emit := func(kind string, payload map[string]interface{}) { events = append(events, payload) }
 	status, _, _ := runSessionProcess(context.Background(), context.Background(), nil, job, "", execDir, "", emit, nil, nil, false, nil, nil, nil, nil, nil)
-	if status != stFailed || len(events) != 1 || !strings.HasPrefix(events[0]["message"].(string), sourceRefusalWorktreeRequired+": ") {
+	if status != stFailed || len(events) != 1 || !strings.HasPrefix(events[0]["message"].(string), sourceRefusalCheckoutFailed+": ") {
 		t.Fatalf("status %q, events %+v", status, events)
 	}
 }

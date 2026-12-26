@@ -54,7 +54,7 @@ public struct SessionTaskCard: Equatable, Sendable {
     /// created marks that row (as its task, or as the task the row replaces, in either spelling of
     /// the id); one created elsewhere joins as a row of its own. The created rows are only the page
     /// the server sent, so a watched task created here but past it joins as if created elsewhere.
-    public init?(created: SessionCreatedTasks?, watched: [SessionWatchedTask]) {
+    public init?(created: SessionCreatedTasks?, watched: [SessionWatchedTask], l10n: OrbitL10n = OrbitL10n(.en)) {
         var byKey: [String: SessionWatchedTask] = [:]
         var order: [String] = []
         for task in watched {
@@ -73,7 +73,7 @@ public struct SessionTaskCard: Equatable, Sendable {
             let keys = [PublicID.storageKey(row.id)] + (row.replaces.map { [PublicID.storageKey($0.id)] } ?? [])
             let hits = keys.filter { byKey[$0] != nil }
             claimed.formUnion(hits)
-            return Row(id: row.id, title: row.title, pill: row.pill,
+            return Row(id: row.id, title: row.title, pill: row.pill(l10n: l10n),
                        standing: WatchTargetStatus(status: row.status, running: row.running, queued: row.queued),
                        createdAt: row.createdAt, replaces: row.replaces, watched: !hits.isEmpty,
                        stale: hits.contains { byKey[$0]!.stale })
@@ -82,8 +82,7 @@ public struct SessionTaskCard: Equatable, Sendable {
             let task = byKey[key]!
             return Row(id: task.id, title: task.title,
                        pill: task.standing.map {
-                           TaskListLogic.overlayPill(running: $0.running, queued: $0.queued)
-                               ?? ReferencedTaskNote.pill(status: $0.status)
+                           ReferencedTaskNote.pill(status: $0.status, running: $0.running, queued: $0.queued, l10n: l10n)
                        },
                        standing: task.standing, createdAt: nil, replaces: nil, watched: true, stale: task.stale)
         }
@@ -124,29 +123,36 @@ public struct SessionTaskCard: Equatable, Sendable {
         public let failed: Int
         public let text: String
         public let row: Row
-
         /// The red part that leads the line, `N failed`; nil while nothing failed.
-        public var failedPart: String? { failed > 0 ? "\(failed) failed" : nil }
+        public let failedPart: String?
     }
 
     /// Newest is the latest `createdAt`; a watched task created elsewhere has none and is the
     /// oldest; a tie goes to the earlier row. Nil with one row, which `single` names.
-    public var band: Band? {
+    public var band: Band? { band(l10n: OrbitL10n(.en)) }
+
+    /// The collapsed line in the reader's language.
+    public func band(l10n: OrbitL10n) -> Band? {
         guard single == nil, !rows.isEmpty else { return nil }
+        let words = SessionCreatedTasksCopy.Words(l10n)
+        let failedPart = failed > 0 ? words.failed(failed) : nil
         func newest(_ rows: [Row]) -> Row {
             rows.dropFirst().reduce(rows[0]) { ($1.createdAt ?? "") > ($0.createdAt ?? "") ? $1 : $0 }
         }
         let going = rows.filter { $0.standing?.running == true }
         if !going.isEmpty {
             let row = newest(going)
-            return Band(failed: failed, text: running > 1 ? "\(running) running · \(row.title)" : row.title, row: row)
+            return Band(failed: failed, text: running > 1 ? "\(words.running(running)) · \(row.title)" : row.title, row: row,
+                        failedPart: failedPart)
         }
         let row = newest(rows)
-        return Band(failed: failed, text: "\(total) · \(row.title)", row: row)
+        return Band(failed: failed, text: "\(total) · \(row.title)", row: row, failedPart: failedPart)
     }
 
-    public var countParts: [SessionCreatedTasksCopy.CountPart] {
-        SessionCreatedTasksCopy.countParts(running: running, failed: failed, done: done, total: total)
+    public var countParts: [SessionCreatedTasksCopy.CountPart] { countParts(l10n: OrbitL10n(.en)) }
+
+    public func countParts(l10n: OrbitL10n) -> [SessionCreatedTasksCopy.CountPart] {
+        SessionCreatedTasksCopy.countParts(running: running, failed: failed, done: done, total: total, l10n: l10n)
     }
 }
 
@@ -163,13 +169,13 @@ extension WatchSessionSummary {
 
     /// The tasks the live watches wait on, a task's run session as that task (`WatchTarget.waitedOn`),
     /// for the Tasks card (`SessionTaskCard`). `name` names a target the watch carries no title for.
-    public func watchedTasks(now: Date = Date(), name: (WatchTarget) -> String?) -> [SessionWatchedTask] {
+    public func watchedTasks(now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en), name: (WatchTarget) -> String?) -> [SessionWatchedTask] {
         watches.flatMap { watch in
             let stale = WatchProjection.stripStaleLine(for: watch, now: now) != nil
             return watch.targets.filter { $0.state != .gone }.map(\.waitedOn).filter { $0.targetKind == .task }.map { target in
                 SessionWatchedTask(id: target.targetResourceId,
                                    title: WatchProjection.targetTitle(kind: .task, id: target.targetResourceId,
-                                                                      name: target.targetTitle ?? name(target)),
+                                                                      name: target.targetTitle ?? name(target), l10n: l10n),
                                    standing: target.targetStatus, stale: stale)
             }
         }
@@ -177,11 +183,11 @@ extension WatchSessionSummary {
 
     /// What the Tasks card says above its rows: the unchecked reminder of each watch the Watching
     /// card doesn't draw, each line once.
-    public func taskStaleLines(now: Date = Date()) -> [String] {
+    public func taskStaleLines(now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> [String] {
         var seen = Set<String>()
         return watches
             .filter { watch in !watch.targets.contains { $0.state != .gone && $0.waitedOn.targetKind != .task } }
-            .compactMap { WatchProjection.stripStaleLine(for: $0, now: now) }
+            .compactMap { WatchProjection.stripStaleLine(for: $0, now: now, l10n: l10n) }
             .filter { seen.insert($0).inserted }
     }
 }

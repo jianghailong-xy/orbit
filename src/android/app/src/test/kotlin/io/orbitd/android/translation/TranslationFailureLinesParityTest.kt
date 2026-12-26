@@ -1,5 +1,8 @@
 package io.orbitd.android.translation
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.translation.Translation
 import kotlinx.serialization.json.*
@@ -45,7 +48,24 @@ class TranslationFailureLinesParityTest {
 
     @Test fun theComposerTagIsTheFixtures() {
         val tag = fixture["unavailableTag"]!!.jsonPrimitive.content
-        assertEquals(tag, TranslationFailureCopy.COMPOSER_UNAVAILABLE)
+        assertEquals(tag, OrbitL10n(UiLanguage.EN).t(Sessions.translationUnavailableTag))
         assertTrue(TranslationFailureCopy.composerTag("zh-Hans", "en", unavailable = true).endsWith(" · $tag"))
+    }
+
+    /** The same lines in Simplified Chinese: each reason draws its own catalog key, never the English. */
+    @Test fun everyCaseDrawsItsCatalogKeyInSimplifiedChinese() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val cases = fixture["cases"]!!.jsonArray.map { it.jsonObject }
+        for (c in cases) {
+            val reason = reasonOf(c["reason"]?.jsonPrimitive?.content)
+            val status = c["httpStatus"]?.jsonPrimitive?.int
+            val keys = TranslationFailureCopy.keys(reason, status)
+            val message = TranslationFailureCopy.message(reason, status, zh) ?: TranslationWords(zh).sendFailed
+            val answer = TranslationFailureCopy.answer(reason, status, zh) ?: TranslationWords(zh).sendFailed
+            assertEquals(zh.t(keys?.first ?: Sessions.translationFailGenericMessage), message)
+            assertEquals(zh.t(keys?.second ?: Sessions.translationFailGenericAnswer), answer)
+            assertNotEquals(c["message"]!!.jsonPrimitive.content, message)
+        }
+        assertEquals("中文 → 英语 · 暂不可用，消息将等待发送", TranslationFailureCopy.composerTag("zh-Hans", "en", unavailable = true, zh))
     }
 }

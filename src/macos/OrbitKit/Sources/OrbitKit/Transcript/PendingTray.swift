@@ -10,11 +10,8 @@ public struct PendingTrayRow: Identifiable, Equatable, Sendable {
     /// The message, for the actions the row offers to act on.
     public let bubble: UserBubble
     public let heading: Heading
-    /// What the row says: the reader's words, a `!cmd` as the command, or what a message of
-    /// attachments alone carries ("1 image").
-    public let text: String
-    /// How it stands: Sending…, Waiting to be read, Withdrawing…, Queued for next turn.
-    public let state: String
+    /// How it stands.
+    public let standing: Standing
     /// A press for it is out: the row dims and offers nothing to press twice.
     public let busy: Bool
     /// Withdraw: taken back, its words returned to the composer. Not where nothing can give it back
@@ -22,6 +19,27 @@ public struct PendingTrayRow: Identifiable, Equatable, Sendable {
     public let offersWithdraw: Bool
     /// Steer: a queued message sent into the turn running now.
     public let offersSteer: Bool
+
+    /// How a message stands: a press to take it back is out, it waits for the next turn, or how far a
+    /// steer has got (`SteerDelivery.state`).
+    public enum Standing: Equatable, Sendable {
+        case withdrawing, queued, steer(delivery: String?)
+    }
+
+    /// What the row says: the reader's words, a `!cmd` as the command, or what a message of
+    /// attachments alone carries ("1 image").
+    public var text: String { words(OrbitL10n(.en)) }
+    public func words(_ l10n: OrbitL10n) -> String { PendingTray.text(of: bubble, l10n: l10n) }
+
+    /// How it stands, in words: Sending…, Waiting to be read, Withdrawing…, Queued for next turn.
+    public var state: String { standingWords(OrbitL10n(.en)) }
+    public func standingWords(_ l10n: OrbitL10n) -> String {
+        switch standing {
+        case .withdrawing: return l10n.t(OrbitL10n.Sessions.trayWithdrawing)
+        case .queued: return l10n.t(OrbitL10n.Sessions.trayQueued)
+        case .steer(let delivery): return SteerDelivery.state(delivery, l10n: l10n).label
+        }
+    }
 }
 
 public enum PendingTray {
@@ -55,8 +73,8 @@ public enum PendingTray {
             let requeued = bubble.delivery == "requeued"
             let taking = asked(withdrawing, bubble)
             return PendingTrayRow(
-                bubble: bubble, heading: requeued ? .nextTurn : .currentTurn, text: text(of: bubble),
-                state: taking ? "Withdrawing…" : requeued ? "Queued for next turn" : SteerDelivery.state(bubble.delivery).label,
+                bubble: bubble, heading: requeued ? .nextTurn : .currentTurn,
+                standing: taking ? .withdrawing : requeued ? .queued : .steer(delivery: bubble.delivery),
                 busy: taking,
                 offersWithdraw: !taking && !requeued && SteerDelivery.offersWithdraw(bubble),
                 offersSteer: false)
@@ -67,8 +85,8 @@ public enum PendingTray {
             let taking = asked(withdrawing, bubble)
             let busy = taking || steering
             return PendingTrayRow(
-                bubble: bubble, heading: intoTurn ? .currentTurn : .nextTurn, text: text(of: bubble),
-                state: taking ? "Withdrawing…" : intoTurn ? SteerDelivery.state(nil).label : "Queued for next turn",
+                bubble: bubble, heading: intoTurn ? .currentTurn : .nextTurn,
+                standing: taking ? .withdrawing : intoTurn ? .steer(delivery: nil) : .queued,
                 busy: busy,
                 // Not handed to a runner yet, either way: the server takes it back alone — once its
                 // turn id, which the DELETE keys on, is known.
@@ -85,19 +103,20 @@ public enum PendingTray {
     }
 
     /// What a row of pictures and files alone says instead of words: "1 image", "2 images, 1 file".
-    public static func summary(images: Int, files: Int) -> String {
-        [images > 0 ? "\(images) image\(images == 1 ? "" : "s")" : nil,
-         files > 0 ? "\(files) file\(files == 1 ? "" : "s")" : nil]
-            .compactMap { $0 }.joined(separator: ", ")
+    public static func summary(images: Int, files: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let pictures = images > 0 ? l10n.t(OrbitL10n.Sessions.trayImages, ["count": .number(images)]) : ""
+        let others = files > 0 ? l10n.t(OrbitL10n.Sessions.trayFiles, ["count": .number(files)]) : ""
+        guard !pictures.isEmpty, !others.isEmpty else { return pictures + others }
+        return l10n.t(OrbitL10n.Sessions.trayImagesAndFiles, ["images": .text(pictures), "files": .text(others)])
     }
 
-    static func text(of bubble: UserBubble) -> String {
+    static func text(of bubble: UserBubble, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         // Translated (Settings › Translation): the words the reader wrote, not the English delivered
         // — as the bubble shows them unflipped (web parity: `queuedRow`'s `translation?.original`).
         let words = SessionTranslation.shownUserText(bubble.text, bubble.translation, flipped: false)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if !words.isEmpty { return bubble.shell ? "!\(words)" : words }
         let images = bubble.attachments.filter(\.isImage).count
-        return summary(images: images, files: bubble.attachments.count - images)
+        return summary(images: images, files: bubble.attachments.count - images, l10n: l10n)
     }
 }

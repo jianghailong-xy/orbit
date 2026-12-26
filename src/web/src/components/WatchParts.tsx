@@ -5,6 +5,7 @@ import { ApiError } from '../api';
 import { sessionQuery, taskRowQuery } from '../lib/queries';
 import { taskOutcomeChip, type OutcomeChip } from '../lib/taskOutcome';
 import { linkId, targetHref, watchStateCopy } from '../lib/watches';
+import { useLocale } from '../lib/locale';
 import { Tooltip } from './ui/Tooltip';
 
 /** A clock for the relative times on a watch ("checked 12s ago") that keeps them moving on screen. */
@@ -18,7 +19,8 @@ export function useNow(intervalMs = 15_000): number {
 }
 
 export function WatchStatePill({ state }: { state: string }) {
-  const copy = watchStateCopy(state);
+  const { t } = useLocale();
+  const copy = watchStateCopy(state, t);
   return <span className={`watch-state tone-${copy.tone}`}>{copy.label}</span>;
 }
 
@@ -38,6 +40,7 @@ export function useTargetName(
   kind: string | null,
   id: string | null,
 ): { name: string | null; status: string | null; chip: OutcomeChip | null; missing: boolean } {
+  const { t } = useLocale();
   const session = useQuery({
     ...sessionQuery(kind === 'SESSION' ? id : null),
     retry: false,
@@ -57,7 +60,7 @@ export function useTargetName(
     status: task.data?.status ?? null,
     // The list row's own chip, so one task reads the same word and colour wherever it is shown.
     // `terminalReason` rides along in the same row, so a replaced attempt says Superseded here too.
-    chip: task.data?.status ? taskOutcomeChip(task.data) : null,
+    chip: task.data?.status ? taskOutcomeChip(task.data, t) : null,
     missing: notFound(task.error),
   };
 }
@@ -65,12 +68,16 @@ export function useTargetName(
 /** Whether a read failed because the row is not there — the one failure that says anything about it. */
 const notFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
 
-const TARGET_NOUN: Record<string, string> = { SESSION: 'Session', TASK: 'Task' };
-const TARGET_STATE_WORD: Record<string, string> = {
-  SATISFIED: 'met',
-  OBSERVED: 'waiting',
-  GONE: 'deleted',
-};
+/** A target kind's words, as catalog keys: beside its name, and in place of the name once it is deleted. */
+const TARGET_KIND = {
+  SESSION: { noun: 'sessions.listSession', deleted: 'projects.watchTargetDeletedSession' },
+  TASK: { noun: 'sessions.ownerRequestTask', deleted: 'projects.watchTargetDeletedTask' },
+} as const;
+const TARGET_STATE_WORD = {
+  SATISFIED: 'projects.watchTargetMet',
+  OBSERVED: 'projects.watchTargetWaiting',
+  GONE: 'projects.watchTargetGone',
+} as const;
 
 /**
  * One target by name, linked to its own page, with one word after it.
@@ -110,7 +117,10 @@ export function WatchTargetLink({
   // records as GONE is never read: the row is not there, and its name is what this says below.
   const needsRow = state !== 'GONE' && (showsStatus || title === undefined);
   const { name, chip } = useTargetName(needsRow ? kind : null, needsRow ? id : null);
-  const noun = TARGET_NOUN[kind] ?? kind;
+  const { t } = useLocale();
+  const words = TARGET_KIND[kind as keyof typeof TARGET_KIND];
+  const noun = words ? t(words.noun) : kind;
+  const stateWord = TARGET_STATE_WORD[state as keyof typeof TARGET_STATE_WORD];
   const shown = linkId(id);
   const status = showsStatus ? chip : null;
   return (
@@ -121,13 +131,13 @@ export function WatchTargetLink({
       >
         <span className="watch-target-kind">{noun}</span>
         <span className="watch-target-name">
-          {state === 'GONE' ? `Deleted ${noun.toLowerCase()}` : (title ?? name ?? `${shown.slice(0, 8)}…`)}
+          {state === 'GONE' ? (words ? t(words.deleted) : `Deleted ${kind.toLowerCase()}`) : (title ?? name ?? `${shown.slice(0, 8)}…`)}
         </span>
         {status ? (
           <span className={`watch-target-status tone-${status.tone}`}>{status.label}</span>
         ) : (
           state && (
-            <span className="watch-target-state">{TARGET_STATE_WORD[state] ?? state.toLowerCase()}</span>
+            <span className="watch-target-state">{stateWord ? t(stateWord) : state.toLowerCase()}</span>
           )
         )}
       </Link>
@@ -137,10 +147,11 @@ export function WatchTargetLink({
 
 /** The session a RESUME_SESSION watch wakes, by name. */
 export function ObserverLink({ sessionId }: { sessionId: string }) {
+  const { t } = useLocale();
   const { name, missing } = useTargetName('SESSION', sessionId);
   return (
     <Link className="watch-observer" to={targetHref('SESSION', sessionId)}>
-      {name ?? (missing ? 'a deleted session' : 'the waiting session')}
+      {name ?? t(missing ? 'projects.watchDeletedSession' : 'projects.watchWaitingSession')}
     </Link>
   );
 }

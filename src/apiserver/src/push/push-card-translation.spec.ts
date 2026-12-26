@@ -110,7 +110,7 @@ function harness(preferences: Record<string, unknown>, prisma: Record<string, un
     tokens: [{ token: 'device', environment: 'sandbox' }],
     feishu: { ownerId: 'owner-1', detail: opts.feishuDetail ?? 'FULL', approvalsInFeishu: true },
   });
-  (service as any).deliver = async (_t: unknown, body: string) => { sent.push({ body, at: Date.now() }); };
+  (service as any).deliver = async (_t: unknown, body: string | ((locale: 'en' | 'zh-Hans') => string)) => { sent.push({ body: typeof body === 'function' ? body('en') : body, at: Date.now() }); };
   return { service, sent, cards };
 }
 

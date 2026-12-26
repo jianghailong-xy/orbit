@@ -83,25 +83,34 @@ final class WikiChatCopyParityTests: XCTestCase {
         return out
     }
 
-    /// Every `export const WIKI_<NAME> = …;` of the web lib whose value is a sentence: a string literal, or one of the
-    /// shared copy's (`fab.idle`, `panel.newChat`, `WIKI_CHAT_COPY.card.sources` …), resolved through the contract.
+    /// Every `export const WIKI_<NAME> = …;` of the web lib whose value is a sentence (via `enT('wiki.*')`)
+    /// or non-sentence string literal (`WIKI_CHAT_PARAM`, etc.).
+    private func webCatalogKeys() throws -> [String: String] {
+        let source = try webLib()
+        var found: [String: String] = [:]
+        let enT = try NSRegularExpression(pattern: #"export const (WIKI_[A-Z_]+) = enT\('([a-zA-Z0-9_.]+)'\);"#)
+        let range = NSRange(source.startIndex..., in: source)
+        for match in enT.matches(in: source, range: range) {
+            let name = String(source[Range(match.range(at: 1), in: source)!])
+            let key = String(source[Range(match.range(at: 2), in: source)!])
+            found[name] = key
+        }
+        return found
+    }
+
     private func webSentences() throws -> [String: String] {
         let source = try webLib()
-        let contract = try contractCopy()
+        let en = OrbitL10n(.en)
         var found: [String: String] = [:]
         let literal = try NSRegularExpression(pattern: #"export const (WIKI_[A-Z_]+) = '((?:[^'\\]|\\.)*)';"#)
-        let alias = try NSRegularExpression(
-            pattern: #"export const (WIKI_[A-Z_]+) = (?:WIKI_CHAT_COPY\.)?(fab|panel|card|actions|result|notes)\.(\w+);"#)
         let range = NSRange(source.startIndex..., in: source)
         for match in literal.matches(in: source, range: range) {
             let name = String(source[Range(match.range(at: 1), in: source)!])
             let value = String(source[Range(match.range(at: 2), in: source)!])
             found[name] = Self.unquote(value)
         }
-        for match in alias.matches(in: source, range: range) {
-            let name = String(source[Range(match.range(at: 1), in: source)!])
-            let key = "\(source[Range(match.range(at: 2), in: source)!]).\(source[Range(match.range(at: 3), in: source)!])"
-            found[name] = contract[key] ?? "<no \(key) in the contract>"
+        for (name, key) in try webCatalogKeys() {
+            found[name] = en.t(key)
         }
         return found
     }
@@ -134,16 +143,18 @@ final class WikiChatCopyParityTests: XCTestCase {
 
     // MARK: the web lib's
 
-    /// Every sentence the web lib exports is mirrored, under its name and word for word — the panel's own names
-    /// (`Chats in this space`, `Hide chat` …) and the shared copy's it takes.
+    /// Every sentence the web lib exports is mirrored via the shared catalog key in both en and zh-Hans.
     func testEveryWebLibSentenceIsMirrored() throws {
-        let web = try webSentences()
-        XCTAssertGreaterThanOrEqual(web.count, 20, "\(Self.lib) lost its sentences")
-        for (name, sentence) in web.sorted(by: { $0.key < $1.key }) where !Self.notSentences.contains(name) {
-            XCTAssertEqual(WikiChatCopy.web[name], sentence, "\(name) (\(Self.lib)) is not mirrored in WikiChatCopy.web")
+        let web = try webCatalogKeys()
+        let en = OrbitL10n(.en)
+        XCTAssertGreaterThanOrEqual(web.count, 40, "\(Self.lib) lost its catalog keys")
+        for (name, key) in web.sorted(by: { $0.key < $1.key }) where !Self.notSentences.contains(name) {
+            XCTAssertEqual(WikiChatCopy.webKeys[name], key, "\(name) (\(Self.lib)) uses a different catalog key than WikiChatCopy.webKeys")
+            XCTAssertEqual(WikiChatCopy.web[name], en.t(key), "\(name) en mismatch")
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "\(name) missing zh-Hans translation for \(key)")
         }
-        for name in WikiChatCopy.web.keys.sorted() {
-            XCTAssertNotNil(web[name], "WikiChatCopy.web holds \(name), which \(Self.lib) no longer exports")
+        for name in WikiChatCopy.webKeys.keys.sorted() {
+            XCTAssertNotNil(web[name], "WikiChatCopy.webKeys holds \(name), which \(Self.lib) no longer exports")
         }
     }
 
@@ -172,43 +183,37 @@ final class WikiChatCopyParityTests: XCTestCase {
         XCTAssertEqual(web["WIKI_CHAT_PARAM"], "chat")
     }
 
-    /// The sentences the web lib makes from a value, made the same way here.
+    /// The sentences the web lib makes from a value, made via the same shared catalog keys in en and zh-Hans.
     func testTheMadeSentencesAreTheWebs() throws {
         let source = try webLib()
-        XCTAssertTrue(source.contains("export const wikiChatRemove = (what: string): string => `Remove ${what}`;"),
-                      "\(Self.lib) no longer makes Remove <what>")
+        let zh = OrbitL10n(.zhHans)
+        for key in [
+            OrbitL10n.Wiki.chatRemove,
+            OrbitL10n.Wiki.chatCapped,
+            OrbitL10n.Wiki.chatOffline,
+            OrbitL10n.Wiki.chatPressServerFailed,
+            OrbitL10n.Wiki.chatPressRefused,
+            OrbitL10n.Wiki.chatPressUnsent,
+            OrbitL10n.Wiki.chatSeeChangesTitle,
+            OrbitL10n.Wiki.chatEarlierChanges,
+            OrbitL10n.Wiki.chatFaceWhy,
+            OrbitL10n.Wiki.chatFaceSummary,
+        ] {
+            XCTAssertTrue(source.contains("'\(key)'"), "\(Self.lib) no longer references \(key)")
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "zh-Hans missing for \(key)")
+        }
         XCTAssertEqual(WikiChatCopy.remove("3.1 §3"), "Remove 3.1 §3")
-        XCTAssertTrue(source.contains("`The first ${WIKI_CHAT_RULES.selectionSentencesMax} of ${selected} sentences`"),
-                      "\(Self.lib) no longer makes the capped quote's words")
+        XCTAssertNotEqual(WikiChatCopy.remove("3.1 §3", l10n: zh), WikiChatCopy.remove("3.1 §3"))
         XCTAssertEqual(WikiChatCopy.capped(28), "The first 20 of 28 sentences")
-        XCTAssertTrue(source.contains("export const wikiChatOffline = (machine: string): string => fill(panel.offline, { machine });"),
-                      "\(Self.lib) no longer fills panel.offline with the machine")
         XCTAssertEqual(WikiChatCopy.offline("HPC"), "HPC is offline. The chat waits for it to come back.")
-        // A press refused, failed at the server, or lost (`wikiChatPressError`).
-        XCTAssertTrue(source.contains("if (error.status >= 500) return `The server couldn’t take the press (${error.status}). Try again in a moment.`;"),
-                      "\(Self.lib) no longer says a server's failed press this way")
         XCTAssertEqual(WikiChatCopy.pressServerFailed(502), "The server couldn’t take the press (502). Try again in a moment.")
-        XCTAssertTrue(source.contains("return `${WIKI_CHAT_PRESS_FAILED}: ${error.message.trim()}`;"),
-                      "\(Self.lib) no longer puts the server's reason after The card couldn’t be pressed")
         XCTAssertEqual(WikiChatCopy.pressRefused("It changed since"), "The card couldn’t be pressed: It changed since")
-        XCTAssertTrue(source.contains("return 'The press didn’t reach the server. Check the connection, then try again.';"),
-                      "\(Self.lib) no longer says a lost press this way")
         XCTAssertEqual(WikiChatCopy.pressUnsent, "The press didn’t reach the server. Check the connection, then try again.")
-        // See changes' title, its fold and the line over a write.
-        XCTAssertTrue(source.contains("export const wikiSeeChangesTitle = (where: string): string => `${WIKI_CHAT_COPY.actions.see_changes} · ${where}`;"),
-                      "\(Self.lib) no longer titles See changes with the section")
         XCTAssertEqual(WikiChatCopy.seeChangesTitle("3.1 §3"), "See changes · 3.1 §3")
-        XCTAssertTrue(source.contains("export const wikiEarlierChanges = (n: number): string => `Earlier changes (${n})`;"),
-                      "\(Self.lib) no longer folds the earlier versions this way")
         XCTAssertEqual(WikiChatCopy.earlierChanges(2), "Earlier changes (2)")
-        XCTAssertTrue(source.contains("`${wikiDocVersionHeading(version.reason)} · ${wikiDocChanged(version.changed)}`"),
+        XCTAssertTrue(source.contains("`${wikiDocVersionHeading(version.reason, t)} · ${wikiDocChanged(version.changed, t)}`"),
                       "\(Self.lib) no longer heads a write with its reason and its count")
-        // The card face's own row labels, beside its kind's first field.
-        XCTAssertTrue(source.contains("rows.push({ label: 'Why', value: view.rationale.trim() });"),
-                      "\(Self.lib) no longer labels the agent's why")
         XCTAssertEqual(WikiChatCopy.faceWhy, "Why")
-        XCTAssertTrue(source.contains("rows.push({ label: 'Summary', value: textOf(draft.summary)! });"),
-                      "\(Self.lib) no longer labels a draft's summary")
         XCTAssertEqual(WikiChatCopy.faceSummary, "Summary")
     }
 
@@ -225,16 +230,16 @@ final class WikiChatCopyParityTests: XCTestCase {
             ("attachmentsBefore={origin.scopeFooter ? null : wikiChatChips(attachments, dispatch)}", "AnyView(WikiChatChips(chat: chat))",
              "the page and the selection lead the attachment row"),
             ("aria-label={wikiChatRemove(page.label)} onClick={() => dispatch({ type: 'crossPage' })}",
-             "chip(remove: WikiChatCopy.remove(page.label), cross: { chat.crossPage() })", "the page's cross"),
+             "chip(remove: WikiChatCopy.remove(page.label, l10n: l10n), cross: { chat.crossPage() })", "the page's cross"),
             ("aria-label={wikiChatRemove(quote.first)} onClick={() => dispatch({ type: 'crossQuote' })}",
-             "chip(remove: WikiChatCopy.remove(quote.first), cross: { chat.crossQuote() })", "the selection's cross"),
+             "chip(remove: WikiChatCopy.remove(quote.first, l10n: l10n), cross: { chat.crossQuote() })", "the selection's cross"),
             // Both panels take a new chat's placeholder from where the chat is docked (the web's `ChatOrigin`, Swift's
             // `ChatOrigin.Copy`): the Wiki's is WikiChatCopy.placeholder, Drive's DriveChatCopy.placeholder.
             ("composerPlaceholder={origin.copy.placeholder}", "creates == nil ? chat.placeholder : chat.copy.placeholder",
              "a new chat's placeholder"),
             ("composerPlaceholder={draftOpen ? (origin.copy.placeholderDraft ?? origin.copy.placeholder) : origin.copy.placeholder}",
-             "? WikiChatCopy.placeholderDraft : WikiChatCopy.placeholder", "a running chat's placeholder"),
-            ("<span className=\"k\">{WIKI_CHAT_RUNS_IN}</span>", "Text(WikiChatCopy.runsIn)", "Runs in"),
+             "? WikiChatCopy.placeholderDraft(l10n) : WikiChatCopy.placeholder(l10n)", "a running chat's placeholder"),
+            ("<span className=\"k\">{currentTranslator().t('wiki.chatRunsIn')}</span>", "Text(WikiChatCopy.runsIn(l10n))", "Runs in"),
             // The workspace alone when the composer says its machine: a picker for several, the add-a-machine line
             // for none (b18565e61a).
             ("shown={placement.machines.length > 1 || detached ? runsIn.workspace.name : wikiChatWorkspaceName(runsIn.workspace)}",
@@ -251,7 +256,7 @@ final class WikiChatCopyParityTests: XCTestCase {
         }
         // Runs in is a new chat's: the web draws it in WikiChatNew alone, and so does the native panel.
         let webRunning = try XCTUnwrap(web.range(of: "// ── A chat that runs").map { String(web[$0.lowerBound...]) })
-        XCTAssertFalse(webRunning.contains("WIKI_CHAT_RUNS_IN"), "the web's running chat shows Runs in again")
+        XCTAssertFalse(webRunning.contains("WIKI_CHAT_RUNS_IN") || webRunning.contains("wiki.chatRunsIn"), "the web's running chat shows Runs in again")
         let nativeRunning = try XCTUnwrap(native.range(of: "private struct WikiChatRunningBody: View {").map { String(native[$0.lowerBound...]) })
         XCTAssertFalse(nativeRunning.contains("WikiChatCopy.runsIn"), "the native running chat shows Runs in")
     }

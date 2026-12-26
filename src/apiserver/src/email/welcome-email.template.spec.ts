@@ -40,8 +40,24 @@ for (const [variant, signIn] of Object.entries(SIGN_INS)) {
         managedRunner,
       });
       assert.equal(mail.subject, 'Welcome to Orbit, Maya');
+      assert.match(mail.html, /<html lang="en">/);
       matchSnapshot(`${name}.html`, mail.html);
       matchSnapshot(`${name}.txt`, mail.text);
+    });
+
+    test(`welcome email snapshot (zh-Hans): ${name}`, () => {
+      const mail = renderWelcomeEmail({
+        firstName: 'Maya',
+        email: 'maya@example.com',
+        origin: 'https://orbit.example.com',
+        signIn,
+        managedRunner,
+        locale: 'zh-Hans',
+      });
+      assert.equal(mail.subject, '欢迎使用 Orbit，Maya');
+      assert.match(mail.html, /<html lang="zh-Hans">/);
+      matchSnapshot(`${name}.zh-Hans.html`, mail.html);
+      matchSnapshot(`${name}.zh-Hans.txt`, mail.text);
     });
   }
 }

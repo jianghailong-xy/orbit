@@ -70,7 +70,8 @@ public struct SubagentBlock: Equatable, Sendable {
     /// `result` is what the opened block ends with (`SubagentResult.text`), whose first line the third
     /// line shows; `parentEngine` is the session's own engine.
     public static func describe(input: JSONValue, run: SubagentRunView?, status: ToolStatus,
-                                parentEngine: String? = nil, result: String? = nil) -> SubagentBlock {
+                                parentEngine: String? = nil, result: String? = nil,
+                                l10n: OrbitL10n = OrbitL10n(.en)) -> SubagentBlock {
         let callType = nonEmpty(input["type"]?.stringValue) ?? "general"
         let type = nonEmpty(run?.type) ?? callType
         let background = run?.background ?? (input["background"]?.boolValue == true)
@@ -82,7 +83,7 @@ public struct SubagentBlock: Equatable, Sendable {
             guard let engine, let parent = nonEmpty(parentEngine), parent != engine else { return nil }
             return shortName(parent)
         }()
-        let meta = ([nonEmpty(run?.level), background ? "Background" : type] as [String?])
+        let meta = ([nonEmpty(run?.level), background ? l10n.t(OrbitL10n.Sessions.transcriptToolBackground) : type] as [String?])
             .compactMap { $0 }.joined(separator: " · ")
         let files = readonly ? [] : (run?.changedFiles ?? [])
 
@@ -93,19 +94,19 @@ public struct SubagentBlock: Equatable, Sendable {
             switch run.status {
             case "DONE":
                 if !files.isEmpty {
-                    outcome = files.count == 1 ? "1 file changed" : "\(files.count) files changed"
+                    outcome = l10n.t(OrbitL10n.Sessions.subagentFilesChanged, ["count": .number(files.count)])
                     isFiles = true
                 } else {
                     outcome = firstLine(result)
                 }
-            case "FAILED": outcome = "Failed"; isFailure = true
-            case "INTERRUPTED": outcome = "Interrupted"; isFailure = true
+            case "FAILED": outcome = l10n.t(OrbitL10n.Sessions.transcriptFailed); isFailure = true
+            case "INTERRUPTED": outcome = l10n.t(OrbitL10n.Sessions.displayInterrupted); isFailure = true
             // Stopped on purpose: grey, and no failure (board docs/mocks/subagent-card-and-end-line D1).
-            case "STOPPED": outcome = "Stopped"
+            case "STOPPED": outcome = l10n.t(OrbitL10n.Sessions.transcriptStopped)
             default: outcome = firstLine(result)
             }
         }
-        let numbers = duration(run) ?? ""
+        let numbers = duration(run).map(l10n.spanWords) ?? ""
 
         return SubagentBlock(
             type: type,
@@ -120,15 +121,20 @@ public struct SubagentBlock: Equatable, Sendable {
             fromEngine: fromEngine,
             meta: meta,
             readonly: readonly,
-            workspace: run?.place.map { "on \($0)" },
-            synced: nonEmpty(run?.syncBaseSha).map { "\(nonEmpty(run?.targetMachineName) ?? "Removed machine") · synced \($0.prefix(7))" },
-            returned: run?.syncBaseSha != nil ? nonEmpty(run?.syncResultSha).map { "returned \($0.prefix(7))" } : nil,
+            workspace: run?.place.map { l10n.t(OrbitL10n.Sessions.transcriptOnPlace, ["place": .text($0)]) },
+            synced: nonEmpty(run?.syncBaseSha).map { sha in
+                let machine = nonEmpty(run?.targetMachineName) ?? l10n.t(OrbitL10n.Sessions.subagentRemovedMachine)
+                return l10n.t(OrbitL10n.Sessions.subagentSynced, ["machine": .text(machine), "sha": .text(String(sha.prefix(7)))])
+            },
+            returned: run?.syncBaseSha != nil ? nonEmpty(run?.syncResultSha).map {
+                l10n.t(OrbitL10n.Sessions.subagentReturned, ["sha": .text(String($0.prefix(7)))])
+            } : nil,
             outcome: outcome,
             outcomeIsFiles: isFiles,
             outcomeIsFailure: isFailure,
             numbers: numbers.isEmpty ? nil : numbers,
             why: why(run),
-            details: details(run),
+            details: details(run, l10n),
             changedFiles: files,
             running: running,
             slotWait: running ? run?.slotWait : nil,
@@ -136,28 +142,43 @@ public struct SubagentBlock: Equatable, Sendable {
         )
     }
 
-    public static let queuedChip = "queued"
+    public static let queuedChip = OrbitL10n(.en).t(OrbitL10n.Sessions.subagentQueued)
+
+    /// `Waiting for a free slot on orbit-ws05`.
+    public static func waitingForSlot(_ wait: SubagentSlotWait, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let runner = nonEmpty(wait.runnerName?.trimmingCharacters(in: .whitespaces)) else {
+            return l10n.t(OrbitL10n.Sessions.subagentWaitingForSlot)
+        }
+        return l10n.t(OrbitL10n.Sessions.subagentWaitingForSlotOn, ["runner": .text(runner)])
+    }
+
+    /// `#1 in queue`; nil where the runner did not say its place.
+    public static func queuePosition(_ wait: SubagentSlotWait, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        wait.position.map { l10n.t(OrbitL10n.Sessions.subagentQueuePosition, ["position": .text("\($0)")]) }
+    }
 
     /// Folded single-line slot-wait status: `Waiting for a free slot on orbit-ws05 (2/2) · #1 in queue`.
-    public static func queuedLine(_ wait: SubagentSlotWait) -> String {
-        let whereText = wait.runnerName.map { $0.trimmingCharacters(in: .whitespaces) }
-            .flatMap { $0.isEmpty ? nil : " on \($0)" } ?? ""
+    public static func queuedLine(_ wait: SubagentSlotWait, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let slots = wait.limit > 0 ? " (\(wait.active)/\(wait.limit))" : ""
-        let pos = wait.position.map { " · #\($0) in queue" } ?? ""
-        return "Waiting for a free slot\(whereText)\(slots)\(pos)"
+        let pos = queuePosition(wait, l10n: l10n).map { " · \($0)" } ?? ""
+        return "\(waitingForSlot(wait, l10n: l10n))\(slots)\(pos)"
     }
 
     /// Opened detail sentence for a queued SubAgent run.
-    public static func queuedDetail(_ wait: SubagentSlotWait) -> String {
-        let slots = wait.limit > 0 ? "\(wait.active) of \(wait.limit) slots are in use" : "All runner slots are in use"
-        let pos = wait.position.map { " · #\($0) in FIFO queue" } ?? ""
-        return "\(slots)\(pos). Starts automatically as soon as a slot frees."
+    public static func queuedDetail(_ wait: SubagentSlotWait, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let slots = wait.limit > 0
+            ? l10n.t(OrbitL10n.Sessions.subagentSlotsInUse, ["active": .text("\(wait.active)"), "limit": .text("\(wait.limit)")])
+            : l10n.t(OrbitL10n.Sessions.subagentAllSlotsInUse)
+        let pos = wait.position.map {
+            " · " + l10n.t(OrbitL10n.Sessions.subagentFifoPosition, ["position": .text("\($0)")])
+        } ?? ""
+        return l10n.t(OrbitL10n.Sessions.subagentStartsWhenFree, ["slots": .text(slots + pos)])
     }
 
     /// `waiting 24s`, counting from when the run entered the queue.
-    public static func waitingElapsed(since: String, now: Date) -> String {
+    public static func waitingElapsed(since: String, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let secs = RelativeTime.parse(since).map { max(0, now.timeIntervalSince($0)) } ?? 0
-        return "waiting \(WikiRunsLogic.duration(secs))"
+        return l10n.t(OrbitL10n.Sessions.subagentWaited, ["duration": .text(l10n.spanWords(WikiRunsLogic.duration(secs)))])
     }
 
     /// The engine as the chip says it: short, since the model follows it.
@@ -175,10 +196,10 @@ public struct SubagentBlock: Equatable, Sendable {
     }
 
     /// The running line's numbers: how long it has run and how many steps it has taken (`1m 12s · 9 steps`).
-    public static func runningNumbers(elapsed: TimeInterval?, steps: Int) -> String? {
+    public static func runningNumbers(elapsed: TimeInterval?, steps: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         var parts: [String] = []
-        if let elapsed { parts.append(WikiRunsLogic.duration(elapsed)) }
-        if steps > 0 { parts.append(steps == 1 ? "1 step" : "\(steps) steps") }
+        if let elapsed { parts.append(l10n.spanWords(WikiRunsLogic.duration(elapsed))) }
+        if steps > 0 { parts.append(l10n.t(OrbitL10n.Sessions.subagentSteps, ["count": .number(steps)])) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -220,7 +241,7 @@ public struct SubagentBlock: Equatable, Sendable {
         return why
     }
 
-    private static func details(_ run: SubagentRunView?) -> [String] {
+    private static func details(_ run: SubagentRunView?, _ l10n: OrbitL10n) -> [String] {
         guard let run else { return [] }
         let reasons = nonEmpty(run.why) == nil ? [] : run.reasons.filter { !$0.isEmpty }
         let removed = (run.removed ?? []).map { c -> String in
@@ -230,7 +251,7 @@ public struct SubagentBlock: Equatable, Sendable {
                 line += ", " + model
                 if let effort = nonEmpty(c.effort) { line += " · " + effort }
             }
-            return "Removed · " + line + ": " + c.reason
+            return l10n.t(OrbitL10n.Sessions.subagentRemovedLine, ["line": .text(line + ": " + c.reason)])
         }
         return reasons + removed
     }
@@ -330,22 +351,26 @@ public struct SubagentGroup: Equatable, Sendable {
     public let queued: Int
 
     public static func describe(_ blocks: [SubagentBlock], runs: [SubagentRunView?],
-                                parentEngine: String?) -> SubagentGroup {
+                                parentEngine: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> SubagentGroup {
         let queued = blocks.filter(\.queued).count
         let running = blocks.filter { $0.running && !$0.queued }.count
         let failed = blocks.filter(\.outcomeIsFailure).count
         let done = blocks.count - running - queued - failed
+        func counted(_ key: String, _ n: Int) -> String { l10n.t(key, ["count": .text("\(n)")]) }
+        let doneOf = l10n.t(OrbitL10n.Sessions.subagentDoneOf,
+                            ["done": .text("\(done + failed)"), "total": .text("\(blocks.count)")])
         let progress: String
         if queued > 0 && running > 0 {
-            progress = "\(running) running · \(queued) queued"
+            progress = "\(counted(OrbitL10n.Sessions.displayCountRunning, running)) · \(counted(OrbitL10n.Sessions.displayCountQueued, queued))"
         } else if queued > 0 {
-            progress = done + failed > 0 ? "\(done + failed) of \(blocks.count) done · \(queued) queued" : "\(queued) queued"
+            let waiting = counted(OrbitL10n.Sessions.displayCountQueued, queued)
+            progress = done + failed > 0 ? "\(doneOf) · \(waiting)" : waiting
         } else if running > 0 {
-            progress = "\(done + failed) of \(blocks.count) done"
+            progress = doneOf
         } else if failed > 0 {
-            progress = failed == 1 ? "1 failed" : "\(failed) failed"
+            progress = counted(OrbitL10n.Sessions.displayCountFailed, failed)
         } else {
-            progress = "All done"
+            progress = l10n.t(OrbitL10n.Sessions.subagentAllDone)
         }
         var moved: [String] = []
         for block in blocks {
@@ -356,8 +381,8 @@ public struct SubagentGroup: Equatable, Sendable {
         let engines = moved.isEmpty ? nil
             : (parentEngine.map { "\(SubagentBlock.shortName($0)) → " } ?? "") + moved.joined(separator: ", ")
         let places = Set(runs.map { $0?.place ?? "" })
-        let machines = places.count > 1 ? "\(places.count) machines" : nil
-        return SubagentGroup(title: "\(blocks.count) Agents", progress: progress, engines: engines,
+        let machines = places.count > 1 ? counted(OrbitL10n.Sessions.subagentMachines, places.count) : nil
+        return SubagentGroup(title: counted(OrbitL10n.Sessions.subagentGroup, blocks.count), progress: progress, engines: engines,
                              machines: machines, done: done, failed: failed, running: running, queued: queued)
     }
 }
@@ -408,31 +433,36 @@ public struct SubagentSessionSummary: Equatable, Sendable {
     /// counts ("2 · 1 running"). With none running it is the count alone: the models and machines say
     /// what was done, and each run's title is on its row in the sheet. The session list's row says the
     /// same thing in its own words (`SessionLine.subagentRunningLine`).
-    public var band: String {
+    public var band: String { bandWords(OrbitL10n(.en)) }
+
+    /// `band` in one UI language.
+    public func bandWords(_ l10n: OrbitL10n) -> String {
         if running == 0 && queued == 0 { return "\(count)" }
-        if running == 0 && queued > 0 {
-            let newest = Self.described(current)
-            if newest.isEmpty { return "\(count) · \(queued) queued" }
-            return queued > 1 ? "\(queued) queued · \(newest)" : "Waiting for a free slot · \(newest)"
-        }
-        if queued > 0 { return "\(running) running · \(queued) queued" }
+        let runningWords = l10n.t(OrbitL10n.Sessions.displayCountRunning, ["count": .text("\(running)")])
+        let queuedWords = l10n.t(OrbitL10n.Sessions.displayCountQueued, ["count": .text("\(queued)")])
+        if running > 0 && queued > 0 { return "\(runningWords) · \(queuedWords)" }
+        let going = running > 0 ? runningWords : queuedWords
         let newest = Self.described(current)
-        if newest.isEmpty { return "\(count) · \(running) running" }
-        return running > 1 ? "\(running) running · \(newest)" : newest
+        if newest.isEmpty { return "\(count) · \(going)" }
+        if running + queued > 1 { return "\(going) · \(newest)" }
+        return running > 0 ? newest : "\(l10n.t(OrbitL10n.Sessions.subagentWaitingForSlot)) · \(newest)"
     }
 
     /// What VoiceOver says for the band: "Agents: 12, 4 machines, Opus 5.5 9 runs".
-    public var spoken: String {
-        var parts = ["Agents: \(band)"]
+    public var spoken: String { spokenWords(OrbitL10n(.en)) }
+
+    /// `spoken` in one UI language.
+    public func spokenWords(_ l10n: OrbitL10n) -> String {
+        var parts = [l10n.t(OrbitL10n.Sessions.subagentSpoken, ["band": .text(bandWords(l10n))])]
         if running > 0 || queued > 0 {
-            if let place = current?.place { parts.append("on \(place)") }
+            if let place = current?.place { parts.append(l10n.t(OrbitL10n.Sessions.transcriptOnPlace, ["place": .text(place)])) }
         } else {
             if spread {
-                if elsewhere { parts.append("\(machines.count) machines") }
-                parts += models.map { "\($0.label) \($0.count == 1 ? "1 run" : "\($0.count) runs")" }
+                if elsewhere { parts.append(l10n.t(OrbitL10n.Sessions.subagentMachines, ["count": .text("\(machines.count)")])) }
+                parts += models.map { "\($0.label) \(l10n.t(OrbitL10n.Sessions.subagentRuns, ["count": .number($0.count)]))" }
             }
         }
-        return parts.joined(separator: ", ")
+        return parts.joined(separator: l10n.t(OrbitL10n.Sessions.transcriptListSeparator))
     }
 
     /// The model a run took, as its chip names it: the catalogue's label, the id, else its engine's name.

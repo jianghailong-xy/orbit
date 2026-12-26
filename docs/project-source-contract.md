@@ -251,13 +251,14 @@ P4 与 P5 的两个取值不是回退（SR19 说的回退是"换一序"），而
 | **G3** | selector 解析 | ref 值 selector：该 ref 在权威处存在 | `BASE_REF_NOT_FOUND` |
 | **G4** | 对象可得 | 解析出的 SHA（或 SHA 值 selector 的 SHA）在本机是一个**存在的 commit 对象**（必要时先从权威 fetch） | `BASE_SHA_UNAVAILABLE` |
 | **G5** | 依赖包含 | `sourceRequiredContains` 的每一个 SHA 都被基线包含（`merge-base --is-ancestor`） | `DEPENDENCY_BASE_NOT_LANDED` |
-| **G6** | 隔离可得 | 能在该基线上创建独立 worktree | `WORKTREE_REQUIRED` |
+| **G6** | 隔离可得 | 执行位置是 git checkout，且该运行有分支可隔离（`enableWorktree` 未关） | `WORKTREE_REQUIRED` |
+| **G7** | 检出可建 | 能在该基线上创建或恢复独立 worktree（磁盘有空间、路径无残留、分支未被别的检出占用） | `CHECKOUT_FAILED` |
 
 **SR22**：G5 对**每一个** selector 生效，包括 P1/P2/P3 这三种 SHA 值 selector。D4 的定序不豁免依赖检查，它只是决定了**在哪个基线上**做这个检查。
 
 **SR23（G1 早于 G4 的理由，非任意）**：仓库不匹配时，那个 commit 对象**必然**也不在本机。若先报 `BASE_SHA_UNAVAILABLE`，用户会去找一个"丢失的提交"，而真正要改的是绑定。先报身份不匹配，把人指向唯一能修好它的动作。
 
-**SR24（G6 最后的理由，非任意）**：G0–G5 是 **Project 级**问题（改绑定、改 ref、把前置合进去），换一个 workspace 修不好；G6 是 **Workspace 级**问题（那台机器的那个目录不能隔离），换一个 workspace 就能绕开。先报项目级的因，用户才不会在换过机器之后又撞上同一个 ref 错误。
+**SR24（G6/G7 最后的理由，非任意）**：G0–G5 是 **Project 级**问题（改绑定、改 ref、把前置合进去），换一个 workspace 修不好；G6/G7 是 **Workspace/机器级**问题（那台机器的那个目录不能隔离，或那台机器建不出检出），换一个 workspace 就能绕开。先报项目级的因，用户才不会在换过机器之后又撞上同一个 ref 错误。G6 与 G7 再分两级，是因为两者的修复不同：G6 要改的是**配置**（workDir 不是 git 仓库、隔离被关掉、pinned 运行没有分支可隔离），G7 要修的是**机器环境**（磁盘满、路径残留、`git worktree add` 报错），前者重试一万次都一样，后者腾出空间后重试即可成功——混在一个码里，对环境故障说"去开隔离"就是指着错误的方向（§10.2 的同一论据）。
 
 **SR25（只有 accepted checkpoint 能进 `requiredContains`）**：`sourceRequiredContains` 的每一个成员必须来自一条 `kind = 'ACCEPTED'` 的 `task_checkpoint`。`WIP_RED` 的 commit **不得**进入下游基线，理由与 `session_merge_receipt` 上那条"LANDED receipt 不得指向 WIP_RED checkpoint"的触发器完全相同。
 
@@ -291,7 +292,7 @@ P4 与 P5 的两个取值不是回退（SR19 说的回退是"换一序"），而
 |---|---|---|---|---|---|
 | T1 | — | Session create，非代码任务 | `UNBOUND` | apiserver | 与 session 行同一条 INSERT |
 | T2 | — | Session create，代码任务 | `SELECTED` | apiserver | selector 九列与 session 行**同一条 INSERT**（SR28） |
-| T3 | `SELECTED` | 首次 claim，闸门 G0–G6 全过 | `PINNED` | apiserver（CAS） | §6.3 |
+| T3 | `SELECTED` | 首次 claim，闸门 G0–G7 全过 | `PINNED` | apiserver（CAS） | §6.3 |
 | T4 | `SELECTED` | 首次 claim，闸门拒绝 | `REFUSED` | apiserver | 写 `sourceRefusalCode` + 落 blocker（§10.3） |
 | T5 | `SELECTED` | CAS 失败（并发 claim 已冻结） | `PINNED` | — | 读到赢家的 pin，幂等继续（SR30） |
 | T6 | `PINNED` | resume / reclaim / takeover / 心跳 / merge 回报 | `PINNED` | — | **只读**（SR29） |
@@ -334,7 +335,7 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
                                 source_resolved_at=now(), source_resolved_by_runner_id=$runner
              WHERE id=$id AND source_state='SELECTED' AND source_base_sha IS NULL
            返回 { state:'PINNED', baseSha } —— 无论自己赢还是读到赢家的（SR30）
-4. worktree  runner              仅在收到 PINNED 之后，在返回的 baseSha 上建 worktree（G6）
+4. worktree  runner              仅在收到 PINNED 之后，在返回的 baseSha 上建 worktree（G6/G7）
 5. engine    runner              仅在 worktree 建成之后启动
 ```
 
@@ -410,7 +411,7 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 **SR54（wiki 聊天的 SOURCE：唯一冻结 selector 的非任务会话）**（v1.3，2026-11-06，`docs/wiki-chat-design.md` §5.2）：wiki 聊天会话（`session.wiki_chat_space_id` 非空，wiki 契约 `chat.binding`）不执行任何任务，却不走 Legacy：它的代码起点固定是 origin 上的 main。普通会话从 workDir 当前的 HEAD 分出（§0），聊天要是也这样，agent 可能对着比 main 旧的代码说"文档写错了"（设计 §5.2 的实测：开会话时的提交比 main 落后 5 个）。
 - **selector 在 create 冻结**：由聊天的建会话路径与 session 行写在同一条 INSERT 里（SR28 照旧），不经 `resolveSource`——它不是优先级表的一序，是一条常量规则：`sourceState` 为 `SELECTED`，`sourceKind` 为 `CHAT_UPSTREAM`，`sourceRef` 为 `refs/heads/main`、`sourceRevisionSha` 为空，`sourceRefAuthority` 为 `REMOTE`（向 `origin` 提问：`remoteName` 缺省即 `origin`），`sourceRepoUrl` 与 `sourceRootCommitSha` 取所选 workspace 的仓库身份（SR36 的规范化），`sourceCodebaseId` 与 `sourceConfigRevision` 为空（没有 `ProjectCodebase`），`sourceRequiredContains` 为空集。
 - **pin 在首次 claim 冻结**：同 §6.3 的三步握手；runner 按会话判断（`needsSourcePin`：state 不是 `UNBOUND`），与项目任务同一条路。此后 resume、reclaim、takeover 只读（SR29、SR41）。所以聊天从首次领取时的 main 起跑，workDir 的 HEAD 不是它的输入（SR1 对它同样成立）。
-- **闸门**：G1–G4 与 G6 照旧；G0 不适用（聊天不是 Project 任务，没有绑定可查），G5 恒过（包含集为空）。拒绝只落在会话自己的 SOURCE 列上（`REFUSED`，终态，恢复是开一场新聊天，SR34），聊天面板照 §10.1 显示码与 `fixAction`；没有任务可记，也没有项目可挂 blocker（SR50 不适用）。
+- **闸门**：G1–G4、G6 与 G7 照旧；G0 不适用（聊天不是 Project 任务，没有绑定可查），G5 恒过（包含集为空）。拒绝只落在会话自己的 SOURCE 列上（`REFUSED`，终态，恢复是开一场新聊天，SR34），聊天面板照 §10.1 显示码与 `fixAction`；没有任务可记，也没有项目可挂 blocker（SR50 不适用）。
 - **数据模型**：`CHAT_UPSTREAM` 是 `sourceKind` 的第六个取值，只配 ref 值 selector，也是唯一允许 `sourceCodebaseId` 与 `sourceConfigRevision` 为空的非 `UNBOUND` 形状。`session_source_kind_chk`、`session_source_kind_selector_chk` 与 `session_source_snapshot_chk` 在建聊天的那次迁移里随之改写（wiki 聊天项目的 C5），在那之前没有任何行取这个值。
 - SR45 的"任何非 Project session 行为逐字节不变"对聊天以外的会话照旧成立。聊天的分流仍是那一列：它非 `UNBOUND`，只因为聊天的建会话路径把它写成了 `SELECTED`。
 
@@ -434,7 +435,8 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 | `BASE_REF_NOT_FOUND` | 解析 | 409 | G3：ref 值 selector 的 ref 在权威处不存在 | `ref`, `refAuthority`, 权威处已有的近似 ref | `FIX_REF` |
 | `BASE_SHA_UNAVAILABLE` | 解析 | 409 | G4：SHA 在本机不是一个存在的 commit 对象，且从权威取不到 | `sha`, `sourceKind`, 取过哪些来源 | `RESTORE_COMMIT` |
 | `DEPENDENCY_BASE_NOT_LANDED` | 解析 | 409 | G5：`requiredContains` 中有 SHA 未被基线包含 | 每个缺失的 `{ taskId, sha }` + 基线 SHA | `SYNC_INTEGRATION_LINE` |
-| `WORKTREE_REQUIRED` | 解析 | 409 | G6：无法在基线上建立独立 worktree（非 git 仓库 / `enableWorktree` 关 / `worktree add` 失败） | `workspaceId`, 三个子因中的哪一个, git 原始 stderr | `ENABLE_ISOLATION` |
+| `WORKTREE_REQUIRED` | 解析 | 409 | G6：隔离本身不可得（执行位置非 git 仓库 / `enableWorktree` 关 / pinned 运行无分支可隔离） | `workspaceId`, 子因中的哪一个 | `ENABLE_ISOLATION` |
+| `CHECKOUT_FAILED` | 检出 | 409 | G7：隔离配置没问题，但 worktree 创建/恢复失败（`ENOSPC`、路径残留、`git worktree add` 报错、旧检出无法 retire） | git 原始 stderr、失败的路径 | `FIX_RUNNER_CHECKOUT` |
 | `SOURCE_PROTOCOL_UNSUPPORTED` | 派发 | 409 | SR35：候选 runner 不支持 `source-pin/v1` | `runnerId`, 缺失的能力名 | `UPGRADE_RUNNER` |
 | `SOURCE_PIN_IMMUTABLE` | 写入 | 409 | 改已冻结的 selector 或 pin（SR11）；往 verification 任务写 `pinnedRevision`（SR16） | 目标列名, 当前 `sourceState` | `START_NEW_RUN` |
 | `CODEBASE_AUTHORITY_INVALID` | 写入 | 400 | 短名 ref（SR9）、缩写 SHA（SR15）、`RUNNER_LOCAL` 无 `authorityRunnerId`（SR31） | 字段名 + 收到的值 | `FIX_CODEBASE_CONFIG` |
@@ -443,7 +445,7 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 
 **SR47（闭合性，双向）**：正文中每一处写作 `拒绝 <CODE>` 的错误码都必须是本表的一行；本表每一行也都必须在正文中至少被一处规则引用。**两个方向**都由契约自检断言 —— 只在表里存在的码和只在正文里存在的码，都是"两个实现都能引用同一份契约"的来源。
 
-**SR48（同一输入只有一个码）**：解析路径七个码的谓词由 §5 的**全序闸门**消歧（SR21），结构上不可能同时命中两个。写入路径两个码的谓词互斥（`SOURCE_PIN_IMMUTABLE` 要求目标已冻结，`CODEBASE_AUTHORITY_INVALID` 要求值本身非法）。派发路径一个码独立。SR55 的两个码由它自己的谓词与顺序消歧（项目级先于机器级）。契约自检对**闸门全序**跑一次断言（每一级的拒绝条件蕴含前面各级已通过），而不是只比对码的集合。
+**SR48（同一输入只有一个码）**：解析路径八个码的谓词由 §5 的**全序闸门**消歧（SR21），结构上不可能同时命中两个。写入路径两个码的谓词互斥（`SOURCE_PIN_IMMUTABLE` 要求目标已冻结，`CODEBASE_AUTHORITY_INVALID` 要求值本身非法）。派发路径一个码独立。SR55 的两个码由它自己的谓词与顺序消歧（项目级先于机器级）。契约自检对**闸门全序**跑一次断言（每一级的拒绝条件蕴含前面各级已通过），而不是只比对码的集合。
 
 **SR49（`fixAction` 是封闭集合且必须可执行）**：`fixAction` 的取值封闭于上表第六列。每一个值必须对应用户在 UI/CLI 上**做得到**的一个动作。这满足兄弟任务 `34D2AgMRztyeLUaaV9CWM` 的"所有失败码有明确修复动作"。
 
@@ -455,6 +457,8 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 
 > 实现记（2026-10-07）：SR50 的两个写入方到此齐了，上面两条实现记末尾那句"没有写入方"作废。**解析期**的拒绝在 `/source/pin` 赢下那次 CAS 的同一个事务里写（`raiseSourceUnresolvedBlocker`，随后 `recordDispatchRefusal`）；**检出期**的拒绝（G4/G5/G6，runner 在 pin 冻结之后判出）在 `/finalize` 收尾这次运行的同一个事务里写同一条。两扇门写出的行同形：键是 `<kind>:<code>:<ref>`，detail 是 `{code, fixAction, ref, taskIds}`，`requiredAction` 取 §10.1 第六列那一步的同一句话（不是第二份文案），顺序也都是先 blocker 后任务 —— 那不是偏好而是锁序：blocker 的外键取 `project` 的 rank 40，任务行是 rank 50。一条线一个码只留一条已开的行（0125 的部分唯一索引），所以同一条线被两个任务拒绝、或同一个任务被拒两次，都还是那一条；任务不在任何项目里就没有行可挂，拒绝仍写在任务上。**拒绝本身没有放宽**：`/finalize` 那条路的谓词一个字都没动，补的只是拒绝之后的痕迹。断言在 `task-dispatch-refusal-visible.pg.spec.ts`。
 
+> 实现记（2026-12-20）：G6 拆出 G7 与 `CHECKOUT_FAILED`。此前 `WORKTREE_REQUIRED` 一个码盖住两类谓词：隔离**配置**不可得（非 git 仓库 / `enableWorktree` 关 / 无分支可隔离）与检出**环境**失败（`ENOSPC`、路径残留、`git worktree add` 报错、旧检出无法 retire）——后者让云/隔离会话收到"去开隔离"的误导建议，还在项目页开 `SOURCE_UNRESOLVED` 的 CRITICAL blocker，尽管没有任何一条线要人改。现在 runner 只对配置子因发 `WORKTREE_REQUIRED`，环境子因发 `CHECKOUT_FAILED`（fixAction `FIX_RUNNER_CHECKOUT`，不落 blocker，见 SR50 的例外）；`session_source_refusal_code_chk` 由迁移 2321 加宽收进新码。兼容：旧 runner 对环境故障仍发 `WORKTREE_REQUIRED`——PINNED 会话上按原样记录（无法与配置子因区分）；Legacy（`UNBOUND`）会话上它只可能是环境故障（Legacy 路径没有隔离闸，配置不满足时是**降级**到 shared 而不是拒绝），控制面在 `readDispatchRefusal` 里把它归类为 `CHECKOUT_FAILED`；web 的 RunNeverStartedCard 对 `UNBOUND` 会话也只从 error 行认 G6/G7 这两个检出期码，其余长得像码的 error 仍按机器原因处理，macOS/Android 卡片同步新增 `FIX_RUNNER_CHECKOUT` 的文案。
+
 A work folder that cannot supply a git checkout is refused as `SOURCE_WORK_DIR_NOT_GIT` before contacting the authority.
 
 ### 10.2 为什么 `BASE_REF_NOT_FOUND` 与 `SOURCE_AUTHORITY_UNREACHABLE`、`SOURCE_REMOTE_MISSING` 是三个码
@@ -463,7 +467,7 @@ A work folder that cannot supply a git checkout is refused as `SOURCE_WORK_DIR_N
 
 ### 10.3 落到 `project_blocker`
 
-**SR50（一个 kind，精确码在 payload）**：解析路径的七个码与派发路径的一个码，全部落成 `project_blocker.kind = 'SOURCE_UNRESOLVED'`，精确 `code` 与 `fixAction` 放在该 blocker 的结构化 detail 中。
+**SR50（一个 kind，精确码在 payload）**：闸门的八个码中除 `CHECKOUT_FAILED` 外的七个，与派发路径的一个码，全部落成 `project_blocker.kind = 'SOURCE_UNRESOLVED'`，精确 `code` 与 `fixAction` 放在该 blocker 的结构化 detail 中。`CHECKOUT_FAILED` 是唯一的例外：它是单机环境问题（磁盘满、路径残留、检出恢复失败），没有一条线要人改，机器有空间后重试即可成功，所以只记在任务的 `dispatch_refusal` 上，不在项目页开"这条线无法解析"的待办——为一块满磁盘把一个项目挂上 CRITICAL，等于对所有无关的读者谎报项目停了。
 
 理由：`project_blocker.kind` 是一套**路由词汇** —— 它回答"谁来修、UI 给哪个按钮"。这八个码路由到**同一个结论**："必须有人改配置或先把前置合进去，重试不会有帮助"。把不改变路由决策的粒度放进封闭集合，只会让 `project_blocker_kind_chk` 每加一个错误码就要改一次；放进 payload 则粒度不丢（UI 仍按 `code` 显示不同的修复按钮，靠 `fixAction`）。
 
@@ -566,7 +570,7 @@ v1 冻结时这一条读作"尚未落地"，自检那时断言的是它的**缺�
 | S3.04 | + | 换 workspace 不改 selector（SR3） |
 | S3.05 | + | 每条结论带 `reason` 与命中序（SR18） |
 | S3.06 | - | 输入类型不含 WHERE 字段（SR17） |
-| S3.07 | -/+ | 十个错误码各一条正向 + 一条反向用例（SR47） |
+| S3.07 | -/+ | 十三个错误码各一条正向 + 一条反向用例（SR47） |
 | S3.08 | + | 闸门全序：每级拒绝构造使前级通过（SR21 / SR23 / SR24） |
 
 ### 12.4 `S4` — runner worktree 与失败关闭（`34D2Ag9O0KnLGxLXifk39`）
@@ -575,7 +579,7 @@ v1 冻结时这一条读作"尚未落地"，自检那时断言的是它的**缺�
 |---|---|---|
 | S4.01 | + | workspace 当前在别的分支 / HEAD 落后 / HEAD 超前 / 有 dirty 文件 / `defaultMergeTarget` 改过：仍从 `sourceBaseSha` 建（SR1） |
 | S4.02 | - | 六个解析拒绝各一条：engine 未启动、共享目录零写入（SR33） |
-| S4.03 | - | `worktree add` 失败 → `WORKTREE_REQUIRED`，**不**降级到 shared（SR33） |
+| S4.03 | - | `worktree add` 失败 → `CHECKOUT_FAILED`，**不**降级到 shared（SR33） |
 | S4.04 | - | 非 git 仓库的新式任务 → `WORKTREE_REQUIRED`，**不** `git init`（SR33） |
 | S4.05 | + | worktree 建成时 `baseSha == sourceBaseSha`（SR14） |
 | S4.06 | C | Legacy 三条降级分支 golden 逐字节一致（SR46） |

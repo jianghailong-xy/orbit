@@ -1,5 +1,8 @@
 import { CheckCircleOutlined, WarningOutlined } from '@ant-design/icons';
 import type { ClaudeHistoryResult } from '../api';
+import type { UiLanguage } from '@orbit/shared';
+import { renderSegments, useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import { Radio, RadioGroup } from './ui/Radio';
 
 /** What to do with the Claude Code conversations already recorded in a directory being taken over. */
@@ -11,9 +14,9 @@ export const fmtTranscriptSize = (bytes: number): string =>
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
-const fmtLastActive = (iso?: string): string =>
+const fmtLastActive = (iso: string | undefined, language: UiLanguage): string =>
   iso
-    ? new Date(iso).toLocaleString([], {
+    ? new Date(iso).toLocaleString(dateLocales(language), {
         month: 'short',
         day: 'numeric',
         hour: 'numeric',
@@ -45,41 +48,51 @@ export function ClaudeHistoryOffer({
   value: ImportMode;
   onChange: (mode: ImportMode) => void;
 }) {
+  const { t, segments, resolved } = useLocale();
   const latest = history.transcripts[0];
   return (
     <>
-      <div className="rd-form-section">Local Claude Code history</div>
+      <div className="rd-form-section">{t('projects.machineHistoryTitle')}</div>
       <div className="rd-history-panel">
         <div className="rd-path-hint rd-path-ok">
           <CheckCircleOutlined />
           <span>
-            <b>
-              {history.conversations} Claude Code{' '}
-              {history.conversations === 1 ? 'conversation' : 'conversations'}
-            </b>{' '}
-            in this directory · last {history.windowDays} days · {fmtTranscriptSize(history.bytes)}
+            {renderSegments(
+              segments(
+                history.conversations === 1 ? 'projects.machineHistoryFoundOne' : 'projects.machineHistoryFound',
+                {
+                  conversations: String(history.conversations),
+                  days: String(history.windowDays),
+                  size: fmtTranscriptSize(history.bytes),
+                },
+              ),
+              { 0: (children) => <b>{children}</b> },
+            )}
           </span>
         </div>
         <RadioGroup<ImportMode>
           className="rd-history-choices"
-          aria-label="Local Claude Code history"
+          aria-label={t('projects.machineHistoryTitle')}
           value={value}
           onValueChange={onChange}
         >
           <Radio value="none">
             <span className="rd-history-choice">
-              <span className="rd-set-label">{"Don't import"}</span>
+              <span className="rd-set-label">{t('projects.machineHistoryNone')}</span>
               <span className="rd-set-desc">
-                They stay on the runner. You can import later from workspace settings.
+                {t('projects.machineHistoryNoneNote')}
               </span>
             </span>
           </Radio>
           <Radio value="latest">
             <span className="rd-history-choice">
-              <span className="rd-set-label">{"Only the one I'm in the middle of"}</span>
+              <span className="rd-set-label">{t('projects.machineHistoryLatest')}</span>
               <span className="rd-set-desc">
-                {latest?.title || 'Untitled conversation'} · last active{' '}
-                {fmtLastActive(latest?.lastActiveAt)} · {latest?.messages ?? 0} messages
+                {t('projects.machineHistoryLatestNote', {
+                  title: latest?.title || t('settings.sandboxesUntitledConversation'),
+                  when: fmtLastActive(latest?.lastActiveAt, resolved),
+                  messages: String(latest?.messages ?? 0),
+                })}
               </span>
             </span>
           </Radio>
@@ -87,10 +100,9 @@ export function ClaudeHistoryOffer({
             <span className="rd-history-choice">
               {/* Counted from the transcripts actually offered, so this number is what pressing it
                   imports — never the directory total when one scan could not carry them all. */}
-              <span className="rd-set-label">All {history.transcripts.length}</span>
+              <span className="rd-set-label">{t('projects.machineHistoryAll', { count: String(history.transcripts.length) })}</span>
               <span className="rd-set-desc">
-                ~{history.events} events · imported in the background, the workspace is usable right
-                away
+                {t('projects.machineHistoryAllNote', { events: String(history.events) })}
               </span>
             </span>
           </Radio>
@@ -98,8 +110,7 @@ export function ClaudeHistoryOffer({
         <div className="rd-path-hint rd-path-warn">
           <WarningOutlined />
           <span>
-            Transcripts include full tool output — file contents, environment variables, anything a
-            command printed. They can be removed later.
+            {t('projects.machineHistoryWarning')}
           </span>
         </div>
       </div>

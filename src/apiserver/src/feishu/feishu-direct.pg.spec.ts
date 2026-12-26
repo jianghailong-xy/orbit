@@ -108,7 +108,7 @@ test('Feishu: the owner replies to a session and starts one from their direct me
     });
     return id;
   };
-  const ownerId = await user('owner', { defaultPermissionMode: ACCOUNT_MODE });
+  const ownerId = await user('owner', { defaultPermissionMode: ACCOUNT_MODE, uiLanguage: 'en' });
   const otherId = await user('other', {});
   const runnerId = randomUUID();
   await db.runner.create({ data: { id: runnerId, ownerId, name: 'a runner', tokenHash: `feishu-direct-${runnerId}` } });

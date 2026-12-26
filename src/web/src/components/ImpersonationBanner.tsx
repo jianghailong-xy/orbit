@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { impersonation, onImpersonationChange, stopImpersonation } from '../api';
+import { useLocale } from '../lib/locale';
 import { Button } from './ui/Button';
 
 export const EXIT_VIEW_AS = 'Exit';
@@ -23,6 +24,7 @@ function remaining(ms: number): string {
  * again, so no tab goes on showing one user's data under the other's token.
  */
 export function ImpersonationBanner() {
+  const { t } = useLocale();
   const look = impersonation();
   const expiresAt = look?.expiresAt;
   const [now, setNow] = useState(() => Date.now());
@@ -38,16 +40,16 @@ export function ImpersonationBanner() {
   }, [expiresAt, left]);
   if (!look) return null;
   return (
-    <div className="impersonation-banner" role="region" aria-label="Viewing Orbit as another user">
+    <div className="impersonation-banner" role="region" aria-label={t('common.impersonationRegion')}>
       {/* Short of room, the words before the email go first, then the email's end: never what the look
           allows or how long it has left. */}
       <span className="impersonation-banner-text">
-        <span className="impersonation-banner-prefix">Viewing as </span>
+        <span className="impersonation-banner-prefix">{t('common.impersonationPrefix')}</span>
         <strong className="impersonation-banner-who">{look.email}</strong>
-        <span className="impersonation-banner-left"> · read-only · {remaining(left)} left</span>
+        <span className="impersonation-banner-left">{t('common.impersonationReadOnlyLeft', { time: remaining(left) })}</span>
       </span>
       <Button size="small" onClick={exit}>
-        {EXIT_VIEW_AS}
+        {t('common.impersonationExit')}
       </Button>
     </div>
   );

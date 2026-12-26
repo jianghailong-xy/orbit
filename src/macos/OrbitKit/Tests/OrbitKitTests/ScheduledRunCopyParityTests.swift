@@ -147,7 +147,10 @@ final class ScheduledRunCopyParityTests: XCTestCase {
         let web = try flat(Self.webLib)
         assertEntry(web, "label", ScheduledRunCardCopy.label)
         assertEntry(web, "firedLabel", ScheduledRunCardCopy.firedLabel)
-        assertEntry(web, "asked", ScheduledRunCardCopy.asked)
+        assertEntry(web, "run", ScheduledRunCardCopy.runKey)
+        assertEntry(web, "asked", ScheduledRunCardCopy.askedKey)
+        assertEntry(web, "heldReading", ScheduledRunCardCopy.heldReading)
+        assertEntry(web, "more", ScheduledRunCardCopy.moreKey)
         assertEntry(web, "firedBecause", ScheduledRunCardCopy.firedBecause)
         assertEntry(web, "lastRun", ScheduledRunCardCopy.lastRun)
         assertEntry(web, "firstRun", ScheduledRunCardCopy.firstRun)
@@ -166,42 +169,46 @@ final class ScheduledRunCopyParityTests: XCTestCase {
                       "the fold drifted: \(Self.webLib) names a different number of keys while folded")
     }
 
-    /// The built sentences — `Run ${n}`, `+${n} more`, `held ${duration}` — rendered with a sentinel
-    /// and compared whole against the web's templates.
+    /// The built sentences — the run chip, the more-count, each state's reading — come from the same
+    /// catalog keys at both ends, and read in English and in Chinese.
     func testTheBuiltSentencesAreTheWebsTemplates() throws {
         let web = try flat(Self.webLib)
-        XCTAssertTrue(web.contains("`Run ${n}`"), "the run chip's template drifted")
+        let zh = OrbitL10n(.zhHans)
         XCTAssertEqual(ScheduledRunCardCopy.run(12), "Run 12")
-        XCTAssertTrue(web.contains("`+${n} more`"), "the more-count's template drifted")
+        XCTAssertEqual(ScheduledRunCardCopy.run(12, l10n: zh), "第 12 次运行")
         XCTAssertEqual(ScheduledRunCardCopy.more(6), "+6 more")
-        XCTAssertTrue(web.contains("`held ${duration}`"), "the held line's template drifted")
-        XCTAssertEqual(ScheduledRunCardCopy.held("2h"), "held 2h")
-        for (state, words) in [("NO_CHANGE", "No change"), ("CHANGED", "Changed"), ("FAILED", "Failed")] {
-            XCTAssertTrue(web.contains("\(state): '\(words)'"), "the \(state) reading drifted")
+        XCTAssertEqual(ScheduledRunCardCopy.more(6, l10n: zh), "还有 6 条")
+        XCTAssertEqual(ScheduledRunCardCopy.asked("Watch the release"), "Asked: “Watch the release”")
+        XCTAssertEqual(ScheduledRunCardCopy.asked("Watch the release", l10n: zh), "要求：“Watch the release”")
+        for (state, key) in [("NO_CHANGE", ScheduledRunCardCopy.states[.noChange]!),
+                             ("CHANGED", ScheduledRunCardCopy.states[.changed]!),
+                             ("FAILED", ScheduledRunCardCopy.states[.failed]!)] {
+            XCTAssertTrue(web.contains("\(state): '\(key)'"), "the \(state) reading drifted")
         }
         XCTAssertEqual(ScheduledRunCardCopy.state(.noChange), "No change")
         XCTAssertEqual(ScheduledRunCardCopy.state(.changed), "Changed")
         XCTAssertEqual(ScheduledRunCardCopy.state(.failed), "Failed")
+        XCTAssertEqual(ScheduledRunCardCopy.state(.noChange, l10n: zh), "无变化")
     }
 
     /// The few words the web card writes as JSX text rather than as a named constant.
     func testTheCardComponentWritesTheSameInlineWords() throws {
         let card = try flat(Self.webCard)
-        XCTAssertNotNil(card.range(of: ">\(NSRegularExpression.escapedPattern(for: ScheduledRunCardCopy.undelivered))<",
-                                   options: .regularExpression),
-                        "the undelivered line drifted: \(Self.webCard) no longer writes it")
-        XCTAssertNotNil(card.range(of: #"\{C\.asked\}: “\{card\.intent\}”"#, options: .regularExpression),
-                        "the asked line drifted: the web quotes the intent the same way")
-        XCTAssertNotNil(card.range(of: #"` · \$\{relTime\(ts\)\}`"#, options: .regularExpression),
+        XCTAssertTrue(card.contains("t('\(ScheduledRunCardCopy.undelivered)')"),
+                      "the undelivered line drifted: \(Self.webCard) no longer writes it")
+        XCTAssertTrue(card.contains("t(C.asked, { intent: card.intent })"),
+                      "the asked line drifted: the web fills the intent into the same key")
+        XCTAssertNotNil(card.range(of: #"` · \$\{relTime\(ts, t\)\}`"#, options: .regularExpression),
                         "the footnote's relative time drifted")
     }
 
     /// `scheduledRunDay` reads a calendar date in no zone at both ends: `Sep 27` for `2026-09-27`.
     func testTheDayReadsTheSameOnBothEnds() throws {
         let web = try flat(Self.webLib)
-        XCTAssertTrue(web.contains("{ month: 'short', day: 'numeric', timeZone: 'UTC' }"),
+        XCTAssertTrue(web.contains("scheduleDateText(new Date(`${date}T00:00:00Z`), 'UTC', t)"),
                       "scheduledRunDay no longer reads a calendar date in no zone")
         XCTAssertEqual(ScheduledRunCardCopy.day("2026-09-27"), "Sep 27")
         XCTAssertEqual(ScheduledRunCardCopy.day("2026-12-05"), "Dec 5")
+        XCTAssertEqual(ScheduledRunCardCopy.day("2026-09-27", l10n: OrbitL10n(.zhHans)), "9月27日")
     }
 }

@@ -3,6 +3,8 @@ package io.orbitd.android.wiki
 import android.icu.text.Collator
 import android.icu.text.Transliterator
 import android.icu.util.ULocale
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
 import java.net.URLEncoder
 import java.time.ZoneId
 
@@ -25,7 +27,7 @@ internal object WikiArticleLogic {
 
     /** The server's categories in its order, under its titles, with their topics, an empty one left out, the uncategorized
      * last under `Other` — keyed with the empty string, which no category of the server's is. */
-    fun directoryGroups(directory: WikiArticleDirectory): List<DirectoryGroup> {
+    fun directoryGroups(directory: WikiArticleDirectory, l10n: OrbitL10n = wikiEnL10n): List<DirectoryGroup> {
         fun row(topic: WikiArticleDirectory.Topic) = DirectoryTopic(topic.slug, topic.title?.takeIf { it.isNotEmpty() } ?: topic.slug,
             topic.article?.let { it.entryCount ?: 0 }, topic.parts.orEmpty().map { DirectoryTopic.Part(it.part, it.title ?: "") })
         val groups = directory.categories.orEmpty().mapNotNull { category ->
@@ -33,7 +35,7 @@ internal object WikiArticleLogic {
             if (topics.isEmpty()) null else DirectoryGroup(category.key, category.title?.takeIf { it.isNotEmpty() } ?: category.key, topics.map(::row))
         }.toMutableList()
         val other = directory.uncategorized.orEmpty()
-        if (other.isNotEmpty()) groups += DirectoryGroup("", WikiArticleCopy.other, other.map(::row))
+        if (other.isNotEmpty()) groups += DirectoryGroup("", WikiArticleCopy.other(l10n), other.map(::row))
         return groups
     }
 
@@ -41,10 +43,10 @@ internal object WikiArticleLogic {
         val parts: List<WikiArticlePartRef>, val hasArticle: Boolean)
     data class BrowseCategory(val key: String, val title: String, val topics: Int, val articles: Int, val entries: Int, val rows: List<BrowseTopic>)
 
-    fun browseCategories(directory: WikiArticleDirectory): List<BrowseCategory> {
+    fun browseCategories(directory: WikiArticleDirectory, l10n: OrbitL10n = wikiEnL10n): List<BrowseCategory> {
         val all = directory.categories.orEmpty().flatMap { it.topics.orEmpty() } + directory.uncategorized.orEmpty()
         val bySlug = LinkedHashMap<String, WikiArticleDirectory.Topic>().apply { all.forEach { putIfAbsent(it.slug, it) } }
-        return directoryGroups(directory).map { group ->
+        return directoryGroups(directory, l10n).map { group ->
             val rows = group.topics.mapNotNull { row ->
                 val topic = bySlug[row.slug] ?: return@mapNotNull null
                 val parts = topic.parts.orEmpty()
@@ -91,9 +93,9 @@ internal object WikiArticleLogic {
         val byLetter = sorted.groupBy { indexInitial(it.title ?: "") }
         return indexLetters.mapNotNull { letter -> byLetter[letter]?.let { IndexGroup(letter, it) } }
     }
-    fun indexMeta(item: WikiArticleIndex.Item): String =
-        if (item.part == 0) WikiArticleCopy.topicOverview
-        else "${item.topic.title ?: item.topic.slug} · ${WikiArticleCopy.entryCount(item.entryCount ?: 0)}"
+    fun indexMeta(item: WikiArticleIndex.Item, l10n: OrbitL10n = wikiEnL10n): String =
+        if (item.part == 0) WikiArticleCopy.topicOverview(l10n)
+        else "${item.topic.title ?: item.topic.slug} · ${WikiArticleCopy.entryCount(item.entryCount ?: 0, l10n)}"
 
     data class Segment(val kind: Kind, val text: String) { enum class Kind { TEXT, CODE, STRONG } }
 
@@ -121,28 +123,33 @@ internal object WikiArticleLogic {
         return out
     }
 
-    private val kindPlurals = listOf("principle" to "principles", "convention" to "conventions", "decision" to "decisions",
-        "pitfall" to "pitfalls", "recipe" to "recipes", "concept" to "concepts", "assumption" to "assumptions")
-    fun kindTags(kinds: List<String?>): List<String> = kindPlurals.mapNotNull { (one, many) ->
-        val n = kinds.count { it == one }
-        if (n == 0) null else "${WikiArticleCopy.count(n)} ${if (n == 1) one else many}"
+    private val kindCountKeys = listOf(
+        "principle" to Wiki.kindCountPrinciple, "convention" to Wiki.kindCountConvention,
+        "decision" to Wiki.kindCountDecision, "pitfall" to Wiki.kindCountPitfall,
+        "recipe" to Wiki.kindCountRecipe, "concept" to Wiki.kindCountConcept,
+        "assumption" to Wiki.kindCountAssumption,
+    )
+    fun kindTags(kinds: List<String?>, l10n: OrbitL10n = wikiEnL10n): List<String> = kindCountKeys.mapNotNull { (kind, key) ->
+        val n = kinds.count { it == kind }
+        if (n == 0) null else l10n.t(key, mapOf("count" to n, "formatted" to WikiArticleCopy.count(n, l10n)))
     }
 
     data class EntryGroupKind(val title: String, val note: String, val kinds: List<String>)
-    val entryGroupKinds = listOf(
-        EntryGroupKind(WikiArticleCopy.groupPrinciples, WikiArticleCopy.notePrinciples, listOf("principle", "convention")),
-        EntryGroupKind(WikiArticleCopy.groupDecisions, WikiArticleCopy.noteDecisions, listOf("decision")),
-        EntryGroupKind(WikiArticleCopy.groupPitfalls, WikiArticleCopy.notePitfalls, listOf("pitfall")),
-        EntryGroupKind(WikiArticleCopy.groupRecipes, WikiArticleCopy.noteRecipes, listOf("recipe")),
-        EntryGroupKind(WikiArticleCopy.groupConcepts, WikiArticleCopy.noteConcepts, listOf("concept")),
+    fun entryGroupKinds(l10n: OrbitL10n = wikiEnL10n) = listOf(
+        EntryGroupKind(WikiArticleCopy.groupPrinciples(l10n), WikiArticleCopy.notePrinciples(l10n), listOf("principle", "convention")),
+        EntryGroupKind(WikiArticleCopy.groupDecisions(l10n), WikiArticleCopy.noteDecisions(l10n), listOf("decision")),
+        EntryGroupKind(WikiArticleCopy.groupPitfalls(l10n), WikiArticleCopy.notePitfalls(l10n), listOf("pitfall")),
+        EntryGroupKind(WikiArticleCopy.groupRecipes(l10n), WikiArticleCopy.noteRecipes(l10n), listOf("recipe")),
+        EntryGroupKind(WikiArticleCopy.groupConcepts(l10n), WikiArticleCopy.noteConcepts(l10n), listOf("concept")),
     )
+    val entryGroupKinds: List<EntryGroupKind> get() = entryGroupKinds(wikiEnL10n)
     data class EntryGroup(val title: String, val note: String, val entries: List<WikiEntry>)
 
     /** Each group leads with the entries the article cites, in footnote order, then the rest newest first. */
-    fun entryGroups(entries: List<WikiEntry>, cited: List<String>): List<EntryGroup> {
+    fun entryGroups(entries: List<WikiEntry>, cited: List<String>, l10n: OrbitL10n = wikiEnL10n): List<EntryGroup> {
         val rank = mutableMapOf<String, Int>()
         cited.forEachIndexed { i, id -> rank.putIfAbsent(wikiKey(id), i) }
-        return entryGroupKinds.mapNotNull { group ->
+        return entryGroupKinds(l10n).mapNotNull { group ->
             val held = entries.filter { it.kind in group.kinds }
             val first = held.filter { rank[wikiKey(it.id)] != null }.sortedBy { rank.getValue(wikiKey(it.id)) }
             val rest = held.filter { rank[wikiKey(it.id)] == null }.sortedWith(WikiLogic::changedFirst)
@@ -164,128 +171,154 @@ internal object WikiDocLogic {
     /** The footnote card's parts, top to bottom — the sheet's (`WIKI_FOOTNOTE_CARD_PARTS`). */
     enum class CardPart { HEAD, QUOTE, PROBLEM, PLACE, VIA, OPEN; val raw: String get() = name.lowercase() }
 
-    private fun plural(n: Int, one: String, many: String) = "${WikiArticleCopy.count(n)} ${if (n == 1) one else many}"
-    private data class QuoteGroup(val kinds: Set<String>, val one: String, val many: String)
+    private fun counted(key: String, n: Int, l10n: OrbitL10n) = l10n.t(key, mapOf("count" to n, "formatted" to WikiArticleCopy.count(n, l10n)))
     private val quoteGroups = listOf(
-        QuoteGroup(setOf("turn", "event", "tool_call"), "session quote", "session quotes"),
-        QuoteGroup(setOf("design_doc", "code", "contract"), "code & doc quote", "code & doc quotes"),
-        QuoteGroup(setOf("task", "task_comment"), "task quote", "task quotes"),
-        QuoteGroup(setOf("approval", "owner_decision", "merge_receipt"), "record quote", "record quotes"),
-        QuoteGroup(setOf("note"), "note", "notes"),
+        setOf("turn", "event", "tool_call") to Wiki.quoteSession,
+        setOf("design_doc", "code", "contract") to Wiki.quoteCodeDoc,
+        setOf("task", "task_comment") to Wiki.quoteTask,
+        setOf("approval", "owner_decision", "merge_receipt") to Wiki.quoteRecord,
+        setOf("note") to Wiki.quoteNote,
     )
-    fun quoteCounts(footnotes: List<WikiDocFootnote>) = quoteGroups.mapNotNull { group ->
-        val n = footnotes.count { it.kind in group.kinds }
-        if (n > 0) plural(n, group.one, group.many) else null
+    fun quoteCounts(footnotes: List<WikiDocFootnote>, l10n: OrbitL10n = wikiEnL10n) = quoteGroups.mapNotNull { (kinds, key) ->
+        val n = footnotes.count { it.kind in kinds }
+        if (n > 0) counted(key, n, l10n) else null
     }
-    fun tags(doc: WikiDoc): List<String> {
+    fun tags(doc: WikiDoc, l10n: OrbitL10n = wikiEnL10n): List<String> {
         val footnotes = doc.footnotes.orEmpty()
-        val tags = mutableListOf(plural(doc.sections.orEmpty().size, "section", "sections"))
-        if (footnotes.isNotEmpty()) tags += listOf(plural(footnotes.size, "footnote", "footnotes")) + quoteCounts(footnotes)
+        val tags = mutableListOf(counted(Wiki.sectionCount, doc.sections.orEmpty().size, l10n))
+        if (footnotes.isNotEmpty()) tags += listOf(counted(Wiki.footnoteCount, footnotes.size, l10n)) + quoteCounts(footnotes, l10n)
         return tags
     }
-    fun updatedParts(doc: WikiDoc, zone: ZoneId = ZoneId.systemDefault()): List<String> {
+    fun updatedParts(doc: WikiDoc, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): List<String> {
         if (!doc.written) return emptyList()
-        val day = doc.updatedAt?.let { WikiModeLogic.monthDay(it, zone) } ?: ""
-        val at = doc.repoSha?.let { " at ${WikiLogic.shortSha(it)}" } ?: ""
+        val day = doc.updatedAt?.let { WikiModeLogic.monthDay(it, zone, l10n) } ?: ""
+        val updated = doc.repoSha?.let { l10n.t(Wiki.docUpdatedAt, mapOf("day" to day, "ref" to WikiLogic.shortSha(it))) }
+            ?: l10n.t(Wiki.docUpdated, mapOf("day" to day))
         val version = doc.writtenFromPlanVersion ?: doc.planVersion ?: 0
-        return listOf("Updated $day$at", "written by ${WikiCopy.historyMaintenance} from plan v$version",
-            plural(doc.counts?.sentences ?: 0, "sentence", "sentences"))
+        return listOf(updated, l10n.t(Wiki.docWrittenByPlan, mapOf("by" to WikiCopy.historyMaintenance(l10n), "version" to version)),
+            counted(Wiki.sentenceCount, doc.counts?.sentences ?: 0, l10n))
     }
-    fun updatedWarn(doc: WikiDoc): String? {
+    fun updatedWarn(doc: WikiDoc, l10n: OrbitL10n = wikiEnL10n): String? {
         if (!doc.written || doc.status == "needs_review") return null
         val parts = mutableListOf<String>()
-        doc.counts?.unsourced?.takeIf { it > 0 }?.let { parts += "${WikiArticleCopy.count(it)} without a source" }
-        doc.counts?.unverified?.takeIf { it > 0 }?.let { parts += "${WikiArticleCopy.count(it)} not verified" }
+        doc.counts?.unsourced?.takeIf { it > 0 }?.let { parts += l10n.t(Wiki.docWithoutSource, mapOf("count" to WikiArticleCopy.count(it, l10n))) }
+        doc.counts?.unverified?.takeIf { it > 0 }?.let { parts += l10n.t(Wiki.docNotVerifiedCount, mapOf("count" to WikiArticleCopy.count(it, l10n))) }
         return if (parts.isEmpty()) null else parts.joinToString(" · ")
     }
     const val needsReviewThreshold = "5%"
-    fun needsReviewText(doc: WikiDoc): String {
+    fun needsReviewText(doc: WikiDoc, l10n: OrbitL10n = wikiEnL10n): String {
         val counts = doc.counts
         val marked = (counts?.unsourced ?: 0) + (counts?.unverified ?: 0)
         val share = "%.1f".format(java.util.Locale.ROOT, Math.round((doc.unsourcedShare ?: 0.0) * 1000) / 10.0)
-        return "${WikiArticleCopy.count(marked)} of ${plural(counts?.sentences ?: 0, "sentence", "sentences")} ($share%) state something no footnote " +
-            "backs, or cite one that couldn’t be verified. Over $needsReviewThreshold, the whole document is marked; " +
-            "they’re marked below, and written again when their section is."
+        return l10n.t(Wiki.docNeedsReviewText, mapOf(
+            "marked" to WikiArticleCopy.count(marked, l10n),
+            "sentences" to counted(Wiki.sentenceCount, counts?.sentences ?: 0, l10n),
+            "share" to share,
+            "threshold" to needsReviewThreshold,
+        ))
     }
 
-    enum class Mark(val label: String) { UNSOURCED(WikiDocCopy.noSource), UNVERIFIED(WikiDocCopy.notVerified), WITHDRAWN(WikiDocCopy.withdrawn) }
+    enum class Mark {
+        UNSOURCED, UNVERIFIED, WITHDRAWN;
+        fun label(l10n: OrbitL10n = wikiEnL10n): String = when (this) {
+            UNSOURCED -> WikiDocCopy.noSource(l10n)
+            UNVERIFIED -> WikiDocCopy.notVerified(l10n)
+            WITHDRAWN -> WikiDocCopy.withdrawn(l10n)
+        }
+        val label: String get() = label(wikiEnL10n)
+    }
     fun mark(sentence: WikiDocSentence) = when (sentence.status) {
         "unsourced" -> Mark.UNSOURCED; "unverified" -> Mark.UNVERIFIED; "withdrawn" -> Mark.WITHDRAWN; else -> null
     }
     data class Legend(val mark: Mark, val label: String, val count: Int)
-    fun legend(doc: WikiDoc): List<Legend> = Mark.entries.mapNotNull { mark ->
+    fun legend(doc: WikiDoc, l10n: OrbitL10n = wikiEnL10n): List<Legend> = Mark.entries.mapNotNull { mark ->
         val n = when (mark) { Mark.UNSOURCED -> doc.counts?.unsourced; Mark.UNVERIFIED -> doc.counts?.unverified; Mark.WITHDRAWN -> doc.counts?.withdrawn } ?: 0
-        if (n > 0) Legend(mark, mark.label, n) else null
+        if (n > 0) Legend(mark, mark.label(l10n), n) else null
     }
-    fun rewriteNote(sections: List<WikiDocSection>): String? {
+    fun rewriteNote(sections: List<WikiDocSection>, l10n: OrbitL10n = wikiEnL10n): String? {
         val stale = sections.filter { it.stale == true }.mapNotNull { it.number }
-        return if (stale.isEmpty()) null else "${WikiDocCopy.sectionList(stale)} rewritten at the next run"
+        return if (stale.isEmpty()) null else l10n.t(Wiki.docRewriteNote, mapOf("sections" to WikiDocCopy.sectionList(stale, l10n)))
     }
-    fun notWrittenNote(written: Int?, total: Int?): String {
-        val count = if (written != null && total != null) " — ${WikiArticleCopy.count(written)} of ${plural(total, "document is", "documents are")} written" else ""
-        return "Wiki maintenance writes it on its next run$count. What it will cover is below."
+    fun notWrittenNote(written: Int?, total: Int?, l10n: OrbitL10n = wikiEnL10n): String {
+        if (written != null && total != null) {
+            return l10n.t(Wiki.docNotWrittenNoteCount, mapOf(
+                "written" to WikiArticleCopy.count(written, l10n),
+                "total" to total,
+                "totalFormatted" to WikiArticleCopy.count(total, l10n),
+            ))
+        }
+        return l10n.t(Wiki.docNotWrittenNote)
     }
-    fun scopeCounts(doc: WikiDoc) = listOf(doc.audience.orEmpty().size, doc.scopeIn.orEmpty().size, doc.scopeOut.orEmpty().size)
-        .joinToString(" · ") { WikiArticleCopy.count(it) }
+    fun scopeCounts(doc: WikiDoc, l10n: OrbitL10n = wikiEnL10n) = listOf(doc.audience.orEmpty().size, doc.scopeIn.orEmpty().size, doc.scopeOut.orEmpty().size)
+        .joinToString(" · ") { WikiArticleCopy.count(it, l10n) }
     fun scopeTarget(target: WikiDoc.Target) = "→ ${target.number ?: target.title ?: target.slug}"
 
-    private fun originWord(note: WikiDocFootnote) = when (note.kind) {
-        "code" -> "code"; "design_doc" -> "a design doc"; "contract" -> "a contract"; else -> "a record"
+    private fun originWord(note: WikiDocFootnote, l10n: OrbitL10n) = when (note.kind) {
+        "code" -> l10n.t(Wiki.originCode); "design_doc" -> l10n.t(Wiki.originDesignDoc)
+        "contract" -> l10n.t(Wiki.originContract); else -> l10n.t(Wiki.originRecord)
     }
-    fun recordName(note: WikiDocFootnote) = when (note.kind) {
-        "turn" -> note.seq?.let { "turn #$it" } ?: "turn"
-        "event" -> note.seq?.let { "event #$it" } ?: "event"
-        "tool_call" -> note.label?.let { "tool call $it" } ?: "tool call"
-        "task" -> "task"; "task_comment" -> "comment"
-        "approval" -> note.label?.let { "approval of $it" } ?: "approval"
-        "owner_decision" -> "decision"; "merge_receipt" -> "merge receipt"; "note" -> "note"
-        else -> "lines"
+    fun recordName(note: WikiDocFootnote, l10n: OrbitL10n = wikiEnL10n) = when (note.kind) {
+        "turn" -> note.seq?.let { l10n.t(Wiki.recordTurnSeq, mapOf("seq" to it)) } ?: l10n.t(Wiki.recordTurn)
+        "event" -> note.seq?.let { l10n.t(Wiki.recordEventSeq, mapOf("seq" to it)) } ?: l10n.t(Wiki.recordEvent)
+        "tool_call" -> note.label?.let { l10n.t(Wiki.recordToolCallLabel, mapOf("label" to it)) } ?: l10n.t(Wiki.recordToolCall)
+        "task" -> l10n.t(Wiki.recordTask); "task_comment" -> l10n.t(Wiki.recordComment)
+        "approval" -> note.label?.let { l10n.t(Wiki.recordApprovalLabel, mapOf("label" to it)) } ?: l10n.t(Wiki.recordApproval)
+        "owner_decision" -> l10n.t(Wiki.recordDecision); "merge_receipt" -> l10n.t(Wiki.recordMergeReceipt)
+        "note" -> l10n.t(Wiki.recordNote); else -> l10n.t(Wiki.recordLines)
     }
-    private fun withdrawClause(reason: String) = when (reason) {
-        "rejected" -> "which you rejected"; "retired" -> "which was retired"; "superseded" -> "which was superseded"
-        "anchor_changed" -> "whose anchor changed"; "anchor_missing" -> "whose anchor went missing"; else -> "which left the wiki"
+    private fun withdrawClause(reason: String, l10n: OrbitL10n) = when (reason) {
+        "rejected" -> l10n.t(Wiki.withdrawRejected); "retired" -> l10n.t(Wiki.withdrawRetired)
+        "superseded" -> l10n.t(Wiki.withdrawSuperseded); "anchor_changed" -> l10n.t(Wiki.withdrawAnchorChanged)
+        "anchor_missing" -> l10n.t(Wiki.withdrawAnchorMissing); else -> l10n.t(Wiki.withdrawLeft)
     }
     data class MarkNote(val title: String, val text: String, val see: Int?, val entryId: String?)
-    fun markNote(sentence: WikiDocSentence, section: WikiDocSection, doc: WikiDoc, zone: ZoneId = ZoneId.systemDefault()): MarkNote? {
+    fun markNote(sentence: WikiDocSentence, section: WikiDocSection, doc: WikiDoc, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): MarkNote? {
         val number = section.number ?: 0
         return when (mark(sentence)) {
-            Mark.UNSOURCED -> MarkNote("${WikiDocCopy.noSource}.",
-                "This sentence states something no footnote backs. It’s written again, with a source or without the claim, when §$number is.", null, null)
+            Mark.UNSOURCED -> MarkNote(l10n.t(Wiki.markNoSourceTitle), l10n.t(Wiki.markNoSourceText, mapOf("section" to number)), null, null)
             Mark.UNVERIFIED -> {
                 val notes = doc.footnotes.orEmpty().associateBy { it.n }
                 val failed = sentence.notes.orEmpty().mapNotNull { notes[it] }.firstOrNull { it.verdict != "verified" }
                 val text = when (failed?.verdict) {
-                    "no_quote" -> "Its footnote cites ${originWord(failed)} without quoting it, so the sentence couldn’t be checked."
-                    "not_found" -> "Its footnote’s quote isn’t in the ${recordName(failed)} it cites, so the sentence couldn’t be checked."
-                    "unresolved" -> "Its footnote cites a record this wiki can’t read, so the sentence couldn’t be checked."
-                    else -> "Its footnote couldn’t be checked, so neither could the sentence."
+                    "no_quote" -> l10n.t(Wiki.markNotVerifiedNoQuote, mapOf("origin" to originWord(failed, l10n)))
+                    "not_found" -> l10n.t(Wiki.markNotVerifiedNotFound, mapOf("record" to recordName(failed, l10n)))
+                    "unresolved" -> l10n.t(Wiki.markNotVerifiedUnresolved)
+                    else -> l10n.t(Wiki.markNotVerifiedDefault)
                 }
-                MarkNote("${WikiDocCopy.notVerified}.", text, failed?.n, null)
+                MarkNote(l10n.t(Wiki.markNotVerifiedTitle), text, failed?.n, null)
             }
             Mark.WITHDRAWN -> {
                 val withdrawn = sentence.withdrawn ?: return null
                 if (withdrawn.reason == "out_of_scope") {
-                    return MarkNote("${WikiDocCopy.withdrawn}.",
-                        "This sentence cited a record outside this wiki space. §$number is written again at the next maintenance run.", null, null)
+                    return MarkNote(l10n.t(Wiki.markWithdrawnTitle), l10n.t(Wiki.markWithdrawnOutOfScope, mapOf("section" to number)), null, null)
                 }
                 val entry = doc.entries.orEmpty().firstOrNull { it.id == withdrawn.entryId }
-                val name = entry?.let { "「${it.title}」" } ?: "an entry"
-                val day = withdrawn.at?.let { WikiModeLogic.monthDay(it, zone) }
-                MarkNote("${WikiDocCopy.withdrawn}.", "It came through $name, ${withdrawClause(withdrawn.reason)}${day?.let { " on $it" } ?: ""}. " +
-                    "§$number is written again at the next maintenance run.", null, withdrawn.entryId)
+                val name = entry?.let { "「${it.title}」" } ?: l10n.t(Wiki.anEntryQuoteFallback)
+                val day = withdrawn.at?.let { WikiModeLogic.monthDay(it, zone, l10n) }
+                val clause = withdrawClause(withdrawn.reason, l10n)
+                val text = if (day != null) {
+                    l10n.t(Wiki.markWithdrawnEntryOn, mapOf("name" to name, "clause" to clause, "day" to day, "section" to number))
+                } else {
+                    l10n.t(Wiki.markWithdrawnEntry, mapOf("name" to name, "clause" to clause, "section" to number))
+                }
+                MarkNote(l10n.t(Wiki.markWithdrawnTitle), text, null, withdrawn.entryId)
             }
             null -> null
         }
     }
 
     fun isRepo(note: WikiDocFootnote) = note.kind == "design_doc" || note.kind == "code" || note.kind == "contract"
-    private val eventLabels = mapOf("assistant" to "Agent reply", "user" to "User message", "tool_use" to "Tool call",
-        "tool_result" to "Command output", "error" to "Error", "thinking" to "Thinking", "result" to "Run result", "status" to "Status")
-    fun subLabel(note: WikiDocFootnote): String? = when (note.kind) {
-        "turn" -> if (note.label == "steer") "Steer" else "User message"
-        "event" -> note.label?.let { eventLabels[it] }
-        "tool_call" -> "Command output"
-        "task_comment" -> when (note.label) { "AGENT" -> "Agent’s comment"; "USER" -> "Your comment"; else -> null }
+    private fun eventSubLabel(label: String, l10n: OrbitL10n): String? = when (label) {
+        "assistant" -> l10n.t(Wiki.fnSubAgentReply); "user" -> l10n.t(Wiki.fnSubUserMessage)
+        "tool_use" -> l10n.t(Wiki.fnSubToolCall); "tool_result" -> l10n.t(Wiki.fnSubCommandOutput)
+        "error" -> l10n.t(Wiki.fnSubError); "thinking" -> l10n.t(Wiki.fnSubThinking)
+        "result" -> l10n.t(Wiki.fnSubRunResult); "status" -> l10n.t(Wiki.fnSubStatus); else -> null
+    }
+    fun subLabel(note: WikiDocFootnote, l10n: OrbitL10n = wikiEnL10n): String? = when (note.kind) {
+        "turn" -> if (note.label == "steer") l10n.t(Wiki.fnSubSteer) else l10n.t(Wiki.fnSubUserMessage)
+        "event" -> note.label?.let { eventSubLabel(it, l10n) }
+        "tool_call" -> l10n.t(Wiki.fnSubCommandOutput)
+        "task_comment" -> when (note.label) { "AGENT" -> l10n.t(Wiki.fnSubAgentComment); "USER" -> l10n.t(Wiki.fnSubYourComment); else -> null }
         else -> null
     }
     fun lineRange(start: Int?, end: Int?): String? = when {
@@ -299,7 +332,7 @@ internal object WikiDocLogic {
         if (note.kind == "code" && note.symbol != null) return "$path · ${note.symbol}"
         return path
     }
-    private fun recordParts(note: WikiDocFootnote, withProject: Boolean, zone: ZoneId): List<String> {
+    private fun recordParts(note: WikiDocFootnote, withProject: Boolean, zone: ZoneId, l10n: OrbitL10n): List<String> {
         val parts = mutableListOf<String>()
         when (note.kind) {
             "turn", "event", "tool_call", "approval" -> {
@@ -314,17 +347,16 @@ internal object WikiDocLogic {
             "owner_decision" -> note.projectTitle?.let { parts += it }
             "note" -> return listOf(note.notePath ?: note.location ?: "")
         }
-        parts += recordName(note)
-        WikiDocCopy.monthDayTime(note.at, zone)?.let { parts += it }
+        parts += recordName(note, l10n)
+        WikiDocCopy.monthDayTime(note.at, zone, l10n)?.let { parts += it }
         return parts
     }
-    fun footnoteWhere(note: WikiDocFootnote, zone: ZoneId = ZoneId.systemDefault()) =
-        if (isRepo(note)) repoWhere(note) else recordParts(note, false, zone).joinToString(" · ")
-    fun footnotePlace(note: WikiDocFootnote, zone: ZoneId = ZoneId.systemDefault()): String {
+    fun footnoteWhere(note: WikiDocFootnote, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n) =
+        if (isRepo(note)) repoWhere(note) else recordParts(note, false, zone, l10n).joinToString(" · ")
+    fun footnotePlace(note: WikiDocFootnote, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = wikiEnL10n): String {
         if (isRepo(note)) return lineRange(note.lineStart, note.lineEnd)?.let { "${repoWhere(note)} · $it" } ?: repoWhere(note)
-        return recordParts(note, true, zone).joinToString(" · ")
+        return recordParts(note, true, zone, l10n).joinToString(" · ")
     }
-    /** `https://github.com/<owner>/<repo>` for a space whose repository is on GitHub (`wikiGithubRepo`). */
     fun githubRepo(repoUrlNorm: String?): String? {
         val match = Regex("^github\\.com/([^/\\s]+)/([^/\\s]+?)(?:\\.git)?/?$").matchEntire(repoUrlNorm ?: return null) ?: return null
         return "https://github.com/${match.groupValues[1]}/${match.groupValues[2]}"
@@ -339,39 +371,41 @@ internal object WikiDocLogic {
     }
     data class FootnoteOpen(val label: String, val target: OpenTarget)
 
-    /** `encodeURIComponent` per path segment. */
     private fun uriComponent(segment: String) = URLEncoder.encode(segment, "UTF-8").replace("+", "%20")
         .replace("%21", "!").replace("%27", "'").replace("%28", "(").replace("%29", ")").replace("%7E", "~")
 
-    /** The footnote sheet's one button (`wikiFootnoteOpen`); nil where Orbit has nothing to open — a note. */
-    fun footnoteOpen(note: WikiDocFootnote, github: String?): FootnoteOpen? {
+    fun footnoteOpen(note: WikiDocFootnote, github: String?, l10n: OrbitL10n = wikiEnL10n): FootnoteOpen? {
         if (isRepo(note)) {
             val path = note.path; val sha = note.sha
             if (github == null || path == null || sha == null) return null
             var lines = ""
             note.lineStart?.let { start -> lines = "#L$start"; note.lineEnd?.takeIf { it != start }?.let { lines += "-L$it" } }
             val encoded = path.split('/').joinToString("/") { uriComponent(it) }
-            return FootnoteOpen("Open on GitHub at ${WikiLogic.shortSha(sha)} ↗", OpenTarget.External("$github/blob/$sha/$encoded$lines"))
+            return FootnoteOpen(l10n.t(Wiki.openOnGithub, mapOf("ref" to WikiLogic.shortSha(sha))), OpenTarget.External("$github/blob/$sha/$encoded$lines"))
         }
         val record = note.sessionRecord?.let { OpenTarget.SessionRecord(it.first, it.second) }
         return when (note.kind) {
-            "turn" -> record?.let { FootnoteOpen("Open at this turn", it) }
-            "event" -> record?.let { FootnoteOpen("Open at this event", it) }
-            "tool_call" -> record?.let { FootnoteOpen("Open at this tool call", it) }
-            "task" -> note.taskId?.let { FootnoteOpen("Open the task", OpenTarget.Task(it)) }
-            "task_comment" -> note.taskId?.let { FootnoteOpen("Open the comment", OpenTarget.Task(it)) }
-            "approval", "merge_receipt" -> note.sessionId?.let { FootnoteOpen("Open the session", OpenTarget.Session(it)) }
-            "owner_decision" -> note.projectId?.let { FootnoteOpen("Open the project", OpenTarget.Project(it)) }
+            "turn" -> record?.let { FootnoteOpen(l10n.t(Wiki.openAtTurn), it) }
+            "event" -> record?.let { FootnoteOpen(l10n.t(Wiki.openAtEvent), it) }
+            "tool_call" -> record?.let { FootnoteOpen(l10n.t(Wiki.openAtToolCall), it) }
+            "task" -> note.taskId?.let { FootnoteOpen(l10n.t(Wiki.openTheTask), OpenTarget.Task(it)) }
+            "task_comment" -> note.taskId?.let { FootnoteOpen(l10n.t(Wiki.openTheComment), OpenTarget.Task(it)) }
+            "approval", "merge_receipt" -> note.sessionId?.let { FootnoteOpen(l10n.t(Wiki.openTheSession), OpenTarget.Session(it)) }
+            "owner_decision" -> note.projectId?.let { FootnoteOpen(l10n.t(Wiki.openTheProject), OpenTarget.Project(it)) }
             else -> null
         }
     }
-    fun footnoteProblem(note: WikiDocFootnote): String? = when (note.verdict) {
-        "not_found" -> "These words aren’t in the ${recordName(note)} it cites. Open it to see what it does say."
+    fun footnoteProblem(note: WikiDocFootnote, l10n: OrbitL10n = wikiEnL10n): String? = when (note.verdict) {
+        "not_found" -> l10n.t(Wiki.fnProblemNotFound, mapOf("record" to recordName(note, l10n)))
         "no_quote" -> {
-            val what = if (isRepo(note)) (if (note.kind == "design_doc") "design doc" else note.kind) else "record"
-            "The sentence cites this $what without quoting it, so it couldn’t be checked."
+            val what = if (isRepo(note)) when (note.kind) {
+                "design_doc" -> l10n.t(Wiki.fnProblemNoQuoteDesignDoc)
+                "code" -> l10n.t(Wiki.fnProblemNoQuoteCode)
+                else -> l10n.t(Wiki.fnProblemNoQuoteContract)
+            } else l10n.t(Wiki.fnProblemNoQuoteRecord)
+            l10n.t(Wiki.fnProblemNoQuote, mapOf("what" to what))
         }
-        "unresolved" -> "The record it cites isn’t one this wiki can read, so it couldn’t be checked."
+        "unresolved" -> l10n.t(Wiki.fnProblemUnresolved)
         else -> null
     }
     fun quoted(quote: String) = "“$quote”"
@@ -391,26 +425,27 @@ internal object WikiDocLogic {
         }
         return lines.take(shown) to maxOf(0, lines.size - shown)
     }
-    fun footnotesSummary(footnotes: List<WikiDocFootnote>) =
-        (listOf(WikiArticleCopy.count(footnotes.size)) + quoteCounts(footnotes)).joinToString(" · ")
+    fun footnotesSummary(footnotes: List<WikiDocFootnote>, l10n: OrbitL10n = wikiEnL10n) =
+        (listOf(WikiArticleCopy.count(footnotes.size, l10n)) + quoteCounts(footnotes, l10n)).joinToString(" · ")
 
-    fun viaEntryStatus(entry: WikiDocViaEntry) = when (entry.status) {
-        "rejected" -> "Rejected by you"; "retired" -> "Retired"; "superseded" -> "Superseded"; else -> null
+    fun viaEntryStatus(entry: WikiDocViaEntry, l10n: OrbitL10n = wikiEnL10n) = when (entry.status) {
+        "rejected" -> l10n.t(Wiki.viaRejectedByYou); "retired" -> l10n.t(Wiki.viaRetired)
+        "superseded" -> l10n.t(Wiki.viaSuperseded); else -> null
     }
-    fun viaEntryNote(entry: WikiDocViaEntry, doc: WikiDoc): String? {
+    fun viaEntryNote(entry: WikiDocViaEntry, doc: WikiDoc, l10n: OrbitL10n = wikiEnL10n): String? {
         val withdrawn = mutableListOf<Int>(); var count = 0
         doc.sections.orEmpty().forEach { section -> section.blocks.orEmpty().forEach { block -> block.sentences.orEmpty().forEach { sentence ->
             if (sentence.withdrawn?.entryId == entry.id) { count++; withdrawn += section.number ?: 0 }
         } } }
-        val parts = listOfNotNull(viaEntryStatus(entry)).toMutableList()
-        if (count == 1) parts += "its sentence in ${WikiDocCopy.sectionList(withdrawn)} is withdrawn"
-        else if (count > 1) parts += "its sentences in ${WikiDocCopy.sectionList(withdrawn)} are withdrawn"
+        val parts = listOfNotNull(viaEntryStatus(entry, l10n)).toMutableList()
+        if (count == 1) parts += l10n.t(Wiki.viaSentenceWithdrawn, mapOf("sections" to WikiDocCopy.sectionList(withdrawn, l10n)))
+        else if (count > 1) parts += l10n.t(Wiki.viaSentencesWithdrawn, mapOf("sections" to WikiDocCopy.sectionList(withdrawn, l10n)))
         return if (parts.isEmpty()) null else parts.joinToString(" · ")
     }
     data class EntryGroup(val title: String, val note: String, val entries: List<WikiDocViaEntry>)
-    fun entryGroups(entries: List<WikiDocViaEntry>): List<EntryGroup> {
+    fun entryGroups(entries: List<WikiDocViaEntry>, l10n: OrbitL10n = wikiEnL10n): List<EntryGroup> {
         fun first(entry: WikiDocViaEntry) = entry.notes.orEmpty().minOrNull() ?: Int.MAX_VALUE
-        return WikiArticleLogic.entryGroupKinds.mapNotNull { group ->
+        return WikiArticleLogic.entryGroupKinds(l10n).mapNotNull { group ->
             val held = entries.filter { it.kind in group.kinds }.sortedWith(compareBy<WikiDocViaEntry> { first(it) }.thenBy { it.id })
             if (held.isEmpty()) null else EntryGroup(group.title, group.note, held)
         }
@@ -426,32 +461,20 @@ internal object WikiDocLogic {
             docs.map { doc -> DirectoryDoc(doc.slug, doc.number ?: "", doc.title.ifEmpty { doc.slug }, doc.written ?: false,
                 doc.status == "needs_review", doc.sections.orEmpty().map { DirectorySection(it.key, it.number ?: 0, it.title, it.written ?: false, it.stale ?: false) }) })
     }
-    /** Whether a space reads by its documents (a plan is confirmed), or still by topic (`wikiReadsByDocs`). */
     fun readsByDocs(directory: WikiDocsDirectory?) = directory?.plan != null
 
-    // MARK: the home, by the confirmed plan (design §12.3.1, mocks 30 ③, 31 ① ③ ⑥)
-
-    /** The line under the home's head (`wikiHomeLine`): the confirmed plan's documents and how many are written; before a
-     * plan, the topic articles the home lists in its place; with neither, `No documents yet`. */
-    fun homeLine(directory: WikiDocsDirectory?, articles: Int): String {
+    fun homeLine(directory: WikiDocsDirectory?, articles: Int, l10n: OrbitL10n = wikiEnL10n): String {
         if (directory != null && readsByDocs(directory)) {
             val docs = directory.categories.flatMap { it.docs.orEmpty() }
-            return WikiDocCopy.docsWritten(directory.docs?.total ?: docs.size, directory.docs?.written ?: docs.count { it.written == true })
+            return WikiDocCopy.docsWritten(directory.docs?.total ?: docs.size, directory.docs?.written ?: docs.count { it.written == true }, l10n)
         }
-        return if (articles > 0) WikiArticleCopy.articleCount(articles) else WikiCopy.noDocuments
+        return if (articles > 0) WikiArticleCopy.articleCount(articles, l10n) else WikiCopy.noDocuments(l10n)
     }
 
-    /** A written document on the home: its number, title and lead, and whether it is new to the reader. */
     data class HomeDoc(val slug: String, val number: String, val title: String, val lead: String?, val fresh: Boolean)
-    /** A document not written yet, as its category's folded row opens to it: its number and title, in grey. */
     data class HomeTodo(val slug: String, val number: String, val title: String)
-    /** One category of the home: its written documents, then the ones not written yet, which fold into one row. */
     data class HomeCategory(val key: String, val number: Int, val title: String, val written: List<HomeDoc>, val notWritten: List<HomeTodo>)
 
-    /** The home's documents (`wikiHomeCategories`): the confirmed plan's categories in its order — a category with no
-     * document left out — each with its documents in the plan's order, the written ones first. [seen] is when the reader
-     * last looked at the home ([WikiSeenLog]): a document written after it is new, and every written one is to a reader who
-     * has not looked before; null, before the stamp is read, marks none. */
     fun homeCategories(directory: WikiDocsDirectory, seen: Double?): List<HomeCategory> = directory.categories.mapNotNull { category ->
         val docs = category.docs.orEmpty()
         if (docs.isEmpty()) null else HomeCategory(category.key, category.number ?: 0, category.title.ifEmpty { category.key },
@@ -461,43 +484,52 @@ internal object WikiDocLogic {
             docs.filter { it.written != true }.map { doc -> HomeTodo(doc.slug, doc.number ?: "", doc.title.ifEmpty { doc.slug }) })
     }
 
-    /** A category's folded row (`wikiNotWrittenRow`): `+3 not written yet` under written ones, `3 documents · Not written
-     * yet` alone; none when all are written. */
-    fun notWrittenRow(category: HomeCategory): String? = when {
+    fun notWrittenRow(category: HomeCategory, l10n: OrbitL10n = wikiEnL10n): String? = when {
         category.notWritten.isEmpty() -> null
-        category.written.isEmpty() -> WikiDocCopy.docsNotWrittenYet(category.notWritten.size)
-        else -> WikiDocCopy.notWrittenYet(category.notWritten.size)
+        category.written.isEmpty() -> WikiDocCopy.docsNotWrittenYet(category.notWritten.size, l10n)
+        else -> WikiDocCopy.notWrittenYet(category.notWritten.size, l10n)
     }
     private fun sectionCount(docs: List<WikiDocsDirectory.Doc>) = docs.sumOf { it.sections.orEmpty().size }
-    fun browseSummary(directory: WikiDocsDirectory): List<String> {
+    fun browseSummary(directory: WikiDocsDirectory, l10n: OrbitL10n = wikiEnL10n): List<String> {
         val categories = directory.categories.filter { it.docs.orEmpty().isNotEmpty() }
         val docs = directory.categories.flatMap { it.docs.orEmpty() }
-        val parts = mutableListOf("${plural(docs.size, "document", "documents")} · ${plural(categories.size, "category", "categories")} · " +
-            plural(sectionCount(docs), "section", "sections"))
-        directory.plan?.let { parts += "plan v${it.version}" }
+        val parts = mutableListOf("${WikiCopy.documentCount(docs.size, l10n)} · ${counted(Wiki.categoryCount, categories.size, l10n)} · " +
+            counted(Wiki.sectionCount, sectionCount(docs), l10n))
+        directory.plan?.let { parts += l10n.t(Wiki.planVersionShort, mapOf("version" to it.version)) }
         return parts
     }
-    fun categoryLine(category: WikiDocsDirectory.Category): String {
+    fun categoryLine(category: WikiDocsDirectory.Category, l10n: OrbitL10n = wikiEnL10n): String {
         val docs = category.docs.orEmpty()
-        return "${plural(docs.size, "document", "documents")} · ${plural(sectionCount(docs), "section", "sections")}"
+        return "${WikiCopy.documentCount(docs.size, l10n)} · ${counted(Wiki.sectionCount, sectionCount(docs), l10n)}"
     }
-    enum class DocState(val text: String) {
-        NEEDS_REVIEW(WikiDocCopy.needsReview), NOT_WRITTEN(WikiDocCopy.notWrittenShort);
-        /** `warn` (amber) or `muted` (grey), as the web's tones. */
+    enum class DocState {
+        NEEDS_REVIEW, NOT_WRITTEN;
+        fun text(l10n: OrbitL10n = wikiEnL10n): String = if (this == NEEDS_REVIEW) WikiDocCopy.needsReview(l10n) else WikiDocCopy.notWrittenShort(l10n)
+        val text: String get() = text(wikiEnL10n)
         val tone: String get() = if (this == NEEDS_REVIEW) "warn" else "muted"
     }
-    fun docLine(doc: WikiDocsDirectory.Doc): Pair<String, DocState?> {
-        val sections = plural(doc.sections.orEmpty().size, "section", "sections")
+    fun docLine(doc: WikiDocsDirectory.Doc, l10n: OrbitL10n = wikiEnL10n): Pair<String, DocState?> {
+        val sections = counted(Wiki.sectionCount, doc.sections.orEmpty().size, l10n)
         if (doc.written != true) return sections to DocState.NOT_WRITTEN
         return sections to (if (doc.status == "needs_review") DocState.NEEDS_REVIEW else null)
     }
-    fun indexSummary(items: List<WikiDocsIndex.Item>): String {
+    fun indexSummary(items: List<WikiDocsIndex.Item>, l10n: OrbitL10n = wikiEnL10n): String {
         val docs = items.count { it.kind == "doc" }
-        return "${plural(docs, "document", "documents")} and ${plural(items.size - docs, "section", "sections")} by title · Chinese titles by pinyin"
+        return l10n.t(Wiki.docsIndexSummary, mapOf(
+            "docs" to WikiCopy.documentCount(docs, l10n),
+            "sections" to counted(Wiki.sectionCount, items.size - docs, l10n),
+        ))
     }
-    fun indexMeta(item: WikiDocsIndex.Item): String =
-        if (item.kind == "doc") "${item.docNumber ?: ""} · ${item.category?.title ?: item.category?.key ?: ""} · document"
-        else "§${item.sectionNumber ?: 0} in ${item.docNumber ?: ""} ${item.docTitle ?: item.docSlug}"
+    fun indexMeta(item: WikiDocsIndex.Item, l10n: OrbitL10n = wikiEnL10n): String =
+        if (item.kind == "doc") l10n.t(Wiki.docsIndexMetaDoc, mapOf(
+            "number" to (item.docNumber ?: ""),
+            "category" to (item.category?.title ?: item.category?.key ?: ""),
+        ))
+        else l10n.t(Wiki.docsIndexMetaSection, mapOf(
+            "section" to (item.sectionNumber ?: 0),
+            "docNumber" to (item.docNumber ?: ""),
+            "docTitle" to (item.docTitle ?: item.docSlug),
+        ))
     fun indexGroups(items: List<WikiDocsIndex.Item>): List<WikiArticleLogic.IndexGroup<WikiDocsIndex.Item>> {
         val sorted = items.sortedWith { a, b ->
             val order = WikiArticleLogic.pinyinOrder(a.title, b.title)

@@ -154,6 +154,180 @@ func isGitRepo(dir string) bool {
 	return err == nil && out == "true"
 }
 
+// worktreePresence classifies what stands at a session checkout root path.
+type worktreePresence int
+
+const (
+	Absent worktreePresence = iota
+	NonGitResidue
+	ValidWorktree
+)
+
+func (s worktreePresence) String() string {
+	switch s {
+	case Absent:
+		return "absent"
+	case NonGitResidue:
+		return "non-git-residue"
+	case ValidWorktree:
+		return "valid-worktree"
+	default:
+		return fmt.Sprintf("worktreePresence(%d)", int(s))
+	}
+}
+
+func sameRealPath(a, b string) bool {
+	ca, cb := filepath.Clean(a), filepath.Clean(b)
+	if ca == cb {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(ca)
+	rb, errB := filepath.EvalSymlinks(cb)
+	if errA == nil && errB == nil {
+		return filepath.Clean(ra) == filepath.Clean(rb)
+	}
+	return false
+}
+
+// worktreeState classifies a session checkout root path as ValidWorktree, NonGitResidue,
+// or Absent. It inspects os.Lstat(wtPath) and os.Lstat(filepath.Join(wtPath, ".git"))
+// directly and caps git discovery with GIT_CEILING_DIRECTORIES plus a --show-toplevel
+// root comparison so an enclosing parent repository's .git can never make a plain
+// directory look like a valid checkout.
+func worktreeState(wtPath string) worktreePresence {
+	if wtPath == "" {
+		return Absent
+	}
+	clean := filepath.Clean(wtPath)
+	info, err := os.Lstat(clean)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return Absent
+		}
+		return NonGitResidue
+	}
+	if !info.IsDir() {
+		return NonGitResidue
+	}
+	if _, err := os.Lstat(filepath.Join(clean, ".git")); err != nil {
+		return NonGitResidue
+	}
+	parent := filepath.Dir(clean)
+	ceiling := parent
+	if resolved, err := filepath.EvalSymlinks(parent); err == nil && resolved != parent {
+		ceiling = parent + string(os.PathListSeparator) + resolved
+	}
+	env := append(os.Environ(), "GIT_CEILING_DIRECTORIES="+ceiling)
+	out, err := gitEnv(clean, env, "rev-parse", "--is-inside-work-tree", "--show-toplevel")
+	if err != nil {
+		return NonGitResidue
+	}
+	lines := strings.Split(out, "\n")
+	if len(lines) < 2 || strings.TrimSpace(lines[0]) != "true" {
+		return NonGitResidue
+	}
+	top, err := gitPathOut(strings.TrimSpace(lines[1]), nil)
+	if err != nil || top == "" || !sameRealPath(top, clean) {
+		return NonGitResidue
+	}
+	return ValidWorktree
+}
+
+// isDisposableResidue reports whether non-git residue at wtPath contains only empty
+// directories and/or entries matching checkoutDependencyDirs or checkoutBuildOutput,
+// without ever following symlinks. Any unknown file, symlink, malformed .git entry, or
+// walk error returns false so the caller quarantines the directory instead of deleting it.
+func isDisposableResidue(wtPath string) bool {
+	clean := filepath.Clean(wtPath)
+	info, err := os.Lstat(clean)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	errUnknown := errors.New("non-disposable residue")
+	err = filepath.WalkDir(clean, func(entry string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry == clean {
+			return nil
+		}
+		mode := d.Type()
+		if mode&os.ModeSymlink != 0 {
+			return errUnknown
+		}
+		name := d.Name()
+		if name == ".git" {
+			return errUnknown
+		}
+		rel, relErr := filepath.Rel(clean, entry)
+		if relErr != nil {
+			return relErr
+		}
+		if mode.IsDir() {
+			if checkoutDependencyDirs[name] || checkoutIgnoredEntryIsDisposable(rel) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if mode.IsRegular() && checkoutIgnoredEntryIsDisposable(rel) {
+			return nil
+		}
+		return errUnknown
+	})
+	return err == nil
+}
+
+func retiredAsidePath(wtPath string) (string, error) {
+	clean := filepath.Clean(wtPath)
+	parent := filepath.Dir(clean)
+	if clean == "" || clean == "." || clean == parent {
+		return "", fmt.Errorf("invalid worktree path %q", wtPath)
+	}
+	aside := filepath.Join(parent, retiredCheckoutPrefix+filepath.Base(clean)+"-"+time.Now().UTC().Format("20060102-150405.000000000"))
+	if _, err := os.Lstat(aside); err == nil {
+		aside += "-" + nextReclaimNonce()
+	}
+	return aside, nil
+}
+
+// moveAsideNonGitResidue atomically vacates NonGitResidue at wtPath before checkout creation:
+//   - Tier 1 (disposable): empty directories and dependency/build outputs are renamed to
+//     _reclaiming-<id>-<nonce> and enqueued on the async worktree deleter.
+//   - Tier 2 (unknown): anything else is quarantined to _retired-<id>-<timestamp> and logged.
+func moveAsideNonGitResidue(sessionID, wtPath, repoRoot string) error {
+	clean := filepath.Clean(wtPath)
+	if _, err := os.Lstat(clean); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if isDisposableResidue(clean) {
+		aside, err := vacateWorktreeForDeletion(clean, worktreeDeleteOptions{
+			repoDir: repoRoot,
+		})
+		if err != nil {
+			return err
+		}
+		if aside != "" {
+			logln(fmt.Sprintf("session %s — non-git disposable residue at %s moved aside to %s for async removal", sessionID, clean, aside))
+		}
+		return nil
+	}
+	aside, err := retiredAsidePath(clean)
+	if err != nil {
+		return err
+	}
+	if err := moveCheckoutAsideFn(clean, aside); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if repoRoot != "" {
+		_, _ = git(repoRoot, "worktree", "prune")
+	}
+	logln(fmt.Sprintf("session %s — non-git residue at %s contains unknown files; quarantined to %s", sessionID, clean, aside))
+	return nil
+}
+
 func branchExists(repoRoot, branch string) bool {
 	return unboundedWorktreeGitOps.branchExists(repoRoot, branch)
 }
@@ -726,17 +900,20 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 	}
 	execDir := filepath.Join(wtPath, rel)
 
+	state := worktreeState(wtPath)
+
 	// A checkout that is not this run's to re-attach is retired first (checkoutBelongsTo).
-	if isGitRepo(wtPath) && !checkoutBelongsTo(wtPath, repoRoot, job.Branch) {
+	if state == ValidWorktree && !checkoutBelongsTo(wtPath, repoRoot, job.Branch) {
 		if err := retireCheckout(job.SessionID, wtPath); err != nil {
-			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
 				fmt.Sprintf("the checkout at %s is not this run's and could not be retired: %v", wtPath, err))
 		}
+		state = worktreeState(wtPath)
 	}
 
 	// Re-attach after a restart. The fork point comes from the base ref, else the pin — never from
 	// merge-base with HEAD, which for a checkout forked off a project branch is main's fork point.
-	if isGitRepo(wtPath) {
+	if state == ValidWorktree {
 		base := pin
 		if persisted, err := git(repoRoot, "rev-parse", "--verify", "--quiet", baseRefName(job.SessionID)); err == nil && persisted != "" {
 			base = persisted
@@ -793,12 +970,24 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 			}
 		}
 		base = resolveBaseSha(repoRoot, job.SessionID, job.Branch, base)
-		if atRest && checkoutAbsent(wtPath) {
+		if atRest && state != ValidWorktree {
 			return leaveCheckoutAbsent(job, repoRoot, wtPath, execDir, base)
+		}
+		if state == NonGitResidue {
+			if err := moveAsideNonGitResidue(job.SessionID, wtPath, repoRoot); err != nil {
+				return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
+					fmt.Sprintf("non-git residue at %s could not be moved aside: %v", wtPath, err))
+			}
 		}
 		// Whatever took the checkout may have left git believing it is still there.
 		_, _ = git(repoRoot, "worktree", "prune")
 		add = []string{wtPath, job.Branch}
+	} else if state == NonGitResidue {
+		if err := moveAsideNonGitResidue(job.SessionID, wtPath, repoRoot); err != nil {
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
+				fmt.Sprintf("non-git residue at %s could not be moved aside: %v", wtPath, err))
+		}
+		_, _ = git(repoRoot, "worktree", "prune")
 	}
 	_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), base)
 	cloned, err := addSessionCheckoutCtx(job.checkoutContext(), job.SessionID, repoRoot, wtPath, base, add...)
@@ -809,7 +998,7 @@ func setupSourceWorktree(job *ClaimedSession, baseDir string, atRest bool) strin
 		if job.checkoutContext().Err() != nil {
 			return ""
 		}
-		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add` failed: %v", err))
+		return refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("`git worktree add` failed: %v", err))
 	}
 	if revived {
 		_, _ = git(repoRoot, "update-ref", "-d", absentRefName(job.SessionID))
@@ -890,7 +1079,8 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 	}
 	execDir := filepath.Join(wtPath, rel)
 
-	if isGitRepo(wtPath) {
+	switch worktreeState(wtPath) {
+	case ValidWorktree:
 		_, symErr := git(wtPath, "symbolic-ref", "--quiet", "HEAD")
 		head, headErr := git(wtPath, "rev-parse", "HEAD")
 		if gitCommonDir(wtPath) == gitCommonDir(repoRoot) && symErr != nil && headErr == nil && strings.EqualFold(strings.TrimSpace(head), pin) {
@@ -900,9 +1090,15 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 			return execDir
 		}
 		if err := retireCheckout(job.SessionID, wtPath); err != nil {
-			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
 				fmt.Sprintf("the checkout at %s is not this candidate run's and could not be retired: %v", wtPath, err))
 		}
+	case NonGitResidue:
+		if err := moveAsideNonGitResidue(job.SessionID, wtPath, repoRoot); err != nil {
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
+				fmt.Sprintf("non-git residue at %s could not be moved aside: %v", wtPath, err))
+		}
+		_, _ = git(repoRoot, "worktree", "prune")
 	}
 
 	_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), pin)
@@ -912,7 +1108,7 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 		if job.checkoutContext().Err() != nil {
 			return ""
 		}
-		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add --detach` failed: %v", err))
+		return refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("`git worktree add --detach` failed: %v", err))
 	}
 	job.Detached = &Worktree{Path: wtPath, BaseSha: pin, RepoDir: repoRoot, Session: job.SessionID}
 	job.IsolationStatus = isoWorktree
@@ -1176,21 +1372,24 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 	}
 	execDir := filepath.Join(wtPath, rel)
 
+	state := worktreeState(wtPath)
+
 	// A checkout that is not this session's to re-attach — one a workspace on another repository
 	// left here before the session was moved — is retired first (checkoutBelongsTo), and a new one
 	// made below.
-	if isGitRepo(wtPath) && !checkoutBelongsTo(wtPath, repoRoot, job.Branch) {
+	if state == ValidWorktree && !checkoutBelongsTo(wtPath, repoRoot, job.Branch) {
 		if err := retireCheckout(job.SessionID, wtPath); err != nil {
 			// Never the shared checkout instead: an isolated session writing there is writing in
 			// everybody's main checkout (docs/main-checkout-git-contract.md). The run fails, saying why.
-			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired,
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
 				fmt.Sprintf("the checkout at %s is not this session's and could not be retired: %v", wtPath, err))
 		}
+		state = worktreeState(wtPath)
 	}
 
 	// Reuse an existing checkout (reclaim/resume after a restart): the dir survives with
 	// any uncommitted in-flight work intact. Recover BaseSha from the persisted base ref.
-	if isGitRepo(wtPath) {
+	if state == ValidWorktree {
 		base, _ := git(repoRoot, "rev-parse", baseRefName(job.SessionID))
 		// Heal a drifted/missing base ref (see resolveBaseSha) so a reclaim never resumes
 		// with a fork point that isn't actually in the branch's history.
@@ -1225,8 +1424,14 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 		// heals the one, works out the other, and persists what it changed.
 		kept, _ := git(repoRoot, "rev-parse", "--verify", "--quiet", baseRefName(job.SessionID))
 		base = resolveBaseSha(repoRoot, job.SessionID, job.Branch, kept)
-		if atRest && checkoutAbsent(wtPath) {
+		if atRest && state != ValidWorktree {
 			return leaveCheckoutAbsent(job, repoRoot, wtPath, execDir, base)
+		}
+		if state == NonGitResidue {
+			if err := moveAsideNonGitResidue(job.SessionID, wtPath, repoRoot); err != nil {
+				return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
+					fmt.Sprintf("non-git residue at %s could not be moved aside: %v", wtPath, err))
+			}
 		}
 		// Whatever took the checkout may have left git believing it is still there.
 		_, _ = git(repoRoot, "worktree", "prune")
@@ -1240,10 +1445,17 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 			// and running in the shared directory instead has the agent writing in somebody else's checkout.
 			// A session with no base ref has nothing to restore: a run taking over the branch of the run
 			// before it, while that run's checkout still holds it, is refused below like any other.
-			return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("the session's checkout could not be restored from %s: %v", job.Branch, err))
+			return refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("the session's checkout could not be restored from %s: %v", job.Branch, err))
 		}
 		_, _ = git(repoRoot, "update-ref", "-d", absentRefName(job.SessionID))
 	} else {
+		if state == NonGitResidue {
+			if err := moveAsideNonGitResidue(job.SessionID, wtPath, repoRoot); err != nil {
+				return refuseSourceWorktree(job, sourceRefusalCheckoutFailed,
+					fmt.Sprintf("non-git residue at %s could not be moved aside: %v", wtPath, err))
+			}
+			_, _ = git(repoRoot, "worktree", "prune")
+		}
 		if job.WorkspaceFreshBase {
 			ctx, cancel := context.WithTimeout(context.Background(), workspaceFreshBaseTimeout)
 			base, job.FreshBaseNotice = freshWorkspaceBase(ctx, repoRoot, job.MergeTarget, base)
@@ -1260,7 +1472,7 @@ func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
 		// A session that asked for isolation and cannot get its checkout does not run, rather than
 		// run in the shared checkout: a disk too full, a path in the way, or the branch held by
 		// another run's checkout all end the run with the reason.
-		return refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("`git worktree add` failed: %v", err))
+		return refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("`git worktree add` failed: %v", err))
 	}
 	job.WT = &Worktree{Path: wtPath, Branch: job.Branch, BaseSha: base, RepoDir: repoRoot, Session: job.SessionID}
 	job.IsolationStatus = isoWorktree
@@ -1332,9 +1544,12 @@ const parkCheckpointTrailer = "Orbit-Park-Checkpoint"
 // (no LLM call on the frequent park path). This keeps a raw first prompt out of git history when
 // session-naming produced no clean title.
 func finalizeWorktree(wt *Worktree, checkpoint bool) ([]ChangedFile, []FilePatch, error) {
-	if checkoutAbsent(wt.Path) {
+	if state := worktreeState(wt.Path); state != ValidWorktree {
 		if _, err := git(wt.RepoDir, "rev-parse", "--verify", "--quiet", absentRefName(wt.Session)); err == nil {
 			return reportAbsentCheckout(wt)
+		}
+		if state == NonGitResidue {
+			return nil, nil, fmt.Errorf("reading the checkout of session %s failed: %s is not a git worktree", wt.Session, wt.Path)
 		}
 	}
 	branch, err := unboundedWorktreeGitOps.checkedOutBranch(wt)
@@ -1500,7 +1715,7 @@ func saveReleasedWork(sessionID string, wt *Worktree) (string, error) {
 	if wt != nil && wt.Path != "" {
 		path = wt.Path
 	}
-	if !isGitRepo(path) {
+	if worktreeState(path) != ValidWorktree {
 		return "", nil
 	}
 	branch, err := git(path, "symbolic-ref", "--quiet", "--short", "HEAD")
@@ -1587,10 +1802,12 @@ func finalizeWorktreeReport(req *RunFinalizeRequest, sessionID string, wt *Workt
 	req.Branch = wt.Branch
 	var captureErr error
 	req.ChangedFiles, req.ChangedDiff, captureErr = finalizeWorktree(wt, status == stCancelled)
-	branch, branchErr := unboundedWorktreeGitOps.checkedOutBranch(wt)
-	if branchErr == nil {
-		req.WorktreeBranch = branch
-		req.WorktreeDetached = branch == ""
+	if worktreeState(wt.Path) == ValidWorktree {
+		branch, branchErr := unboundedWorktreeGitOps.checkedOutBranch(wt)
+		if branchErr == nil {
+			req.WorktreeBranch = branch
+			req.WorktreeDetached = branch == ""
+		}
 	}
 	if captureErr != nil {
 		logln("worktree finalization failed for", sessionID+":", captureErr)
@@ -2065,17 +2282,18 @@ func removeWorktree(wt *Worktree, storage *checkoutStorage) {
 		logln("worktree remove refused for", wt.Session+": work is not captured; keeping the checkout", wt.Path)
 		return
 	}
-	teardownWorktreeProcesses(wt.Path)
-	removal := storage.removing(wt.Path)
-	if _, err := git(wt.RepoDir, "worktree", "remove", "--force", wt.Path); err != nil {
+	baseRef := ""
+	if wt.Session != "" {
+		baseRef = baseRefName(wt.Session)
+	}
+	if _, err := vacateWorktreeForDeletion(wt.Path, worktreeDeleteOptions{
+		repoDir:           wt.RepoDir,
+		baseRef:           baseRef,
+		storage:           storage,
+		teardownProcesses: true,
+	}); err != nil {
 		logln("worktree remove failed for", wt.Session+":", err)
-		_ = os.RemoveAll(wt.Path)
-		_, _ = git(wt.RepoDir, "worktree", "prune")
 	}
-	if checkoutAbsent(wt.Path) {
-		removal.done()
-	}
-	_, _ = git(wt.RepoDir, "update-ref", "-d", baseRefName(wt.Session))
 }
 
 // checkoutWorkIsCaptured reports whether the checkout has no pending file changes:
@@ -2091,7 +2309,9 @@ func checkoutWorkIsCaptured(wt *Worktree) bool {
 	return err == nil && out == ""
 }
 
-// A clean detached checkout can be reclaimed if its HEAD is reachable from a named ref.
+// A clean detached checkout can be reclaimed if its HEAD is reachable from a named ref, or is still the commit
+// the runner checked out for it (its base ref): the session made no commit there. A Policy Gate's checkout is
+// the second kind: its candidate commit is fetched through a ref that goes at once, so no named ref ever has it.
 // A recovery checkout stays unless we can prove its HEAD reached the session branch.
 func checkoutHeadIsCaptured(wt *Worktree) bool {
 	if checkoutAbsent(wt.Path) {
@@ -2116,7 +2336,34 @@ func checkoutHeadIsCaptured(wt *Worktree) bool {
 		return false
 	}
 	named, err := detachedHeadHasNamedRef(wt.Path, head)
-	return err == nil && named
+	if err != nil {
+		return false
+	}
+	if named {
+		return true
+	}
+	// A read-only CANDIDATE_COMMIT checkout is detached at the pin stored in
+	// refs/orbit-base/<session>. After candidate settlement deletes the holding
+	// refs, that pin is no longer reachable from refs/heads, refs/remotes or
+	// refs/tags, but HEAD still names the same commit as the session base and
+	// no new work sits on the detached tip. A commit past that base stays
+	// protected: HEAD would no longer equal the recorded pin.
+	return detachedHeadMatchesSessionBase(wt, head)
+}
+
+// detachedHeadMatchesSessionBase reports whether HEAD is exactly the commit
+// recorded in refs/orbit-base/<session>. Equality, not ancestry: a checkout
+// that moved off the pin has work this session may still need.
+func detachedHeadMatchesSessionBase(wt *Worktree, head string) bool {
+	if wt == nil || wt.Session == "" || head == "" {
+		return false
+	}
+	repo := wt.RepoDir
+	if repo == "" {
+		repo = wt.Path
+	}
+	base, err := git(repo, "rev-parse", "--verify", "--quiet", baseRefName(wt.Session))
+	return err == nil && base != "" && strings.EqualFold(strings.TrimSpace(head), strings.TrimSpace(base))
 }
 
 // dropEmptyChatBranch removes a wiki chat's checkout and deletes its branch when the run ends with
@@ -3801,6 +4048,19 @@ func clip(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
+// diskUsageFn is diskUsage, swappable in tests to exercise statfs-based floors and volume sizes
+// without filling a real filesystem.
+var diskUsageFn = diskUsage
+
+// statfsGCMinHeadroomBytes and statfsGCMaxHeadroomBytes bound the proactive GC headroom added above
+// a statfs-based minFreeDiskMb floor (floor + max(2 GiB, 5% of volume), capped at 10 GiB and at a
+// quarter of the volume space above the floor). Triggering reclamation ahead of the dispatch-blocking
+// floor keeps steady-state free space clear of apiserver's diskBelowFloor gate.
+const (
+	statfsGCMinHeadroomBytes = 2 << 30
+	statfsGCMaxHeadroomBytes = 10 << 30
+)
+
 // worktreeGCPressure is what one sweep knows about free space where the checkouts live: the
 // reading, whether there was one at all, and the floor to judge it against.
 //
@@ -3808,8 +4068,9 @@ func clip(s string, n int) string {
 // alike — the same rule the control plane's own probe follows (AgentDirProbe.FreeBytes is absent,
 // never zero, when the platform has no answer).
 type worktreeGCPressure struct {
-	freeBytes uint64
-	measured  bool
+	freeBytes  uint64
+	totalBytes uint64
+	measured   bool
 	// floorMb is Runner.minFreeDiskMb as this machine's control plane last reported it; 0 is
 	// "no floor configured", which is also what an older control plane's silence stores.
 	floorMb int64
@@ -3817,8 +4078,9 @@ type worktreeGCPressure struct {
 	// without one. With one, freeBytes is already what the budget leaves, the floor is its
 	// FloorBytes, and floorMb is not read.
 	budget *StorageBudget
-	// storage is where the sweep counts the checkouts it removes against that budget, so that the
-	// reading taken again counts them too. Nil without a budget, which counts and measures nothing.
+	// storage is where the sweep counts the checkouts it removes, so that the reading taken again
+	// counts them too (both Docker storage budgets and in-flight async-drain removals on statfs
+	// floors). Nil when neither applies, which counts and measures nothing.
 	storage *checkoutStorage
 	// reread takes the reading again, for a sweep that has just freed space. Nil for a reading that
 	// stands as it is.
@@ -3833,6 +4095,50 @@ func (p worktreeGCPressure) again() worktreeGCPressure {
 	return p.reread()
 }
 
+// floorBytes returns the dispatch-blocking floor in bytes for this reading, or 0 when no floor is active.
+func (p worktreeGCPressure) floorBytes() uint64 {
+	if p.budget != nil {
+		if p.budget.FloorBytes > 0 {
+			return uint64(p.budget.FloorBytes)
+		}
+		return 0
+	}
+	if p.floorMb > 0 {
+		return uint64(p.floorMb) * 1024 * 1024
+	}
+	return 0
+}
+
+// statfsGCHeadroomBytes computes the proactive GC headroom above a statfs-based floor:
+// max(2 GiB, 5% of volume), capped at 10 GiB and at a quarter of the volume space above the floor
+// so small volumes never push the watermark unrealistically high. Returns 0 when no floor is active
+// or volume size is unknown.
+func statfsGCHeadroomBytes(floorBytes, totalBytes uint64) uint64 {
+	if floorBytes == 0 || totalBytes == 0 || totalBytes <= floorBytes {
+		return 0
+	}
+	headroom := max(uint64(statfsGCMinHeadroomBytes), totalBytes/20)
+	if headroom > statfsGCMaxHeadroomBytes {
+		headroom = statfsGCMaxHeadroomBytes
+	}
+	if maxHeadroom := (totalBytes - floorBytes) / 4; headroom > maxHeadroom {
+		headroom = maxHeadroom
+	}
+	return headroom
+}
+
+// gcWatermarkBytes returns the free-space threshold below which GC reclaims checkouts. Under a
+// Docker StorageBudget this is FloorBytes; under a statfs floor with known volume size it adds
+// proactive headroom above minFreeDiskMb so reclamation runs before apiserver's diskBelowFloor
+// gate blocks dispatch.
+func (p worktreeGCPressure) gcWatermarkBytes() uint64 {
+	floor := p.floorBytes()
+	if floor == 0 || p.budget != nil {
+		return floor
+	}
+	return floor + statfsGCHeadroomBytes(floor, p.totalBytes)
+}
+
 // belowFloor is the Go twin of the control plane's diskBelowFloor()
 // (apiserver src/tasks/tasks.service.ts), deliberately answering the same question the same way:
 // no reading and no floor both mean NO GATE, because a gate that fires on absent information
@@ -3841,22 +4147,37 @@ func (p worktreeGCPressure) again() worktreeGCPressure {
 // fail-open on the server side too (workspaces.service.ts). A storage budget's floor follows the
 // same rule: zero is no gate.
 func (p worktreeGCPressure) belowFloor() bool {
-	if p.budget != nil {
-		return p.measured && p.budget.FloorBytes > 0 && p.freeBytes < uint64(p.budget.FloorBytes)
-	}
-	if !p.measured || p.floorMb <= 0 {
-		return false
-	}
-	return p.freeBytes < uint64(p.floorMb)*1024*1024
+	floor := p.floorBytes()
+	return p.measured && floor > 0 && p.freeBytes < floor
+}
+
+// belowGCWatermark reports whether free space is strictly below the GC reclamation watermark.
+// Always true whenever belowFloor() holds; for statfs floors with a known volume size, also true
+// inside the proactive headroom band above the floor.
+func (p worktreeGCPressure) belowGCWatermark() bool {
+	watermark := p.gcWatermarkBytes()
+	return p.measured && watermark > 0 && p.freeBytes < watermark
 }
 
 // measureWorktreePressure reads the filesystem holding the worktrees root. That root, rather than
 // the machine as a whole, because it is the only filesystem this sweep can free space on — the
 // same reason the control plane measures per working directory instead of per machine. Where the
 // control plane sent a storage budget, the reading is judged against that (checkoutStorage.judge).
+// On statfs floors without a budget, in-flight async-drain removals tracked on storage are added
+// to freeBytes so repeated reread() checks during a sweep stop once projected space clears the
+// watermark instead of over-reclaiming while background deletes are still draining.
 func measureWorktreePressure(floorMb int64, storage *checkoutStorage) worktreeGCPressure {
-	free, _, ok := diskUsage(worktreesDir())
-	pressure := storage.judge(worktreeGCPressure{freeBytes: free, measured: ok, floorMb: floorMb})
+	free, total, ok := diskUsageFn(worktreesDir())
+	pressure := storage.judge(worktreeGCPressure{freeBytes: free, totalBytes: total, measured: ok, floorMb: floorMb})
+	if pressure.budget == nil && pressure.measured && floorMb > 0 && storage != nil {
+		pressure.storage = storage
+		if pending := storage.pendingBytes(); pending > 0 {
+			pressure.freeBytes += pending
+			if total > 0 && pressure.freeBytes > total {
+				pressure.freeBytes = total
+			}
+		}
+	}
 	pressure.reread = func() worktreeGCPressure { return measureWorktreePressure(floorMb, storage) }
 	return pressure
 }
@@ -3935,8 +4256,11 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 	for _, e := range entries {
 		// What a sweep stopped halfway through left behind (gcResumableCheckouts).
 		if e.IsDir() && strings.HasPrefix(e.Name(), reclaimingCheckoutPrefix) {
-			if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil {
-				logln("gc: removing", e.Name(), "failed:", err)
+			leftover := filepath.Join(root, e.Name())
+			if !worktreeAsyncDeleter.tracks(leftover) {
+				if err := removeAllAsideFn(leftover); err != nil {
+					logln("gc: removing", e.Name(), "failed:", err)
+				}
 			}
 			continue
 		}
@@ -3986,53 +4310,67 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 			return false
 		}
 		defer release()
-		if pool.ids()[c.name] {
+		if pool.ids()[c.name] || pool.checkoutDriven(c.name) {
 			return false // it has started since the candidates were listed
+		}
+		operation, endFence := pool.beginWorktreeTakeover(c.name)
+		defer endFence()
+		if operation != nil {
+			return false
 		}
 		path := filepath.Join(root, c.name)
 		// Resolve the main repo via the checkout's common git dir (<repo>/.git), so the checkout
-		// can be unregistered with `git worktree remove` and its base ref dropped with it.
+		// can be unregistered with `git worktree prune` and its base ref dropped after move-aside.
 		if common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir")); err == nil && common != "" {
 			if !filepath.IsAbs(common) {
 				common = filepath.Join(path, common)
 			}
 			removeWorktree(&Worktree{Path: path, RepoDir: filepath.Dir(common), Session: c.name}, pressure.storage)
+			vacated := checkoutAbsent(path)
+			endFence()
+			release()
 			// removeWorktree refuses a checkout still holding work no branch has, and logs its
 			// own reason for doing so. Only claim the reclamation that actually happened —
 			// "reclaimed" beside a directory still on disk is what makes a leak hard to read.
-			if _, err := os.Stat(path); os.IsNotExist(err) {
+			if vacated {
 				logln("gc: reclaimed checkout", c.name, "—", reason)
 				return true
 			}
 			return false
 		}
 		// Not a worktree of anything we can find: there is no repo to unregister it from and no
-		// base ref we could name, so the directory itself is all there is to remove.
-		teardownWorktreeProcesses(path)
-		removal := pressure.storage.removing(path)
-		removed := os.RemoveAll(path) == nil
-		if removed {
-			removal.done()
+		// base ref we could name, so the directory itself is all there is to move aside and drain.
+		if _, err := vacateWorktreeForDeletion(path, worktreeDeleteOptions{
+			storage:           pressure.storage,
+			teardownProcesses: true,
+		}); err != nil {
+			logln("gc: removing orphan worktree dir", c.name, "failed:", err)
+			return false
 		}
+		endFence()
+		release()
 		logln("gc: removed orphan worktree dir", c.name, "—", reason)
-		return removed
+		return true
 	}
 	for _, c := range detached {
 		remove(c, "detached removable checkout")
 	}
 	for _, c := range onBranch {
-		underFloor = underFloor || pressure.again().belowFloor()
+		cur := pressure.again()
+		underFloor = underFloor || cur.belowFloor()
 		var reason string
 		switch {
 		case underFloor:
 			reason = "under the free-space floor"
+		case cur.belowGCWatermark():
+			reason = "under the free-space high watermark"
 		case surplus > 0:
 			reason = "over the retention cap"
 		default:
 			// The branch this whole change exists for: eligible checkouts survive a sweep.
 			return
 		}
-		if remove(c, reason) && !underFloor {
+		if remove(c, reason) && !underFloor && !cur.belowGCWatermark() {
 			surplus--
 		}
 	}
@@ -4145,9 +4483,11 @@ var checkoutDependencyDirs = map[string]bool{
 // only ignored entries a checkout may hold and still go (checkoutHasNothingToLose): anything else ignored
 // may be something a session wrote and means to come back to, a report or a local config, and no copy of
 // it exists. Add a name only with a reason, because whatever it names is deleted unread. A write under one of
-// these still counts as recent use (checkoutIdleSince).
+// these still counts as recent use (checkoutIdleSince). Suffix and path rules live in
+// checkoutIgnoredEntryIsDisposable: *.xcodeproj, *.tsbuildinfo, and src/runner-go/orbit.
 var checkoutBuildOutput = map[string]bool{
 	"dist":                 true,
+	"dist-bin":             true,
 	"build":                true,
 	".build":               true,
 	"target":               true,
@@ -4155,6 +4495,32 @@ var checkoutBuildOutput = map[string]bool{
 	".turbo":               true,
 	"coverage":             true,
 	"tsconfig.tsbuildinfo": true,
+	".swiftpm":             true,
+	"DerivedData":          true,
+	".kotlin":              true,
+	".gradle-user-home":    true,
+	"orbit-uploads":        true,
+	".DS_Store":            true,
+}
+
+// checkoutIgnoredEntryIsDisposable reports whether an ignored path is a rebuildable
+// dependency or build/cache output. Matching is by basename for the named lists,
+// by suffix for generated Xcode projects and TypeScript incremental state, and by
+// the repo-relative path of the runner's own `go build` binary. Unknown ignored
+// files (a local .env, notes.local, an untracked dump) stay off this list.
+func checkoutIgnoredEntryIsDisposable(entry string) bool {
+	rel := strings.TrimSuffix(filepath.ToSlash(strings.TrimSpace(entry)), "/")
+	if rel == "" {
+		return false
+	}
+	name := filepath.Base(rel)
+	if checkoutDependencyDirs[name] || checkoutBuildOutput[name] {
+		return true
+	}
+	if strings.HasSuffix(name, ".xcodeproj") || strings.HasSuffix(name, ".tsbuildinfo") {
+		return true
+	}
+	return rel == "src/runner-go/orbit"
 }
 
 // errKeepCheckout ends a walk of a checkout that has already said it stays.
@@ -4241,17 +4607,23 @@ func holdsRepository(dir string) bool {
 // not a remote has it: the branch and its commits stay in the repository when the checkout goes, and the
 // checkout comes back from the branch (restoreAbsentCheckout), a park checkpoint undone as on any resume.
 func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps bool) bool {
+	return checkoutHasNothingToLoseReason(path, branch, inDependencies, branchKeeps) == ""
+}
+
+// checkoutHasNothingToLoseReason is checkoutHasNothingToLose with the conservative reason an
+// on-demand reclaim reports. An empty reason means every existing safety check passed.
+func checkoutHasNothingToLoseReason(path, branch string, inDependencies, branchKeeps bool) string {
 	ctx, cancel := context.WithTimeout(context.Background(), checkoutProbeTimeout)
 	defer cancel()
 	gitDir, err := gitPathOut(gitCtx(ctx, path, "rev-parse", "--absolute-git-dir"))
 	if err != nil || gitDir == "" {
-		return false
+		return "not-a-worktree"
 	}
 	// Per-worktree state in that directory goes with the checkout: somebody's lock on it, and every
 	// half-done operation, some of which leave nothing for `git status` to report.
 	for _, name := range []string{"locked", "rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "sequencer"} {
 		if _, err := os.Lstat(filepath.Join(gitDir, name)); !errors.Is(err, os.ErrNotExist) {
-			return false
+			return "git-operation-in-flight"
 		}
 	}
 	// A resume checks out the session's branch (setupWorktree), and the control plane's Adopt settles a
@@ -4259,12 +4631,12 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 	// be lost, with what it would have told a person.
 	head, err := gitCtx(ctx, path, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil || head != branch {
-		return false
+		return "branch-mismatch"
 	}
 	// Without this a resume falls back on the merge-base with the shared checkout's HEAD, which is not
 	// the fork point of a branch forked from anything else (resolveBaseSha).
 	if _, err := gitCtx(ctx, path, "rev-parse", "--verify", "--quiet", baseRefName(filepath.Base(path))); err != nil {
-		return false
+		return "base-ref-missing"
 	}
 	// Any line but an ignored entry on the lists is something that exists nowhere else. A name git has to
 	// quote is off the lists too, and only keeps a checkout that could have gone. --untracked-files is
@@ -4276,19 +4648,22 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 	// directory holding nothing but ignored files by that directory's name, which may be one on the lists.
 	status, err := gitCtx(ctx, path, "status", "--porcelain", "--ignored=matching", "--untracked-files=normal")
 	if err != nil {
-		return false
+		return "status-unknown"
 	}
 	for _, line := range strings.Split(status, "\n") {
 		if line == "" {
 			continue
 		}
 		entry, ignored := strings.CutPrefix(line, "!! ")
-		name := filepath.Base(entry)
-		if !ignored || !(checkoutDependencyDirs[name] || checkoutBuildOutput[name]) {
-			return false
+		name := filepath.Base(strings.TrimSuffix(entry, "/"))
+		if !ignored {
+			return "dirty"
+		}
+		if !checkoutIgnoredEntryIsDisposable(entry) {
+			return "unregenerable-files"
 		}
 		if inDependencies && checkoutDependencyDirs[name] && holdsRepository(filepath.Join(path, entry)) {
-			return false
+			return "nested-repository"
 		}
 	}
 	// `git status` says nothing about a file marked assume-unchanged or skip-worktree, whatever has been
@@ -4297,7 +4672,7 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 	// -z, so that a name git would quote is looked for on disk as it is.
 	tracked, err := gitCtx(ctx, path, "ls-files", "-v", "-z")
 	if err != nil {
-		return false
+		return "index-unknown"
 	}
 	for _, line := range strings.Split(tracked, "\x00") {
 		if line == "" || line[0] == 'H' {
@@ -4306,7 +4681,7 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 		if name, ok := strings.CutPrefix(line, "S "); ok && checkoutAbsent(filepath.Join(path, name)) {
 			continue
 		}
-		return false
+		return "index-flags"
 	}
 	// With no remote this counts all of history, so a repository with nowhere to push to keeps them. With
 	// branchKeeps, the session's branch is one of the places that keep them.
@@ -4315,7 +4690,13 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 		kept = append(kept, "refs/heads/"+branch)
 	}
 	unpushed, err := gitCtx(ctx, path, kept...)
-	return err == nil && unpushed == "0"
+	if err != nil {
+		return "unpushed-unknown"
+	}
+	if unpushed != "0" {
+		return "unpushed"
+	}
+	return ""
 }
 
 // checkoutDriven reports whether anything of this session is at work in this process: a turn, a resident
@@ -4339,11 +4720,18 @@ func (p *sessionPool) checkoutDriven(id string) bool {
 	return state != nil && state.fenced
 }
 
+// restingSession is a session at rest whose checkout gcResumableCheckouts may judge.
+type restingSession struct {
+	branch string // the one its next message brings the checkout back on
+	ended  bool   // it is over, though not Completed: nobody is waiting on its checkout
+}
+
 // worktreesResumable asks the sweep's question and reads the other half of the answer: which of these
-// sessions are at rest and can be resumed on this runner, each with the branch it would come back on, as
-// opposed to removable, which no longer have a use for a checkout at all. A control plane too old to answer
-// leaves the field out, and nothing is resumable (see docs/runner-troubleshooting.md).
-func (t *Transport) worktreesResumable(ids []string) (map[string]string, error) {
+// sessions are at rest on this runner, each with the branch it would come back on, as opposed to removable, which no
+// longer have a use for a checkout at all. Those are the ones a message would resume, and the ones that are over,
+// whether or not one would. An ended session with no branch is left out: nothing could bring its checkout back. A
+// control plane too old to answer leaves the fields out, and nothing is resumable (see docs/runner-troubleshooting.md).
+func (t *Transport) worktreesResumable(ids []string) (map[string]restingSession, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -4351,16 +4739,23 @@ func (t *Transport) worktreesResumable(ids []string) (map[string]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	branches := make(map[string]string, len(r.Resumable))
+	resting := make(map[string]restingSession, len(r.Resumable))
 	for _, session := range r.Resumable {
-		branches[session.ID] = session.Branch
+		resting[session.ID] = restingSession{branch: session.Branch}
 	}
-	return branches, nil
+	for _, session := range r.Ended {
+		if session.Branch != "" {
+			resting[session.ID] = restingSession{branch: session.Branch, ended: true}
+		}
+	}
+	return resting, nil
 }
 
-// gcResumableCheckouts is the second half of a sweep. It reclaims the checkouts of sessions that can resume, oldest
-// first, while the disk is still under its floor after gcWorktrees or more than maxRetainedResumableCheckouts of them
-// are on disk, and stops once neither holds. A session comes back from one of these with a new checkout of its branch,
+// gcResumableCheckouts is the second half of a sweep. It reclaims the checkouts of sessions that can resume, those of
+// ended sessions first and the oldest first within each, while the disk is still under its floor after gcWorktrees or
+// more than maxRetainedResumableCheckouts of them are on disk, and stops once neither holds. Ended ones go first because
+// nobody is waiting on them, and by the same rule, because nobody marked them Completed: a message may still resume
+// one, and what only its checkout holds would be gone. A session comes back from one of these with a new checkout of its branch,
 // so what it loses is installed dependencies and build output, which a reinstall and a rebuild put back. Nothing that
 // exists nowhere else goes.
 //
@@ -4387,6 +4782,13 @@ func (t *Transport) worktreesResumable(ids []string) (map[string]string, error) 
 // under its floor, which says how long the wait that follows is (worktreeSweeper.sweepResumable). Over the cap alone
 // it never reports nothing found, so it waits for nothing: what it re-reads each sweep is the checkouts past the cap
 // that the rule kept.
+// checkoutHasNothingToLoseFn and checkoutIdleSinceFn are swappable in tests to assert that
+// gcResumableCheckouts never probes the next candidate once resumableSweepBudget is spent.
+var (
+	checkoutHasNothingToLoseFn = checkoutHasNothingToLose
+	checkoutIdleSinceFn        = checkoutIdleSince
+)
+
 func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPressure) (bool, worktreeGCPressure) {
 	pressure = pressure.again()
 	root := worktreesDir()
@@ -4400,7 +4802,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 			names = append(names, e.Name())
 		}
 	}
-	if !pressure.belowFloor() && len(names) <= maxRetainedResumableCheckouts {
+	if !pressure.belowGCWatermark() && len(names) <= maxRetainedResumableCheckouts {
 		return false, pressure
 	}
 	resumable, err := t.worktreesResumable(names)
@@ -4415,7 +4817,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 			resting++
 		}
 	}
-	if !pressure.belowFloor() && resting <= maxRetainedResumableCheckouts {
+	if !pressure.belowGCWatermark() && resting <= maxRetainedResumableCheckouts {
 		return false, pressure
 	}
 	occupied, err := occupiedCheckouts(root)
@@ -4424,21 +4826,36 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 		return false, pressure
 	}
 	type candidate struct {
-		name, branch string
-		active       time.Time
+		name    string
+		session restingSession
+		active  time.Time
 	}
 	var candidates []candidate
 	for _, name := range names {
-		if branch, canResume := resumable[name]; canResume && !occupied[name] {
-			candidates = append(candidates, candidate{name: name, branch: branch, active: checkoutLastActivity(filepath.Join(root, name))})
+		if session, ok := resumable[name]; ok && !occupied[name] {
+			candidates = append(candidates, candidate{name: name, session: session, active: checkoutLastActivity(filepath.Join(root, name))})
 		}
 	}
-	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].active.Before(candidates[j].active) })
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if a, b := candidates[i].session.ended, candidates[j].session.ended; a != b {
+			return a
+		}
+		return candidates[i].active.Before(candidates[j].active)
+	})
 	// spending is when the first checkout began that went, or that could not be judged or taken. It stays zero for
 	// as long as the rule has kept every one.
 	var spending time.Time
 	// look takes the checkout if the rule lets it go, holding it throughout (checkout_hold.go). stop is the budget spent.
 	look := func(i int, c candidate) (taken, stop bool) {
+		// Check the sweep budget before probing the next candidate so a slow git/walk probe is
+		// never started once the budget is already spent.
+		if !spending.IsZero() {
+			if elapsed := pool.clock.Now().Sub(spending); elapsed >= resumableSweepBudget {
+				logln(fmt.Sprintf("gc: stopping this sweep of resumable checkouts after %s, its budget is %s; the next sweep goes on with the oldest of the %d left",
+					elapsed.Round(time.Second), resumableSweepBudget, len(candidates)-i))
+				return false, true
+			}
+		}
 		release, ok := pool.holdCheckoutForSweep(c.name)
 		if !ok {
 			return false, false
@@ -4449,19 +4866,15 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 		}
 		// The first look, git's questions before the walk, which reads the whole checkout.
 		path := filepath.Join(root, c.name)
-		if !checkoutHasNothingToLose(path, c.branch, false, true) {
+		if !checkoutHasNothingToLoseFn(path, c.session.branch, false, true) {
 			return false, false
 		}
-		if _, idle := checkoutIdleSince(path, 0); !idle {
+		if _, idle := checkoutIdleSinceFn(path, 0); !idle {
 			return false, false
 		}
 		now := pool.clock.Now()
-		if !spending.IsZero() && now.Sub(spending) >= resumableSweepBudget {
-			logln(fmt.Sprintf("gc: stopping this sweep of resumable checkouts after %s, its budget is %s; the next sweep goes on with the oldest of the %d left",
-				now.Sub(spending).Round(time.Second), resumableSweepBudget, len(candidates)-i))
-			return false, true
-		}
 		taken, err := reclaimResumableCheckout(t, pool, root, c.name, pressure.storage, resumableReclaimReason(pressure))
+		release()
 		if (taken || err != nil) && spending.IsZero() {
 			spending = now
 		}
@@ -4476,7 +4889,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 			continue
 		}
 		resting--
-		if pressure = pressure.again(); !pressure.belowFloor() && resting <= maxRetainedResumableCheckouts {
+		if pressure = pressure.again(); !pressure.belowGCWatermark() && resting <= maxRetainedResumableCheckouts {
 			return false, pressure
 		}
 	}
@@ -4484,7 +4897,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 		return false, pressure
 	}
 	pressure = pressure.again()
-	return pressure.belowFloor(), pressure
+	return pressure.belowGCWatermark(), pressure
 }
 
 // resumableReclaimReason says why gcResumableCheckouts takes a checkout on this reading.
@@ -4494,6 +4907,8 @@ func resumableReclaimReason(p worktreeGCPressure) string {
 		return "under the storage budget's floor"
 	case p.belowFloor():
 		return "under the free-space floor"
+	case p.belowGCWatermark():
+		return "under the free-space high watermark"
 	default:
 		return fmt.Sprintf("over the cap of %d resting checkouts", maxRetainedResumableCheckouts)
 	}
@@ -4539,6 +4954,13 @@ func checkoutLastActivity(path string) time.Time {
 // Under a storage budget, storage counts the checkout's bytes once it is gone (checkoutStorage.removing); nil counts
 // nothing. reason is why it goes, for the log (resumableReclaimReason).
 func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string, storage *checkoutStorage, reason string) (bool, error) {
+	return reclaimResumableCheckoutWithBranchPolicy(t, pool, root, name, storage, reason, true)
+}
+
+// reclaimResumableCheckoutWithBranchPolicy applies the same fenced reclamation with the caller's
+// choice of whether the session branch alone preserves commits (scheduled GC), or a remote must
+// preserve them too (manual reclaim).
+func reclaimResumableCheckoutWithBranchPolicy(t *Transport, pool *sessionPool, root, name string, storage *checkoutStorage, reason string, branchKeeps bool) (bool, error) {
 	if pool.checkoutDriven(name) {
 		return false, nil
 	}
@@ -4552,10 +4974,11 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 		logln("gc: worktrees-removable query failed, keeping checkout", name+":", err)
 		return false, err
 	}
-	branch, canResume := answer[name]
-	if !canResume {
+	session, ok := answer[name]
+	if !ok {
 		return false, nil
 	}
+	branch := session.branch
 	occupied, err := occupiedCheckouts(root)
 	if err != nil {
 		return false, err
@@ -4565,7 +4988,7 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 	}
 	path := filepath.Join(root, name)
 	lastWrite, idle := checkoutIdleSince(path, 0)
-	if !idle || !checkoutHasNothingToLose(path, branch, true, true) {
+	if !idle || !checkoutHasNothingToLose(path, branch, true, branchKeeps) {
 		return false, nil
 	}
 	if _, err := git(path, "update-ref", absentRefName(name), "refs/heads/"+branch); err != nil {
@@ -4573,23 +4996,21 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 		return false, err
 	}
 	repo := gitCommonDir(path)
-	aside := filepath.Join(root, reclaimingCheckoutPrefix+name)
-	removal := storage.removing(path)
-	if err := moveCheckoutAside(path, aside); err != nil {
+	if _, err := vacateWorktreeForDeletion(path, worktreeDeleteOptions{
+		repoDir: repo,
+		storage: storage,
+	}); err != nil {
 		_, _ = git(path, "update-ref", "-d", absentRefName(name))
 		logln("gc: keeping checkout", name+": moving it aside failed:", err)
 		return false, err
 	}
-	if err := os.RemoveAll(aside); err != nil {
-		logln("gc: removing checkout", name, "failed, the next sweep tries again:", err)
-	} else {
-		removal.done()
+	endFence()
+	kind := "resumable"
+	if session.ended {
+		kind = "ended"
 	}
-	if repo != "" {
-		_, _ = git(repo, "worktree", "prune")
-	}
-	logln(fmt.Sprintf("gc: reclaimed checkout %s — resumable session, clean, its work on its branch, last written %s ago, no process or job in it; %s; its branch and base ref are kept",
-		name, humanDuration(time.Since(lastWrite)), reason))
+	logln(fmt.Sprintf("gc: reclaimed checkout %s — %s session, clean, its work on its branch, last written %s ago, no process or job in it; %s; its branch and base ref are kept",
+		name, kind, humanDuration(time.Since(lastWrite)), reason))
 	return true, nil
 }
 
@@ -4635,6 +5056,7 @@ func checkoutAbsent(path string) bool {
 // 2026-11-03 made 58 on one host, 67 GB of its disk, and on another undid the removal of 135 by hand.
 // The session's next claim makes it (restoreAbsentCheckout).
 func leaveCheckoutAbsent(job *ClaimedSession, repoRoot, wtPath, execDir, base string) string {
+	state := worktreeState(wtPath)
 	if base != "" {
 		_, _ = git(repoRoot, "update-ref", baseRefName(job.SessionID), base)
 	}
@@ -4643,13 +5065,18 @@ func leaveCheckoutAbsent(job *ClaimedSession, repoRoot, wtPath, execDir, base st
 	}
 	job.WT = &Worktree{Path: wtPath, Branch: job.Branch, BaseSha: base, RepoDir: repoRoot, Session: job.SessionID}
 	job.IsolationStatus = isoWorktree
-	logln(fmt.Sprintf("session %s — its checkout is not on disk and stays away until its next turn (branch %s)", job.SessionID, job.Branch))
+	if state == NonGitResidue {
+		logln(fmt.Sprintf("session %s — non-git residue at %s; its checkout stays away until its next turn (branch %s)", job.SessionID, wtPath, job.Branch))
+	} else {
+		logln(fmt.Sprintf("session %s — its checkout is not on disk and stays away until its next turn (branch %s)", job.SessionID, job.Branch))
+	}
 	return execDir
 }
 
-// absentCheckout is the checkout this session's supervisor stands on, when that is not on disk: nothing
-// at its path, or a directory there that is no checkout, which a hand removal stopped halfway leaves. An
-// engine woken in one of those works in a directory that holds none of the session's files. Nil otherwise.
+// absentCheckout is the checkout this session's supervisor stands on, when that is not a valid
+// worktree on disk: nothing at its path, or non-git residue there that a partial removal left
+// behind. An engine woken in one of those works in a directory that holds none of the session's
+// files. Nil otherwise.
 func (p *sessionPool) absentCheckout(id string) *Worktree {
 	p.mu.Lock()
 	var wt *Worktree
@@ -4657,7 +5084,7 @@ func (p *sessionPool) absentCheckout(id string) *Worktree {
 		wt = s.job.WT
 	}
 	p.mu.Unlock()
-	if wt == nil || !checkoutAbsent(filepath.Join(wt.Path, ".git")) {
+	if wt == nil || worktreeState(wt.Path) == ValidWorktree {
 		return nil
 	}
 	return wt
@@ -4697,6 +5124,13 @@ func restoreAbsentCheckout(pool *sessionPool, job *ClaimedSession) {
 	if branch == "" {
 		branch = wt.Branch
 	}
+	if worktreeState(wt.Path) == NonGitResidue {
+		if err := moveAsideNonGitResidue(job.SessionID, wt.Path, wt.RepoDir); err != nil {
+			refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("the session's checkout could not be restored from %s: %v", branch, err))
+			pool.refuseSupervisorCheckout(job.SessionID, job.SourceRefusal)
+			return
+		}
+	}
 	// Whatever took the checkout may have left git believing it is still there.
 	_, _ = git(wt.RepoDir, "worktree", "prune")
 	restoreBranchOfAbsentCheckout(wt.RepoDir, job.SessionID, branch)
@@ -4705,10 +5139,12 @@ func restoreAbsentCheckout(pool *sessionPool, job *ClaimedSession) {
 		if job.checkoutContext().Err() != nil {
 			return
 		}
-		refuseSourceWorktree(job, sourceRefusalWorktreeRequired, fmt.Sprintf("the session's checkout could not be restored from %s: %v", branch, err))
+		refuseSourceWorktree(job, sourceRefusalCheckoutFailed, fmt.Sprintf("the session's checkout could not be restored from %s: %v", branch, err))
 		pool.refuseSupervisorCheckout(job.SessionID, job.SourceRefusal)
 		return
 	}
+	job.SourceRefusal = nil
+	pool.refuseSupervisorCheckout(job.SessionID, nil)
 	job.CheckoutCreation = checkoutCreation(cloned)
 	pool.recordCheckoutCreation(job.SessionID, job.CheckoutCreation)
 	_, _ = git(wt.RepoDir, "update-ref", "-d", absentRefName(job.SessionID))
@@ -4725,7 +5161,7 @@ func absentCheckoutNotice(sessionID, workDir string) string {
 	if workDir != checkout && !strings.HasPrefix(workDir, checkout+string(filepath.Separator)) {
 		return ""
 	}
-	if !checkoutAbsent(workDir) {
+	if worktreeState(checkout) == ValidWorktree {
 		return ""
 	}
 	return fmt.Sprintf("this session's checkout is not on this machine (%s): the runner removes an idle session's checkout when the disk is short, and keeps its branch. "+

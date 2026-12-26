@@ -27,6 +27,7 @@ struct ShareSheet: View {
     /// A session's public link or its people changed: the list row's globe and two-person icon read them.
     var onAccessChange: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
 
     @State private var panel: SharePanel
     @State private var busy = false
@@ -61,8 +62,8 @@ struct ShareSheet: View {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 case .failed(let reason):
                     Section {
-                        Text(SharePanelCopy.couldNotLoad + " " + reason)
-                        Button(SharePanelCopy.retry) { Task { await load() } }
+                        Text(l10n.t(OrbitL10n.Settings.shareCouldNotLoad) + " " + reason)
+                        Button(l10n.t(OrbitL10n.Common.retry)) { Task { await load() } }
                     }
                 case .ready:
                     accessSection
@@ -80,18 +81,18 @@ struct ShareSheet: View {
             // A Mac form lays its rows out in columns unless told otherwise; grouped reads as the
             // phone's sections do (and is already the phone's default).
             .formStyle(.grouped)
-            .navigationTitle(panel.title)
+            .navigationTitle(panel.title(l10n: l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 #if os(iOS)
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(SharePanelCopy.done) { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                 }
                 #else
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(SharePanelCopy.done) { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                 }
                 #endif
             }
@@ -111,22 +112,22 @@ struct ShareSheet: View {
         Section {
             Picker(selection: Binding(get: { panel.access }, set: { choose($0) })) {
                 ForEach(SharePanel.Access.allCases) { access in
-                    Text(access.label).tag(access)
+                    Text(access.label(l10n: l10n)).tag(access)
                 }
             } label: {
-                Label(SharePanelCopy.access, systemImage: panel.access == .onlyYou ? "lock" : "globe")
+                Label(l10n.t(OrbitL10n.Settings.shareAccess), systemImage: panel.access == .onlyYou ? "lock" : "globe")
             }
             .disabled(busy)
             // On the picker that asks, so the panel opens against it rather than at the top of the
             // form.
-            .orbitConfirmation(SharePanelCopy.turnOffTitle, isPresented: $confirmingTurnOff) {
-                Button(SharePanelCopy.turnOff, role: .destructive) { Task { await turnOff() } }
-                Button(SharePanelCopy.cancel, role: .cancel) {}
+            .orbitConfirmation(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffTitle), isPresented: $confirmingTurnOff) {
+                Button(l10n.t(OrbitL10n.Settings.sharedLinksTurnOff), role: .destructive) { Task { await turnOff() } }
+                Button(l10n.t(OrbitL10n.Common.cancel), role: .cancel) {}
             } message: {
-                Text(SharePanelCopy.turnOffDetail)
+                Text(l10n.t(OrbitL10n.Settings.sharedLinksTurnOffDetail))
             }
         } footer: {
-            Text(panel.accessDetail)
+            Text(panel.accessDetail(l10n: l10n))
         }
     }
 
@@ -146,11 +147,11 @@ struct ShareSheet: View {
                     copied = false
                 }
             } label: {
-                Label(copied ? SharePanelCopy.copied : SharePanelCopy.copyLink,
+                Label(copied ? l10n.t(OrbitL10n.Settings.shareCopied) : l10n.t(OrbitL10n.Settings.sharedLinksCopyLinkTitle),
                       systemImage: copied ? "checkmark" : "link")
             }
             ShareLink(item: url) {
-                Label(SharePanelCopy.shareLink, systemImage: "square.and.arrow.up")
+                Label(l10n.t(OrbitL10n.Settings.sharedLinksShareLinkTitle), systemImage: "square.and.arrow.up")
             }
         }
     }
@@ -159,7 +160,7 @@ struct ShareSheet: View {
     /// on; a layer under Task pages sits indented beneath it and cannot be pressed while it is off.
     private var includesSection: some View {
         Section {
-            ForEach(panel.layers) { row in
+            ForEach(panel.layers(l10n: l10n)) { row in
                 Toggle(isOn: Binding(get: { row.isOn }, set: { on in toggle(row, on: on) })) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.name)
@@ -175,7 +176,7 @@ struct ShareSheet: View {
                 .disabled(!row.isEditable || busy)
             }
         } header: {
-            Text(SharePanelCopy.includes)
+            Text(l10n.t(OrbitL10n.Settings.shareIncludes))
         }
     }
 
@@ -184,25 +185,25 @@ struct ShareSheet: View {
     private var updatesSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 2) {
-                Text(SharePanelCopy.updates)
+                Text(l10n.t(OrbitL10n.Settings.shareUpdates))
                 HStack(spacing: 6) {
                     Circle().fill(Color.green).frame(width: 7, height: 7)
-                    Text(SharePanelCopy.live)
+                    Text(l10n.t(OrbitL10n.Settings.shareLiveLine))
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             }
-            Picker(SharePanelCopy.expires, selection: Binding(get: { panel.expirySelection },
-                                                             set: { chooseExpiry($0) })) {
-                ForEach(panel.expiryOptions) { option in
+            Picker(l10n.t(OrbitL10n.Settings.shareExpires), selection: Binding(get: { panel.expirySelection },
+                                                                              set: { chooseExpiry($0) })) {
+                ForEach(panel.expiryOptions(l10n: l10n)) { option in
                     Text(option.label).tag(option.value)
                 }
             }
             .disabled(busy)
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                if let hint = panel.expiryHint { Text(hint) }
-                if let views = panel.viewsLine(now: Date()) { Text(views) }
+                if let hint = panel.expiryHint(l10n: l10n) { Text(hint) }
+                if let views = panel.viewsLine(now: Date(), l10n: l10n) { Text(views) }
             }
         }
     }

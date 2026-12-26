@@ -8,6 +8,7 @@ import { CloseOutlined, DeleteOutlined, DownOutlined, EllipsisOutlined, FileOutl
 import { Button } from '../ui/Button';
 import { useConfirm } from '../ui/ConfirmDialog';
 import { Menu, type MenuItem } from '../ui/Menu';
+import { formatUiDate, formatUiNumber, type UiLanguage } from '@orbit/shared';
 import {
   deleteDriveGroup,
   driveEntryQuery,
@@ -24,35 +25,40 @@ import {
   type DriveEntry,
   type DriveTrashGroup,
 } from '../../lib/drive';
+import { englishTranslator, useLocale, type Translator } from '../../lib/locale';
 import { showToast } from '../../lib/toastStore';
 import { useToast } from '../../lib/toast';
 import { DriveWriterName } from './DriveWriterName';
 
 /** Said in the confirmation of a delete for good that ends a link (§9). */
-export const ENDS_A_SHARE_LINK = 'This ends a share link.';
+export const ENDS_A_SHARE_LINK = englishTranslator.t('drive.endsAShareLink');
 
 /** Where a group was deleted from, under the drive: "Orbit UI migration/old", or "Drive" for the top. */
-const whereOf = (path: string) => path.split('/').filter(Boolean).join('/') || 'Drive';
+const whereOf = (path: string, driveTitle: string) => path.split('/').filter(Boolean).join('/') || driveTitle;
 
 /** The same, whole: "Drive/Orbit UI migration/old", or "Drive". */
-const fullWhere = (path: string) => (whereOf(path) === 'Drive' ? 'Drive' : `Drive/${whereOf(path)}`);
+const fullWhere = (path: string, driveTitle: string) => {
+  const rel = path.split('/').filter(Boolean).join('/');
+  return rel ? `${driveTitle}/${rel}` : driveTitle;
+};
 
-const items = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
+const items = (n: number, t: Translator['t'], locale: UiLanguage) =>
+  t('drive.itemCount', { count: n, formatted: formatUiNumber(n, locale) });
 
 const dayKey = (at: Date) => `${at.getFullYear()}-${at.getMonth()}-${at.getDate()}`;
 
 /** Today, Yesterday, then the date: the day headings the list is under, as the Drive's Activity has them. */
-function dayLabel(iso: string, now = new Date()): string {
+function dayLabel(iso: string, t: Translator['t'], locale: UiLanguage, now = new Date()): string {
   const at = new Date(iso);
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  if (dayKey(at) === dayKey(now)) return 'Today';
-  if (dayKey(at) === dayKey(yesterday)) return 'Yesterday';
-  return at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  if (dayKey(at) === dayKey(now)) return t('drive.today');
+  if (dayKey(at) === dayKey(yesterday)) return t('drive.yesterday');
+  return formatUiDate(at, locale, { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 }
 
 /** The pane's fuller time: "Dec 2, 10:52". */
-const fullWhen = (iso: string) =>
-  new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const fullWhen = (iso: string, locale: UiLanguage) =>
+  formatUiDate(new Date(iso), locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 /** What the list shows of a group: its one item, or "N items" with its top items under a chevron. */
 const single = (group: DriveTrashGroup): DriveEntry | null => (group.items.length === 1 ? group.items[0] : null);
@@ -79,6 +85,8 @@ const driveLink = (folderId: string | null, fileId?: string) => {
  * version or a copy (choice c). Restore and ⋯ show on hover; a click picks a row and opens its facts in the details pane.
  */
 export function DriveTrash() {
+  const { t, resolved } = useLocale();
+  const driveTitle = t('drive.title');
   const rowRef = useRef<HTMLDivElement>(null);
   const mode = useSideFit(rowRef, { width: 336, keepMain: 360 });
   const phone = useIsMobile();
@@ -106,14 +114,14 @@ export function DriveTrash() {
   /** The toast after a restore: the name it came back under (a taken name gets a suffix), and the way to it. */
   const restored = async (group: DriveTrashGroup, entryId: string | undefined, asked: string | null, count: number) => {
     const entry = entryId ? await client.fetchQuery(driveEntryQuery(entryId)).catch(() => null) : null;
-    const where = fullWhere(group.folderPath);
+    const where = fullWhere(group.folderPath, driveTitle);
     showToast({
-      message: entry ? `Restored ${entry.name}` : `Restored ${items(count)}`,
-      subtitle: entry && asked && entry.name !== asked ? `${asked} was taken in ${where}` : `To ${where}`,
+      message: entry ? t('drive.restoredName', { name: entry.name }) : t('drive.restoredItems', { items: items(count, t, resolved) }),
+      subtitle: entry && asked && entry.name !== asked ? t('drive.restoredTakenIn', { name: asked, where }) : t('drive.restoredTo', { where }),
       tone: 'success',
       action: {
-        label: 'Show in Drive',
-        ariaLabel: `Show ${entry?.name ?? 'what was restored'} in Drive`,
+        label: t('drive.showInDrive'),
+        ariaLabel: t('drive.showInDriveAria', { name: entry?.name ?? t('drive.whatWasRestored') }),
         onClick: () => navigate(entry ? driveLink(entry.parentId, entry.kind === 'FILE' ? entry.id : undefined) : driveLink(group.folderId)),
       },
     });
@@ -127,7 +135,7 @@ export function DriveTrash() {
       const one = single(group);
       await restored(group, one ? one.id : undefined, one?.name ?? null, entryIds.length || group.itemCount);
     } catch (error) {
-      toast.error("Couldn't restore", messageOf(error));
+      toast.error(t('drive.failedRestore'), messageOf(error));
     }
   };
 
@@ -139,7 +147,7 @@ export function DriveTrash() {
       setPicked(null);
       await restored(group, item.id, item.name, 1);
     } catch (error) {
-      toast.error(`Couldn't restore ${item.name}`, messageOf(error));
+      toast.error(t('drive.failedRestoreName', { name: item.name }), messageOf(error));
     }
   };
 
@@ -149,37 +157,37 @@ export function DriveTrash() {
       await refresh();
       setPicked(null);
       showToast({
-        message: as === 'CURRENT' ? 'Restored as the current version' : 'Restored as a copy',
+        message: as === 'CURRENT' ? t('drive.restoredAsCurrent') : t('drive.restoredAsCopy'),
         subtitle: entry.name,
         tone: 'success',
         action: {
-          label: 'Show in Drive',
-          ariaLabel: `Show ${entry.name} in Drive`,
+          label: t('drive.showInDrive'),
+          ariaLabel: t('drive.showInDriveAria', { name: entry.name }),
           onClick: () => navigate(driveLink(entry.parentId, entry.id)),
         },
       });
     } catch (error) {
-      toast.error("Couldn't restore the version", messageOf(error));
+      toast.error(t('drive.failedRestoreVersion'), messageOf(error));
     }
   };
 
   const deleteForGood = (group: DriveTrashGroup) => {
     const endsLink = groupEndsALink(group, links.data ?? [], trashGroupOf);
     void confirm({
-      title: 'Delete for good?',
+      title: t('drive.deleteForGoodTitle'),
       description: (
         <div className="files-confirm-lines">
           <div>
             {group.version
-              ? `This earlier version of ${group.version.entry.name} is deleted for good.`
-              : `${items(group.itemCount)} from ${whereOf(group.folderPath)} are deleted for good.`}{' '}
-            This can't be undone.
+              ? t('drive.deleteVersionMessage', { name: group.version.entry.name })
+              : t('drive.deleteGroupMessage', { items: items(group.itemCount, t, resolved), folder: whereOf(group.folderPath, driveTitle) })}{' '}
+            {t('drive.cantBeUndone')}
           </div>
-          {endsLink && <div className="files-ends-link">{ENDS_A_SHARE_LINK}</div>}
+          {endsLink && <div className="files-ends-link">{t('drive.endsAShareLink')}</div>}
         </div>
       ),
-      confirmText: 'Delete for good',
-      cancelText: 'Cancel',
+      confirmText: t('drive.deleteForGood'),
+      cancelText: t('common.cancel'),
       danger: true,
       onConfirm: async () => {
         await deleteDriveGroup(group.id);
@@ -192,17 +200,17 @@ export function DriveTrash() {
   const empty = () => {
     const endsLink = groups.some((group) => groupEndsALink(group, links.data ?? [], trashGroupOf));
     void confirm({
-      title: 'Empty Trash?',
+      title: t('drive.emptyTrashTitle'),
       description: (
         <div className="files-confirm-lines">
           <div>
-            {items(total)} ({formatSize(bytes)}) are deleted for good. This can't be undone.
+            {t('drive.emptyTrashMessage', { items: items(total, t, resolved), size: formatSize(bytes) })}
           </div>
-          {endsLink && <div className="files-ends-link">{ENDS_A_SHARE_LINK}</div>}
+          {endsLink && <div className="files-ends-link">{t('drive.endsAShareLink')}</div>}
         </div>
       ),
-      confirmText: 'Empty Trash',
-      cancelText: 'Cancel',
+      confirmText: t('drive.emptyTrash'),
+      cancelText: t('common.cancel'),
       danger: true,
       onConfirm: async () => {
         await emptyDriveTrash();
@@ -218,24 +226,24 @@ export function DriveTrash() {
     return [
       {
         key: 'current',
-        label: 'Make it the current version',
+        label: t('drive.makeItCurrentVersion'),
         disabled: !live,
-        title: live ? "The file's current version goes to Trash" : 'The file itself is in Trash',
+        title: live ? t('drive.makeItCurrentHint') : t('drive.fileIsInTrashHint'),
         onSelect: () => void restoreVersion(group, 'CURRENT'),
       },
-      { key: 'copy', label: 'Restore as a copy', title: 'Next to the file, with a suffix', onSelect: () => void restoreVersion(group, 'COPY') },
+      { key: 'copy', label: t('drive.restoreAsCopy'), title: t('drive.restoreAsCopyHint'), onSelect: () => void restoreVersion(group, 'COPY') },
     ];
   };
 
   const rowMenu = (group: DriveTrashGroup, label: string) => (
     <Menu
       items={[
-        ...(group.version ? versionChoices(group) : [{ key: 'restore', label: 'Restore', onSelect: () => void restore(group) }]),
+        ...(group.version ? versionChoices(group) : [{ key: 'restore', label: t('drive.restore'), onSelect: () => void restore(group) }]),
         { type: 'separator', key: 'sep' },
-        { key: 'delete', label: 'Delete for good…', danger: true, onSelect: () => deleteForGood(group) },
+        { key: 'delete', label: t('drive.deleteForGoodEllipsis'), danger: true, onSelect: () => deleteForGood(group) },
       ]}
       trigger={
-        <button type="button" className="files-row-more" aria-label={`More for ${label}`}>
+        <button type="button" className="files-row-more" aria-label={t('drive.moreForAria', { name: label })}>
           <EllipsisOutlined />
         </button>
       }
@@ -247,19 +255,19 @@ export function DriveTrash() {
       <Menu
         items={versionChoices(group)}
         trigger={
-          <button type="button" className="files-trash-restore" aria-label={`Restore ${label}`}>
-            Restore
+          <button type="button" className="files-trash-restore" aria-label={t('drive.restoreNameAria', { name: label })}>
+            {t('drive.restore')}
           </button>
         }
       />
     ) : (
-      <button type="button" className="files-trash-restore" aria-label={`Restore ${label}`} onClick={() => void restore(group)}>
-        Restore
+      <button type="button" className="files-trash-restore" aria-label={t('drive.restoreNameAria', { name: label })} onClick={() => void restore(group)}>
+        {t('drive.restore')}
       </button>
     );
 
   /** The row's name and what kind of row it is. */
-  const nameOf = (group: DriveTrashGroup) => group.version?.entry.name ?? single(group)?.name ?? items(group.itemCount);
+  const nameOf = (group: DriveTrashGroup) => group.version?.entry.name ?? single(group)?.name ?? items(group.itemCount, t, resolved);
 
   const row = (group: DriveTrashGroup) => {
     const one = single(group);
@@ -291,7 +299,11 @@ export function DriveTrash() {
                   type="button"
                   className="files-trash-chevron"
                   aria-expanded={expanded}
-                  aria-label={`${expanded ? 'Hide' : 'Show'} the ${label} from ${whereOf(group.folderPath)}`}
+                  aria-label={
+                    expanded
+                      ? t('drive.trashHideItemsFromAria', { label, where: whereOf(group.folderPath, driveTitle) })
+                      : t('drive.trashShowItemsFromAria', { label, where: whereOf(group.folderPath, driveTitle) })
+                  }
                   onClick={(event) => {
                     event.stopPropagation();
                     toggle();
@@ -304,15 +316,15 @@ export function DriveTrash() {
               )}
               {folder ? <FolderFilled className="files-folder-icon" aria-hidden="true" /> : <FileOutlined className="files-file-icon" aria-hidden="true" />}
               <span className="files-name">{label}</span>
-              {group.version && <span className="files-trash-tag is-version">Earlier version</span>}
-              {folder && inside(group) > 0 && <span className="files-trash-tag">{items(inside(group))}</span>}
+              {group.version && <span className="files-trash-tag is-version">{t('drive.earlierVersionTag')}</span>}
+              {folder && inside(group) > 0 && <span className="files-trash-tag">{items(inside(group), t, resolved)}</span>}
             </span>
             <span className="files-trash-sub">
-              {[group.version && 'Earlier version', whereOf(group.folderPath), formatSize(size)].filter(Boolean).join(' · ')}
+              {[group.version && t('drive.earlierVersionTag'), whereOf(group.folderPath, driveTitle), formatSize(size)].filter(Boolean).join(' · ')}
             </span>
           </td>
-          <td className="files-trash-where" title={fullWhere(group.folderPath)}>
-            <bdi>{whereOf(group.folderPath)}</bdi>
+          <td className="files-trash-where" title={fullWhere(group.folderPath, driveTitle)}>
+            <bdi>{whereOf(group.folderPath, driveTitle)}</bdi>
           </td>
           {!pickedGroup && (
             <td className="files-col-writer">
@@ -321,7 +333,7 @@ export function DriveTrash() {
           )}
           <td className="files-col-size">{formatSize(size)}</td>
           <td className="files-trash-last" onClick={(event) => event.stopPropagation()}>
-            <span className="files-trash-when">{formatWhen(group.createdAt)}</span>
+            <span className="files-trash-when">{formatWhen(group.createdAt, new Date(), t, resolved)}</span>
             <span className="files-trash-acts">
               {restoreButton(group, label)}
               {rowMenu(group, label)}
@@ -354,8 +366,8 @@ export function DriveTrash() {
                 <td className="files-col-size">{item.kind === 'FILE' ? formatSize(item.sizeBytes) : ''}</td>
                 <td className="files-trash-last" onClick={(event) => event.stopPropagation()}>
                   <span className="files-trash-acts">
-                    <button type="button" className="files-trash-restore" aria-label={`Restore ${item.name}`} onClick={() => void restoreOne(group, item)}>
-                      Restore
+                    <button type="button" className="files-trash-restore" aria-label={t('drive.restoreNameAria', { name: item.name })} onClick={() => void restoreOne(group, item)}>
+                      {t('drive.restore')}
                     </button>
                   </span>
                 </td>
@@ -365,18 +377,18 @@ export function DriveTrash() {
         {/* The list carries a group's first 20 top items; the row's Restore still brings back every one. */}
         {expanded && group.items.length >= 20 && (
           <tr className="files-trash-child files-trash-more">
-            <td colSpan={columns}>Only the first {group.items.length} are listed. Restore on the row above brings back all {items(group.itemCount)}.</td>
+            <td colSpan={columns}>{t('drive.trashMoreItemsNote', { listed: String(group.items.length), items: items(group.itemCount, t, resolved) })}</td>
           </tr>
         )}
       </Fragment>
     );
   };
 
-  const lede = <p className="files-trash-lede">Only you see Trash; agents can't. It counts toward Storage until you empty it.</p>;
+  const lede = <p className="files-trash-lede">{t('drive.trashLede')}</p>;
 
   const days: { key: string; label: string; groups: DriveTrashGroup[] }[] = [];
   for (const group of groups) {
-    const label = dayLabel(group.createdAt);
+    const label = dayLabel(group.createdAt, t, resolved);
     const day = days.at(-1);
     if (day?.label === label) day.groups.push(group);
     else days.push({ key: `${label}-${group.id}`, label, groups: [group] });
@@ -388,32 +400,32 @@ export function DriveTrash() {
       <header className="files-head">
         <h1>
           <Link to="/settings/storage" className="files-title-parent">
-            Storage
+            {t('drive.storage')}
           </Link>
           <span className="files-title-sep"> / </span>
-          Trash{' '}
+          {t('drive.trash')}{' '}
           {groups.length > 0 && (
             <span className="files-trash-count">
-              {items(total)} · {formatSize(bytes)}
+              {items(total, t, resolved)} · {formatSize(bytes)}
             </span>
           )}
         </h1>
         <div className="files-head-actions">
           <Button variant="text" icon={<DeleteOutlined />} disabled={groups.length === 0} onClick={empty}>
-            Empty Trash…
+            {t('drive.emptyTrashEllipsis')}
           </Button>
         </div>
       </header>
       {trash.isError && (
         <div className="files-empty" role="alert">
-          Couldn't read Trash: {messageOf(trash.error)}
+          {t('drive.failedReadTrashReason', { reason: messageOf(trash.error) })}
         </div>
       )}
       {trash.data && groups.length === 0 && (
         <div className="files-trash-empty">
           <DeleteOutlined className="files-trash-empty-icon" aria-hidden="true" />
-          <div className="files-trash-empty-title">Trash is empty</div>
-          <div>Deleted and overwritten Drive files land here.</div>
+          <div className="files-trash-empty-title">{t('drive.trashEmpty')}</div>
+          <div>{t('drive.trashEmptySub')}</div>
         </div>
       )}
       {groups.length > 0 && (
@@ -430,11 +442,11 @@ export function DriveTrash() {
               </colgroup>
               <thead>
                 <tr>
-                  <th className="files-col-name">Name</th>
-                  <th className="files-trash-where">Was in</th>
-                  {!pickedGroup && <th className="files-col-writer">By</th>}
-                  <th className="files-col-size">Size</th>
-                  <th className="files-trash-last">Deleted</th>
+                  <th className="files-col-name">{t('drive.colName')}</th>
+                  <th className="files-trash-where">{t('drive.colWasIn')}</th>
+                  {!pickedGroup && <th className="files-col-writer">{t('drive.colBy')}</th>}
+                  <th className="files-col-size">{t('drive.colSize')}</th>
+                  <th className="files-trash-last">{t('drive.colDeleted')}</th>
                 </tr>
               </thead>
               {days.map((day) => (
@@ -486,22 +498,24 @@ function TrashPane({
   restoreVersion: (as: 'CURRENT' | 'COPY') => void;
   deleteForGood: () => void;
 }) {
+  const { t, resolved } = useLocale();
+  const driveTitle = t('drive.title');
   const version = group.version;
   const one = item ?? single(group);
-  const name = version?.entry.name ?? one?.name ?? items(group.itemCount);
+  const name = version?.entry.name ?? one?.name ?? items(group.itemCount, t, resolved);
   const kind = version
-    ? `Earlier version · ${formatSize(version.sizeBytes)}`
+    ? `${t('drive.earlierVersionTag')} · ${formatSize(version.sizeBytes)}`
     : item
-      ? item.kind === 'FOLDER' ? 'Folder' : formatSize(item.sizeBytes)
+      ? item.kind === 'FOLDER' ? t('drive.folder') : formatSize(item.sizeBytes)
       : one?.kind === 'FOLDER'
-        ? `Folder · ${items(inside(group))} · ${formatSize(group.sizeBytes)}`
+        ? `${t('drive.folder')} · ${items(inside(group), t, resolved)} · ${formatSize(group.sizeBytes)}`
         : one
           ? formatSize(group.sizeBytes)
-          : `${items(group.itemCount)} · ${formatSize(group.sizeBytes)}`;
+          : `${items(group.itemCount, t, resolved)} · ${formatSize(group.sizeBytes)}`;
   const live = version ? !version.entry.trashedAt : true;
   return (
-    <SidePanel mode={mode} className="files-pane files-trash-pane" onClose={onClose} label={`${name} details`}>
-      <button type="button" className="files-trash-pane-close" aria-label="Close details" onClick={onClose}>
+    <SidePanel mode={mode} className="files-pane files-trash-pane" onClose={onClose} label={t('drive.trashPaneDetailsAria', { name })}>
+      <button type="button" className="files-trash-pane-close" aria-label={t('drive.trashPaneCloseAria')} onClick={onClose}>
         <CloseOutlined />
       </button>
       <h2 className="files-pane-name">{name}</h2>
@@ -510,45 +524,45 @@ function TrashPane({
         {version ? (
           <>
             <Button variant="primary" size="small" disabled={!live} onClick={() => restoreVersion('CURRENT')}>
-              Make it current
+              {t('drive.makeItCurrent')}
             </Button>
             <Button size="small" onClick={() => restoreVersion('COPY')}>
-              Restore as a copy
+              {t('drive.restoreAsCopy')}
             </Button>
           </>
         ) : (
           <Button variant="primary" size="small" onClick={restore}>
-            {one || item ? 'Restore' : 'Restore all'}
+            {one || item ? t('drive.restore') : t('drive.restoreAll')}
           </Button>
         )}
       </div>
       <dl className="files-pane-facts">
-        <dt>Was in</dt>
-        <dd className="files-pane-path">{fullWhere(group.folderPath)}</dd>
+        <dt>{t('drive.colWasIn')}</dt>
+        <dd className="files-pane-path">{fullWhere(group.folderPath, driveTitle)}</dd>
         {version ? (
           <>
-            <dt>Written</dt>
+            <dt>{t('drive.trashPaneWritten')}</dt>
             <dd>
-              {fullWhen(version.createdAt)} by <DriveWriterName writer={version.writer} />
+              {t('drive.trashPaneAtBy', { when: fullWhen(version.createdAt, resolved) })}<DriveWriterName writer={version.writer} />
             </dd>
-            <dt>Replaced</dt>
+            <dt>{t('drive.trashPaneReplaced')}</dt>
             <dd>
-              {fullWhen(group.createdAt)} by <DriveWriterName writer={group.actor} />
+              {t('drive.trashPaneAtBy', { when: fullWhen(group.createdAt, resolved) })}<DriveWriterName writer={group.actor} />
             </dd>
-            <dt>The file now</dt>
-            <dd>{live ? `${formatSize(version.entry.sizeBytes)}, still in ${whereOf(group.folderPath)}` : 'In Trash too'}</dd>
+            <dt>{t('drive.trashPaneFileNow')}</dt>
+            <dd>{live ? t('drive.trashPaneStillIn', { size: formatSize(version.entry.sizeBytes), where: whereOf(group.folderPath, driveTitle) }) : t('drive.trashPaneInTrashToo')}</dd>
           </>
         ) : (
           <>
-            <dt>Deleted</dt>
+            <dt>{t('drive.colDeleted')}</dt>
             <dd>
-              {fullWhen(group.createdAt)} by <DriveWriterName writer={group.actor} />
+              {t('drive.trashPaneAtBy', { when: fullWhen(group.createdAt, resolved) })}<DriveWriterName writer={group.actor} />
             </dd>
           </>
         )}
       </dl>
       <button type="button" className="files-trash-pane-delete" onClick={deleteForGood}>
-        {item ? `Delete all ${items(group.itemCount)} for good…` : 'Delete for good…'}
+        {item ? t('drive.deleteAllForGoodEllipsis', { items: items(group.itemCount, t, resolved) }) : t('drive.deleteForGoodEllipsis')}
       </button>
     </SidePanel>
   );

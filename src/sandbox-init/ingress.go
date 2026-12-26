@@ -170,6 +170,39 @@ func ingressClientTLS(edgePriv ed25519.PrivateKey, podPub ed25519.PublicKey) (*t
 	}, errIngressPeer)
 }
 
+// hasEdgeKey reports whether an Ed25519 edge public key has already been pinned.
+func (f *ingressForwarder) hasEdgeKey() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.edgePub) == ed25519.PublicKeySize
+}
+
+// allowPort allow-lists port for the TCP 7421 forwarder without requiring an edge key yet.
+// The listener itself opens only once expose pins an Ed25519 edge public key.
+func (f *ingressForwarder) allowPort(port int) error {
+	if f.allowAccept != nil {
+		if err := f.allowAccept(); err != nil {
+			return err
+		}
+	}
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("invalid port %d: must be 1..65535", port)
+	}
+	if port == ingressPort {
+		return fmt.Errorf("port %d is reserved for the ingress forwarder", ingressPort)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return errors.New("the sandbox is stopping")
+	}
+	if f.ln != nil && port == f.listenPort {
+		return fmt.Errorf("port %d is reserved for the ingress forwarder", f.listenPort)
+	}
+	f.allowed[port] = true
+	return nil
+}
+
 // expose allow-lists port and ensures the per-run keypair and TCP 7421 mTLS listener are active.
 // It refuses before proveEgress succeeds (via allowAccept).
 func (f *ingressForwarder) expose(port int, edgeKeyRaw string) (*exposeResult, error) {

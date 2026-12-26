@@ -53,7 +53,12 @@ final class ExceptionCardsTests: XCTestCase {
 
     /// One `const NAME = '…';` declaration, by name — the same read `OwnerItemCardsTests` makes of
     /// the question card's exports.
+    ///
+    /// The browser declares its copy as catalog keys now — `const NAME = englishT('projects.key');`
+    /// — so such a declaration reads as the English the shared catalog gives that key, which is what
+    /// this client's default `OrbitL10n(.en)` draws too. A literal declaration still reads as itself.
     private func declaration(_ source: String, _ name: String) throws -> String {
+        if let key = try declaredKey(source, name) { return OrbitL10n(.en).t(key) }
         let pattern = "const \(name) =\\s*['\"](.+?)['\"];"
         let re = try NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators])
         guard let match = re.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
@@ -61,6 +66,46 @@ final class ExceptionCardsTests: XCTestCase {
             throw ParityError.notInWeb(name)
         }
         return String(source[range])
+    }
+
+    /// The catalog key a `const NAME = englishT('ns.key');` declaration names, or nil when the
+    /// declaration is not one.
+    private func declaredKey(_ source: String, _ name: String) throws -> String? {
+        let pattern = "const \(name) =\\s*englishT\\('([a-z]+\\.[A-Za-z0-9]+)'\\);"
+        let re = try NSRegularExpression(pattern: pattern)
+        guard let match = re.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
+              let range = Range(match.range(at: 1), in: source) else { return nil }
+        return String(source[range])
+    }
+
+    /// A key table, from its opening line to its closing brace.
+    private func table(_ source: String, _ opener: String) throws -> String {
+        guard let start = source.range(of: opener),
+              let end = source.range(of: "\n}", range: start.upperBound..<source.endIndex) else {
+            throw ParityError.notInWeb(opener)
+        }
+        return String(source[start.lowerBound..<end.upperBound])
+    }
+
+    /// One entry of a key table (`ACTION_LABEL`, `ACTION_CONSEQUENCE_KEYS`): `NAME: 'ns.key'`, read as
+    /// the English the catalog gives that key.
+    private func tableEntry(_ source: String, _ name: String) throws -> String {
+        let pattern = "\\b\(name): '([a-z]+\\.[A-Za-z0-9]+)'"
+        let re = try NSRegularExpression(pattern: pattern)
+        guard let match = re.firstMatch(in: source, range: NSRange(source.startIndex..., in: source)),
+              let range = Range(match.range(at: 1), in: source) else {
+            throw ParityError.notInWeb("\(name): '<key>'")
+        }
+        return OrbitL10n(.en).t(String(source[range]))
+    }
+
+    /// The browser draws `key` (it names it in a `t(…)` call or a key table), and the English this
+    /// client draws for it is the catalog's: the key, rendered in English with `params`.
+    @discardableResult
+    private func webKey(_ source: String, _ key: String,
+                        _ params: [String: OrbitL10n.Argument] = [:]) throws -> String {
+        try require(source, "'\(key)'")
+        return OrbitL10n(.en).t(key, params)
     }
 
     @discardableResult
@@ -150,7 +195,7 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.provenanceTitle, try declaration(web, "FROM_ORBIT_TITLE"))
         // The press is a key in `ACTION_LABEL`, not an exported const — read as the browser writes
         // it, and asserted against what this client draws.
-        try require(web, "RESUME: '\(ExceptionCards.resume)'")
+        XCTAssertEqual(ExceptionCards.resume, try tableEntry(web, "RESUME"))
     }
 
     /// A settled card, a chat that cannot be had, and Cancel task, in the browser's words.
@@ -162,20 +207,31 @@ final class ExceptionCardsTests: XCTestCase {
                               ("CANCEL_TASK_MODAL_BODY", ExceptionCards.cancelTaskBody)] {
             XCTAssertEqual(words, try declaration(web, name))
         }
-        for words in [ExceptionCards.taskNotCancelled, ExceptionCards.seeTheNewItem, "Handled by the coordinator · ",
-                      "Superseded after the coordinator’s rerun · ", "closed by the coordinator, with its reason",
-                      "failed again — a new item took its place", "the rerun of the landing landed"] {
-            try require(web, words)
+        let swift = try String(contentsOf: try repoRoot().appendingPathComponent(
+            "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift"), encoding: .utf8)
+        for key in ["projectTaskNotCancelled", "projectSeeNewItem", "projectSettledHandled",
+                    "projectSettledSuperseded", "projectOutcomeClosed", "projectOutcomeFailedAgain",
+                    "projectOutcomeLanded", "projectItemConflict", "projectItemChecksFailed",
+                    "projectItemIntegrationError", "projectItemTaskFailed"] {
+            try require(web, "'projects.\(key)'")
+            XCTAssertTrue(swift.contains("P.\(key)"), "OwnerItemCards.swift is missing P.\(key)")
         }
-        for kind in [ProjectOpenItemKind.integrationConflict, .integrationCheckFailed, .integrationError, .taskFailed] {
-            try require(web, "\(kind.rawValue): '\(ExceptionCards.settledHeading(row { $0.kind = kind }))'")
-        }
+        XCTAssertEqual(ExceptionCards.taskNotCancelled, OrbitL10n(.en).t(OrbitL10n.Projects.projectTaskNotCancelled))
+        XCTAssertEqual(ExceptionCards.seeTheNewItem, OrbitL10n(.en).t(OrbitL10n.Projects.projectSeeNewItem))
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertNotEqual(ExceptionCards.Words(zh).taskNotCancelled, ExceptionCards.taskNotCancelled)
+        XCTAssertNotEqual(ExceptionCards.Words(zh).seeTheNewItem, ExceptionCards.seeTheNewItem)
         let chat = try String(contentsOf: try repoRoot().appendingPathComponent("src/web/src/lib/coordinatorChat.ts"),
                               encoding: .utf8)
-        for refusal in ["NO_COORDINATOR", "COORDINATOR_UNAVAILABLE", "SUPERSEDED"] {
+        for (refusal, key) in [("NO_COORDINATOR", "projectChatNoCoordinator"),
+                               ("COORDINATOR_UNAVAILABLE", "projectChatUnavailable"),
+                               ("SUPERSEDED", "projectChatSuperseded")] {
             let item = ProjectOpenItemRow(itemId: "i", kind: .taskFailed, title: "T", waitingSince: "",
                                           chat: .init(refusal: refusal))
-            XCTAssertTrue(chat.contains(try XCTUnwrap(ExceptionCards.chatRefusal(item))), refusal)
+            XCTAssertTrue(chat.contains("'projects.\(key)'"), refusal)
+            XCTAssertEqual(ExceptionCards.chatRefusal(item), OrbitL10n(.en).t("projects.\(key)"), refusal)
+            XCTAssertEqual(ExceptionCards.chatRefusal(item, l10n: zh), zh.t("projects.\(key)"), refusal)
+            XCTAssertNotEqual(ExceptionCards.chatRefusal(item, l10n: zh), ExceptionCards.chatRefusal(item), refusal)
         }
     }
 
@@ -310,7 +366,7 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.ownerLine(row { $0.waitingSince = "2026-09-21T11:45:00Z" },
                                                now: now), "Owner: you · waiting 15m")
         // The browser's own template, so the line cannot be reworded here alone.
-        try require(try webSource(), "`\(ExceptionCards.ownerPrefix) · ${waited}`")
+        try require(try webSource(), "t('projects.projectOwnerYou', { waited })")
     }
 
     // MARK: what the card offers
@@ -585,29 +641,52 @@ final class ExceptionCardsTests: XCTestCase {
     /// is the browser's, taken from mock 5 through `ItemFactRows`.
     private func requireTheBrowsersWords() throws {
         let web = try webSource()
-        for label in ["Task", "Into", "After a fix", "Check", "Branch", "How", "Retries", "Error"] {
-            try require(web, "label=\"\(label)\"")
+        // The browser draws each of them as a catalog key now; this client draws the key's English.
+        let labels: [(String, String)] = [
+            ("projects.projectFactTask", ExceptionCards.taskLabel),
+            ("projects.projectFactInto", ExceptionCards.intoLabel),
+            ("projects.projectFactAfterFix", ExceptionCards.afterAFixLabel),
+            ("projects.projectFactCheck", ExceptionCards.checkLabel),
+            ("projects.projectFactBranch", ExceptionCards.branchLabel),
+            ("projects.projectFactHow", ExceptionCards.howLabel),
+            ("projects.projectFactRetries", ExceptionCards.retriesLabel),
+            ("projects.projectFactError", ExceptionCards.errorLabel),
+        ]
+        for (key, label) in labels {
+            try require(web, "label={t('\(key)')}")
+            XCTAssertEqual(OrbitL10n(.en).t(key), label, key)
         }
         // Files counts its paths once they fold (`Files (9)`), so the browser spells the bare label
-        // inside that choice rather than as `label="Files"`.
-        try require(web, "`Files (${facts.files.length})` : 'Files'}")
-        try require(web, "' · nothing landed'")
-        try require(web, ExceptionCards.afterAFix)
-        try require(web, ExceptionCards.branchUnchanged)
-        try require(web, " after ${checkDuration(check.durationMs)}")
-        try require(web, "return check.timedOut ? 'timed out' : 'no exit code'")
-        try require(web, "'the acceptance command exited'")
-        try require(web, "'a turn of the run failed'")
-        try require(web, "'the runner finished the run as failed'")
-        try require(web, "'the run stopped on an API or sign-in error and was reaped'")
-        try require(web, "'its runner went offline and the attempt was taken back'")
-        try require(web, "'its runtime never started and the attempt was taken back'")
-        try require(web, "'somebody filed it as failed'")
-        try require(web, "?? 'the task failed'")
-        try require(web, "`attempt ${failure.attempt} of ${failure.limit} in this chain`")
-        try require(web, "`exit ${check.exitCode}`")
-        try require(web, "`Show ${hidden} more lines`")
-        try require(web, "'Show less'")
+        // inside that choice rather than as its own row label.
+        try require(web, "t('projects.projectFactFilesCount', { count: String(facts.files.length) }) : t('projects.projectFactFiles')")
+        XCTAssertEqual(try webKey(web, "projects.projectFactFiles"), ExceptionCards.filesLabel)
+        try require(web, "` · ${t('projects.projectFactNothingLanded')}`")
+        XCTAssertEqual(try " · " + webKey(web, "projects.projectFactNothingLanded"), ExceptionCards.nothingLanded)
+        XCTAssertEqual(try webKey(web, "projects.projectFactAfterFixBody"), ExceptionCards.afterAFix)
+        XCTAssertEqual(try webKey(web, "projects.projectBranchUnchanged"), ExceptionCards.branchUnchanged)
+        try require(web, "t('projects.projectFactAfter', { span: spanWords(checkDuration(check.durationMs), t) })")
+        XCTAssertEqual(try webKey(web, "projects.projectFactAfter", ["span": "48s"]), "after 48s")
+        try require(web, "return check.timedOut ? t('projects.projectCheckTimedOut') : t('projects.projectCheckNoExit')")
+        XCTAssertEqual(try webKey(web, "projects.projectCheckTimedOut"), "timed out")
+        XCTAssertEqual(try webKey(web, "projects.projectCheckNoExit"), "no exit code")
+        let how: [(String, String)] = [
+            ("projects.projectFailedAcceptance", "the acceptance command exited"),
+            ("projects.projectFailedTurn", "a turn of the run failed"),
+            ("projects.projectFailedFinalized", "the runner finished the run as failed"),
+            ("projects.projectFailedReaped", "the run stopped on an API or sign-in error and was reaped"),
+            ("projects.projectFailedOffline", "its runner went offline and the attempt was taken back"),
+            ("projects.projectFailedRuntime", "its runtime never started and the attempt was taken back"),
+            ("projects.projectFailedCheckout", "its checkout was not ready in time, so the engine never started and the attempt was taken back"),
+            ("projects.projectFailedReported", "somebody filed it as failed"),
+            ("projects.projectFailedDefault", "the task failed"),
+        ]
+        for (key, english) in how { XCTAssertEqual(try webKey(web, key), english) }
+        try require(web, "?? t('projects.projectFailedDefault')")
+        XCTAssertEqual(try webKey(web, "projects.projectChainAttempt", ["attempt": "2", "limit": "3"]),
+                       "attempt 2 of 3 in this chain")
+        XCTAssertEqual(try webKey(web, "projects.projectCheckExit", ["code": "1"]), "exit 1")
+        XCTAssertEqual(try webKey(web, "projects.projectShowMoreLines", ["count": "3"]), "Show 3 more lines")
+        XCTAssertEqual(try webKey(web, "common.showLess"), ExceptionCards.CheckTail.less)
         try require(web, "const CHECK_TAIL_LINES = \(ExceptionCards.CheckTail.foldedLines)")
     }
 
@@ -658,7 +737,7 @@ final class ExceptionCardsTests: XCTestCase {
 
         // The words the two cards share, and the mock's own shape for them.
         let web = try webSource()
-        try require(web, "OPEN_TASK_SESSION: '\(ExceptionCards.openTaskSession)'")
+        XCTAssertEqual(ExceptionCards.openTaskSession, try tableEntry(web, "OPEN_TASK_SESSION"))
         try require(web, "const LEADING_ACTIONS: ReadonlySet<OpenItemAction> = new Set<OpenItemAction>([")
         for action in ["OPEN_TASK_SESSION", "RETRY"] {
             try require(web, "'\(action)',")
@@ -696,7 +775,9 @@ final class ExceptionCardsTests: XCTestCase {
         XCTAssertEqual(ExceptionCards.handledByLine(fixed),
                        "The coordinator is fixing this in Fix the branch. · "
                        + "The coordinator is fixing this in Re-check later.")
-        try require(web, "The coordinator is fixing this in ${task.title}.")
+        try require(web, "t('projects.projectCoordinatorFixing', { title: task.title })")
+        XCTAssertEqual(try webKey(web, "projects.projectCoordinatorFixing", ["title": "Fix the branch"]),
+                       "The coordinator is fixing this in Fix the branch.")
     }
 
     /// A live repair task (board card-ui-polish ①): any `handledBy` entry not DONE or CANCELLED —
@@ -755,6 +836,9 @@ final class ExceptionCardsTests: XCTestCase {
     /// so neither end can reword a door alone.
     func testEveryDoorWearsItsLabelAndItsConsequence() throws {
         let web = try webSource()
+        // Two key tables, each read on its own: an action's label and its consequence share a name.
+        let labels = try table(web, "export const ACTION_LABEL = {")
+        let consequences = try table(web, "const ACTION_CONSEQUENCE_KEYS = {")
         for (action, key) in [(ProjectOpenItemAction.review, "REVIEW"),
                               (.answer, "ANSWER"), (.resume, "RESUME"),
                               (.openCoordinator, "OPEN_COORDINATOR"),
@@ -767,8 +851,8 @@ final class ExceptionCardsTests: XCTestCase {
             // `testARunAgainOnAFailedTaskIsSaidSo`).
             let sample = action == .retry ? row { $0.kind = .integrationError } : row()
             let label = try XCTUnwrap(ExceptionCards.actionLabel(sample, action), "\(key) has a label")
-            try require(web, "\(key): '\(label)'")
-            try require(web, "\(key): '\(ExceptionCards.actionConsequence(sample, action))'")
+            XCTAssertEqual(label, try tableEntry(labels, key))
+            XCTAssertEqual(ExceptionCards.actionConsequence(sample, action), try tableEntry(consequences, key))
         }
         // A door the browser's map has no label for is not drawn at all — and an action this build
         // has never heard of is not a door.
@@ -924,11 +1008,14 @@ final class ExceptionCardsTests: XCTestCase {
                        try declaration(web, "MARK_HANDLED_MODAL_TITLE"))
         XCTAssertEqual(ExceptionCards.markHandledBody,
                        try declaration(web, "MARK_HANDLED_MODAL_BODY"))
-        try require(web, "Why is it no longer open?")
-        try require(web, "headline=\"The item was not closed\"")
+        try require(web, "{t('projects.projectWhyNoLongerOpen')}")
+        XCTAssertEqual(try webKey(web, "projects.projectWhyNoLongerOpen"), ExceptionCards.markHandledReason)
+        try require(web, "headline={t('projects.projectItemNotClosed')}")
+        XCTAssertEqual(try webKey(web, "projects.projectItemNotClosed"), "The item was not closed")
         // It is a door of the map like any other, with the same one line under it saying what it
         // ends — the line the card draws from the model, not from a constant in the view.
-        try require(web, "MARK_HANDLED: '\(ExceptionCards.markHandledConsequence)'")
+        XCTAssertEqual(ExceptionCards.markHandledConsequence,
+                       try tableEntry(try table(web, "const ACTION_CONSEQUENCE_KEYS = {"), "MARK_HANDLED"))
         // The door and its receipt, as the wire serves them.
         let resolved = try JSONDecoder().decode(OpenItemResolved.self, from: Data("""
         {"itemId":"01a0bb0b","state":"RESOLVED","resolution":"HANDLED"}
@@ -1006,5 +1093,182 @@ final class ExceptionCardsTests: XCTestCase {
             {"itemId":"i","kind":"LANDING_LEASE_EXPIRED","title":"t","waitingSince":"2026-09-19T19:01:41.497Z"}
             """.utf8))
         XCTAssertNil(older.chat)
+    }
+    // MARK: every fixed sentence is ONE catalog key, drawn in both languages
+
+    /// This card's own source, for the half of the parity that reads THIS end.
+    private static let swiftCard = "src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift"
+
+    private func swiftSource() throws -> String {
+        try String(contentsOf: try repoRoot().appendingPathComponent(Self.swiftCard), encoding: .utf8)
+    }
+
+    private var swiftCardSource = ""
+
+    private func assertKey(_ web: String?, _ key: String,
+                           _ word: KeyPath<ExceptionCards.Words, String>, _ what: String,
+                           file: StaticString = #filePath, line: UInt = #line) {
+        let dot = key.firstIndex(of: ".")!
+        let alias = ["projects": "P", "sessions": "S", "common": "C"][String(key[..<dot])]!
+        let name = String(key[key.index(after: dot)...])
+        XCTAssertTrue(swiftCardSource.contains("\(alias).\(name))"),
+                      "\(what): OwnerItemCards.swift no longer draws \(key)",
+                      file: file, line: line)
+        if let web {
+            XCTAssertTrue(web.contains("'\(key)'"),
+                          "\(what): the web card no longer draws \(key)", file: file, line: line)
+        }
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ExceptionCards.Words(en)[keyPath: word], en.t(key), what, file: file, line: line)
+        XCTAssertEqual(ExceptionCards.Words(zh)[keyPath: word], zh.t(key), what, file: file, line: line)
+        XCTAssertNotEqual(zh.t(key), en.t(key), "\(what) has no Chinese", file: file, line: line)
+    }
+
+    /// Every fixed sentence on the card, one key each, in English and in Simplified Chinese.
+    func testEveryFixedSentenceIsOneCatalogKeyInBothLanguages() throws {
+        let web = try webSource()
+        swiftCardSource = try swiftSource()
+
+        // The sentences the web card draws too: both ends name the key.
+        assertKey(web, "projects.projectFromOrbit", \.provenance, "the card's `provenance`")
+        assertKey(web, "projects.projectFromOrbitTitle", \.provenanceTitle, "the card's `provenanceTitle`")
+        assertKey(web, "projects.projectActionResume", \.resume, "the card's `resume`")
+        assertKey(web, "projects.projectNotResumed", \.notResumed, "the card's `notResumed`")
+        assertKey(web, "common.showLess", \.showLess, "the card's `showLess`")
+        assertKey(web, "projects.projectFactLanding", \.landingFactLabel, "the card's `landingFactLabel`")
+        assertKey(web, "projects.projectFactRunner", \.runnerFactLabel, "the card's `runnerFactLabel`")
+        assertKey(web, "projects.projectFactStep", \.stepFactLabel, "the card's `stepFactLabel`")
+        assertKey(web, "projects.projectLeaseTheRunner", \.theRunnerWord, "the card's `theRunnerWord`")
+        assertKey(web, "projects.projectFactTask", \.taskLabel, "the card's `taskLabel`")
+        assertKey(web, "projects.projectFactInto", \.intoLabel, "the card's `intoLabel`")
+        assertKey(web, "projects.projectFactFiles", \.filesLabel, "the card's `filesLabel`")
+        assertKey(web, "projects.projectFactAfterFix", \.afterAFixLabel, "the card's `afterAFixLabel`")
+        assertKey(web, "projects.projectFactCheck", \.checkLabel, "the card's `checkLabel`")
+        assertKey(web, "projects.projectFactBranch", \.branchLabel, "the card's `branchLabel`")
+        assertKey(web, "projects.projectFactHow", \.howLabel, "the card's `howLabel`")
+        assertKey(web, "projects.projectFactRetries", \.retriesLabel, "the card's `retriesLabel`")
+        assertKey(web, "projects.projectFactError", \.errorLabel, "the card's `errorLabel`")
+        assertKey(web, "projects.projectFactNothingLanded", \.nothingLandedWord, "the card's `nothingLandedWord`")
+        assertKey(web, "projects.projectFactAfterFixBody", \.afterAFix, "the card's `afterAFix`")
+        assertKey(web, "projects.projectBranchUnchanged", \.branchUnchanged, "the card's `branchUnchanged`")
+        assertKey(web, "projects.projectActionOpenTaskSession", \.openTaskSession, "the card's `openTaskSession`")
+        assertKey(web, "projects.projectActionAbandon", \.abandon, "the card's `abandon`")
+        assertKey(web, "projects.projectActionAccept", \.accept, "the card's `accept`")
+        assertKey(web, "projects.projectActionObserve", \.observeAgain, "the card's `observeAgain`")
+        assertKey(web, "common.retry", \.retry, "the card's `retry`")
+        assertKey(web, "projects.projectActionRerunCheck", \.rerunCheck, "the card's `rerunCheck`")
+        assertKey(web, "projects.projectWhyAbandonMayHavePushed", \.abandonMayHavePushed, "the card's `abandonMayHavePushed`")
+        assertKey(web, "projects.projectAbandonFailed", \.abandonFailed, "the card's `abandonFailed`")
+        assertKey(web, "projects.projectWhyPromotionRetry", \.promotionRetryConsequence, "the card's `promotionRetryConsequence`")
+        assertKey(web, "projects.projectWhyTaskRunAgain", \.taskRunAgainConsequence, "the card's `taskRunAgainConsequence`")
+        assertKey(web, "projects.projectWhyMarkHandled", \.markHandledConsequence, "the card's `markHandledConsequence`")
+        assertKey(web, "projects.projectMarkHandled", \.markHandled, "the card's `markHandled`")
+        assertKey(web, "projects.projectMarkHandledTitle", \.markHandledTitle, "the card's `markHandledTitle`")
+        assertKey(web, "projects.projectMarkHandledBody", \.markHandledBody, "the card's `markHandledBody`")
+        assertKey(web, "projects.projectWhyNoLongerOpen", \.markHandledReason, "the card's `markHandledReason`")
+        assertKey(web, "projects.projectItemNotClosed", \.notMarkedHandled, "the card's `notMarkedHandled`")
+        assertKey(web, "projects.projectCheckNotRerun", \.notRerunCheck, "the card's `notRerunCheck`")
+        assertKey(web, "projects.projectIntegrationNotRetried", \.notRetriedLanding, "the card's `notRetriedLanding`")
+        assertKey(web, "projects.projectTaskNotRunAgain", \.notRunAgain, "the card's `notRunAgain`")
+        assertKey(web, "projects.projectAcceptFailed", \.notAccepted, "the card's `notAccepted`")
+        assertKey(web, "projects.projectObserveTitle", \.observeTitle, "the card's `observeTitle`")
+        assertKey(web, "projects.projectObserveBody", \.observeBody, "the card's `observeBody`")
+        assertKey(web, "projects.projectObserveReason", \.observeReason, "the card's `observeReason`")
+        assertKey(web, "projects.projectObserveFailed", \.notObserved, "the card's `notObserved`")
+        assertKey(web, "projects.projectTagHandling", \.handlingLabel, "the card's `handlingLabel`")
+        assertKey(web, "projects.projectFactReason", \.reasonLabel, "the card's `reasonLabel`")
+        assertKey(web, "projects.projectYoursNoReport", \.noReportHeading, "the card's `noReportHeading`")
+        assertKey(web, "projects.projectRequiredActionFallback", \.requiredActionFallback, "the card's `requiredActionFallback`")
+        assertKey(web, "projects.projectTagFixing", \.fixingTag, "the card's `fixingTag`")
+        assertKey(web, "projects.projectBeingFixedIn", \.beingFixedIn, "the card's `beingFixedIn`")
+        assertKey(web, "projects.projectFixingNothing", \.fixingNothingForYou, "the card's `fixingNothingForYou`")
+        // Native-only words (the receipts, the kind headers the banner shares, the two
+        // fallbacks): no web counterpart to name, so only this end and both languages.
+        assertKey(nil, "projects.projectAWhile", \.aWhile, "the card's `aWhile`")
+        assertKey(nil, "sessions.lineEscalated", \.escalatedTitle, "the card's `escalatedTitle`")
+        assertKey(nil, "sessions.linePaused", \.pauseTitle, "the card's `pauseTitle`")
+        assertKey(nil, "sessions.lineLandedUnconfirmed", \.landedTitle, "the card's `landedTitle`")
+        assertKey(nil, "sessions.composerReplyCoordinator", \.chatPlaceholder, "the card's `chatPlaceholder`")
+        assertKey(nil, "projects.projectExceptionGone", \.gone, "the card's `gone`")
+        assertKey(nil, "projects.projectExceptionUnreadable", \.unreadable, "the card's `unreadable`")
+        assertKey(nil, "sessions.projectResumedTitle", \.resumed, "the card's `resumed`")
+        assertKey(nil, "projects.projectActionOpenLanding", \.openLanding, "the card's `openLanding`")
+        assertKey(nil, "projects.projectExceptionMarkedHandled", \.handled, "the card's `handled`")
+        assertKey(nil, "projects.taskEvidenceAccepted", \.accepted, "the card's `accepted`")
+        assertKey(nil, "common.unknown", \.unknown, "the card's `unknown`")
+    }
+
+    /// The sentences the card COMPOSES — a count, a span, a branch name put into a catalog template.
+    func testTheComposedSentencesAreTheCatalogsTemplatesInBothLanguages() throws {
+        typealias P = OrbitL10n.Projects
+        let zh = OrbitL10n(.zhHans)
+        let en = OrbitL10n(.en)
+
+        // The footer: the owner and the wait.
+        XCTAssertEqual(ExceptionCards.ownerLine(row(), now: now, l10n: zh),
+                       zh.t(P.projectOwnerYou,
+                            ["waited": .text(zh.t(P.projectWaited, ["span": .text(zh.spanWords("1d 16h"))]))]))
+        XCTAssertEqual(ExceptionCards.waited(row(), now: now, l10n: zh), zh.spanWords("1d 16h"))
+
+        // Why an attempt failed, and where its chain stands.
+        let failure = OpenItemFacts.Failure(how: "RUN_FAILED", exitCode: 2, expectedExitCode: 0,
+                                            attempt: 2, limit: 3)
+        XCTAssertEqual(ExceptionCards.howFailed(failure, l10n: zh),
+                       zh.t(P.projectFailedExit, ["how": .text(zh.t(P.projectFailedTurn)),
+                                                  "code": .text("2"), "expected": .text("0")]))
+        XCTAssertEqual(ExceptionCards.chainStanding(failure, l10n: zh),
+                       zh.t(P.projectChainAttempt, ["attempt": .text("2"), "limit": .text("3")]))
+
+        // How a check ended, and how long it ran.
+        let check = IntegrationCheckResult(name: "LANDING_CHECK", command: "npm test",
+                                           exitCode: 1, durationMs: 48_000)
+        XCTAssertEqual(ExceptionCards.checkVerdict(check, l10n: zh),
+                       zh.t(P.projectCheckExit, ["code": .text("1")]))
+        XCTAssertEqual(ExceptionCards.checkVerdict(
+                           IntegrationCheckResult(name: "C", command: "x", exitCode: nil, timedOut: true),
+                           l10n: zh),
+                       zh.t(P.projectCheckTimedOut))
+        XCTAssertEqual(ExceptionCards.checkAfter(check, l10n: zh),
+                       zh.t(P.projectFactAfter, ["span": .text(zh.spanWords("48s"))]))
+
+        // What is handling it: a rerun, and an observation.
+        let rerun = OpenItemHandling(reason: "again please", startedAt: "2026-09-21T11:58:00Z",
+                                     jobKind: "LAND_TASK", generation: 4, state: "RUNNING")
+        XCTAssertEqual(ExceptionCards.handlingLine(row(), rerun, now: now, main: "main", l10n: zh),
+                       zh.t(P.projectHandlingRunning,
+                            ["rerun": .text(zh.t(P.projectRerunLanding)), "generation": .text("4"),
+                             "ago": .text(zh.agoWords("2m ago"))]))
+        let observing = OpenItemHandling(reason: "look again", startedAt: "2026-09-21T11:58:00Z",
+                                         jobKind: "OBSERVE_LANDING", generation: 1, state: "QUEUED")
+        XCTAssertEqual(ExceptionCards.handlingLine(row(), observing, now: now, main: "main", l10n: zh),
+                       zh.t(P.projectHandlingObservingQueued,
+                            ["line": .text(zh.t(P.projectObserving, ["branch": .text("main")])),
+                             "ago": .text(zh.agoWords("2m ago"))]))
+
+        // The tasks already fixing it, and the composer's bar.
+        XCTAssertEqual(ExceptionCards.handledByLine(
+                           row { $0.handledBy = [OpenItemFixTask(taskId: "t", title: "Fix it", state: "RUNNING")] },
+                           l10n: zh),
+                       zh.t(P.projectCoordinatorFixing, ["title": .text("Fix it")]))
+        XCTAssertEqual(ExceptionCards.chatBanner(row(), isPause: true, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.composerReplyAboutPause, ["title": .text(row().title)]))
+        XCTAssertEqual(ExceptionCards.chatBanner(row(), isPause: false, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.composerReplyAboutException, ["title": .text(row().title)]))
+
+        // A door's label and its line of consequence, which are two key tables.
+        XCTAssertEqual(ExceptionCards.actionLabel(row(), .cancelTask, l10n: zh),
+                       zh.t(P.projectActionCancelTask))
+        XCTAssertEqual(ExceptionCards.actionConsequence(row(), .cancelTask, l10n: zh),
+                       zh.t(P.projectWhyCancelTask))
+        XCTAssertEqual(ExceptionCards.actionConsequence(row(), .abandon, l10n: zh),
+                       zh.t(P.projectWhyAbandonMayHavePushed),
+                       "J12's softer sentence for a claim Orbit cannot prove never pushed")
+
+        // And English is still byte-identical through every one of those templates.
+        XCTAssertEqual(ExceptionCards.ownerLine(row(), now: now, l10n: en),
+                       "Owner: you · waiting 1d 16h")
+        XCTAssertEqual(ExceptionCards.howFailed(failure, l10n: en), "a turn of the run failed 2 (expected 0)")
+        XCTAssertEqual(ExceptionCards.handlingLine(row(), rerun, now: now, main: "main", l10n: en),
+                       "the rerun of the landing — generation 4 is running · asked 2m ago")
     }
 }

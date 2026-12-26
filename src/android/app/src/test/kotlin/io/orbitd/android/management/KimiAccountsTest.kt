@@ -277,16 +277,31 @@ class KimiAccountsTest {
     @Test fun theSignInSaysWhatTheWebSays() {
         val card = source("src/web/src/components/RunnerSignIn.tsx")
         val site = KimiSite.GLOBAL
-        for (literal in listOf(KimiSite.QUESTION, KimiSite.SEPARATE_ACCOUNTS, ">${KimiSite.CURRENT}<",
-            "'mainland-cn': { domain: '${KimiSite.MAINLAND_CN.domain}', where: '${KimiSite.MAINLAND_CN.place}' }",
-            "global: { domain: '${KimiSite.GLOBAL.domain}', where: '${KimiSite.GLOBAL.place}' }",
-            site.openPage.replace(site.domain, "\${KIMI_SITE[site].domain}"),
-            site.copyCodeAndOpen.replace(site.domain, "\${KIMI_SITE[site].domain}"),
-            site.enterCode.replace(site.domain, "<b>{KIMI_SITE[site].domain}</b>"),
-            site.enterCodeAdding.replace(site.domain, "<b>{KIMI_SITE[site].domain}</b>"),
-            site.useInstead.replace(site.domain, "{KIMI_SITE[other].domain}"))) {
+        // The web draws each word from the catalog: the same keys, said here in either language.
+        for (literal in listOf("t('projects.runnerSignInWhichKimi')", "t('projects.runnerSignInKimiSites')", "t('sessions.pickerCurrent')",
+            "'mainland-cn': { domain: '${KimiSite.MAINLAND_CN.domain}', where: 'projects.runnerSignInMainlandChina' }",
+            "global: { domain: '${KimiSite.GLOBAL.domain}', where: 'projects.runnerSignInInternational' }",
+            "t('projects.runnerSignInOpenDomain', { domain: KIMI_SITE[site].domain })",
+            "t('projects.runnerSignInCopyAndOpen', { domain: KIMI_SITE[site].domain })",
+            "segments('projects.runnerSignInKimiYours', { domain: KIMI_SITE[site].domain })",
+            "segments('projects.runnerSignInKimiAdding', { domain: KIMI_SITE[site].domain })",
+            "t('projects.runnerSignInUseOther', { domain: KIMI_SITE[other].domain })")) {
             assertTrue("RunnerSignIn.tsx no longer says $literal", card.contains(literal))
         }
+        assertEquals("Which Kimi account are you signing in with?", KimiSite.QUESTION)
+        assertEquals("The two sites keep separate accounts — pick the one you signed up on.", KimiSite.SEPARATE_ACCOUNTS)
+        assertEquals("Current", KimiSite.CURRENT)
+        assertEquals(listOf("Mainland China", "International"), listOf(KimiSite.MAINLAND_CN.place, KimiSite.GLOBAL.place))
+        assertEquals("Open the kimi.ai sign-in page", site.openPage)
+        assertEquals("Copy Code & Open kimi.ai", site.copyCodeAndOpen)
+        assertEquals("Use kimi.ai instead", site.useInstead)
+        val zh = io.orbitd.android.core.i18n.OrbitL10n(io.orbitd.android.core.i18n.UiLanguage.ZH_HANS)
+        assertEquals("你要使用哪个 Kimi 账号登录？", KimiSite.question(zh))
+        assertEquals("当前", KimiSite.current(zh))
+        assertEquals(listOf("中国大陆", "国际版"), listOf(KimiSite.MAINLAND_CN.place(zh), KimiSite.GLOBAL.place(zh)))
+        assertEquals("打开 kimi.ai 登录页面", site.openPage(zh))
+        assertEquals("复制代码并打开 kimi.ai", site.copyCodeAndOpen(zh))
+        assertEquals("改用 kimi.com", KimiSite.MAINLAND_CN.useInstead(zh))
         assertTrue(source("src/shared/src/dto.ts").contains("KIMI_LOGIN_REGION_V1 = '${KimiSite.LOGIN_REGION}'"))
     }
 }

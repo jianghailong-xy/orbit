@@ -72,8 +72,8 @@ test('only a committed derived OPEN → DONE transition pushes the owner', {
   Object.defineProperty(transport, 'enabled', { get: () => true });
   let recipient: string;
   transport.channels = async (id: string) => { recipient = id; return { tokens: [] }; };
-  transport.deliver = async (_tokens: unknown, body: string) => {
-    const payload = JSON.parse(body);
+  transport.deliver = async (_tokens: unknown, body: string | ((locale: 'en' | 'zh-Hans') => string)) => {
+    const payload = JSON.parse(typeof body === 'function' ? body('en') : body);
     assert.equal((await prisma.project.findUniqueOrThrow({ where: { id: payload.projectID } })).status, 'DONE',
       'the push observes the committed projection');
     sent.push({ ownerId: recipient, payload });

@@ -78,7 +78,7 @@ final class KeyFixWiringTests: XCTestCase {
     func testTheComposerSaysSoWhereAModelWouldBe() throws {
         let composer = try source("Views/ComposerView.swift")
         XCTAssertTrue(try section(composer, from: "private var modelDisplayName: String {", to: "\n    }\n")
-            .contains("if console.noModelsKey != nil { return KeyNoModels.configured }"))
+            .contains("if console.noModelsKey != nil { return KeyNoModels.configured(l10n) }"))
         let chip = try section(composer, from: "private var modelChipLabel: some View {", to: "private var chipEffortLabel")
         XCTAssertEqual(chip.components(separatedBy: "Text(chipModelName)").count - 1, 2, "the Mac's chip and the phone's")
         XCTAssertTrue(chip.contains("let nameInk = console.noModelsKey != nil ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text1"),
@@ -88,24 +88,24 @@ final class KeyFixWiringTests: XCTestCase {
 
         let menu = try section(composer, from: "private var modelMenu: some View {", to: "private var modelDisplayName")
         let mac = try section(menu, from: "#if os(macOS)", to: "#else")
-        assertInOrder(mac, ["if console.noModelsKey != nil {", "OrbitMenuAction(KeyNoModels.menuNote, disabled: true) {}",
-                            "OrbitMenuAction(KeyNoModels.menuAddModel) { addModel() }", "} else {", "for m in modelMenuItems"])
+        assertInOrder(mac, ["if console.noModelsKey != nil {", "OrbitMenuAction(KeyNoModels.menuNote(l10n), disabled: true) {}",
+                            "OrbitMenuAction(KeyNoModels.menuAddModel(l10n)) { addModel() }", "} else {", "for m in modelMenuItems"])
         let phone = try section(menu, from: "#else", to: "#endif")
-        assertInOrder(phone, ["if console.noModelsKey != nil {", "ComposerLogic.sentences(KeyNoModels.menuNote)",
-                              "Button(KeyNoModels.menuAddModel) { addModel() }", "} else {", "ForEach(modelMenuItems)"])
+        assertInOrder(phone, ["if console.noModelsKey != nil {", "ComposerWords.sentences(KeyNoModels.menuNote(l10n))",
+                              "Button(KeyNoModels.menuAddModel(l10n)) { addModel() }", "} else {", "ForEach(modelMenuItems)"])
 
-        XCTAssertTrue(composer.contains("subtitle: blocked ? \"\\(choice.unavailable ?? \"\")\\(fix)\" : noModels ? \"⚠ \\(KeyNoModels.configured)\" : nil,"),
+        XCTAssertTrue(composer.contains("subtitle: blocked ? words.reason(choice.unavailable ?? \"\", fix: fix)\n                    : noModels ? \"⚠ \\(KeyNoModels.configured(l10n))\" : nil,"),
                       "a Mac Provider row says the key has no models")
-        XCTAssertTrue(composer.contains("accountRowLabel(choice.label, detail: \"⚠ \\(KeyNoModels.configured)\", selected: selected)"),
+        XCTAssertTrue(composer.contains("accountRowLabel(words.name(choice), detail: \"⚠ \\(KeyNoModels.configured(l10n))\", selected: selected)"),
                       "a phone's Provider row says the key has no models")
 
         XCTAssertTrue(composer.contains("if let key = console.noModelsKey {\n                noModelsNote(key)\n            }"))
         let note = try section(composer, from: "private func noModelsNote(_ key: ConfiguredProvider) -> some View {",
                                to: ".accessibilityIdentifier(\"composer-no-models-note\")")
-        assertInOrder(note, ["KeyNoModels.composerNote(key.label)", "Button(KeyNoModels.addModel) { addModel() }",
+        assertInOrder(note, ["KeyNoModels.composerNote(key.label, l10n: l10n)", "Button(KeyNoModels.addModel(l10n)) { addModel() }",
                              "macProviderSubmenuNodes()", "KeyNoModels.useAnotherProvider",
                              "providerMenuItems", "KeyNoModels.useAnotherProvider"])
-        XCTAssertTrue(composer.contains(".help(console.noModelsKey.map { KeyNoModels.sendHint($0.label) }"))
+        XCTAssertTrue(composer.contains(".help(console.noModelsKey.map { KeyNoModels.sendHint($0.label, l10n: l10n) }"))
         XCTAssertTrue(try section(composer, from: "private func addModel() {", to: "\n    }\n")
             .contains("openURL(await console.addModelURL(key))"))
     }
@@ -115,7 +115,7 @@ final class KeyFixWiringTests: XCTestCase {
     func testTheKeysEditFormWarnsAboutAKeyWithNoModels() throws {
         let form = try source("Views/ProviderKeyEditSheet.swift")
         XCTAssertTrue(form.contains("if KeyNoModels.applies(to: key) {"))
-        XCTAssertTrue(form.contains("Text(\"⚠ \" + KeyNoModels.editWarning)"))
+        XCTAssertTrue(form.contains("Text(\"⚠ \" + l10n.t(OrbitL10n.Settings.providersNoModelsWarning))"))
         XCTAssertTrue(try source("Views/SettingsSheet.swift")
             .contains("edit: agents.keyEditActions(providerID, fix: { model.openKeyFix($0) }),"))
         let mac = try source("Views/SettingsMacPages.swift")
@@ -136,8 +136,10 @@ final class KeyFixWiringTests: XCTestCase {
                        "await actions.test(request)", "if answer.ok {", "persist(edit)",
                        "testFailure = TestFailure(message: answer.message, model: model)"])
         assertInOrder(try section(form, from: "private func failurePanel(_ failed: TestFailure) -> some View {", to: "private func header("),
-                      ["Text(KeyFix.testFailed)", "Text(failed.message)", "fixWithAgent(failed)", "Text(KeyFix.fixWithAgent)",
-                       ".buttonStyle(.borderedProminent)", "Button(KeyFix.saveAnyway) { saveAnyway() }", "Text(KeyFix.help)"])
+                      ["Text(l10n.t(OrbitL10n.Settings.providersTestFailed))", "Text(failed.message)", "fixWithAgent(failed)",
+                       "Text(l10n.t(OrbitL10n.Settings.providersFixWithAgent))",
+                       ".buttonStyle(.borderedProminent)", "Button(l10n.t(OrbitL10n.Settings.providersSaveAnyway)) { saveAnyway() }",
+                       "Text(l10n.t(OrbitL10n.Settings.providersFixWithAgentHelp))"])
     }
 
     /// Fix with an agent saves the key turned off, then hands the message over — which names the key and never
@@ -164,15 +166,15 @@ final class KeyFixWiringTests: XCTestCase {
                               "draft.composerText = fix.text", "app.keyFixHandoff = nil"])
         XCTAssertFalse(adopt.contains("send("), "the message is the owner's to send")
         assertInOrder(try section(newSession, from: "private func keyFixStrip(_ fix: KeyFixHandoff) -> some View {", to: "\n    }\n"),
-                      ["KeyFix.ready(fix.label)", "Button(KeyFix.useIt) {", "draft.composerText = fix.text",
-                       "app.keyFixHandoff = nil", "Button(KeyFix.dismiss) { app.keyFixHandoff = nil }"])
+                      ["KeyFix.ready(fix.label, l10n: l10n)", "Button(KeyFix.useIt(l10n)) {", "draft.composerText = fix.text",
+                       "app.keyFixHandoff = nil", "Button(KeyFix.dismiss(l10n)) { app.keyFixHandoff = nil }"])
     }
 
     /// Test and enable turns a key that is off back on only once the key the server holds passes; a failure is the
     /// same panel (board ⑤).
     func testTestAndEnableTurnsTheKeyOnOnlyWhenTheStoredKeyPasses() throws {
         let form = try source("Views/ProviderKeyEditSheet.swift")
-        XCTAssertTrue(form.contains("if key.enabled == false && !enabled {\n                        Button(KeyFix.testAndEnable) { testAndEnable() }"))
+        XCTAssertTrue(form.contains("if key.enabled == false && !enabled {\n                        Button(l10n.t(OrbitL10n.Settings.providersTestAndEnable)) { testAndEnable() }"))
         assertInOrder(try section(form, from: "private func testAndEnable() {", to: "private extension View {"),
                       ["await actions.testStored()", "guard answer.ok else {",
                        "testFailure = TestFailure(message: answer.message, model: answer.model)", "return",

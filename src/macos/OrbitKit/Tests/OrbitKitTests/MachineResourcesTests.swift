@@ -51,6 +51,20 @@ final class MachineResourcesTests: XCTestCase {
         XCTAssertTrue(section.tiles.allSatisfy { $0.note == nil && $0.update == nil })
     }
 
+    func testTheSectionIsSaidInTheReadersLanguage() throws {
+        let zh = OrbitL10n(.zhHans)
+        var full = studio
+        full.memAvailableBytes = 2 * gib
+        let live = MachineResources.section(runner: try runner(), answer: RunnerResourcesAnswer(at: nowISO, latest: full, samples: []),
+                                            workspaceDisk: nil, now: now, l10n: zh)
+        XCTAssertEqual(live.note, "实时 · 每 30 秒 · 最近 1 小时")
+        XCTAssertEqual(live.tiles.map(\.label), ["CPU", "内存", "磁盘"])
+        XCTAssertEqual(tile(live, .cpu).detail, "8 核 · 负载 3.0")
+        XCTAssertEqual(tile(live, .mem).note, "内存将满 — 新会话启动可能会变慢。")
+        let old = MachineResources.section(runner: try runner(declares: false), answer: nil, workspaceDisk: nil, now: now, l10n: zh)
+        XCTAssertEqual(tile(old, .mem).update, "此运行器版本过旧，不支持 内存 读数。")
+    }
+
     func testMemoryAndDiskTurnAmberNearlyFullAndCPUNever() throws {
         var full = studio
         full.cpuPercent = 100

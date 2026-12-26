@@ -23,6 +23,10 @@ import { machineName } from './machineSetup';
 import { runnersQuery } from './queries';
 import { useToast } from './toast';
 import { compatibleUuid } from './uuid';
+import { useLocale } from './locale';
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** `GET /auth/capabilities`. A server that predates it answers 404: that is no capability, not an error. */
 export const serverCapabilitiesQuery = () =>
@@ -75,17 +79,18 @@ export interface ManagedRunner {
  * never as a wait. `ask` false reads nothing at all.
  */
 export function useManagedRunner(ask = true): { managed: ManagedRunner | null; settled: boolean } {
+  const { t } = useLocale();
   const capabilities = useQuery({ ...serverCapabilitiesQuery(), enabled: ask });
   const offered = ask && managedRunnersOffered(capabilities.data);
   const status = useQuery({
     ...managedRunnerStatusQuery(),
     enabled: offered,
     refetchInterval: (query) =>
-      (managedRunnerDisplay(query.state.data)?.moving
+      (managedRunnerDisplay(query.state.data, t)?.moving
         ? MANAGED_RUNNER_STATUS_POLL_SECONDS.moving
         : MANAGED_RUNNER_STATUS_POLL_SECONDS.settled) * 1000,
   });
-  const display = offered ? managedRunnerDisplay(status.data) : null;
+  const display = offered ? managedRunnerDisplay(status.data, t) : null;
   return {
     managed: display && status.data ? { status: status.data, display } : null,
     settled: capabilities.isFetched && (!offered || status.isFetched),
@@ -98,10 +103,11 @@ export function useManagedRunner(ask = true): { managed: ManagedRunner | null; s
  * Reads nothing itself, so any place that names a machine can ask.
  */
 export function useManagedRunnerId(): string | null {
+  const { t } = useLocale();
   const { data } = useQuery({ ...managedRunnerStatusQuery(), enabled: false });
   const { data: runners } = useQuery({ ...runnersQuery(), enabled: false });
   const flagged = (runners as Array<{ id?: string; managed?: boolean }> | undefined)?.find((runner) => runner.managed === true)?.id;
-  return flagged ?? (managedRunnerDisplay(data) ? (data?.runnerId ?? null) : null);
+  return flagged ?? (managedRunnerDisplay(data, t) ? (data?.runnerId ?? null) : null);
 }
 
 /**
@@ -117,8 +123,9 @@ export function managedFirst<T extends { id: string }>(runners: T[], managedId: 
 
 /** machineName with the account's managed runner said as Orbit Cloud. */
 export function useMachineName(): (runner: { id?: string; name?: string; displayName?: string | null; managed?: boolean }) => string {
+  const { t } = useLocale();
   const managedId = useManagedRunnerId();
-  return useCallback((runner) => machineName(runner, managedId), [managedId]);
+  return useCallback((runner) => machineName(runner, managedId, t), [managedId, t]);
 }
 
 /**
@@ -126,10 +133,10 @@ export function useMachineName(): (runner: { id?: string; name?: string; display
  * (docs/managed-runner-existing-account-entry-design.md, D4): the shared short label and tone, Asleep
  * rather than Offline. Null for any other runner, and for every runner with the feature off.
  */
-export function managedRowOf(managed: ManagedRunner | null, runnerId: string | null | undefined): ManagedRunnerRow | null {
+export function managedRowOf(managed: ManagedRunner | null, runnerId: string | null | undefined, t: TranslateFn = englishT): ManagedRunnerRow | null {
   const id = managed?.status.runnerId;
   if (!id || !runnerId || routeId(id) !== routeId(runnerId)) return null;
-  return managedRunnerRow(id, managed.status);
+  return managedRunnerRow(id, managed.status, t);
 }
 
 /** Refresh workspace defaults when the managed runner names a different first-session provider.
@@ -172,6 +179,7 @@ export function useWakeForSignIn(managed: ManagedRunner | null): void {
  * one to — is said with the server's own sentence and the status read again.
  */
 export function useManagedRunnerActions() {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const toast = useToast();
   const answered = (status: ManagedRunnerStatus) => {
@@ -188,7 +196,7 @@ export function useManagedRunnerActions() {
         body: { idempotencyKey: compatibleUuid(), revision: status.revision },
       }),
     onSuccess: answered,
-    onError: refused("Couldn't retry the managed runner"),
+    onError: refused(t('sessions.consoleManagedRetryFailed')),
   });
   const ensure = useMutation({
     mutationFn: () =>
@@ -201,7 +209,7 @@ export function useManagedRunnerActions() {
       // The new mapping brings its runner into the machine list.
       void qc.invalidateQueries({ queryKey: ['runners'] });
     },
-    onError: refused("Couldn't set up the managed runner"),
+    onError: refused(t('sessions.consoleManagedSetUpFailed')),
   });
   return { retry, ensure };
 }

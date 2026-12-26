@@ -17,8 +17,10 @@ public enum CodexLoginPool {
     }
 
     /// What the pool head says while nothing can run, in the words it has room for.
-    public static let notSignedIn = "Not signed in"
-    public static let signedOutWords = "Signed out"
+    public static func notSignedIn(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolNotSignedIn) }
+    public static func signedOutWords(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolStatusSignedOut) }
+    public static let notSignedIn = notSignedIn(OrbitL10n(.en))
+    public static let signedOutWords = signedOutWords(OrbitL10n(.en))
 
     /// Every account the pool holds, oldest first (web's `poolLogins`): the server's `logins`, and — from
     /// an older server, which names only one — the pool's `login` as that one.
@@ -89,7 +91,10 @@ public enum CodexLoginPool {
     // MARK: the account
 
     /// What the account is called wherever it is named: its email, when its sign-in carried one.
-    public static func name(_ login: CodexLogin) -> String { login.email ?? "ChatGPT account" }
+    public static func name(_ login: CodexLogin) -> String { name(login, l10n: OrbitL10n(.en)) }
+    public static func name(_ login: CodexLogin, l10n: OrbitL10n) -> String {
+        login.email ?? l10n.t(OrbitL10n.Settings.codexSignInChatGptAccount)
+    }
 
     /// `Plus` for `plus`: the plan as OpenAI's own pages name it.
     static func planName(_ plan: String?) -> String? {
@@ -112,21 +117,30 @@ public enum CodexLoginPool {
     }
 
     /// "resets 14:05" under a window's gauge, or nil when it names no reset.
-    public static func resets(_ row: PlanUsageRow, now: Date = Date(), timeZone: TimeZone = .current) -> String? {
+    public static func resets(_ row: PlanUsageRow, now: Date = Date(), timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let iso = row.window.resetsAt,
-              let time = ProviderPools.formatResetTime(iso, now: now, timeZone: timeZone) else { return nil }
-        return "resets \(time)"
+              let time = ProviderPools.formatResetTime(iso, now: now, timeZone: timeZone, l10n: l10n) else { return nil }
+        return l10n.t(OrbitL10n.Settings.poolResetsWhen, ["when": .text(time)])
     }
 
     /// Nothing has read the account's quota yet — which is not a refusal: it runs.
-    public static let noQuota = "No quota reported"
+    public static func noQuota(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolNoQuotaReported) }
+    public static func signedOutReason(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolSignedOutReason) }
+    public static func noAccount(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolNoAccountYetYou) }
+    public static func noAccountOwner(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolNoAccountYetOwner) }
+    public static func signInAgain(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolSignInAgain) }
+    public static func signOut(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolSignOut) }
+
+    public static let noQuota = noQuota(OrbitL10n(.en))
     /// Why a signed-out account is out, and what brings it back — read by the person who signed it in
     /// (migration 0371), whose the sign-in again is.
-    public static let signedOutReason = "OpenAI signed this account out — sign in again to put it back in the pool."
+    public static let signedOutReason = signedOutReason(OrbitL10n(.en))
     /// The same, read by anybody else — the sign-in is not theirs to make, and the account is named as
     /// theirs whose it is.
-    public static func signedOutReasonNotYours(_ contributor: String?) -> String {
-        "OpenAI signed this account out — only \(contributor ?? "the person who signed it in") can sign it in again."
+    public static func signedOutReasonNotYours(_ contributor: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolSignedOutReasonNotYours, [
+            "name": .text(contributor ?? l10n.t(OrbitL10n.Settings.poolPersonWhoSignedIn)),
+        ])
     }
 
     /// Whether the account's row wears NEXT (`SharedPoolPage.nextChip`, web's `LoginRow`): with one
@@ -137,28 +151,33 @@ public enum CodexLoginPool {
 
     // MARK: on its page
 
-    public static let noAccount = "No account yet — no session can start on this pool until you sign in with ChatGPT."
+    public static let noAccount = noAccount(OrbitL10n(.en))
     /// The same read by one of the people the owner added the pool does not let sign one in: the sign-in is
     /// not theirs to make.
-    public static let noAccountOwner = "No account yet — no session can start on this pool until its owner signs in with ChatGPT."
+    public static let noAccountOwner = noAccountOwner(OrbitL10n(.en))
     /// A signed-out account comes back from its row.
-    public static let signInAgain = "Sign in again"
+    public static let signInAgain = signInAgain(OrbitL10n(.en))
 
     // MARK: signing out
 
-    public static let signOut = "Sign out"
+    public static let signOut = signOut(OrbitL10n(.en))
     /// The row's sign-out mark, named for a screen reader.
-    public static func signOutLabel(_ login: CodexLogin) -> String { "Sign out \(name(login))" }
-    public static func signOutTitle(_ login: CodexLogin) -> String { "Sign out \(name(login))?" }
+    public static func signOutLabel(_ login: CodexLogin, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolSignOutLabel, ["label": .text(name(login, l10n: l10n))])
+    }
+    public static func signOutTitle(_ login: CodexLogin, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolSignOutTitle, ["label": .text(name(login, l10n: l10n))])
+    }
     /// What signing one account out does: with others in the pool it keeps running on them, said in the
     /// plural when more than one stays; the only one, and nothing runs on the pool.
-    public static func signOutNote(_ pool: ProviderPool) -> String {
+    public static func signOutNote(_ pool: ProviderPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let others = pool.members.count - 1
         guard others > 0 else {
-            return "Its sign-in is deleted from the Orbit server, and no session runs on this pool until you sign in again."
+            return l10n.t(OrbitL10n.Settings.poolSignOutNoteAlone)
         }
-        return "Its sign-in is deleted from the Orbit server, and no session runs on it until you sign in again — "
-            + "\(pool.label) keeps running on its other account\(others == 1 ? "" : "s")."
+        return l10n.t(OrbitL10n.Settings.poolSignOutNoteOthers, ["pool": .text(pool.label), "count": .number(others)])
     }
-    public static func signedOut(_ login: CodexLogin) -> String { "\(name(login)) is signed out" }
+    public static func signedOut(_ login: CodexLogin, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolSignedOutToast, ["label": .text(name(login, l10n: l10n))])
+    }
 }

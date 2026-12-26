@@ -5,26 +5,34 @@ import Foundation
 /// in them — where a setting is in Settings and how a value reads there. Web parity: `lib/settingsChange.ts`,
 /// `components/SettingsChangeCard.tsx`, `SettingsLinkCard.tsx`, `settings/SettingChangedLine.tsx`.
 public enum SettingsChangeCopy {
-    public static func heading(_ count: Int) -> String { "⚙️ Confirm: change \(count) setting\(count == 1 ? "" : "s")?" }
-    public static let newSessionsOnly = "Applies to new sessions only."
-    public static func agentSays(_ why: String) -> String { "The agent says: \(why)" }
-    public static let foot = "Only these change. You can change them back in Settings."
-    public static let save = "Save changes"
-    public static let chat = "💬 Chat about this"
-    public static let declinePlaceholder = "What should the agent know? It reads this."
-    public static let decline = "Decline"
-    public static let keep = "Keep it"
-    public static func changed(_ count: Int) -> String { "✓ Changed \(count) setting\(count == 1 ? "" : "s")" }
-    public static let undo = "Undo"
-    public static let undone = "Undone"
-    public static let declined = "Declined"
-    public static let stale = "This setting changed since it was proposed."
-    public static let openInSettings = "Open in Settings"
-    public static let turnedOn = "Turned on from"
-    public static let turnedOff = "Turned off from"
-    public static let setFrom = "Set from"
-    public static let aConversation = "a conversation"
-    public static let untitledConversation = "Untitled conversation"
+    private static let en = OrbitL10n(.en)
+    public static func heading(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.approvalSettingsHeading, ["count": .number(count)])
+    }
+    public static func agentSays(_ why: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.approvalSettingsAgentSays, ["why": .text(why)])
+    }
+    public static func changed(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.approvalSettingsChanged, ["count": .number(count)])
+    }
+    // The static words are English; a view draws the same keys in the UI language.
+    public static var newSessionsOnly: String { en.t(OrbitL10n.Sessions.approvalSettingsNewSessionsOnly) }
+    public static var foot: String { en.t(OrbitL10n.Sessions.approvalSettingsFoot) }
+    public static var save: String { en.t(OrbitL10n.Sessions.approvalSaveChanges) }
+    public static var chat: String { en.t(OrbitL10n.Sessions.approvalChatEmoji) }
+    public static var declinePlaceholder: String { en.t(OrbitL10n.Sessions.approvalSettingsDeclinePlaceholder) }
+    public static var decline: String { en.t(OrbitL10n.Sessions.ownerRequestDecline) }
+    public static var keep: String { en.t(OrbitL10n.Sessions.ownerRequestKeepIt) }
+    public static var undo: String { en.t(OrbitL10n.Common.undo) }
+    public static var undone: String { en.t(OrbitL10n.Sessions.approvalSettingsUndone) }
+    public static var declined: String { en.t(OrbitL10n.Sessions.ownerRequestDeclined) }
+    public static var stale: String { en.t(OrbitL10n.Sessions.approvalSettingsStale) }
+    public static var openInSettings: String { en.t(OrbitL10n.Sessions.approvalSettingsOpen) }
+    public static var turnedOn: String { en.t(OrbitL10n.Sessions.approvalSettingsTurnedOn) }
+    public static var turnedOff: String { en.t(OrbitL10n.Sessions.approvalSettingsTurnedOff) }
+    public static var setFrom: String { en.t(OrbitL10n.Sessions.approvalSettingsSetFrom) }
+    public static var aConversation: String { en.t(OrbitL10n.Sessions.approvalSettingsAConversation) }
+    public static var untitledConversation: String { en.t(OrbitL10n.Sessions.approvalSettingsUntitled) }
 }
 
 /// One change on a card, as the request's payload holds it (`{changes: [{key, from, to, tier}]}`).
@@ -73,50 +81,58 @@ public struct SettingChangedBy: Codable, Equatable, Sendable {
 /// A Settings row, found by its link name or by the preference key it writes.
 public struct SettingPlace: Equatable, Sendable {
     public let key: String
-    public let title: String
+    public let titleKey: String
     /// The page of Settings on the phone that holds the row; nil for a row on Settings' own list (Theme).
     public let page: SettingsPage?
     /// The web page's name and the section under it, for the `Settings › General › Translation` line.
-    public let webPage: String
-    public let section: String?
+    public let webPageKey: String
+    public let sectionKey: String?
+
+    public var title: String { OrbitL10n(.en).t(titleKey) }
+    public var webPage: String { OrbitL10n(.en).t(webPageKey) }
+    public var section: String? { sectionKey.map { OrbitL10n(.en).t($0) } }
 }
 
 public enum SettingsFromConversation {
     private static let rows: [String: SettingPlace] = {
-        func row(_ key: String, _ title: String, _ page: SettingsPage?, _ webPage: String, _ section: String?)
+        func row(_ key: String, _ titleKey: String, _ page: SettingsPage?, _ webPageKey: String, _ sectionKey: String?)
             -> (String, SettingPlace) {
-            (key, SettingPlace(key: key, title: title, page: page, webPage: webPage, section: section))
+            (key, SettingPlace(key: key, titleKey: titleKey, page: page, webPageKey: webPageKey, sectionKey: sectionKey))
         }
+        typealias Settings = OrbitL10n.Settings
         return Dictionary(uniqueKeysWithValues: [
-            row("theme", "Theme", nil, "Appearance", nil),
-            row("translationEnabled", "Translate conversations", .general, "General", "Translation"),
-            row("translationLanguage", "Your language", .general, "General", "Translation"),
-            row("translationAgentLanguage", "Agents work in", .general, "General", "Translation"),
-            row("translationBilingual", "Show both languages", .general, "General", "Translation"),
-            row("notifySessionFinished", "When a session finishes", .notifications, "Notifications", nil),
-            row("notifyAgentMessage", "When an agent asks for you", .notifications, "Notifications", nil),
-            row("recaps", "Session recaps", .general, "General", "New sessions"),
-            row("promptSuggestions", "Suggested replies", .general, "General", "New sessions"),
-            row("promptOptimizer", "Prompt optimizer", .general, "General", "New sessions"),
+            row("theme", Settings.theme, .appearance, Settings.appearance, nil),
+            row("uiLanguage", Settings.language, .appearance, Settings.appearance, nil),
+            row("translationEnabled", Settings.translateConversations, .general, Settings.pageGeneral, Settings.sectionTranslation),
+            row("translationLanguage", Settings.yourLanguage, .general, Settings.pageGeneral, Settings.sectionTranslation),
+            row("translationAgentLanguage", Settings.agentsWorkIn, .general, Settings.pageGeneral, Settings.sectionTranslation),
+            row("translationBilingual", Settings.showBothLanguages, .general, Settings.pageGeneral, Settings.sectionTranslation),
+            row("notifySessionFinished", Settings.notifySessionFinished, .notifications, Settings.pageNotifications, nil),
+            row("notifyAgentMessage", Settings.notifyAgentMessage, .notifications, Settings.pageNotifications, nil),
+            row("recaps", Settings.sessionRecaps, .general, Settings.pageGeneral, Settings.sectionNewSessions),
+            row("promptSuggestions", Settings.suggestedReplies, .general, Settings.pageGeneral, Settings.sectionNewSessions),
+            row("promptOptimizer", Settings.promptOptimizer, .general, Settings.pageGeneral, Settings.sectionNewSessions),
             // Providers → Model routing on the web, a page with no sections: `Settings › Model routing`.
-            row("modelRouting", "Route by tier", .modelRouting, "Model routing", nil),
-            row("optimizeFor", "Optimize For", .modelRouting, "Model routing", nil),
-            row("relaxBlockedPins", "Run pinned tasks elsewhere", .modelRouting, "Model routing", nil),
-            row("subagentBlockedProviders", "SubAgent providers", .modelRouting, "Model routing", nil),
-            row("defaultPermissionMode", "Default permission mode", .general, "General", "New sessions"),
-            row("enableOrchestration", "Let sessions orchestrate", .general, "General", "Orchestration"),
-            row("cardFreeTaskCreates", "Tasks a session files without asking", .general, "General", "Orchestration"),
-            row("sandboxesEnabled", "Sandboxes", .sandboxes, "Sandboxes", nil),
-            row("acceptBetaUpdates", SettingsCopy.betaUpdates, .general, "General", SettingsCopy.updates),
+            row("modelRouting", Settings.routeByTier, .modelRouting, Settings.pageModelRouting, nil),
+            row("optimizeFor", Settings.optimizeFor, .modelRouting, Settings.pageModelRouting, nil),
+            row("relaxBlockedPins", Settings.runPinnedElsewhere, .modelRouting, Settings.pageModelRouting, nil),
+            row("subagentBlockedProviders", Settings.subagentBlockedProviders, .modelRouting, Settings.pageModelRouting, nil),
+            row("defaultPermissionMode", Settings.defaultPermissionMode, .general, Settings.pageGeneral, Settings.sectionNewSessions),
+            row("enableOrchestration", Settings.letSessionsOrchestrate, .general, Settings.pageGeneral, Settings.sectionOrchestration),
+            row("cardFreeTaskCreates", Settings.cardFreeTaskCreates, .general, Settings.pageGeneral, Settings.sectionOrchestration),
+            row("sandboxesEnabled", Settings.sandboxes, .sandboxes, Settings.pageSandboxes, nil),
+            row("previewsEnabled", Settings.previews, .sandboxes, Settings.pageSandboxes, nil),
+            row("servicesEnabled", Settings.services, .sandboxes, Settings.pageSandboxes, nil),
+            row("acceptBetaUpdates", Settings.betaUpdates, .general, Settings.pageGeneral, Settings.updates),
         ])
     }()
 
     /// The keys with no row of their own in Settings (the composer's defaults, the coordinator liveness window), by title.
     private static let rowless: [String: String] = [
-        "defaultModel": "Default model",
-        "defaultModels": "Default model per provider",
-        "defaultEffort": "Default effort",
-        "coordinatorLivenessWindowSeconds": "Coordinator liveness window",
+        "defaultModel": OrbitL10n.Settings.providersDefaultModel,
+        "defaultModels": OrbitL10n.Sessions.approvalSettingsDefaultModels,
+        "defaultEffort": OrbitL10n.Sessions.approvalSettingsDefaultEffort,
+        "coordinatorLivenessWindowSeconds": OrbitL10n.Sessions.approvalSettingsLivenessWindow,
     ]
 
     /// The URL scheme for links to a Settings row (`orbit-settings:<key or anchor>`).
@@ -137,15 +153,19 @@ public enum SettingsFromConversation {
     }
 
     /// A key's title as the card shows it, row or not.
-    public static func title(_ key: String) -> String { place(key)?.title ?? rowless[key] ?? key }
+    public static func title(_ key: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        (place(key)?.titleKey ?? rowless[key]).map { l10n.t($0) } ?? key
+    }
 
     /// `Settings › General › Translation`: where a row is, as the card and the link card name it.
-    public static func pathLabel(_ place: SettingPlace) -> String {
-        ["Settings", place.webPage, place.section].compactMap { $0 }.joined(separator: " › ")
+    public static func pathLabel(_ place: SettingPlace, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        [OrbitL10n.Settings.title, place.webPageKey, place.sectionKey].compactMap { $0 }.map { l10n.t($0) }.joined(separator: " › ")
     }
 
     /// A key's place as the card names it, or nil for a key with no Settings row.
-    public static func pathLabel(forKey key: String) -> String? { place(key).map(pathLabel) }
+    public static func pathLabel(forKey key: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        place(key).map { pathLabel($0, l10n: l10n) }
+    }
 
     /// The changes a SETTINGS_CHANGE request carries, in the order filed. Entries naming no known key are left out.
     public static func entries(_ payload: JSONValue?) -> [SettingsChangeEntry] {
@@ -158,10 +178,11 @@ public enum SettingsFromConversation {
     }
 
     /// Consecutive rows on the same Settings page share one path line; a key with no row of its own has none.
-    public static func groups(_ entries: [SettingsChangeEntry]) -> [(path: String?, entries: [SettingsChangeEntry])] {
+    public static func groups(_ entries: [SettingsChangeEntry], l10n: OrbitL10n = OrbitL10n(.en))
+        -> [(path: String?, entries: [SettingsChangeEntry])] {
         var out: [(path: String?, entries: [SettingsChangeEntry])] = []
         for entry in entries {
-            let path = pathLabel(forKey: entry.key)
+            let path = pathLabel(forKey: entry.key, l10n: l10n)
             if let last = out.last, last.path == path {
                 out[out.count - 1].entries.append(entry)
             } else {
@@ -172,77 +193,91 @@ public enum SettingsFromConversation {
     }
 
     /// A value as the Settings page shows it: `Chinese (Simplified)`, not `zh-Hans`; `On`, not `true`.
-    public static func valueLabel(_ key: String, _ value: JSONValue) -> String {
-        if case .bool(let on) = value { return on ? "On" : "Off" }
+    public static func valueLabel(_ key: String, _ value: JSONValue, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if case .bool(let on) = value { return l10n.t(on ? OrbitL10n.Common.on : OrbitL10n.Common.off) }
         switch key {
         case "translationLanguage", "translationAgentLanguage":
-            if let raw = value.stringValue, let language = TranslationLanguage(rawValue: raw) { return language.name }
+            if let raw = value.stringValue, let language = TranslationLanguage(rawValue: raw) { return language.localizedName(l10n) }
         case "theme":
             switch value.stringValue {
-            case "system": return "System"
-            case "light": return "Light"
-            case "dark": return "Dark"
+            case "system": return l10n.t(OrbitL10n.Settings.system)
+            case "light": return l10n.t(OrbitL10n.Settings.light)
+            case "dark": return l10n.t(OrbitL10n.Settings.dark)
             default: break
             }
+        case "uiLanguage":
+            if let raw = value.stringValue, let preference = UiLanguagePreference(rawValue: raw) {
+                return preference == .system ? l10n.t(OrbitL10n.Settings.system) : preference.displayName
+            }
         case "optimizeFor":
-            if let raw = value.stringValue, let pick = OptimizeFor(rawValue: raw) { return pick.label }
+            if let raw = value.stringValue, let pick = OptimizeFor(rawValue: raw) { return pick.label(l10n: l10n) }
         case "defaultPermissionMode":
-            if let raw = value.stringValue, let mode = PermissionMode(rawValue: raw) { return AgentDefaults.label(mode) }
+            if let raw = value.stringValue, let mode = PermissionMode(rawValue: raw) {
+                return l10n.t(permissionLabelKey(mode))
+            }
         case "defaultEffort":
-            return value.asString.flatMap { $0.isEmpty ? nil : $0 } ?? "Engine default"
+            return value.asString.flatMap { $0.isEmpty ? nil : $0 } ?? l10n.t(OrbitL10n.Sessions.approvalSettingsEngineDefault)
         case "defaultModel":
-            return value.asString.flatMap { $0.isEmpty ? nil : $0 } ?? "None"
+            return value.asString.flatMap { $0.isEmpty ? nil : $0 } ?? l10n.t(OrbitL10n.Common.none)
         case "defaultModels":
             if case .object(let models) = value, !models.isEmpty {
                 return models.keys.sorted().map { "\($0): \(models[$0]?.asString ?? "")" }.joined(separator: ", ")
             }
-            return "None"
+            return l10n.t(OrbitL10n.Common.none)
         case "subagentBlockedProviders":
             if case .array(let providers) = value, !providers.isEmpty {
                 return providers.compactMap(\.asString).joined(separator: ", ")
             }
-            return "None"
+            return l10n.t(OrbitL10n.Common.none)
         case "coordinatorLivenessWindowSeconds":
             if let seconds = value.intValue {
                 if seconds > 0, seconds % 86_400 == 0 {
-                    let days = seconds / 86_400
-                    return days == 1 ? "1 day" : "\(days) days"
+                    return l10n.t(OrbitL10n.Sessions.approvalSettingsDurationDays, ["count": .number(seconds / 86_400)])
                 }
                 if seconds > 0, seconds % 3_600 == 0 {
-                    let hours = seconds / 3_600
-                    return hours == 1 ? "1 hour" : "\(hours) hours"
+                    return l10n.t(OrbitL10n.Sessions.approvalSettingsDurationHours, ["count": .number(seconds / 3_600)])
                 }
                 if seconds > 0, seconds % 60 == 0 {
-                    let minutes = seconds / 60
-                    return minutes == 1 ? "1 min" : "\(minutes) min"
+                    return l10n.t(OrbitL10n.Sessions.approvalSettingsDurationMinShort, ["count": .number(seconds / 60)])
                 }
-                return "\(seconds)s"
+                return l10n.t(OrbitL10n.Sessions.approvalSettingsDurationSecShort, ["count": .text(String(seconds))])
             }
         default: break
         }
-        if case .null = value { return "Default" }
-        return value.asString ?? "Default"
+        if case .null = value { return l10n.t(OrbitL10n.Sessions.approvalSettingsDefault) }
+        return value.asString ?? l10n.t(OrbitL10n.Sessions.approvalSettingsDefault)
+    }
+
+    private static func permissionLabelKey(_ mode: PermissionMode) -> String {
+        switch mode {
+        case .default: return OrbitL10n.Settings.feishuGroupModeDefault
+        case .acceptEdits: return OrbitL10n.Settings.feishuGroupModeAcceptEdits
+        case .plan: return OrbitL10n.Settings.feishuGroupModePlan
+        case .auto: return OrbitL10n.Settings.feishuGroupModeAuto
+        case .dontAsk: return OrbitL10n.Settings.feishuGroupModeDontAsk
+        case .bypass: return OrbitL10n.Settings.feishuGroupModeBypass
+        }
     }
 
     // MARK: the changed Settings row
 
     /// The first words of a changed row's line: a switch was turned on or off; any other value was set.
-    public static func changedLead(_ mark: SettingChangedBy) -> String {
-        guard case .bool(let was)? = mark.from else { return SettingsChangeCopy.setFrom }
-        return was ? SettingsChangeCopy.turnedOff : SettingsChangeCopy.turnedOn
+    public static func changedLead(_ mark: SettingChangedBy, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard case .bool(let was)? = mark.from else { return l10n.t(OrbitL10n.Sessions.approvalSettingsSetFrom) }
+        return l10n.t(was ? OrbitL10n.Sessions.approvalSettingsTurnedOff : OrbitL10n.Sessions.approvalSettingsTurnedOn)
     }
 
     /// The conversation's name on the line: its title, `Untitled conversation`, or `a conversation` when the server
     /// no longer knows the session.
-    public static func changedConversation(_ mark: SettingChangedBy) -> String {
-        guard let title = mark.sessionTitle else { return SettingsChangeCopy.aConversation }
-        return title.isEmpty ? SettingsChangeCopy.untitledConversation : title
+    public static func changedConversation(_ mark: SettingChangedBy, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let title = mark.sessionTitle else { return l10n.t(OrbitL10n.Sessions.approvalSettingsAConversation) }
+        return title.isEmpty ? l10n.t(OrbitL10n.Sessions.approvalSettingsUntitled) : title
     }
 
     /// `Turned on from <conversation> · 2m ago · ` — everything before the Undo button.
-    public static func changedLine(_ mark: SettingChangedBy, now: Date = Date()) -> String {
-        let when = RelativeTime.ago(mark.at, now: now).map { " · \($0)" } ?? ""
-        return "\(changedLead(mark)) \(changedConversation(mark))\(when) · "
+    public static func changedLine(_ mark: SettingChangedBy, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let when = RelativeTime.ago(mark.at, now: now).map { " · \(ApprovalWords(l10n).ago($0))" } ?? ""
+        return "\(changedLead(mark, l10n: l10n)) \(changedConversation(mark, l10n: l10n))\(when) · "
     }
 
     // MARK: Undo

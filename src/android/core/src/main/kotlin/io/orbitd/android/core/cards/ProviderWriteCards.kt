@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -28,12 +30,12 @@ object ProviderWriteCards {
     const val createTool = "orbit_provider_create"
     const val updateTool = "orbit_provider_update"
     const val deleteTool = "orbit_provider_delete"
-    const val badge = "provider"
-    const val models = "Models"
-    const val modelsReplace = "Models · replaces the current list"
-    const val changeNote = "Only the fields shown change. Everything else stays as it is."
-    const val deleteNote = "The provider and its key are removed from your account."
-    const val keySet = "Set — not shown"
+    val badge: String get() = englishWords.t(Sessions.approvalProviderBadge)
+    val models: String get() = englishWords.t(Sessions.approvalProviderModels)
+    val modelsReplace: String get() = englishWords.t(Sessions.approvalProviderModelsReplace)
+    val changeNote: String get() = englishWords.t(Sessions.approvalProviderChangeNote)
+    val deleteNote: String get() = englishWords.t(Sessions.approvalProviderDeleteNote)
+    val keySet: String get() = englishWords.t(Sessions.approvalProviderKeySet)
 
     private val secrets = setOf("api_key", "token", "secret", "password")
 
@@ -41,11 +43,11 @@ object ProviderWriteCards {
     private val protocols = mapOf("claude" to "Anthropic Messages", "codex" to "OpenAI Responses", "kimi" to "Moonshot",
         "antigravity" to "Gemini", "cursor" to "Cursor User API Key", "grok" to "OpenAI Responses")
 
-    fun title(tool: String) = when (tool) {
-        createTool -> "Add this provider?"
-        updateTool -> "Change this provider?"
-        else -> "Delete this provider?"
-    }
+    fun title(tool: String, l10n: OrbitL10n = englishWords) = l10n.t(when (tool) {
+        createTool -> Sessions.approvalProviderAddTitle
+        updateTool -> Sessions.approvalProviderChangeTitle
+        else -> Sessions.approvalProviderDeleteTitle
+    })
 
     /** The yes, in the words of what it does. */
     fun verb(tool: String) = when (tool) {
@@ -54,9 +56,9 @@ object ProviderWriteCards {
         else -> CardVerb.DELETE_IT
     }
 
-    fun note(tool: String): String? = when (tool) {
-        updateTool -> changeNote
-        deleteTool -> deleteNote
+    fun note(tool: String, l10n: OrbitL10n = englishWords): String? = when (tool) {
+        updateTool -> l10n.t(Sessions.approvalProviderChangeNote)
+        deleteTool -> l10n.t(Sessions.approvalProviderDeleteNote)
         else -> null
     }
 
@@ -69,7 +71,8 @@ object ProviderWriteCards {
         else -> tokens.toString()
     }
 
-    fun read(tool: String, input: JsonObject): ProviderWriteCard {
+    fun read(tool: String, input: JsonObject, l10n: OrbitL10n = englishWords): ProviderWriteCard {
+        val keySet = l10n.t(Sessions.approvalProviderKeySet)
         val adding = tool == createTool
         val known = mutableSetOf("slug", "models")
         val fields = buildList {
@@ -78,12 +81,12 @@ object ProviderWriteCards {
                 if (key in input) add(ProviderWriteField(caption, value, mono))
             }
             // On an add the label is the name under the heading; on a change it is one of the things written.
-            if (adding) known += "label" else field("label", "Label", input.text("label").orEmpty(), false)
+            if (adding) known += "label" else field("label", l10n.t(Sessions.approvalProviderLabel), input.text("label").orEmpty(), false)
             val runtime = input.text("runtime").orEmpty()
-            field("runtime", "Protocol", protocols[runtime]?.let { "$it ($runtime)" } ?: runtime, false)
-            field("baseUrl", "Base URL", input.text("baseUrl").orEmpty(), true)
-            field("apiKey", "API key", keySet, false)
-            field("defaultModel", "Default model", input.text("defaultModel").orEmpty(), true)
+            field("runtime", l10n.t(Sessions.approvalProviderProtocol), protocols[runtime]?.let { "$it ($runtime)" } ?: runtime, false)
+            field("baseUrl", l10n.t(Sessions.approvalProviderBaseUrl), input.text("baseUrl").orEmpty(), true)
+            field("apiKey", l10n.t(Sessions.approvalProviderApiKey), keySet, false)
+            field("defaultModel", l10n.t(Sessions.approvalProviderDefaultModel), input.text("defaultModel").orEmpty(), true)
             // Anything a later runner sends that this card has no name for is still shown, never dropped — but a secret by its
             // name only as being set, as the key is.
             input.keys.sorted().filterNot { it in known }.forEach { key ->
@@ -97,7 +100,7 @@ object ProviderWriteCards {
             val row = element as? JsonObject ?: JsonObject(emptyMap())
             val value = row.text("value").orEmpty()
             ProviderWriteModel(value, row.text("label").orEmpty(),
-                (row["contextWindow"] as? JsonPrimitive)?.intOrNull?.let { "${contextSize(it)} context" }.orEmpty(),
+                (row["contextWindow"] as? JsonPrimitive)?.intOrNull?.let { l10n.t(Sessions.approvalProviderContext, mapOf("size" to contextSize(it))) }.orEmpty(),
                 value.isNotEmpty() && value == defaultModel)
         }
         return ProviderWriteCard(tool, input.text(if (adding) "label" else "slug").orEmpty(), fields, models)

@@ -126,7 +126,7 @@ func (l *linkState) askTail(p *pendingTail, req *linkpb.BackgroundJobTailRequest
 	}
 	if !l.c.offer(&linkpb.Frame{Body: &linkpb.Frame_BackgroundJobTailRequest{BackgroundJobTailRequest: &linkpb.BackgroundJobTailRequest{
 		RequestId: p.requestID, SessionId: p.sessionID, JobId: p.jobID,
-		MaxLines: req.GetMaxLines(), MaxBytes: req.GetMaxBytes(),
+		MaxLines: req.GetMaxLines(), MaxBytes: req.GetMaxBytes(), FoldRepeats: req.GetFoldRepeats(),
 	}}}) {
 		if l.takeTail(p.requestID, p) {
 			p.answer(g, nil, linkpb.BackgroundJobTailOutcome_BACKGROUND_JOB_TAIL_OUTCOME_NO_CONNECTION, "dropped")

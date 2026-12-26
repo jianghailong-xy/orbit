@@ -1,3 +1,4 @@
+import { useLocale } from '../lib/locale';
 import { SidePanel } from './ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { createContext, lazy, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -46,6 +47,7 @@ const LazyHtmlFilePanel = lazy(async () => {
 // viewports the nav collapses into an off-canvas drawer (CSS, below the 768px breakpoint)
 // toggled by the top bar's hamburger; the top bar and backdrop are hidden on desktop.
 export function AppShell() {
+  const { t } = useLocale();
   const shell = useRef<HTMLDivElement>(null);
   const htmlMode = useSideFit(shell, { width: 560, keepMain: 400, dockAt: PANEL_BREAKPOINT.desktop });
   const loc = useLocation();
@@ -68,7 +70,7 @@ export function AppShell() {
     if (!htmlFile) setHtmlExpanded(false);
   }, [htmlFile]);
   const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
-  useSlotOccupant('html', shellHtmlActive, closeHtmlFile, 'Preview', previewHost ?? undefined);
+  useSlotOccupant('html', shellHtmlActive, closeHtmlFile, t('common.preview'), previewHost ?? undefined);
   const shellHtmlSuspended = shellHtmlActive && slot.below?.id === 'html';
   const shellHtmlShown = shellHtmlActive && slot.top?.id === 'html';
   useTaskLinksOpenInPlace();
@@ -87,7 +89,7 @@ export function AppShell() {
         <button
           type="button"
           className="app-nav-toggle"
-          aria-label="Open menu"
+          aria-label={t('common.openMenu')}
           onClick={() => setNavOpen(true)}
         >
           <MenuOutlined />

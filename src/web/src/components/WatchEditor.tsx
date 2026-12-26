@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { WATCH_LIMITS, type WatchAction, type WatchTargetKind, type WatchView } from '@orbit/shared';
 import { sessionSearchQuery, watchesQuery } from '../lib/queries';
+import { useLocale } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import { useSearchText } from '../lib/useSearchText';
 import { compatibleUuid } from '../lib/uuid';
@@ -37,9 +38,10 @@ export function WatchEditorModal({
   targets: readonly { kind: WatchTargetKind; id: string }[];
   onClose: () => void;
 }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const toast = useToast();
-  const kinds = [...new Set(targets.map((t) => t.kind))];
+  const kinds = [...new Set(targets.map((target) => target.kind))];
   const kind = kinds.length === 1 ? kinds[0] : null;
   const several = targets.length > 1;
   const [choice, setChoice] = useState<ConditionChoice | null>(() =>
@@ -73,24 +75,29 @@ export function WatchEditorModal({
         );
       }
       void qc.invalidateQueries({ queryKey: watchesQuery().queryKey });
-      toast.success(saved?.state === 'MATCHED' ? 'Already true, so the watch triggered at once' : 'Following');
+      toast.success(t(saved?.state === 'MATCHED' ? 'projects.watchEditorAlreadyTrue' : 'projects.watchEditorFollowing'));
       onClose();
     },
-    onError: (err) => setError(watchErrorMessage(err)),
+    onError: (err) => setError(watchErrorMessage(err, t)),
   });
 
   const canSave = !!choice && (action === 'NOTIFY_USER' || !!observer);
-  const noun = kind === 'SESSION' ? 'session' : kind === 'TASK' ? 'task' : 'target';
+  const noun = t(
+    kind === 'SESSION' ? 'projects.watchNounSession' : kind === 'TASK' ? 'projects.watchNounTask' : 'projects.watchNounTarget',
+    { count: targets.length },
+  );
 
   return (
     <Dialog
       open
-      title={`Follow ${several ? `${targets.length} ${noun}s` : noun}`}
+      title={several
+        ? t('projects.watchEditorTitleMany', { count: String(targets.length), noun })
+        : t('projects.watchEditorTitle', { noun })}
       onClose={onClose}
       className="watch-editor-dialog"
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
           <Button
             variant="primary"
             disabled={!canSave}
@@ -100,30 +107,30 @@ export function WatchEditorModal({
               save.mutate();
             }}
           >
-            Follow
+            {t('projects.watchFollow')}
           </Button>
         </>
       }
     >
       <div className="watch-editor">
         <div className="watch-editor-field">
-          <div className="watch-editor-label">Watching</div>
+          <div className="watch-editor-label">{t('sessions.transcriptTasksWatching')}</div>
           <div className="watch-targets">
-            {targets.slice(0, SHOWN_TARGETS).map((t) => (
-              <WatchTargetLink key={`${t.kind}:${t.id}`} kind={t.kind} id={t.id} />
+            {targets.slice(0, SHOWN_TARGETS).map((target) => (
+              <WatchTargetLink key={`${target.kind}:${target.id}`} kind={target.kind} id={target.id} />
             ))}
             {targets.length > SHOWN_TARGETS && (
-              <span className="watch-muted">+{targets.length - SHOWN_TARGETS} more</span>
+              <span className="watch-muted">{t('common.moreCount', { count: String(targets.length - SHOWN_TARGETS) })}</span>
             )}
           </div>
         </div>
 
         <div className="watch-editor-field">
           <div className="watch-editor-label">
-            {several ? `Wait until the ${noun}s…` : `Wait until the ${noun}…`}
+            {t('projects.watchEditorWaitUntil', { noun })}
           </div>
           {!kind || !choice ? (
-            <div className="watch-editor-fixed">These targets cannot share one condition.</div>
+            <div className="watch-editor-fixed">{t('projects.watchEditorNoShared')}</div>
           ) : (
             <>
               {several && (
@@ -140,8 +147,8 @@ export function WatchEditorModal({
                     })
                   }
                 >
-                  <Radio value="ALL">{`All ${targets.length}`}</Radio>
-                  <Radio value="ANY">Any one</Radio>
+                  <Radio value="ALL">{t('projects.watchEditorAll', { count: String(targets.length) })}</Radio>
+                  <Radio value="ANY">{t('projects.watchEditorAny')}</Radio>
                 </RadioGroup>
               )}
               <RadioGroup
@@ -157,8 +164,8 @@ export function WatchEditorModal({
               >
                 {leavesFor(kind).map((leaf) => (
                   <Radio key={leaf} value={leaf}>
-                    <span className="watch-editor-option">{LEAF_COPY[leaf].option}</span>
-                    <span className="watch-editor-hint">{LEAF_COPY[leaf].hint}</span>
+                    <span className="watch-editor-option">{t(LEAF_COPY[leaf].option)}</span>
+                    <span className="watch-editor-hint">{t(LEAF_COPY[leaf].hint)}</span>
                   </Radio>
                 ))}
               </RadioGroup>
@@ -167,7 +174,7 @@ export function WatchEditorModal({
                   checked={!!choice.orAnyFails}
                   onCheckedChange={(checked) => setChoice({ ...choice, orAnyFails: checked })}
                 >
-                  Or as soon as any of them fails
+                  {t('projects.watchEditorOrAnyFails')}
                 </Checkbox>
               )}
             </>
@@ -175,19 +182,19 @@ export function WatchEditorModal({
         </div>
 
         <div className="watch-editor-field">
-          <div className="watch-editor-label">Then</div>
+          <div className="watch-editor-label">{t('projects.watchEditorThen')}</div>
           <RadioGroup
             className="watch-editor-options"
             value={action}
             onValueChange={(value) => setAction(value)}
           >
             <Radio value="NOTIFY_USER">
-              <span className="watch-editor-option">Notify me</span>
+              <span className="watch-editor-option">{t('projects.watchEditorNotify')}</span>
             </Radio>
             <Radio value="RESUME_SESSION">
-              <span className="watch-editor-option">Resume a session</span>
+              <span className="watch-editor-option">{t('projects.watchEditorResume')}</span>
               <span className="watch-editor-hint">
-                Queues one turn in that session, behind any turn it is running.
+                {t('projects.watchEditorResumeHint')}
               </span>
             </Radio>
           </RadioGroup>
@@ -195,13 +202,13 @@ export function WatchEditorModal({
             <SessionPicker
               value={observer}
               onChange={setObserver}
-              exclude={targets.filter((t) => t.kind === 'SESSION').map((t) => t.id)}
+              exclude={targets.filter((target) => target.kind === 'SESSION').map((target) => target.id)}
             />
           )}
         </div>
 
         <div className="watch-editor-field">
-          <div className="watch-editor-label">Stop watching after</div>
+          <div className="watch-editor-label">{t('projects.watchEditorStopAfter')}</div>
           <RadioGroup
             className="watch-editor-ttl"
             variant="button"
@@ -211,14 +218,14 @@ export function WatchEditorModal({
           >
             {TTL_CHOICES.map((c) => (
               <Radio key={c.seconds} value={c.seconds}>
-                {c.label}
+                {t(c.label, { count: c.count })}
               </Radio>
             ))}
           </RadioGroup>
           <span className="watch-editor-hint">
-            If the condition has not held by then, the watch expires
-            {action === 'RESUME_SESSION' ? ' and tells the session so' : ''}. Pausing does not
-            stop this clock.
+            {t(action === 'RESUME_SESSION'
+              ? 'projects.watchEditorExpiresTells'
+              : 'projects.watchEditorExpires')}
           </span>
         </div>
 
@@ -243,6 +250,7 @@ function SessionPicker({
   /** The watch's own session targets: a session cannot be resumed by a watch on itself. */
   exclude: readonly string[];
 }) {
+  const { t } = useLocale();
   const [query, setQuery] = useState('');
   // One search once typing pauses, with the last answer kept up meanwhile, as in the ⌘K palette.
   const searchFor = useSearchText(query);
@@ -253,11 +261,11 @@ function SessionPicker({
     <Combobox
       className="watch-editor-session"
       value={value ?? null}
-      placeholder="Pick the session to resume"
+      placeholder={t('projects.watchEditorPickSession')}
       filter={false}
       onSearch={setQuery}
       loading={searching}
-      emptyContent={searching ? 'Searching…' : 'No matching session'}
+      emptyContent={t(searching ? 'sessions.transcriptFindSearching' : 'projects.watchEditorNoSession')}
       options={hits.map((hit) => ({
         value: hit.id,
         label: hit.agent?.name ? `${hit.title} · ${hit.agent.name}` : hit.title,

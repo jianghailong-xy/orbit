@@ -41,6 +41,12 @@ final class SessionProjectLandingLineTests: XCTestCase {
                                        now: now).projects.first
     }
 
+    func testTheLineIsSaidInTheReadersLanguage() {
+        let text = SessionProjectCopy.landingLine(queued(), now: now, l10n: OrbitL10n(.zhHans))!.text
+        XCTAssertTrue(text.hasSuffix(" · 13 分钟"), text)
+        for english in ["Merge", "queued", "13m"] { XCTAssertFalse(text.contains(english), text) }
+    }
+
     func testTheLineSaysTheJobItsStateAndItsWaitInMinutes() {
         XCTAssertEqual(SessionProjectCopy.landingLine(queued(), now: now),
                        SessionLine(text: "Merge to main · queued · 13m", tone: .queued))

@@ -2,13 +2,27 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// `QueuedCapacity`'s words are the web's `queuedCapacity.ts`. Swift cannot import it, so this reads the
-/// file as text: every constant against the web declaration of the same name, and every sentence Swift
-/// says for the shared fixtures against what the web spec (`queuedCapacity.test.ts`) expects for them.
-/// A missing counterpart is a failure, never an `XCTSkip`.
+/// `QueuedCapacity` says the web's `queuedCapacity.ts` words by the same `sessions.*` catalog keys. Swift
+/// cannot import it, so this reads both files as text: every key against both, and every sentence Swift
+/// says in English for the shared fixtures against what the web spec (`queuedCapacity.test.ts`) expects
+/// for them. A missing counterpart is a failure, never an `XCTSkip`.
 final class QueuedCapacityCopyParityTests: XCTestCase {
     private static let webCopy = "src/web/src/lib/queuedCapacity.ts"
     private static let webSpec = "src/web/src/lib/queuedCapacity.test.ts"
+    private static let swiftCopy = "src/macos/OrbitKit/Sources/OrbitKit/App/QueuedCapacity.swift"
+
+    private static let sharedKeys: [String] = [
+        "subagentWaitingForSlot", "folderHeldByFullRunner", "displayCountQueued", "exchangeKindJob",
+        "transcriptListSeparator", "transcriptOrdinalSt", "transcriptOrdinalNd", "transcriptOrdinalRd",
+        "transcriptOrdinalTh",
+    ] + [
+        "RunNow", "RunNowFailed", "StartsNow", "StartsAs", "StartsAsOn", "OverLimit", "StartedOver",
+        "StartedOverOn", "RunnerFull", "RunnerFullTag", "RunFull", "RunFullTag", "BatchFull", "BatchFullTag",
+        "MachineFull", "Waiting", "WaitingTitle", "SlotNote", "WaitingSlots", "WaitingSandboxes",
+        "SessionsWaiting", "TheRunner", "RunSlots", "BatchMax", "AllSlots", "AllSlotsOf", "RunningOf", "Split",
+        "WhenSessionFinishes", "WhenFrees", "WhenFinishes", "Sent", "MessageSent", "RunStarts", "Sentence",
+        "SentenceSplit", "RunningTurn", "AgentsAhead",
+    ].map { "transcriptCapacity\($0)" }
 
     private struct NoRepo: Error, CustomStringConvertible {
         var description: String {
@@ -34,34 +48,26 @@ final class QueuedCapacityCopyParityTests: XCTestCase {
         XCTAssertTrue(try source(file).contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    func testTheConstantsAreTheWebs() throws {
-        try assertSays(Self.webCopy, "export const RUNNER_FULL_TITLE = '\(QueuedCapacity.RUNNER_FULL_TITLE)';")
-        try assertSays(Self.webCopy, "export const RUNNER_FULL_TAG = '\(QueuedCapacity.RUNNER_FULL_TAG)';")
-        try assertSays(Self.webCopy, "export const RUN_FULL_TITLE = '\(QueuedCapacity.RUN_FULL_TITLE)';")
-        try assertSays(Self.webCopy, "export const RUN_FULL_TAG = '\(QueuedCapacity.RUN_FULL_TAG)';")
-        try assertSays(Self.webCopy, "export const BATCH_FULL_TITLE = '\(QueuedCapacity.BATCH_FULL_TITLE)';")
-        try assertSays(Self.webCopy, "export const BATCH_FULL_TAG = '\(QueuedCapacity.BATCH_FULL_TAG)';")
-        try assertSays(Self.webCopy, "export const CAPACITY_HELD_LINE = '\(QueuedCapacity.CAPACITY_HELD_LINE)';")
-        try assertSays(Self.webCopy, "export const RUN_NOW = '\(QueuedCapacity.RUN_NOW)';")
-        try assertSays(Self.webCopy, "export const RUN_NOW_FAILED = \"\(QueuedCapacity.RUN_NOW_FAILED)\";")
-        // Run now's line, which queuedCapacity.ts builds from parts: each template as the web writes it.
-        for template in ["return 'Starts this turn now. The limit stays the same.';",
-                         "return `Starts it as the ${next}${suffix} session ${where}. This turn only; the limit stays ${limit}.`;",
-                         "`on ${machine.trim()}` : 'on this runner'"] {
-            try assertSays(Self.webCopy, template)
+    func testSharedCatalogKeysMatchAcrossWebAndSwift() throws {
+        for key in Self.sharedKeys {
+            try assertSays(Self.webCopy, "'sessions.\(key)'")
+            try assertSays(Self.swiftCopy, "OrbitL10n.Sessions.\(key)")
         }
-        // The waiting clock's tooltip and the header chip (board queue-on-folder-and-workspace).
-        for template in ["const sessions = `${count} ${count === 1 ? 'session' : 'sessions'} waiting for a free slot`;",
-                         "return who ? `${sessions} · ${who} is full` : sessions;",
-                         "export const waitingChipText = (count: number): string => `${count} waiting`;"] {
-            try assertSays(Self.webCopy, template)
+        for key in ["LessThanMinute", "Minutes", "HoursMinutes", "Hours"].map({ "runnerUpdatingWaiting\($0)" }) {
+            try assertSays(Self.webCopy, "'settings.\(key)'")
+            try assertSays(Self.swiftCopy, "OrbitL10n.Settings.\(key)")
         }
+    }
+
+    func testTheWaitingClockAndTheChipReadAsTheWebs() throws {
         XCTAssertEqual(QueuedCapacity.waitingMarkHint(2, machine: " orbit-ws01 "),
                        "2 sessions waiting for a free slot · orbit-ws01 is full")
         XCTAssertEqual(QueuedCapacity.waitingMarkHint(1, machine: nil), "1 session waiting for a free slot")
         XCTAssertEqual(QueuedCapacity.waitingChipText(2), "2 waiting")
-        try assertSays(Self.webCopy, "export const WAITING_CHIP_TITLE = '\(QueuedCapacity.WAITING_CHIP_TITLE)';")
-        try assertSays(Self.webCopy, "export const WAITING_CHIP_SLOT_NOTE = '\(QueuedCapacity.WAITING_CHIP_SLOT_NOTE)';")
+        XCTAssertEqual([QueuedCapacity.CAPACITY_HELD_LINE, QueuedCapacity.RUN_NOW, QueuedCapacity.RUN_NOW_FAILED,
+                        QueuedCapacity.WAITING_CHIP_TITLE, QueuedCapacity.WAITING_CHIP_SLOT_NOTE],
+                       ["Waiting for a free slot", "Run now", "Couldn't run now", "Waiting",
+                        "Each starts as soon as a slot frees up."])
         // The chip's lines and name for the web spec's tally, character for character.
         let tally = QueuedCapacity.WaitingTally(queued: 2, capacityHeld: 1, sandboxQueued: 1)
         XCTAssertEqual(tally.total, 3)
@@ -84,5 +90,27 @@ final class QueuedCapacityCopyParityTests: XCTestCase {
                 try assertSays(Self.webSpec, "'\(words)'")
             }
         }
+    }
+
+    func testTheWordsRenderInSimplifiedChinese() {
+        let zh = OrbitL10n(.zhHans)
+        let s = OrbitL10n.Sessions.self
+        func text(_ reason: String?, _ l10n: OrbitL10n) -> String {
+            QueuedCapacity.messageText(reason: reason, active: 16, limit: 16, heldByJobs: 6, machine: "HPC", l10n: l10n)
+        }
+        let headline = zh.t(s.transcriptCapacityAllSlotsOf, ["who": .text("HPC"), "limit": .text("16")])
+        let split = zh.t(s.transcriptCapacitySplit, ["turns": .number(10), "held": .number(6)])
+        let when = OrbitL10n.Argument.text(zh.t(s.transcriptCapacityWhenFrees))
+        XCTAssertEqual(text("runner_at_capacity", zh), zh.t(s.transcriptCapacitySentenceSplit, [
+            "headline": .text(headline), "split": .text(split),
+            "then": .text(zh.t(s.transcriptCapacityMessageSent, ["when": when])),
+        ]))
+        for reason in QueuedCapacity.reasons {
+            XCTAssertNotEqual(text(reason, zh), text(reason, OrbitL10n(.en)))
+            XCTAssertNotEqual(QueuedCapacity.tag(reason: reason, l10n: zh), QueuedCapacity.tag(reason: reason))
+        }
+        XCTAssertEqual(QueuedCapacity.waitingChipText(2, l10n: zh), zh.t(s.transcriptCapacityWaiting, ["count": .text("2")]))
+        XCTAssertNotEqual(QueuedCapacity.waitingMarkHint(2, machine: "HPC", l10n: zh),
+                          QueuedCapacity.waitingMarkHint(2, machine: "HPC"))
     }
 }

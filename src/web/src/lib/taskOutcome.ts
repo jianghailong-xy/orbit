@@ -1,3 +1,7 @@
+import { t as englishT, type createTranslator } from '@orbit/shared';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
+
 /**
  * How a task ENDED, for a reader (contract §13.6).
  *
@@ -44,19 +48,20 @@ export interface OutcomeChip {
  * means the work is still happening, and painting it the same muted colour as "Cancelled" is
  * exactly the reading this whole unit exists to correct.
  */
-const OUTCOME_CHIP: Record<TaskOutcome, OutcomeChip> = {
-  OPEN: { label: 'Open', tone: 'muted' },
-  IN_PROGRESS: { label: 'In progress', tone: 'blue' },
-  DONE: { label: 'Done', tone: 'green' },
-  FAILED: { label: 'Failed', tone: 'red' },
-  CANCELLED: { label: 'Cancelled', tone: 'muted' },
-  SUPERSEDED: { label: 'Superseded', tone: 'amber' },
-  ABANDONED: { label: 'Abandoned', tone: 'muted' },
-};
+const OUTCOME_CHIP = {
+  OPEN: { key: 'common.statusOpen', tone: 'muted' },
+  IN_PROGRESS: { key: 'common.statusInProgress', tone: 'blue' },
+  DONE: { key: 'common.statusDone', tone: 'green' },
+  FAILED: { key: 'common.statusFailed', tone: 'red' },
+  CANCELLED: { key: 'common.statusCancelled', tone: 'muted' },
+  SUPERSEDED: { key: 'projects.taskOutcomeSuperseded', tone: 'amber' },
+  ABANDONED: { key: 'projects.taskOutcomeAbandoned', tone: 'muted' },
+} as const satisfies Record<TaskOutcome, { key: string; tone: string }>;
 
-export function taskOutcomeChip(task: TaskOutcomeFacts | null | undefined): OutcomeChip {
+export function taskOutcomeChip(task: TaskOutcomeFacts | null | undefined, t: TranslateFn = englishT): OutcomeChip {
   const outcome = taskOutcome(task);
-  return OUTCOME_CHIP[outcome as TaskOutcome] ?? { label: outcome, tone: 'muted' };
+  const chip = OUTCOME_CHIP[outcome as TaskOutcome];
+  return chip ? { label: t(chip.key), tone: chip.tone } : { label: outcome, tone: 'muted' };
 }
 
 /**
@@ -72,21 +77,21 @@ export function supersessionNote(task: {
   supersededByTaskIdAbsentReason?: string | null;
   successorChain?: Array<{ id: string; title: string }> | null;
   supersedes?: Array<{ id: string; title: string }> | null;
-} | null | undefined): string | null {
+} | null | undefined, t: TranslateFn = englishT): string | null {
   if (!task) return null;
   if (task.terminalReason === 'SUPERSEDED') {
     if (task.supersededByTaskIdAbsentReason === 'SUCCESSOR_DELETED') {
-      return 'Superseded — the task that replaced it has been deleted';
+      return t('projects.taskSupersededDeleted');
     }
     const chain = task.successorChain ?? [];
-    if (chain.length === 0) return 'Superseded by a later attempt';
+    if (chain.length === 0) return t('projects.taskSupersededLater');
     const head = chain[chain.length - 1];
     return chain.length === 1
-      ? `Superseded by ${head.title}`
-      : `Superseded — ${head.title} is the live attempt, ${chain.length} replacements on`;
+      ? t('projects.taskSupersededBy', { title: head.title })
+      : t('projects.taskSupersededChain', { title: head.title, count: chain.length });
   }
   const replaced = task.supersedes ?? [];
-  if (replaced.length === 1) return `Replaces ${replaced[0].title}`;
-  if (replaced.length > 1) return `Replaces ${replaced.length} earlier attempts`;
+  if (replaced.length === 1) return t('sessions.transcriptTasksReplaces', { title: replaced[0].title });
+  if (replaced.length > 1) return t('projects.taskReplacesAttempts', { count: replaced.length });
   return null;
 }

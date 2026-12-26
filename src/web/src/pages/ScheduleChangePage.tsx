@@ -1,9 +1,10 @@
 import { useEffect, useState, type JSX, type KeyboardEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
-import { SCHEDULE_COPY, scheduleFill } from '@orbit/shared';
+import { SCHEDULE_COPY } from '@orbit/shared';
 import { ScheduleChangeOpeningView, scheduleErrorText } from '../components/ScheduleCards';
 import { Button } from '../components/ui/Button';
+import { useLocale } from '../lib/locale';
 import { openScheduleChange, scheduleChangeQuery } from '../lib/schedules';
 import '../components/Scheduled.css';
 
@@ -17,6 +18,7 @@ const T = SCHEDULE_COPY.changeConversation;
 export function ScheduleChangePage(): JSX.Element | null {
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { t } = useLocale();
   const change = useQuery(scheduleChangeQuery(id));
   const [text, setText] = useState('');
   const openSession = (sessionId: string) => navigate(`/sessions/${encodeURIComponent(sessionId)}`, { replace: true });
@@ -48,7 +50,7 @@ export function ScheduleChangePage(): JSX.Element | null {
   const error = scheduleErrorText(send.error);
   return (
     <div className="sched-change-draft" data-schedule-change-draft={opening.scheduleId}>
-      <h1>{scheduleFill(T.title, { title: opening.title })}</h1>
+      <h1>{t(T.title, { title: opening.title })}</h1>
       <div className="sched-change-draft-body">
         <ScheduleChangeOpeningView opening={opening} />
       </div>
@@ -58,12 +60,12 @@ export function ScheduleChangePage(): JSX.Element | null {
           autoFocus
           rows={1}
           value={text}
-          placeholder={T.placeholder}
-          aria-label={T.placeholder}
+          placeholder={t(T.placeholder)}
+          aria-label={t(T.placeholder)}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
         />
-        <Button size="small" variant="primary" disabled={!words || send.isPending} onClick={submit} aria-label="Send">↑</Button>
+        <Button size="small" variant="primary" disabled={!words || send.isPending} onClick={submit} aria-label={t('sessions.composerSend')}>↑</Button>
       </div>
     </div>
   );

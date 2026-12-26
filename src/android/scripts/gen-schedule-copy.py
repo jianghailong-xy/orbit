@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate core/.../schedule/ScheduleCopy.kt from contracts/schedule.contract.json `copy`.
 
-The Kotlin twin of OrbitKit's ScheduleCopy.swift: the same member names, and `contract` flattening every sentence to
-its contract path. ScheduleCopyParityTest holds the output to the contract, so run this after changing the contract:
+The Kotlin twin of OrbitKit's ScheduleCopy.swift: the same member names, each the catalog key the contract names for its
+path (`Projects.scheduleNavScheduled`), and `contract` flattening every key to its contract path. ScheduleCopyParityTest
+holds the output to the contract, so run this after changing the contract:
 
     python3 src/android/scripts/gen-schedule-copy.py
 """
@@ -23,6 +24,12 @@ KEYWORDS = {"as", "break", "class", "continue", "do", "else", "false", "for", "f
             "val", "var", "when", "while"}
 
 
+def ckey(text: str) -> str:
+    """A contract value is a catalog key, "projects.scheduleNavScheduled"; Kotlin names it by its generated constant."""
+    namespace, name = text.split(".", 1)
+    return f"{namespace[0].upper()}{namespace[1:]}.{name}"
+
+
 def lit(text: str) -> str:
     out = text.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("\n", "\\n")
     return f'"{out}"'
@@ -37,7 +44,7 @@ def cap(key: str) -> str:
 
 
 def string_map(entries: dict, indent: str) -> str:
-    rows = "".join(f"{indent}    {lit(k)} to {lit(v)},\n" for k, v in entries.items())
+    rows = "".join(f"{indent}    {lit(k)} to {ckey(v)},\n" for k, v in entries.items())
     return f"mapOf(\n{rows}{indent})"
 
 
@@ -48,24 +55,27 @@ def main() -> None:
 
     for group, value in copy.items():
         if isinstance(value, str):
-            body.append(f"    const val {name(group)} = {lit(value)}")
+            body.append(f"    const val {name(group)} = {ckey(value)}")
             paths.append((group, name(group)))
         elif isinstance(value, list):
-            items = ", ".join(lit(v) for v in value)
+            items = ", ".join(ckey(v) for v in value)
             body.append(f"    val {name(group)}: List<String> = listOf({items})")
             paths += [(f"{group}.{i}", f"{name(group)}[{i}]") for i in range(len(value))]
         elif group == "access":
-            rows = "".join(f"        {lit(k)} to ScheduleAccessCopy({lit(v['label'])}, {lit(v['detail'])}, {lit(v['brief'])}),\n"
+            rows = "".join(f"        {lit(k)} to ScheduleAccessCopy({ckey(v['label'])}, {ckey(v['detail'])}, {ckey(v['brief'])}),\n"
                            for k, v in value.items())
             body.append(f"    val access: Map<String, ScheduleAccessCopy> = mapOf(\n{rows}    )")
             for k in value:
                 paths += [(f"access.{k}.{f}", f"access.getValue({lit(k)}).{f}") for f in ("label", "detail", "brief")]
         elif group == "heldReasons":
-            rows = "".join(f"        {lit(k)} to ScheduleHeldCopy({lit(v['clause'])}, {lit(v['until'])}),\n"
-                           for k, v in value.items())
+            def held(v: dict) -> str:
+                extra = "".join(f", {f} = {ckey(v[f])}" for f in ("unnamed", "inWorkspace") if f in v)
+                return f"ScheduleHeldCopy({ckey(v['clause'])}, {ckey(v['until'])}{extra})"
+            rows = "".join(f"        {lit(k)} to {held(v)},\n" for k, v in value.items())
             body.append(f"    val heldReasons: Map<String, ScheduleHeldCopy> = mapOf(\n{rows}    )")
-            for k in value:
-                paths += [(f"heldReasons.{k}.{f}", f"heldReasons.getValue({lit(k)}).{f}") for f in ("clause", "until")]
+            for k, v in value.items():
+                paths += [(f"heldReasons.{k}.{f}", f"heldReasons.getValue({lit(k)}).{f}{'!!' if f in ('unnamed', 'inWorkspace') else ''}")
+                          for f in v]
         elif group in TOP_MAPS:
             body.append(f"    val {name(group)}: Map<String, String> = {string_map(value, '    ')}")
             paths += [(f"{group}.{k}", f"{name(group)}.getValue({lit(k)})") for k in value]
@@ -78,10 +88,10 @@ def main() -> None:
                     member = key if not prefix else prefix + cap(key)
                     full = f"{path}.{key}"
                     if isinstance(v, str):
-                        members.append(f"        const val {name(member)} = {lit(v)}")
+                        members.append(f"        const val {name(member)} = {ckey(v)}")
                         paths.append((full, f"{obj}.{name(member)}"))
                     elif isinstance(v, list):
-                        items = ", ".join(lit(x) for x in v)
+                        items = ", ".join(ckey(x) for x in v)
                         members.append(f"        val {name(member)}: List<String> = listOf({items})")
                         paths.extend((f"{full}.{i}", f"{obj}.{name(member)}[{i}]") for i in range(len(v)))
                     elif full in INNER_MAPS:
@@ -96,22 +106,31 @@ def main() -> None:
     contract_rows = "".join(f"        {lit(p)} to {e},\n" for p, e in paths)
     text = f"""package io.orbitd.android.core.schedule
 
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+
 // GENERATED from contracts/schedule.contract.json `copy` by src/android/scripts/gen-schedule-copy.py, and held to it
-// word for word by ScheduleCopyParityTest: change the contract, then regenerate this file, never this file alone.
-// The same words and member names as OrbitKit's ScheduleCopy.swift. Placeholders are `{{name}}`, filled by
-// `ScheduleDisplay.fill`.
+// key for key by ScheduleCopyParityTest: change the contract, then regenerate this file, never this file alone.
+// The same member names as OrbitKit's ScheduleCopy.swift. Every member is a catalog key
+// (src/shared/locales/<language>/projects.json), worded with `OrbitL10n.t`.
 
 /** One access level's words: its label, the create card's May detail, and the envelope card's brief Now. */
 data class ScheduleAccessCopy(val label: String, val detail: String, val brief: String)
 
-/** Why a schedule is held, as a clause, and what has to change before Resume. */
-data class ScheduleHeldCopy(val clause: String, val until: String)
+/**
+ * Why a schedule is held, as a clause, and what has to change before Resume. [unnamed] says it without the agent's or
+ * workspace's name; [inWorkspace] names the workspace a named agent is in.
+ */
+data class ScheduleHeldCopy(val clause: String, val until: String, val unnamed: String? = null, val inWorkspace: String? = null)
 
-/** Every word the Scheduled page, its inspector, the cards and Waiting on you put on screen. */
+/** The key of every word the Scheduled page, its inspector, the cards and Waiting on you put on screen. */
 object ScheduleCopy {{
+    /** Between two facts on one line, in every language (the contract's `separator`): not copy, so not a key. */
+    const val separator = " · "
+
 {chr(10).join(body)}
 
-    /** Every sentence above under its contract path (`group.key`, arrays by index): what the parity test reads. */
+    /** Every key above under its contract path (`group.key`, arrays by index): what the parity test reads. */
     val contract: Map<String, String> by lazy {{
         mapOf(
 {contract_rows}        )

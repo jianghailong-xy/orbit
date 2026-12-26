@@ -90,7 +90,7 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
 
   const ownerId = randomUUID();
   await db.user.create({
-    data: { id: ownerId, email: `feishu-outbox-${RUN}@feishu-outbox.invalid`, name: 'owner', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' },
+    data: { id: ownerId, email: `feishu-outbox-${RUN}@feishu-outbox.invalid`, name: 'owner', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER', preferences: { uiLanguage: 'en' } },
   });
   const runnerId = randomUUID();
   await db.runner.create({

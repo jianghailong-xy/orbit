@@ -37,6 +37,7 @@ import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
 import type { SessionFailureFields } from './sessionFailureReason';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
+import type { TimelineMarkerKind } from './timelineMarkers';
 import type { GuideProbeCommand } from './help';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
@@ -1385,6 +1386,44 @@ export interface RepoCleanupCommand {
   requestedAt?: string;
 }
 
+export const WORKTREE_RECLAIM_CAPABILITY = 'worktree-reclaim/v1';
+
+/** Control plane → runner: reclaim eligible checkouts inside the owning runner process. */
+export interface WorktreeReclaimCommand {
+  operationId: string;
+  includeIdle?: boolean;
+  requestedAt?: string;
+}
+
+export interface WorktreeReclaimSkip {
+  id: string;
+  reason: string;
+  detail?: string;
+}
+
+/** Runner → control plane and operation → caller: what a fenced reclaim actually did. */
+export interface WorktreeReclaimResult {
+  operationId: string;
+  status: 'done' | 'failed';
+  reclaimed: string[];
+  reclaimedCount: number;
+  skipped: WorktreeReclaimSkip[];
+  skippedCount: number;
+  freeBytesBefore: number | null;
+  freeBytesAfter: number | null;
+  queuedBytes: number;
+  error?: string;
+}
+
+/** POST/GET /runners/:id/worktree-reclaim and their orchestration equivalents. */
+export interface WorktreeReclaimAnswer {
+  operationId: string;
+  status: 'pending' | 'done' | 'failed';
+  includeIdle: boolean;
+  requestedAt: string;
+  result?: WorktreeReclaimResult;
+}
+
 /** Control plane → runner: what local Claude Code history sits under one working directory.
  *
  *  Answered only by the runner, because only the runner can see `~/.claude/projects` — the control
@@ -1915,6 +1954,9 @@ export interface RunnerHeartbeatResponse {
   /** A checkout repair the user started after seeing it reported wedged. Absent on older control
    *  planes, and whenever no repair is in flight for this runner. */
   repoCleanupRequest?: RepoCleanupCommand;
+  /** A fenced on-demand checkout reclaim, redelivered until the runner's result is accepted.
+   *  Sent only to a runner that declared worktree-reclaim/v1. */
+  worktreeReclaimRequest?: WorktreeReclaimCommand;
   /** Main checkout reads and actions for a runner that declared `main-checkout-git/v1`
    *  (docs/main-checkout-git-contract.md §10). Each is handed out once. Absent otherwise. */
   mainCheckoutRequests?: MainCheckoutRunnerRequest[];
@@ -2183,9 +2225,13 @@ export interface BackgroundJobTailResponse {
   /** Its exit code once it has exited; null while it runs, and for a job killed before it exited. */
   exitCode: number | null;
   /** The output's last lines, oldest first, without terminal colour codes: at most BG_JOB_TAIL_MAX_LINES of them and
-   *  BG_JOB_TAIL_MAX_BYTES together. The last one may still be being written. */
+   *  BG_JOB_TAIL_MAX_BYTES together. The last one may still be being written. Of three or more in a row that differ
+   *  only in their numbers, the older ones may be left out here and counted in `lineCounts`. */
   lines: string[];
-  /** Whether the output holds older lines than `lines`. */
+  /** How many of the output's lines each of `lines` stands for: itself, and those right before it that differ from it
+   *  only in their numbers and were not sent. Absent when each stands for itself, as from a runner that does not fold. */
+  lineCounts?: number[];
+  /** Whether the output holds older lines than `lines`, not counting those in `lineCounts`. */
   truncated: boolean;
   /** How long the output file was when it was read, in bytes. */
   outputBytes: number;
@@ -5245,6 +5291,11 @@ export interface WorktreesRemovableResponse {
    *  branch its next message resumes it from. Not a verdict on the checkout: a runner short of disk
    *  judges that itself. Absent from an older control plane, and a runner reads absence as none. */
   resumable?: { id: string; branch: string }[];
+  /** The queried ids that are kept but whose session is over on this runner: ended, or its run finished,
+   *  with no retry armed. Nobody is waiting on its checkout, so that goes before a waiting session's, but by the
+   *  same rule: a message can still resume it from `branch` (null when it has none), and what only the checkout
+   *  holds would be gone. Absent from an older control plane, and a runner reads absence as none. */
+  ended?: { id: string; branch: string | null }[];
 }
 
 /**
@@ -5431,12 +5482,14 @@ export interface SessionSearchResponse {
   hits: SessionSearchHit[];
 }
 
-/** One matching event from GET /sessions/:id/events/search — a place in the open transcript,
- *  which the client reaches by loading back to `seq`. */
+/** One matching event or sanitized timeline marker from GET /sessions/:id/events/search — a place
+ *  in the open transcript, reached by loading back to `seq` or jumping via `?around=<around>`. */
 export interface EventSearchHit {
+  /** Event sequence number for run_event hits, or the nearest preceding event seq (0 for head) for
+   *  timeline marker hits so clients that only read `seq` keep decoding cleanly. */
   seq: number;
-  /** The run_event type ('user' | 'assistant' | 'thinking' | 'tool_use' | 'tool_result' | …),
-   *  so the row can show what kind of thing matched without re-deriving it from the snippet. */
+  /** The run_event type ('user' | 'assistant' | 'thinking' | 'tool_use' | 'tool_result' | …) or
+   *  `'marker'` for a sanitized timeline marker hit. */
   type: string;
   /** The tool's name for a tool_use/tool_result hit, null otherwise. */
   toolName: string | null;
@@ -5446,6 +5499,13 @@ export interface EventSearchHit {
    *  every word. What to mark is found by the client inside the finished snippet, the same way the
    *  ⌘K palette does: collapsing shifts every position, so no offset can be carried. */
   snippet: string;
+  /** Jump target usable directly with `GET /sessions/:id/events/page?around=<around>` (set on
+   *  timeline marker hits as `<kind>:<refId>`). */
+  around?: string;
+  /** Canonical timeline marker id (`<kind>:<refId>`) when this hit matched a sanitized timeline marker. */
+  markerId?: string;
+  /** Timeline marker family when this hit matched a sanitized timeline marker. */
+  markerKind?: TimelineMarkerKind;
 }
 
 /** GET /sessions/:id/events/search — find within one session, over its whole history rather

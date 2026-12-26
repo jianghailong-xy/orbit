@@ -61,21 +61,39 @@ final class WikiSearchLogicTests: XCTestCase {
         XCTAssertEqual(WikiSearchLogic.highlight("The lease.", words: nil).map(\.text), ["The lease."])
     }
 
-    /// The words are the web palette's.
+    /// The words are the web palette's, by catalog key in English and Simplified Chinese.
     func testTheWordsAreTheWebs() throws {
         let web = try String(contentsOf: URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("src/web/src/components/SessionSearch.tsx"), encoding: .utf8)
-        for (name, words) in [("WIKI_GROUP_DOCS", WikiSearchCopy.documents), ("WIKI_GROUP_ENTRIES", WikiSearchCopy.entries),
-                              ("WIKI_SEARCH_FAILED", WikiSearchCopy.failed), ("WIKI_SEARCH_RETRY", WikiSearchCopy.retry),
-                              ("WIKI_FOOT_PATH", WikiSearchCopy.pathOnly), ("WIKI_FOOT_SHORT", WikiSearchCopy.tooShort)] {
-            XCTAssertTrue(web.contains("export const \(name) = '\(words)';"), "\(name) is not “\(words)” on the web")
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let pairs: [(String, String, (OrbitL10n) -> String)] = [
+            ("WIKI_GROUP_DOCS", OrbitL10n.Sessions.listSearchWikiGroupDocs, WikiSearchCopy.documents),
+            ("WIKI_GROUP_ENTRIES", OrbitL10n.Sessions.listSearchWikiGroupEntries, WikiSearchCopy.entries),
+            ("WIKI_SEARCH_FAILED", OrbitL10n.Sessions.listSearchWikiFailed, WikiSearchCopy.failed),
+            ("WIKI_SEARCH_RETRY", OrbitL10n.Common.retry, WikiSearchCopy.retry),
+            ("WIKI_FOOT_PATH", OrbitL10n.Sessions.listSearchWikiFootPath, WikiSearchCopy.pathOnly),
+            ("WIKI_FOOT_SHORT", OrbitL10n.Sessions.listSearchWikiFootShort, WikiSearchCopy.tooShort),
+        ]
+        for (name, key, fn) in pairs {
+            XCTAssertTrue(web.contains("export const \(name) = englishT('\(key)');"), "\(name) is not bound to \(key) on the web")
+            XCTAssertEqual(fn(en), en.t(key), "\(name) en mismatch")
+            XCTAssertEqual(fn(zh), zh.t(key), "\(name) zh-Hans mismatch")
+            XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans")
         }
         XCTAssertTrue(web.contains("export const WIKI_DOCS_FIRST = \(WikiSearchLogic.docsFirst);"))
-        XCTAssertTrue(web.contains("`Show top ${sent} of ${total} sections` : `Show all ${total} sections`"))
+        XCTAssertTrue(web.contains("t('sessions.listSearchWikiShowTopSections'"))
+        XCTAssertTrue(web.contains("t('sessions.listSearchWikiShowAllSections'"))
         XCTAssertEqual(WikiSearchCopy.showAll(sent: 20, total: 34), "Show top 20 of 34 sections")
         XCTAssertEqual(WikiSearchCopy.showAll(sent: 12, total: 12), "Show all 12 sections")
-        XCTAssertTrue(web.contains("`Top ${docs.sent} of ${docs.total} sections`"))
+        XCTAssertEqual(WikiSearchCopy.showAll(sent: 20, total: 34, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.listSearchWikiShowTopSections, ["sent": .text("20"), "total": .text("34")]))
+        XCTAssertEqual(WikiSearchCopy.showAll(sent: 12, total: 12, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.listSearchWikiShowAllSections, ["sent": .text("12"), "total": .text("12")]))
+        XCTAssertTrue(web.contains("t('sessions.listSearchWikiTopSections'"))
+        XCTAssertEqual(WikiSearchCopy.top(sent: 20, total: 34, l10n: zh),
+                       zh.t(OrbitL10n.Sessions.listSearchWikiTopSections, ["sent": .text("20"), "total": .text("34")]))
     }
 }

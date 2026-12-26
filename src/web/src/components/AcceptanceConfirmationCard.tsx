@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type JSX, type Ref } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { t as englishT, type createTranslator, type UiLanguage } from '@orbit/shared';
 import { api } from '../api';
 import {
   acceptanceConfirmationKey,
@@ -9,8 +10,6 @@ import {
   type StandardSetConfirmationStanding,
 } from '../lib/acceptanceConfirmation';
 import {
-  CRITERIA_CHANGE_CHAT_PLACEHOLDER,
-  START_CHAT_PLACEHOLDER,
   criteriaChangeSummary,
   projectStarted,
   type SettlementQuestion,
@@ -19,19 +18,17 @@ import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
 import { ReviewCard } from './ReviewCard';
 import { Alert } from './ui/Alert';
+import { useLocale } from '../lib/locale';
 import { useIsMobile } from '../lib/useMediaQuery';
 import { streamPoll } from '../lib/listBudget';
-import { PROVENANCE_LABEL, receiptClock, shortSeal } from './CriteriaDecisionCard';
-// The words this card's second action uses. Imported rather than re-declared, and read inside the
-// component rather than bound at module scope: `OwnerConfirmationCard` reaches this module again
-// through `DecisionRail`, and a top-level alias would be evaluated while that binding is still in
-// its temporal dead zone depending on which of the three a bundle enters first.
-import { OWNER_SEND_BACK_ACTION } from './OwnerConfirmationCard';
+import { receiptMoment, shortSeal } from './CriteriaDecisionCard';
 import { SessionCriteriaChangeCard, criteriaChangeHeld } from './CriteriaChangeCard';
 import { CriteriaChangeList, criteriaChangeRows } from './CriteriaChangeList';
 import { RunSettingsSummary } from './RunSettingsSummary';
 import { SessionStartProjectCard } from './StartProjectCard';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * The settlement question, asked in the conversation it was delivered to, at the moment it can
@@ -108,67 +105,56 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /** The card's heading: what the card is about, not whether it has been answered
  *  (`AcceptanceConfirmations.title`). */
-export const ACCEPTANCE_CONFIRMATION_TITLE = 'When is this project done?';
+export const ACCEPTANCE_CONFIRMATION_TITLE = englishT('sessions.approvalCriteriaDoneWhen');
 /** The primary action for a project that is not running yet. This card is no longer drawn for one
  *  — the start card asks that, with the settings the start writes — and the word stays for a card
  *  delivered over a project whose read says so, and for the native card that shares it. */
-export const ACCEPTANCE_START_LABEL = 'Start the project';
+export const ACCEPTANCE_START_LABEL = englishT('projects.startProjectAction');
 /** …and what the SAME control says when the project is already handing work out. Two different
  *  facts are being answered here, and the verb has to follow the fact: a project already running on
  *  an older version of its plan is not being started by this press, it is being re-confirmed —
  *  saying "start" to it would name an act that is not available and imply a state it is not in
  *  (2026-09-18: seven OPEN projects were handing work out, and the card offered to start every one
  *  of them). Read off `startedAt` like the meta line's own field, and off nothing else. */
-export const ACCEPTANCE_CONFIRM_LABEL = 'Confirm the criteria';
+export const ACCEPTANCE_CONFIRM_LABEL = englishT('projects.settleConfirmAction');
 /** The reading toggle once the criteria are shown whole. */
-export const ACCEPTANCE_SHOW_LESS_LABEL = 'Show less';
-/** The provenance as the meta line spells it: OrbitKit's `CriteriaDecisions.provenanceLabel`. */
-export const ACCEPTANCE_PROVENANCE = 'From Orbit';
-export const ACCEPTANCE_PROVENANCE_TITLE =
-  'Orbit composed this card from the project’s own reads and authorised its button. Nothing an '
-  + 'agent typed can appear here, and confirming here does not go through one.';
+export const ACCEPTANCE_SHOW_LESS_LABEL = englishT('common.showLess');
 /** How a stale standing's first line opens; a confirmation on record adds the seal it named. */
-export const CONFIRMATION_CHANGED_SINCE =
-  'The criteria changed after they were confirmed, so that confirmation no longer stands.';
-export const CONFIRMATION_EDIT_ENDS_IT =
-  'Editing any criterion ends this confirmation and Orbit will ask again.';
 /** Where the project stands, as the meta line's third field says it: read off the project's own
  *  `startedAt` (`projectStarted`) and off nothing else — not off Automatic, which is how a started
  *  project runs rather than whether it does. */
-export const ACCEPTANCE_NOT_STARTED = 'not started';
-export const ACCEPTANCE_STARTED = 'started';
+export const ACCEPTANCE_NOT_STARTED = englishT('projects.confirmStateNotStarted');
+export const ACCEPTANCE_STARTED = englishT('projects.confirmStateStarted');
 /** …and what that field says when the project itself could not be read. A failed read is not an
  *  answer, and guessing "not started" at a project that is handing work out is the one thing this
  *  field was taken off the standing to stop saying. */
-export const ACCEPTANCE_START_NOT_READ = 'start not read';
+export const ACCEPTANCE_START_NOT_READ = englishT('projects.confirmStateStartNotRead');
 /** Where the CONFIRMATION stands, as the meta line's fourth field says it. The other question
  *  entirely, and the only one the standing answers: whether anybody has said what done means here,
  *  and whether that is still the plan. */
-export const ACCEPTANCE_CONFIRMED = 'confirmed';
-export const ACCEPTANCE_CHANGED_SINCE_CONFIRMED = 'changed since it was confirmed';
-export const ACCEPTANCE_NOBODY_SAID_DONE = 'nobody has said what done means';
+export const ACCEPTANCE_CONFIRMED = englishT('projects.confirmStateConfirmed');
+export const ACCEPTANCE_CHANGED_SINCE_CONFIRMED = englishT('projects.confirmStateChangedSince');
+export const ACCEPTANCE_NOBODY_SAID_DONE = englishT('projects.confirmStateNobodySaidDone');
 /** What the composer's bar says it is about to talk about, ahead of the project's own title. */
-export const ACCEPTANCE_PLAN_CHANGE_PREFIX = 'Talking about this plan: ';
+export const ACCEPTANCE_PLAN_CHANGE_PREFIX = englishT('projects.confirmPlanChangePrefix');
 /** What the armed composer asks for. A message, not an answer: no door is waiting on it. */
-export const ACCEPTANCE_PLAN_CHANGE_PLACEHOLDER = 'What should done mean instead?';
+export const ACCEPTANCE_PLAN_CHANGE_PLACEHOLDER = englishT('projects.confirmPlanChangePlaceholder');
 
 /** What the armed composer asks for, by the card that armed it: the start card asks what should
  *  change before the project starts, the change card what should change about the new criteria. */
-export function acceptancePlanChangePlaceholder(question?: SettlementQuestion): string {
-  if (question === 'START') return START_CHAT_PLACEHOLDER;
-  if (question === 'CRITERIA_CHANGE') return CRITERIA_CHANGE_CHAT_PLACEHOLDER;
-  return ACCEPTANCE_PLAN_CHANGE_PLACEHOLDER;
+export function acceptancePlanChangePlaceholder(question?: SettlementQuestion, t: TranslateFn = englishT): string {
+  if (question === 'START') return t('projects.startChatPlaceholder');
+  if (question === 'CRITERIA_CHANGE') return t('projects.criteriaChangeChatPlaceholder');
+  return t('projects.confirmPlanChangePlaceholder');
 }
 
-export const CONFIRMATION_UNREAD_EXPLANATION =
-  'This card could not be re-read just now, so the version it would confirm cannot be named — and '
-  + 'a confirmation that names no version is not one. The criteria themselves are untouched by this.';
+export const CONFIRMATION_UNREAD_EXPLANATION = englishT('projects.confirmUnreadExplanation');
 /** What a press the door did not take says, over the door's own message. */
-export const CONFIRMATION_NOT_RECORDED = 'That confirmation was not recorded';
+export const CONFIRMATION_NOT_RECORDED = englishT('projects.confirmNotRecorded');
 /** What the record of a confirmation is headed: the two words the receipts Orbit already draws into
  *  a conversation use (`CRITERIA_DECISION_RECORDED_HEADING` next door), because it is the same
  *  thing — an answer to a question this conversation asked. */
-export const ACCEPTANCE_RECEIPT_HEADING = 'Decision recorded';
+export const ACCEPTANCE_RECEIPT_HEADING = englishT('sessions.approvalDecisionRecorded');
 /** The receipt's row id, in the spelling the native client gives the same record
  *  (`DeliveredDecisionCard.id`), because both ends point at these by id from elsewhere. */
 export const ACCEPTANCE_RECEIPT_ID = 'acceptance-confirmation-receipt';
@@ -245,8 +231,8 @@ export interface ConfirmationProjectDocument {
 
 /** The reading toggle's label. It carries the count because the count is the thing confirmed: a
  *  person is agreeing that THESE N conditions, together, express the goal. */
-export function acceptanceReadLabel(count: number): string {
-  return `Read all ${count} in full`;
+export function acceptanceReadLabel(count: number, t: TranslateFn = englishT): string {
+  return t('projects.confirmReadAll', { count: String(count) });
 }
 
 /** Which project, how many conditions, whether it has been started, whether anybody has said what
@@ -266,24 +252,29 @@ export function acceptanceConfirmationMeta(
   standing: StandardSetConfirmationStanding | null,
   started: boolean | null,
   projectTitle: string,
+  t: TranslateFn = englishT,
 ): string {
-  if (!standing) return `${projectTitle} — the standing could not be read just now.`;
+  if (!standing) return t('projects.confirmMetaUnread', { project: projectTitle });
   const count = standing.currentVersion.material.length;
   const stands =
     started === null
-      ? ACCEPTANCE_START_NOT_READ
+      ? t('projects.confirmStateStartNotRead')
       : started
-        ? ACCEPTANCE_STARTED
-        : ACCEPTANCE_NOT_STARTED;
+        ? t('projects.confirmStateStarted')
+        : t('projects.confirmStateNotStarted');
   const asked =
     standing.state === 'CONFIRMED'
-      ? ACCEPTANCE_CONFIRMED
+      ? t('projects.confirmStateConfirmed')
       : standing.state === 'STALE'
-        ? ACCEPTANCE_CHANGED_SINCE_CONFIRMED
-        : ACCEPTANCE_NOBODY_SAID_DONE;
-  return (
-    `${projectTitle} · ${count} criteria · ${stands} · ${asked} · seal ${shortSeal(standing.currentVersion.digest)}`
-  );
+        ? t('projects.confirmStateChangedSince')
+        : t('projects.confirmStateNobodySaidDone');
+  return t('projects.confirmMeta', {
+    project: projectTitle,
+    count: String(count),
+    stands,
+    asked,
+    seal: shortSeal(standing.currentVersion.digest, t),
+  });
 }
 
 /** The one paragraph the card keeps: what a confirmation binds the project to, and what ends it. It
@@ -300,26 +291,22 @@ export function acceptanceStartExplanation(
   count: number,
   standing: StandardSetConfirmationStanding | null,
   started: boolean | null = false,
+  t: TranslateFn = englishT,
 ): string {
-  const again = standing?.state === 'STALE' ? `${CONFIRMATION_CHANGED_SINCE} ` : '';
-  if (started === true) {
-    return (
-      `${again}Once this is confirmed, Orbit derives done from these ${count} and from nothing else. `
-      + CONFIRMATION_EDIT_ENDS_IT
-    );
-  }
-  return (
-    `${again}Once this starts, Orbit derives done from these ${count} and from nothing else. `
-    + CONFIRMATION_EDIT_ENDS_IT
-  );
+  const explains = started === true
+    ? t('projects.confirmExplainsRunning', { count: String(count) })
+    : t('projects.confirmExplainsStart', { count: String(count) });
+  return standing?.state === 'STALE'
+    ? t('projects.confirmExplainsAgain', { changed: t('projects.confirmChangedSince'), explains })
+    : explains;
 }
 
 /** What the primary action says, for the project the card is actually about: `started`, read off
  *  `startedAt`, and never inferred from the standing. A `null` — a project document that
  *  did not answer — keeps the card's own word rather than guessing a tense for a project nobody has
  *  read, which is the rule the meta line's third field is under. */
-export function acceptanceActionLabel(started: boolean | null): string {
-  return started === true ? ACCEPTANCE_CONFIRM_LABEL : ACCEPTANCE_START_LABEL;
+export function acceptanceActionLabel(started: boolean | null, t: TranslateFn = englishT): string {
+  return started === true ? t('projects.settleConfirmAction') : t('projects.startProjectAction');
 }
 
 /** Whether the confirm button may be pressed. Both un-confirmed states offer it, and it always
@@ -347,15 +334,11 @@ export function acceptanceConfirmationStillOpen(
  *  which fact made it so. */
 export function acceptanceConfirmationStaleExplanation(
   standing: StandardSetConfirmationStanding | null,
+  t: TranslateFn = englishT,
 ): string | null {
-  if (!standing) return CONFIRMATION_UNREAD_EXPLANATION;
+  if (!standing) return t('projects.confirmUnreadExplanation');
   if (standing.state !== 'CONFIRMED' || standing.confirmation === null) return null;
-  const seal = shortSeal(standing.confirmation.criteriaDigest);
-  return (
-    `Already confirmed, at another end, for seal ${seal} — the version standing now. `
-    + `There is nothing left to answer here; editing any criterion ends that confirmation `
-    + `and Orbit will ask again.`
-  );
+  return t('projects.confirmAlreadyConfirmed', { seal: shortSeal(standing.confirmation.criteriaDigest, t) });
 }
 
 /** What a START records: how many criteria the project was started on.
@@ -365,18 +348,16 @@ export function acceptanceConfirmationStaleExplanation(
  *  in the fold (`acceptanceReceiptSeal`), where it is proof rather than the headline. One sentence,
  *  whether it is drawn the second the door answers or a week later on another device
  *  (`AcceptanceConfirmationCopyParityTests`). */
-export function acceptanceConfirmedLine(confirmation: RecordedStandardSetConfirmation): string {
-  const count = confirmation.criteriaMaterial.length;
-  return `You started the project on ${count} criteria`;
+export function acceptanceConfirmedLine(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT): string {
+  return t('sessions.approvalReceiptStarted', { count: String(confirmation.criteriaMaterial.length) });
 }
 
 /** …and what every other confirmation records: the project was running already, and the press
  *  confirmed a version of its criteria rather than starting it — with what that version changed
  *  since the confirmation before it, which the record now keeps (`changes`), so every device and
  *  every reload says the same. A record older than that keeps no changes and says the count alone. */
-export function acceptanceReconfirmedLine(confirmation: RecordedStandardSetConfirmation): string {
-  const count = confirmation.criteriaMaterial.length;
-  const line = `You confirmed ${count} criteria`;
+export function acceptanceReconfirmedLine(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT): string {
+  const line = t('sessions.approvalReceiptConfirmed', { count: String(confirmation.criteriaMaterial.length) });
   const changes = confirmation.changes;
   if (!changes) return line;
   const moved = criteriaChangeSummary({
@@ -384,78 +365,71 @@ export function acceptanceReconfirmedLine(confirmation: RecordedStandardSetConfi
     stricter: changes.stricter.length,
     revised: changes.revised.length,
     removed: changes.removed.length,
-  });
-  const unchanged = changes.unchanged.length > 0 ? `${changes.unchanged.length} unchanged` : '';
-  const summary = [moved, unchanged].filter(Boolean).join(', ');
+  }, t);
+  const unchanged = changes.unchanged.length > 0
+    ? t('projects.confirmReceiptUnchanged', { count: String(changes.unchanged.length) })
+    : '';
+  const summary = [moved, unchanged].filter(Boolean).join(t('sessions.ownerRequestListSeparator'));
   return summary ? `${line} · ${summary}` : line;
 }
 
 /** Which of the two a record says: a confirmation that started the project carries what the start
  *  left it with (`startedWith`), and one that started nothing does not. */
-export function acceptanceReceiptLine(confirmation: RecordedStandardSetConfirmation): string {
+export function acceptanceReceiptLine(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT): string {
   return confirmation.startedWith
-    ? acceptanceConfirmedLine(confirmation)
-    : acceptanceReconfirmedLine(confirmation);
+    ? acceptanceConfirmedLine(confirmation, t)
+    : acceptanceReconfirmedLine(confirmation, t);
 }
 
 /** The fold's toggle, closed: what it opens and how much of it there is. */
-export function acceptanceReceiptOpenLabel(count: number): string {
-  return `What this confirmed · ${count} ${count === 1 ? 'criterion' : 'criteria'}`;
+export function acceptanceReceiptOpenLabel(count: number, t: TranslateFn = englishT): string {
+  return t('sessions.approvalReceiptOpen', { count });
 }
-/** …and open. */
-export const ACCEPTANCE_RECEIPT_CLOSE_LABEL = 'Hide what this confirmed';
-/** A criterion whose confirmed words nothing kept: a record older than keeping them, about a
- *  criterion that has changed since. */
-export const ACCEPTANCE_RECEIPT_WORDS_GONE = 'Its words are not on record';
-/** The tags after a criterion's words. */
-export const ACCEPTANCE_RECEIPT_TAG_NEW = 'new';
-export const ACCEPTANCE_RECEIPT_TAG_EDITED = 'edited since';
-export const ACCEPTANCE_RECEIPT_TAG_REMOVED = 'removed since';
-/** Under a record older than keeping the words. */
-export const ACCEPTANCE_RECEIPT_WORDING_NOT_KEPT =
-  'This confirmation was recorded before Orbit kept the wording. Criteria that still match it show '
-  + 'their words today, which are the same words.';
 
 /** …and, after it, how many of those criteria have changed and lost the words that were confirmed. */
-export function acceptanceReceiptWordsGone(n: number): string {
-  return n === 1
-    ? ' One criterion has changed since and its old words are gone.'
-    : ` ${n} criteria have changed since and their old words are gone.`;
+export function acceptanceReceiptWordsGone(n: number, t: TranslateFn = englishT): string {
+  return t('sessions.approvalReceiptNotKeptGone', { count: n });
 }
 
 /** Under a record whose words were kept, once some of them have moved: which, by number. */
-export function acceptanceReceiptMovedNote(ordinals: number[]): string {
+export function acceptanceReceiptMovedNote(ordinals: number[], t: TranslateFn = englishT): string {
   const sorted = [...ordinals].sort((a, b) => a - b);
-  const who = sorted.length === 1
-    ? `Criterion ${sorted[0]} has`
-    : `Criteria ${sorted.slice(0, -1).join(', ')} and ${sorted[sorted.length - 1]} have`;
-  return `These are the words you confirmed. ${who} changed since; Orbit asks about the criteria standing now on its own card.`;
+  return sorted.length === 1
+    ? t('sessions.approvalReceiptMovedOne', { ordinal: String(sorted[0]) })
+    : t('sessions.approvalReceiptMovedMany', {
+        ordinals: sorted.slice(0, -1).join(t('sessions.ownerRequestListSeparator')),
+        last: String(sorted[sorted.length - 1]),
+      });
 }
 
 /** The last line of the fold: the version this record names, as proof. */
-export function acceptanceReceiptSeal(confirmation: RecordedStandardSetConfirmation): string {
-  return `Seal ${shortSeal(confirmation.criteriaDigest)}`;
+export function acceptanceReceiptSeal(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT): string {
+  return t('sessions.approvalReceiptSeal', { seal: shortSeal(confirmation.criteriaDigest, t) });
 }
 
 /** The note under the fold's list, or null when there is nothing to say. */
-export function acceptanceReceiptNote(confirmation: RecordedStandardSetConfirmation): string | null {
+export function acceptanceReceiptNote(confirmation: RecordedStandardSetConfirmation, t: TranslateFn = englishT): string | null {
   const criteria = confirmation.criteria ?? [];
   if (confirmation.wordingRecorded === false) {
     const gone = criteria.filter((item) => item.text === null).length;
-    return ACCEPTANCE_RECEIPT_WORDING_NOT_KEPT + (gone > 0 ? acceptanceReceiptWordsGone(gone) : '');
+    return t('sessions.approvalReceiptNotKept') + (gone > 0 ? acceptanceReceiptWordsGone(gone, t) : '');
   }
   const moved = criteria
     .filter((item) => item.since !== 'UNCHANGED' && item.ordinal !== null)
     .map((item) => item.ordinal as number);
-  return moved.length > 0 ? acceptanceReceiptMovedNote(moved) : null;
+  return moved.length > 0 ? acceptanceReceiptMovedNote(moved, t) : null;
 }
 
 /** Who made it and when, under that line — the stamp the other receipts carry (`by you at 09:15`),
  *  from the same clock. The door this card is pressed at takes the browser's own credential and
  *  refuses any request carrying an acting session, so "by you" is not a guess about who is reading:
  *  an agent is never between the press and the record. */
-export function acceptanceReceiptStamp(confirmation: RecordedStandardSetConfirmation): string {
-  return `by you at ${receiptClock(confirmation.confirmedAt)}`;
+export function acceptanceReceiptStamp(
+  confirmation: RecordedStandardSetConfirmation,
+  t: TranslateFn = englishT,
+  language: UiLanguage = 'en',
+): string {
+  return t('projects.confirmReceiptByYouAt', { time: receiptMoment(confirmation.confirmedAt, language) });
 }
 
 /**
@@ -536,27 +510,28 @@ export function AcceptanceConfirmationCard({
   /** Hands the reply to the bottom composer. The card stays and `onStart` stays live. */
   onChatAbout: () => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const listId = useId();
   const [criteriaOpen, setCriteriaOpen] = useState(false);
   const answerable = acceptanceConfirmationAnswerable(standing);
   // Why the button is dead, when it is. A press made HERE never meets this: the card gives way to
   // its receipt the moment the door records the answer, so the one reading of its own answer this
   // card can be sure is wrong — "confirmed at another end" — is not a state it can be drawn in.
-  const stale = acceptanceConfirmationStaleExplanation(standing);
+  const stale = acceptanceConfirmationStaleExplanation(standing, t);
   const items = [...(criteria ?? [])].sort((a, b) => a.ordinal - b.ordinal);
   return (
     <div ref={ref} className="approval-card settlement-card">
       <div className="approval-head settlement-card-head">
-        <span className="settlement-card-heading">{ACCEPTANCE_CONFIRMATION_TITLE}</span>
-        <Tooltip content={ACCEPTANCE_PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="settlement-card-heading">{t('sessions.approvalCriteriaDoneWhen')}</span>
+        <Tooltip content={t('projects.confirmProvenanceTitle')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>
       <div className="approval-body is-questions settlement-card-body">
         <div className="settlement-card-meta">
-          {acceptanceConfirmationMeta(standing, started, projectTitle)}
+          {acceptanceConfirmationMeta(standing, started, projectTitle, t)}
         </div>
         {stale ? <p className="settlement-card-stale">{stale}</p> : null}
         {/* The set itself, open. Load-bearing rather than decorative: a folded list is an
@@ -582,18 +557,18 @@ export function AcceptanceConfirmationCard({
               aria-controls={listId}
               onClick={() => setCriteriaOpen((open) => !open)}
             >
-              {criteriaOpen ? ACCEPTANCE_SHOW_LESS_LABEL : acceptanceReadLabel(items.length)}
+              {criteriaOpen ? t('common.showLess') : acceptanceReadLabel(items.length, t)}
             </button>
           </>
         ) : null}
         <p className="settlement-card-explains">
-          {acceptanceStartExplanation(items.length, standing, started)}
+          {acceptanceStartExplanation(items.length, standing, started, t)}
         </p>
         {error ? (
           <Alert
             className="settlement-card-error"
             type="error"
-            title={CONFIRMATION_NOT_RECORDED}
+            title={t('projects.confirmNotRecorded')}
             description={error.message}
           />
         ) : null}
@@ -602,7 +577,7 @@ export function AcceptanceConfirmationCard({
         {/* The verb follows the project: a project this card is about to start, or one that is
             already handing work out and is being re-confirmed (`acceptanceActionLabel`). */}
         <CardActionButton tone="primary" disabled={busy || !answerable} onClick={onStart}>
-          {acceptanceActionLabel(started)}
+          {acceptanceActionLabel(started, t)}
           {/* The hint follows the confirmation button's own disabled state. */}
           {keys && !(busy || !answerable) && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
@@ -610,7 +585,7 @@ export function AcceptanceConfirmationCard({
             reply to the composer. Dead only where there is no version to talk about: a standing
             that could not be read names none. */}
         <CardActionButton tone="secondary" disabled={standing === null} onClick={onChatAbout}>
-          {OWNER_SEND_BACK_ACTION}
+          {t('sessions.ownerRequestChat')}
         </CardActionButton>
       </CardActions>
     </div>
@@ -650,19 +625,20 @@ export function AcceptanceConfirmationReceipt({
   /** The newest confirmation on record, as the standing read publishes it. */
   confirmation: RecordedStandardSetConfirmation;
 }): JSX.Element {
+  const { t, resolved } = useLocale();
   const started = confirmation.startedWith ?? null;
   return (
     <div className="approval-card settlement-receipt" id={ACCEPTANCE_RECEIPT_ID}>
       <div className="approval-head settlement-card-head">
-        <span className="settlement-card-heading">{ACCEPTANCE_RECEIPT_HEADING}</span>
-        <Tooltip content={ACCEPTANCE_PROVENANCE_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+        <span className="settlement-card-heading">{t('sessions.approvalDecisionRecorded')}</span>
+        <Tooltip content={t('projects.confirmProvenanceTitle')} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
           <span className="criteria-provenance">
-            {PROVENANCE_LABEL}
+            {t('projects.doneFromOrbit')}
           </span>
         </Tooltip>
       </div>
       <div className="approval-body settlement-receipt-body">
-        <p className="settlement-receipt-line">{acceptanceReceiptLine(confirmation)}</p>
+        <p className="settlement-receipt-line">{acceptanceReceiptLine(confirmation, t)}</p>
         {/* A start's record says what the project was started WITH — the settings the owner
             pressed, as the start recorded them, and which of them the owner changed from the
             coordinator's suggestion. Off the record, not off today's settings. */}
@@ -673,7 +649,7 @@ export function AcceptanceConfirmationReceipt({
             differs={started.differsFromRequest}
           />
         ) : null}
-        <p className="settlement-receipt-stamp">{acceptanceReceiptStamp(confirmation)}</p>
+        <p className="settlement-receipt-stamp">{acceptanceReceiptStamp(confirmation, t, resolved)}</p>
         <AcceptanceReceiptFold confirmation={confirmation} />
       </div>
     </div>
@@ -697,19 +673,20 @@ export function AcceptanceReceiptFold({
 }: {
   confirmation: RecordedStandardSetConfirmation;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const criteria = confirmation.criteria ?? [];
   if (criteria.length === 0) return null;
   const added = new Set((confirmation.changes?.added ?? []).map((change) => change.key));
-  const note = acceptanceReceiptNote(confirmation);
+  const note = acceptanceReceiptNote(confirmation, t);
   return (
     <details className="settlement-receipt-fold">
       <summary className="settlement-card-read">
         <span className="settlement-receipt-when-closed">
-          {acceptanceReceiptOpenLabel(confirmation.criteriaMaterial.length)}
+          {acceptanceReceiptOpenLabel(confirmation.criteriaMaterial.length, t)}
         </span>
-        <span className="settlement-receipt-when-open">{ACCEPTANCE_RECEIPT_CLOSE_LABEL}</span>
+        <span className="settlement-receipt-when-open">{t('sessions.approvalReceiptHide')}</span>
       </summary>
-      {confirmation.changes ? <CriteriaChangeList rows={criteriaChangeRows(confirmation.changes)} /> : null}
+      {confirmation.changes ? <CriteriaChangeList rows={criteriaChangeRows(confirmation.changes, t)} /> : null}
       <ol className="settlement-card-criteria is-open">
         {criteria.map((item) => (
           <li
@@ -719,23 +696,23 @@ export function AcceptanceReceiptFold({
           >
             <span className="settlement-card-criterion">
               {item.text === null
-                ? <span className="settlement-receipt-gone">{ACCEPTANCE_RECEIPT_WORDS_GONE}</span>
+                ? <span className="settlement-receipt-gone">{t('sessions.approvalReceiptWordsGone')}</span>
                 : item.text}
               {added.has(item.key)
-                ? <span className="settlement-receipt-tag is-new">{ACCEPTANCE_RECEIPT_TAG_NEW}</span>
+                ? <span className="settlement-receipt-tag is-new">{t('sessions.approvalReceiptTagNew')}</span>
                 : null}
               {item.since === 'EDITED'
-                ? <span className="settlement-receipt-tag is-moved">{ACCEPTANCE_RECEIPT_TAG_EDITED}</span>
+                ? <span className="settlement-receipt-tag is-moved">{t('sessions.approvalReceiptTagEdited')}</span>
                 : null}
               {item.since === 'REMOVED'
-                ? <span className="settlement-receipt-tag is-moved">{ACCEPTANCE_RECEIPT_TAG_REMOVED}</span>
+                ? <span className="settlement-receipt-tag is-moved">{t('sessions.approvalReceiptTagRemoved')}</span>
                 : null}
             </span>
           </li>
         ))}
       </ol>
       {note ? <p className="settlement-card-explains">{note}</p> : null}
-      <p className="settlement-receipt-seal">{acceptanceReceiptSeal(confirmation)}</p>
+      <p className="settlement-receipt-seal">{acceptanceReceiptSeal(confirmation, t)}</p>
     </details>
   );
 }
@@ -839,6 +816,7 @@ export function SessionCriteriaConfirmationCard({
    *  `onOpen` it need not be stable. */
   onChatAbout?: (plan: SettlementPlanChat) => void;
 }): JSX.Element | null {
+  const { t } = useLocale();
   const [reviewOpen, setReviewOpen] = useState(false);
   const narrow = useIsMobile();
   const qc = useQueryClient();
@@ -935,8 +913,8 @@ export function SessionCriteriaConfirmationCard({
   // The preview is what stays in place, so it says why the card went stale — as the start card's
   // does — rather than leaving that reason to a review nobody has cause to open.
   return (
-    <ReviewCard id="settlement-preview" title={ACCEPTANCE_CONFIRMATION_TITLE} summary={title}
-      meta={acceptanceConfirmationStaleExplanation(standing) ?? `${criteria?.length ?? 0} criteria`}
+    <ReviewCard id="settlement-preview" title={t('sessions.approvalCriteriaDoneWhen')} summary={title}
+      meta={acceptanceConfirmationStaleExplanation(standing, t) ?? t('projects.doneCountCriteria', { count: String(criteria?.length ?? 0) })}
       open={reviewOpen} onOpenChange={setReviewOpen}>
     <AcceptanceConfirmationCard
       ref={anchor}

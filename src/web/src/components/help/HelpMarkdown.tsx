@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
 import Markdown from '../Markdown';
 import { forPlatform, headingId, helpArticleLink, ORBIT_LINK_PREFIX, resolveOrbitLink, type HelpLinkAccount } from '../../lib/help/helpContent';
+import { useLocale } from '../../lib/locale';
 import './HelpMarkdown.css';
 
 type HastNode = { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HastNode[] };
@@ -74,6 +75,7 @@ export function HelpMarkdown({ body, account }: { body: string; account: HelpLin
 }
 
 function CodeBlock({ text, children }: { text: string; children: ReactNode }) {
+  const { t } = useLocale();
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
   const copiedReset = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -92,7 +94,7 @@ function CodeBlock({ text, children }: { text: string; children: ReactNode }) {
           });
         }}
       >
-        {copied ? 'Copied' : 'Copy'}
+        {copied ? t('common.helpCopied') : t('common.helpCopy')}
       </button>
     </div>
   );

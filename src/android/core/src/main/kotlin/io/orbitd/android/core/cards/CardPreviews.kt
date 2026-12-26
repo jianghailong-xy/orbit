@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
@@ -10,7 +13,8 @@ enum class PreviewTone { BLUE, PURPLE, ORANGE }
 /** A long decision card as the conversation shows it: its heading, its summary in a few lines, and the press that opens it whole
  * (A08-2; iOS `ApprovalReviewLayout`'s compact preview). A dimmed one is no longer a question, and only opens to be read. */
 data class CardPreview(val title: String, val summary: String, val tone: PreviewTone, val dimmed: Boolean = false, val badge: String? = null) {
-    val label: String get() = if (dimmed) CardPreviews.viewDetails else CardPreviews.viewDetailsAndAct
+    val label: String get() = label(englishWords)
+    fun label(l10n: OrbitL10n): String = l10n.t(if (dimmed) Sessions.approvalCoordinatorViewDetails else Sessions.approvalViewAndAct)
 }
 
 /** What this window pressed in an open review: the card as it was drawn, the press, what was picked or typed with it and when —
@@ -33,6 +37,7 @@ data class ReceiptCriterion(val ordinal: Int?, val text: String?, val tags: List
 /** What a recorded acceptance confirmation opens to (the web `AcceptanceReceiptFold`): the change rows, the numbered list, a note and the seal. */
 data class AcceptanceReceipt(val count: Int, val changes: List<ReceiptChange>, val criteria: List<ReceiptCriterion>, val note: String?, val seal: String) {
     val openLabel get() = CardPreviews.receiptOpenLabel(count)
+    fun openLabel(l10n: OrbitL10n) = CardPreviews.receiptOpenLabel(count, l10n)
 }
 
 /**
@@ -43,25 +48,25 @@ data class AcceptanceReceipt(val count: Int, val changes: List<ReceiptChange>, v
  * a single create, the merge-check change, evidence, an exception, every receipt — stays whole in the conversation.
  */
 object CardPreviews {
-    const val viewDetails = "View details"
-    const val viewDetailsAndAct = "View details & act"
-    const val close = "Close"
-    const val sending = "Sending your answer…"
-    const val sendingTitle = "Sending"
-    const val decisionRecorded = "Decision recorded"
-    const val answeredTitle = "Answered"
-    const val sentToTheAgent = "Sent to the agent"
-    const val runningThePlan = "The agent is running the plan"
-    const val goesOnPlanning = "The agent goes on planning"
-    const val yourAnswer = "YOUR ANSWER"
-    const val requestClosed = "Request closed"
-    const val noLongerWaiting = "This request is no longer waiting for an answer."
-    const val noLongerOnOffer = "This merge is no longer on offer"
+    val viewDetails: String get() = englishWords.t(Sessions.approvalCoordinatorViewDetails)
+    val viewDetailsAndAct: String get() = englishWords.t(Sessions.approvalViewAndAct)
+    val close: String get() = englishWords.t(Common.close)
+    val sending: String get() = englishWords.t(Sessions.approvalSending)
+    val sendingTitle: String get() = englishWords.t(Sessions.approvalSendingTitle)
+    val decisionRecorded: String get() = englishWords.t(Sessions.approvalDecisionRecorded)
+    val answeredTitle: String get() = englishWords.t(Sessions.approvalCoordinatorAnswered)
+    val sentToTheAgent: String get() = englishWords.t(Sessions.approvalSentToAgent)
+    val runningThePlan: String get() = englishWords.t(Sessions.approvalRunningPlan)
+    val goesOnPlanning: String get() = englishWords.t(Sessions.approvalGoesOnPlanning)
+    val yourAnswer: String get() = englishWords.t(Sessions.approvalYourAnswerCaps)
+    val requestClosed: String get() = englishWords.t(Sessions.approvalRequestClosed)
+    val noLongerWaiting: String get() = englishWords.t(Sessions.approvalRequestNotWaiting)
+    val noLongerOnOffer: String get() = englishWords.t(Sessions.approvalMergeNotOnOffer)
 
     /** The status a card keeps once the server stopped publishing it (`SessionCards`' stale copies). */
     const val stale = "No longer pending · check the server record"
 
-    fun preview(card: InteractionCard): CardPreview? {
+    fun preview(card: InteractionCard, l10n: OrbitL10n = englishWords): CardPreview? {
         if (card.key.startsWith("receipt:")) return null
         val input = card.source.obj("input") ?: emptyObject
         // A copy kept after the server stopped publishing it asks nothing any more.
@@ -69,95 +74,103 @@ object CardPreviews {
         return when (card.family) {
             CardFamily.QUESTION -> {
                 val questions = approvalQuestions(input)
-                CardPreview("A question for you", "${questions.size} question${if (questions.size == 1) "" else "s"}\n${questions.firstOrNull()?.question.orEmpty()}",
+                CardPreview(l10n.t(Sessions.approvalQuestionForYou),
+                    "${l10n.t(Sessions.approvalQuestionCount, mapOf("count" to questions.size))}\n${questions.firstOrNull()?.question.orEmpty()}",
                     PreviewTone.BLUE, gone)
             }
-            CardFamily.PLAN -> CardPreview("Review this plan", plainText(input.text("plan") ?: "Plan ready for review."), PreviewTone.PURPLE, gone)
+            CardFamily.PLAN -> CardPreview(l10n.t(Sessions.approvalPlanReview), plainText(input.text("plan") ?: l10n.t(Sessions.approvalPlanReady)),
+                PreviewTone.PURPLE, gone)
             CardFamily.BATCH -> input.obj("preview")?.let { preview ->
-                CardPreview(batchTitle(preview.number("taskCount") ?: preview.objects("tasks").size), batchImpactLines(preview).joinToString(" · "),
+                CardPreview(batchTitle(preview.number("taskCount") ?: preview.objects("tasks").size, l10n), batchImpactLines(preview, l10n).joinToString(" · "),
                     PreviewTone.ORANGE, gone)
             }
             CardFamily.DAG -> input.obj("preview")?.let { preview ->
-                CardPreview("Restructure dependencies in ${preview.text("listTitle") ?: "this list"}?",
-                    "${preview.objects("ops").size} changes · ${preview.number("edgesBefore") ?: 0} → ${preview.number("edgesAfter") ?: 0} edges",
+                CardPreview(l10n.t(Sessions.approvalDagTitle, mapOf("list" to (preview.text("listTitle") ?: l10n.t(Sessions.approvalThisList)))),
+                    l10n.t(Sessions.approvalDagSummary, mapOf("changes" to preview.objects("ops").size, "before" to (preview.number("edgesBefore") ?: 0),
+                        "after" to (preview.number("edgesAfter") ?: 0))),
                     PreviewTone.ORANGE, gone)
             }
-            CardFamily.BLOCKER -> CardPreview("Resolve blocker", input.obj("blocker")?.text("requiredAction").orEmpty(), PreviewTone.ORANGE, gone)
+            CardFamily.BLOCKER -> CardPreview(l10n.t(Sessions.approvalBlockerResolveTitle), input.obj("blocker")?.text("requiredAction").orEmpty(), PreviewTone.ORANGE, gone)
             CardFamily.OWNER_CONFIRMATION -> when (card.context.text("ownerCard")) {
-                "question" -> CardPreview(OwnerReview.heading, ownerSummary(card), PreviewTone.BLUE, gone || card.actions.isEmpty())
-                "returned" -> CardPreview(OwnerReview.heading, ownerSummary(card), PreviewTone.BLUE, dimmed = true)
+                "question" -> CardPreview(OwnerReviewWords(l10n).heading, ownerSummary(card), PreviewTone.BLUE, gone || card.actions.isEmpty())
+                "returned" -> CardPreview(OwnerReviewWords(l10n).heading, ownerSummary(card), PreviewTone.BLUE, dimmed = true)
                 else -> null
             }
-            CardFamily.CRITERIA_CHANGE -> CardPreview("Weaken this ruler?", changeSummary(card.source.obj("diff")), PreviewTone.ORANGE,
-                gone || card.actions.isEmpty(), if (card.actions.isEmpty()) null else "criteria")
+            CardFamily.CRITERIA_CHANGE -> CardPreview(l10n.t(Sessions.approvalCriteriaWeaken), changeSummary(card.source.obj("diff"), l10n), PreviewTone.ORANGE,
+                gone || card.actions.isEmpty(), if (card.actions.isEmpty()) null else l10n.t(Sessions.approvalCriteriaBadge))
             CardFamily.ACCEPTANCE -> {
                 val changes = card.source.obj("changesSinceConfirmed")
                 val items = card.context.objects("acceptanceCriteriaItems").size
                 if (card.source.text("state") == "STALE" && changes != null && card.context["startedAt"].let { it != null && it != JsonNull })
-                    CardPreview("Confirm the new criteria?", "What changed · ${listOf("added", "stricter", "revised").sumOf { changes.objects(it).size }}",
+                    CardPreview(l10n.t(Sessions.approvalCriteriaConfirmNew), l10n.t(Sessions.approvalCriteriaWhatChanged,
+                        mapOf("count" to listOf("added", "stricter", "revised").sumOf { changes.objects(it).size })),
                         PreviewTone.BLUE, gone || card.actions.isEmpty())
-                else CardPreview("When is this project done?", "${card.context.text("title").orEmpty()} · $items criteria", PreviewTone.BLUE,
+                else CardPreview(l10n.t(Sessions.approvalCriteriaDoneWhen), l10n.t(Sessions.approvalCriteriaSummary,
+                    mapOf("title" to card.context.text("title").orEmpty(), "count" to items)), PreviewTone.BLUE,
                     gone || card.actions.isEmpty())
             }
             CardFamily.START -> {
                 val items = card.context.objects("acceptanceCriteriaItems").size
                 val plan = card.context.obj("plan")
                 val tasks = plan?.number("taskCount") ?: plan?.objects("marks")?.count { it.text("kind") == "TASK" } ?: 0
-                CardPreview("Start this project?", "${card.context.text("title").orEmpty()} · $items criteria · $tasks tasks", PreviewTone.BLUE, gone)
+                CardPreview(l10n.t(Sessions.approvalStartTitle), l10n.t(Sessions.approvalStartSummary,
+                    mapOf("title" to card.context.text("title").orEmpty(), "criteria" to items, "tasks" to tasks)), PreviewTone.BLUE, gone)
             }
             CardFamily.OWNER_QUESTION -> {
                 val open = !gone && card.source.text("assignee") == "OWNER"
-                CardPreview("The coordinator has a question", if (open) card.source.obj("question")?.text("question") ?: card.source.text("detailLine").orEmpty()
-                    else "This question is no longer open.", PreviewTone.BLUE, !open)
+                CardPreview(l10n.t(Sessions.approvalCoordinatorHeading), if (open) card.source.obj("question")?.text("question") ?: card.source.text("detailLine").orEmpty()
+                    else l10n.t(Sessions.approvalCoordinatorGone), PreviewTone.BLUE, !open)
             }
-            CardFamily.PROMOTION -> promotion(card, gone)
+            CardFamily.PROMOTION -> promotion(card, gone, l10n)
             else -> null
         }
     }
 
     /** "Create 3 tasks?" — iOS writes the plural whatever the count (`ToolApprovalCard.reviewTitle`). */
-    fun batchTitle(count: Int) = "Create $count tasks?"
+    fun batchTitle(count: Int, l10n: OrbitL10n = englishWords) = l10n.t(Sessions.approvalBatchTitle, mapOf("count" to count))
 
     private fun ownerSummary(card: InteractionCard) = (card.context.obj("view") ?: card.source).text("title") ?: card.objectId
 
     /** "2 reworded, 1 dropped, 1 added, 5 unchanged" (OrbitKit `CriteriaDecisions.changeSummary`). */
-    fun changeSummary(diff: JsonObject?): String {
-        if (diff == null || diff.objects("entries").isEmpty()) return "nothing this reader could read"
+    fun changeSummary(diff: JsonObject?, l10n: OrbitL10n = englishWords): String {
+        fun counted(key: String, count: Int) = l10n.t(key, mapOf("count" to count))
+        if (diff == null || diff.objects("entries").isEmpty()) return l10n.t(Sessions.approvalDiffUnreadable)
         val moved = buildList {
-            (diff.number("changedCount") ?: 0).takeIf { it > 0 }?.let { add("$it reworded") }
-            (diff.number("removedCount") ?: 0).takeIf { it > 0 }?.let { add("$it dropped") }
-            (diff.number("newCount") ?: 0).takeIf { it > 0 }?.let { add("$it added") }
+            (diff.number("changedCount") ?: 0).takeIf { it > 0 }?.let { add(counted(Sessions.approvalDiffReworded, it)) }
+            (diff.number("removedCount") ?: 0).takeIf { it > 0 }?.let { add(counted(Sessions.approvalDiffDropped, it)) }
+            (diff.number("newCount") ?: 0).takeIf { it > 0 }?.let { add(counted(Sessions.approvalDiffAdded, it)) }
         }
-        return "${if (moved.isEmpty()) "nothing moves" else moved.joinToString(", ")}, ${diff.number("sameCount") ?: 0} unchanged"
+        return "${if (moved.isEmpty()) l10n.t(Sessions.approvalDiffNothingMoves) else moved.joinToString(", ")}, " +
+            counted(Sessions.approvalDiffUnchanged, diff.number("sameCount") ?: 0)
     }
 
     /** The merge to main as the conversation previews it (OrbitKit `PromotionCards.previewTitle`, `previewCounts`, `previewChecks`). */
-    private fun promotion(card: InteractionCard, gone: Boolean): CardPreview {
+    private fun promotion(card: InteractionCard, gone: Boolean, l10n: OrbitL10n): CardPreview {
         val view = card.source
         val into = PromotionCards.shortRef(view.text("upstreamRef") ?: "main")
         val state = view.text("state")
         val title = when {
-            gone -> noLongerOnOffer
-            state == "READY" -> "Merge to $into"
+            gone -> l10n.t(Sessions.approvalMergeNotOnOffer)
+            state == "READY" -> l10n.t(Sessions.approvalMergeTo, mapOf("branch" to into))
             state in setOf("CONFIRMED", "RECHECKING") -> "${PromotionCards.mergingActionLabel(view)} · $into"
-            state == "BLOCKED" -> "Merge to $into blocked"
-            state == "MERGED" -> "✓ Merged into $into"
-            else -> noLongerOnOffer
+            state == "BLOCKED" -> l10n.t(Sessions.approvalMergeBlocked, mapOf("branch" to into))
+            state == "MERGED" -> l10n.t(Sessions.approvalMergeDone, mapOf("branch" to into))
+            else -> l10n.t(Sessions.approvalMergeNotOnOffer)
         }
         val tasks = view.objects("tasks").size.takeIf { it > 0 } ?: view.strings("taskIds").size
-        val taskCount = "$tasks task${if (tasks == 1) "" else "s"}"
-        val counts = view.number("commitsAhead")?.let { "$it commit${if (it == 1) "" else "s"} · $taskCount" } ?: taskCount
+        val taskCount = l10n.t(Sessions.approvalMergeTasks, mapOf("count" to tasks))
+        val counts = view.number("commitsAhead")?.let { "${l10n.t(Sessions.approvalMergeCommits, mapOf("count" to it))} · $taskCount" } ?: taskCount
         val checks = view.objects("checks")
         val checked = when {
-            checks.isEmpty() -> "No checks recorded"
-            checks.any { it.flag("timedOut") } -> "Checks timed out"
-            checks.all { it.flag("passed") } -> "✓ Checks passed"
-            else -> "✕ Checks failed"
+            checks.isEmpty() -> l10n.t(Sessions.approvalMergeChecksNone)
+            checks.any { it.flag("timedOut") } -> l10n.t(Sessions.approvalMergeChecksTimedOut)
+            checks.all { it.flag("passed") } -> l10n.t(Sessions.approvalMergeChecksPassed)
+            else -> l10n.t(Sessions.approvalMergeChecksFailed)
         }
         val summary = listOf(PromotionCards.shortRef(view.text("sourceRef").orEmpty()), counts, if (state == "READY") checked else null)
             .filterNot { it.isNullOrBlank() }.joinToString("\n")
         val asking = !gone && state == "READY"
-        return CardPreview(title, summary, PreviewTone.ORANGE, !asking, if (asking) "Needs you" else null)
+        return CardPreview(title, summary, PreviewTone.ORANGE, !asking, if (asking) l10n.t(Common.needsYou) else null)
     }
 
     /** A field written as Markdown, as plain text that keeps its lines (OrbitKit `OwnerConfirmations.plainText`). */
@@ -226,26 +239,29 @@ object CardPreviews {
      * window cannot know — a seal the answer did not carry, a report with no time — is left out rather than guessed.
      */
     fun record(card: InteractionCard, pressed: CardVerb, state: CardActionState, at: Instant, now: Instant = Instant.now(),
-        zone: ZoneId = ZoneId.systemDefault()): CardRecord {
+        zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = englishWords): CardRecord {
         val response = state.response ?: emptyObject
         fun time(iso: String?) = listOfNotNull(iso, at.toString()).firstNotNullOfOrNull { OwnerReview.receiptTime(it, now, zone) }.orEmpty()
-        fun byYou(verb: String, iso: String? = response.text("decidedAt")) = "$verb by you · ${time(iso)}"
+        fun byYou(key: String, iso: String? = response.text("decidedAt")) = l10n.t(key, mapOf("time" to time(iso)))
+        val answeredTitle = l10n.t(Sessions.approvalCoordinatorAnswered)
+        val decisionRecorded = l10n.t(Sessions.approvalDecisionRecorded)
+        val sentToTheAgent = l10n.t(Sessions.approvalSentToAgent)
         if (card.key.startsWith("approval:")) return when {
             pressed == CardVerb.KEEP_PLANNING ->
-                CardRecord(answeredTitle, CardRecord.Icon.KEPT, "Kept planning · by you · ${time(response.text("decidedAt"))}", goesOnPlanning)
-            card.family == CardFamily.QUESTION -> CardRecord(answeredTitle, CardRecord.Icon.CHECK, byYou("Answered"), sentToTheAgent)
-            card.family == CardFamily.PLAN -> CardRecord(answeredTitle, CardRecord.Icon.CHECK, byYou("Approved"), runningThePlan)
-            else -> CardRecord(answeredTitle, CardRecord.Icon.CHECK, byYou("Approved"), sentToTheAgent)
+                CardRecord(answeredTitle, CardRecord.Icon.KEPT, byYou(Sessions.approvalRecordKept), l10n.t(Sessions.approvalGoesOnPlanning))
+            card.family == CardFamily.QUESTION -> CardRecord(answeredTitle, CardRecord.Icon.CHECK, byYou(Sessions.approvalRecordAnswered), sentToTheAgent)
+            card.family == CardFamily.PLAN -> CardRecord(answeredTitle, CardRecord.Icon.CHECK, byYou(Sessions.approvalRecordApproved), l10n.t(Sessions.approvalRunningPlan))
+            else -> CardRecord(answeredTitle, CardRecord.Icon.CHECK, byYou(Sessions.approvalRecordApproved), sentToTheAgent)
         }
         return when (card.family) {
-            CardFamily.OWNER_CONFIRMATION -> CardRecord(OwnerReview.confirmedHeading, CardRecord.Icon.CHECK, byYou(OwnerReview.confirmedHeading),
+            CardFamily.OWNER_CONFIRMATION -> CardRecord(l10n.t(Sessions.approvalConfirmedDone), CardRecord.Icon.CHECK, byYou(Sessions.approvalRecordDone),
                 (card.context.obj("view") ?: card.source).obj("waiting")?.obj("report")?.text("reportedAt")
-                    ?.let { OwnerReview.receiptTime(it, now, zone) }?.let { "Recorded on the $it report" })
+                    ?.let { OwnerReview.receiptTime(it, now, zone) }?.let { l10n.t(Sessions.approvalRecordOnReport, mapOf("time" to it)) })
             CardFamily.START -> {
                 val count = response.number("criteriaCount") ?: card.context.objects("acceptanceCriteriaItems").size
                 val seal = response.text("criteriaDigest") ?: card.source.obj("startRequest")?.text("criteriaDigest")
-                CardRecord(decisionRecorded, CardRecord.Icon.CHECK, byYou("Started", response.text("startedAt")),
-                    startedLine(count), receipt(response.obj("confirmation"), count, seal))
+                CardRecord(decisionRecorded, CardRecord.Icon.CHECK, byYou(Sessions.approvalRecordStarted, response.text("startedAt")),
+                    startedLine(count, l10n), receipt(response.obj("confirmation"), count, seal, l10n))
             }
             CardFamily.ACCEPTANCE -> {
                 val version = response.obj("currentVersion")
@@ -254,93 +270,95 @@ object CardPreviews {
                 val confirmation = response.obj("confirmation")
                 val total = confirmation?.objects("criteriaMaterial")?.takeIf { it.isNotEmpty() }?.size ?: count
                 val seal = confirmation?.text("criteriaDigest") ?: version?.text("digest") ?: card.binding
-                CardRecord(decisionRecorded, CardRecord.Icon.CHECK, byYou("Confirmed", confirmation?.text("confirmedAt")),
-                    if (confirmation?.obj("startedWith") != null) startedLine(total) else reconfirmedLine(total, confirmation?.obj("changes")),
-                    receipt(confirmation, total, seal))
+                CardRecord(decisionRecorded, CardRecord.Icon.CHECK, byYou(Sessions.approvalRecordConfirmed, confirmation?.text("confirmedAt")),
+                    if (confirmation?.obj("startedWith") != null) startedLine(total, l10n) else reconfirmedLine(total, confirmation?.obj("changes"), l10n),
+                    receipt(confirmation, total, seal, l10n))
             }
             // The criteria decision ("Weaken this ruler?"): its two answers, and the seals the server says they left.
             else -> {
                 val base = response.text("baseSeal") ?: card.source.text("currentSeal")
-                if (pressed == CardVerb.REJECT_CRITERIA) CardRecord(decisionRecorded, CardRecord.Icon.REFUSED, byYou("Refused"),
-                    base?.let { "The criteria stay at seal ${shortSeal(it)}" })
-                else CardRecord(decisionRecorded, CardRecord.Icon.CHECK, byYou("Approved"),
-                    response.text("resultingSeal")?.let { resulting -> base?.let { "Re-sealed: ${shortSeal(it)} → ${shortSeal(resulting)}" } })
+                if (pressed == CardVerb.REJECT_CRITERIA) CardRecord(decisionRecorded, CardRecord.Icon.REFUSED, byYou(Sessions.approvalRecordRefused),
+                    base?.let { l10n.t(Sessions.approvalRecordSealStays, mapOf("seal" to shortSeal(it, l10n))) })
+                else CardRecord(decisionRecorded, CardRecord.Icon.CHECK, byYou(Sessions.approvalRecordApproved),
+                    response.text("resultingSeal")?.let { resulting -> base?.let { 
+                        l10n.t(Sessions.approvalRecordResealed, mapOf("from" to shortSeal(it, l10n), "to" to shortSeal(resulting, l10n))) } })
             }
         }
     }
 
     /** "You started the project on 3 criteria" (web `acceptanceConfirmedLine`). */
-    fun startedLine(count: Int) = "You started the project on $count criteria"
+    fun startedLine(count: Int, l10n: OrbitL10n = englishWords) = l10n.t(Sessions.approvalReceiptStarted, mapOf("count" to count))
 
     /** "You confirmed 7 criteria · 1 new, 6 unchanged" (web `acceptanceReconfirmedLine`): [changes] null says the count alone. */
-    fun reconfirmedLine(count: Int, changes: JsonObject?): String {
-        val line = "You confirmed $count criteria"
+    fun reconfirmedLine(count: Int, changes: JsonObject?, l10n: OrbitL10n = englishWords): String {
+        val line = l10n.t(Sessions.approvalReceiptConfirmed, mapOf("count" to count))
         if (changes == null) return line
-        val moved = listOf("added" to "new", "stricter" to "stricter", "revised" to "changed", "removed" to "removed")
+        val moved = listOf("added" to Sessions.approvalReceiptMovedNew, "stricter" to Sessions.approvalReceiptMovedStricter,
+            "revised" to Sessions.approvalReceiptMovedChanged, "removed" to Sessions.approvalReceiptMovedRemoved)
             // Counted as arrays: `removed` lists keys (strings), the other three list objects.
-            .mapNotNull { (key, word) -> (changes[key] as? JsonArray)?.size?.takeIf { it > 0 }?.let { "$it $word" } }.joinToString(", ")
-        val unchanged = (changes["unchanged"] as? JsonArray)?.size?.takeIf { it > 0 }?.let { "$it unchanged" } ?: ""
+            .mapNotNull { (key, word) -> (changes[key] as? JsonArray)?.size?.takeIf { it > 0 }?.let { l10n.t(word, mapOf("count" to it)) } }.joinToString(", ")
+        val unchanged = (changes["unchanged"] as? JsonArray)?.size?.takeIf { it > 0 }?.let { l10n.t(Sessions.approvalDiffUnchanged, mapOf("count" to it)) } ?: ""
         val summary = listOf(moved, unchanged).filter { it.isNotEmpty() }.joinToString(", ")
         return if (summary.isEmpty()) line else "$line · $summary"
     }
 
     /** The fold's toggle, closed (web `acceptanceReceiptOpenLabel`). */
-    fun receiptOpenLabel(count: Int) = "What this confirmed · $count ${if (count == 1) "criterion" else "criteria"}"
-    const val receiptCloseLabel = "Hide what this confirmed"
-    const val receiptWordsGone = "Its words are not on record"
-    const val receiptTagNew = "new"
-    const val receiptTagEdited = "edited since"
-    const val receiptTagRemoved = "removed since"
-    const val receiptWordingNotKept = "This confirmation was recorded before Orbit kept the wording. Criteria that still match it show " +
-        "their words today, which are the same words."
+    fun receiptOpenLabel(count: Int, l10n: OrbitL10n = englishWords) = l10n.t(Sessions.approvalReceiptOpen, mapOf("count" to count))
+    val receiptCloseLabel: String get() = englishWords.t(Sessions.approvalReceiptHide)
+    val receiptWordsGone: String get() = englishWords.t(Sessions.approvalReceiptWordsGone)
+    val receiptTagNew: String get() = englishWords.t(Sessions.approvalReceiptTagNew)
+    val receiptTagEdited: String get() = englishWords.t(Sessions.approvalReceiptTagEdited)
+    val receiptTagRemoved: String get() = englishWords.t(Sessions.approvalReceiptTagRemoved)
+    val receiptWordingNotKept: String get() = englishWords.t(Sessions.approvalReceiptNotKept)
 
     /** After [receiptWordingNotKept]: how many of those criteria have lost the words that were confirmed. */
-    fun receiptWordsGone(n: Int) = if (n == 1) " One criterion has changed since and its old words are gone." else " $n criteria have changed since and their old words are gone."
+    fun receiptWordsGone(n: Int, l10n: OrbitL10n = englishWords) = l10n.t(Sessions.approvalReceiptNotKeptGone, mapOf("count" to n))
 
     /** Under a record whose words were kept, once some have moved: which, by number. */
-    fun receiptMovedNote(ordinals: List<Int>): String {
+    fun receiptMovedNote(ordinals: List<Int>, l10n: OrbitL10n = englishWords): String {
         val sorted = ordinals.sorted()
-        val who = if (sorted.size == 1) "Criterion ${sorted[0]} has" else "Criteria ${sorted.dropLast(1).joinToString(", ")} and ${sorted.last()} have"
-        return "These are the words you confirmed. $who changed since; Orbit asks about the criteria standing now on its own card."
+        return if (sorted.size == 1) l10n.t(Sessions.approvalReceiptMovedOne, mapOf("ordinal" to sorted[0]))
+        else l10n.t(Sessions.approvalReceiptMovedMany, mapOf("ordinals" to sorted.dropLast(1).joinToString(", "), "last" to sorted.last()))
     }
 
     /** "Seal d49d35d7511e": the last line of the fold. */
-    fun receiptSeal(seal: String) = "Seal ${shortSeal(seal)}"
+    fun receiptSeal(seal: String, l10n: OrbitL10n = englishWords) = l10n.t(Sessions.approvalReceiptSeal, mapOf("seal" to shortSeal(seal, l10n)))
 
     /**
      * The fold a recorded [confirmation] opens to, or null when it lists no criteria (an older server, or none read): absent
      * `criteria` ⇒ none, absent `wordingRecorded` ⇒ false, absent `changes` ⇒ no change rows (web `AcceptanceReceiptFold`).
      */
-    fun receipt(confirmation: JsonObject?, count: Int, seal: String?): AcceptanceReceipt? {
+    fun receipt(confirmation: JsonObject?, count: Int, seal: String?, l10n: OrbitL10n = englishWords): AcceptanceReceipt? {
         val items = confirmation?.objects("criteria").orEmpty().takeIf { it.isNotEmpty() } ?: return null
         val changes = confirmation?.obj("changes")
         val added = changes?.objects("added").orEmpty()
         val addedKeys = added.mapNotNull { it.text("key") }.toSet()
         fun byOrdinal(list: List<JsonObject>) = list.sortedBy { it.number("ordinal") ?: Int.MAX_VALUE }
-        val rows = byOrdinal(added).map { ReceiptChange("+", "${it.number("ordinal")} · New", it.text("text") ?: "", null) } +
+        fun kind(key: String, row: JsonObject) = l10n.t(key, mapOf("ordinal" to row.number("ordinal").toString()))
+        val rows = byOrdinal(added).map { ReceiptChange("+", kind(Sessions.approvalReceiptRowNew, it), it.text("text") ?: "", null) } +
             byOrdinal(changes?.objects("stricter").orEmpty()).map {
-                ReceiptChange("↑", "${it.number("ordinal")} · Stricter check", it.text("verificationMethod") ?: "",
-                    "was: ${it.text("confirmedVerificationMethod") ?: ""}")
+                ReceiptChange("↑", kind(Sessions.approvalReceiptRowStricter, it), it.text("verificationMethod") ?: "",
+                    l10n.t(Sessions.approvalReceiptRowWas, mapOf("check" to it.text("confirmedVerificationMethod").orEmpty())))
             } +
-            byOrdinal(changes?.objects("revised").orEmpty()).map { ReceiptChange("~", "${it.number("ordinal")} · Changed", it.text("text") ?: "", null) }
+            byOrdinal(changes?.objects("revised").orEmpty()).map { ReceiptChange("~", kind(Sessions.approvalReceiptRowChanged, it), it.text("text") ?: "", null) }
         val criteria = items.map {
             val since = it.text("since")
             ReceiptCriterion(it.number("ordinal"), it.text("text"), listOfNotNull(
-                receiptTagNew.takeIf { _ -> it.text("key") in addedKeys },
-                when (since) { "EDITED" -> receiptTagEdited; "REMOVED" -> receiptTagRemoved; else -> null },
+                l10n.t(Sessions.approvalReceiptTagNew).takeIf { _ -> it.text("key") in addedKeys },
+                when (since) { "EDITED" -> l10n.t(Sessions.approvalReceiptTagEdited); "REMOVED" -> l10n.t(Sessions.approvalReceiptTagRemoved); else -> null },
             ))
         }
         val note = if (confirmation?.get("wordingRecorded")?.let { (it as? JsonPrimitive)?.booleanOrNull } != true) {
             val gone = items.count { it["text"] == null || it["text"] is JsonNull }
-            receiptWordingNotKept + if (gone > 0) receiptWordsGone(gone) else ""
+            l10n.t(Sessions.approvalReceiptNotKept) + if (gone > 0) receiptWordsGone(gone, l10n) else ""
         } else items.filter { it.text("since").let { s -> s == "EDITED" || s == "REMOVED" } }.mapNotNull { it.number("ordinal") }
-            .takeIf { it.isNotEmpty() }?.let { receiptMovedNote(it) }
-        return AcceptanceReceipt(count, rows, criteria, note, receiptSeal(confirmation?.text("criteriaDigest") ?: seal.orEmpty()))
+            .takeIf { it.isNotEmpty() }?.let { receiptMovedNote(it, l10n) }
+        return AcceptanceReceipt(count, rows, criteria, note, receiptSeal(confirmation?.text("criteriaDigest") ?: seal.orEmpty(), l10n))
     }
 
     /** "1 criterion", "3 criteria" (OrbitKit `ReviewRecords`). */
     private fun criteriaCount(count: Int) = "$count ${if (count == 1) "criterion" else "criteria"}"
 
     /** A seal as the cards name it (`StartProjectCopy.shortSeal`, OrbitKit `CriteriaDecisions.shortSeal`). */
-    private fun shortSeal(seal: String) = if (seal.isEmpty()) "(unreadable)" else seal.take(12)
+    private fun shortSeal(seal: String, l10n: OrbitL10n) = if (seal.isEmpty()) l10n.t(Sessions.approvalReceiptSealUnreadable) else seal.take(12)
 }

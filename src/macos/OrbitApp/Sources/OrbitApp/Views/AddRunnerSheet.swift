@@ -23,6 +23,7 @@ extension View {
 struct AddRunnerSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
 
     @State private var platform = RunnerPageFormat.Platform.linux
     /// The runners online when the wait began; nil until the list has been read once.
@@ -70,14 +71,14 @@ struct AddRunnerSheet: View {
                 }
             }
             // A link's page carries its own title, large, under the mark (the web /enroll page).
-            .navigationTitle(enrollCode == nil ? RunnerPageCopy.RUNNER_ADD : "")
+            .navigationTitle(enrollCode == nil ? RunnerPageCopy.add(l10n) : "")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Close")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
                 }
             }
         }
@@ -102,10 +103,10 @@ struct AddRunnerSheet: View {
     private var agentSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                Text(RunnerPageCopy.RUNNER_ASK_AGENT)
+                Text(RunnerPageCopy.askAgent(l10n))
                     .fontWeight(.semibold)
                     .padding(.horizontal, 16)
-                Text(RunnerPageCopy.RUNNER_ASK_AGENT_HELP)
+                Text(RunnerPageCopy.askAgentHelp(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -128,18 +129,18 @@ struct AddRunnerSheet: View {
         Section {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(RunnerPageCopy.RUNNER_RUN_YOURSELF)
+                    Text(RunnerPageCopy.runYourself(l10n))
                         .fontWeight(.semibold)
                     // The same small, secondary help as the agent section's above, so neither way in outweighs the other.
-                    Text(RunnerPageCopy.RUNNER_ADD_LEAD)
+                    Text(RunnerPageCopy.addLead(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.horizontal, 16)
-                Picker(RunnerPageCopy.RUNNER_ADD, selection: $platform) {
+                Picker(RunnerPageCopy.add(l10n), selection: $platform) {
                     ForEach(RunnerPageFormat.Platform.allCases) { platform in
-                        Text(platform.label).tag(platform)
+                        Text(platform.label(l10n)).tag(platform)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -166,9 +167,10 @@ struct AddRunnerSheet: View {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(RunnerInk.green)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Runner online — “\(RunnerPageFormat.displayName(arrived))” is ready")
+                        Text(l10n.t(OrbitL10n.Projects.machineRunnerOnlineReady,
+                                    ["machine": .text(RunnerPageFormat.displayName(arrived, l10n: l10n))]))
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(MachineSetupCopy.REGISTER_NEXT)
+                        Text(MachineSetupCopy.registerNext(l10n))
                             .font(.orbitLabel)
                             .foregroundStyle(Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -176,7 +178,7 @@ struct AddRunnerSheet: View {
                     Spacer(minLength: 8)
                     // The next step is a session, which asks for the folder and the sign-in as it goes
                     // (board rule 12).
-                    Button(MachineSetupCopy.START_A_SESSION) { start(arrived) }
+                    Button(MachineSetupCopy.startASession(l10n)) { start(arrived) }
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
@@ -185,7 +187,7 @@ struct AddRunnerSheet: View {
                 HStack(spacing: 10) {
                     ProgressView()
                         .controlSize(.small)
-                    Text(RunnerPageCopy.RUNNER_WAITING_FOR_NEW)
+                    Text(RunnerPageCopy.waitingForNew(l10n))
                 }
             }
         }
@@ -194,8 +196,8 @@ struct AddRunnerSheet: View {
     /// A machine with no browser: its code, what it asked to register as, and Approve or Deny.
     @ViewBuilder private var deviceSection: some View {
         Section {
-            LabeledContent(RunnerPageCopy.RUNNER_DEVICE_CODE) {
-                TextField(RunnerPageCopy.RUNNER_DEVICE_CODE_PLACEHOLDER, text: $code)
+            LabeledContent(RunnerPageCopy.deviceCode(l10n)) {
+                TextField(RunnerPageCopy.deviceCodePlaceholder(l10n), text: $code)
                     .font(.orbitMono)
                     .multilineTextAlignment(.trailing)
                     .autocorrectionDisabled()
@@ -218,9 +220,9 @@ struct AddRunnerSheet: View {
                     .foregroundStyle(RunnerInk.red)
             }
         } header: {
-            RunnerSectionHeader(RunnerPageCopy.RUNNER_NO_BROWSER)
+            RunnerSectionHeader(RunnerPageCopy.noBrowser(l10n))
         } footer: {
-            Text(runnerStyledText(RunnerPageCopy.RUNNER_DEVICE_CODE_FOOTER, code: ["orbit register"]))
+            Text(runnerStyledText(RunnerPageCopy.deviceCodeFooter(l10n), code: ["orbit register"]))
         }
     }
 
@@ -228,35 +230,35 @@ struct AddRunnerSheet: View {
     /// the presses that decide it, or what became of it (the web's /enroll page, in its words).
     @ViewBuilder private func deviceRows(_ device: DeviceInfo) -> some View {
         let name = device.name ?? ""
-        LabeledContent("Runner", value: name)
+        LabeledContent(l10n.t(OrbitL10n.Sessions.approvalWorkspaceRunner), value: name)
         if let host = device.hostname, !host.isEmpty, host != name {
-            LabeledContent(RunnerPageCopy.RUNNER_ABOUT_HOSTNAME, value: host)
+            LabeledContent(RunnerPageCopy.aboutHostname(l10n), value: host)
         }
         if let labels = device.labels, !labels.isEmpty {
-            LabeledContent("Labels", value: labels.joined(separator: ", "))
+            LabeledContent(l10n.t(OrbitL10n.Auth.enrollLabels), value: labels.joined(separator: ", "))
         }
         if approved {
             VStack(alignment: .leading, spacing: 3) {
-                Label(RunnerPageCopy.RUNNER_DEVICE_APPROVED, systemImage: "checkmark.circle.fill")
+                Label(RunnerPageCopy.deviceApproved(l10n), systemImage: "checkmark.circle.fill")
                     .font(.orbitListSubtitle.weight(.semibold))
-                Text(RunnerPageCopy.runnerDeviceApprovedDetail(name: name))
+                Text(RunnerPageCopy.runnerDeviceApprovedDetail(name: name, l10n: l10n))
                     .font(.orbitLabel)
             }
             .foregroundStyle(RunnerInk.green)
         } else if denied {
             VStack(alignment: .leading, spacing: 3) {
-                Label(RunnerPageCopy.RUNNER_DEVICE_DENIED, systemImage: "xmark.circle.fill")
+                Label(RunnerPageCopy.deviceDenied(l10n), systemImage: "xmark.circle.fill")
                     .font(.orbitListSubtitle.weight(.semibold))
-                Text(runnerStyledText(RunnerPageCopy.RUNNER_DEVICE_DENIED_DETAIL, code: ["orbit register"]))
+                Text(runnerStyledText(RunnerPageCopy.deviceDeniedDetail(l10n), code: ["orbit register"]))
                     .font(.orbitLabel)
             }
             .foregroundStyle(.secondary)
         } else {
             if device.nameConflict == true {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(RunnerPageCopy.runnerDeviceNameTaken(name: name))
+                    Text(RunnerPageCopy.runnerDeviceNameTaken(name: name, l10n: l10n))
                         .font(.orbitListSubtitle.weight(.semibold))
-                    Text(runnerStyledText(RunnerPageFormat.deviceNameTakenDetail(device, now: Date()),
+                    Text(runnerStyledText(RunnerPageFormat.deviceNameTakenDetail(device, now: Date(), l10n: l10n),
                                           code: ["orbit register --name <new-name>"]))
                         .font(.orbitLabel)
                 }
@@ -265,10 +267,10 @@ struct AddRunnerSheet: View {
             Button(role: device.nameConflict == true ? .destructive : nil) {
                 decide(approve: true)
             } label: {
-                Text(device.nameConflict == true ? RunnerPageCopy.RUNNER_REREGISTER : RunnerPageCopy.RUNNER_APPROVE)
+                Text(device.nameConflict == true ? RunnerPageCopy.reregister(l10n) : RunnerPageCopy.approve(l10n))
             }
             .disabled(deciding)
-            Button(RunnerPageCopy.RUNNER_DENY) { decide(approve: false) }
+            Button(RunnerPageCopy.deny(l10n)) { decide(approve: false) }
                 .disabled(deciding)
         }
     }
@@ -395,16 +397,16 @@ struct AddRunnerSheet: View {
 
     @ViewBuilder private var linkContent: some View {
         if gone {
-            linkTitle(RunnerPageCopy.RUNNER_ENROLL_EXPIRED)
-            linkLead(runnerStyledText(RunnerPageCopy.RUNNER_ENROLL_EXPIRED_DETAIL, code: ["orbit register"]))
+            linkTitle(RunnerPageCopy.enrollExpired(l10n))
+            linkLead(runnerStyledText(RunnerPageCopy.enrollExpiredDetail(l10n), code: ["orbit register"]))
             RegisterCommandButton()
                 .padding(.top, 28)
         } else if let device {
             let name = device.name ?? ""
             if approved {
-                linkTitle(RunnerPageCopy.RUNNER_DEVICE_APPROVED)
-                linkLead(runnerStyledText(RunnerPageCopy.runnerDeviceApprovedDetail(name: name), strong: [name]))
-                Text(MachineSetupCopy.REGISTER_NEXT)
+                linkTitle(RunnerPageCopy.deviceApproved(l10n))
+                linkLead(runnerStyledText(RunnerPageCopy.runnerDeviceApprovedDetail(name: name, l10n: l10n), strong: [name]))
+                Text(MachineSetupCopy.registerNext(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
@@ -416,7 +418,7 @@ struct AddRunnerSheet: View {
                 // The runner the approval minted, once the list the press reloaded has it.
                 if let runner = model.runners?.runners.first(where: { $0.id == device.runnerId || $0.name == name }) {
                     Button { start(runner) } label: {
-                        Text(MachineSetupCopy.START_A_SESSION).frame(maxWidth: .infinity)
+                        Text(MachineSetupCopy.startASession(l10n)).frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
@@ -424,8 +426,8 @@ struct AddRunnerSheet: View {
                     .padding(.top, 20)
                 }
             } else if denied {
-                linkTitle(RunnerPageCopy.RUNNER_DEVICE_DENIED)
-                linkLead(runnerStyledText(RunnerPageCopy.RUNNER_DEVICE_DENIED_DETAIL, code: ["orbit register"]))
+                linkTitle(RunnerPageCopy.deviceDenied(l10n))
+                linkLead(runnerStyledText(RunnerPageCopy.deviceDeniedDetail(l10n), code: ["orbit register"]))
             } else {
                 pendingRequest(device, name: name)
             }
@@ -437,7 +439,7 @@ struct AddRunnerSheet: View {
                 .foregroundStyle(RunnerInk.red)
                 .multilineTextAlignment(.center)
             if let lookedUp {
-                Button("Try again") { lookUp(lookedUp) }
+                Button(l10n.t(OrbitL10n.Sessions.transcriptTryAgain)) { lookUp(lookedUp) }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
                     .padding(.top, 16)
@@ -449,8 +451,8 @@ struct AddRunnerSheet: View {
     /// runner already of that name, and Approve (or Re-register) over Deny.
     @ViewBuilder private func pendingRequest(_ device: DeviceInfo, name: String) -> some View {
         let conflict = device.nameConflict == true
-        linkTitle(conflict ? RunnerPageCopy.RUNNER_ENROLL_REREGISTER_TITLE : RunnerPageCopy.RUNNER_ENROLL_TITLE)
-        linkLead(runnerStyledText(RunnerPageCopy.RUNNER_ENROLL_LEAD, code: ["orbit register"]))
+        linkTitle(conflict ? RunnerPageCopy.enrollReregisterTitle(l10n) : RunnerPageCopy.enrollTitle(l10n))
+        linkLead(runnerStyledText(RunnerPageCopy.enrollLead(l10n), code: ["orbit register"]))
         Text(device.userCode ?? lookedUp ?? "")
             .font(.orbitCode)
             .tracking(2)
@@ -459,20 +461,20 @@ struct AddRunnerSheet: View {
             .padding(.vertical, 12)
             .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .padding(.top, 24)
-            .accessibilityLabel("Verification code \(device.userCode ?? lookedUp ?? "")")
-        Text(RunnerPageCopy.RUNNER_ENROLL_CODE_HINT)
+            .accessibilityLabel("\(l10n.t(OrbitL10n.Auth.enrollVerificationCode)) \(device.userCode ?? lookedUp ?? "")")
+        Text(RunnerPageCopy.enrollCodeHint(l10n))
             .font(.orbitLabel)
             .foregroundStyle(.secondary)
             .padding(.top, 8)
         VStack(spacing: 0) {
-            linkFact("Machine", name, strong: true)
+            linkFact(l10n.t(OrbitL10n.Auth.enrollMachine), name, strong: true)
             if let host = device.hostname, !host.isEmpty, host != name {
                 Divider()
-                linkFact(RunnerPageCopy.RUNNER_ABOUT_HOSTNAME, host)
+                linkFact(RunnerPageCopy.aboutHostname(l10n), host)
             }
             if let labels = device.labels, !labels.isEmpty {
                 Divider()
-                linkFact("Labels", labels.joined(separator: ", "))
+                linkFact(l10n.t(OrbitL10n.Auth.enrollLabels), labels.joined(separator: ", "))
             }
         }
         .padding(.horizontal, 14)
@@ -480,9 +482,9 @@ struct AddRunnerSheet: View {
         .padding(.top, 24)
         if conflict {
             VStack(alignment: .leading, spacing: 3) {
-                Text(RunnerPageCopy.runnerDeviceNameTaken(name: name))
+                Text(RunnerPageCopy.runnerDeviceNameTaken(name: name, l10n: l10n))
                     .font(.orbitListSubtitle.weight(.semibold))
-                Text(runnerStyledText(RunnerPageFormat.deviceNameTakenDetail(device, now: Date()),
+                Text(runnerStyledText(RunnerPageFormat.deviceNameTakenDetail(device, now: Date(), l10n: l10n),
                                       code: ["orbit register --name <new-name>"]))
                     .font(.orbitLabel)
                     .fixedSize(horizontal: false, vertical: true)
@@ -502,12 +504,12 @@ struct AddRunnerSheet: View {
         }
         VStack(spacing: 10) {
             Button(role: conflict ? .destructive : nil) { decide(approve: true) } label: {
-                Text(conflict ? RunnerPageCopy.RUNNER_REREGISTER : RunnerPageCopy.RUNNER_APPROVE)
+                Text(conflict ? RunnerPageCopy.reregister(l10n) : RunnerPageCopy.approve(l10n))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             Button { decide(approve: false) } label: {
-                Text(RunnerPageCopy.RUNNER_DENY).frame(maxWidth: .infinity)
+                Text(RunnerPageCopy.deny(l10n)).frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
         }
@@ -515,7 +517,7 @@ struct AddRunnerSheet: View {
         .controlSize(.large)
         .disabled(deciding)
         .padding(.top, 24)
-        Text(RunnerPageCopy.RUNNER_ENROLL_NOTE)
+        Text(RunnerPageCopy.enrollNote(l10n))
             .font(.orbitLabel)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
@@ -618,6 +620,7 @@ private struct EnrollMark: View {
 
 /// `$ orbit register` on a faint chip, copied on a press: what a link past its ten minutes asks for.
 private struct RegisterCommandButton: View {
+    @Environment(\.l10n) private var l10n
     @State private var copied = false
 
     var body: some View {
@@ -635,7 +638,7 @@ private struct RegisterCommandButton: View {
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(copied ? "Copied" : "Copy orbit register")
+        .accessibilityLabel(copied ? l10n.t(OrbitL10n.Settings.shareCopied) : l10n.t(OrbitL10n.Auth.enrollCopyCommand))
     }
 
     private func copy() {
@@ -664,13 +667,14 @@ private extension Color {
 /// dark card with Copy and Share: Add Runner's, and a new account's welcome card's first step.
 struct RunnerInstallCommandBox: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     let platform: RunnerPageFormat.Platform
     @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if platform == .windows {
-                Text(RunnerPageCopy.RUNNER_WINDOWS_NOTE)
+                Text(RunnerPageCopy.windowsNote(l10n))
                     .font(.orbitListSubtitle)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -688,13 +692,13 @@ struct RunnerInstallCommandBox: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button(action: copyCommand) {
-                    Label(copied ? "Copied" : RunnerPageCopy.RUNNER_COPY,
+                    Label(copied ? l10n.t(OrbitL10n.Settings.shareCopied) : RunnerPageCopy.copy(l10n),
                           systemImage: copied ? "checkmark" : "doc.on.doc")
                         .modifier(RunnerCommandButton())
                 }
                 .buttonStyle(.plain)
                 SwiftUI.ShareLink(item: command) {
-                    Label(RunnerPageCopy.RUNNER_SHARE, systemImage: "square.and.arrow.up")
+                    Label(RunnerPageCopy.share(l10n), systemImage: "square.and.arrow.up")
                         .modifier(RunnerCommandButton())
                 }
                 .buttonStyle(.plain)
@@ -746,6 +750,7 @@ private struct RunnerCommandButton: ViewModifier {
 /// phone. A new account's welcome card's first step, and Add a machine's first section.
 struct AgentSetupPromptBox: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @State private var copied = false
 
     var body: some View {
@@ -756,12 +761,12 @@ struct AgentSetupPromptBox: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button(action: copyPrompt) {
-                    Label(copied ? "Copied" : WelcomeCopy.WELCOME_COPY_PROMPT,
+                    Label(copied ? l10n.t(OrbitL10n.Settings.shareCopied) : WelcomeCopy.Words(l10n).copyPrompt,
                           systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
                 .buttonStyle(.borderedProminent)
                 SwiftUI.ShareLink(item: prompt) {
-                    Label(RunnerPageCopy.RUNNER_SHARE, systemImage: "square.and.arrow.up")
+                    Label(RunnerPageCopy.share(l10n), systemImage: "square.and.arrow.up")
                 }
                 .buttonStyle(.bordered)
             }

@@ -109,10 +109,11 @@ private struct OrbitTurnCardStateText: View {
 private struct OpenTaskSessionButton: View {
     let sessionId: String
     @Environment(\.openURL) private var openURL
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         if let url = ConfirmationReviewTurnLinks.session(sessionId) {
-            Button { openURL(url) } label: { Text(OwnerConfirmations.openTaskSession) }
+            Button { openURL(url) } label: { Text(OwnerConfirmations.Words(l10n).openTaskSession) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
         }

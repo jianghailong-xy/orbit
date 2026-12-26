@@ -8,39 +8,36 @@ public extension WorktreeBarLogic {
     static let commitsMax = 100
 
     /// "1 commit", "3 commits", "100+ commits".
-    static func commitCountLabel(_ n: Int) -> String {
-        if n >= commitsMax { return "\(commitsMax)+ commits" }
-        return n == 1 ? "1 commit" : "\(n) commits"
+    static func commitCountLabel(_ n: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if n >= commitsMax { return l10n.t(OrbitL10n.Projects.branchCommitsAtLeast, ["count": .text(String(commitsMax))]) }
+        return l10n.t(OrbitL10n.Projects.branchCommits, ["count": .number(n)])
     }
 
     /// What a runner-made commit is labelled, so it never reads as the agent's intent; nil for the
     /// agent's own commit. Web parity: `savedByLabel`.
-    static func savedByLabel(_ savedBy: String?) -> String? {
+    static func savedByLabel(_ savedBy: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch savedBy {
         case nil, "": return nil
-        case "commit-button": return "Saved with Commit"
-        default: return "Auto-saved by Orbit"
+        case "commit-button": return l10n.t(OrbitL10n.Projects.branchSavedWithCommit)
+        default: return l10n.t(OrbitL10n.Projects.branchAutoSaved)
         }
     }
 
     /// Hover explanation for a runner-made commit tag; nil for the agent's own commit. Web parity:
     /// `savedByLabel(savedBy).title`.
-    static func savedByTitle(_ savedBy: String?) -> String? {
+    static func savedByTitle(_ savedBy: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch savedBy {
         case nil, "": return nil
-        case "commit-button":
-            return "Orbit committed this when Commit was pressed; the message is generated from the diff."
-        case "checkpoint":
-            return "A checkpoint Orbit saved while the session was parked; it is undone when the session resumes."
-        default:
-            return "Work left uncommitted when the session ended, saved by Orbit; the message is generated from the diff."
+        case "commit-button": return l10n.t(OrbitL10n.Projects.branchSavedWithCommitTip)
+        case "checkpoint": return l10n.t(OrbitL10n.Projects.branchAutoSavedCheckpointTip)
+        default: return l10n.t(OrbitL10n.Projects.branchAutoSavedTip)
         }
     }
 
     /// Hover tooltip for a commit row in the expanded commit list: subject, then body when present
     /// (web parity: `CommitRow` tooltip).
-    static func commitRowTooltip(_ commit: BranchCommit) -> String {
-        let subject = commit.subject.isEmpty ? "(no message)" : commit.subject
+    static func commitRowTooltip(_ commit: BranchCommit, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let subject = commit.subject.isEmpty ? l10n.t(OrbitL10n.Projects.branchNoMessage) : commit.subject
         let body = commit.body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return body.isEmpty ? subject : "\(subject)\n\n\(body)"
     }
@@ -86,8 +83,20 @@ public extension WorktreeBarLogic {
     }
 
     /// The commit screen's note when `commitDiffsShowMore` holds.
-    static let commitDiffsShowMoreNote =
-        "Some of these files change elsewhere on the branch too: their diffs show each file's whole change."
+    static var commitDiffsShowMoreNote: String { commitDiffsShowMoreNote(l10n: OrbitL10n(.en)) }
+    static func commitDiffsShowMoreNote(l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Projects.branchCommitDiffsShowMore)
+    }
+
+    /// A commit's subject, or what a commit without one is called.
+    static func subject(_ commit: BranchCommit, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        commit.subject.isEmpty ? l10n.t(OrbitL10n.Projects.branchNoMessage) : commit.subject
+    }
+
+    /// "3 files", or "100+ files" when the runner cut the list short (web parity: `CommitRow`).
+    static func fileCountLabel(_ n: Int, atLeast: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(atLeast ? OrbitL10n.Projects.branchFilesAtLeast : OrbitL10n.Projects.checkoutFiles, ["count": .number(n)])
+    }
 
     /// "a41c9e2".
     static func shortSha(_ sha: String) -> String { String(sha.prefix(7)) }

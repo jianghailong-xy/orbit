@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import java.io.File
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -75,31 +78,62 @@ class LandingPullRequestTest {
     }
 
     @Test fun wordsMatchTheWeb() {
-        fun literals(path: String, block: String): Map<String, String> {
-            val text = File(root, path).readText()
-            val body = text.substringAfter("export const $block = {").substringBefore("} as const;")
-            return Regex("""(\w+):\s*(?:\n\s*)?(["'])(.*?)\2,""", RegexOption.DOT_MATCHES_ALL).findAll(body)
-                .associate { it.groupValues[1] to it.groupValues[3].replace("\\'", "'") }
+        // The setting's words, the card's links and its tip are catalog keys, the web's and this file's alike.
+        val webSetting = File(root, "src/web/src/components/settings/WorkspaceLandingSetting.tsx").readText()
+        val webCard = File(root, "src/web/src/components/LandingPullRequest.tsx").readText()
+        val kotlin = File(root, "src/android/core/src/main/kotlin/io/orbitd/android/core/cards/LandingPullRequest.kt").readText()
+        val setting = Regex("""(?m)^  ([A-Z_]+): t\('projects\.(\w+)'\),""").findAll(webSetting).associate { it.groupValues[1] to it.groupValues[2] }
+        assertEquals("A missing counterpart must fail", listOf("CONNECT", "CONNECT_AGAIN", "DEFAULT", "LEAD", "NOT_CONNECTED", "NOT_GITHUB", "PULL_REQUEST",
+            "PULL_REQUEST_BODY", "PUSH_AS_ME", "PUSH_AS_ME_BODY", "REFUSED", "REVIEW", "SECTION"), setting.keys.sorted())
+        val settingWords = kotlin.substringAfter("class WorkspaceLandingText(", "")
+        setting.forEach { (field, key) ->
+            assertTrue("WorkspaceLandingText does not draw $field from Projects.$key", settingWords.contains("val $field get() = l10n.t(Projects.$key)"))
         }
-        val setting = literals("src/web/src/components/settings/WorkspaceLandingSetting.tsx", "LANDING_WORDS")
-        val tip = literals("src/web/src/components/LandingPullRequest.tsx", "PULL_REQUEST_WORDS")
-        assertEquals(WorkspaceLandingWords.SECTION, setting["SECTION"])
-        assertEquals(WorkspaceLandingWords.LEAD, setting["LEAD"])
-        assertEquals(WorkspaceLandingWords.PULL_REQUEST, setting["PULL_REQUEST"])
-        assertEquals(WorkspaceLandingWords.PULL_REQUEST_BODY, setting["PULL_REQUEST_BODY"])
-        assertEquals(WorkspaceLandingWords.PUSH_AS_ME, setting["PUSH_AS_ME"])
-        assertEquals(WorkspaceLandingWords.PUSH_AS_ME_BODY, setting["PUSH_AS_ME_BODY"])
-        assertEquals(WorkspaceLandingWords.NOT_CONNECTED, setting["NOT_CONNECTED"])
-        assertEquals(WorkspaceLandingWords.CONNECT, setting["CONNECT"])
-        assertEquals(WorkspaceLandingWords.NOT_GITHUB, setting["NOT_GITHUB"])
-        assertEquals(WorkspaceLandingWords.REFUSED, setting["REFUSED"])
-        assertEquals(WorkspaceLandingWords.CONNECT_AGAIN, setting["CONNECT_AGAIN"])
-        assertEquals(WorkspaceLandingWords.REVIEW, setting["REVIEW"])
-        assertEquals(PullRequestWords.VIEW, tip["VIEW"]); assertEquals(PullRequestWords.REVIEW, tip["REVIEW"])
-        assertEquals(PullRequestWords.LOG, tip["LOG"]); assertEquals(PullRequestWords.SETTINGS, tip["SETTINGS"])
-        assertEquals(PullRequestWords.TIP, tip["TIP"]); assertEquals(PullRequestWords.TIP_LINK, tip["TIP_LINK"])
-        assertEquals(PullRequestWords.DISMISS, tip["DISMISS"])
-        assertTrue(File(root, "src/web/src/lib/landingSession.ts").readText().contains("WAITING_FOR_GITHUB: '${PullRequestWords.WAITING_FOR_GITHUB}'"))
+        assertEquals("Review on GitHub ↗", WorkspaceLandingWords.REVIEW)
+        val tipBody = webCard.substringAfter("export const pullRequestWords", "").substringBefore("});", "")
+        val tip = Regex("""([A-Z_]+): t\('projects\.(\w+)'\)""").findAll(tipBody).associate { it.groupValues[1] to it.groupValues[2] }
+        assertEquals("A missing counterpart must fail", listOf("DISMISS", "LOG", "REVIEW", "SETTINGS", "TIP", "TIP_LINK", "VIEW"), tip.keys.sorted())
+        tip.forEach { (field, key) ->
+            assertTrue("LandingPullRequest.kt does not draw $field from Projects.$key", kotlin.contains("val $field get() = l10n.t(Projects.$key)"))
+        }
+        listOf("landingPrCount", "landingPrLandedBy", "landingPrMergedInto", "landingPrClosed", "landingPrClosedDetail", "landingPrCheckFailed",
+            "landingPrCheckFailedDetail", "landingPrFellBack", "landingPrPushRefused", "landingPrFellBackDetail", "landingPrCatchingUp",
+            "landingPrCatchingUpDetail", "landingPrWaiting", "landingPrWaitingDetail", "landingPrOpened", "landingPrOpenedDetail").forEach {
+            assertTrue("LandingPullRequest.tsx no longer says projects.$it", webCard.contains("'projects.$it'"))
+            assertTrue("LandingPullRequest.kt no longer says Projects.$it", kotlin.contains("Projects.$it"))
+        }
+        assertEquals("View on GitHub ↗", PullRequestWords.VIEW)
+        assertEquals("Faster next time: with Push as me, landings go straight to main when you may push there, without waiting for a pull request.",
+            PullRequestWords.TIP)
+        assertTrue(File(root, "src/web/src/lib/landingSession.ts").readText().contains("WAITING_FOR_GITHUB: t('projects.landingPageWaitingForGithub')"))
+        assertTrue(kotlin.contains("val WAITING_FOR_GITHUB get() = l10n.t(Projects.landingPageWaitingForGithub)"))
+        assertEquals("Waiting for GitHub", PullRequestWords.WAITING_FOR_GITHUB)
+    }
+
+    @Test fun theCardAndTheSettingReadInChinese() {
+        val zh = OrbitL10n(UiLanguage.ZH_HANS)
+        val opened = LandingPullRequest.card(pr("a"), "main", zh)
+        assertEquals(zh.t(Projects.landingPrOpened), opened.head)
+        assertEquals(zh.t(Projects.landingPrCount, mapOf("passed" to 2, "required" to 6)), opened.right)
+        assertEquals(zh.t(Projects.landingPrOpenedDetail, mapOf("main" to "main")), opened.detail)
+        assertNotEquals(card("a").head, opened.head)
+        assertNotEquals(card("a").detail, opened.detail)
+        val failed = LandingPullRequest.card(pr("c"), "main", zh)
+        assertEquals(zh.t(Projects.landingPrCheckFailed, mapOf("check" to "PostgreSQL specs")), failed.head)
+        assertEquals(listOf(zh.t(Projects.landingPrLog), zh.t(Projects.landingPrView)), failed.actions.map { it.label })
+        val fellBack = LandingPullRequest.card(pr("f"), "main", zh)
+        assertEquals(zh.t(Projects.landingPrPushRefused), fellBack.right)
+        assertEquals(PullRequestText(zh).SETTINGS, fellBack.actions.last().label)
+        assertNotEquals(PullRequestWords.SETTINGS, PullRequestText(zh).SETTINGS)
+        assertNotEquals(PullRequestWords.TIP, PullRequestText(zh).TIP)
+        val setting = WorkspaceLandingText(zh)
+        assertEquals(zh.t(Projects.landingWorkspaceLead), setting.LEAD)
+        assertNotEquals(WorkspaceLandingWords.LEAD, setting.LEAD)
+        assertNotEquals(WorkspaceLandingWords.PUSH_AS_ME_BODY, setting.PUSH_AS_ME_BODY)
+        assertEquals(zh.t(Projects.landingWorkspacePermissions, mapOf("account" to "owner")), setting.permissionsText("owner"))
+        assertEquals(zh.t(Projects.landingWorkspaceRefusalOnRepo, mapOf("branch" to "main", "repo" to "owner/repo", "message" to "GH006")),
+            setting.refusalText("main", "owner/repo", "GH006"))
+        assertNotEquals(WorkspaceLandingWords.refusalText("main", null, "GH006"), setting.refusalText("main", null, "GH006"))
     }
 
     @Test fun theNoticesReadTheServersFacts() {

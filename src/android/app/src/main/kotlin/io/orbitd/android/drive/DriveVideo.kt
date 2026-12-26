@@ -34,6 +34,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import io.orbitd.android.core.drive.DriveEntry
 import io.orbitd.android.core.drive.DriveLogic
+import io.orbitd.android.core.i18n.generated.Drive
+import io.orbitd.android.i18n.LocalOrbitL10n
 
 /** What the player says when it can't: the phone can't decode the file, or the bytes did not come. */
 private enum class VideoFailure { UNPLAYABLE, FAILED }
@@ -195,29 +197,31 @@ internal fun cannotDecode(code: Int): Boolean = code in setOf(
 
 @Composable
 private fun VideoCard(failure: VideoFailure, entry: DriveEntry, openWith: () -> Unit, download: () -> Unit, retry: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(
         Modifier.padding(24.dp).fillMaxWidth().background(Color(0xFF2B2930), RoundedCornerShape(24.dp)).padding(20.dp)
             .testTag("drive-video-card"),
     ) {
         val unplayable = failure == VideoFailure.UNPLAYABLE
-        Text(if (unplayable) DriveLogic.VIDEO_UNPLAYABLE else DriveLogic.VIDEO_FAILED, color = Color.White, fontSize = 17.sp)
-        Text(if (unplayable) DriveLogic.VIDEO_UNPLAYABLE_NOTE else DriveLogic.VIDEO_FAILED_NOTE, Modifier.padding(top = 6.dp, bottom = 16.dp),
+        Text(if (unplayable) l10n.t(Drive.videoUnplayablePhone) else l10n.t(Drive.videoFailed), color = Color.White, fontSize = 17.sp)
+        Text(if (unplayable) l10n.t(Drive.videoUnplayablePhoneNote) else l10n.t(Drive.videoFailedAppNote), Modifier.padding(top = 6.dp, bottom = 16.dp),
             color = Color(0xFFCAC4D0), fontSize = 14.sp)
         if (!unplayable) {
-            Button(onClick = retry, Modifier.fillMaxWidth()) { Text(DriveLogic.TRY_AGAIN) }
+            Button(onClick = retry, Modifier.fillMaxWidth()) { Text(l10n.t(Drive.tryAgain)) }
         }
-        Button(onClick = openWith, Modifier.fillMaxWidth().testTag("drive-video-open-with")) { Text(DriveLogic.OPEN_WITH) }
+        Button(onClick = openWith, Modifier.fillMaxWidth().testTag("drive-video-open-with")) { Text(l10n.t(Drive.openWith)) }
         OutlinedButton(onClick = download, Modifier.fillMaxWidth().testTag("drive-video-download")) {
-            Text("${DriveLogic.DOWNLOAD} (${DriveLogic.formatSize(entry.sizeBytes)})", color = Color.White)
+            Text(l10n.t(Drive.downloadSized, mapOf("size" to DriveLogic.formatSize(entry.sizeBytes))), color = Color.White)
         }
     }
 }
 
 /** Open with…: a player app (VLC, the gallery) streams the video from the play link, so nothing is copied first. */
 private fun openVideoWith(context: Context, url: String, name: String) {
+    val l10n = io.orbitd.android.i18n.OrbitL10nStore.of(context).l10n
     val intent = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), DriveActions.mime(name)).putExtra(Intent.EXTRA_TITLE, name)
     try {
-        context.startActivity(Intent.createChooser(intent, DriveLogic.OPEN_WITH))
+        context.startActivity(Intent.createChooser(intent, l10n.t(Drive.openWith)))
     } catch (_: ActivityNotFoundException) {
     }
 }

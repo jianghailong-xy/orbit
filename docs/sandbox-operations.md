@@ -879,7 +879,7 @@ an administrator's too, is answered `403 MACOS_OWNER_ONLY`.
     { "name": "mac-mini-1", "url": "http://10.66.0.5:7400", "tokenSecret": "/run/secrets/orbit-mac-mini-1.token" }
   ],
   "profiles": {
-    "macos26-dev": { "image": "10.66.0.3:30500/orbit-macos-macos26-dev@sha256:<digest>", "guestCpus": 4, "guestMemoryMiB": 4096 }
+    "macos26-dev": { "image": "10.66.0.3:30500/orbit/macos26-dev@sha256:<digest>", "guestCpus": 4, "guestMemoryMiB": 4096 }
   },
   "canary": { "intervalSeconds": 600, "deadlineSeconds": 180 }
 }

@@ -4066,7 +4066,11 @@ type BackgroundJobTailRequest struct {
 	// At most this many of the output's last lines.
 	MaxLines uint32 `protobuf:"varint,4,opt,name=max_lines,json=maxLines,proto3" json:"max_lines,omitempty"`
 	// At most this many bytes of text, counted after colour codes are taken out.
-	MaxBytes      uint32 `protobuf:"varint,5,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	MaxBytes uint32 `protobuf:"varint,5,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	// Fold lines in a row that differ only in their numbers before holding text to max_lines, and say
+	// so in line_counts. Set by an apiserver that reads line_counts. A runner that predates it, or a
+	// gateway that does and so leaves it out, answers the last lines as they are.
+	FoldRepeats   bool `protobuf:"varint,6,opt,name=fold_repeats,json=foldRepeats,proto3" json:"fold_repeats,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4136,6 +4140,13 @@ func (x *BackgroundJobTailRequest) GetMaxBytes() uint32 {
 	return 0
 }
 
+func (x *BackgroundJobTailRequest) GetFoldRepeats() bool {
+	if x != nil {
+		return x.FoldRepeats
+	}
+	return false
+}
+
 // Runner to gateway, and gateway to apiserver: the end of one job's output.
 type BackgroundJobTailResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -4156,10 +4167,15 @@ type BackgroundJobTailResponse struct {
 	// The output's last lines, without terminal colour codes or NUL bytes, at most max_lines of them
 	// and max_bytes long, each ended by a newline but a last line still being written.
 	Text string `protobuf:"bytes,8,opt,name=text,proto3" json:"text,omitempty"`
-	// Whether the output holds more than text: older lines were left out.
+	// Whether the output holds more than text: older lines were left out. Lines counted in line_counts
+	// are not among them.
 	Truncated bool `protobuf:"varint,9,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	// How long the output file was when it was read, in bytes.
-	OutputBytes   uint64 `protobuf:"varint,10,opt,name=output_bytes,json=outputBytes,proto3" json:"output_bytes,omitempty"`
+	OutputBytes uint64 `protobuf:"varint,10,opt,name=output_bytes,json=outputBytes,proto3" json:"output_bytes,omitempty"`
+	// How many of the output's lines each line of text stands for, in order: itself, and those right
+	// before it that differ from it only in their numbers and are not in text. Empty when every line
+	// stands for itself, as it is unless the request asked for fold_repeats.
+	LineCounts    []uint32 `protobuf:"varint,11,rep,packed,name=line_counts,json=lineCounts,proto3" json:"line_counts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4262,6 +4278,13 @@ func (x *BackgroundJobTailResponse) GetOutputBytes() uint64 {
 		return x.OutputBytes
 	}
 	return 0
+}
+
+func (x *BackgroundJobTailResponse) GetLineCounts() []uint32 {
+	if x != nil {
+		return x.LineCounts
+	}
+	return nil
 }
 
 var File_v1_runner_link_proto protoreflect.FileDescriptor
@@ -4524,7 +4547,7 @@ const file_v1_runner_link_proto_rawDesc = "" +
 	"\fStreamPasted\x12\x1b\n" +
 	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12\x19\n" +
 	"\bpaste_id\x18\x02 \x01(\rR\apasteId\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\xa9\x01\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\xcc\x01\n" +
 	"\x18BackgroundJobTailRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -4532,7 +4555,8 @@ const file_v1_runner_link_proto_rawDesc = "" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x15\n" +
 	"\x06job_id\x18\x03 \x01(\tR\x05jobId\x12\x1b\n" +
 	"\tmax_lines\x18\x04 \x01(\rR\bmaxLines\x12\x1b\n" +
-	"\tmax_bytes\x18\x05 \x01(\rR\bmaxBytes\"\xdb\x02\n" +
+	"\tmax_bytes\x18\x05 \x01(\rR\bmaxBytes\x12!\n" +
+	"\ffold_repeats\x18\x06 \x01(\bR\vfoldRepeats\"\xfc\x02\n" +
 	"\x19BackgroundJobTailResponse\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -4546,7 +4570,9 @@ const file_v1_runner_link_proto_rawDesc = "" +
 	"\x04text\x18\b \x01(\tR\x04text\x12\x1c\n" +
 	"\ttruncated\x18\t \x01(\bR\ttruncated\x12!\n" +
 	"\foutput_bytes\x18\n" +
-	" \x01(\x04R\voutputBytes*:\n" +
+	" \x01(\x04R\voutputBytes\x12\x1f\n" +
+	"\vline_counts\x18\v \x03(\rR\n" +
+	"lineCounts*:\n" +
 	"\x04Mode\x12\x14\n" +
 	"\x10MODE_UNSPECIFIED\x10\x00\x12\r\n" +
 	"\tMODE_HTTP\x10\x01\x12\r\n" +

@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { TaskStatus } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
@@ -13,18 +12,23 @@ import {
   type WakeFact,
 } from './coordinator-wake';
 import type { WakeAuthorization, WakeAuthorizer } from './coordinator-wake.service';
-import { IN_FLIGHT_CANDIDATE_STATES, IN_FLIGHT_JOB_STATES } from './in-flight-job-states';
-import {
-  LANDED_RESULTS,
-  LANDING_SERVING_WORK_SELECT,
-  readLandingBranches,
-  readLandingJobsByTask,
-  taskHasNothingToLand,
-  taskLanding,
-} from './project-criterion-landing';
+import { readSealedUncoveredStagedTasks } from './uncovered-staged-tasks';
 
 /** The project disappeared between the committed read and the wake's authorization. */
 export const LANDING_WORK_READY_WAKE_PROJECT_GONE = 'PROJECT_GONE';
+
+/**
+ * Terminal non-landed candidate states that open a new `LANDING_WORK_READY` episode when they leave
+ * staged tasks uncovered. `DECLINED` is deliberately excluded: `declineCandidate` emits its own
+ * dedicated `LANDING_CANDIDATE_DECLINED` wake (carrying `DO_NOT_LAND` / `NEEDS_CHANGES`) and must
+ * keep `LANDING_WORK_READY` deduplicated so an owner's `DO_NOT_LAND` is never overridden.
+ */
+const UNCOVERING_TERMINAL_CANDIDATE_STATES = [
+  'CANCELLED',
+  'SUPERSEDED',
+  'FAILED',
+  'CONFLICT',
+] as const;
 
 /** What one project's `LANDING_WORK_READY` delivery answered. */
 export interface LandingWorkReadyDelivery {
@@ -41,15 +45,16 @@ export interface LandingWorkReadyDelivery {
  * check-free `STAGE_TASK` would silently deadlock projects because `coordinator-wake.ts` emits no
  * wake on individual `task DONE`.
  *
- * Deduplication is carried by `landingWorkReadyVersion(staged)` (sha256 over sorted `(taskId, sha)`
- * pairs): calling `afterCommit` again over the same staged set hits `CoordinatorWakeService`'s
- * partial unique index and returns `ALREADY_AWAKE`, while a newly staged task or commit moves the
- * digest and wakes the Coordinator once.
+ * Deduplication is carried by `landingWorkReadyVersion(staged, episode)` (sha256 over sorted
+ * `(taskId, sha)` pairs plus the project's `reopenedAt` timestamp and newest uncovering terminal
+ * candidate ID when present): calling `afterCommit` again within the same episode hits
+ * `CoordinatorWakeService`'s partial unique index and returns `ALREADY_AWAKE`, while a newly staged
+ * task/commit, a project reopen, or a cancelled/superseded candidate with no replacement moves the
+ * digest and wakes the Coordinator once for that episode.
  *
- * Delivered straight to the standing coordinator conversation through `CoordinatorDeliveryService`,
- * never through `WakeDispositionService.spend`, for the same reason `ProjectMergedProducer` and
- * `ProjectSettledUnmergedProducer` do: this is a PROJECT-level coordination decision rather than a
- * per-criterion coverage question.
+ * Delivered straight to the standing coordinator conversation through `CoordinatorDeliveryService.queue`,
+ * never through `WakeDispositionService.spend`, so an already-busy or newly-notified coordinator
+ * (for example, right after `tellCoordinatorProjectReopened`) queues this turn instead of refusing it.
  */
 @Injectable()
 export class LandingWorkReadyProducer {
@@ -63,24 +68,58 @@ export class LandingWorkReadyProducer {
   async factFor(projectId: string): Promise<WakeFact | null> {
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, reopenedAt: true },
     });
-    if (!project || project.status === 'CANCELLED') return null;
+    if (!project || project.status !== 'OPEN') return null;
 
-    const [policy, codebase] = await Promise.all([
-      this.prisma.projectLandingPolicy.findFirst({
-        where: { projectId, confirmedAt: { not: null } },
-        select: { id: true },
-      }),
-      this.prisma.projectCodebase.findFirst({
-        where: { projectId, slot: 'primary' },
-        select: { id: true, integrationRef: true, upstreamRef: true, deliveryMode: true },
-      }),
-    ]);
-    if (!policy || !codebase || codebase.deliveryMode === 'AGENT_PUSH') return null;
+    const staged = await readSealedUncoveredStagedTasks(this.prisma, projectId);
+    if (staged.length === 0) return null;
 
-    const staged = await this.uncoveredStagedTasks(projectId, codebase);
-    return landingWorkReadyFact(projectId, staged);
+    const latestUncoveringCandidateId = await this.latestUncoveringCandidateId(projectId, staged);
+    return landingWorkReadyFact(projectId, staged, {
+      reopenedAt: project.reopenedAt,
+      latestUncoveringCandidateId,
+    });
+  }
+
+  /**
+   * Newest terminal non-landed (and non-declined) candidate that covered any of `staged`, or null
+   * when none exists. Matches by `sourceTaskIds` or `sourceCommits` (`taskId` or `sha`), mirroring
+   * `uncoveredStagedTasks`.
+   */
+  private async latestUncoveringCandidateId(
+    projectId: string,
+    staged: readonly StagedLandingTask[],
+  ): Promise<string | null> {
+    if (!this.prisma.projectLandingCandidate) return null;
+    const stagedTaskIds = new Set(staged.map((task) => task.taskId));
+    const stagedShas = new Set(staged.map((task) => task.sha.toLowerCase()));
+    const candidates = await this.prisma.projectLandingCandidate.findMany({
+      where: {
+        projectId,
+        state: { in: [...UNCOVERING_TERMINAL_CANDIDATE_STATES] },
+      },
+      select: {
+        id: true,
+        sourceTaskIds: true,
+        sourceCommits: true,
+      },
+      orderBy: [{ settledAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+    });
+    for (const candidate of candidates) {
+      if (candidate.sourceTaskIds.some((id) => stagedTaskIds.has(id))) return candidate.id;
+      if (Array.isArray(candidate.sourceCommits)) {
+        for (const entry of candidate.sourceCommits) {
+          if (!entry || typeof entry !== 'object') continue;
+          const obj = entry as { taskId?: unknown; sha?: unknown };
+          if (typeof obj.taskId === 'string' && stagedTaskIds.has(obj.taskId)) return candidate.id;
+          if (typeof obj.sha === 'string' && stagedShas.has(obj.sha.toLowerCase())) {
+            return candidate.id;
+          }
+        }
+      }
+    }
+    return null;
   }
 
   /** Derive `LANDING_WORK_READY` facts for a set of projects, in project-id order. */
@@ -98,14 +137,15 @@ export class LandingWorkReadyProducer {
 
   /**
    * Derive and deliver `LANDING_WORK_READY` wakes after commit.
-   * Safe to invoke after any `STAGE_TASK` settlement, work-session finish, or candidate landing.
+   * Safe to invoke after any `STAGE_TASK` settlement, work-session finish, candidate landing,
+   * project reopen, or candidate cancellation/supersession.
    */
   async afterCommit(
     projectIds: ReadonlyArray<string | null | undefined>,
   ): Promise<LandingWorkReadyDelivery[]> {
     const delivered: LandingWorkReadyDelivery[] = [];
     for (const fact of await this.factsFor(projectIds)) {
-      const answer = await this.deliveries.deliver(fact, this.authorize);
+      const answer = await this.deliveries.queue(fact, this.authorize);
       delivered.push({
         projectId: fact.projectId,
         outcome: answer.outcome,
@@ -113,141 +153,6 @@ export class LandingWorkReadyProducer {
       });
     }
     return delivered;
-  }
-
-  private async uncoveredStagedTasks(
-    projectId: string,
-    codebase: { integrationRef: string; upstreamRef: string },
-  ): Promise<StagedLandingTask[]> {
-    const branches = await readLandingBranches(this.prisma, projectId);
-    const doneTasks = await this.prisma.task.findMany({
-      where: { projectId, status: TaskStatus.DONE },
-      select: {
-        id: true,
-        title: true,
-        ...LANDING_SERVING_WORK_SELECT,
-        mergeReceipts: {
-          where: { result: { in: [...LANDED_RESULTS] } },
-          select: {
-            result: true,
-            targetBranch: true,
-            sourceSha: true,
-            targetShaAfter: true,
-            createdAt: true,
-            detail: true,
-            id: true,
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        },
-      },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    });
-    if (doneTasks.length === 0) return [];
-
-    const taskIds = doneTasks.map((task) => task.id);
-    const [jobs, landingJobFacts, liveCandidates] = await Promise.all([
-      this.prisma.projectIntegrationJob.findMany({
-        where: {
-          taskId: { in: taskIds },
-          kind: { in: ['STAGE_TASK', 'LAND_TASK'] },
-        },
-        select: {
-          id: true,
-          taskId: true,
-          kind: true,
-          state: true,
-          targetRef: true,
-          sourceRef: true,
-          sourceSha: true,
-          landedSha: true,
-          createdAt: true,
-        },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      }),
-      readLandingJobsByTask(this.prisma, taskIds),
-      this.prisma.projectLandingCandidate.findMany({
-        where: {
-          projectId,
-          state: { in: [...IN_FLIGHT_CANDIDATE_STATES] },
-        },
-        select: {
-          sourceTaskIds: true,
-          sourceCommits: true,
-        },
-      }),
-    ]);
-
-    const coveredTaskIds = new Set<string>();
-    const coveredShas = new Set<string>();
-    for (const candidate of liveCandidates) {
-      for (const id of candidate.sourceTaskIds) coveredTaskIds.add(id);
-      if (Array.isArray(candidate.sourceCommits)) {
-        for (const entry of candidate.sourceCommits) {
-          if (!entry || typeof entry !== 'object') continue;
-          const obj = entry as { taskId?: unknown; sha?: unknown };
-          if (typeof obj.taskId === 'string' && obj.taskId) coveredTaskIds.add(obj.taskId);
-          if (typeof obj.sha === 'string' && obj.sha) coveredShas.add(obj.sha.toLowerCase());
-        }
-      }
-    }
-
-    const jobsByTask = new Map<string, typeof jobs>();
-    for (const job of jobs) {
-      if (!job.taskId) continue;
-      const list = jobsByTask.get(job.taskId) ?? [];
-      list.push(job);
-      jobsByTask.set(job.taskId, list);
-    }
-
-    const inFlightStates = new Set<string>(IN_FLIGHT_JOB_STATES);
-    const staged: StagedLandingTask[] = [];
-    for (const task of doneTasks) {
-      const taskJobs = jobsByTask.get(task.id) ?? [];
-      // Skip tasks whose staging/landing job is still in flight: wait until it settles.
-      if (taskJobs.some((job) => inFlightStates.has(job.state))) continue;
-      if (taskHasNothingToLand({ ...task, integrationJobs: landingJobFacts.get(task.id) ?? [] })) continue;
-      if (taskLanding(task.mergeReceipts, branches) === 'ON_UPSTREAM') continue;
-      if (coveredTaskIds.has(task.id)) continue;
-
-      const stageJob = taskJobs.find(
-        (job) => job.kind === 'STAGE_TASK' && (job.state === 'LANDED' || job.state === 'ALREADY_LANDED'),
-      );
-      let sha: string | null = null;
-      let targetRef: string | undefined;
-
-      if (stageJob) {
-        // Ensure a reopened task's newer deliveredSha isn't shadowed by a stale pre-reopen STAGE_TASK.
-        const deliveredSha = task.deliveredSha?.toLowerCase() ?? null;
-        const jobMatchesDelivered = !deliveredSha
-          || stageJob.sourceSha?.toLowerCase() === deliveredSha
-          || stageJob.landedSha?.toLowerCase() === deliveredSha
-          || stageJob.sourceSha === null;
-        if (jobMatchesDelivered) {
-          sha = stageJob.landedSha ?? stageJob.sourceSha ?? task.deliveredSha ?? null;
-          targetRef = stageJob.targetRef;
-        }
-      }
-
-      if (!sha && taskLanding(task.mergeReceipts, branches) === 'ON_INTEGRATION_LINE') {
-        const onLine = task.mergeReceipts.find((receipt) => branches.integration.includes(receipt.targetBranch));
-        if (onLine) {
-          sha = onLine.targetShaAfter ?? onLine.sourceSha;
-          targetRef = codebase.integrationRef;
-        }
-      }
-
-      if (!sha) continue;
-      if (coveredShas.has(sha.toLowerCase())) continue;
-      if (task.deliveredSha && coveredShas.has(task.deliveredSha.toLowerCase())) continue;
-
-      staged.push({
-        taskId: task.id,
-        title: task.title,
-        sha,
-        ...(targetRef ? { targetRef } : {}),
-      });
-    }
-    return staged;
   }
 
   /**

@@ -102,9 +102,10 @@ public enum CoordinatorQuestions {
     /// What the box takes, said by the box itself: the answer, where there are no options to note
     /// on; a note, where an option is chosen; the words alone, otherwise.
     public static func answerPrompt(question: CoordinatorQuestion,
-                                    chosen: CoordinatorQuestionChoice?) -> String {
-        if question.options.isEmpty { return freeAnswerPrompt }
-        return optionIndex(chosen) != nil ? notePrompt : ownAnswerPrompt
+                                    chosen: CoordinatorQuestionChoice?,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if question.options.isEmpty { return l10n.t(OrbitL10n.Sessions.ownerRequestYourAnswer) }
+        return l10n.t(optionIndex(chosen) != nil ? OrbitL10n.Sessions.ownerRequestAddNote : OrbitL10n.Sessions.ownerRequestOwnAnswer)
     }
 
     /// Whether the press may be made: an option chosen, or any non-empty text — the door's own rule
@@ -173,8 +174,7 @@ public enum CoordinatorQuestions {
             .map { (offset: $0.offset, record: $0.element, at: ThinkingSummary.date($0.element.resolvedAt)) }
         return oldestFirst
             .sorted { a, b in
-                if ReceiptAnchor.ascending(a.at, b.at) { return true }
-                if ReceiptAnchor.ascending(b.at, a.at) { return false }
+                if let ax = a.at, let bx = b.at, ax != bx { return ax < bx }
                 return a.offset < b.offset
             }
             .map { Receipt(record: $0.record) }
@@ -211,8 +211,8 @@ public enum CoordinatorQuestions {
     }
 
     /// The record's heading.
-    public static func recordHeading(_ record: ProjectClosedQuestion) -> String {
-        record.withdrawn ? withdrawnHeading : answeredHeading
+    public static func recordHeading(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(record.withdrawn ? OrbitL10n.Sessions.approvalCoordinatorWithdrawn : OrbitL10n.Sessions.approvalCoordinatorAnswered)
     }
 
     /// The question's opening as one run of plain text — the Markdown's marks gone, its lines
@@ -220,18 +220,14 @@ public enum CoordinatorQuestions {
     /// rows are dropped: flattened they read as `| A | 9 | |---|`, and a preview cannot hold one.
     /// A linked file is named (`linkingFiles`) first: flattened, a bare `orbit-attachment:<id>`
     /// would be the preview's words, and an id is nothing a reader can open.
-    public static func lead(_ question: CoordinatorQuestion) -> String {
-        OwnerConfirmations.plainText(linkingFiles(asked: question.question)
+    public static func lead(_ question: CoordinatorQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        OwnerConfirmations.plainText(linkingFiles(asked: question.question, l10n: l10n)
             .replacingOccurrences(of: "(?m)^[ \\t]*\\|.*$", with: "", options: .regularExpression))
             .replacingOccurrences(of: "(?m)^[ \\t]*(?:•|[0-9]{1,9}[.)])[ \\t]+", with: "",
                                   options: .regularExpression)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
-
-    /// What the card calls a file the question links when the question itself gave no name — the
-    /// browser's `ATTACHED_FILE`.
-    public static let attachedFile = "Attached file"
 
     /// A file the question links rather than draws: `[name](orbit-attachment:<id> "title")`.
     private static let attachmentLink = try! NSRegularExpression(
@@ -246,9 +242,10 @@ public enum CoordinatorQuestions {
     /// id bare, and a translation may flatten `[the report](orbit-attachment:…)` into prose —
     /// `shown` then differs from `asked` — and either way an id is nothing a person can open. The
     /// name is read from the question as asked, as the pictures are on the web card: the link's
-    /// title, else its text, else `attachedFile` (the browser's `linkQuestionFiles`). Ids inside
+    /// title, else its text, else "Attached file" (the browser's `linkQuestionFiles`). Ids inside
     /// inline code and links that are still links are left alone.
-    public static func linkingFiles(asked: String, shown: String? = nil) -> String {
+    public static func linkingFiles(asked: String, shown: String? = nil,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let shown = shown ?? asked
         var names: [String: String] = [:]
         let askedRange = NSRange(asked.startIndex..<asked.endIndex, in: asked)
@@ -269,7 +266,7 @@ public enum CoordinatorQuestions {
                   let idRange = Range(match.range(at: 2), in: shown) else { continue }
             let id = String(shown[idRange])
             // A bracket or a backslash in the name would end the link's text early.
-            let name = (names[id] ?? attachedFile)
+            let name = (names[id] ?? l10n.t(OrbitL10n.Sessions.approvalCoordinatorAttachedFile))
                 .reduce(into: "") { $0.append("[]\\".contains($1) ? "\\\($1)" : String($1)) }
             result.replaceSubrange(whole, with: "\(shown[leadRange])[\(name)](orbit-attachment:\(id))")
         }
@@ -305,14 +302,14 @@ public enum CoordinatorQuestions {
     }
 
     /// The orange line an answer carries while no coordinator has had it (R11).
-    public static func waitingLine(_ record: ProjectClosedQuestion) -> String? {
-        record.withdrawn || record.delivery != nil ? nil : waitingForCoordinator
+    public static func waitingLine(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        record.withdrawn || record.delivery != nil ? nil : l10n.t(OrbitL10n.Sessions.approvalCoordinatorWaiting)
     }
 
     /// The withdrawn card's line above its reason: who took the question back.
-    public static func withdrewLine(_ record: ProjectClosedQuestion) -> String? {
+    public static func withdrewLine(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard record.withdrawn else { return nil }
-        return record.resolvedBy == "USER" ? youWithdrew : coordinatorWithdrew
+        return l10n.t(record.resolvedBy == "USER" ? OrbitL10n.Sessions.approvalCoordinatorYouWithdrew : OrbitL10n.Sessions.approvalCoordinatorItWithdrew)
     }
 
     /// The reason a question was withdrawn with, in quotes.
@@ -330,8 +327,11 @@ public enum CoordinatorQuestions {
     }
 
     /// The sheet's line beside FROM COORDINATOR: `asked 08:10`.
-    public static func askedAtLine(_ record: ProjectClosedQuestion, now: Date = Date()) -> String? {
-        OwnerConfirmations.receiptTime(record.askedAt, now: now).map { "asked \($0)" }
+    public static func askedAtLine(_ record: ProjectClosedQuestion, now: Date = Date(),
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        OwnerConfirmations.receiptTime(record.askedAt, now: now).map {
+            l10n.t(OrbitL10n.Sessions.approvalCoordinatorAskedAt, ["time": .text($0)])
+        }
     }
 
     /// Whether the sheet ticks the Other row: words alone, on a question that offered options.
@@ -352,17 +352,19 @@ public enum CoordinatorQuestions {
     }
 
     /// The sheet footer's first line, where Send answer was: who ended it, and when.
-    public static func footerLine(_ record: ProjectClosedQuestion, now: Date = Date()) -> String {
-        let who = record.withdrawn
-            ? (record.resolvedBy == "USER" ? withdrawnByYou : withdrawnByCoordinator)
-            : answeredByYou
+    public static func footerLine(_ record: ProjectClosedQuestion, now: Date = Date(),
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let who = l10n.t(record.withdrawn
+            ? (record.resolvedBy == "USER" ? OrbitL10n.Sessions.approvalCoordinatorWithdrawnByYou
+                : OrbitL10n.Sessions.approvalCoordinatorWithdrawnByCoordinator)
+            : OrbitL10n.Sessions.approvalCoordinatorAnsweredByYou)
         return time(record, now: now).map { "\(who) · \($0)" } ?? who
     }
 
     /// The footer's second line: where the answer went, or the reason it was withdrawn with.
-    public static func footerDetail(_ record: ProjectClosedQuestion) -> String? {
+    public static func footerDetail(_ record: ProjectClosedQuestion, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         if record.withdrawn { return withdrawReasonLine(record) }
-        return record.delivery != nil ? deliveredToCoordinator : waitingForCoordinator
+        return l10n.t(record.delivery != nil ? OrbitL10n.Sessions.approvalCoordinatorDelivered : OrbitL10n.Sessions.approvalCoordinatorWaiting)
     }
 }
 
@@ -380,43 +382,85 @@ public enum PromotionStage: Equatable, Sendable {
     case blocked
 }
 
+/// The merge into main's words are the shared catalog's (`projects.merge…`, `projects.promote…`, and the
+/// approval card's `sessions.approvalMerge…`), in the UI language a caller passes — English by default,
+/// which the statics keep.
 public enum PromotionCards {
-    public static let mergeToMain = "Merge to main"
+    typealias P = OrbitL10n.Projects
+
+    /// The card's fixed words in one UI language (web `projectMergeCopy(t)` and `ProjectPromotionCard`'s).
+    public struct Words: Sendable {
+        let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var notNow: String { l10n.t(OrbitL10n.Sessions.ownerRequestNotNow) }
+        public var merging: String { l10n.t(OrbitL10n.Sessions.transcriptBandMerging) }
+        public var cancel: String { l10n.t(OrbitL10n.Common.cancel) }
+        public var openCoordinator: String { l10n.t(P.projectOpenCoordinator) }
+        public var provenance: String { l10n.t(P.projectFromOrbit) }
+        public var byOrbit: String { l10n.t(P.promoteByOrbit) }
+        public var supersededTitle: String { l10n.t(P.mergeNoLongerOnOffer) }
+        public var superseded: String { l10n.t(P.mergeSupersededBody) }
+        public var nothingToDo: String { l10n.t(P.promoteNothingToDo) }
+        public var blockedByLabel: String { l10n.t(P.mergeBlockedBy) }
+        public var resolving: String { l10n.t(P.promoteResolving) }
+        public var itIsYours: String { l10n.t(P.promoteYours) }
+        public var review: String { l10n.t(P.mergeReview) }
+        public var needsYouBadge: String { l10n.t(OrbitL10n.Common.needsYou) }
+        public var details: String { l10n.t(P.mergeDetails) }
+        public var pageNothingToDo: String { l10n.t(P.mergeNothingToDo) }
+        public var onPassMerges: String { l10n.t(P.mergeOnPassMerges) }
+        public var onPassAsks: String { l10n.t(P.mergeOnPassAsks) }
+        public var cancellingTheMerge: String { l10n.t(P.mergeCancelling) }
+        public var cancelStopsSoon: String { l10n.t(P.mergeCancelStopsSoon) }
+        public var tooLateToCancel: String { l10n.t(P.mergeTooLateToCancel) }
+        public var cancelMayStillMerge: String { l10n.t(P.mergeCancelMayStillMerge) }
+        public var cancelRequestedLabel: String { l10n.t(P.mergeCancelRequested) }
+        public var stopRequestedClause: String { l10n.t(P.mergeStopRequested) }
+        public var rerunTheCheck: String { l10n.t(P.mergeRerunCheck) }
+        public var abandon: String { l10n.t(P.mergeAbandon) }
+        public var rerunFailed: String { l10n.t(P.landingPageRerunFailed) }
+        public var abandonFailed: String { l10n.t(P.landingPageAbandonFailed) }
+        public var letAgentPushInstead: String { l10n.t(P.promoteLetAgentPush) }
+        public var seeTheException: String { l10n.t(P.promoteSeeException) }
+        public var byYou: String { l10n.t(P.mergeByYou) }
+        public var automatically: String { l10n.t(P.mergeAutomatically) }
+    }
+    private static let en = Words(OrbitL10n(.en))
+
+    public static let mergeToMain: String = mergeTo("main")
     /// The same press, said of the branch the candidate merges into: the project's main branch, by
     /// name — web's `mergeTo`.
-    public static func mergeTo(_ main: String) -> String {
-        "Merge to \(main)"
+    public static func mergeTo(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Sessions.approvalMergeTo, ["branch": .text(main)])
     }
-    public static let notNow = "Not now"
-    public static let merging = "Merging…"
-    public static let cancel = "Cancel"
-    public static let openCoordinator = "Open coordinator"
+    public static let notNow = en.notNow
+    public static let merging = en.merging
+    public static let cancel = en.cancel
+    public static let openCoordinator = en.openCoordinator
     /// §7.5's provenance mark — the same one the exception and blocker cards carry.
-    public static let provenance = "FROM ORBIT"
-    public static let mergedHeading = "✓ Merged into main"
+    public static let provenance = en.provenance
+    public static let mergedHeading: String = mergedHeading("main", l10n: OrbitL10n(.en))
     /// C's heading when nobody pressed Merge — web's `MERGED_AUTOMATICALLY_HEADING`. The receipt is
     /// the only place the owner learns Orbit merged it by itself (§3.3 M-T11), so it says so first.
-    public static let mergedAutomaticallyHeading = "✓ Merged into main automatically"
+    public static let mergedAutomaticallyHeading: String = mergedAutomaticallyHeading("main", l10n: OrbitL10n(.en))
     /// The two headings above, said of the branch the candidate merged into.
-    public static func mergedHeading(_ main: String) -> String {
-        "✓ Merged into \(main)"
+    public static func mergedHeading(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.mergePageMerged, ["branch": .text(main)])
     }
-    public static func mergedAutomaticallyHeading(_ main: String) -> String {
-        "✓ Merged into \(main) automatically"
+    public static func mergedAutomaticallyHeading(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.mergePageMergedAuto, ["branch": .text(main)])
     }
     /// Who merged it, where a pressed merge says "by you" — web's `BY_ORBIT`
     /// (docs/mocks/all-projects-automatic ⑤).
-    public static let byOrbit = "by Orbit"
+    public static let byOrbit = en.byOrbit
     /// What a card whose candidate the read no longer publishes says about itself: a newer
     /// candidate replaced it, or it was answered at another end. It stays on screen saying so —
     /// a card that vanished would leave the reader wondering what they had been about to press.
-    public static let supersededTitle = "This merge is no longer on offer"
-    public static let superseded =
-        "A newer candidate replaced it, or it was answered somewhere else. The next one comes back "
-        + "here as its own card."
+    public static let supersededTitle = en.supersededTitle
+    public static let superseded = en.superseded
     /// B's second row, verbatim from mock 4: the whole point is that the reader may walk away.
-    public static let nothingToDo =
-        "nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t"
+    public static let nothingToDo = en.nothingToDo
 
     /// Which card to draw, or nil while there is nothing to say: a candidate still being checked
     /// is not a question yet, and one that was declined, cancelled or superseded is not one any
@@ -448,135 +492,133 @@ public enum PromotionCards {
     }
 
     /// The card's heading, per state.
-    public static func title(_ view: ProjectPromotionView) -> String {
-        let branch = shortRef(view.sourceRef)
+    public static func title(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let args: [String: OrbitL10n.Argument] = ["source": .text(shortRef(view.sourceRef)),
+                                                  "branch": .text(RunSettings.mainBranchName(view.upstreamRef))]
         let into = RunSettings.mainBranchName(view.upstreamRef)
         switch stage(view) {
         case .merging:
-            if view.execution?.state == "QUEUED" { return "Merge queued: \(branch) into \(into)" }
-            if view.execution?.state != "RUNNING" { return "Merge confirmed: \(branch) into \(into)" }
-            if view.execution?.phase == "CHECK" { return "Re-checking \(branch) before merging into \(into)…" }
-            return "Merging \(branch) into \(into)…"
+            if view.execution?.state == "QUEUED" { return l10n.t(P.promoteHeadingQueued, args) }
+            if view.execution?.state != "RUNNING" { return l10n.t(P.promoteHeadingConfirmed, args) }
+            if view.execution?.phase == "CHECK" { return l10n.t(P.promoteHeadingRechecking, args) }
+            return l10n.t(P.promoteHeadingMerging, args)
         case .merged:
-            return view.merged?.automatic == true ? mergedAutomaticallyHeading(into) : mergedHeading(into)
-        case .blocked: return "\(branch) can’t merge into \(into) yet"
-        default: return "Merge \(branch) into \(into)?"
+            return view.merged?.automatic == true ? mergedAutomaticallyHeading(into, l10n: l10n) : mergedHeading(into, l10n: l10n)
+        case .blocked: return l10n.t(P.promoteHeadingBlocked, args)
+        default: return l10n.t(P.promoteHeadingAsk, args)
         }
     }
 
     /// The transcript preview keeps the branch on its own line, outside the heading.
-    public static func previewTitle(_ view: ProjectPromotionView) -> String {
+    public static func previewTitle(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let into = RunSettings.mainBranchName(view.upstreamRef)
         switch stage(view) {
-        case .askingYou: return "Merge to \(into)"
-        case .merging: return "\(mergingActionLabel(view)) · \(into)"
-        case .blocked: return "Merge to \(into) blocked"
-        case .merged: return title(view)
-        case .none: return supersededTitle
+        case .askingYou: return mergeTo(into, l10n: l10n)
+        case .merging: return "\(mergingActionLabel(view, l10n: l10n)) · \(into)"
+        case .blocked: return l10n.t(OrbitL10n.Sessions.approvalMergeBlocked, ["branch": .text(into)])
+        case .merged: return title(view, l10n: l10n)
+        case .none: return Words(l10n).supersededTitle
         }
     }
 
-    public static func previewCounts(_ view: ProjectPromotionView) -> String {
-        let tasks = view.taskIds.count
-        let taskCount = "\(tasks) task\(tasks == 1 ? "" : "s")"
+    public static func previewCounts(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let taskCount = taskCount(view, l10n: l10n)
         guard let commits = view.commitsAhead else { return taskCount }
-        return "\(commits) commit\(commits == 1 ? "" : "s") · \(taskCount)"
+        return "\(l10n.t(P.branchCommits, ["count": .number(commits)])) · \(taskCount)"
     }
 
     /// No commands in the preview, but every recorded check contributes to its verdict.
-    public static func previewChecks(_ view: ProjectPromotionView) -> String {
-        guard !view.checks.isEmpty else { return "No checks recorded" }
-        if view.checks.contains(where: { $0.timedOut == true }) { return "Checks timed out" }
-        return view.checks.allSatisfy(\.passed) ? "✓ Checks passed" : "✕ Checks failed"
+    public static func previewChecks(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard !view.checks.isEmpty else { return l10n.t(P.mergeNoChecks) }
+        if view.checks.contains(where: { $0.timedOut == true }) { return l10n.t(P.mergeChecksTimedOut) }
+        return l10n.t(view.checks.allSatisfy(\.passed) ? P.mergeChecksPassed : P.mergeChecksFailed)
     }
 
     /// `project/bg-jobs · 7 commits ahead of main` — mock 4's Branch row.
-    public static func branchLine(_ view: ProjectPromotionView) -> String {
+    public static func branchLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let branch = shortRef(view.sourceRef)
         guard let ahead = view.commitsAhead else { return branch }
         let into = RunSettings.mainBranchName(view.upstreamRef)
-        return "\(branch) · \(ahead) commit\(ahead == 1 ? "" : "s") ahead of \(into)"
+        return "\(branch) · \(l10n.t(P.mergeCommitsAhead, ["count": .number(ahead), "branch": .text(into)]))"
     }
 
     /// `4 landed on the branch` — how much this merge would carry.
-    public static func tasksLine(_ view: ProjectPromotionView) -> String {
-        let n = view.taskIds.count
-        return "\(n) landed on the branch"
+    public static func tasksLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.promoteTasksLanded, ["count": .text(String(view.taskIds.count))])
     }
 
     /// `✓ Passed on the combined tree · <command> · 6m 12s`, or what failed instead. The check the
     /// owner is being asked to trust, named by the command that ran and how long it took.
-    public static func checksLine(_ view: ProjectPromotionView) -> String {
-        guard !view.checks.isEmpty else { return "no checks recorded" }
+    public static func checksLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard !view.checks.isEmpty else { return l10n.t(P.mergeChecksNoneRecorded) }
         return view.checks.map { check in
             let elapsed = check.durationMs.map { " · \(duration(ms: $0))" } ?? ""
-            let verdict = check.passed
-                ? "✓ Passed on the combined tree"
-                : (check.timedOut == true ? "✕ Timed out on the combined tree" : "✕ Failed on the combined tree")
+            let verdict = l10n.t(check.passed ? P.promoteChecksPassed
+                                 : (check.timedOut == true ? P.mergeCheckTimedOutOnTree : P.mergeCheckFailedOnTree))
             return "\(verdict) · \(check.command)\(elapsed)"
         }.joined(separator: "\n\n")
     }
 
     /// The upstream row: whether this candidate conflicts with it, and — on a re-check — that it
     /// moved. `no conflicts` is the fact the owner is deciding on.
-    public static func upstreamLine(_ view: ProjectPromotionView) -> String {
+    public static func upstreamLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         guard view.conflicts.isEmpty else {
-            let n = view.conflicts.count
             let into = RunSettings.mainBranchName(view.upstreamRef)
-            return "\(n) file\(n == 1 ? "" : "s") conflict with \(into)"
+            return l10n.t(P.mergeFilesConflictWith, ["count": .number(view.conflicts.count), "branch": .text(into)])
         }
-        return "no conflicts"
+        return l10n.t(P.mergeNoConflicts)
     }
 
     /// `3 of 6 met on this branch — merging does not close the project`, from the criteria the
     /// console already read for the confirmation card. Nil when it has not read them: a card that
     /// invented "0 of 0 met" would be saying something about the project that nobody checked.
-    public static func criteriaLine(met: Int, of total: Int) -> String? {
+    public static func criteriaLine(met: Int, of total: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard total > 0 else { return nil }
-        return "\(met) of \(total) met on this branch — merging does not close the project"
+        return l10n.t(P.promoteCriteriaMet, ["met": .text(String(met)), "total": .text(String(total))])
     }
 
     /// `exactly the tested tree 5e5bfca · as a merge commit` — what M-S3 promises. The tree is the one
     /// the checks ran on, not the branch's own commit, and is left out when the server names none.
-    public static func landsLine(_ view: ProjectPromotionView) -> String {
-        let how = view.landsAs == "FAST_FORWARD" ? "as a fast-forward" : "as a merge commit"
+    public static func landsLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let how = l10n.t(view.landsAs == "FAST_FORWARD" ? P.mergeLandsFastForward : P.promoteAsMergeCommit)
         guard let tree = view.landsTreeSha else { return how }
-        return "exactly the tested tree \(tree.prefix(7)) · \(how)"
+        return "\(l10n.t(P.promoteTestedTree, ["sha": .text(String(tree.prefix(7)))])) · \(how)"
     }
 
     /// B's status row: the upstream moved after the check, so the combined tree is being checked
     /// again — and nobody has to press anything for that.
-    public static func mergingStatusLine(_ view: ProjectPromotionView) -> String {
-        let into = RunSettings.mainBranchName(view.upstreamRef)
-        if view.execution?.state == "QUEUED" { return "confirmed — queued to merge into \(into)" }
-        guard view.execution?.state == "RUNNING" else { return "confirmed — waiting for merge execution" }
+    public static func mergingStatusLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let into: [String: OrbitL10n.Argument] = ["branch": .text(RunSettings.mainBranchName(view.upstreamRef))]
+        if view.execution?.state == "QUEUED" { return l10n.t(P.mergeStatusQueued, into) }
+        guard view.execution?.state == "RUNNING" else { return l10n.t(P.mergeStatusWaiting) }
         switch view.execution?.phase {
         case "CHECK":
             return view.state == .rechecking
-                ? "\(into) moved since the check — re-checking the combined tree"
-                : "re-checking the combined tree"
-        case "FETCH": return "confirmed — fetching the branches"
-        case "MAIN_SYNC": return "confirmed — syncing the branches"
-        case "REBASE": return "confirmed — rebasing the branch"
-        case "MERGE": return "confirmed — preparing the combined tree"
-        case "VERIFY": return "confirmed — verifying the tested tree"
-        case "PUSH": return "confirmed — publishing the tested tree to \(into)"
-        default: return "confirmed — starting the merge"
+                ? l10n.t(P.mergeStatusMovedRechecking, into)
+                : l10n.t(P.mergeStatusRechecking)
+        case "FETCH": return l10n.t(P.mergeStatusFetching)
+        case "MAIN_SYNC": return l10n.t(P.mergeStatusSyncing)
+        case "REBASE": return l10n.t(P.mergeStatusRebasing)
+        case "MERGE": return l10n.t(P.mergeStatusPreparing)
+        case "VERIFY": return l10n.t(P.mergeStatusVerifying)
+        case "PUSH": return l10n.t(P.mergeStatusPublishing, into)
+        default: return l10n.t(P.mergeStatusStarting)
         }
     }
 
-    public static func mergingActionLabel(_ view: ProjectPromotionView) -> String {
-        if view.execution?.state == "QUEUED" { return "Queued" }
-        if view.execution?.state != "RUNNING" { return "Confirmed" }
-        return view.execution?.phase == "CHECK" ? "Re-checking…" : merging
+    public static func mergingActionLabel(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if view.execution?.state == "QUEUED" { return l10n.t(OrbitL10n.Sessions.displayQueued) }
+        if view.execution?.state != "RUNNING" { return l10n.t(OrbitL10n.Sessions.ownerRequestConfirmed) }
+        return view.execution?.phase == "CHECK" ? l10n.t(P.promoteRechecking) : Words(l10n).merging
     }
 
     /// C's commit row: what landed, who merged it, and when.
-    public static func mergedLine(_ view: ProjectPromotionView, now: Date = Date()) -> String {
-        guard let merged = view.merged else { return "merged" }
+    public static func mergedLine(_ view: ProjectPromotionView, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let merged = view.merged else { return l10n.t(P.promoteStateMerged) }
         let when = RelativeTime.elapsed(merged.at, now: now).map { " · \($0)" } ?? ""
-        let who = merged.automatic == true ? byOrbit : "by you"
-        return "\(String(merged.sha.prefix(7))) · merge of \(shortRef(view.sourceRef)) · \(who)\(when)"
+        let who = merged.automatic == true ? Words(l10n).byOrbit : Words(l10n).byYou
+        let of = l10n.t(P.promoteMergeOf, ["source": .text(shortRef(view.sourceRef))])
+        return "\(String(merged.sha.prefix(7))) · \(of) · \(who)\(when)"
     }
 
     /// C's undo row, on a merge Orbit made by itself: the one command that takes it back out
@@ -588,7 +630,7 @@ public enum PromotionCards {
     }
 
     /// The word the card prints before `blockedByLine`'s sentence. Web's `BLOCKED_BY`.
-    public static let blockedByLabel = "Blocked by"
+    public static let blockedByLabel = en.blockedByLabel
 
     /// WHO IS IN FRONT OF THIS MERGE, when the project's own line is busy — the sentence that turns
     /// "Coordinator is resolving it" into an answer.
@@ -603,7 +645,8 @@ public enum PromotionCards {
     ///
     /// Nil when the line is doing nothing on those branches: a card with nothing to name says
     /// nothing, rather than inventing a step to point at. Web's `promotionBlockedBy`.
-    public static func blockedByLine(_ view: ProjectPromotionView, landings: [ProjectLandTask]) -> String? {
+    public static func blockedByLine(_ view: ProjectPromotionView, landings: [ProjectLandTask],
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let holding = landings.first(where: { landing in
             guard let job = landing.landTask, job.state == "QUEUED" || job.state == "RUNNING" else {
                 return false
@@ -612,9 +655,10 @@ public enum PromotionCards {
             return shortRef(job.targetRef) == shortRef(view.sourceRef)
                 || shortRef(job.targetRef) == shortRef(view.upstreamRef)
         }), let job = holding.landTask else { return nil }
-        let phases = ProjectPage.integrationPhaseWords(RunSettings.mainBranchName(view.upstreamRef))
-        let state = job.state == "RUNNING" ? (job.phase.flatMap { phases[$0] } ?? "running") : "queued"
-        let parts = ["“\(holding.taskTitle)” is landing on the project line", state,
+        let phases = ProjectPage.integrationPhaseWords(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n)
+        let state = job.state == "RUNNING" ? (job.phase.flatMap { phases[$0] } ?? l10n.t(P.mergeInFrontRunning))
+            : l10n.t(P.mergeInFrontQueued)
+        let parts = [l10n.t(P.mergeInFrontLanding, ["task": .text(holding.taskTitle)]), state,
                      job.blockingReason?.summary].compactMap { $0 }
         return parts.joined(separator: " · ")
     }
@@ -626,28 +670,30 @@ public enum PromotionCards {
     /// conflicts, and reading those two arrays said a check had failed when none had run. A block
     /// recorded before the reason was is read off the arrays as it always was. Web's
     /// `promotionBlockedLine`.
-    public static func blockedLine(_ view: ProjectPromotionView) -> String {
+    public static func blockedLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let into = RunSettings.mainBranchName(view.upstreamRef)
         if view.blockedReason == "ALREADY_LANDED" {
-            return "nothing to merge — \(shortRef(view.sourceRef)) is already on \(into)"
+            return l10n.t(P.mergeNothingAlreadyOn, ["source": .text(shortRef(view.sourceRef)), "branch": .text(into)])
         }
-        if view.blockedReason == "ERROR" { return "the merge stopped on an error — no check failed" }
-        guard !view.conflicts.isEmpty else { return "the checks on the combined tree did not pass" }
+        if view.blockedReason == "ERROR" { return l10n.t(P.mergeStoppedOnError) }
+        guard !view.conflicts.isEmpty else { return l10n.t(P.mergeTreeDidNotPass) }
         let n = view.conflicts.count
-        let files = view.conflicts.prefix(3).joined(separator: ", ")
-        let more = n > 3 ? " and \(n - 3) more" : ""
-        return "\(n) file\(n == 1 ? "" : "s") conflict with \(into): \(files)\(more)"
+        let files = view.conflicts.prefix(3).joined(separator: l10n.t(P.checkoutPathsSeparator))
+        return n > 3
+            ? l10n.t(P.mergeFilesConflictMore, ["count": .number(n), "branch": .text(into), "files": .text(files),
+                                                "more": .text(String(n - 3))])
+            : l10n.t(P.mergeFilesConflictNamed, ["count": .number(n), "branch": .text(into), "files": .text(files)])
     }
 
     /// D's press, which reads rather than acts: who has the branch, and for how long. It moved onto
     /// the button from the body's `Who` row (owner decision 2026-09-24) because the grey
     /// `Merge to main` it used to say reads as "you cannot press this" — the opposite of what state
     /// D means, which is that the reader does not have to. Web's `RESOLVING`.
-    public static let resolving = "Coordinator is resolving it"
+    public static let resolving = en.resolving
     /// The same press when the item is the reader's: the `Who` row's other
     /// holder, carried so that moving the sentence onto the button loses nothing. Web's
     /// `IT_IS_YOURS`.
-    public static let itIsYours = "It is yours"
+    public static let itIsYours = en.itIsYours
 
     /// Who holds a blocked candidate, off the project's open items (both groups): `.unread` until
     /// the read has come back, the item that names this candidate, or `.gone` when the read came
@@ -667,7 +713,7 @@ public enum PromotionCards {
     /// reader's own, `It is yours · waiting 2h`. An item that has not been read, or whose instant
     /// cannot be read, says who state D means and stops, exactly as the row did without one. Nil
     /// when nobody holds it (`.gone`): the press is not drawn, rather than naming somebody.
-    public static func resolvingLine(_ holder: OwnerItemStanding, now: Date = Date()) -> String? {
+    public static func resolvingLine(_ holder: OwnerItemStanding, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         let row: ProjectOpenItemRow?
         switch holder {
         case .gone: return nil
@@ -676,8 +722,9 @@ public enum PromotionCards {
         }
         let waited = row.flatMap { RelativeTime.parse($0.waitingSince) }
             .map { RelativeTime.span(now.timeIntervalSince($0)) }
-        guard row?.assignee == .owner else { return resolving + (waited.map { " · \($0)" } ?? "") }
-        return itIsYours + (waited.map { " · waiting \($0)" } ?? "")
+        let words = Words(l10n)
+        guard row?.assignee == .owner else { return words.resolving + (waited.map { " · \($0)" } ?? "") }
+        return words.itIsYours + (waited.map { " · " + l10n.t(P.promoteWaiting, ["span": .text($0)]) } ?? "")
     }
 
     /// Whether the mark over that press turns. It is the card's one moving part, and it says
@@ -698,11 +745,11 @@ public enum PromotionCards {
     }
 
     /// `asked 2h 10m ago`, A's footnote.
-    public static func askedLine(_ view: ProjectPromotionView, now: Date = Date()) -> String? {
+    public static func askedLine(_ view: ProjectPromotionView, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let askedAt = view.askedAt, let ago = RelativeTime.ago(askedAt, now: now) else {
             return nil
         }
-        return "asked \(ago)"
+        return l10n.t(P.mergeAsked, ["ago": .text(ago)])
     }
 
     /// How long a check took, to the second: "48s", "6m 12s", "1h 4m". Finer than the spans the
@@ -773,27 +820,27 @@ public enum PromotionCards {
     /// merge lives there, not in the coordinator's conversation). The branch is the line under it —
     /// the page is the project's own, so the heading says only what is being asked of main. Web's
     /// `promotionPageTitle`.
-    public static func pageTitle(_ view: ProjectPromotionView) -> String {
-        let into = RunSettings.mainBranchName(view.upstreamRef)
+    public static func pageTitle(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let into: [String: OrbitL10n.Argument] = ["branch": .text(RunSettings.mainBranchName(view.upstreamRef))]
         switch stage(view) {
-        case .askingYou: return "Merge into \(into)?"
+        case .askingYou: return l10n.t(P.mergePageAsk, into)
         case .merging:
-            if view.execution?.state == "QUEUED" { return "Merge into \(into) queued" }
-            if view.execution?.state != "RUNNING" { return "Merge into \(into) confirmed" }
-            if view.execution?.phase == "CHECK" { return "Re-checking before merging into \(into)…" }
-            return "Merging into \(into)…"
-        case .merged: return title(view)
-        case .blocked: return "Can’t merge into \(into) yet"
-        case .none: return supersededTitle
+            if view.execution?.state == "QUEUED" { return l10n.t(P.mergePageQueued, into) }
+            if view.execution?.state != "RUNNING" { return l10n.t(P.mergePageConfirmed, into) }
+            if view.execution?.phase == "CHECK" { return l10n.t(P.mergePageRechecking, into) }
+            return l10n.t(P.mergePageMerging, into)
+        case .merged: return title(view, l10n: l10n)
+        case .blocked: return l10n.t(P.mergePageBlocked, into)
+        case .none: return Words(l10n).supersededTitle
         }
     }
 
     /// `2 tasks · 10 files` — what the card carries, under the branch line that already says how
     /// many commits.
-    public static func pageCounts(_ view: ProjectPromotionView) -> String {
-        let tasks = taskCount(view)
+    public static func pageCounts(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let tasks = taskCount(view, l10n: l10n)
         guard let files = view.filesChanged else { return tasks }
-        return "\(tasks) · \(files) file\(files == 1 ? "" : "s")"
+        return "\(tasks) · \(l10n.t(P.checkoutFiles, ["count": .number(files)]))"
     }
 
     /// The titles of the tasks a candidate carries, at most `limit` of them, and how many more
@@ -805,57 +852,54 @@ public enum PromotionCards {
     }
 
     /// `+2 more`, under the titles — nil when they were all named.
-    public static func moreTasks(_ more: Int) -> String? {
-        more > 0 ? "+\(more) more" : nil
+    public static func moreTasks(_ more: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        more > 0 ? l10n.t(P.mergeMoreTasks, ["count": .text(String(more))]) : nil
     }
 
     /// The trailing word on the conversation's line while the candidate is asking.
-    public static let review = "Review"
+    public static let review = en.review
     /// The page card's badge while it asks — the compact card's own word for the same state.
-    public static let needsYouBadge = "Needs you"
+    public static let needsYouBadge = en.needsYouBadge
     /// The page card's way into the full review.
-    public static let details = "Details"
+    public static let details = en.details
     /// B's sentence on the page card, where it stands alone rather than as the `You` row's value.
-    public static let pageNothingToDo =
-        "Nothing to do — it lands on its own if the re-check passes, and comes back here if it doesn’t."
+    public static let pageNothingToDo = en.pageNothingToDo
     /// The checking card's last line, under the merge job's row, when Orbit will merge a passing
     /// check into main itself — no card asks anything. Web's
     /// `ON_PASS_MERGES`.
-    public static let onPassMerges = "Merges on its own when it passes."
+    public static let onPassMerges = en.onPassMerges
     /// The same line when a passing check becomes the orange "Merge into main?" card. Web's
     /// `ON_PASS_ASKS`.
-    public static let onPassAsks = "Asks you when it passes."
+    public static let onPassAsks = en.onPassAsks
     /// A confirmed merge the owner has asked to stop, before the push (§3.3 M-T10) — the card's
     /// title and its one status line. Web's `CANCELLING_THE_MERGE` / `CANCEL_STOPS_SOON`.
-    public static let cancellingTheMerge = "Cancelling the merge…"
-    public static let cancelStopsSoon =
-        "Stops at the runner’s next report, within 30 s · nothing has been pushed"
+    public static let cancellingTheMerge = en.cancellingTheMerge
+    public static let cancelStopsSoon = en.cancelStopsSoon
     /// The ask that came after the push boundary: the push is the fact now.
-    public static let tooLateToCancel = "Too late to cancel — the push has started"
+    public static let tooLateToCancel = en.tooLateToCancel
     /// And that a pre-push cancel is not yet an outcome.
-    public static let cancelMayStillMerge =
-        "If the push starts before it stops, the merge goes through and this card says so."
+    public static let cancelMayStillMerge = en.cancelMayStillMerge
     /// The cancelled-in-progress card's press, which is no longer a press.
-    public static let cancelRequestedLabel = "Cancel requested"
+    public static let cancelRequestedLabel = en.cancelRequestedLabel
     /// The head's clause while a stop has been asked for and the runner has not answered.
-    public static let stopRequestedClause = "stop requested"
+    public static let stopRequestedClause = en.stopRequestedClause
     /// The timed-out card's two doors (revision 16 / J-T10). Web's `RERUN_THE_CHECK` / `ABANDON`.
-    public static let rerunTheCheck = "Re-run the check"
-    public static let abandon = "Abandon"
+    public static let rerunTheCheck = en.rerunTheCheck
+    public static let abandon = en.abandon
     public static let rerunCheckReason = "Re-run the timed-out check from the merge card."
-    public static let rerunFailed = "Re-run failed"
-    public static let abandonFailed = "Abandon failed"
+    public static let rerunFailed = en.rerunFailed
+    public static let abandonFailed = en.abandonFailed
 
     /// What a passing check leads to, said while the check still runs: the reader learns now whether
     /// to wait for a question or walk away (owner decision 2026-10-15, on the 2026-10-06 board
     /// docs/mocks/project-merge-sessions-page/02-card-states.html). Nil unless the candidate is being
     /// checked and the server said which — a server older than `onPass` says nothing, and neither
     /// does the card. Web's `promotionOnPassLine`.
-    public static func onPassLine(_ view: ProjectPromotionView?) -> String? {
+    public static func onPassLine(_ view: ProjectPromotionView?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let view, view.state == .checking else { return nil }
         switch view.onPass {
-        case "MERGE": return onPassMerges
-        case "ASK": return onPassAsks
+        case "MERGE": return Words(l10n).onPassMerges
+        case "ASK": return Words(l10n).onPassAsks
         default: return nil
         }
     }
@@ -865,20 +909,20 @@ public enum PromotionCards {
     /// candidate is asking (READY) and both facts are read and say so — a fact not loaded draws no
     /// line. The press under it opens How it runs (`letAgentPushInstead`).
     public static func askReason(_ view: ProjectPromotionView?, line: IntegrationLine?,
-                                 deliveryMode: DeliveryMode?) -> String? {
+                                 deliveryMode: DeliveryMode?, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let view, view.state == .ready, line == .main, deliveryMode == .platform
         else { return nil }
-        return askReason(RunSettings.mainBranchName(view.upstreamRef))
+        return askReason(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n)
     }
-    public static func askReason(_ main: String) -> String {
-        "Asks you because this project lands directly on \(main), where no merge happens by itself."
+    public static func askReason(_ main: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.promoteAsksBecauseMain, ["branch": .text(main)])
     }
-    public static let letAgentPushInstead = "Let the agent push instead…"
+    public static let letAgentPushInstead = en.letAgentPushInstead
 
     // MARK: chat about a blocked merge
 
     /// D's way to where its handling is drawn, inside the conversation that handles it — web's `SEE_THE_EXCEPTION`.
-    public static let seeTheException = "See the exception"
+    public static let seeTheException = en.seeTheException
     public static let chatPrefix = "About this merge: "
     public static func chatBanner(_ view: ProjectPromotionView) -> String { chatPrefix + title(view) }
 
@@ -905,73 +949,71 @@ public enum PromotionCards {
     /// The coordinator conversation's one line for a candidate, in place of the card it used to
     /// draw there. Same states, same words as the page's card, so the line and the card cannot say
     /// two things about one merge. Web's `promotionEventLine`.
-    public static func eventLine(_ view: ProjectPromotionView?) -> (text: String, tone: EventTone) {
-        guard let view, let stage = stage(view) else { return (supersededTitle, .quiet) }
+    public static func eventLine(_ view: ProjectPromotionView?, l10n: OrbitL10n = OrbitL10n(.en)) -> (text: String, tone: EventTone) {
+        guard let view, let stage = stage(view) else { return (Words(l10n).supersededTitle, .quiet) }
         switch stage {
         case .askingYou:
-            return ("Merge into \(RunSettings.mainBranchName(view.upstreamRef)) is waiting for you", .needsYou)
-        case .merging: return (pageTitle(view), .working)
-        case .blocked: return ("\(pageTitle(view)) · \(blockedReason(view))", .blocked)
-        case .merged: return (receiptLine(view), .quiet)
+            return (l10n.t(P.mergeWaitingForYou, ["branch": .text(RunSettings.mainBranchName(view.upstreamRef))]), .needsYou)
+        case .merging: return (pageTitle(view, l10n: l10n), .working)
+        case .blocked: return ("\(pageTitle(view, l10n: l10n)) · \(blockedReason(view, l10n: l10n))", .blocked)
+        case .merged: return (receiptLine(view, l10n: l10n), .quiet)
         }
     }
 
     /// D's reason in a few words, for a line too short for the files: `2 files conflict`, or
     /// `checks failed` — the job's own reason first, as in `blockedLine`. Web's
     /// `promotionBlockedReason`.
-    public static func blockedReason(_ view: ProjectPromotionView) -> String {
-        if view.blockedReason == "ALREADY_LANDED" { return "nothing to merge" }
-        if view.blockedReason == "ERROR" { return "check errored" }
-        guard !view.conflicts.isEmpty else { return "checks failed" }
-        let n = view.conflicts.count
-        return "\(n) file\(n == 1 ? "" : "s") conflict"
+    public static func blockedReason(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if view.blockedReason == "ALREADY_LANDED" { return l10n.t(P.mergeReasonNothing) }
+        if view.blockedReason == "ERROR" { return l10n.t(P.mergeReasonErrored) }
+        guard !view.conflicts.isEmpty else { return l10n.t(P.mergeReasonChecksFailed) }
+        return l10n.t(P.mergeReasonConflict, ["count": .number(view.conflicts.count)])
     }
 
     /// The record's one line in the conversation: `✓ Merged into main · 8d5a868 · 2 tasks`, and
     /// ` · automatically` when nobody pressed Merge — the receipt is still the only place that says
     /// so (§3.3 M-T11).
-    public static func receiptLine(_ view: ProjectPromotionView) -> String {
-        var parts = ["✓ Merged into \(RunSettings.mainBranchName(view.upstreamRef))"]
+    public static func receiptLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var parts = [mergedHeading(RunSettings.mainBranchName(view.upstreamRef), l10n: l10n)]
         if let sha = view.merged?.sha { parts.append(String(sha.prefix(7))) }
-        parts.append(taskCount(view))
-        if view.merged?.automatic == true { parts.append("automatically") }
+        parts.append(taskCount(view, l10n: l10n))
+        if view.merged?.automatic == true { parts.append(Words(l10n).automatically) }
         return parts.joined(separator: " · ")
     }
 
     /// The timeline row's heading on the sessions page. The check mark is the row's icon there.
-    public static func timelineTitle(_ view: ProjectPromotionView) -> String {
-        "Merged into \(RunSettings.mainBranchName(view.upstreamRef))"
+    public static func timelineTitle(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.mergeMergedInto, ["branch": .text(RunSettings.mainBranchName(view.upstreamRef))])
     }
 
     /// The timeline row's second line: `8d5a868 · 2 tasks · by you`, or `· automatically`.
-    public static func timelineDetail(_ view: ProjectPromotionView) -> String {
-        let who = view.merged?.automatic == true ? "automatically" : "by you"
-        return [view.merged.map { String($0.sha.prefix(7)) }, taskCount(view), who]
+    public static func timelineDetail(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let who = view.merged?.automatic == true ? Words(l10n).automatically : Words(l10n).byYou
+        return [view.merged.map { String($0.sha.prefix(7)) }, taskCount(view, l10n: l10n), who]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The receipt's `Now on main` row. The request's `4 landed on the branch` answered "how much
     /// would this carry"; read on a receipt it said nothing about what is now on main.
-    public static func nowOnMainLine(_ view: ProjectPromotionView) -> String {
-        taskCount(view)
+    public static func nowOnMainLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        taskCount(view, l10n: l10n)
     }
 
     /// That row's label: the branch the candidate merged into, by name — `Now on main` for a
     /// project on main.
-    public static func nowOnLabel(_ view: ProjectPromotionView) -> String {
-        "Now on \(RunSettings.mainBranchName(view.upstreamRef))"
+    public static func nowOnLabel(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.promoteNowOn, ["branch": .text(RunSettings.mainBranchName(view.upstreamRef))])
     }
 
     /// `5 commits · 10 files` — the receipt's size row, nil when the read gave neither.
-    public static func changesLine(_ view: ProjectPromotionView) -> String? {
-        let parts = [view.commitsAhead.map { "\($0) commit\($0 == 1 ? "" : "s")" },
-                     view.filesChanged.map { "\($0) file\($0 == 1 ? "" : "s")" }].compactMap { $0 }
+    public static func changesLine(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let parts = [view.commitsAhead.map { l10n.t(P.branchCommits, ["count": .number($0)]) },
+                     view.filesChanged.map { l10n.t(P.checkoutFiles, ["count": .number($0)]) }].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    static func taskCount(_ view: ProjectPromotionView) -> String {
-        let n = view.taskIds.count
-        return "\(n) task\(n == 1 ? "" : "s")"
+    static func taskCount(_ view: ProjectPromotionView, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.mergeTaskCount, ["count": .number(view.taskIds.count)])
     }
 }
 
@@ -1050,21 +1092,109 @@ public enum OwnerItemStanding: Equatable, Sendable {
 /// somebody's work in progress, and a second copy of that work on the owner's phone would be the
 /// same list drawn twice.
 public enum ExceptionCards {
+    typealias P = OrbitL10n.Projects
+    typealias S = OrbitL10n.Sessions
+    typealias C = OrbitL10n.Common
+
+    /// Every fixed sentence this card draws, in one UI language. The statics below are the English
+    /// ones, which the parity tests and the English-only callers keep reading.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        func w(_ key: String) -> String { l10n.t(key) }
+
+        public var escalatedTitle: String { w(S.lineEscalated) }
+        public var pauseTitle: String { w(S.linePaused) }
+        public var landedTitle: String { w(S.lineLandedUnconfirmed) }
+        public var provenance: String { w(P.projectFromOrbit) }
+        public var provenanceTitle: String { w(P.projectFromOrbitTitle) }
+        public var resume: String { w(P.projectActionResume) }
+        public var chatPlaceholder: String { w(S.composerReplyCoordinator) }
+        public var gone: String { w(P.projectExceptionGone) }
+        public var unreadable: String { w(P.projectExceptionUnreadable) }
+        public var resumed: String { w(S.projectResumedTitle) }
+        public var notResumed: String { w(P.projectNotResumed) }
+        public var showLess: String { w(C.showLess) }
+        public var landingFactLabel: String { w(P.projectFactLanding) }
+        public var runnerFactLabel: String { w(P.projectFactRunner) }
+        public var stepFactLabel: String { w(P.projectFactStep) }
+        public var theRunnerWord: String { w(P.projectLeaseTheRunner) }
+        public var taskLabel: String { w(P.projectFactTask) }
+        public var intoLabel: String { w(P.projectFactInto) }
+        public var filesLabel: String { w(P.projectFactFiles) }
+        public var afterAFixLabel: String { w(P.projectFactAfterFix) }
+        public var checkLabel: String { w(P.projectFactCheck) }
+        public var branchLabel: String { w(P.projectFactBranch) }
+        public var howLabel: String { w(P.projectFactHow) }
+        public var retriesLabel: String { w(P.projectFactRetries) }
+        public var errorLabel: String { w(P.projectFactError) }
+        public var nothingLandedWord: String { w(P.projectFactNothingLanded) }
+        public var afterAFix: String { w(P.projectFactAfterFixBody) }
+        public var branchUnchanged: String { w(P.projectBranchUnchanged) }
+        public var openTaskSession: String { w(P.projectActionOpenTaskSession) }
+        public var openLanding: String { w(P.projectActionOpenLanding) }
+        public var abandon: String { w(P.projectActionAbandon) }
+        public var accept: String { w(P.projectActionAccept) }
+        public var observeAgain: String { w(P.projectActionObserve) }
+        public var retry: String { w(C.retry) }
+        public var rerunCheck: String { w(P.projectActionRerunCheck) }
+        public var abandonMayHavePushed: String { w(P.projectWhyAbandonMayHavePushed) }
+        public var abandonFailed: String { w(P.projectAbandonFailed) }
+        public var promotionRetryConsequence: String { w(P.projectWhyPromotionRetry) }
+        public var taskRunAgainConsequence: String { w(P.projectWhyTaskRunAgain) }
+        public var markHandledConsequence: String { w(P.projectWhyMarkHandled) }
+        public var markHandled: String { w(P.projectMarkHandled) }
+        public var markHandledTitle: String { w(P.projectMarkHandledTitle) }
+        public var markHandledBody: String { w(P.projectMarkHandledBody) }
+        public var markHandledReason: String { w(P.projectWhyNoLongerOpen) }
+        public var notMarkedHandled: String { w(P.projectItemNotClosed) }
+        public var notRerunCheck: String { w(P.projectCheckNotRerun) }
+        public var notRetriedLanding: String { w(P.projectIntegrationNotRetried) }
+        public var notRunAgain: String { w(P.projectTaskNotRunAgain) }
+        public var handled: String { w(P.projectExceptionMarkedHandled) }
+        public var notAccepted: String { w(P.projectAcceptFailed) }
+        public var accepted: String { w(P.taskEvidenceAccepted) }
+        public var observeTitle: String { w(P.projectObserveTitle) }
+        public var observeBody: String { w(P.projectObserveBody) }
+        public var observeReason: String { w(P.projectObserveReason) }
+        public var notObserved: String { w(P.projectObserveFailed) }
+        public var handlingLabel: String { w(P.projectTagHandling) }
+        public var reasonLabel: String { w(P.projectFactReason) }
+        public var noReportHeading: String { w(P.projectYoursNoReport) }
+        public var requiredActionFallback: String { w(P.projectRequiredActionFallback) }
+        public var fixingTag: String { w(P.projectTagFixing) }
+        public var beingFixedIn: String { w(P.projectBeingFixedIn) }
+        public var fixingNothingForYou: String { w(P.projectFixingNothing) }
+        public var handledTag: String { w(P.projectTagHandled) }
+        public var supersededTag: String { w(P.projectTagSuperseded) }
+        public var seeTheNewItem: String { w(P.projectSeeNewItem) }
+        public var cancelTaskTitle: String { w(P.projectCancelTaskTitle) }
+        public var cancelTaskOK: String { w(P.projectActionCancelTask) }
+        public var cancelTaskBody: String { w(P.projectCancelTaskBody) }
+        public var taskNotCancelled: String { w(P.projectTaskNotCancelled) }
+        /// The browser's own fallbacks: a wait no clock could read, and a moment it could not.
+        public var aWhile: String { w(P.projectAWhile) }
+        public var unknown: String { w(C.unknown) }
+    }
+    static let en = Words(OrbitL10n(.en))
+
     /// The card's header, in the words the needs-you banner uses for the same kind, so a person who
     /// pressed the banner finds the card saying what the banner said. `OwnerItemCardsTests` holds
     /// both to `NeedsYouLogic.ownerItemWord` — the banner and the card are the same fact.
-    public static let escalatedTitle = "Escalated to you"
-    public static let pauseTitle = "Paused"
+    public static let escalatedTitle = en.escalatedTitle
+    public static let pauseTitle = en.pauseTitle
     /// Work that reached main without the owner's confirmation (§10.7) is the owner's from birth and
     /// never escalated, so its card wears its own kind word — the banner's, and Android's header.
-    public static let landedTitle = "Landed without your confirmation"
+    public static let landedTitle = en.landedTitle
 
     /// The header a card wears: the pause's, the fifth kind's, or the escalation's — by the item it
     /// was last read as (nil before the first read, which is drawn as an escalation, as every card
     /// that is not a pause always was).
-    public static func title(_ kind: ProjectOpenItemKind?, isPause: Bool) -> String {
-        if isPause { return pauseTitle }
-        return kind == .landedWithoutConfirmation ? landedTitle : escalatedTitle
+    public static func title(_ kind: ProjectOpenItemKind?, isPause: Bool,
+                             l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
+        if isPause { return w.pauseTitle }
+        return kind == .landedWithoutConfirmation ? w.landedTitle : w.escalatedTitle
     }
 
     /// Whether a row is drawn as the landed card (the browser's `LandedItemCard`): work that reached
@@ -1086,24 +1216,23 @@ public enum ExceptionCards {
     /// A `LANDED_WITHOUT_CONFIRMATION` title — `Reached <branch> without your confirmation: <work>` —
     /// as its card's two lines: the status, and the work it is about. A title that does not read
     /// that way keeps whole as the heading under the kind word. The browser's `landedTitleParts`.
-    public static func landedTitleParts(_ title: String) -> (status: String, subject: String) {
+    public static func landedTitleParts(_ title: String, l10n: OrbitL10n = OrbitL10n(.en))
+        -> (status: String, subject: String) {
         let prefix = "Reached "
         let marker = " without your confirmation: "
         guard title.hasPrefix(prefix), let range = title.range(of: marker),
               range.lowerBound > title.index(title.startIndex, offsetBy: prefix.count),
               range.upperBound < title.endIndex else {
-            return (landedTitle, title)
+            return (Words(l10n).landedTitle, title)
         }
         return (String(title[..<range.lowerBound]) + " without your confirmation",
                 String(title[range.upperBound...]))
     }
     /// §7.5's provenance mark, the same one the merge and question cards carry.
-    public static let provenance = "FROM ORBIT"
-    public static let provenanceTitle =
-        "Orbit filed this from the fact that opened it. It is not something an agent turn wrote "
-        + "into this page."
+    public static let provenance = en.provenance
+    public static let provenanceTitle = en.provenanceTitle
     /// Mock 6 ①'s press (§6.3 F-T4): the coordinator stops being paused and starts working again.
-    public static let resume = "Resume"
+    public static let resume = en.resume
     /// What the composer's bar says the reply is about, and what the empty composer asks for —
     /// `Approvals.chatAction` is the button, these are what arming it says (`ComposerView`).
     ///
@@ -1113,27 +1242,31 @@ public enum ExceptionCards {
     public static let chatPrefix = "About this exception: "
     public static let pauseChatPrefix = "About this pause: "
     /// What the armed composer asks for. A message, not an answer: no door is waiting on it.
-    public static let chatPlaceholder = "Say what the coordinator should do…"
+    public static let chatPlaceholder = en.chatPlaceholder
 
-    /// The bar's one line, for one row: the card's own word for what this is, then the item.
-    public static func chatBanner(_ row: ProjectOpenItemRow, isPause: Bool) -> String {
-        (isPause ? pauseChatPrefix : chatPrefix) + row.title
+    /// The bar's one line, for one row: the card's own word for what this is, then the item — one
+    /// catalog sentence per noun (`composerReplyAboutException` / `…AboutPause`), which the two
+    /// prefixes above are the English halves of.
+    public static func chatBanner(_ row: ProjectOpenItemRow, isPause: Bool,
+                                  l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(isPause ? S.composerReplyAboutPause : S.composerReplyAboutException,
+               ["title": .text(row.title)])
     }
     /// What a card whose item the read no longer carries says about itself. Native-only copy, and
     /// deliberately so: the browser re-derives its cards from the read on every render and the card
     /// simply goes, which leaves a reader who just pressed something with nothing to read.
-    public static let gone = "This exception is no longer open."
+    public static let gone = en.gone
     /// The read did not come back. Native-only, like the question card's `unreadable`.
-    public static let unreadable = "Couldn’t read this exception — pull to retry."
+    public static let unreadable = en.unreadable
     /// The receipts, drawn only for a press made on THIS screen: what it sent, and where. They
     /// are native-only words, and deliberately so — the browser re-derives its cards from the read
     /// and the card simply goes, which leaves a reader who just pressed something with nothing to
     /// read.
-    public static let resumed = "Resumed"
+    public static let resumed = en.resumed
     /// `Owner: you · waiting 2h 10m` — the browser's `ownerLine`, owner arm.
     public static let ownerPrefix = "Owner: you"
     /// What a refused resume says, in the browser's headline (`FusePauseCard`'s alert).
-    public static let notResumed = "The coordinator was not resumed"
+    public static let notResumed = en.notResumed
 
     /// The items this client draws a card for: the owner's group, minus the two kinds that have
     /// cards of their own (`CoordinatorQuestions.open`, `PromotionCards.stage`). Mirrors the web's
@@ -1243,7 +1376,7 @@ public enum ExceptionCards {
     public struct CheckTail: Equatable, Sendable {
         /// The browser's `CHECK_TAIL_LINES`.
         public static let foldedLines = 6
-        public static let less = "Show less"
+        public static let less = ExceptionCards.en.showLess
 
         /// Every line the check printed, with its ANSI colour codes stripped — the browser's
         /// `stripAnsi`, because those codes are invisible in a native `Text` and what would show is
@@ -1257,7 +1390,10 @@ public enum ExceptionCards {
             hidden == 0 ? lines : Array(lines.suffix(Self.foldedLines))
         }
         /// "Show 3 more lines", or nil when every line is already on screen.
-        public var more: String? { hidden > 0 ? "Show \(hidden) more lines" : nil }
+        public var more: String? { more(OrbitL10n(.en)) }
+        public func more(_ l10n: OrbitL10n) -> String? {
+            hidden > 0 ? l10n.t(OrbitL10n.Projects.projectShowMoreLines, ["count": .number(hidden)]) : nil
+        }
 
         /// The tail as the card draws it, or nil when the check printed nothing (which is what the
         /// browser's `outputTail.trim() !== ''` decides too).
@@ -1306,18 +1442,19 @@ public enum ExceptionCards {
     /// The fact block of §7.5, from the payload the row carries — the browser's `ItemFactRows`,
     /// field for field (`ProjectProgressStatus.tsx`). The one place the two may differ is the font a
     /// row is drawn in; the rows, their order and every word in them are the same.
-    ///
     /// `review` adds what a delivery review declared, which the browser and the Mac draw.
-    public static func facts(_ row: ProjectOpenItemRow, review: Bool = false) -> ItemFacts {
+    public static func facts(_ row: ProjectOpenItemRow, review: Bool = false, l10n: OrbitL10n = OrbitL10n(.en)) -> ItemFacts {
+        let w = Words(l10n)
         if let baseline = row.baseline {
+            let check = LandingCheckCopy.Words(l10n)
             return .rows(FactBlock(rows: [
-                FactRow(label: "", value: LandingCheckCopy.baselineBody),
-                FactRow(label: LandingCheckCopy.held, value: String(row.heldTaskIds.count)),
-                FactRow(label: LandingCheckCopy.upstream, value: baseline.upstreamSha, mono: true),
-                FactRow(label: LandingCheckCopy.tip, value: baseline.targetSha, mono: true),
-                FactRow(label: LandingCheckCopy.baseline, value: baseline.mergeTreeSha, mono: true),
-                FactRow(label: LandingCheckCopy.label, value: baseline.check.command ?? "", mono: true),
-                FactRow(label: "", value: LandingCheckCopy.resumes),
+                FactRow(label: "", value: check.baselineBody),
+                FactRow(label: check.held, value: String(row.heldTaskIds.count)),
+                FactRow(label: check.upstream, value: baseline.upstreamSha, mono: true),
+                FactRow(label: check.tip, value: baseline.targetSha, mono: true),
+                FactRow(label: check.baseline, value: baseline.mergeTreeSha, mono: true),
+                FactRow(label: check.label, value: baseline.check.command ?? "", mono: true),
+                FactRow(label: "", value: check.resumes),
             ]))
         }
         // §4.6 X-E5 draws the claim it is about in three rows (board v4 06 c) instead of the
@@ -1325,120 +1462,141 @@ public enum ExceptionCards {
         // got to. An item an older build opened carries no lease and keeps the sentence it always
         // did. Web: `LeaseFacts`.
         if row.kind == .landingLeaseExpired, let lease = row.lease {
-            return .rows(FactBlock(rows: leaseFacts(row, lease)))
+            return .rows(FactBlock(rows: leaseFacts(row, lease, l10n: l10n)))
         }
         guard let facts = row.facts else { return .detailLine(row.detailLine) }
         var rows: [FactRow] = []
-        if let task = facts.task { rows.append(FactRow(label: taskLabel, value: task.title)) }
+        if let task = facts.task { rows.append(FactRow(label: w.taskLabel, value: task.title)) }
         if let targetRef = facts.targetRef {
             // The branch by its name: `refs/heads/main` is the server's spelling, not a person's.
             var into = targetRef.hasPrefix("refs/heads/")
                 ? String(targetRef.dropFirst("refs/heads/".count)) : targetRef
-            if let sha = facts.targetSha { into += " at \(String(sha.prefix(7)))" }
-            if facts.nothingLanded { into += nothingLanded }
-            rows.append(FactRow(label: intoLabel, value: into))
+            if let sha = facts.targetSha {
+                into += " " + l10n.t(P.projectFactAt, ["sha": .text(String(sha.prefix(7)))])
+            }
+            if facts.nothingLanded { into += " · " + w.nothingLandedWord }
+            rows.append(FactRow(label: w.intoLabel, value: into))
         }
         if !facts.files.isEmpty {
-            rows.append(FactRow(label: filesLabel, value: facts.files.joined(separator: " · "),
+            rows.append(FactRow(label: w.filesLabel, value: facts.files.joined(separator: " · "),
                                 mono: true))
         }
         let asked = review ? facts.review : nil
-        if let asked { rows.append(reviewRow(asked)) }
+        if let asked { rows.append(reviewRow(asked, l10n: l10n)) }
         // Only where the item is about a task: the press this sentence describes is a push to that
         // task's branch, and a promotion's failure has no task branch to push to.
         if facts.task != nil && !facts.files.isEmpty && asked == nil {
-            rows.append(FactRow(label: afterAFixLabel, value: afterAFix))
+            rows.append(FactRow(label: w.afterAFixLabel, value: w.afterAFix))
         }
         if let check = facts.check {
             // The browser's own three runs of this row: the command in its mono face, the verdict in
             // its alert colour, and the measurement between them in prose.
-            rows.append(FactRow(label: checkLabel,
+            rows.append(FactRow(label: w.checkLabel,
                                 runs: [.init(text: check.command, face: .mono),
                                        .init(text: " · "),
-                                       .init(text: checkVerdict(check), face: .bad),
-                                       .init(text: " after \(checkDuration(check.durationMs ?? 0))")],
+                                       .init(text: checkVerdict(check, l10n: l10n), face: .bad),
+                                       .init(text: " " + checkAfter(check, l10n: l10n))],
                                 logTail: CheckTail.of(check.outputTail)))
         }
         if facts.branchUnchanged {
-            rows.append(FactRow(label: branchLabel, value: facts.branchLine ?? branchUnchanged))
+            rows.append(FactRow(label: w.branchLabel, value: facts.branchLine ?? w.branchUnchanged))
         }
         if let failure = facts.failure {
-            rows.append(FactRow(label: howLabel, value: howFailed(failure)))
-            if let standing = chainStanding(failure) {
-                rows.append(FactRow(label: retriesLabel, value: standing))
+            rows.append(FactRow(label: w.howLabel, value: howFailed(failure, l10n: l10n)))
+            if let standing = chainStanding(failure, l10n: l10n) {
+                rows.append(FactRow(label: w.retriesLabel, value: standing))
             }
         }
         if let errorCode = facts.errorCode {
-            rows.append(FactRow(label: errorLabel, value: errorCode, mono: true))
+            rows.append(FactRow(label: w.errorLabel, value: errorCode, mono: true))
         }
         return .rows(FactBlock(rows: rows))
+    }
+
+    /// `after 48s` — how long the check ran, in the reader's words (web's `projectFactAfter` with
+    /// `spanWords`), which is the last run of the Check row.
+    static func checkAfter(_ check: IntegrationCheckResult, l10n: OrbitL10n) -> String {
+        l10n.t(P.projectFactAfter,
+               ["span": .text(l10n.spanWords(checkDuration(check.durationMs ?? 0)))])
     }
 
     /// The X-E5 claim's three rows (web `LeaseFacts`): the landing and its generation, the runner
     /// and the two instants on the reader's own clock, and where the runner had got to.
     static func leaseFacts(_ row: ProjectOpenItemRow,
-                           _ lease: ProjectOpenItemRow.OpenItemLease) -> [FactRow] {
+                           _ lease: ProjectOpenItemRow.OpenItemLease,
+                           l10n: OrbitL10n = OrbitL10n(.en)) -> [FactRow] {
+        let w = Words(l10n)
         var rows: [FactRow] = []
-        let generation = lease.generation.map { "\(generationWord) \($0)" }
+        let generation = lease.generation
+            .map { l10n.t(P.projectLeaseGeneration, ["generation": .text(String($0))]) }
         let taskTitle = row.facts?.task?.title
         let landing = [taskTitle, generation].compactMap { $0 }.joined(separator: " · ")
         if !landing.isEmpty {
-            rows.append(FactRow(label: landingFactLabel, value: landing))
+            rows.append(FactRow(label: w.landingFactLabel, value: landing))
         }
         let reported = lease.lastReportAt.flatMap(RelativeTime.parse)
             .map { ProjectPage.landingClockTime($0) }
         let expired = lease.leaseExpiredAt.flatMap(RelativeTime.parse)
             .map { ProjectPage.landingClockTime($0) }
-        let runner = [lease.runner ?? theRunnerWord,
-                      reported.map { "\(lastReportWord) \($0)" },
-                      expired.map { "\(leaseExpiredWord) \($0)" }]
+        let runner = [lease.runner ?? w.theRunnerWord,
+                      reported.map { l10n.t(P.projectLeaseLastReport, ["time": .text($0)]) },
+                      expired.map { l10n.t(P.projectLeaseExpired, ["time": .text($0)]) }]
             .compactMap { $0 }.joined(separator: " · ")
-        if !runner.isEmpty { rows.append(FactRow(label: runnerFactLabel, value: runner)) }
-        let step = lease.phase.flatMap { ProjectPage.integrationPhaseWords[$0] } ?? lease.step
+        if !runner.isEmpty { rows.append(FactRow(label: w.runnerFactLabel, value: runner)) }
+        let phases = ProjectPage.integrationPhaseWords(RunSettings.defaultMainBranch, l10n: l10n)
+        let step = lease.phase.flatMap { phases[$0] } ?? lease.step
         // The M is the job kind's most rounds per claim (§7.2 V6), never `checkCount`.
-        let round = lease.round.map { ProjectPage.landingRoundClause($0, kind: lease.jobKind) }
+        let round = lease.round.map {
+            ProjectPage.landingRoundClause($0, kind: lease.jobKind, l10n: l10n)
+        }
         let stepRow = [step,
-                       lease.claimGeneration.map { "\(ProjectPage.landingClaim) \($0)" },
+                       lease.claimGeneration.map {
+                           l10n.t(P.projectLivenessClaim, ["claim": .text(String($0))])
+                       },
                        round].compactMap { $0 }.joined(separator: " · ")
-        if !stepRow.isEmpty { rows.append(FactRow(label: stepFactLabel, value: stepRow)) }
+        if !stepRow.isEmpty { rows.append(FactRow(label: w.stepFactLabel, value: stepRow)) }
         return rows
     }
 
     /// The lease block's own words, held to the web's `LeaseFacts` by `LandingCopyParityTests`.
-    public static let landingFactLabel = "Landing"
-    public static let runnerFactLabel = "Runner"
-    public static let stepFactLabel = "Step"
+    public static let landingFactLabel = en.landingFactLabel
+    public static let runnerFactLabel = en.runnerFactLabel
+    public static let stepFactLabel = en.stepFactLabel
+    /// The English halves of `projectLeaseGeneration`, `…LastReport` and `…Expired`, which
+    /// `leaseFacts` draws as whole catalog sentences; the word lists are compared by these.
     public static let generationWord = "generation"
     public static let lastReportWord = "last report"
     public static let leaseExpiredWord = "lease expired"
-    public static let theRunnerWord = "The runner"
+    public static let theRunnerWord = en.theRunnerWord
 
     /// The block's labels, in mock 5's words.
-    public static let taskLabel = "Task"
-    public static let intoLabel = "Into"
-    public static let filesLabel = "Files"
-    public static let afterAFixLabel = "After a fix"
-    public static let checkLabel = "Check"
-    public static let branchLabel = "Branch"
-    public static let howLabel = "How"
-    public static let retriesLabel = "Retries"
-    public static let errorLabel = "Error"
-    /// What a conflict's target-branch row says about the branch it could not move.
-    public static let nothingLanded = " · nothing landed"
+    public static let taskLabel = en.taskLabel
+    public static let intoLabel = en.intoLabel
+    public static let filesLabel = en.filesLabel
+    public static let afterAFixLabel = en.afterAFixLabel
+    public static let checkLabel = en.checkLabel
+    public static let branchLabel = en.branchLabel
+    public static let howLabel = en.howLabel
+    public static let retriesLabel = en.retriesLabel
+    public static let errorLabel = en.errorLabel
+    /// What a conflict's target-branch row says about the branch it could not move — the separator
+    /// and `projectFactNothingLanded`, which is what the row composes.
+    public static let nothingLanded = " · " + en.nothingLandedWord
     /// What a fix is expected to do, and the one thing it does not ask the reader to do.
-    public static let afterAFix =
-        "push to the task branch — Orbit re-integrates and re-checks on its own"
+    public static let afterAFix = en.afterAFix
     /// The whole sentence of a check that failed only combined with the task's own branch: a task's
     /// landing. The server writes `branchLine` by the job the check failed in, and this is what a
     /// server older than that field leaves the card to say.
-    public static let branchUnchanged =
-        "unchanged — the task passed on its own branch; it fails only on the combined tree"
+    public static let branchUnchanged = en.branchUnchanged
 
     /// How a check ended, in the words the mock uses for it: the code it returned, or that its budget
     /// ran out while it was still running.
-    public static func checkVerdict(_ check: IntegrationCheckResult) -> String {
-        if let exitCode = check.exitCode { return "exit \(exitCode)" }
-        return check.timedOut == true ? "timed out" : "no exit code"
+    public static func checkVerdict(_ check: IntegrationCheckResult,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if let exitCode = check.exitCode {
+            return l10n.t(P.projectCheckExit, ["code": .text(String(exitCode))])
+        }
+        return l10n.t(check.timedOut == true ? P.projectCheckTimedOut : P.projectCheckNoExit)
     }
 
     /// How long a check took, as the browser's `checkDuration` measures it
@@ -1458,30 +1616,34 @@ public enum ExceptionCards {
     /// Why an attempt failed, in the browser's `howFailed` words — the same sentence whether or not
     /// it knows the reason, because a card that went blank on an unknown one would say less than the
     /// row beside it.
-    public static func howFailed(_ failure: OpenItemFacts.Failure) -> String {
-        let how: [String: String] = [
-            "ACCEPTANCE_EXIT_MISMATCH": "the acceptance command exited",
-            "RUN_FAILED": "a turn of the run failed",
-            "RUNNER_FINALIZED_FAILED": "the runner finished the run as failed",
-            "REAPED_API_ERROR": "the run stopped on an API or sign-in error and was reaped",
-            "ATTEMPT_LOST_RUNNER_OFFLINE": "its runner went offline and the attempt was taken back",
-            "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED":
-                "its runtime never started and the attempt was taken back",
-            "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED":
-                "its checkout was not ready in time, so the engine never started and the attempt was taken back",
-            "REPORTED_FAILED": "somebody filed it as failed",
-        ]
-        let said = failure.how.flatMap { how[$0] } ?? "the task failed"
+    public static let howFailedKeys: [String: String] = [
+        "ACCEPTANCE_EXIT_MISMATCH": P.projectFailedAcceptance,
+        "RUN_FAILED": P.projectFailedTurn,
+        "RUNNER_FINALIZED_FAILED": P.projectFailedFinalized,
+        "REAPED_API_ERROR": P.projectFailedReaped,
+        "ATTEMPT_LOST_RUNNER_OFFLINE": P.projectFailedOffline,
+        "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED": P.projectFailedRuntime,
+        "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED": P.projectFailedCheckout,
+        "REPORTED_FAILED": P.projectFailedReported,
+    ]
+
+    public static func howFailed(_ failure: OpenItemFacts.Failure,
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let said = l10n.t(failure.how.flatMap { howFailedKeys[$0] } ?? P.projectFailedDefault)
         guard let exitCode = failure.exitCode else { return said }
-        return "\(said) \(exitCode) (expected \(failure.expectedExitCode ?? 0))"
+        return l10n.t(P.projectFailedExit,
+                      ["how": .text(said), "code": .text(String(exitCode)),
+                       "expected": .text(String(failure.expectedExitCode ?? 0))])
     }
 
     /// Where the attempt's chain stands (§4.5): how many failures it has had. Nil when the payload
     /// carried no counts — the browser's row needs both, and a card that guessed "attempt 1 of 3"
     /// would be describing a chain nobody read.
-    public static func chainStanding(_ failure: OpenItemFacts.Failure) -> String? {
+    public static func chainStanding(_ failure: OpenItemFacts.Failure,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let attempt = failure.attempt, let limit = failure.limit else { return nil }
-        return "attempt \(attempt) of \(limit) in this chain"
+        return l10n.t(P.projectChainAttempt,
+                      ["attempt": .text(String(attempt)), "limit": .text(String(limit))])
     }
 
     // MARK: - the card's three weights (mock 7, 方案 B)
@@ -1525,84 +1687,88 @@ public enum ExceptionCards {
     /// What the way onto the work is called, in the browser's `ACTION_LABEL` spelling. The other
     /// doors of that map are drawn by cards this one is not: the pause's `Resume`, the merge's
     /// `Review`, and the two the owner's card reaches through its own controls.
-    public static let openTaskSession = "Open task session"
+    public static let openTaskSession = en.openTaskSession
     /// The two landing doors' words (board v4 06, §4.6 X-E5): the way into the landing this item is
     /// about, and the press that ends a timed-out attempt.
-    public static let openLanding = "Open landing"
-    public static let abandon = "Abandon"
+    public static let openLanding = en.openLanding
+    public static let abandon = en.abandon
     /// Revision 29's two doors (§10.8): the owner's answer to work that reached main without their
     /// confirmation, and a look at the project's line once more.
-    public static let accept = "Accept"
-    public static let observeAgain = "Observe again"
+    public static let accept = en.accept
+    public static let observeAgain = en.observeAgain
     /// The door that runs the work again, and the same door said of a candidate's check — the
     /// browser's `RETRY_ACTION_LABEL` and `RERUN_CHECK_ACTION_LABEL`. Which of the two a press
     /// wears depends on what it reruns: a row that names a merge candidate re-runs that candidate's
     /// check, and one that names no candidate retries a task's landing (`actionLabel`).
-    public static let retry = "Retry"
-    public static let rerunCheck = "Re-run the check"
+    public static let retry = en.retry
+    public static let rerunCheck = en.rerunCheck
     /// The label every door of the browser's `ACTION_LABEL` map wears, this client's spelling of it.
     /// A door the map has no label for is not drawn at all on either end.
-    static let actionLabels: [ProjectOpenItemAction: String] = [
-        .review: PromotionCards.review,
-        .answer: "Answer",
-        .resume: resume,
-        .openCoordinator: "Open coordinator",
-        .openTaskSession: openTaskSession,
-        .retry: retry,
-        .cancelTask: "Cancel task",
-        .openLanding: openLanding,
-        .abandon: abandon,
-        .accept: accept,
-        .observe: observeAgain,
+    static let actionLabelKeys: [ProjectOpenItemAction: String] = [
+        .review: P.projectActionReview,
+        .answer: P.projectActionAnswer,
+        .resume: P.projectActionResume,
+        .openCoordinator: P.projectOpenCoordinator,
+        .openTaskSession: P.projectActionOpenTaskSession,
+        .retry: C.retry,
+        .cancelTask: P.projectActionCancelTask,
+        .openLanding: P.projectActionOpenLanding,
+        .abandon: P.projectActionAbandon,
+        .accept: P.projectActionAccept,
+        .observe: P.projectActionObserve,
     ]
+    /// The same map in English, which the parity tests and the English-only callers read.
+    static let actionLabels: [ProjectOpenItemAction: String] =
+        actionLabelKeys.mapValues { OrbitL10n(.en).t($0) }
 
     /// One line per door saying what pressing it does — the browser's `ACTION_CONSEQUENCES`, and the
     /// reason a door is never a bare word on either end: a reader weighing "Cancel task" against
     /// "Retry" is being asked to know what each one leaves behind.
-    static let actionConsequences: [ProjectOpenItemAction: String] = [
-        .review: "Open the current merge card.",
-        .answer: "Record your answer on the coordinator question.",
-        .resume: "The coordinator resumes and held work can continue.",
-        .openCoordinator: "Open the coordinator conversation.",
-        .openTaskSession: "Open the task session to repair the branch.",
-        .retry: "A new integration attempt is queued with your reason.",
-        .cancelTask: "The task is cancelled and its open item closes.",
-        .openLanding: "Open the landing: every attempt, step by step.",
-        .abandon: "Ends this attempt. Nothing was pushed, and nothing is queued again.",
-        .accept: "You accept the work as it landed, and this item closes.",
-        .observe: "An observation of the line is queued with your reason.",
+    static let actionConsequenceKeys: [ProjectOpenItemAction: String] = [
+        .review: P.projectWhyReview,
+        .answer: P.projectWhyAnswer,
+        .resume: P.projectWhyResume,
+        .openCoordinator: P.projectWhyOpenCoordinator,
+        .openTaskSession: P.projectWhyOpenTaskSession,
+        .retry: P.projectWhyRetry,
+        .cancelTask: P.projectWhyCancelTask,
+        .openLanding: P.projectWhyOpenLanding,
+        .abandon: P.projectWhyAbandon,
+        .accept: P.projectWhyAccept,
+        .observe: P.projectWhyObserve,
     ]
+    /// The same map in English, which the parity tests and the English-only callers read.
+    static let actionConsequences: [ProjectOpenItemAction: String] =
+        actionConsequenceKeys.mapValues { OrbitL10n(.en).t($0) }
     /// J12's other half, for a claim Orbit cannot prove never pushed (a legacy claim, a v2 one that
     /// recorded a push, or a row that predates the facts) — the browser's
     /// `ABANDON_MAY_HAVE_PUSHED`.
-    public static let abandonMayHavePushed =
-        "Ends this attempt. It may have been pushed, and nothing is queued again."
+    public static let abandonMayHavePushed = en.abandonMayHavePushed
     /// What a refused Abandon says — the browser's `ABANDON_FAILED`.
-    public static let abandonFailed = "The attempt was not ended"
+    public static let abandonFailed = en.abandonFailed
     /// The same press said of a candidate's check: a re-run re-checks the CURRENT candidate with
     /// the reason the reader gives — the browser's `PROMOTION_RETRY_CONSEQUENCE`.
-    public static let promotionRetryConsequence =
-        "The current candidate is checked again with your reason."
+    public static let promotionRetryConsequence = en.promotionRetryConsequence
     /// What a RETRY on a failed task does — the run-again door, not an integration rerun: the task
     /// starts a new run and the item closes with that fact (`taskFailureDoors`, §4.7) — the
     /// browser's `TASK_RUN_AGAIN_CONSEQUENCE`.
-    public static let taskRunAgainConsequence = "The task runs again and this item closes with it."
+    public static let taskRunAgainConsequence = en.taskRunAgainConsequence
     /// What a RETRY press carries as its reason when the row has no `requiredAction` of its own —
     /// the browser's `RETRY_REASON_FALLBACK`. The door requires a reason (`RetryIntegrationDto`), so
     /// a press never travels empty.
     public static let retryReasonFallback = "Retry the integration after the failed check."
     /// The line under the owner's own ending, in the browser's map.
-    public static let markHandledConsequence =
-        "Only if you dealt with it yourself. Your reason goes on the record."
+    public static let markHandledConsequence = en.markHandledConsequence
 
     /// What one door is called: the map above, and — for a RETRY on a row that names a merge
     /// candidate — the re-check wording rather than the task-retry one, which is the same door
     /// wearing the words for what it actually re-runs (the browser's `actionLabel`). Nil for a door
     /// the browser has no label for, which `drawn` leaves undrawn.
     public static func actionLabel(_ row: ProjectOpenItemRow,
-                                   _ action: ProjectOpenItemAction) -> String? {
-        if action == .retry, row.promotionId != nil { return rerunCheck }
-        return actionLabels[action]
+                                   _ action: ProjectOpenItemAction,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        if action == .retry, row.promotionId != nil { return Words(l10n).rerunCheck }
+        return actionLabelKeys[action].map { l10n.t($0) }
     }
 
     /// What that door's one line under it says: the map above, the candidate wording for a RETRY
@@ -1610,19 +1776,21 @@ public enum ExceptionCards {
     /// (`actionConsequence`). One word covers three doors; the line is what says which step the
     /// press is. Empty for a door with no label, which is never drawn with a line either.
     public static func actionConsequence(_ row: ProjectOpenItemRow,
-                                         _ action: ProjectOpenItemAction) -> String {
+                                         _ action: ProjectOpenItemAction,
+                                         l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let w = Words(l10n)
         if action == .retry {
-            if row.promotionId != nil { return promotionRetryConsequence }
-            if row.kind == .taskFailed { return taskRunAgainConsequence }
+            if row.promotionId != nil { return w.promotionRetryConsequence }
+            if row.kind == .taskFailed { return w.taskRunAgainConsequence }
         }
         // J12 decides the push half of the sentence, from the claim's own two facts — a check never
         // pushes, and a v2 claim that recorded no push proves nothing was pushed. Everything else
         // may have been, and the card says so rather than the softer sentence.
         if action == .abandon {
-            return pushIsImpossible(row.lease) ? actionConsequences[.abandon]!
-                : abandonMayHavePushed
+            return pushIsImpossible(row.lease) ? l10n.t(P.projectWhyAbandon)
+                : w.abandonMayHavePushed
         }
-        return actionConsequences[action] ?? ""
+        return actionConsequenceKeys[action].map { l10n.t($0) } ?? ""
     }
 
     /// J12's rule, read off the claim's own record (§4.6 revision 23 E1): a `CHECK_PROMOTION` never
@@ -1736,7 +1904,8 @@ public enum ExceptionCards {
     /// `Mark as handled` is NOT one of these: see `markable`.
     public static func presses(_ row: ProjectOpenItemRow,
                                mergeCard: String? = nil,
-                               quiet: Bool = false) -> [CardPress] {
+                               quiet: Bool = false,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> [CardPress] {
         let actions = drawn(row, mergeCard: mergeCard)
         let leading = leadingDoors(row, actions)
         let primary = leading.first
@@ -1744,8 +1913,8 @@ public enum ExceptionCards {
         return (leading + actions.filter { !leading.contains($0) }).map { action in
             CardPress(action: action,
                       tier: quiet ? .link : action == primary ? .primary : action == secondary ? .secondary : .link,
-                      label: actionLabel(row, action) ?? action.rawValue,
-                      consequence: quiet ? "" : actionConsequence(row, action))
+                      label: actionLabel(row, action, l10n: l10n) ?? action.rawValue,
+                      consequence: quiet ? "" : actionConsequence(row, action, l10n: l10n))
         }
     }
 
@@ -1753,25 +1922,22 @@ public enum ExceptionCards {
 
     /// The press the card wears, and the dialog it opens. The browser's `MARK_HANDLED` and its two
     /// sentences, verbatim: what the press ends, and why the reason is required.
-    public static let markHandled = "Mark as handled"
-    public static let markHandledTitle = "Mark this item as handled?"
-    public static let markHandledBody =
-        "It stops being something this project owes anyone. The reason is what the record gains, "
-        + "because nothing on the line could verify the ending for itself — the task, its branch and "
-        + "its history stay where they are."
+    public static let markHandled = en.markHandled
+    public static let markHandledTitle = en.markHandledTitle
+    public static let markHandledBody = en.markHandledBody
     /// What the field asks for, in the browser's own label.
-    public static let markHandledReason = "Why is it no longer open?"
+    public static let markHandledReason = en.markHandledReason
     /// What a refused ending says, in the browser's own headline.
-    public static let notMarkedHandled = "The item was not closed"
+    public static let notMarkedHandled = en.notMarkedHandled
     /// What a refused rerun says, in the browser's own headline — three of them, because the three
     /// routes are three different things to have failed to do.
-    public static let notRerunCheck = "The check was not re-run"
-    public static let notRetriedLanding = "The task integration was not retried"
+    public static let notRerunCheck = en.notRerunCheck
+    public static let notRetriedLanding = en.notRetriedLanding
     /// The third: the run-again press on a failed task (the browser's `TASK_RUN_AGAIN_ERROR`).
-    public static let notRunAgain = "The task was not run again"
+    public static let notRunAgain = en.notRunAgain
     /// What the receipt says, for a press made on this screen. Native-only:
     /// the browser re-derives its cards from the read and the card simply goes.
-    public static let handled = "Marked as handled"
+    public static let handled = en.handled
     /// The door's own ceiling (`MAX_OPEN_ITEM_RESOLUTION_NOTE`), so the field stops where the
     /// server's validation would.
     public static let markHandledMaxLength = 2_000
@@ -1795,19 +1961,17 @@ public enum ExceptionCards {
     // MARK: - Accept and Observe again (§10.8)
 
     /// What a refused Accept says, over the server's own words — the browser's `ACCEPT_FAILED`.
-    public static let notAccepted = "The work was not accepted"
+    public static let notAccepted = en.notAccepted
     /// The receipt, for an Accept made on this screen. Native-only, like `handled`.
-    public static let accepted = "Accepted"
+    public static let accepted = en.accepted
     /// Observe again's panel — the browser's dialog, asked in place as `Mark as handled` is: the door
     /// requires a reason, and the panel says what the observation does before anything is sent.
-    public static let observeTitle = "Look at the line again?"
-    public static let observeBody =
-        "A runner fetches the line and looks for each finished task’s commit on it. Whatever it finds is "
-        + "recorded as landed, and the tasks waiting on that work start. Your reason goes on the record."
-    public static let observeReason = "Why look again?"
+    public static let observeTitle = en.observeTitle
+    public static let observeBody = en.observeBody
+    public static let observeReason = en.observeReason
     /// What a refused Observe again says, over the server's own words — the browser's
     /// `OBSERVE_FAILED`.
-    public static let notObserved = "No observation was queued"
+    public static let notObserved = en.notObserved
     /// The door's own ceiling, so the field stops where the server's validation would.
     public static let observeMaxLength = 2_000
 
@@ -1822,22 +1986,24 @@ public enum ExceptionCards {
     // MARK: - the handling rows (§4.7 H1, §10.8)
 
     /// The label the in-flight rerun's row wears — the browser's `HANDLING_TAG`.
-    public static let handlingLabel = "Handling"
+    public static let handlingLabel = en.handlingLabel
     /// The row under it: the reason it was asked for, as it was asked.
-    public static let reasonLabel = "Reason"
+    public static let reasonLabel = en.reasonLabel
 
     /// The line a card says while an observation is in flight (§10.8): "Observing main…" — its own
     /// words rather than a rerun's, because an observation lands nothing and re-runs nothing. The
     /// browser's `observingLine`.
-    public static func observingLine(_ branch: String) -> String {
-        "Observing \(branch)…"
+    public static func observingLine(_ branch: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(P.projectObserving, ["branch": .text(branch)])
     }
 
     /// What the rerun is, in the card's words: a task's landing, or a candidate's check of the merge
     /// into `main` — the browser's `rerunOf`.
-    static func rerunOf(_ row: ProjectOpenItemRow, jobKind: String?, main: String) -> String {
+    static func rerunOf(_ row: ProjectOpenItemRow, jobKind: String?, main: String,
+                        l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let check = jobKind.map { $0 == "CHECK_PROMOTION" } ?? (row.promotionId != nil)
-        return check ? "the re-check of the merge into \(main)" : "the rerun of the landing"
+        return check ? l10n.t(P.projectRerunMerge, ["branch": .text(main)])
+            : l10n.t(P.projectRerunLanding)
     }
 
     /// §4.7 H1 in one line: which rerun, which generation, where it is, and since when it was asked —
@@ -1845,115 +2011,128 @@ public enum ExceptionCards {
     /// rerun, and its generation is the project's count of looks. The browser's `handlingLine`; `main`
     /// is the project's main branch by name, which is the only line an observation looks at.
     public static func handlingLine(_ row: ProjectOpenItemRow, _ handling: OpenItemHandling,
-                                    now: Date = Date(), main: String = RunSettings.defaultMainBranch) -> String {
-        let asked = RelativeTime.ago(handling.startedAt, now: now) ?? "unknown"
+                                    now: Date = Date(), main: String = RunSettings.defaultMainBranch,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let running = handling.state == "RUNNING"
+        let asked = RelativeTime.ago(handling.startedAt, now: now).map { l10n.agoWords($0) }
+            ?? Words(l10n).unknown
         if handling.jobKind == "OBSERVE_LANDING" {
-            return "\(observingLine(main)) — \(handling.state == "RUNNING" ? "running" : "queued") · asked \(asked)"
+            return l10n.t(running ? P.projectHandlingObservingRunning : P.projectHandlingObservingQueued,
+                          ["line": .text(observingLine(main, l10n: l10n)), "ago": .text(asked)])
         }
-        let whereItIs = handling.state == "RUNNING" ? "is running" : "is queued"
-        let generation = handling.generation.map(String.init) ?? "?"
-        return "\(rerunOf(row, jobKind: handling.jobKind, main: main)) — generation \(generation) \(whereItIs) · asked \(asked)"
+        return l10n.t(running ? P.projectHandlingRunning : P.projectHandlingQueued,
+                      ["rerun": .text(rerunOf(row, jobKind: handling.jobKind, main: main, l10n: l10n)),
+                       "generation": .text(handling.generation.map(String.init) ?? "?"),
+                       "ago": .text(asked)])
     }
 
     /// The card's rows about the rerun or observation handling it, while that is in flight — the
     /// handling half of the browser's `ItemHandlingRows`: `Handling` and its line, then the reason it
     /// was asked with. None for an item nobody is handling.
     public static func handlingRows(_ row: ProjectOpenItemRow, now: Date = Date(),
-                                    main: String = RunSettings.defaultMainBranch) -> [FactRow] {
+                                    main: String = RunSettings.defaultMainBranch,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> [FactRow] {
         guard let handling = row.handling else { return [] }
-        var rows = [FactRow(label: handlingLabel, value: handlingLine(row, handling, now: now, main: main))]
+        let w = Words(l10n)
+        var rows = [FactRow(label: w.handlingLabel,
+                            value: handlingLine(row, handling, now: now, main: main, l10n: l10n))]
         let reason = handling.reason.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !reason.isEmpty { rows.append(FactRow(label: reasonLabel, value: handling.reason)) }
+        if !reason.isEmpty { rows.append(FactRow(label: w.reasonLabel, value: handling.reason)) }
         return rows
     }
 
     // MARK: - a settled item (§4.7 H5)
 
-    public static let handledTag = "Handled"
-    public static let supersededTag = "Superseded"
-    public static let seeTheNewItem = "see the new item"
+    public static let handledTag = en.handledTag
+    public static let supersededTag = en.supersededTag
+    public static let seeTheNewItem = en.seeTheNewItem
 
     /// What a settled card is headed by: what failed. The
     /// browser's `itemHeading`.
-    public static func settledHeading(_ row: ProjectOpenItemRow) -> String {
-        if row.baseline != nil { return headingLine(row) }
+    public static func settledHeading(_ row: ProjectOpenItemRow, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if row.baseline != nil { return headingLine(row, l10n: l10n) }
         switch row.kind {
-        case .integrationConflict: return "Merge conflict — needs a fix on the task branch"
-        case .integrationCheckFailed: return "Checks failed on the combined tree"
-        case .integrationError: return "Integration error"
-        case .taskFailed: return "Task failed"
-        case .deliveryReview: return row.facts?.review.flatMap { reviewHeadings[$0.reason] } ?? row.title
+        case .integrationConflict: return l10n.t(P.projectItemConflict)
+        case .integrationCheckFailed: return l10n.t(P.projectItemChecksFailed)
+        case .integrationError: return l10n.t(P.projectItemIntegrationError)
+        case .taskFailed: return l10n.t(P.projectItemTaskFailed)
+        case .deliveryReview: return row.facts?.review.flatMap { reviewHeading($0.reason, l10n: l10n) } ?? row.title
         default: return row.title
         }
     }
 
     /// What a delivery review was asked over: the task's own reason, or what it declared.
-    private static func reviewRow(_ review: OpenItemFacts.Review) -> FactRow {
+    private static func reviewRow(_ review: OpenItemFacts.Review, l10n: OrbitL10n = OrbitL10n(.en)) -> FactRow {
         if review.reason == "CRITERION_EXEMPTION_ARGUED" {
-            return FactRow(label: "Its reason", value: review.argument ?? "")
+            return FactRow(label: l10n.t(P.projectFactItsReason), value: review.argument ?? "")
         }
-        return FactRow(label: "Declared", value: review.declaredPaths.isEmpty
-                           ? "no paths" : review.declaredPaths.joined(separator: " · "), mono: true)
+        return FactRow(label: l10n.t(P.projectFactDeclared), value: review.declaredPaths.isEmpty
+                           ? l10n.t(P.projectFactNoPaths) : review.declaredPaths.joined(separator: " · "), mono: true)
     }
 
     /// What a delivery review asks about, by its reason. The browser's `REVIEW_HEADING`.
-    static let reviewHeadings = [
-        "CRITERION_EXEMPTION_ARGUED": "Kept the judgment method Orbit questioned",
-        "OUTSIDE_DECLARED_SCOPE": "Changed files it didn’t declare",
-        "MERGE_REFUSED_BY_GIT": "Git refused to merge it",
-    ]
+    private static func reviewHeading(_ reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        switch reason {
+        case "CRITERION_EXEMPTION_ARGUED": return l10n.t(P.projectReviewExemption)
+        case "OUTSIDE_DECLARED_SCOPE": return l10n.t(P.projectBlockerOutsideScope)
+        case "MERGE_REFUSED_BY_GIT": return l10n.t(P.projectBlockerGitRefused)
+        default: return nil
+        }
+    }
 
     /// The browser's heading for an open card: how it became the owner's, or what failed.
-    public static func webHeading(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
-        heading(row, now: now) ?? settledHeading(row)
+    public static func webHeading(_ row: ProjectOpenItemRow, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        heading(row, now: now, l10n: l10n) ?? settledHeading(row, l10n: l10n)
     }
 
     /// How the handling ended, then the coordinator's reason — the browser's `outcomeLine` and the
     /// settled half of its `ItemHandlingRows`.
     public static func outcomeRows(_ row: ProjectOpenItemRow,
-                                   main: String = RunSettings.defaultMainBranch) -> [FactRow] {
+                                   main: String = RunSettings.defaultMainBranch,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> [FactRow] {
         guard let outcome = row.outcome else { return [] }
+        let w = Words(l10n)
         let said: String
         if outcome.superseded {
-            said = "\(rerunOf(row, jobKind: nil, main: main)) failed again — a new item took its place"
+            said = l10n.t(P.projectOutcomeFailedAgain, ["rerun": .text(rerunOf(row, jobKind: nil, main: main, l10n: l10n))])
         } else if outcome.jobId == nil {
-            said = "closed by the coordinator, with its reason"
+            said = l10n.t(P.projectOutcomeClosed)
         } else {
-            said = row.promotionId != nil ? "the re-check of the merge into \(main) passed"
-                                          : "the rerun of the landing landed"
+            said = row.promotionId != nil
+                ? l10n.t(P.projectOutcomeMergePassed, ["branch": .text(main)])
+                : l10n.t(P.projectOutcomeLanded)
         }
-        var rows = [FactRow(label: outcome.superseded ? supersededTag : handledTag, value: said)]
-        if let note = outcome.note, !note.isEmpty { rows.append(FactRow(label: reasonLabel, value: note)) }
+        var rows = [FactRow(label: outcome.superseded ? w.supersededTag : w.handledTag, value: said)]
+        if let note = outcome.note, !note.isEmpty { rows.append(FactRow(label: w.reasonLabel, value: note)) }
         return rows
     }
 
     /// A settled card's footer — the browser's `settledLine`.
-    public static func settledLine(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
-        let when = row.outcome?.resolvedAt.flatMap { RelativeTime.ago($0, now: now) } ?? "unknown"
-        return row.outcome?.superseded == true ? "Superseded after the coordinator’s rerun · \(when)"
-                                               : "Handled by the coordinator · \(when)"
+    public static func settledLine(_ row: ProjectOpenItemRow, now: Date = Date(),
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let when = row.outcome?.resolvedAt.flatMap { RelativeTime.ago($0, now: now).map { l10n.agoWords($0) } }
+            ?? l10n.t(OrbitL10n.Common.unknown)
+        return l10n.t(row.outcome?.superseded == true ? P.projectSettledSuperseded : P.projectSettledHandled,
+                      ["ago": .text(when)])
     }
 
     /// Why "Chat about this" cannot be had — the browser's `CHAT_REFUSAL_LABEL`. Nil when it can.
-    public static func chatRefusal(_ row: ProjectOpenItemRow) -> String? {
+    public static func chatRefusal(_ row: ProjectOpenItemRow, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         switch row.chat?.refusal {
         case nil: return nil
-        case "NO_COORDINATOR":
-            return "This project has no coordinator conversation to chat in — open one from the project page"
-        case "SUPERSEDED": return "A newer item took this one’s place — chat about that one"
-        default: return "The coordinator conversation can’t take a message right now"
+        case "NO_COORDINATOR": return l10n.t(P.projectChatNoCoordinator)
+        case "SUPERSEDED": return l10n.t(P.projectChatSuperseded)
+        default: return l10n.t(P.projectChatUnavailable)
         }
     }
 
     // MARK: - Cancel task
 
     /// The question a Cancel task press asks first — the browser's `CANCEL_TASK_MODAL_*`.
-    public static let cancelTaskTitle = "Cancel this task?"
-    public static let cancelTaskOK = "Cancel task"
-    public static let cancelTaskBody =
-        "It is recorded as cancelled: no further run starts on it, and the failed-attempt notices it "
-        + "opened close with it. Its branch and history stay where they are."
-    public static let taskNotCancelled = "The task was not cancelled"
+    public static let cancelTaskTitle = en.cancelTaskTitle
+    public static let cancelTaskOK = en.cancelTaskOK
+    public static let cancelTaskBody = en.cancelTaskBody
+    public static let taskNotCancelled = en.taskNotCancelled
 
     /// The task this item is about, as the app's own `orbit-task:` door — what the `Open task
     /// session` press reaches when the attempt that opened the item has no session left. Nil when
@@ -1997,24 +2176,29 @@ public enum ExceptionCards {
     /// The heading of an item whose title is not it: a failing landing baseline's, and X-E5's
     /// silence — the browser's `leaseHeading`, verbatim. Nil for every other kind, which says what
     /// it is in its own title.
-    public static func heading(_ row: ProjectOpenItemRow, now: Date = Date()) -> String? {
-        if row.baseline != nil { return LandingCheckCopy.title(row.facts?.targetRef?.replacingOccurrences(of: "refs/heads/", with: "") ?? "the project branch") }
+    public static func heading(_ row: ProjectOpenItemRow, now: Date = Date(),
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        let w = Words(l10n)
+        if row.baseline != nil {
+            return LandingCheckCopy.Words(l10n).title(
+                row.facts?.targetRef?.replacingOccurrences(of: "refs/heads/", with: "")
+                    ?? l10n.t(P.landingFixTheProjectBranch))
+        }
         // §4.6 X-E5 (revision 23): the item is escalated at birth, and its heading is the
         // fact it is about — how long the claim has been silent, counted from the last report the
         // runner made and the moment the clock opened the item (owner 2026-10-19, board v4 06).
         if row.kind == .landingLeaseExpired {
-            guard let silent = leaseSilentMinutes(row) else {
-                return "Now yours — no report from the runner"
-            }
-            return "Now yours — no report from the runner for \(silent)m"
+            guard let silent = leaseSilentMinutes(row) else { return w.noReportHeading }
+            return l10n.t(P.projectYoursNoReportFor, ["count": .text(String(silent))])
         }
         return nil
     }
 
     /// The card's first line: its own heading, or — for an item that has none — its title,
     /// which is what the browser's plain `OpenItemCard` puts in the heading slot. One line either way, so the card never opens with a blank.
-    public static func headingLine(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
-        heading(row, now: now) ?? row.title
+    public static func headingLine(_ row: ProjectOpenItemRow, now: Date = Date(),
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        heading(row, now: now, l10n: l10n) ?? row.title
     }
 
     /// What the item is, under the heading the browser draws it above, for the kinds whose heading is
@@ -2028,22 +2212,23 @@ public enum ExceptionCards {
     /// status. The two fallbacks are the browser's own chain: an item whose payload predates the
     /// field still has its `detailLine` (the fact that opened it), and one with neither gets the
     /// standing sentence rather than a blank line.
-    public static let requiredActionFallback = "Review what needs to happen next."
+    public static let requiredActionFallback = en.requiredActionFallback
 
-    public static func requiredAction(_ row: ProjectOpenItemRow) -> String {
+    public static func requiredAction(_ row: ProjectOpenItemRow,
+                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         if let said = row.requiredAction { return said }
-        return row.detailLine.isEmpty ? requiredActionFallback : row.detailLine
+        return row.detailLine.isEmpty ? Words(l10n).requiredActionFallback : row.detailLine
     }
 
     // MARK: - a live repair task (board card-ui-polish ①)
 
     /// The tag an item wears while a repair task filed for it is still live — the browser's
     /// `FIXING_TAG`, in the same tone the Handling tag has.
-    public static let fixingTag = "Fixing"
+    public static let fixingTag = en.fixingTag
     /// The one line that replaces the server's sentence and the handled-by sentences: the task and
     /// where its title goes, with nothing for the reader to do under it.
-    public static let beingFixedIn = "Being fixed in"
-    public static let fixingNothingForYou = "In progress · nothing for you to do unless it fails."
+    public static let beingFixedIn = en.beingFixedIn
+    public static let fixingNothingForYou = en.fixingNothingForYou
 
     /// The repair tasks still working on an item: any whose state is not DONE or CANCELLED — the
     /// server's own test (`openItemRequiredAction`'s `hasLiveFix`), so the card and the sentence it
@@ -2065,9 +2250,10 @@ public enum ExceptionCards {
     /// What the card says about the tasks filed as this item's fixes (§4.7): one sentence per task,
     /// so a reader knows somebody is already on it before weighing a press. Nil when none is
     /// linked — the browser draws the line only where there is one to draw.
-    public static func handledByLine(_ row: ProjectOpenItemRow) -> String? {
+    public static func handledByLine(_ row: ProjectOpenItemRow,
+                                     l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let tasks = row.handledBy, !tasks.isEmpty else { return nil }
-        return tasks.map { "The coordinator is fixing this in \($0.title)." }
+        return tasks.map { l10n.t(P.projectCoordinatorFixing, ["title": .text($0.title)]) }
             .joined(separator: " · ")
     }
 
@@ -2081,15 +2267,18 @@ public enum ExceptionCards {
     }
 
     /// How long it has been waiting: `2h 10m`, in the browser's `formatSpan` words.
-    public static func waited(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
-        guard let since = RelativeTime.parse(row.waitingSince) else { return "a while" }
-        return RelativeTime.span(now.timeIntervalSince(since))
+    public static func waited(_ row: ProjectOpenItemRow, now: Date = Date(),
+                              l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        guard let since = RelativeTime.parse(row.waitingSince) else { return Words(l10n).aWhile }
+        return l10n.spanWords(RelativeTime.span(now.timeIntervalSince(since)))
     }
 
     /// §7.5's footer: who owes an answer, and for how long. The owner arm of the browser's
     /// `ownerLine` — the coordinator arm belongs to the rows this client does not draw.
-    public static func ownerLine(_ row: ProjectOpenItemRow, now: Date = Date()) -> String {
-        "\(ownerPrefix) · waiting \(waited(row, now: now))"
+    public static func ownerLine(_ row: ProjectOpenItemRow, now: Date = Date(),
+                                 l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let waiting = l10n.t(P.projectWaited, ["span": .text(waited(row, now: now, l10n: l10n))])
+        return l10n.t(P.projectOwnerYou, ["waited": .text(waiting)])
     }
 
     /// What the next send carries ahead of the typed sentence: the item as it stands.

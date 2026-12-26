@@ -28,20 +28,35 @@ public enum SharedPoolPage {
 
     /// What stopped the keys that cannot run, when none of them can: the month's caps, or OpenAI's own
     /// out-of-budget mark (web's `PoolGauge` chooses between the same two).
-    public static let allAtCapWords = "All at cap"
-    public static let allOutOfBudgetWords = "All out of budget"
-    public static let noKeys = "No keys yet — no session can start on this pool until one is added."
-    public static let you = "you"
-    public static let nextChip = "NEXT"
-    public static let replaceKey = "Replace key"
-    public static let disableKey = "Disable"
-    public static let enableKey = "Enable"
-    public static let remove = "Remove"
-    /// What removing a key does, asked before it is done.
-    public static let removeKeyNote = "It is deleted from the Orbit server, and no session runs on it again."
+    public static func allAtCapWords(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAllAtCap) }
+    public static func allOutOfBudgetWords(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAllOutOfBudget) }
+    public static func noKeys(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolNoKeysYet) }
+    public static func you(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolYou) }
+    public static func nextChip(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolChipNext) }
+    public static func replaceKey(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolReplaceKey) }
+    public static func disableKey(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolDisable) }
+    public static func enableKey(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolEnable) }
+    public static func remove(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolRemove) }
+    public static func removeKeyNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolRemoveKeyNote) }
 
-    public static func removeKeyTitle(_ key: SharedPoolKey) -> String { "Remove \(key.label)?" }
-    public static func removedKey(_ key: SharedPoolKey) -> String { "\(key.label) is out of the pool" }
+    public static let allAtCapWords = allAtCapWords(OrbitL10n(.en))
+    public static let allOutOfBudgetWords = allOutOfBudgetWords(OrbitL10n(.en))
+    public static let noKeys = noKeys(OrbitL10n(.en))
+    public static let you = you(OrbitL10n(.en))
+    public static let nextChip = nextChip(OrbitL10n(.en))
+    public static let replaceKey = replaceKey(OrbitL10n(.en))
+    public static let disableKey = disableKey(OrbitL10n(.en))
+    public static let enableKey = enableKey(OrbitL10n(.en))
+    public static let remove = remove(OrbitL10n(.en))
+    /// What removing a key does, asked before it is done.
+    public static let removeKeyNote = removeKeyNote(OrbitL10n(.en))
+
+    public static func removeKeyTitle(_ key: SharedPoolKey, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolRemoveKeyTitle, ["label": .text(key.label)])
+    }
+    public static func removedKey(_ key: SharedPoolKey, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolRemovedKeyToast, ["label": .text(key.label)])
+    }
 
     /// "Wikova · sk-…AB12": whose key it is, and all anyone is shown of it.
     public static func keyLine(_ key: SharedPoolKey) -> String {
@@ -65,31 +80,33 @@ public enum SharedPoolPage {
 
     /// A key's status tag (web's `memberStatus` for a key): a capped key comes back on the first of the
     /// next month, and one OpenAI put out of budget at its own mark — both said as a date.
-    public static func status(_ key: SharedPoolKey, in pool: SharedPool) -> PoolStatus {
+    public static func status(_ key: SharedPoolKey, in pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> PoolStatus {
         switch keyState(key) {
-        case .invalid: return PoolStatus(label: "Invalid", tone: .danger)
-        case .disabled: return PoolStatus(label: "Disabled", tone: .neutral)
+        case .invalid: return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusInvalid), tone: .danger)
+        case .disabled: return PoolStatus(label: l10n.t(OrbitL10n.Settings.providersDisabled), tone: .neutral)
         case .spent:
             if let until = key.spentUntil {
-                guard let date = capReset(until) else { return PoolStatus(label: "Out of budget", tone: .warning) }
-                return PoolStatus(label: "Out of budget · resets \(date)", tone: .warning)
+                guard let date = capReset(until, l10n: l10n) else {
+                    return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusOutOfBudget), tone: .warning)
+                }
+                return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusOutOfBudgetResets, ["when": .text(date)]), tone: .warning)
             }
-            guard let end = pool.window?.end, let date = capReset(end) else {
-                return PoolStatus(label: "At cap", tone: .warning)
+            guard let end = pool.window?.end, let date = capReset(end, l10n: l10n) else {
+                return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusAtCap), tone: .warning)
             }
-            return PoolStatus(label: "At cap · resets \(date)", tone: .warning)
-        case .running: return PoolStatus(label: "Running now", tone: .brand)
-        case .available: return PoolStatus(label: "Available", tone: .success)
+            return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusAtCapResets, ["when": .text(date)]), tone: .warning)
+        case .running: return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusRunningNow), tone: .brand)
+        case .available: return PoolStatus(label: l10n.t(OrbitL10n.Settings.poolStatusAvailable), tone: .success)
         }
     }
 
     /// Why an invalid key is out, and who can put it back: a line of the row's own, since it runs
     /// longer than a status has room for.
-    public static func invalidReason(_ key: SharedPoolKey, in pool: SharedPool) -> String? {
+    public static func invalidReason(_ key: SharedPoolKey, in pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard key.state == .invalid else { return nil }
         return canReplace(key, in: pool)
-            ? "Rejected by OpenAI — replace it with a working key to put it back in the pool."
-            : "Rejected by OpenAI — only \(key.contributor.name) or the pool’s admins can replace it."
+            ? l10n.t(OrbitL10n.Settings.poolKeyRejectedReplace)
+            : l10n.t(OrbitL10n.Settings.poolKeyRejectedAdmins, ["name": .text(key.contributor.name)])
     }
 
     /// The others have spent the cap its contributor set this month — which stops everyone's sessions on
@@ -115,10 +132,10 @@ public enum SharedPoolPage {
 
     /// "$12.40 of $50": what the others spent on the key this month, against the cap its contributor
     /// set. A key with no cap shows the spend alone.
-    public static func money(_ key: SharedPoolKey) -> String {
+    public static func money(_ key: SharedPoolKey, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let spent = String(format: "$%.2f", key.usage.othersCostUsd ?? 0)
         guard let cap = key.shareCap else { return spent }
-        return "\(spent) of $\(cap)"
+        return l10n.t(OrbitL10n.Settings.poolSpentOfCap, ["spent": .text(spent), "cap": .text(String(cap))])
     }
 
     /// The key's gauge, 0…100: how much of its cap the others have spent. Nil for a key with no cap.
@@ -131,21 +148,35 @@ public enum SharedPoolPage {
 
     // MARK: people
 
-    public static let adminChip = "ADMIN"
-    public static let makeAdmin = "Make admin"
-    public static let makeMember = "Make member"
-    public static let removeFromPool = "Remove from pool"
-    public static let removePersonNote = "Their keys leave with them."
+    public static func adminChip(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolChipAdmin) }
+    public static func makeAdmin(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolMakeAdmin) }
+    public static func makeMember(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolMakeMember) }
+    public static func removeFromPool(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolRemoveFromPool) }
+    public static func removePersonNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolRemovePersonNote) }
 
-    public static func removePersonTitle(_ person: SharedPoolPerson, in pool: SharedPool) -> String {
-        "Remove \(person.name) from \(pool.label)?"
+    public static let adminChip = adminChip(OrbitL10n(.en))
+    public static let makeAdmin = makeAdmin(OrbitL10n(.en))
+    public static let makeMember = makeMember(OrbitL10n(.en))
+    public static let removeFromPool = removeFromPool(OrbitL10n(.en))
+    public static let removePersonNote = removePersonNote(OrbitL10n(.en))
+
+    public static func removePersonTitle(_ person: SharedPoolPerson, in pool: SharedPool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolRemovePersonTitle, ["name": .text(person.name), "pool": .text(pool.label)])
     }
 
     /// "2 keys · 23 sessions" / "No key · 6 sessions": what a person put in, and how much they ran on
     /// the pool this month — what anybody but its owner reads under each name. Having no key is no bar to
     /// running on it.
     public static func personLine(_ person: SharedPoolPerson) -> String {
-        "\(person.keys == 0 ? "No key" : plural(person.keys, "key")) · \(plural(person.sessions, "session"))"
+        personLine(person, l10n: OrbitL10n(.en))
+    }
+
+    public static func personLine(_ person: SharedPoolPerson, l10n: OrbitL10n) -> String {
+        let keys = person.keys == 0
+            ? l10n.t(OrbitL10n.Settings.poolNoKey)
+            : l10n.t(OrbitL10n.Settings.poolCountKeys, ["count": .number(person.keys)])
+        let sessions = l10n.t(OrbitL10n.Settings.poolCountSessions, ["count": .number(person.sessions)])
+        return "\(keys) · \(sessions)"
     }
 
     /// A person's share of what the pool ran this month, 0…100. Nothing run yet reads 0 for everyone.
@@ -238,13 +269,9 @@ public enum SharedPoolPage {
 
     /// When a cap starts again, as a date (web's `formatCapReset`): always the first of a month, in UTC,
     /// which a weekday would not say. Nil for an unreadable time.
-    public static func capReset(_ iso: String) -> String? {
+    public static func capReset(_ iso: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let at = RelativeTime.parse(iso) else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = "MMM d"
-        return formatter.string(from: at)
+        return l10n.formatDate(at, template: "MMMd", timeZone: TimeZone(identifier: "UTC")!)
     }
 
     static func plural(_ n: Int, _ one: String, _ many: String? = nil) -> String {
