@@ -582,7 +582,7 @@ pictures from before (`bgj_4c58680919f2`) and on all 20 of the "before" run belo
 - **The guest's log is lost:** the test deleted the VM as it ended. The one thing read from the guest after the failure is CoreGraphics' answer, display 1 online and not asleep.
 - **Whether a second screenshot would have worked is not known.** None was tried.
 
-The cause is not known, and no retry was added.
+The cause is not known, and no retry was added. Later the same day it was found that such a guest has no main display, and the channel [now takes the picture anyway](#a-screenshot-without-a-main-display-fixed-in-the-channel-2026-12-26).
 
 **Disk.** Free space on the Mac fell to 14.4 GiB for about a minute, under the floor of 15, when another session's Xcode build ran beside the loop that looked for the `screencapture` failure (`bgj_c1c5dcbf63b3`). The lab's guard stopped the VM. Longer runs now wait for 18 GiB first.
 
@@ -706,7 +706,7 @@ The channel runs on 10.66.0.5 for production, with image `186d4f63`, one slot, 4
 In the last one, M9b's matrix reached 0 of 31 private targets, and all three public sites answered 200.
 
 **`screencapture` failed in 5 of those 20**, the failure left open above, now with a state to it: `CGMainDisplayID()` is 0 while display 1 is online, active and awake. `screencapture` without `-D` takes the main display. It does not heal by itself, and one `reset` cleared it in the guest that was kept (`bgj_18cdd1d25d3a`).
-Load is not needed. `screencapture -D 1` works when Tart's agent starts it, as it starts `ctl`, so the agent can be fixed that way in a next image. As a sandbox command `screencapture` never works, with or without `-D 1`, in good guests too.
+Load is not needed. `screencapture -D 1` works when Tart's agent starts it, as it starts `ctl`; [the channel does that now](#a-screenshot-without-a-main-display-fixed-in-the-channel-2026-12-26). As a sandbox command `screencapture` never works, with or without `-D 1`, in good guests too.
 
 **The first production sandbox** (`7gc5sGjCE3RUE67uqSr4N0`) was running 9.2 s after it was asked for. **Its checkout was not copied in:** the runner of the session (v0.2.4-beta.30) lacks `6a53f91a6d`, the fix for the Spotlight marker that M9a found. Seeding needs runner 0.2.4-beta.32 or later. The files of the
 session's sparse checkout were then copied in by hand with `orbit sandbox cp`, and `swift test` of OrbitKit ran through `bg_run {sandbox}` (`bgj_00626fdc408e`): 7,313 tests, 5 skipped, 0 failures, exit 0; build 91 s, tests 62 s.
@@ -725,7 +725,7 @@ Tart's guest agent, which run at priority 20. The build runs under `orbit-mac-ag
 - **The guest did not freeze.** A 50 ms ticker in it was late by at most 1.05 s, and it always came back by itself. The loss itself was not reproduced: the nearest was 9.9 s and then 7.6 s in a row.
 - **Not Spotlight, not the host.** Indexing is off on the guest's volume, and it made no difference whether the marker file was kept. The Mac's memory pressure stayed normal. The longest silences came with the guest's memory at its lowest, so a shortage may add to them.
 - **`nice` changes nothing here.** The priority stays at 31.
-- **What changed:** the channel now gives a guest up after 60 s without an answer (`a6f4a4e25e`; [what it means](sandbox-operations.md#productions-mac-and-its-limits)). `ProcessType` `Interactive` for Tart's agent too should remove the cause. It needs a new image and has not been tried.
+- **What changed:** the channel now gives a guest up after 60 s without an answer (`a6f4a4e25e`; [what it means](sandbox-operations.md#productions-mac-and-its-limits)). `ProcessType` `Interactive` for Tart's agent too should remove the cause. `guest-setup.sh` sets it since `c5cf0478ec`, for the next image. It is not in the published one, and has not been tried.
 - **Do not run a VM made from production's clean state in the lab while the canary restores it.** macOS refused the second restore (`VZErrorDomain Code=12`), and macOS creates were refused for a minute.
 
 The new limit in production: four `swift test` runs, one of them beside 64 busy processes, passed with 7,314 tests, 5 skipped, 0 failures, and no guest was lost (`bgj_cbcd9bd4bb8c`, `bgj_c7bc19803d2f`; slowest `status` 2.9 s, longest silence 6.6 s, so the old rule would have kept them too).
@@ -734,6 +734,32 @@ The files of these runs were copied in with `orbit sandbox cp`.
 
 **`swift test` on a seeded checkout passed in production** with that limit (`bgj_c4aa2922b9de`, sandbox `1VofohAsmcoOdqn8ssc9M7`): 7,314 tests, 5 skipped, 0 failures, exit 0, in 2 min 38 s for the whole job. A session on a runner of 0.2.4-beta.32 seeded its checkout of main
 `2e64909687`, 42 s after the sandbox was ready at the latest. The seeded tree was exactly main's without the paths that `.orbit/checkout-exclude` leaves out (`bgj_66a1a63b854a`). Two attempts before it failed because their sessions' checkouts came from an old commit, with old code and an old exclude list.
+
+### A screenshot without a main display, fixed in the channel (2026-12-26)
+
+**A guest that has no main display now gives a screenshot,** with the published image `186d4f63`. The driver asks the guest for its main display first. If there is none, it takes the picture itself, through `tart exec`, with `screencapture -D 1`
+(`screenshotScript` in `src/vm-init/internal/macvm/tart.go`). In every other guest the image's agent takes it, as before.
+
+- **`-D` takes a position, not a display's ID.** 1 is the first active display. With one display, `-D 2` answers `Only 1 display, the only valid value is 1` (tried in a guest without a main display). So `-D 1` is right whatever ID the display has.
+- **The wait is the same:** until the Dock's windows have the active display's size, and until 20 s after the restore at most. Then the picture is taken anyway, with the note that it may be incomplete.
+- **Other failures still reach the channel's client with their text.** `orbit sandbox screenshot` does not pass it on: it prints only `Android operation failed` (`src/runner-go/sandbox_device.go`). That was so before, and is not changed.
+
+**100 creates in a row through production, each with a screenshot as it was running: 100 of 100 gave a whole desktop, none with the note** (`bgj_939a596e472e`, channel `c5cf0478ec`, load 2 to 7, at least 26 GiB free). The times include Orbit's CLI, apiserver and channel.
+
+| | Guests | First screenshot, least / median / most |
+| --- | --- | --- |
+| Fixed channel, with a main display | 98 | 1.3 / 1.7 / 6.4 s, all good |
+| Fixed channel, **without one** (creates 47 and 50) | 2 | 3.4 and 6.7 s, both good |
+| Old channel, with a main display (`bgj_18f0c842beed`) | 13 | 1.1 / 1.6 / 4.2 s, all good |
+| Old channel, without one (create 14) | 1 | **failed after 18.0 s** |
+
+In that last guest the new script was run by hand before the channel was replaced: three pictures, all good, in 2.1, 0.9 and 0.4 s, where the agent's own way still failed.
+
+- **The state was much rarer than in the morning:** 3 of 126 creates (the first 12 of them had only their display read, `bgj_9cf97dec83b2`), against 5 of 20. The clean state, the image and the Mac were the same. Why is not known, nor why the main display goes missing at all.
+- **Not seen: the 20 s limit in such a guest.** Both times the desktop was whole well before it. The limit and its note are covered by unit tests only.
+- **The Local Network prompt is back in some guests:** it is in 6 of the 100 pictures (creates 4, 22, 27, 34, 36, 45), and in pictures from the old channel too. The 20 creates that proved this image had none. It covers part of the desktop and is not looked into here.
+
+**For the next image, unproven until a bake:** `orbit-mac-agent` itself passes `-D 1` and measures the first active display in its wait. Once an image with it is in production, the driver's script can go.
 
 ## 6. Decisions for the owner
 

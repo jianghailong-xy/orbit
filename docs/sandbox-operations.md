@@ -933,10 +933,12 @@ in `~/orbit-macvm/prod` of the user `long`, and answers 10.66.0.4 alone. What th
   of the disk, and a running one ends with `DISK_FULL`. A loaded run needs a few GiB for its clone and for swap, so keep 18 GiB free.
 - **A busy Mac is slow, and its creates may fail.** Other sessions build on it. The creates that failed on 2026-12-26 failed because
   the channel's network check gave up too early ([research](macos-sandbox-research.md#m10-results-production-on-the-owners-mac-2026-12-26-one-vm)), not because of the load, but a create under a load average of several hundred has not been proven since.
-- **About one sandbox in four cannot give a screenshot** (5 of 20 creates in a row on a calm Mac). `orbit sandbox screenshot` then fails with
-  `could not create image from display`, and goes on failing: the guest has lost its main display. Commands are not affected.
-  `orbit sandbox reset` cleared it in the one sandbox where it was tried, and discards the checkout and what was installed. Running `screencapture` as a sandbox command is no way
-  out, since macOS allows it only to what Tart's agent starts. The fix needs a new guest image.
+- **Some sandboxes have no main display, and their first screenshot can take longer.** Until 2026-12-26 a screenshot failed for good in such a guest. The channel (`c5cf0478ec` or later) now
+  captures its active display: 100 of 100 creates in a row gave a whole desktop, the 2 without a main display after 3.4 and 6.7 s ([research](macos-sandbox-research.md#a-screenshot-without-a-main-display-fixed-in-the-channel-2026-12-26)).
+  As in any new sandbox, the first screenshot waits for the desktop until 20 s after the restore at most, and says so if it may be incomplete. Programs in the guest that ask macOS for its main display still find none;
+  `orbit sandbox reset` cleared that in the one sandbox where it was tried, and discards the checkout and what was installed. Running `screencapture` as a sandbox command does not work in any guest, since macOS allows it
+  only to what Tart's agent starts.
+- **Two changes wait for the next guest image** and are unproven until it is baked: the guest agent captures the active display itself, and Tart's guest agent runs as `Interactive`, so that a heavy build does not starve the heartbeats.
 - **A guest that has really hung holds the slot for up to 65 s,** and its teardown comes on top. The channel asks the guest agent for its status one call at a time, each
   with 20 s to answer, and gives the guest up at the first 5 s beat after 60 s without an answer. The sandbox is then `LOST` with `AGENT_OFFLINE`. The limit is that long because a
   heavy build can keep a healthy guest from answering for 10 s and more. A VM that ends is noticed at once, and a disk at its floor within 5 s. The channel's log names every silence of more than
@@ -947,7 +949,8 @@ in `~/orbit-macvm/prod` of the user `long`, and answers 10.66.0.4 alone. What th
   that commit's code, and its `.orbit/checkout-exclude` too: files that a newer list keeps are missing in it. Start from a current commit before you seed.
 
 The Mac's state is in its channel's log, `~/orbit-macvm/prod/channel.log`. Each `ready` line there says how long a create took and how long
-it waited for the guest's network (`networkTries`, `networkMs`).
+it waited for the guest's network (`networkTries`, `networkMs`). In `~/orbit-macvm/prod/bin` each channel binary is kept under its commit beside `orbit-mac-channel`, the one that
+runs. To go back, copy the older one over it while no sandbox runs, and restart the LaunchAgent: `launchctl kickstart -k gui/$(id -u)/org.orbit.mac-channel`.
 
 **Moving to a dedicated Mac.** Set it up as [plan §9 M2](macos-sandbox-plan.md#9-decisions-for-the-owner) says and install a channel with an
 `instanceId` of its own ([README](../deploy/managed-runner/mac-channel/README.md)). Bake the image there. Then add it to `hosts` and recreate the
