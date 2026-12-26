@@ -943,6 +943,8 @@ in `~/orbit-macvm/prod` of the user `long`, and answers 10.66.0.4 alone. What th
   15 s that ended with an answer (`of silence`).
 - **`--seed checkout` needs runner 0.2.4-beta.32 or later** on the session's own machine (the fix is `6a53f91a6d`). With an older one the sandbox runs without the checkout and says `/Users/orbit/work is not empty`,
   because of a file that the image has there. There, remove `/Users/orbit/work/.metadata_never_index` and copy the files in with `orbit sandbox cp`.
+  From 0.2.4-beta.32 it is proven ([run](macos-sandbox-research.md#m10-results-production-on-the-owners-mac-2026-12-26-one-vm)). The seed is the session's own checkout, so one made from an old commit brings
+  that commit's code, and its `.orbit/checkout-exclude` too: files that a newer list keeps are missing in it. Start from a current commit before you seed.
 
 The Mac's state is in its channel's log, `~/orbit-macvm/prod/channel.log`. Each `ready` line there says how long a create took and how long
 it waited for the guest's network (`networkTries`, `networkMs`).

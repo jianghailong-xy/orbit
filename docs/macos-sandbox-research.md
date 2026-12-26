@@ -730,7 +730,10 @@ Tart's guest agent, which run at priority 20. The build runs under `orbit-mac-ag
 
 The new limit in production: four `swift test` runs, one of them beside 64 busy processes, passed with 7,314 tests, 5 skipped, 0 failures, and no guest was lost (`bgj_cbcd9bd4bb8c`, `bgj_c7bc19803d2f`; slowest `status` 2.9 s, longest silence 6.6 s, so the old rule would have kept them too).
 With the guest agent suspended for 30 s the guest was silent for 32.9 s and was kept. With it suspended for good the guest was given up after 65 s, and the slot was free 2 s later (`bgj_7d85be3fa7c2`).
-The files were copied in with `orbit sandbox cp`, not seeded by a runner.
+The files of these runs were copied in with `orbit sandbox cp`.
+
+**`swift test` on a seeded checkout passed in production** with that limit (`bgj_c4aa2922b9de`, sandbox `1VofohAsmcoOdqn8ssc9M7`): 7,314 tests, 5 skipped, 0 failures, exit 0, in 2 min 38 s for the whole job. A session on a runner of 0.2.4-beta.32 seeded its checkout of main
+`2e64909687`, 42 s after the sandbox was ready at the latest. The seeded tree was exactly main's without the paths that `.orbit/checkout-exclude` leaves out (`bgj_66a1a63b854a`). Two attempts before it failed because their sessions' checkouts came from an old commit, with old code and an old exclude list.
 
 ## 6. Decisions for the owner
 
