@@ -473,7 +473,7 @@ The dialog in every inspected comparison and timeline frame is macOS's Local Net
 
 One same-VM timeline (`bgj_1535b10a6018`) measured black-wallpaper frames at 2.071, 2.445 and 2.931 seconds after create; at 4.203 seconds the wallpaper was still black and the Dock was no longer drawn; at 8.919 seconds the full wallpaper and Dock were present. Thus a screenshot in roughly the first nine seconds after create can be incomplete. This is one timeline, not an upper bound. It is separate from the original exit-1 failure; the next section has its cause and what was done about it.
 
-Since no screenshot failed, there was no evidence for a display-sleep, agent or create-order change. No retry or wake workaround was added; the original cause remains unknown. Commit `597f789296` does fix its missing diagnostic: the agent's error now contains `screencapture`'s own stderr, and the host preserves the guest's stderr tail. `TestScreenshotReportsCaptureError` and `TestTartExec` show that text reaching the client (`bgj_b2dae8e65509`).
+Since no screenshot failed, there was no evidence for a display-sleep, agent or create-order change. No retry or wake workaround was added. The failure has been reproduced once since, in create 11 of `bgj_57b43118ada0`; the next section has that record, and the cause is still unknown. Commit `597f789296` does fix its missing diagnostic: the agent's error now contains `screencapture`'s own stderr, and the host preserves the guest's stderr tail. `TestScreenshotReportsCaptureError` and `TestTartExec` show that text reaching the client (`bgj_b2dae8e65509`).
 
 **The new image is `10.66.0.3:30500/orbit/macos26-dev@sha256:d71f39b8538208d59ff215d7b2c4048df41daf86506f8899bbd81a98b5dc05fe`** (tag `58fae485b0`). Its agent reports version `58fae485b0`, which includes the screenshot diagnostic and the ctl stdin/exit-record fix. The image has 96 layers and 22.95 GiB of compressed content, of which 5.81 GiB was new relative to tag `0008e8436c`; all 95 VM parts match the published digest (`bgj_cb4a548a8ce5`). `guest-check.sh`, `TestLabCreates`, and all `TestLabExecEnds` cases passed, including 50 of 50 commands leaving 4 MiB unread and returning code 7 (`bgj_baea5669d22b`, `bgj_bd98ff817101`). One first clone check passed the guest assertions but `tart ip --resolver agent` returned `RPC timed out`; the second, standalone check passed in full.
 
@@ -537,10 +537,12 @@ timeout. The filter now answers ARP for that one address and refuses it like the
 | --- | --- |
 | M9b's 31 private endpoints: the Mac's own addresses, the LAN, the mesh, 172.16.0.0/12, 100.64.0.0/10 and 169.254.169.254 | **0 connected.** The filter's log names all 31 with the range that refused them; in M9b's run it did not have 169.254.169.254 |
 | UDP to 169.254.169.254, ports 53 and 123 | Refused, and both are in the filter's log |
-| Another address of that range, 169.254.10.10, TCP 80 and UDP 53 | No connection: a timeout and `EHOSTUNREACH`. **The filter's log does not have it.** The filter answers ARP for 169.254.169.254 alone, so nothing answers for any other, and the guest gives up by itself |
+| Another address of each local range, on TCP and UDP: 169.254.10.10 and 192.168.64.10 (`bgj_0265c0fc3eff`, below) | No connection: timeouts, `EHOSTUNREACH` and `EHOSTDOWN`. **The filter's log does not have them.** The filter answers ARP for 169.254.169.254 and the gateway alone, so nothing answers for any other, and the guest gives up by itself |
 | Three public HTTPS sites | 200 from all three |
 | The readiness canary, before it | Passed by itself: 18 endpoints blocked, public DNS and HTTPS work |
 | The same matrix on the Mac itself (control) | 15 of the 31 connect |
+
+192.168.64.10 was added in a second run of the whole matrix, with the filter built from `4b75dbaa9f` too, but through the driver (`Host.Create` and `Host.Exec`) and not through `bg_run`. It gave the same result: 0 of 31, all 31 in the filter's log, and 200 from the three sites.
 
 No address or route of the guest changed. It has 192.168.64.2 and a default route to 192.168.64.1, and 169.254.0.0/16 was on its link in M9b's run too (`bgj_037bd70e3f8c`). The one difference is a neighbour entry: 169.254.169.254 now has the filter's hardware address, where it had none.
 
