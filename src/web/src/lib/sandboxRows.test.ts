@@ -162,14 +162,15 @@ describe('the bill\'s words', () => {
 });
 
 describe('All sandboxes\' order and failures', () => {
-  it('puts running ones first, then stopped and cancelled, then failed, deleted last, keeping the list\'s order within each', () => {
+  it('puts running ones first, then every ended one, keeping the list\'s order within each', () => {
     const ordered = captured.sandboxes
       .map((row, index) => ({ row, index }))
       .sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index)
       .map(({ row }) => row.state);
-    expect(ordered).toEqual(['RUNNING', 'RUNNING', 'CANCELLED', 'STOPPED', 'FAILED', 'PURGED']);
+    expect(ordered).toEqual(['RUNNING', 'RUNNING', 'CANCELLED', 'FAILED', 'STOPPED', 'PURGED']);
     expect(groupRank({ state: 'CANCELLED' })).toBe(groupRank({ state: 'STOPPED' }));
-    expect(groupRank({ state: 'CANCELLED' })).toBeLessThan(groupRank({ state: 'FAILED' }));
+    expect(groupRank({ state: 'CANCELLED' })).toBe(groupRank({ state: 'FAILED' }));
+    expect(groupRank({ state: 'CANCELLED' })).toBe(groupRank({ state: 'PURGED' }));
     expect(groupRank({ state: 'STOPPING' })).toBe(groupRank({ state: 'RUNNING' }));
     expect(groupRank({ state: 'WAKING' })).toBe(groupRank({ state: 'RUNNING' }));
     const panelOrder = orderSandboxes(captured.sandboxes).map((row) => row.state);
