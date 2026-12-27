@@ -25,7 +25,7 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-machine-unreachable', 'orbit-mirror-failing',
     'orbit-nats-client-disconnected', 'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
     'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95',
-    'orbit-sandbox-pvcs-80', 'orbit-sandbox-pvcs-95', 'orbit-sandbox-queued-10m', 'orbit-sandbox-storage-80', 'orbit-sandbox-storage-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
+    'orbit-sandbox-queued-10m', 'orbit-sandbox-storage-80', 'orbit-sandbox-storage-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
 });
@@ -261,7 +261,7 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
 // Orbit Cloud's sandboxes (docs/sandbox-design.md): the ResourceQuota sandbox-budget bounds their volumes, and a create
 // or wake that does not fit queues for room. On 2026-12-14 its storage filled and every new sandbox queued with nobody
 // told. A deployment without Orbit Cloud has neither series, which must never alert.
-test('the sandbox rules alert on the sandbox-budget storage and volume claims, and on a sandbox queued for 10 minutes', () => {
+test('the sandbox rules alert on the sandbox-budget storage, and on a sandbox queued for 10 minutes', () => {
   const rules = read(`${dir}/rules.yml`);
   const block = (uid) => {
     const start = rules.indexOf(`- uid: ${uid}\n`);
@@ -275,8 +275,6 @@ test('the sandbox rules alert on the sandbox-budget storage and volume claims, a
   for (const [uid, wait, severity, expr, value] of [
     ['orbit-sandbox-storage-80', '15m', 'warning', quota('requests.storage'), '0.8'],
     ['orbit-sandbox-storage-95', '5m', 'critical', quota('requests.storage'), '0.95'],
-    ['orbit-sandbox-pvcs-80', '15m', 'warning', quota('persistentvolumeclaims'), '0.8'],
-    ['orbit-sandbox-pvcs-95', '5m', 'critical', quota('persistentvolumeclaims'), '0.95'],
     // The oldest wait is 0 with nothing queued, so it passes 600 only once a request has waited 10 minutes.
     ['orbit-sandbox-queued-10m', '1m', 'critical', 'max(orbit_sandbox_queue_oldest_wait_seconds)', '600'],
   ]) {

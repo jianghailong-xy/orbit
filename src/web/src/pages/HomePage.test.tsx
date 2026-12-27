@@ -51,6 +51,32 @@ function renderHome() {
   });
 }
 
+describe('homepage pricing', () => {
+  it('shows RMB throughout the live and prerendered orbitd.work pricing section', () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/'));
+    renderHome();
+    const { bodyHtml, headHtml } = renderHomeDocument('1.0.0', 'CNY');
+    const doc = new DOMParser().parseFromString(bodyHtml, 'text/html');
+    expect(headHtml).toContain('"priceCurrency":"CNY"');
+    for (const page of [container, doc]) {
+      const pricing = page.querySelector('#pricing')!.textContent!;
+      expect(pricing).not.toContain('$');
+      expect(pricing).not.toContain('estimates');
+      expect(pricing).toContain('Own logins · ¥0 markup');
+      expect(pricing).toContain('Try Pro for ¥1');
+      expect(pricing).toContain('renews at ¥99 / month');
+      expect(pricing).toContain('¥149/ seat / month');
+      expect(pricing).toContain('¥0.2 per core-hour');
+    }
+  });
+
+  it('keeps USD on unrelated hosts', () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work.example/'));
+    renderHome();
+    expect(container.querySelector('#pricing')!.textContent).toContain('Try Pro for $1');
+  });
+});
+
 describe('HomePage hero interactive demo', () => {
   it('lets visitors pick a decision option, submit it, and reset the project scene', () => {
     renderHome();

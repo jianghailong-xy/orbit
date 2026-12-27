@@ -69,6 +69,7 @@ Each request goes to the object that answers its question; when two fit, the sma
 | R1.13 | Which agent should run this, or change an agent's defaults | agent | `agent_list`, `agent_create`, `agent_update` |
 | R1.14 | Answer, explain, or edit code | none | nothing to record |
 | R1.15 | Change a runner's capacity (its Max Concurrent) | owner_request | `runner_list`, `request_owner_action` |
+| R1.16 | Preview a sandbox app, or host a persistent service on Orbit Cloud | none | `sandbox_expose`, `service_create`, `service_deploy` |
 
 - R2: The smaller object wins: one task beats a project; one task beats a batch of one.
 - R3: Never double-record: not a task per step of the current task, not a task for the current task, not a session to do what this turn can do.
@@ -233,7 +234,7 @@ orbit task create-batch --tasks-file - --idempotency-key issues-txt-part-1 --rec
 
 ## Workflows: the guide's recipes
 
-The recipes the `guide` tool hands an agent (guide 1.3.0), generated from the operation catalogue: each step's MCP tool and the CLI command that does the same, and whether a person must answer first. `?` marks a step taken only when it applies. The agent reads the same recipe, with this session's availability, from `guide` with the topic, or `orbit guide <topic> --json`.
+The recipes the `guide` tool hands an agent (guide 1.4.0), generated from the operation catalogue: each step's MCP tool and the CLI command that does the same, and whether a person must answer first. `?` marks a step taken only when it applies. The agent reads the same recipe, with this session's availability, from `guide` with the topic, or `orbit guide <topic> --json`.
 
 ### `task-create` — Record one piece of work the user wants kept, followed up or done later
 

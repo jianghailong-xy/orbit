@@ -32,6 +32,8 @@ export interface SessionFolderRow {
   waiting: boolean;
   /** A session in it has a queued turn (any reason, plain Queued included): the icon's clock while nothing in it runs. */
   queued: boolean;
+  /** The session a phone's row names on its second line; null for an empty folder. Absent from a server before the field. */
+  preview?: { title: string; timestamp: string | null; needsYou: boolean } | null;
 }
 
 /** A workspace's list as it is drawn: the folder rows on top, then the sessions in no folder, which

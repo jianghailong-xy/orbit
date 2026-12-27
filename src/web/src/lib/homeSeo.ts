@@ -69,7 +69,7 @@ export const HELP_FAQ: ReadonlyArray<HomeFaqItem> = [
   },
 ];
 
-export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
+export function buildHomeJsonLd(appVersion?: string, currency: 'USD' | 'CNY' = 'USD'): Record<string, unknown> {
   const softwareApp: Record<string, unknown> = {
     '@type': 'SoftwareApplication',
     '@id': `${HOME_ORIGIN}/#software`,
@@ -86,7 +86,7 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
     offers: {
       '@type': 'Offer',
       price: '0',
-      priceCurrency: 'USD',
+      priceCurrency: currency,
     },
     featureList: [
       `Runs ${ALL_ENGINES.length} coding agent engines: ${formatEngineList()}`,
@@ -152,10 +152,10 @@ export function serializeJsonLd(data: Record<string, unknown>): string {
 }
 
 /** Builds the SEO/GEO `<head>` snippet injected into the prerendered `home.html` for `orbitd.io/`. */
-export function buildHomeHeadHtml(appVersion?: string): string {
+export function buildHomeHeadHtml(appVersion?: string, currency: 'USD' | 'CNY' = 'USD'): string {
   const esc = (value: string) =>
     value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const jsonLd = serializeJsonLd(buildHomeJsonLd(appVersion));
+  const jsonLd = serializeJsonLd(buildHomeJsonLd(appVersion, currency));
   return [
     `<title>${esc(HOME_SEO.title)}</title>`,
     `<meta name="description" content="${esc(HOME_SEO.description)}" />`,

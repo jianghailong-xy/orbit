@@ -159,6 +159,27 @@ func TestEveryGuideStepIsACatalogOperation(t *testing.T) {
 	}
 }
 
+// The guide index lists the deploy/preview route that sends an agent to Orbit Cloud hosting.
+func TestGuideIndexListsThePreviewAndHostRoute(t *testing.T) {
+	facts := guideFacts{context: guideContext{Surface: "mcp", Orchestration: true, Watches: true, Wiki: true}}
+	answer, err := guideAnswer(facts, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var route *guideRouteView
+	for i, r := range answer.(guideIndexDocument).Routes {
+		if r.Route == "R1.16" {
+			route = &answer.(guideIndexDocument).Routes[i]
+		}
+	}
+	if route == nil {
+		t.Fatal("the guide's index has no route R1.16")
+	}
+	if route.Topic != "service" || strings.Join(route.Operations, ",") != "sandbox_expose,service_create,service_deploy" {
+		t.Fatalf("R1.16 = %+v", *route)
+	}
+}
+
 // The guide is listed in every session, whatever its switches, and says of itself that it only reads.
 func TestGuideToolIsAlwaysListedAndReadOnly(t *testing.T) {
 	op := catalogOperation("guide")

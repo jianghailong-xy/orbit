@@ -244,7 +244,10 @@ describe('nginx: homepage prerender and crawl/AI discovery files', () => {
 
   it('serves home.html at the root where the deployment put it there, and index.html otherwise', () => {
     expect(root).toContain('add_header Cache-Control "no-cache" always');
-    expect(root).toContain('try_files /home.html /index.html =404');
+    expect(conf).toContain('orbitd.work /home-cny.html;');
+    expect(conf).toContain('default /home.html;');
+    expect(locationDirectives('= /home-cny.html')).toEqual(['return 301 /']);
+    expect(root).toContain('try_files $home_page /index.html =404');
     expect(locationDirectives('= /home.html')).toEqual(['return 301 /']);
   });
 
@@ -260,6 +263,7 @@ describe('nginx: homepage prerender and crawl/AI discovery files', () => {
       writeFileSync(join(dir, 'index.html'), shell);
       mkdirSync(join(dir, 'kept'));
       writeFileSync(join(dir, 'kept/home.html'), shell);
+      writeFileSync(join(dir, 'kept/home-cny.html'), shell);
       writeFileSync(join(dir, 'kept/robots.txt'), 'User-agent: *\nAllow: /\n');
       const script = readFileSync(new URL('../homepage.sh', import.meta.url), 'utf8')
         .replace('/usr/share/nginx/html', dir)
@@ -268,10 +272,14 @@ describe('nginx: homepage prerender and crawl/AI discovery files', () => {
       // Twice: a restarted container runs it again over its own result.
       for (let i = 0; i < 2; i += 1) execFileSync('sh', ['-c', script], { env });
       expect(existsSync(join(dir, 'home.html'))).toBe(on);
+      expect(existsSync(join(dir, 'home-cny.html'))).toBe(on);
       expect(existsSync(join(dir, 'robots.txt'))).toBe(on);
       const marked = (name: string) => readFileSync(join(dir, name), 'utf8').includes('<html lang="en" data-homepage="on">');
       expect(marked('index.html')).toBe(on);
-      if (on) expect(marked('home.html')).toBe(true);
+      if (on) {
+        expect(marked('home.html')).toBe(true);
+        expect(marked('home-cny.html')).toBe(true);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -280,7 +288,7 @@ describe('nginx: homepage prerender and crawl/AI discovery files', () => {
   it('is left out of the web root by the image, which runs homepage.sh as it starts', () => {
     const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
     expect(dockerfile).toContain('COPY src/web/homepage.sh /docker-entrypoint.d/40-homepage.sh');
-    expect(dockerfile).toContain('mv /usr/share/nginx/html/home.html /usr/share/nginx/html/robots.txt /usr/share/orbit/');
+    expect(dockerfile).toContain('mv /usr/share/nginx/html/home.html /usr/share/nginx/html/home-cny.html /usr/share/nginx/html/robots.txt /usr/share/orbit/');
   });
 
   it('serves robots.txt where the deployment put it there and robots-private.txt otherwise, sitemap.xml, llms.txt, and og-image.png without SPA fallback', () => {

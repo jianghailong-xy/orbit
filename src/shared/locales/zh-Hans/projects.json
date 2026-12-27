@@ -2303,6 +2303,7 @@
   "machineSetupFullPath": "请输入现有文件夹的完整路径。",
   "machineSetupRunOn": "运行于",
   "machineSetupAddMore": "随时可以在工作区设置中添加更多机器。",
+  "machineSetupChooseMachine": "选择机器",
   "codexResetCountUnavailable": "重置额度 · 数量不可用",
   "codexResetCount": "{count, plural, one {# 个重置额度} other {# 个重置额度}}",
   "codexResetChecking": "正在检查重置请求…",

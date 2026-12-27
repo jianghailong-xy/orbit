@@ -257,6 +257,17 @@ let agentToolsGuideJSON = #"""
         "request_owner_action"
       ],
       "topic": "owner-request"
+    },
+    {
+      "route": "R1.16",
+      "intent": "Preview a sandbox app, or host a persistent service on Orbit Cloud",
+      "object": "none",
+      "operations": [
+        "sandbox_expose",
+        "service_create",
+        "service_deploy"
+      ],
+      "topic": "service"
     }
   ],
   "rules": [

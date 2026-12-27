@@ -3,9 +3,7 @@
 package main
 
 import (
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -152,15 +150,10 @@ func TestWorktreeReclaimOnDemandReclaimsEndedWithoutIncludeIdle(t *testing.T) {
 }
 
 func TestWorktreeReclaimOnDemandSkipsOccupiedEndedCheckout(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fixture uses a Unix sleeper")
-	}
 	f := newResumableFixture(t)
 	path := f.checkout(t, "sess-occupied")
 	f.set(func() { f.answers["sess-occupied"] = "ended" })
-	cmd := exec.Command("sleep", "30")
-	cmd.Dir = path
-	f.startProcess(t, cmd)
+	f.startProcess(t, sleeper(path))
 
 	result := reclaimWorktreesOnDemand(f.transport, f.pool, &worktreeSweeper{}, &checkoutStorage{}, WorktreeReclaimCommand{})
 

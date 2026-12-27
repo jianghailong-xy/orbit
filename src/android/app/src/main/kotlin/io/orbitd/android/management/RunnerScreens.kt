@@ -521,7 +521,7 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
         if (model.loaded) RunnerGone(l10n.t(Sessions.approvalWorkspaceRunner)) else Text(if (model.failed) model.error.orEmpty() else l10n.t(Common.loading), Modifier.padding(24.dp), color = Ink.muted)
         return
     }
-    val workspaces = model.workspacesOf(id)
+    val workspaces = RunnerPage.listedWorkspaces(model.workspacesOf(id), model.counts)
     val offline = RunnerPage.isOffline(runner, now)
     // The account's managed runner before it first reports (preparing, waiting for capacity, failed to start): no version, no readings,
     // no engines. Its page is the banner and its state only — no Update runner, no "predates" lines, no engine rows to install or sign in
@@ -705,16 +705,23 @@ private fun RunnerDetail(api: ManagementApi, id: String, record: String?, revisi
                 }
             }
             RunnerTeamsSection(model.teams[id]) { team, opened -> model.setTeam(id, team, opened) }
-            FormSection(l10n.t(Settings.runnerAbout), footer = if (runner.bool("runsAsRoot") == true) l10n.t(Settings.runnerRootNoBypass) else null) {
+            FormSection(l10n.t(Settings.runnerAbout)) {
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(OrbitRoute(Destination.RUNNER, id, recordId = "name")) }.padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(l10n.t(Settings.runnerAboutName), Modifier.weight(1f)); Text(RunnerPage.displayName(runner, l10n = l10n), color = Ink.muted, maxLines = 1); Spacer(Modifier.width(8.dp)); Chevron()
                 }
-                AboutRows(l10n.t(Settings.runnerAboutHostname) to runner.str("hostname"), l10n.t(Settings.runnerAboutVersion) to RunnerPage.versionValue(runner, model.latestVersion, managed = managedRow != null || RunnerPage.isManaged(runner), l10n = l10n),
-                    l10n.t(Settings.runnerAboutLastUpdate) to RunnerPage.lastUpdate(runner, l10n = l10n))
+                val aboutManaged = managedRow != null || RunnerPage.isManaged(runner)
+                val version = RunnerPage.versionParts(runner, model.latestVersion, managed = aboutManaged, l10n = l10n)
+                // A managed runner never installs a release into itself: Orbit replaces its image.
+                AboutRow(l10n.t(Settings.runnerAboutVersion), version?.first,
+                    if (aboutManaged) null else RunnerPage.lastUpdate(runner, l10n = l10n), version?.second)
                 if (RunnerPage.canUpdateNow(runner, now)) { HorizontalDivider(); TextButton(onClick = { updateRunner() }) { Text(l10n.t(Settings.runnerUpdateRunnerNow)) } }
-                AboutRows(l10n.t(Settings.runnerAboutRunsAs) to RunnerPage.runsAsValue(runner, l10n = l10n), l10n.t(Settings.runnerAboutReposFolder) to runner.str("reposRoot"),
-                    l10n.t(Settings.runnerAboutLastCheckIn) to RunnerPage.lastCheckIn(runner, now, l10n = l10n), l10n.t(Settings.runnerAboutRegistered) to RunnerPage.registered(runner, now, l10n = l10n))
+                AboutRow(l10n.t(Settings.runnerAboutRunsAs), RunnerPage.runsAsValue(runner, l10n = l10n),
+                    if (runner.bool("runsAsRoot") == true) l10n.t(Settings.runnerRootNoBypassHere) else null)
+                AboutRow(l10n.t(Settings.runnerAboutReposFolder), runner.str("reposRoot")?.let(RunnerPage::tildePath))
+                AboutRow(l10n.t(Settings.runnerAboutHostname), runner.str("hostname"))
+                AboutRow(l10n.t(Settings.runnerAboutLastCheckIn), RunnerPage.lastCheckIn(runner, now, l10n = l10n))
+                AboutRow(l10n.t(Settings.runnerAboutRegistered), RunnerPage.registered(runner, now, l10n = l10n))
             }
             // Orbit Cloud is part of the account: the server refuses both for it, so neither is offered.
             if (managedRow == null && !RunnerPage.isManaged(runner)) {
@@ -802,11 +809,16 @@ private fun AttentionRow(item: AttentionItem, now: Long, action: @Composable () 
     }
 }
 
-/** About's label/value rows; a value the runner doesn't report has no row. */
+/** One of About's label/value rows, with what there is to say about the value on lines of their own under it; a value the runner
+ * doesn't report has no row. */
 @Composable
-private fun AboutRows(vararg rows: Pair<String, String?>) = rows.filter { !it.second.isNullOrEmpty() }.forEach { (label, value) ->
+private fun AboutRow(label: String, value: String?, vararg details: String?) {
+    if (value.isNullOrEmpty()) return
     HorizontalDivider()
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { Text(label, Modifier.weight(1f)); SelectionContainer { Text(value!!, color = Ink.muted) } }
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Text(label, Modifier.weight(1f)); SelectionContainer { Text(value, color = Ink.muted) } }
+        details.filterNotNull().forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted) }
+    }
 }
 
 /** Fix with an agent's button, gone while an agent is at work on the warning ([AgentFixView.fixing]). */
