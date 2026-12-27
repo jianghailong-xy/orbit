@@ -6382,6 +6382,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
     why: 'The real-Docker run of a managed runner paused 35 minutes mid-turn (owner decision, 2026-12-17: a silent managed runner\'s session is held for 60 minutes), run only by scripts/managed-runner/docker-backend-it.py (--spec managed-runner-silence.it.js) against the disposable PostgreSQL that script creates and migrates; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owner, the workspace and the task whose run is paused, as a PostgreSQL spec\'s do. tsconfig.json keeps it out of the application build, and nothing imports it.',
   },
   {
+    path: 'managed-runners/service-deploy.it.ts',
+    why: 'The safe-deploys drill on the lab cluster (docs/cloud-services-design.md §9.7), run only by scripts/managed-runner/lab/services.sh against a disposable, migrated PostgreSQL; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owner, and put its first release where one made before that change is. tsconfig.json keeps it out of the application build, and nothing imports it.',
+  },
+  {
     path: 'drive/drive-mount.pg.e2e.ts',
     why: 'The Drive mount daemon\'s end-to-end test (§5.9), run only by hand as root through scripts/run-pg-spec.sh against the disposable database that script clones and migrates; `coordinator-pg-test-safety` refuses any other. Its writes seed the account, its two runners, the managed-runner mapping and the sessions the rows run in, and for row 58 move that mapping to a new generation as the controller would, as a PostgreSQL spec\'s fixtures do; the product writes it exercises (the mount credential, the drive door) are the apiserver\'s own, inventoried where they live. Nothing imports it.',
   },
