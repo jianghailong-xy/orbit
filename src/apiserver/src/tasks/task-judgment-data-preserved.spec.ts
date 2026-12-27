@@ -4268,7 +4268,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2449_managed_sandbox_account_key',
       // 2450 adds one nullable column to `main_checkout_request`, who asked for it. No row is written, and
       // `main_checkout_request` is none of the preserved relations.
-      '2450_main_checkout_asked_by'],
+      '2450_main_checkout_asked_by',
+      // 2451 is 2344/2449 again for the four account-owning keys main added in 2379, 2412 and 2445
+      // (`dingtalk_app`.`owner_id`, `managed_sandbox_route_auth_code`.`user_id`, `managed_service`.`account_id`,
+      // `managed_service_secret`.`owner_id`): each references `account`(id) where it referenced `user`(id).
+      // No row is written, and no `task`, preserved relation, trigger, function, or DONE fence is touched.
+      '2451_owner_account_dingtalk_services'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
