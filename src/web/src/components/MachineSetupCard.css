@@ -155,11 +155,13 @@
 }
 
 .msc-field > .msc-input,
+.ghp-picker > .msc-input,
 .msc-row {
   margin-top: 6px;
 }
 
-.msc-field > .msc-input {
+.msc-field > .msc-input,
+.ghp-picker > .msc-input {
   display: flex;
   max-width: none;
 }

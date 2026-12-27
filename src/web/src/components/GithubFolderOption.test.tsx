@@ -326,6 +326,7 @@ describe('P2: connected, picking a repository', () => {
 });
 
 describe('P3: a repository picked', () => {
+  const repoField = () => host!.querySelector<HTMLInputElement>('.ghp-search input')!;
   async function pickWeb(): Promise<void> {
     await open();
     await chooseGithub();
@@ -335,7 +336,7 @@ describe('P3: a repository picked', () => {
 
   it('shows its default branch, and the folder under the Repos Folder named after it, checked on the machine', async () => {
     await pickWeb();
-    expect(said(host!.querySelector('[role="option"][aria-selected="true"]'))).toContain('orbit-web');
+    expect(repoField().value).toBe('orbit-labs/orbit-web');
     expect(host!.querySelector<HTMLInputElement>('.ghp-branch-input input')?.placeholder).toBe('main (default)');
     expect(folderField().value).toBe('orbit-web');
     expect(said(step()!.querySelector('.msc-prefix'))).toBe(`${ROOT}/`);
@@ -418,11 +419,38 @@ describe('P3: a repository picked', () => {
     expect(newWorkspaceOf(created!.folder)).toEqual({ github: { repoId: 11, folder: 'orbit-web', ref: 'release' } });
   });
 
-  it('can select another repository from the same list', async () => {
+  it('closes the list over a search, the field holding the full name', async () => {
+    await open();
+    await chooseGithub();
+    await type(repoField(), 'runner');
+    await wait(400);
+    await press(host!.querySelector<HTMLButtonElement>('.ghp-item')!);
+    expect(host!.querySelector('.ghp-menu')).toBeNull();
+    expect(repoField().value).toBe('orbit-labs/orbit-runner');
+  });
+
+  it('the field opens the list again, the one picked marked, to pick another', async () => {
     await pickWeb();
+    await act(async () => repoField().click());
+    await settle();
+    expect(repoRows()).toHaveLength(8);
+    expect(said(host!.querySelector('[role="option"][aria-selected="true"]'))).toContain('orbit-web');
     await press(host!.querySelectorAll<HTMLButtonElement>('.ghp-item')[1]);
     expect(folderField().value).toBe('orbit-runner');
-    expect(repoRows()).toHaveLength(8);
+    expect(repoField().value).toBe('orbit-labs/orbit-runner');
+  });
+
+  it('leaving the reopened list keeps the one picked', async () => {
+    await pickWeb();
+    await act(async () => {
+      repoField().focus();
+      repoField().click();
+    });
+    await type(repoField(), 'runner');
+    await act(async () => repoField().blur());
+    expect(host!.querySelector('.ghp-menu')).toBeNull();
+    expect(repoField().value).toBe('orbit-labs/orbit-web');
+    expect(folderField().value).toBe('orbit-web');
   });
 });
 
