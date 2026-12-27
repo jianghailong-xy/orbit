@@ -155,6 +155,30 @@ describe('Settings → Apps', () => {
     expect(serviceStateInfo('SOMETHING_NEW' as ServiceState)).toEqual({ label: 'Stopped', tone: 'stopped' });
   });
 
+  it('shows a running app that fails its health check as Unhealthy, with since when and why', async () => {
+    services = [{
+      ...services[0], health: 'UNHEALTHY', unhealthySince: '2026-12-24T11:50:00.000Z', healthDetail: 'http 503',
+    }];
+    await open(services[0].id);
+    const badges = [...document.body.querySelectorAll('.service-state-badge')];
+    expect(badges.map((b) => [b.textContent, b.getAttribute('data-tone')])).toEqual([['Unhealthy', 'danger'], ['Unhealthy', 'danger']]);
+    expect(container!.querySelector('.service-row-failure')?.textContent).toMatch(/^Unhealthy since .+\. http 503$/);
+    expect(document.body.querySelector('.service-drawer-error')?.textContent).toMatch(/^Unhealthy since .+\. http 503$/);
+  });
+
+  it('shows an app being brought back as Unhealthy, and when a crash loop is tried again', async () => {
+    const crash = services.find((s) => s.state === 'CRASH_LOOP')!;
+    services = [
+      { ...services[0], state: 'DEPLOYING', health: 'UNHEALTHY', healthDetail: 'The app stopped unexpectedly. Orbit is starting it again.' },
+      { ...crash, failure: null, nextRetryAt: '2026-12-24T12:10:00.000Z' },
+    ];
+    await open();
+    expect(container!.querySelector('.service-state-badge[data-service-state="DEPLOYING"]')?.textContent).toBe('Unhealthy');
+    const lines = [...container!.querySelectorAll('.service-row-failure')].map((el) => el.textContent);
+    expect(lines[0]).toBe('Unhealthy. The app stopped unexpectedly. Orbit is starting it again.');
+    expect(lines[1]).toMatch(/^It keeps failing\. Orbit tries again at .+\.$/);
+  });
+
   it('renders a QUEUED service and lets it be stopped from the drawer', async () => {
     services = [{ ...services[0], state: 'QUEUED' }];
     await open(services[0].id);

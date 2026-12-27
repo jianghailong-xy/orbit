@@ -5299,7 +5299,10 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
-  { at: 'managed-runners/service-lifecycle.ts#advance', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Under the service advisory lock, record a quota wait or a safe failure message before requesting cleanup.' },
+  { at: 'managed-runners/service-lifecycle.ts#step', class: 'ONE_ROW_BY_KEY', statements: 3, note: 'Under the service advisory lock, one of: open the next try of a crash loop (fenced on state and stopReason), record a quota wait, or record a safe failure message before requesting cleanup.' },
+  { at: 'managed-runners/service-lifecycle.ts#retryLater', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, record when a release that was live is next tried and why it is not back.' },
+  { at: 'managed-runners/service-lifecycle.ts#observe', class: 'ONE_ROW_CAS', statements: 1, note: 'Store the health and address read from a running Pod: one updateMany by (id, state = RUNNING, pod_uid). A service stopped or restarted meanwhile matches nothing, and the next sweep reads again.' },
+  { at: 'managed-runners/service-lifecycle.ts#dueNotices', class: 'ONE_ROW_BY_KEY', statements: 3, note: 'Under the service advisory lock, record that the owner is told of a stop, an unhealthy spell or its end before the push is sent, so a replay or a second apiserver finds it told. At most one of the three runs per pass.' },
   { at: 'managed-runners/service-lifecycle.ts#delete', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, commit DELETED intent and stopReason before purging Kubernetes resources and secrets.' },
   { at: 'managed-runners/service-control.ts#setVisibility', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Owner-interactive toggle of a hosted service route between OWNER and time-boxed PUBLIC visibility, updating one managed_sandbox_route row by primary key after ownership verification.' },
   { at: 'managed-runners/service-lifecycle.ts#requestStop', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Commit stop intent before deleting any Kubernetes resources.' },
