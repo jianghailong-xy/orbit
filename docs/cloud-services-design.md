@@ -495,14 +495,14 @@ Not measured: the same in the production services namespace, and a deploy from a
 
 **Status:** storage not chosen yet; the owner decides before anything is built.
 
-**Where the backups go.** Prices were read on 2026-12-28. "Full" is every volume the namespace's quota allows (128 GiB) filled, and as much again for 7 days of changes: about 275 GB. Production had no App on that day, so the cost starts near zero.
+**Where the backups go.** Prices were read on 2026-12-28. "Full" is every volume the namespace's quota allows (128 GiB) filled, stored about three times over because of the delete limit below: 430 GB if little changes, 860 GB if everything changes every week. Production had no App on that day, so the cost starts near zero.
 
 | | Cloudflare R2 | Backblaze B2 | A disk of HPC outside Ceph | The production server's disk |
 | --- | --- | --- | --- | --- |
 | Storage | [$0.0185 per GB-month](https://developers.cloudflare.com/r2/pricing/), 10 GB free; subscriptions from before 2027 pay $0.015 until 2027-03-15 | [$6.95 per TB-month](https://www.backblaze.com/cloud-storage/pricing), 10 GB free | None | None |
 | Download for a restore | Free | Free up to 3 times what is stored, then $0.01 per GB | Free | Free |
 | Requests | 1 million writes a month free; 16 Apps need about 0.1 million | Free | None | None |
-| Full, per month | About $5 | About $2 | $0 | $0 |
+| Full, per month | About $8 to $16 | About $3 to $6 | $0 | $0 |
 | Reached by a service Pod with `sandbox-egress` as it is | Yes, public HTTPS | Yes, public HTTPS | No, a private address | Only through Orbit's own gateway |
 | From HPC | 88–96 MB/s up, 102 MB/s down to Cloudflare in Singapore | 0.2–0.25 s to connect to the US and EU regions; throughput not measured | Local | Not measured |
 | Lost together with the Ceph cluster | No | No | **Yes:** fire, theft, power or a break-in at the same place, and HPC holds Ceph's disks itself | No, but together with Orbit's own database |
@@ -510,7 +510,7 @@ Not measured: the same in the production services namespace, and a deploy from a
 
 Not considered further: Ceph's own S3 gateway, because it is the cluster the backups must outlive, and AWS S3, which charges for the download of a restore.
 
-In every case Orbit encrypts before the bytes leave, so the vendor holds nothing it can read, and an internet outage stops backups but not the App. The key that writes backups can also delete them.
+In every case Orbit encrypts before the bytes leave, so the vendor holds nothing it can read, and an internet outage stops backups but not the App. A key that can write backups can also delete them, so the storage itself has to refuse a delete: see below.
 
 **How the bytes leave.** Not through the apiserver, whose copy path is one tar capped at 4 minutes.
 
@@ -520,3 +520,14 @@ In every case Orbit encrypts before the bytes leave, so the vendor holds nothing
 4. The Pod and the clone are deleted.
 
 This works with any S3-compatible storage, so the choice can be changed later.
+
+**What limits a delete.** Proposed for R2, and to be tested in the lab. A mistake in Orbit, or someone holding its storage key, must not be able to remove a copy the owner could still restore.
+
+- **The bucket refuses it.** An R2 [bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) on the backups' prefix refuses to delete or overwrite an object for 15 days, whoever asks. Orbit's key is [limited to the objects of its buckets](https://developers.cloudflare.com/r2/api/tokens/), so it cannot change the lock.
+- **Each App starts a new, complete backup set every 7 days.** Without this the lock would not be enough: an incremental copy needs pieces that may have been uploaded months before, whose lock has ended. With it, no copy from the last 7 days needs an object older than 14 days.
+- **The backup Pod cannot delete.** Its local server refuses every delete, and the apiserver signs none for it. restic's own lock files stay in the Pod.
+- **Retention removes whole sets.** The apiserver deletes a set once its last copy is more than 7 days old and its locks have ended, about 22 days after the set began. There is no pruning inside a set.
+
+What it does not cover: someone who can sign in to the Cloudflare account can remove the lock. The backups of a deleted App are kept for 30 days, but the lock covers only the first 15 days after each upload. Backblaze B2 has a lock of its own; the two disks have none.
+
+The lab test: with Orbit's own key, try to delete and to overwrite an object of every kept copy and to change the lock, expect each to be refused, then restore the oldest and the newest copy.
