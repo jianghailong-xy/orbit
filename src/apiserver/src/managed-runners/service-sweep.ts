@@ -43,7 +43,7 @@ export function createServiceLifecycle(
   }
 }
 
-/** No session, idle or TTL sweep. Each pass visits live Pods, incomplete work, crash loops due a retry, stops not yet told and disabled accounts. */
+/** No session, idle or TTL sweep. Each pass visits live Pods, incomplete work, crash loops due a retry, stops not yet told, volumes to delete and disabled accounts. */
 export class ServiceSweep {
   constructor(private readonly lifecycle: ServiceLifecycle) {}
 
@@ -56,6 +56,7 @@ export class ServiceSweep {
         { state: { notIn: ['STOPPED', 'FAILED', 'CRASH_LOOP'] } },
         { state: 'CRASH_LOOP', nextRetryAt: { lte: this.lifecycle.now() } },
         { state: { in: ['STOPPED', 'FAILED', 'CRASH_LOOP'] }, stopNoticeAt: null },
+        { retiredPvcNames: { isEmpty: false } },
         { account: { user: { disabledAt: { not: null } } } },
         { stopReason: { in: ['ACCOUNT_DISABLED', 'ACCOUNT_DELETED'] } },
       ],

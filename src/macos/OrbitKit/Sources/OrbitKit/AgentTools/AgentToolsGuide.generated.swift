@@ -870,6 +870,7 @@ let agentToolsGuideJSON = #"""
         "service_list",
         "service_logs",
         "service_restart",
+        "service_rollback",
         "service_secret_request",
         "service_start",
         "service_stop"

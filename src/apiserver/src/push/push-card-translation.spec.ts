@@ -15,6 +15,7 @@ import { beforeEach, test } from 'node:test';
 import { resetTranslationBreaker } from '../sessions/translation';
 import { ConfigService } from '@nestjs/config';
 import { TRANSLATION_TIMEOUT_MS } from '@orbit/shared';
+import { FeishuChannel } from './feishu-chat-transport';
 import { PushService } from './push.service';
 import { COORDINATOR_QUESTION_FIELDS, CROSSING_FIELDS, OWNER_REQUEST_FIELDS, queueOwnerCardTranslation, type CardFields } from '../sessions/card-translation';
 import { replyTranslationsSettled, translateApprovalCard } from '../sessions/reply-translation';
@@ -108,7 +109,7 @@ function harness(preferences: Record<string, unknown>, prisma: Record<string, un
   } as any, enabledConfig(), feishu as any);
   (service as any).channels = async () => ({
     tokens: [{ token: 'device', environment: 'sandbox' }],
-    feishu: { ownerId: 'owner-1', detail: opts.feishuDetail ?? 'FULL', approvalsInFeishu: true },
+    chats: [new FeishuChannel(feishu as any, { ownerId: 'owner-1', detail: opts.feishuDetail ?? 'FULL', approvalsInFeishu: true } as any)],
   });
   (service as any).deliver = async (_t: unknown, body: string | ((locale: 'en' | 'zh-Hans') => string)) => { sent.push({ body: typeof body === 'function' ? body('en') : body, at: Date.now() }); };
   return { service, sent, cards };

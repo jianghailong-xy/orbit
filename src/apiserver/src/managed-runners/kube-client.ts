@@ -42,6 +42,8 @@ export interface PersistentVolumeClaim {
     accessModes?: string[];
     volumeMode?: string;
     resources?: { requests?: { storage?: string } };
+    /** Another claim of the namespace this one starts as a copy of (a CSI volume clone). */
+    dataSource?: { kind: 'PersistentVolumeClaim'; name: string };
     volumeName?: string;
   };
   status?: { phase?: string; capacity?: { storage?: string } };

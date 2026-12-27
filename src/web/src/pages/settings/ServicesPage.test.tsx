@@ -17,6 +17,7 @@ vi.mock('../../api', async (importOriginal) => ({
   startService: vi.fn(),
   stopService: vi.fn(),
   restartService: vi.fn(),
+  rollbackService: vi.fn(),
   deleteService: vi.fn(),
   setServiceVisibility: vi.fn(),
   putServiceSecret: vi.fn(),
@@ -33,6 +34,7 @@ const {
   startService,
   stopService,
   restartService,
+  rollbackService,
   deleteService,
   setServiceVisibility,
   putServiceSecret,
@@ -98,6 +100,7 @@ beforeEach(() => {
   vi.mocked(startService).mockReset().mockImplementation(async (id) => services.find((s) => s.id === id)!);
   vi.mocked(stopService).mockReset().mockImplementation(async (id) => services.find((s) => s.id === id)!);
   vi.mocked(restartService).mockReset().mockImplementation(async (id) => services.find((s) => s.id === id)!);
+  vi.mocked(rollbackService).mockReset().mockImplementation(async (id) => services.find((s) => s.id === id)!);
   vi.mocked(deleteService).mockReset().mockImplementation(async (id) => {
     const found = services.find((s) => s.id === id)!;
     services = services.filter((s) => s.id !== id);
@@ -190,6 +193,39 @@ describe('Settings → Apps', () => {
     expect(stopBtn.disabled).toBe(false);
   });
 
+  it('says which folders a deploy keeps, and that nothing is kept without one', async () => {
+    await open('svc-healthy-1');
+    const rows = [...document.body.querySelectorAll('[data-folder-name]')].map((el) => el.textContent);
+    expect(rows).toEqual(['/app/uploadsuploads', '/app/cachecache · Not mounted, data still on the disk']);
+    expect(document.body.textContent).toContain('A deploy replaces everything else in the app.');
+    expect(document.body.textContent).not.toContain('Nothing is kept after a deploy');
+  });
+
+  it('says nothing is kept when no folder is listed, and offers no return without a previous version', async () => {
+    await open('svc-stopped-5');
+    expect(document.body.textContent).toContain('Nothing is kept after a deploy.');
+    expect(document.body.textContent).not.toContain('Return to this version');
+  });
+
+  it('says why the last deploy failed, and returns to the previous version only after saying it changes the code only', async () => {
+    await open('svc-healthy-1');
+    expect(document.body.querySelector('.service-drawer-error')?.textContent).toMatch(
+      /^The last deploy failed at .+, and the app went back to the version before it\. The app did not become healthy/,
+    );
+    const press = async (label: string) => {
+      await act(async () => {
+        [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label)!.click();
+      });
+      await settle();
+    };
+    await press('Return to this version');
+    expect(document.body.textContent).toContain('Return to version 3?');
+    expect(document.body.textContent).toContain('This changes the code only.');
+    expect(vi.mocked(rollbackService)).not.toHaveBeenCalled();
+    await press('Return');
+    expect(vi.mocked(rollbackService)).toHaveBeenCalledWith('svc-healthy-1');
+  });
+
   it('asks before turning off servicesEnabled and saves on confirm', async () => {
     await open();
     const sw = container!.querySelector<HTMLElement>('[aria-label="Enable hosted apps"]')!;
@@ -272,6 +308,7 @@ describe('Settings → Apps', () => {
     });
     await settle();
     expect(document.body.textContent).toContain('Delete webhook-relay?');
+    expect(document.body.textContent).toContain('the data in every folder it keeps');
     expect(vi.mocked(deleteService)).not.toHaveBeenCalled();
 
     const confirmDelete = [...document.body.querySelectorAll<HTMLButtonElement>('button')].filter(

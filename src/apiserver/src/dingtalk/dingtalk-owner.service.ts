@@ -77,7 +77,7 @@ export class DingTalkOwnerService {
     if (count === 0) return DINGTALK_OWNER_REPLIES.invalid;
     await tx.dingTalkApp.update({
       where: { id: app.id },
-      data: { ownerStaffId: message.staffId, ownerCorpId: message.corpId, ownerName: message.nick, lastError: null },
+      data: { ownerStaffId: message.staffId, ownerCorpId: message.corpId, ownerName: message.nick, ownerConversationId: message.conversationId, lastError: null },
     });
     this.logger.log(`the owner of DingTalk app ${app.id} was connected with a code`);
     return DINGTALK_OWNER_REPLIES.connected;

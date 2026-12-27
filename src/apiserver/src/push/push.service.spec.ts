@@ -6,6 +6,7 @@ import { SessionEndReason, uuidToBase62 } from '@orbit/shared';
 import { test } from 'node:test';
 import { ConfigService } from '@nestjs/config';
 import { RunStatus } from '@orbit/shared';
+import { FeishuChannel } from './feishu-chat-transport';
 import { PushService, type PushPayloadBuilder } from './push.service';
 
 const resolveBody = (body: PushPayloadBuilder) => (typeof body === 'function' ? body('en') : body);
@@ -451,7 +452,7 @@ test('R10 delayed question bypasses the approval stretch claim and labels push a
   };
   const service = new PushService({ session: { findFirst: async () => ({ title: 'Run', ownerId: 'owner-1' }) } } as any, enabledConfig(), feishu as any);
   (service as any).needsYouSessions = async () => ['s-1'];
-  (service as any).channels = async () => ({ tokens: [], feishu: { ownerId: 'owner-1' } });
+  (service as any).channels = async () => ({ tokens: [], chats: [new FeishuChannel(feishu as any, { ownerId: 'owner-1' } as any)] });
   (service as any).claimApprovalAlert = () => { assert.fail('fallback is claimed by owner_alerted_at'); };
   (service as any).deliver = async (_tokens: unknown, body: PushPayloadBuilder) => { bodies.push(resolveBody(body)); };
   await service.notifyApprovalRequest('s-1', 'question-1', 'AskUserQuestion', true);
@@ -983,9 +984,9 @@ function wakeupMissedHarness() {
   const service = new PushService({} as any, enabledConfig());
   const devices: unknown[] = [];
   const cards: any[] = [];
-  (service as any).channels = async () => ({ tokens: [{ token: 'device-1' }], feishu: { appId: 'app-1' } });
+  (service as any).channels = async () => ({ tokens: [{ token: 'device-1' }], chats: [{}] });
   (service as any).deliver = async (...args: unknown[]) => { devices.push(args); };
-  (service as any).feishuOther = async (_feishu: unknown, input: unknown) => { cards.push(input); return true; };
+  (service as any).chatOther = async (_chats: unknown, input: unknown) => { cards.push(input); return true; };
   return { service, devices, cards };
 }
 
@@ -1185,7 +1186,7 @@ test('a muted or off finished push sends no Feishu card either', async () => {
   for (const over of [{ notificationsMuted: true }, { notifyTurnFinished: 'off' }]) {
     const { service } = settleHarness(settledSession(over));
     let channels = 0;
-    (service as any).channels = async () => { channels += 1; return { tokens: [], feishu: { ownerId: 'owner-1' } }; };
+    (service as any).channels = async () => { channels += 1; return { tokens: [], chats: [{}] }; };
     await service.notifySessionSettled('s-1');
     assert.equal(channels, 0, 'decided before any transport is looked up');
   }
@@ -1208,7 +1209,7 @@ function approvalSwitchHarness(row: Record<string, unknown>, opts: { claim?: boo
   };
   const service = new PushService(prisma as any, enabledConfig(), feishu as any);
   (service as any).needsYouSessions = async () => ['s-1'];
-  (service as any).channels = async () => ({ tokens: [{ token: 'device', environment: 'sandbox' }], feishu: { ownerId: 'owner-1' } });
+  (service as any).channels = async () => ({ tokens: [{ token: 'device', environment: 'sandbox' }], chats: [new FeishuChannel(feishu as any, { ownerId: 'owner-1' } as any)] });
   (service as any).claimApprovalAlert = async (_s: string, approvalId: string) => { claims.push(approvalId); return opts.claim ?? true; };
   (service as any).deliver = async (_t: unknown, body: PushPayloadBuilder) => { bodies.push(resolveBody(body)); };
   return { service, bodies, cards, joined, claims, lookups };

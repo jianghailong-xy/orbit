@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 49 |
-| `user` | 700 |
+| `user` | 701 |
 | `admin` | 63 |
-| `runner` | 308 |
+| `runner` | 309 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1124** |
+| **Total** | **1126** |
 
 ## Public routes
 
@@ -602,6 +602,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `OwnerServiceController.deploy` |
 | `GET` | `/api/services/:id/logs` | path `id`; query `limit`, `offset`, `tail`, `tailBytes` | `OwnerServiceController.logs` |
 | `POST` | `/api/services/:id/restart` | path `id` | `OwnerServiceController.restart` |
+| `POST` | `/api/services/:id/rollback` | path `id` | `OwnerServiceController.rollback` |
 | `GET` | `/api/services/:id/secrets` | path `id` | `OwnerServiceController.listSecrets` |
 | `DELETE` | `/api/services/:id/secrets/:name` | path `id`, `name` | `OwnerServiceController.deleteSecret` |
 | `PUT` | `/api/services/:id/secrets/:name` | body `ServicePutSecretDto`; path `id`, `name` | `OwnerServiceController.putSecret` |
@@ -1096,6 +1097,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `RunnerServiceController.deploy` |
 | `GET` | `/api/runner/services/:id/logs` | path `id`; query `limit`, `offset`, `tail`, `tailBytes` | `RunnerServiceController.logs` |
 | `POST` | `/api/runner/services/:id/restart` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.restart` |
+| `POST` | `/api/runner/services/:id/rollback` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.rollback` |
 | `POST` | `/api/runner/services/:id/secret-requests` | body `ServiceSecretRequestDto`; path `id` | `RunnerServiceController.requestSecrets` |
 | `POST` | `/api/runner/services/:id/start` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.start` |
 | `POST` | `/api/runner/services/:id/stop` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.stop` |

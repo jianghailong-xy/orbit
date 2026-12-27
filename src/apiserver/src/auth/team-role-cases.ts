@@ -278,6 +278,7 @@ export const TEAM_ROLE_CASES: Readonly<Record<Exclude<AccountRole, 'VIEWER'>, re
     'POST /sandboxes/:id/expose',
     'POST /sandboxes/:id/unexpose',
     'POST /services/:id/deploy',
+    'POST /services/:id/rollback',
     'POST /services/:id/restart',
     'POST /services/:id/stop',
     'POST /services/:id/start',
