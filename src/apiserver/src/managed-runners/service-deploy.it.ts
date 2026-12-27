@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import https from 'node:https';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 
 import type { ManagedService, PrismaClient } from '@prisma/client';
 
@@ -192,12 +192,20 @@ else {
     const versionRunning = async (id: string) =>
       [...(await lifecycle.logs(caller, id, { tail: 5 })).data.matchAll(/version (\S+)/g)].at(-1)?.[1];
 
+    /** Each part goes on from the one before it, so a part that fails ends the drill. */
+    let failed = false;
+    const part = (name: string, steps: () => Promise<void>) => t.test(name, { skip: failed }, async () => {
+      failed = true;
+      await steps();
+      failed = false;
+    });
+
     let id = '';
     const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: 'drill', deletedAt: null } });
     if (existing) id = existing.id;
 
     if (PARTS.has('deploy')) {
-      await t.test('an app from before this change is made, and deploys with no folders listed', async () => {
+      await part('an app from before this change is made, and deploys with no folders listed', async () => {
         const from = Date.now();
         const row = await lifecycle.create(caller, { ...release('v1'), port: 8080, name: 'drill' });
         id = row.id;
@@ -216,7 +224,7 @@ else {
         say('deploy with no folders', { downMs, cloneAskedMs, cloneBoundMs });
       });
 
-      await t.test('folders listed for the first time take the running release’s files, and a later deploy keeps them', async () => {
+      await part('folders listed for the first time take the running release’s files, and a later deploy keeps them', async () => {
         const root = `${await mount(id)}/${(await db.managedServiceRelease.findFirstOrThrow({ where: { serviceId: id, state: 'LIVE' } })).rootDir}`;
         const before = { uploads: await checksum(`${root}/app/uploads`), db: await checksum(`${root}/app/db`) };
         let from = Date.now();
@@ -235,7 +243,7 @@ else {
     }
 
     if (PARTS.has('return')) {
-      await t.test('a release that changes the data and then fails its health check is returned from, with an apiserver killed twice', async () => {
+      await part('a release that changes the data and then fails its health check is returned from, with an apiserver killed twice', async () => {
         const before = await folderSums(id);
         const from = Date.now();
         const spoil = 'rm /app/uploads/f1; echo spoilt > /app/uploads/f2; mkdir /app/uploads/new; echo spoilt >> /app/db/table; chown 0 /app/db/table; '
@@ -248,9 +256,13 @@ else {
           if (now.podUid && now.targetReleaseId !== now.currentReleaseId && crashedAt.length === 1) {
             crashedAt.push('while the new release started');
             await crash();
-            await sleep(20_000);
-            spoilt = await folderSums(id);
-            assert.notDeepEqual(spoilt, before);
+            const until = Date.now() + 180_000;
+            // The Pod is still starting: wait until its volume is mounted and the release has written to it.
+            do {
+              assert.ok(Date.now() < until, 'the new release never changed the data');
+              await sleep(3_000);
+              spoilt = await folderSums(id).catch(() => before);
+            } while (isDeepStrictEqual(spoilt, before));
           }
         });
         assert.equal(crashedAt.length, 2);
@@ -262,11 +274,11 @@ else {
         await sleep(6_000);
         const notices = said.filter((line) => line.startsWith('NOTICE') && line.includes('RETURNED'));
         assert.equal(notices.length, 1, notices.join('\n'));
-        const failed = await db.managedServiceRelease.findFirstOrThrow({ where: { serviceId: id, state: 'FAILED' } });
-        say('failed deploy', { before, spoilt, after: await folderSums(id), downMs, cloneAskedMs, cloneBoundMs, crashedAt, failure: failed.failure, notice: notices[0] });
+        const lost = await db.managedServiceRelease.findFirstOrThrow({ where: { serviceId: id, state: 'FAILED' } });
+        say('failed deploy', { before, spoilt, after: await folderSums(id), downMs, cloneAskedMs, cloneBoundMs, crashedAt, failure: lost.failure, notice: notices[0] });
       });
 
-      await t.test('a folder left out keeps its data, and is mounted again when listed again', async () => {
+      await part('a folder left out keeps its data, and is mounted again when listed again', async () => {
         const before = await folderSums(id);
         let from = Date.now();
         await lifecycle.deploy(caller, id, { ...release('v6'), folders: [UPLOADS] });
@@ -289,7 +301,7 @@ else {
     }
 
     if (PARTS.has('chain')) {
-      await t.test('returns, one after another: the clone chain stays inside what Ceph allows', async () => {
+      await part('returns, one after another: the clone chain stays inside what Ceph allows', async () => {
         const before = await folderSums(id);
         const image = async () => {
           const claim = await kube.persistentVolumeClaims.get((await read(id)).pvcName);
@@ -321,7 +333,7 @@ else {
     }
 
     if (PARTS.has('delete')) {
-      await t.test('a deleted app leaves no volume', async () => {
+      await part('a deleted app leaves no volume', async () => {
         await lifecycle.delete(caller, id);
         const until = Date.now() + 180_000;
         const images = () => guest('cephadm shell -- rbd ls orbit-mr-rbd 2>/dev/null; cephadm shell -- rbd trash ls orbit-mr-rbd 2>/dev/null');
