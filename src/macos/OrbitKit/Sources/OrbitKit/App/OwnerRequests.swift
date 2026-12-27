@@ -637,7 +637,7 @@ public enum OwnerRequests {
 /// Reminders the owner set with "Remind me later" or a push's Later. The server has no snooze, so a
 /// reminder belongs to this device, as the web's belongs to its browser: it folds the card until it
 /// comes back, and changes nothing about the request itself.
-public struct OwnerRequestSnoozes: Sendable {
+public struct OwnerRequestSnoozes {
     public static let defaultsKey = "orbit.ownerRequestSnoozes"
     private let defaults: UserDefaults
 

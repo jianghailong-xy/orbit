@@ -66,7 +66,7 @@ struct ChatAttachmentVideo: View {
             .appendingPathExtension(fileExtension(mime: attachment.mime, name: attachment.name))
     }
 
-    static func fileExtension(mime: String?, name: String?) -> String {
+    nonisolated static func fileExtension(mime: String?, name: String?) -> String {
         switch mime?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased() {
         case "video/quicktime": return "mov"
         case "video/x-m4v": return "m4v"

@@ -1531,8 +1531,8 @@ private struct MacArrowKeyHook: NSViewRepresentable {
         func ensureInstalled() {
             guard window != nil, monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                MainActor.assumeIsolated {
-                    guard let self, let window = self.window else { return event }
+                let handled = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, let window = self.window else { return false }
                     let handled: Bool
                     switch self.mode {
                     case .workspace:
@@ -1551,8 +1551,9 @@ private struct MacArrowKeyHook: NSViewRepresentable {
                             onStep: self.onStep
                         )
                     }
-                    return handled ? nil : event
+                    return handled
                 }
+                return handled ? nil : event
             }
         }
 
@@ -1682,16 +1683,16 @@ private struct MacEscapeKeyHook: NSViewRepresentable {
         func ensureInstalled() {
             guard window != nil, monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                MainActor.assumeIsolated {
-                    guard let self, let window = self.window else { return event }
-                    let handled = MacEscapeKeyHandling.handleEscape(
+                let handled = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, let window = self.window else { return false }
+                    return MacEscapeKeyHandling.handleEscape(
                         event,
                         in: window,
                         isEnabled: self.isEnabled,
                         onEscape: self.onEscape
                     )
-                    return handled ? nil : event
                 }
+                return handled ? nil : event
             }
         }
 
@@ -1991,19 +1992,19 @@ struct MacTranscriptWheelObserver: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 MainActor.assumeIsolated {
                     guard let self, let window = self.window, event.window === window,
-                          !self.isHiddenOrHasHiddenAncestor else { return event }
-                    guard event.momentumPhase.isEmpty, abs(event.scrollingDeltaY) > 0 else { return event }
+                          !self.isHiddenOrHasHiddenAncestor else { return }
+                    guard event.momentumPhase.isEmpty, abs(event.scrollingDeltaY) > 0 else { return }
                     let visible = self.visibleRect
                     guard !visible.isEmpty,
                           self.convert(visible, to: nil).contains(event.locationInWindow) else {
-                        return event
+                        return
                     }
                     if event.phase.isEmpty {
                         self.activity.record(at: Date())
                     }
                     self.onWheel()
-                    return event
                 }
+                return event
             }
         }
 
@@ -2166,17 +2167,17 @@ private struct MacComposerHistoryKeyHook: NSViewRepresentable {
         func ensureInstalled() {
             guard window != nil, monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                MainActor.assumeIsolated {
-                    guard let self, let window = self.window else { return event }
-                    let handled = MacComposerHistoryKeyHandling.handleArrow(
+                let handled = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, let window = self.window else { return false }
+                    return MacComposerHistoryKeyHandling.handleArrow(
                         event,
                         in: window,
                         isFocused: self.isFocused,
                         isSuppressed: self.isSuppressed,
                         onStep: self.onStep
                     )
-                    return handled ? nil : event
                 }
+                return handled ? nil : event
             }
         }
 
