@@ -56,7 +56,7 @@ public struct URLSessionEventStream: EventStreaming {
     }
 
     public func events(sessionID: String, sinceSeq: Int) -> AsyncThrowingStream<RunEvent, Error> {
-        frames(path: "api/sessions/\(sessionID)/events", sinceSeq: sinceSeq, decode: SSEDecoding.runEvent(from:))
+        frames(path: "api/sessions/\(sessionID)/events", sinceSeq: sinceSeq, decode: { SSEDecoding.runEvent(from: $0) })
     }
 
     /// One SSE route of a session, read byte by byte with the watchdog: the owner's events above, the
@@ -126,7 +126,7 @@ extension URLSessionEventStream: GuestStreaming {
     /// The guest door's stream (`GET /api/guest-sessions/:id/stream`): the same transport and
     /// watchdog as the owner's, on the guest's own route.
     public func guestFrames(sessionID: String, sinceSeq: Int) -> AsyncThrowingStream<GuestStreamFrame, Error> {
-        frames(path: "api/guest-sessions/\(sessionID)/stream", sinceSeq: sinceSeq, decode: GuestStreamFrame.decode)
+        frames(path: "api/guest-sessions/\(sessionID)/stream", sinceSeq: sinceSeq, decode: { GuestStreamFrame.decode($0) })
     }
 }
 #endif

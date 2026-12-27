@@ -50,7 +50,8 @@ vi.mock('./components/settings', async () => {
   return { SettingsLayout: () => <Outlet /> };
 });
 // The console's own view, reduced to what WorkspaceConsole hands it: whose runner, and what managed state.
-vi.mock('./components/WorkspaceView', () => ({
+vi.mock('./components/WorkspaceView', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./components/WorkspaceView')>()),
   WorkspaceView: ({ runner, managed }: { runner: { name: string }; managed?: ManagedRunner | null }) => (
     <p data-testid="console">
       {runner.name}|{managed?.display.kind ?? 'no managed state'}

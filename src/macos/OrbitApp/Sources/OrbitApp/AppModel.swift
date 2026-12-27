@@ -4047,7 +4047,7 @@ final class AppModel {
     /// finish. No confirmation, because Undo (a Resume) takes it back.
     func pauseProject(_ row: SessionProjectRow) {
         guard let api else { return }
-        Task { @MainActor in
+        Task { @MainActor [self] in
             do { _ = try await api.pauseProject(row.projectId) }
             catch {
                 showPauseRefusal(error, row: row, resuming: false)
@@ -4190,7 +4190,7 @@ final class AppModel {
             hideTrashedSession(id)
             dropIfOpen(id)
         }
-        Task { @MainActor in
+        Task { @MainActor [self] in
             let (done, failed, error) = await settlePicked(ids) { try await api.deleteSession($0) }
             for id in ids { filedSessions.remove(id) }
             for id in ids where !done.contains(id) { revealTrashedSession(id) }
@@ -4216,7 +4216,7 @@ final class AppModel {
             hideTrashedSession(id)
             dropIfOpen(id)
         }
-        Task { @MainActor in
+        Task { @MainActor [self] in
             let (done, failed, error) = await settlePicked(ids) {
                 try await api.completeSession($0, withdrawPendingQuestions: withdrawing.contains($0))
             }
@@ -4432,7 +4432,7 @@ final class AppModel {
     func setWorktreeIsolation(_ on: Bool, inWorkspace workspaceID: String) {
         guard let api else { return }
         let name = agents?.agent(workspaceID)?.name
-        Task { @MainActor in
+        Task { @MainActor [self] in
             do { _ = try await api.updateAgent(workspaceID, UpdateAgentRequest(enableWorktree: on)) }
             catch {
                 showToast(on ? WorktreeBarLogic.worktreeIsolationOnFailed(l10n: l10n)

@@ -1,6 +1,6 @@
 import { guideObjectLabel } from '@orbit/shared';
 import { createPortal } from 'react-dom';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CloseOutlined, HistoryOutlined, LeftOutlined, PlusOutlined } from '@ant-design/icons';
 import { SidePanel } from './ui/SidePanel';
@@ -12,7 +12,7 @@ import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
 import { useHelpDrawer } from '../lib/helpDrawer';
 import { helpAskListQuery } from '../lib/help/helpAsk';
-import { AskConversation, NewAsk } from './help/HelpAsk';
+import { AskConversation, NewAsk, isCoarsePointer, type ComposerAutoFocus } from './help/HelpAsk';
 import { QuestionRow } from '../pages/help/HelpQuestionsPage';
 import { Spinner } from './ui/Spinner';
 import { Tooltip } from './ui/Tooltip';
@@ -32,8 +32,12 @@ export function GuidePanel() {
 
 function OpenGuidePanel() {
   const { t } = useLocale();
+  const panelElRef = useRef<HTMLElement | null>(null);
   const [row, setRow] = useState<HTMLElement | null>(null);
-  const attach = useCallback((el: HTMLElement | null) => setRow(el?.parentElement ?? null), []);
+  const attach = useCallback((el: HTMLElement | null) => {
+    if (el) panelElRef.current = el;
+    setRow(el?.parentElement ?? null);
+  }, []);
   const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
   const { width, resize } = useHelpPanelWidth();
   const guide = useGuide();
@@ -42,6 +46,54 @@ function OpenGuidePanel() {
   const host = top?.host;
   const failure = guide.failure;
   const openArticle = (slug: string) => help.openHelp({ slug });
+  const panelOwnsFocusRef = useRef(false);
+  const lastOpenSeqRef = useRef<number | null>(null);
+  if (lastOpenSeqRef.current !== guide.openSeq) {
+    lastOpenSeqRef.current = guide.openSeq;
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    panelOwnsFocusRef.current =
+      !active ||
+      active === document.body ||
+      active === document.documentElement ||
+      !!panelElRef.current?.contains(active) ||
+      (!(active instanceof HTMLTextAreaElement) &&
+        !(active instanceof HTMLInputElement) &&
+        !(active as HTMLElement).isContentEditable);
+  }
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as Node | null;
+      if (!target || target === document.body || target === document.documentElement) return;
+      panelOwnsFocusRef.current = !!panelElRef.current?.contains(target);
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || !panelElRef.current?.contains(target)) return;
+      queueMicrotask(() => {
+        if (!target.isConnected || (target as HTMLTextAreaElement).disabled) return;
+        const active = document.activeElement;
+        if (!active || !panelElRef.current?.contains(active)) {
+          panelOwnsFocusRef.current = false;
+        }
+      });
+    };
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('focusout', onFocusOut, true);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('focusout', onFocusOut, true);
+    };
+  }, []);
+  const syncComposerFocus = useCallback<ComposerAutoFocus>((field, { disabled }) => {
+    if (!field || disabled || !panelOwnsFocusRef.current) return;
+    if (isCoarsePointer()) {
+      panelOwnsFocusRef.current = false;
+      return;
+    }
+    if (field.ownerDocument.activeElement !== field) {
+      field.focus();
+    }
+  }, []);
   const panel = (
     <SidePanel ref={attach} className="guide-panel" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} width={!host && mode === 'docked' ? width : undefined} resize={host ? undefined : resize} label={t('common.guideTitle')} onClose={guide.closeGuide}>
       <header className="help-drawer-head">
@@ -80,10 +132,10 @@ function OpenGuidePanel() {
       </header>
       <div className="help-drawer-body">
         {guide.history ? (
-          <GuideHistory onPick={guide.setGuideSession} />
+          <GuideHistory onPick={(id) => { panelOwnsFocusRef.current = true; guide.setGuideSession(id); }} />
         ) : guide.askSession ? (
           // ＋ in the header starts a new one, so the conversation needs no way back of its own.
-          <AskConversation key={guide.askSession} onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} />
+          <AskConversation key={guide.askSession} onAutoFocus={syncComposerFocus} onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} />
         ) : failure ? (
           <div className="help-pane" role="status">
             <p>{guideObjectLabel(failure, t)}</p>
@@ -95,7 +147,7 @@ function OpenGuidePanel() {
             ) : t('common.guideReadingArticle')}
           </div>
         ) : (
-          <NewAsk key={guide.draft} query={guide.query} article={guide.article} onAsked={guide.setGuideSession} />
+          <NewAsk key={guide.draft} onAutoFocus={syncComposerFocus} query={guide.query} article={guide.article} onAsked={guide.setGuideSession} />
         )}
       </div>
       <footer className="help-drawer-foot guide-panel-foot">

@@ -1,15 +1,21 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GuideActionCard, GuideCheck, GuideCheckOffer, HelpAskConversation, HelpAskMessage, HelpAskStuck, HelpArticleMeta, HelpIndex } from '@orbit/shared';
+import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type HelpAskConversation, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
+import { rightSlot, useSlotOccupant } from '../../lib/rightSlot';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
+import { HELP_ASK_QUESTION_CHARS, helpAskQuery } from '../../lib/help/helpAsk';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
+import { FirstRunGuide } from '../FirstRunGuide';
+import { HelpQuestionPage } from '../../pages/help/HelpQuestionsPage';
 
 /**
  * The guide's Ask (docs/mocks/guide-in-ask board 04 ④; help-center board 02 ①–②): suggested questions from the page
@@ -69,6 +75,8 @@ let posts: Array<{ url: string; body: unknown }> = [];
 let votes: unknown[] = [];
 let container: HTMLDivElement;
 let root: Root | null = null;
+let queryClient: QueryClient;
+let setColumnHost: (on: boolean) => void = () => {};
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -128,6 +136,7 @@ afterEach(async () => {
     await act(async () => mounted.unmount());
     container.remove();
   }
+  act(() => rightSlot.closeAll());
   vi.unstubAllGlobals();
 });
 
@@ -150,11 +159,20 @@ function Opener({ at }: { at?: GuideAt }) {
   return !guide.open ? <button type="button" data-testid="open" onClick={() => guide.openGuide(at)} /> : null;
 }
 
+function ColumnHostSlot() {
+  const [hosted, setHosted] = useState(false);
+  const [hostEl, setHostEl] = useState<HTMLDivElement | null>(null);
+  setColumnHost = setHosted;
+  useSlotOccupant('project', hosted, () => setHosted(false), 'Project', hostEl ?? undefined);
+  return hosted ? <div data-testid="column-host" ref={setHostEl} /> : null;
+}
+
 async function mount(path: string, at?: GuideAt, errorCard = false) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient = client;
   await act(async () => {
     root!.render(
       <QueryClientProvider client={client}>
@@ -166,6 +184,7 @@ async function mount(path: string, at?: GuideAt, errorCard = false) {
               </Routes>
               <Where />
               <Opener at={at} />
+              <ColumnHostSlot />
               <HelpDrawer />
               <GuidePanel />
             </GuideProvider>
@@ -660,5 +679,588 @@ describe('action cards (guide-in-ask board 02 ①)', () => {
     expect(copied).toEqual(['codex login --device-auth']);
     expect(button('Copied')).toBeDefined();
     expect(posts).toEqual([]);
+  });
+});
+
+describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () => {
+  const readWebFile = (rel: string) => {
+    for (const candidate of [resolve(process.cwd(), rel), resolve(process.cwd(), 'src/web', rel)]) {
+      try {
+        return readFileSync(candidate, 'utf8');
+      } catch {
+        // try next root
+      }
+    }
+    throw new Error(`could not read ${rel}`);
+  };
+
+  function typeText(textarea: HTMLTextAreaElement, value: string) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, value);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  it('reuses SessionComposer from WorkspaceView across the side panel, Getting started and help pages, with AskComposer gone', async () => {
+    const helpAskTsx = readWebFile('src/components/help/HelpAsk.tsx');
+    const helpAskCss = readWebFile('src/components/help/HelpAsk.css');
+    const firstRunCss = readWebFile('src/components/FirstRunGuide.css');
+
+    expect(helpAskTsx).toContain("import { SessionComposer } from '../WorkspaceView'");
+    expect(helpAskTsx.match(/<SessionComposer\b/g)).toHaveLength(2);
+    expect(helpAskTsx).not.toContain('AskComposer');
+    expect(helpAskTsx).not.toContain('help-ask-composer');
+    expect(helpAskCss).not.toContain('.help-ask-composer');
+    expect(helpAskCss).not.toContain('.help-ask-send');
+    expect(firstRunCss).not.toContain('.help-ask-composer');
+    expect(helpAskCss).toMatch(/\.help-ask-pane\s*>\s*\.composer-box\s*\{[^}]*margin:\s*8px 16px 12px;/);
+
+    // 1. Assistant side panel (NewAsk and AskConversation)
+    await mount('/settings/machines');
+    expect(pane().querySelector('.composer-box .composer-field textarea.orbit-textarea')).not.toBeNull();
+    expect(pane().querySelector('.composer-box .composer-mirror')).not.toBeNull();
+    expect(pane().querySelector('.help-ask-composer')).toBeNull();
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+
+    // 2. Getting started (/guide, FirstRunGuide): draws SessionComposer and omits the page chip
+    const fixture = JSON.parse(readWebFile('../shared/src/managed-runner-states.fixture.json')) as {
+      states: { name: string; status: ManagedRunnerStatus }[];
+    };
+    const unmapped = fixture.states.find(({ status }) => status.runnerId === null && status.actions.canEnsure)!.status;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const guideClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={guideClient}>
+          <MemoryRouter initialEntries={['/guide']}>
+            <FirstRunGuide managed={{ status: unmapped, display: managedRunnerDisplay(unmapped)! }} runners={[]} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    expect(container.querySelector('.first-run-thread .composer-box textarea.orbit-textarea')).not.toBeNull();
+    expect(container.querySelector('.first-run-thread [data-help-ask-chip]')).toBeNull();
+    expect(container.querySelector('.first-run-thread .help-ask-readonly')?.textContent).toBe('Reads only · asks before changing');
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+
+    // 3. Help question page (/help/questions/:id, HelpQuestionPage)
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')]);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const helpClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={helpClient}>
+          <MemoryRouter initialEntries={['/help/questions/s-ask']}>
+            <GuideProvider>
+              <Routes>
+                <Route path="/help/questions/:id" element={<HelpQuestionPage />} />
+              </Routes>
+            </GuideProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    expect(container.querySelector('.help-questions-thread .composer-box textarea.orbit-textarea')).not.toBeNull();
+    expect(container.querySelector('.help-questions-thread .help-ask-readonly')?.textContent).toBe('Reads only · asks before changing');
+  });
+
+  it('offers only text, the context chip, the read-only line and send; model, mode, effort, attachments, paste/drop, slash, references, Optimize and Stop neither appear nor act', async () => {
+    doors = (url) => {
+      if (url === '/api/users/me') {
+        return [
+          200,
+          {
+            id: 'u1',
+            email: 'ada@example.com',
+            name: 'Ada',
+            createdAt: '',
+            role: 'MEMBER',
+            preferences: { promptOptimizer: true, translationEnabled: true, agentLanguage: 'en', userLanguage: 'zh-CN' },
+          },
+        ];
+      }
+      return null;
+    };
+    await mount('/settings/machines');
+    const box = pane().querySelector<HTMLElement>('.composer-box')!;
+    const textarea = box.querySelector<HTMLTextAreaElement>('textarea')!;
+
+    // Only two buttons exist inside the composer: the context chip's remove button and Send.
+    expect([...box.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Remove Settings → Machines',
+      'Send',
+    ]);
+    expect(box.querySelector('[data-help-ask-chip]')).not.toBeNull();
+    expect(box.querySelector('.help-ask-readonly')?.textContent).toBe('Reads only · asks before changing');
+
+    // No model, mode, effort, attachment pickers, usage meters, Optimize, translation tag or Stop.
+    for (const forbidden of [
+      '.composer-model-chip',
+      '.composer-model-pill',
+      '.composer-model-effort',
+      '.orbit-select',
+      '.composer-pill-workspace',
+      '.composer-attach-btn',
+      'input[type="file"]',
+      '.composer-optimize',
+      '.composer-translation-tag',
+      '.plan-usage',
+      '.context-window',
+      '[aria-label="Stop"]',
+    ]) {
+      expect(box.querySelector(forbidden), forbidden).toBeNull();
+    }
+
+    const fetchCallsBefore = vi.mocked(fetch).mock.calls.length;
+
+    // Paste of a file and paste of a session URL do not upload or turn into chips.
+    const png = new File(['png'], 'shot.png', { type: 'image/png' });
+    await act(async () => {
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', {
+        value: {
+          getData: (type: string) => (type === 'text/plain' ? 'https://orbit.example/sessions/12345' : ''),
+          items: [{ kind: 'file', type: 'image/png', getAsFile: () => png }],
+        },
+      });
+      textarea.dispatchEvent(paste);
+    });
+    expect(box.querySelector('.composer-attach')).toBeNull();
+
+    // Drag and drop of files are blocked cleanly with no upload or attachment chip.
+    const dragOver = new Event('dragover', { bubbles: true, cancelable: true }) as DragEvent;
+    const transfer = { types: ['Files'], files: [png], dropEffect: 'copy' };
+    Object.defineProperty(dragOver, 'dataTransfer', { value: transfer });
+    await act(async () => {
+      box.dispatchEvent(dragOver);
+    });
+    expect(dragOver.defaultPrevented).toBe(true);
+    expect(transfer.dropEffect).toBe('none');
+
+    const drop = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent;
+    Object.defineProperty(drop, 'dataTransfer', { value: transfer });
+    await act(async () => {
+      box.dispatchEvent(drop);
+    });
+    expect(drop.defaultPrevented).toBe(true);
+    expect(box.querySelector('.composer-attach')).toBeNull();
+
+    // `!` shell prefix, `/` slash commands, `@` mentions and `#` project/task references open no menu and make no queries.
+    for (const sample of ['!ls -la', '/status', '@build-box', '#guide']) {
+      await act(async () => typeText(textarea, sample));
+      await settle();
+      expect(box.classList.contains('composer-box-shell'), sample).toBe(false);
+      expect(box.querySelector('.composer-shell-btn'), sample).toBeNull();
+      expect(box.querySelector('.composer-slash-menu'), sample).toBeNull();
+      expect(box.querySelector('.composer-ref-menu'), sample).toBeNull();
+    }
+
+    // Optimize keyboard shortcuts and Tab trigger no optimizer network request.
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'O', shiftKey: true, ctrlKey: true, bubbles: true, cancelable: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'O', shiftKey: true, metaKey: true, bubbles: true, cancelable: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    const extraUrls = vi.mocked(fetch).mock.calls.slice(fetchCallsBefore).map(([u]) => String(u));
+    expect(extraUrls).toEqual([]);
+
+    // Pressing Enter on `/status` sends it literally to the Assistant rather than running a local session command.
+    await act(async () => typeText(textarea, '/status'));
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: '/status' } });
+
+    // While an answer is being written, Stop still never appears: Send simply disables.
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+    ask([said('user', 'Why is build-box offline?')], 'working');
+    await mount('/', { askSession: 's-ask' });
+    expect(pane().querySelector('[aria-label="Stop"]')).toBeNull();
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.getAttribute('aria-label')).toBe('Send');
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+  });
+
+  it('keeps Enter, Shift+Enter, IME composition guard, 4,000-character limit, working disable, failed-send draft retention and desktop focus on open', async () => {
+    // Prefilled query over 4,000 chars is clamped, and opening the panel focuses the textarea.
+    await mount('/settings/machines', { query: 'q'.repeat(HELP_ASK_QUESTION_CHARS + 250) });
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.maxLength).toBe(4_000);
+    expect(textarea.value).toHaveLength(4_000);
+
+    // Typing/pasting more than 4,000 chars clamps to 4,000.
+    await act(async () => typeText(textarea, 'a'.repeat(4_500)));
+    expect(textarea.value).toHaveLength(4_000);
+
+    // Shift+Enter does not send; IME composition Enter does not send.
+    await act(async () => typeText(textarea, 'Line one\nLine two'));
+    await act(async () => {
+      const shiftEnter = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true });
+      textarea.dispatchEvent(shiftEnter);
+      expect(shiftEnter.defaultPrevented).toBe(false);
+
+      const composingEnter = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true });
+      textarea.dispatchEvent(composingEnter);
+      expect(composingEnter.defaultPrevented).toBe(false);
+    });
+    expect(posts).toEqual([]);
+    expect(textarea.value).toBe('Line one\nLine two');
+
+    // A failed initial send keeps the user's words in the box; once the server recovers, Enter sends and clears.
+    doors = (url, init) => (url === '/api/help/ask' && init?.method === 'POST' ? [503, { message: 'DeepSeek unavailable' }] : null);
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(textarea.value).toBe('Line one\nLine two');
+
+    doors = () => null;
+    ask([said('user', 'Line one\nLine two'), said('assistant', 'Here is why.')], 'answered');
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toMatchObject({ url: '/api/help/ask', body: { content: 'Line one\nLine two' } });
+
+    // Now inside AskConversation: focused once ready, follow-up failure keeps text, and working state disables the field & Enter.
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.activeElement).toBe(textarea);
+    await act(async () => typeText(textarea, 'Still failing after wake'));
+
+    doors = (url, init) => (url === '/api/help/ask/s-ask/messages' && init?.method === 'POST' ? [503, { message: 'Temporary error' }] : null);
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(textarea.value).toBe('Still failing after wake');
+
+    // Once follow-up succeeds, the conversation moves to `working`, text clears and the composer is disabled.
+    doors = () => null;
+    posts = [];
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/messages', body: { content: 'Still failing after wake' } }]);
+    expect(textarea.value).toBe('');
+    expect(textarea.disabled).toBe(true);
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+
+    // Pressing Enter while disabled does nothing.
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+  });
+
+  it('never steals focus from another textarea when an answer finishes, while returning focus if focus stayed on body or in the panel', async () => {
+    ask([said('user', 'Why is build-box offline?')], 'working');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    const otherTextarea = document.createElement('textarea');
+    otherTextarea.setAttribute('aria-label', 'Session composer');
+    container.appendChild(otherTextarea);
+    otherTextarea.focus();
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // The Assistant's answer arrives while the user is typing in the session's composer.
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // Conversely, if focus stayed on body when an answer finishes, returning focus to the Assistant's box is allowed.
+    const askTextarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    askTextarea.focus();
+    await act(async () => typeText(askTextarea, 'And after that?'));
+    await act(async () => {
+      askTextarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(askTextarea.disabled).toBe(true);
+    document.body.focus();
+
+    ask(
+      [
+        said('user', 'Why is build-box offline?'),
+        said('assistant', 'Wake build-box.'),
+        said('user', 'And after that?'),
+        said('assistant', 'Turn off sleep.'),
+      ],
+      'answered',
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(document.activeElement).toBe(pane().querySelector<HTMLTextAreaElement>('textarea'));
+  });
+
+  it('does not focus on open on a touch device (coarse pointer)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('pointer: coarse'),
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent: () => false,
+    }));
+
+    await mount('/settings/machines');
+    expect(document.activeElement).not.toBe(pane().querySelector('textarea'));
+
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/settings/machines', { askSession: 's-ask' });
+    expect(document.activeElement).not.toBe(pane().querySelector('textarea'));
+  });
+
+  it('blocks Enter with Safari IME keyCode 229 and isComposing false from sending a half-written question', async () => {
+    await mount('/settings/machines');
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, '半分'));
+
+    await act(async () => {
+      const safariCommitEnter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        keyCode: 229,
+        which: 229,
+        isComposing: false,
+        bubbles: true,
+        cancelable: true,
+      });
+      textarea.dispatchEvent(safariCommitEnter);
+      expect(safariCommitEnter.defaultPrevented).toBe(false);
+    });
+    await settle();
+    expect(posts).toEqual([]);
+    expect(textarea.value).toBe('半分');
+
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: '半分' } });
+  });
+
+  it('sends plain text on Enter after compositionstart with no compositionend when the box was disabled and re-enabled', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/settings/machines', { askSession: 's-ask' });
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+
+    await act(async () => {
+      textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    });
+
+    ask(
+      [
+        said('user', 'Why is build-box offline?'),
+        said('assistant', 'Wake build-box.'),
+        said('user', 'Follow-up'),
+      ],
+      'working',
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(textarea.disabled).toBe(true);
+
+    ask(
+      [
+        said('user', 'Why is build-box offline?'),
+        said('assistant', 'Wake build-box.'),
+        said('user', 'Follow-up'),
+        said('assistant', 'Done.'),
+      ],
+      'answered',
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(textarea.disabled).toBe(false);
+
+    posts = [];
+    await act(async () => typeText(textarea, 'Plain question after disable'));
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, isComposing: false, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/messages', body: { content: 'Plain question after disable' } }]);
+  });
+
+  it('moving an open NewAsk GuidePanel into and out of a column host never steals focus from a textarea or button, while opening from its button and moving with focus inside the panel still focus the box', async () => {
+    await mount('/sessions/s-1');
+    // Close and re-open with focus on the opener button itself (as in a real browser click).
+    await click(button('Close assistant')!);
+    const opener = container.querySelector<HTMLButtonElement>('[data-testid="open"]')!;
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+    await click(opener);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    const otherTextarea = document.createElement('textarea');
+    otherTextarea.setAttribute('aria-label', 'Session composer');
+    const sessionRowBtn = document.createElement('button');
+    sessionRowBtn.type = 'button';
+    sessionRowBtn.textContent = 'Session row';
+    container.append(otherTextarea, sessionRowBtn);
+
+    // 1. Focus on another textarea: host appears and disappears -> focus stays on otherTextarea.
+    otherTextarea.focus();
+    expect(document.activeElement).toBe(otherTextarea);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(otherTextarea);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')).toBeNull();
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // 2. Focus on a button outside the panel: host appears and disappears -> focus stays on sessionRowBtn.
+    sessionRowBtn.focus();
+    expect(document.activeElement).toBe(sessionRowBtn);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    // 3. Focus inside the panel when host appears and disappears -> focus is restored to the remounted box.
+    pane().querySelector<HTMLTextAreaElement>('textarea')!.focus();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+  });
+
+  it('moving an open answered AskConversation GuidePanel into and out of a column host never steals focus from a textarea or button, and keeps focus when it was inside the panel', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    // Close and re-open from focused opener button on an answered conversation.
+    await click(button('Close assistant')!);
+    const opener = container.querySelector<HTMLButtonElement>('[data-testid="open"]')!;
+    opener.focus();
+    await click(opener);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    const otherTextarea = document.createElement('textarea');
+    otherTextarea.setAttribute('aria-label', 'Session composer');
+    const sessionRowBtn = document.createElement('button');
+    sessionRowBtn.type = 'button';
+    sessionRowBtn.textContent = 'Session row';
+    container.append(otherTextarea, sessionRowBtn);
+
+    // 1. Focus on a button outside the panel (stepping through session rows): host appears & disappears -> focus stays on sessionRowBtn.
+    sessionRowBtn.focus();
+    expect(document.activeElement).toBe(sessionRowBtn);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    // 2. Focus on another textarea outside the panel: host appears & disappears -> focus stays on otherTextarea.
+    otherTextarea.focus();
+    expect(document.activeElement).toBe(otherTextarea);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(otherTextarea);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // 3. Focus inside the panel when host appears & disappears -> focus returns to the remounted box.
+    pane().querySelector<HTMLTextAreaElement>('textarea')!.focus();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+  });
+
+  it('Up-arrow in the Assistant composer recalls nothing', async () => {
+    for (const key of [
+      'orbit.composerHistory:',
+      'orbit.composerHistory:null',
+      'orbit.composerHistory:undefined',
+      'orbit.composerHistory:s-ask',
+      'orbit.composerHistory:assistant',
+      'orbit.composerHistory:guide',
+    ]) {
+      localStorage.setItem(key, JSON.stringify(['secret session prompt']));
+    }
+
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('');
+
+    await act(async () => {
+      const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true });
+      textarea.dispatchEvent(up);
+      expect(up.defaultPrevented).toBe(false);
+    });
+    expect(textarea.value).toBe('');
+
+    // Send a question and verify follow-up composer in AskConversation also recalls nothing on Up-arrow.
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await act(async () => typeText(textarea, 'Why is build-box offline?'));
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('');
+    await act(async () => {
+      const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true });
+      textarea.dispatchEvent(up);
+      expect(up.defaultPrevented).toBe(false);
+    });
+    expect(textarea.value).toBe('');
   });
 });
