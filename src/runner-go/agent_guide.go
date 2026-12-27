@@ -26,7 +26,7 @@ import (
 
 // agentGuideVersion is the version of the guide's content and shape. A topic added, removed or rewritten
 // is a new version.
-const agentGuideVersion = "1.3.0"
+const agentGuideVersion = "1.4.0"
 
 // guideObject is one of the contract's five objects (§1.1) and the question it answers.
 type guideObject struct {
@@ -69,6 +69,7 @@ var guideRoutes = []guideRoute{
 	{"R1.13", "Which agent should run this, or change an agent's defaults", "agent", "agent", []string{"agent_list", "agent_create", "agent_update"}},
 	{"R1.14", "Answer, explain, or edit code", "none", "", nil},
 	{"R1.15", "Change a runner's capacity (its Max Concurrent)", "owner_request", "owner-request", []string{"runner_list", "request_owner_action"}},
+	{"R1.16", "Preview a sandbox app, or host a persistent service on Orbit Cloud", "none", "service", []string{"sandbox_expose", "service_create", "service_deploy"}},
 }
 
 // guideRules are the contract's routing rules R2–R5, as contracts/orbit-agent.contract.json states them.

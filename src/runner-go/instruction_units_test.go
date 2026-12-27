@@ -384,3 +384,73 @@ func TestAntigravityCLIUnitCarriesBypassSandboxNote(t *testing.T) {
 		}
 	}
 }
+
+// sessionShapeFor a claim with previews or hosted services on serves those tools, and the matching instruction
+// units appear only then.
+func TestPreviewAndServiceInstructionUnitsAreCapabilityGated(t *testing.T) {
+	cli := testOrbitExe
+	shapeOf := func(preview, services bool) SessionShape {
+		job := &ClaimedSession{SessionID: "s-preview", SandboxEnabled: true, PreviewEnabled: preview, ServicesEnabled: services,
+			Agent: AgentExecConfig{Env: map[string]string{}}}
+		return job.sessionShape(cli)
+	}
+
+	on := shapeOf(true, true)
+	if !on.Preview || !on.Services {
+		t.Fatalf("sessionShape did not copy PreviewEnabled/ServicesEnabled: preview=%v services=%v", on.Preview, on.Services)
+	}
+	if !on.Tools["sandbox_expose"] || !on.Tools["sandbox_unexpose"] || !on.Tools["service_create"] || !on.Tools["service_deploy"] {
+		t.Fatalf("sessionShape tools missing preview/service tools: expose=%v unexpose=%v create=%v deploy=%v",
+			on.Tools["sandbox_expose"], on.Tools["sandbox_unexpose"], on.Tools["service_create"], on.Tools["service_deploy"])
+	}
+
+	off := shapeOf(false, false)
+	if off.Preview || off.Services {
+		t.Fatalf("sessionShape kept Preview/Services with the switches off: preview=%v services=%v", off.Preview, off.Services)
+	}
+	if off.Tools["sandbox_expose"] || off.Tools["service_create"] {
+		t.Fatal("sessionShape listed preview or service tools with the switches off")
+	}
+
+	previewOnly := shapeOf(true, false)
+	servicesOnly := shapeOf(false, true)
+	for _, profile := range engineProfiles {
+		gotOn := compose(on, profile).System
+		if !strings.Contains(gotOn, sandboxPreviewInstructionLine) {
+			t.Errorf("%s: PreviewEnabled session is not given sandbox.preview", profile.Engine)
+		}
+		if !strings.Contains(gotOn, serviceHostInstructionLine) {
+			t.Errorf("%s: ServicesEnabled session is not given service.host", profile.Engine)
+		}
+		gotOff := compose(off, profile).System
+		if strings.Contains(gotOff, sandboxPreviewInstructionLine) || strings.Contains(gotOff, "sandbox_expose") {
+			t.Errorf("%s: preview-off session is given sandbox.preview", profile.Engine)
+		}
+		if strings.Contains(gotOff, serviceHostInstructionLine) || strings.Contains(gotOff, "service_create") {
+			t.Errorf("%s: services-off session is given service.host", profile.Engine)
+		}
+		if got := compose(previewOnly, profile).System; !strings.Contains(got, sandboxPreviewInstructionLine) || strings.Contains(got, serviceHostInstructionLine) {
+			t.Errorf("%s: preview-only session gating is wrong", profile.Engine)
+		}
+		if got := compose(servicesOnly, profile).System; strings.Contains(got, sandboxPreviewInstructionLine) || !strings.Contains(got, serviceHostInstructionLine) {
+			t.Errorf("%s: services-only session gating is wrong", profile.Engine)
+		}
+	}
+
+	longest := on
+	longest.Role = roleTaskRun
+	longest.InsideRecordedWork = true
+	longest.Watches = true
+	longest.Wiki = true
+	longest.Workflows = true
+	longest.Sandbox = true
+	text := compose(longest, claudeCodeProfile).System
+	if len(text) > orbitInstructionsMaxBytes {
+		t.Errorf("longest preview+services shape is %d bytes, over %d", len(text), orbitInstructionsMaxBytes)
+	}
+	for _, p := range strings.Split(text, "\n\n") {
+		if len(p) > codexContextValueMaxBytes {
+			t.Errorf("a paragraph of %d bytes does not fit one Codex context value (%d)", len(p), codexContextValueMaxBytes)
+		}
+	}
+}
