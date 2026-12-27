@@ -140,7 +140,7 @@ export function GithubFolderOption({
   const root = cloneRootFor({ ...runner, managed: queued || runner.managed, up: runner.online });
   const clones = root !== null;
   const [search, setSearch] = useState('');
-  // Open until a repository is picked; from then on the field holds its name, and opens the list again to change it.
+  // Floats over the fields below, so it closes on a pick or on leaving the field, which opens it again.
   const [listOpen, setListOpen] = useState(true);
   const q = useSettled(search.trim());
   const [repo, setRepo] = useState<GithubRepository | null>(null);
@@ -182,11 +182,12 @@ export function GithubFolderOption({
     setRepo(picked);
     setFolder(repositoryFolder(picked.fullName));
     setBranch('');
-    closeList();
-  };
-  /** Closed without another pick: the one picked stays. */
-  const closeList = () => {
     setSearch('');
+    setListOpen(false);
+  };
+  /** Closed without another pick: the one picked stays, or the search while there is none. */
+  const closeList = () => {
+    if (repo) setSearch('');
     setListOpen(false);
   };
   // The field's keys stay its own (a radio group takes the arrows), and Enter is the button beside it.
@@ -234,7 +235,9 @@ export function GithubFolderOption({
           <div
             className="ghp-picker"
             onBlur={(e) => {
-              if (repo && !e.currentTarget.contains(e.relatedTarget)) closeList();
+              // Another tab in front (Add repositories on GitHub) leaves the field focused, and the list open.
+              if (e.currentTarget.contains(document.activeElement)) return;
+              if (!e.currentTarget.contains(e.relatedTarget)) closeList();
             }}
           >
             <Input
@@ -263,7 +266,7 @@ export function GithubFolderOption({
                 }
                 e.stopPropagation();
                 if (e.key === 'Enter' && shown[0]) pick(shown[0]);
-                if (e.key === 'Escape' && repo) closeList();
+                if (e.key === 'Escape') closeList();
               }}
             />
             {listOpen && (

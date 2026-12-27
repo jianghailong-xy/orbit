@@ -422,8 +422,21 @@ a.msc-change:hover {
   max-width: 460px;
 }
 
+.ghp-picker {
+  position: relative;
+}
+
+/* Floats over the fields below, which stay where they are as it opens, filters and closes. */
 .ghp-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  width: 100%;
   max-width: 460px;
+  max-height: 320px;
+  overflow-y: auto;
   margin-top: 4px;
   padding: 4px;
   border: 1px solid var(--border);

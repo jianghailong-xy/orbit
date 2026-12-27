@@ -326,6 +326,19 @@ describe('P2: connected, picking a repository', () => {
     expect(repoRows()).toEqual(['orbit-labs/ orbit-runner Private pushed yesterday']);
   });
 
+  it('closes the list on leaving the field with nothing picked, keeping the search, and a click opens it again', async () => {
+    await open();
+    await chooseGithub();
+    const field = host!.querySelector<HTMLInputElement>('.ghp-search input')!;
+    await type(field, 'runner');
+    await wait(400);
+    await act(async () => field.blur());
+    expect(host!.querySelector('.ghp-menu')).toBeNull();
+    expect(field.value).toBe('runner');
+    await press(field);
+    expect(repoRows()).toEqual(['orbit-labs/ orbit-runner Private pushed yesterday']);
+  });
+
   it('offers to add repositories on GitHub when one isn’t listed', async () => {
     await open();
     await chooseGithub();
@@ -401,6 +414,7 @@ describe('P3: a repository picked', () => {
     await openRunOn();
     await press(runOnRows()[1]);
     expect(chips()).toEqual(['orbit@austin', 'Lab Mac']);
+    await press(host!.querySelector<HTMLInputElement>('.ghp-search input')!);
     await press(host!.querySelector<HTMLButtonElement>('.ghp-item')!);
     await wait(450);
     await press(button('Create workspace')!);
