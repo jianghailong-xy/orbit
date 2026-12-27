@@ -2,7 +2,7 @@
 
 Status: draft, revision 6 (2026-12-27), for the owner's review. Nothing here is built. The owner's decisions are in §11.
 Claude Fable 5.2 and Gemini 4 Carbon reviewed revisions 1 and 5 against the code; §10 says what each finding changed.
-They have not seen revision 6.
+They have not seen revision 6, or the yuan prices added to it since.
 
 An account can add money to Orbit in advance, and cloud compute beyond its plan draws it down. **Each account has one
 billing currency, and its prices, extra usage, cap, balance and bills are all in it.** There is no credit unit. Amounts
@@ -44,7 +44,7 @@ design builds on it.
 ## 2. Rules
 
 1. An account sees one currency everywhere. Included usage is shown in core-hours, extra usage in money with its hours
-   beside it: "$1.20 extra (30 core-hours)", or "¥9.00 extra (30 core-hours)".
+   beside it: "$1.20 extra (30 core-hours)", or "¥6.00 extra (30 core-hours)".
 2. The balance pays for compute beyond the plan and, for people without a card, for the plan (§6.7). It never pays for AI
    tokens, anything sold by someone else, or another account (§7).
 3. Money belongs to the account, personal or team, never to a member.
@@ -81,26 +81,34 @@ Within a period:
 ### 3.1 Currency
 
 **Orbit sets the prices of each currency it sells in.** They are fixed amounts in a price list, not a daily conversion,
-so the price a person sees is the price they pay. For example, at about ¥7.2 to the dollar (example rate and prices):
+so the price a person sees is the price they pay. These are the prices on the homepage since 2026-12-27: dollars on
+`orbitd.io` and yuan on `orbitd.work`.
 
 | | US dollar | Chinese yuan |
 | --- | --- | --- |
-| Pro, a month | $15 | ¥108 |
-| Pro, the first month | $1 | ¥7 |
-| Team, a seat a month | $20 | ¥144 |
-| Extra core-hour | $0.04 | ¥0.30 |
-| 30 extra core-hours | $1.20 | ¥9.00 |
-| Pro with 30 extra core-hours | $16.20 | ¥117.00 |
+| Pro, a month | $15 | ¥99 |
+| Pro, the first month | $1 | ¥1 |
+| Team, a seat a month | $20 | ¥149 |
+| Extra core-hour | $0.04 | ¥0.20 |
+| 30 extra core-hours | $1.20 | ¥6.00 |
+| Pro with 30 extra core-hours | $16.20 | ¥105.00 |
 
-- **Choosing it.** Yuan is offered when the billing country is China, and the owner confirms it before the first payment.
-  It is not guessed from the app's language. Anyone else pays in dollars, so nobody can pick whichever list is cheaper.
+The two lists are set separately, so they differ in value. At an example ¥7.2 to the dollar, an extra core-hour costs
+about 31% less in yuan, Pro 8% less and a Team seat 3% more. Limits, charges and the cap therefore always use the
+account's own price: ¥10 buys 50 extra core-hours, not the 35 that converting to dollars would give.
+
+- **Choosing it.** The website's domain decides only which prices a visitor sees. Anyone can open either one, so it does
+  not decide what they pay. Yuan is offered when the billing country is China, and the owner confirms it before the
+  first payment. It is not guessed from the app's language. Anyone else pays in dollars, so nobody can pick whichever
+  list is cheaper.
 - **The first two are US dollars and Chinese yuan.** Everyone else is billed in US dollars. The payment provider or the
   person's bank may still convert the payment.
 - **Changing it** is done by an administrator on request: the balance is used or refunded, the last period is closed
   (§4) and no dispute is open. What is left below a cent or a fen is dropped with an `ADJUSTMENT`. Entries are only ever
   added up within one currency.
-- **Changing a price list.** An administrator does it, and is reminded when a price is more than 10% away from the
-  dollar price at the current rate. Existing accounts get the new price from their next period, after 30 days' notice.
+- **Changing a price list.** An administrator does it, and is reminded when the exchange rate has moved more than 10%
+  since the list was set. Existing accounts get the new price from their next period, after 30 days' notice. The
+  homepage and the charges read the same list; today the homepage has its prices written into `HomePage.tsx`.
 - **Exchange-rate risk is Orbit's** between two price changes.
 - **Totals across accounts** are never added over currencies. Income in dollars comes from the provider's payouts.
 - **Tax** is added at checkout or on the bill in the same currency. A bill in a local currency is not by itself a valid
@@ -221,7 +229,7 @@ currency, applies to each period, and 0 means no extra usage.
 The order also records the tax and the total, in the currency's smallest unit. Tax is never balance.
 
 **Only Pro and Team can add money**, because Free has no extra usage. Someone on Free without a card starts a plan with
-one payment of exactly its price, such as ¥108 (§6.7).
+one payment of exactly its price, such as ¥99 (§6.7).
 
 **Adding money is permission to spend it.** The spend cap becomes optional: with none, an account can use what is
 available and no more; with one, it stops at the cap first. On the team branch no cap means no extra usage, so that rule
@@ -273,7 +281,7 @@ Settings → Billing, on the web first. A design board comes before any client w
 - **This period:** "62 of 100 core-hours used. Jan 14 to Feb 14."
 - **Extra usage:** "$1.20 extra (30 core-hours)", with the cap when there is one.
 - **Balance:** "$8.80 available", with **Add money**.
-- **Plan paid from the balance:** "Pro renews on Feb 14 for ¥108.00. You have ¥95.00: add ¥13.00 to keep it."
+- **Plan paid from the balance:** "Pro renews on Feb 14 for ¥99.00. You have ¥90.00: add ¥9.00 to keep it."
   Money kept for the renewal is shown apart from what extra usage may spend.
 - **History:** top-ups, daily charges, plan payments and refunds, each with its date and amount.
 
@@ -308,17 +316,17 @@ next renewal's price. Otherwise an agent could use up the money meant for the pl
   takes effect only when the provider confirms that the subscription has ended. A card payment for a period that already
   exists is refunded.
 - **Warnings:** owners are told 7 days and 1 day before, with the amount missing.
-- **Seats added** during a period are paid at once, in the same proportion as their hours: one seat at ¥144 with 10 of
-  30 days left costs ¥48.00.
+- **Seats added** during a period are paid at once, in the same proportion as their hours: one seat at ¥149 with 10 of
+  30 days left costs ¥49.66.
 
-Example in yuan, for Pro at ¥108:
+Example in yuan, for Pro at ¥99:
 
 | Event | Entry | Balance | Extra usage may spend |
 | --- | --- | --- | --- |
-| Starts Pro at the full price | `TOP_UP` +¥108.00, `PLAN` −¥108.00 | ¥0.00 | ¥0.00 |
-| Adds money | `TOP_UP` +¥180.00 | ¥180.00 | ¥72.00 |
-| Uses 30 extra core-hours | `CHARGE` −¥9.00 | ¥171.00 | ¥63.00 |
-| Renews | `PLAN` −¥108.00 | ¥63.00 | ¥0.00 until ¥45.00 or more is added |
+| Starts Pro at the full price | `TOP_UP` +¥99.00, `PLAN` −¥99.00 | ¥0.00 | ¥0.00 |
+| Adds money | `TOP_UP` +¥180.00 | ¥180.00 | ¥81.00 |
+| Uses 30 extra core-hours | `CHARGE` −¥6.00 | ¥174.00 | ¥75.00 |
+| Renews | `PLAN` −¥99.00 | ¥75.00 | ¥0.00 until more than ¥24.00 is added |
 
 ## 7. Payment methods and provider
 
@@ -371,7 +379,8 @@ renews, which Alipay and WeChat Pay on Stripe do not.
 - "Off by default until you set a monthly spend cap": it is also on once money is added.
 - "Billed per minute": usage is counted to the millisecond, which never costs more. "Per second" would be closer.
 - Hosted services use the same core-hours. The smallest one running all month uses about 180, more than Pro's 100.
-- The prices: show a visitor's likely currency where there is a price list, with a way to change it.
+- The prices: say on each domain who pays in which currency, with a link to the other. Someone outside China who reads
+  ¥99 on `orbitd.work` would pay $15.
 - "Per month": a paid plan's month starts on the day it was bought.
 
 ## 9. Order of work
@@ -457,6 +466,7 @@ consumer law were not.
 - Bill in the user's local currency, one currency per account (§3.1).
 - A prepaid balance (was Q1).
 - US dollars and Chinese yuan first (was Q8).
+- Yuan prices: Pro ¥99 (first month ¥1), Team ¥149 a seat, ¥0.20 an extra core-hour (§3.1).
 - People without a card can pay for their plan from the balance (was Q2, §6.7).
 - The company is expected to be registered in Singapore (§7).
 - Hosted services use the same core-hours, once the homepage says so (was Q3, §3, §8).
@@ -468,4 +478,4 @@ consumer law were not.
 **Open:**
 
 - Q4, the payment provider. Stripe, once it accepts the balance in writing (§7).
-- The yuan prices. All of those in §3.1 are examples, including ¥7 for the first month of Pro.
+- The yuan top-up amounts. ¥70, ¥180 and ¥360 are examples (§6.2).
