@@ -4261,8 +4261,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `managed_service_run`) and generalizes `managed_sandbox_route` to accept nullable `sandbox_id` or `service_id`.
       // No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
       '2445_managed_services', '2446_service_reconcile', '2447_service_admin_settings',
-      // 2448 is one index on `activity`, built CONCURRENTLY. No row is written.
-      '2448_team_audit_idx',
+      // 2448 adds one enum type and ten columns to `managed_service`, and writes the stop notice and next retry of the
+      // rows already stopped. No task, preserved relation, trigger, function, or DONE fence is named.
+      '2448_service_recovery',
       // 2449 is 2382 again for `managed_sandbox`.`account_id`: one foreign key references `account`(id) where it
       // referenced `user`(id). No row is written, and no `task` or ledger table is touched.
       '2449_managed_sandbox_account_key',
@@ -4273,7 +4274,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // (`dingtalk_app`.`owner_id`, `managed_sandbox_route_auth_code`.`user_id`, `managed_service`.`account_id`,
       // `managed_service_secret`.`owner_id`): each references `account`(id) where it referenced `user`(id).
       // No row is written, and no `task`, preserved relation, trigger, function, or DONE fence is touched.
-      '2451_owner_account_dingtalk_services'],
+      '2451_owner_account_dingtalk_services',
+      // 2452 is one index on `activity`, built CONCURRENTLY. No row is written.
+      '2452_team_audit_idx'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

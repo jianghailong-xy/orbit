@@ -93,6 +93,11 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
   };
   cluster.onExec = (exec) => {
     if (exec.closed) return;
+    if (exec.command[2] === 'status') {
+      exec.stdout(JSON.stringify({ service: { health: 'healthy' } }));
+      exec.exit(0);
+      return;
+    }
     if (exec.command[2] === 'service-logs') {
       assert.deepEqual(exec.command.slice(0, 3), SERVICE_LOGS_COMMAND_PREFIX);
       exec.stdout(JSON.stringify({

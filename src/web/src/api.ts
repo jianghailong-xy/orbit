@@ -642,6 +642,12 @@ export interface ServiceView {
   secrets: ServiceSecretStatus[];
   currentReleaseId: string | null;
   crashCount: number;
+  /** Whether the app answers its health check; null while it is not meant to be up. */
+  health: 'HEALTHY' | 'UNHEALTHY' | null;
+  healthDetail: string | null;
+  unhealthySince: string | null;
+  /** When Orbit next tries by itself to start an app that keeps failing. */
+  nextRetryAt: string | null;
   stopReason: string | null;
   failure: string | null;
   createdBySessionId: string | null;
