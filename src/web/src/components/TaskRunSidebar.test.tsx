@@ -192,7 +192,8 @@ describe('the compact column, in the board order for each state', () => {
     expect(pill(html)).toBe('Needs you · evidence r1');
     const all = text(html);
     expect(all).toContain('Review the evidence');
-    expect(all).toContain('✓npm test');
+    expect(all).toContain('1 cited run');
+    expect(all).not.toContain('npm test');
     expect(all).toContain('Accept');
     expect(all).toContain('Send back');
     expect(all).toContain('After you accept');

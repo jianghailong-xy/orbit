@@ -90,6 +90,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import io.orbitd.android.ui.OrbitDropdownMenu
 
 /*
@@ -334,23 +335,29 @@ private fun ReportLine(report: EvidenceTestReport, quiet: Boolean, tag: String) 
  */
 @Composable
 internal fun EvidenceFilesArea(card: InteractionCard) {
-    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
-    val store = LocalEvidenceFiles.current ?: return
-    val resources = LocalReaderResources.current ?: return
     val citations = card.source.objects("citations")
     // A version that has left the read is nobody's question now, as on the web, and a conversation can keep eighty of those copies.
     if (!EvidenceFiles.cites(citations) || card.status == CardPreviews.stale) return
     val task = card.source.text("taskId") ?: return
     val revision = card.source.text("evidenceRevision") ?: return
+    EvidenceFilesArea(card.key, task, revision, citations)
+}
+
+/** The file area of one version, under [key]: what opens its page (`EvidenceFilesStore.open`) and names its tags. */
+@Composable
+internal fun EvidenceFilesArea(key: String, task: String, revision: String, citations: List<JsonObject>) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
+    val store = LocalEvidenceFiles.current ?: return
+    val resources = LocalReaderResources.current ?: return
     val version = remember(store, task, revision) { store.version(task, revision) }
     LaunchedEffect(version) { version.read() }
     val pictures = remember(resources, store) { EvidencePictures(resources, store) }
     val list = version.list
     val reports = remember(citations) { EvidenceFiles.reports(citations) }
     val quiet = list != null && EvidenceFiles.allGone(list)
-    Column(Modifier.fillMaxWidth().clip(tileShape).clickable(role = Role.Button) { store.open(card.key) }.testTag("${card.key}:files"),
+    Column(Modifier.fillMaxWidth().clip(tileShape).clickable(role = Role.Button) { store.open(key) }.testTag("$key:files"),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(list?.let { fileWords.headline(it) } ?: fileWords.heading, Modifier.testTag("${card.key}:files-head"),
+        Text(list?.let { fileWords.headline(it) } ?: fileWords.heading, Modifier.testTag("$key:files-head"),
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             // The board's 56, and five of them with their gaps on any phone.
@@ -360,16 +367,16 @@ internal fun EvidenceFilesArea(card: InteractionCard) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val onCard = remember(list) { EvidenceFiles.onCard(list) }
-                onCard.shown.forEach { file -> key(file.id) {
-                    Tile(Modifier.size(side).testTag("${card.key}:files-tile:${file.id}"), dashed = EvidenceFiles.isGone(file)) { TileFace(file, pictures) }
+                onCard.shown.forEach { file -> androidx.compose.runtime.key(file.id) {
+                    Tile(Modifier.size(side).testTag("$key:files-tile:${file.id}"), dashed = EvidenceFiles.isGone(file)) { TileFace(file, pictures) }
                 } }
-                if (onCard.rest > 0) Tile(Modifier.size(side).testTag("${card.key}:files-more")) {
+                if (onCard.rest > 0) Tile(Modifier.size(side).testTag("$key:files-more")) {
                     Text(EvidenceFiles.more(onCard.rest), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        reports.forEachIndexed { index, report -> ReportLine(report, quiet, "${card.key}:files-report:$index") }
+        reports.forEachIndexed { index, report -> ReportLine(report, quiet, "$key:files-report:$index") }
     }
 }
 
@@ -377,10 +384,8 @@ internal fun EvidenceFilesArea(card: InteractionCard) {
  * The Evidence files page: which version and how much of it, what its reports said, and every file by the folder it was uploaded in.
  * Hosted by the reader beside the review, as a sheet from the bottom, so the rail's rows cannot dismiss it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EvidenceFilesSheet(cards: SessionCardsModel) {
-    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     val store = cards.evidenceFiles
     val key = store.openCard ?: return
     val (_, session) = cardSession() ?: return
@@ -393,6 +398,14 @@ fun EvidenceFilesSheet(cards: SessionCardsModel) {
         if (session.fresh) LaunchedEffect(key) { store.close() }
         return
     }
+    EvidenceFilesSheet(store, task, revision, card.source.objects("citations"), resources)
+}
+
+/** The page of one version, over whatever opened it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EvidenceFilesSheet(store: EvidenceFilesStore, task: String, revision: String, citations: List<JsonObject>, resources: ReaderResources) {
+    val fileWords = EvidenceFileWords(LocalOrbitL10n.current)
     val version = remember(store, task, revision) { store.version(task, revision) }
     // A list that could not be read gets another try as its page opens.
     LaunchedEffect(version) { version.read() }
@@ -407,7 +420,7 @@ fun EvidenceFilesSheet(cards: SessionCardsModel) {
             }
             HorizontalDivider()
             val listed = version.list?.files.orEmpty()
-            EvidenceFilesPage(store, task, revision, version, remember(card.source, listed) { EvidenceFiles.reports(card.source.objects("citations"), listed) },
+            EvidenceFilesPage(store, task, revision, version, remember(citations, listed) { EvidenceFiles.reports(citations, listed) },
                 remember(resources, store) { EvidencePictures(resources, store) }, store.scope)
         }
     }

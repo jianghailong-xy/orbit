@@ -38,7 +38,7 @@ import {
   runnerSandboxStateWhere,
 } from './sandbox-runner-page';
 import { queuedReceiptMessage } from './sandbox-queue';
-import { sandboxMonthUsageByAccount, sandboxUsage, type SandboxUsage } from './sandbox-usage';
+import { sandboxMonthUsageByAccount, sandboxUsage, sandboxUsageByKind, type SandboxUsage, type SandboxUsageByKind } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -256,6 +256,8 @@ export interface AccountSandboxPage {
   items: AccountSandboxView[];
   nextCursor: string | null;
   total: number;
+  /** The type the page was narrowed to, on a read that asked for one: a client's proof that the server knew the filter. */
+  kind?: ManagedSandboxKind;
 }
 
 /** One page of kept sandboxes for agents and the CLI (`GET /runner/sandboxes/page`). */
@@ -733,15 +735,18 @@ export class SandboxControl {
    * - default (`scope=all`): cursor-paginated in All sandboxes order (active, then ended; newest first
    *   within each), with each row's total core-hours computed from its runs. A sandbox still waiting for its first
    *   run is left out of this list and of `total`.
+   *
+   * `kind=LINUX|ANDROID|WINDOWS|MACOS` narrows any of the three, and `total`, to one type (S39), and the answer then
+   * names it.
    */
   async accountPage(
     caller: SandboxCaller,
-    query: { cursor?: string; limit?: string; scope?: string; month?: string },
+    query: { cursor?: string; limit?: string; scope?: string; month?: string; kind?: string },
     now = new Date(),
   ): Promise<AccountSandboxPage> {
     const lifecycle = this.lifecycle();
     const parsed = parseAccountSandboxPageQuery(query);
-    const baseWhere = { accountId: caller.accountId, deploymentId: lifecycle.deploymentId };
+    const baseWhere = { accountId: caller.accountId, deploymentId: lifecycle.deploymentId, ...(parsed.kind ? { kind: parsed.kind } : {}) };
     // One still waiting for its first run (queued, or on its way up) is not history yet: Running and pending shows it,
     // and All sandboxes and its count leave it out until it has run. One that ended without running stays.
     const startedWhere = { ...baseWhere, NOT: { hasRun: false, state: { in: [...SANDBOX_HISTORY_GROUPS[0]] } } };
@@ -816,6 +821,7 @@ export class SandboxControl {
       })),
       nextCursor,
       total,
+      ...(parsed.kind ? { kind: parsed.kind } : {}),
     };
   }
 
@@ -848,16 +854,31 @@ export class SandboxControl {
    * days and months those of `timeZone`.
    */
   async usage(caller: SandboxCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage> {
+    const { runs, serviceRuns } = await this.usageRuns(caller);
+    return sandboxUsage(runs, now, timeZone, serviceRuns);
+  }
+
+  /** The owner's own read, for Settings → Sandboxes: the same, with the types turned on here and each type's months (S39). */
+  async ownerUsage(caller: SandboxCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage & { kinds: ManagedSandboxKind[]; byKind: SandboxUsageByKind }> {
+    const { runs, serviceRuns } = await this.usageRuns(caller);
+    return {
+      ...sandboxUsage(runs, now, timeZone, serviceRuns),
+      kinds: this.kinds(caller.accountId),
+      byKind: sandboxUsageByKind(runs, now, timeZone),
+    };
+  }
+
+  private async usageRuns(caller: SandboxCaller) {
     const lifecycle = this.lifecycle();
     const runs = await this.prisma.managedSandboxRun.findMany({
       where: { sandbox: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
-      select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
+      select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true, sandbox: { select: { kind: true } } },
     });
     const serviceRuns = await this.prisma.managedServiceRun.findMany({
       where: { service: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
       select: { serviceId: true, cpu: true, startedAt: true, endedAt: true },
     });
-    return sandboxUsage(runs, now, timeZone, serviceRuns);
+    return { runs: runs.map(({ sandbox, ...run }) => ({ ...run, kind: sandbox.kind })), serviceRuns };
   }
 
   /** Admin → Users: every account's core-hours this UTC month, from the runs that overlap it (§9, sandbox-usage.ts). */
