@@ -4181,7 +4181,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2448_service_recovery',
       // 2452 adds seven columns to `managed_service` and three to `managed_service_release`, and fills them from the
       // releases already there. No task, preserved relation, trigger, function, or DONE fence is named.
-      '2452_service_safe_deploys'],
+      '2452_service_safe_deploys',
+      // 2453 adds two default-false switches and the owner's chat to dingtalk_app, and lets dingtalk_outbox carry alerts and
+      // approval cards (nullable columns, one CHECK, three indexes). The one UPDATE fills the new chat column of dingtalk_app.
+      // No task, preserved relation, trigger, function or DONE fence is named: its approval_id is only a pointer.
+      '2453_dingtalk_alerts'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

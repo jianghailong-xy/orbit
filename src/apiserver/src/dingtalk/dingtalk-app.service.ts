@@ -19,7 +19,7 @@ import {
   type DingTalkCredentialRefusal,
   type DingTalkIntegration,
   type DingTalkTestMessageResult,
-  type DingTalkUndeliveredReply,
+  type DingTalkUndelivered,
   type DingTalkUndeliveredState,
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -40,7 +40,10 @@ const CLIENT_ID_KEY = 'dingtalk_app_client_id_key';
 /** What the test message says. English, as every word the bot sends (CLAUDE.md §5). */
 export const DINGTALK_TEST_MESSAGE = 'This is a test message from Orbit.';
 
-/** How many undelivered replies the settings show. */
+/** What a save reads of the app it replaces: all but the ids stay the account's choice. */
+const SAVED = { id: true, clientId: true, enabled: true, defaultWorkspaceId: true, alertsInDingTalk: true, approvalsInDingTalk: true } as const;
+
+/** How many undelivered messages the settings show. */
 const UNDELIVERED_SHOWN = 10;
 
 /** The saved secret; null when the `PROVIDER_SECRET_KEY` in force cannot decrypt it. */
@@ -53,7 +56,7 @@ export function readableSecret(stored: string): string | null {
 }
 
 /** The app as every route answers it: never the secret, in either form. */
-function settingsOf(row: DingTalkApp & { link: DingTalkLink | null }, undelivered: DingTalkUndeliveredReply[]): DingTalkAppSettings {
+function settingsOf(row: DingTalkApp & { link: DingTalkLink | null }, undelivered: DingTalkUndelivered[]): DingTalkAppSettings {
   const link = row.link && row.link.heartbeatAt.getTime() > Date.now() - dingtalkTiming().staleMs ? row.link : null;
   return {
     clientId: row.clientId,
@@ -63,6 +66,8 @@ function settingsOf(row: DingTalkApp & { link: DingTalkLink | null }, undelivere
     ownerStaffId: row.ownerStaffId,
     ownerName: row.ownerName,
     defaultWorkspaceId: row.defaultWorkspaceId,
+    alertsInDingTalk: row.alertsInDingTalk,
+    approvalsInDingTalk: row.approvalsInDingTalk,
     connection: (link?.state as DingTalkConnectionState | undefined) ?? 'DISCONNECTED',
     nextAttemptAt: link?.nextAttemptAt?.toISOString() ?? null,
     lastConnectedAt: row.lastConnectedAt?.toISOString() ?? null,
@@ -127,21 +132,21 @@ export class DingTalkAppService {
     return { allowed, pausedUntil: pausedUntil?.toISOString() ?? null, app: app ? settingsOf(app, await this.undelivered(app)) : null };
   }
 
-  /** The app's latest replies that DingTalk refused for good or never answered (dingtalk-outbox.ts). */
-  private async undelivered(app: { id: string; ownerId: string }): Promise<DingTalkUndeliveredReply[]> {
+  /** The app's latest messages that DingTalk refused for good or never answered (dingtalk-outbox.ts). */
+  private async undelivered(app: { id: string; ownerId: string }): Promise<DingTalkUndelivered[]> {
     const rows = await this.prisma.dingTalkOutbox.findMany({
       where: { appId: app.id, status: { in: ['UNKNOWN', 'GAVE_UP'] } },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       take: UNDELIVERED_SHOWN,
-      select: { sessionId: true, status: true, lastError: true, updatedAt: true },
+      select: { sessionId: true, title: true, status: true, lastError: true, updatedAt: true },
     });
     const sessions = rows.length === 0 ? [] : await this.prisma.session.findMany({
-      where: { id: { in: rows.map((row) => row.sessionId) }, ownerId: app.ownerId }, select: { id: true, title: true },
+      where: { id: { in: rows.flatMap((row) => row.sessionId ?? []) }, ownerId: app.ownerId }, select: { id: true, title: true },
     });
     const titles = new Map(sessions.map((s) => [s.id, s.title]));
     return rows.map((row) => ({
       sessionId: row.sessionId,
-      sessionTitle: titles.get(row.sessionId) ?? null,
+      title: row.title ?? titles.get(row.sessionId ?? '') ?? null,
       state: row.status as DingTalkUndeliveredState,
       error: row.lastError,
       at: row.updatedAt.toISOString(),
@@ -181,24 +186,25 @@ export class DingTalkAppService {
   /**
    * Write a checked app as the account's, under a per-account advisory lock, so two saves of one account run one after
    * the other. The same Client ID keeps its row and takes the new secret. Another one replaces the row, since a person's
-   * userId, the inbox and the status belong to the old app; only the switch and the default workspace carry over.
+   * userId, the inbox and the status belong to the old app; only the switches and the default workspace carry over.
    */
   private async save(ownerId: string, app: { clientId: string; clientSecretEnc: string }): Promise<void> {
     const lockKey = parseInt(createHash('sha256').update(ownerId).digest('hex').slice(0, 8), 16) & 0x7fffffff;
     await withTransactionRetry(this.prisma, async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SAVE_LOCK_NAMESPACE}, ${lockKey})`;
-      const current = await tx.dingTalkApp.findUnique({ where: { ownerId }, select: { id: true, clientId: true, enabled: true, defaultWorkspaceId: true } });
+      const current = await tx.dingTalkApp.findUnique({ where: { ownerId }, select: SAVED });
       if (current?.clientId === app.clientId) {
         await tx.dingTalkApp.update({ where: { id: current.id }, data: { clientSecretEnc: app.clientSecretEnc, lastError: null } });
         return;
       }
-      if (current) await tx.dingTalkApp.delete({ where: { id: current.id } });
-      await tx.dingTalkApp.create({ data: { ownerId, ...app, ...(current ? { enabled: current.enabled, defaultWorkspaceId: current.defaultWorkspaceId } : {}) } });
+      const { id, clientId: _replaced, ...kept } = current ?? {};
+      if (id) await tx.dingTalkApp.delete({ where: { id } });
+      await tx.dingTalkApp.create({ data: { ownerId, ...app, ...kept } });
     }, loggedRetry(this.logger, 'dingtalkApp.save'));
   }
 
   /**
-   * `PATCH /integrations/dingtalk`: the app's own switch and the default workspace. 404 while the account has no app, and
+   * `PATCH /integrations/dingtalk`: the app's own switch, the default workspace, and the switches for alerts and approvals. 404 while the account has no app, and
    * for a workspace that is not the account's own.
    */
   async change(ownerId: string, change: DingTalkAppChange): Promise<DingTalkIntegration> {
@@ -208,8 +214,8 @@ export class DingTalkAppService {
       });
       if (!workspace) throw new NotFoundException('workspace not found');
     }
-    const { enabled, defaultWorkspaceId } = change;
-    const { count } = await this.prisma.dingTalkApp.updateMany({ where: { ownerId }, data: { enabled, defaultWorkspaceId } });
+    const { enabled, defaultWorkspaceId, alertsInDingTalk, approvalsInDingTalk } = change;
+    const { count } = await this.prisma.dingTalkApp.updateMany({ where: { ownerId }, data: { enabled, defaultWorkspaceId, alertsInDingTalk, approvalsInDingTalk } });
     if (count === 0) throw new NotFoundException(DINGTALK_NO_APP_MESSAGE);
     return this.integration(ownerId);
   }

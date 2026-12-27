@@ -1,4 +1,4 @@
-import { BOT_MESSAGE_TOPIC, MESSAGE_ACK, frameReply, parseObject, readFrame } from './dingtalk-protocol';
+import { BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, MESSAGE_ACK, frameReply, parseObject, readFrame } from './dingtalk-protocol';
 import type { DingTalkTiming } from './dingtalk-timing';
 
 /** `ws` as this file uses it. Required rather than imported because the apiserver carries no typings for it. */
@@ -24,6 +24,8 @@ export interface StreamHandlers {
    * for a message a connection received: one sent while none was open is never pushed.
    */
   onMessage(data: unknown): Promise<void>;
+  /** A click on a card of the bot's, in the same way. DingTalk waits 2 seconds for its acknowledgement (§1, F9). */
+  onClick(data: unknown): Promise<void>;
   /** The connection brings no more messages, or was never made; said once, with why. The next one may be opened at once. */
   onClose(reason: string): void;
 }
@@ -109,11 +111,13 @@ export class DingTalkStream {
       if (frame.topic === 'disconnect') this.drain();
       return;
     }
-    if (frame.type !== 'CALLBACK' || frame.topic !== BOT_MESSAGE_TOPIC) {
+    if (frame.type !== 'CALLBACK' || (frame.topic !== BOT_MESSAGE_TOPIC && frame.topic !== CARD_CLICK_TOPIC)) {
       this.reply(frame.messageId, 404, '{}');
       return;
     }
-    const work = this.handlers.onMessage(parseObject(frame.data)).then(
+    const data = parseObject(frame.data);
+    const taken = frame.topic === CARD_CLICK_TOPIC ? this.handlers.onClick(data) : this.handlers.onMessage(data);
+    const work = taken.then(
       () => this.reply(frame.messageId, 200, MESSAGE_ACK),
       () => undefined,
     );

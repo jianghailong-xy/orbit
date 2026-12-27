@@ -2409,6 +2409,11 @@ extension OrbitL10n {
         public static let dingtalkSetupStep2Body = "settings.dingtalkSetupStep2Body"
         public static let dingtalkSetupStep3Title = "settings.dingtalkSetupStep3Title"
         public static let dingtalkSetupStep3PermDesc = "settings.dingtalkSetupStep3PermDesc"
+        public static let dingtalkSetupStep3CardPermDesc = "settings.dingtalkSetupStep3CardPermDesc"
+        public static let dingtalkSendAlerts = "settings.dingtalkSendAlerts"
+        public static let dingtalkAlertsHint = "settings.dingtalkAlertsHint"
+        public static let dingtalkAnswerApprovals = "settings.dingtalkAnswerApprovals"
+        public static let dingtalkApprovalsHint = "settings.dingtalkApprovalsHint"
         public static let dingtalkSetupStep4Title = "settings.dingtalkSetupStep4Title"
         public static let dingtalkSetupStep4Body = "settings.dingtalkSetupStep4Body"
         public static let dingtalkSetupStep5Title = "settings.dingtalkSetupStep5Title"
@@ -2418,7 +2423,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2414)
+        var m = [String: [Node]](minimumCapacity: 2419)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4903,8 +4908,8 @@ extension OrbitL10n {
         m["settings.dingtalkYourAccount"] = [.text("Your DingTalk account")]
         m["settings.dingtalkNoOwnerYet"] = [.text("No DingTalk account is connected yet, so the bot takes messages from nobody.")]
         m["settings.dingtalkSendCodeHint"] = [.text("Publish the app first, then send this code to the bot in a direct message, not in a group. It works once, until "), .arg("time"), .text(".")]
-        m["settings.dingtalkUndeliveredTitle"] = [.text("Replies that may not have arrived")]
-        m["settings.dingtalkUndeliveredHint"] = [.text("Orbit does not send these again. Read them in their sessions.")]
+        m["settings.dingtalkUndeliveredTitle"] = [.text("Messages that may not have arrived")]
+        m["settings.dingtalkUndeliveredHint"] = [.text("Orbit does not send these again. Read them in Orbit.")]
         m["settings.dingtalkDeletedSession"] = [.text("A deleted session")]
         m["settings.dingtalkDeliveryUnknown"] = [.text("Delivery unknown")]
         m["settings.dingtalkNotDelivered"] = [.text("Not delivered")]
@@ -4926,8 +4931,13 @@ extension OrbitL10n {
         m["settings.dingtalkSetupStep1Body"] = [.text("In "), .tag(0, [.text("DingTalk's developer console")]), .text(", create an internal app for your organization. Your organization has to let you develop apps; an administrator can grant that.")]
         m["settings.dingtalkSetupStep2Title"] = [.text("Add a robot that receives messages in Stream mode")]
         m["settings.dingtalkSetupStep2Body"] = [.text("Under App capabilities, add the Robot capability and turn it on, fill in its name and description, choose Stream mode for receiving messages, and publish the robot.")]
-        m["settings.dingtalkSetupStep3Title"] = [.text("Grant it this permission")]
+        m["settings.dingtalkSetupStep3Title"] = [.text("Grant it these permissions")]
         m["settings.dingtalkSetupStep3PermDesc"] = [.text("Send messages as the robot")]
+        m["settings.dingtalkSetupStep3CardPermDesc"] = [.text("Send approval cards")]
+        m["settings.dingtalkSendAlerts"] = [.text("Send alerts to DingTalk")]
+        m["settings.dingtalkAlertsHint"] = [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls.")]
+        m["settings.dingtalkAnswerApprovals"] = [.text("Answer approvals in DingTalk")]
+        m["settings.dingtalkApprovalsHint"] = [.text("Off by default. On, a tool approval's card has Allow once and Deny, answered by you only. \"Always allow\", questions, and Orbit's own confirmation cards are answered in Orbit. Off, cards only open Orbit.")]
         m["settings.dingtalkSetupStep4Title"] = [.text("Enter its Client ID and Client Secret in Orbit")]
         m["settings.dingtalkSetupStep4Body"] = [.text("Copy them from the app's credentials page into the form on this page, and wait until Orbit shows the app as connected.")]
         m["settings.dingtalkSetupStep5Title"] = [.text("Publish the app")]
@@ -4937,7 +4947,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2414)
+        var m = [String: [Node]](minimumCapacity: 2419)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7422,8 +7432,8 @@ extension OrbitL10n {
         m["settings.dingtalkYourAccount"] = [.text("你的钉钉账号")]
         m["settings.dingtalkNoOwnerYet"] = [.text("尚未连接钉钉账号，机器人当前不会接收任何人的消息。")]
         m["settings.dingtalkSendCodeHint"] = [.text("请先发布应用，然后通过私聊（不要在群聊中）将此绑定码发送给机器人。该绑定码仅限使用一次，有效期至 "), .arg("time"), .text("。")]
-        m["settings.dingtalkUndeliveredTitle"] = [.text("可能未送达的回复")]
-        m["settings.dingtalkUndeliveredHint"] = [.text("Orbit 不会重复发送这些回复，请在对应会话中查看。")]
+        m["settings.dingtalkUndeliveredTitle"] = [.text("可能未送达的消息")]
+        m["settings.dingtalkUndeliveredHint"] = [.text("Orbit 不会重复发送这些消息，请在 Orbit 中查看。")]
         m["settings.dingtalkDeletedSession"] = [.text("已删除的会话")]
         m["settings.dingtalkDeliveryUnknown"] = [.text("送达状态未知")]
         m["settings.dingtalkNotDelivered"] = [.text("未送达")]
@@ -7447,6 +7457,11 @@ extension OrbitL10n {
         m["settings.dingtalkSetupStep2Body"] = [.text("在“应用能力”中添加并开启“机器人”能力，填写名称与简介，消息接收模式选择 Stream 模式，并发布机器人配置。")]
         m["settings.dingtalkSetupStep3Title"] = [.text("授予以下权限")]
         m["settings.dingtalkSetupStep3PermDesc"] = [.text("以机器人身份发送消息")]
+        m["settings.dingtalkSetupStep3CardPermDesc"] = [.text("发送审批卡片")]
+        m["settings.dingtalkSendAlerts"] = [.text("向钉钉发送通知")]
+        m["settings.dingtalkAlertsHint"] = [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。")]
+        m["settings.dingtalkAnswerApprovals"] = [.text("在钉钉中处理审批")]
+        m["settings.dingtalkApprovalsHint"] = [.text("默认关闭。开启后，工具审批卡片会提供“允许一次”和“拒绝”按钮，仅限你本人操作。“始终允许”、提问和 Orbit 确认卡片仍在 Orbit 中处理。关闭后，卡片仅提供打开 Orbit 的链接。")]
         m["settings.dingtalkSetupStep4Title"] = [.text("在 Orbit 中填写 Client ID 和 Client Secret")]
         m["settings.dingtalkSetupStep4Body"] = [.text("从应用凭证页面复制并填入本页表单，等待 Orbit 显示应用已连接。")]
         m["settings.dingtalkSetupStep5Title"] = [.text("发布应用")]
