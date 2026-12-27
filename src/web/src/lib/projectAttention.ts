@@ -679,6 +679,8 @@ export interface SidebarProject extends ProjectSidebarPause {
     Partial<Pick<ProjectAttentionSummary, 'coordinatorItems'>> | null;
   /** Absent from a server that predates it; null on a project with no coordinator bound. */
   coordinatorActivity?: ProjectListCoordinatorActivity | null;
+  /** The workspace its coordinator runs in, which lists the project; null with none, absent from an older server. */
+  coordinatorWorkspaceId?: string | null;
   integration?: ProjectListIntegration | null;
   /** The project's main branch by name, which its landing line names; null with no repository
    *  bound and absent from an older server, and then it is main. */

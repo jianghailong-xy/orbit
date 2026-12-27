@@ -11,6 +11,7 @@ extension OrbitL10n {
         public static let navEmail = "admin.navEmail"
         public static let navModelTiers = "admin.navModelTiers"
         public static let navSandboxes = "admin.navSandboxes"
+        public static let navServices = "admin.navServices"
         public static let navHelpFeedback = "admin.navHelpFeedback"
         public static let navFeishuBots = "admin.navFeishuBots"
         public static let navGithubApp = "admin.navGithubApp"
@@ -562,7 +563,7 @@ extension OrbitL10n {
     }
 
     static let adminEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 558)
+        var m = [String: [Node]](minimumCapacity: 559)
         fillAdminEn0(&m)
         fillAdminEn1(&m)
         fillAdminEn2(&m)
@@ -583,6 +584,7 @@ extension OrbitL10n {
         m["admin.navEmail"] = [.text("Email")]
         m["admin.navModelTiers"] = [.text("Model tiers")]
         m["admin.navSandboxes"] = [.text("Sandboxes")]
+        m["admin.navServices"] = [.text("Services")]
         m["admin.navHelpFeedback"] = [.text("Help feedback")]
         m["admin.navFeishuBots"] = [.text("Feishu bots")]
         m["admin.navGithubApp"] = [.text("GitHub App")]
@@ -672,10 +674,10 @@ extension OrbitL10n {
         m["admin.signInRedirectUri"] = [.text("Authorized redirect URI")]
         m["admin.signInOpenSignupWarning"] = [.text("Any Google account can create an account on this server: its first sign-in opens a member account with no password.")]
         m["admin.signInIncompleteWarning"] = [.text("Google sign-in stays off until both the client ID and the client secret are saved.")]
-        m["admin.signInSecretUnreadableWarning"] = [.text("The saved client secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed. Google sign-in is not working: paste the client secret again and save.")]
     }
 
     private static func fillAdminEn1(_ m: inout [String: [Node]]) {
+        m["admin.signInSecretUnreadableWarning"] = [.text("The saved client secret can no longer be decrypted, usually because PROVIDER_SECRET_KEY changed. Google sign-in is not working: paste the client secret again and save.")]
         m["admin.copy"] = [.text("Copy")]
         m["admin.emailDesc"] = [.text("Email this server sends, through Resend.")]
         m["admin.emailLoadError"] = [.text("Couldn’t load the email settings: "), .arg("error")]
@@ -775,10 +777,10 @@ extension OrbitL10n {
         m["admin.modelTiersModelsAdaptiveDesc"] = [.text("Under each tier: first runs that passed there. A tick holds its own, an arrow is below the other models, “n of 20” still needs runs.")]
         m["admin.modelTiersColOrder"] = [.text("Order")]
         m["admin.modelTiersColModel"] = [.text("Model")]
-        m["admin.modelTiersColIds"] = [.text("IDs")]
     }
 
     private static func fillAdminEn2(_ m: inout [String: [Node]]) {
+        m["admin.modelTiersColIds"] = [.text("IDs")]
         m["admin.modelTiersColMeasured"] = [.text("Measured")]
         m["admin.modelTiersColAddedBy"] = [.text("Added by")]
         m["admin.modelTiersEmptyModels"] = [.text("No models yet. Routing has no table to pick from.")]
@@ -878,10 +880,10 @@ extension OrbitL10n {
         m["admin.modelTiersMarkAddedCounts"] = [.text("by performance, "), .arg("passes"), .text(" of "), .arg("runs")]
         m["admin.modelTiersMarkRemoved"] = [.text("removed by performance")]
         m["admin.modelTiersMarkRemovedCounts"] = [.text("removed by performance, "), .arg("passes"), .text(" of "), .arg("runs")]
-        m["admin.modelTiersLockedNoActor"] = [.text("Orbit neither tries nor moves it.")]
     }
 
     private static func fillAdminEn3(_ m: inout [String: [Node]]) {
+        m["admin.modelTiersLockedNoActor"] = [.text("Orbit neither tries nor moves it.")]
         m["admin.modelTiersLockedByJustNow"] = [.text("Locked by "), .arg("who"), .text(" just now. Orbit neither tries nor moves it.")]
         m["admin.modelTiersLockedByOn"] = [.text("Locked by "), .arg("who"), .text(" on "), .arg("date"), .text(". Orbit neither tries nor moves it.")]
         m["admin.modelTiersYouLower"] = [.text("you")]
@@ -981,10 +983,10 @@ extension OrbitL10n {
         m["admin.usersTitle"] = [.text("Users")]
         m["admin.usersAddUser"] = [.text("Add user")]
         m["admin.usersSearchPlaceholder"] = [.text("Search name or email")]
-        m["admin.usersSearchAria"] = [.text("Search users")]
     }
 
     private static func fillAdminEn4(_ m: inout [String: [Node]]) {
+        m["admin.usersSearchAria"] = [.text("Search users")]
         m["admin.usersNoMatches"] = [.text("No users match “"), .arg("query"), .text("”")]
         m["admin.usersAccountCount"] = [.plural("count", ["one": [.text("1 account")], "other": [.arg("count"), .text(" accounts")]])]
         m["admin.usersAdminCount"] = [.plural("count", ["one": [.text("1 administrator")], "other": [.arg("count"), .text(" administrators")]])]
@@ -1084,10 +1086,10 @@ extension OrbitL10n {
         m["admin.driveQuotaError"] = [.text("Couldn't change the Drive quota")]
         m["admin.driveQuotaUses"] = [.text("Uses "), .tag(0, [.arg("used")]), .text(" of Drive: files, their older versions and Trash.")]
         m["admin.driveQuotaDefaultChoice"] = [.text("Instance default · "), .arg("limit")]
-        m["admin.driveQuotaDefaultHint"] = [.text("Follows ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES, and any later change to it.")]
     }
 
     private static func fillAdminEn5(_ m: inout [String: [Node]]) {
+        m["admin.driveQuotaDefaultHint"] = [.text("Follows ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES, and any later change to it.")]
         m["admin.driveQuotaCustomChoice"] = [.text("Custom")]
         m["admin.driveQuotaSizeAria"] = [.text("Quota size")]
         m["admin.driveQuotaUnitAria"] = [.text("Unit")]
@@ -1149,7 +1151,7 @@ extension OrbitL10n {
     }
 
     static let adminZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 558)
+        var m = [String: [Node]](minimumCapacity: 559)
         fillAdminZhHans0(&m)
         fillAdminZhHans1(&m)
         fillAdminZhHans2(&m)
@@ -1170,6 +1172,7 @@ extension OrbitL10n {
         m["admin.navEmail"] = [.text("邮件")]
         m["admin.navModelTiers"] = [.text("模型分级")]
         m["admin.navSandboxes"] = [.text("沙箱")]
+        m["admin.navServices"] = [.text("服务")]
         m["admin.navHelpFeedback"] = [.text("帮助反馈")]
         m["admin.navFeishuBots"] = [.text("飞书机器人")]
         m["admin.navGithubApp"] = [.text("GitHub App")]
@@ -1259,10 +1262,10 @@ extension OrbitL10n {
         m["admin.signInRedirectUri"] = [.text("已授权的重定向 URI")]
         m["admin.signInOpenSignupWarning"] = [.text("任何 Google 账号都可以在此服务器上创建账号：首次登录将创建一个无密码的成员账号。")]
         m["admin.signInIncompleteWarning"] = [.text("同时保存客户端 ID 和客户端密钥后，Google 登录才会开启。")]
-        m["admin.signInSecretUnreadableWarning"] = [.text("已保存的客户端密钥无法解密，通常是因为 PROVIDER_SECRET_KEY 已更改。Google 登录当前不可用：请重新粘贴客户端密钥并保存。")]
     }
 
     private static func fillAdminZhHans1(_ m: inout [String: [Node]]) {
+        m["admin.signInSecretUnreadableWarning"] = [.text("已保存的客户端密钥无法解密，通常是因为 PROVIDER_SECRET_KEY 已更改。Google 登录当前不可用：请重新粘贴客户端密钥并保存。")]
         m["admin.copy"] = [.text("复制")]
         m["admin.emailDesc"] = [.text("此服务器通过 Resend 发送的邮件。")]
         m["admin.emailLoadError"] = [.text("无法加载邮件设置："), .arg("error")]
@@ -1362,10 +1365,10 @@ extension OrbitL10n {
         m["admin.modelTiersModelsAdaptiveDesc"] = [.text("各档位下方显示首次运行通过情况。对勾表示表现达标，箭头表示弱于同档其他模型，“n / 20”表示仍需更多样本。")]
         m["admin.modelTiersColOrder"] = [.text("排序")]
         m["admin.modelTiersColModel"] = [.text("模型")]
-        m["admin.modelTiersColIds"] = [.text("模型 ID")]
     }
 
     private static func fillAdminZhHans2(_ m: inout [String: [Node]]) {
+        m["admin.modelTiersColIds"] = [.text("模型 ID")]
         m["admin.modelTiersColMeasured"] = [.text("评测日期")]
         m["admin.modelTiersColAddedBy"] = [.text("添加来源")]
         m["admin.modelTiersEmptyModels"] = [.text("暂无模型。路由当前没有可选的分级表。")]
@@ -1465,10 +1468,10 @@ extension OrbitL10n {
         m["admin.modelTiersMarkAddedCounts"] = [.text("按表现添加，"), .arg("passes"), .text(" / "), .arg("runs")]
         m["admin.modelTiersMarkRemoved"] = [.text("按表现移除")]
         m["admin.modelTiersMarkRemovedCounts"] = [.text("按表现移除，"), .arg("passes"), .text(" / "), .arg("runs")]
-        m["admin.modelTiersLockedNoActor"] = [.text("Orbit 不会对其进行试用或调档。")]
     }
 
     private static func fillAdminZhHans3(_ m: inout [String: [Node]]) {
+        m["admin.modelTiersLockedNoActor"] = [.text("Orbit 不会对其进行试用或调档。")]
         m["admin.modelTiersLockedByJustNow"] = [.text("刚刚由 "), .arg("who"), .text(" 锁定。Orbit 不会对其进行试用或调档。")]
         m["admin.modelTiersLockedByOn"] = [.text("于 "), .arg("date"), .text(" 由 "), .arg("who"), .text(" 锁定。Orbit 不会对其进行试用或调档。")]
         m["admin.modelTiersYouLower"] = [.text("你")]
@@ -1568,10 +1571,10 @@ extension OrbitL10n {
         m["admin.usersTitle"] = [.text("用户")]
         m["admin.usersAddUser"] = [.text("添加用户")]
         m["admin.usersSearchPlaceholder"] = [.text("搜索姓名或邮箱")]
-        m["admin.usersSearchAria"] = [.text("搜索用户")]
     }
 
     private static func fillAdminZhHans4(_ m: inout [String: [Node]]) {
+        m["admin.usersSearchAria"] = [.text("搜索用户")]
         m["admin.usersNoMatches"] = [.text("没有匹配“"), .arg("query"), .text("”的用户")]
         m["admin.usersAccountCount"] = [.plural("count", ["one": [.text("1 个账号")], "other": [.arg("count"), .text(" 个账号")]])]
         m["admin.usersAdminCount"] = [.plural("count", ["one": [.text("1 位管理员")], "other": [.arg("count"), .text(" 位管理员")]])]
@@ -1671,10 +1674,10 @@ extension OrbitL10n {
         m["admin.driveQuotaError"] = [.text("无法更改网盘配额")]
         m["admin.driveQuotaUses"] = [.text("已使用 "), .tag(0, [.arg("used")]), .text(" 网盘空间（包含文件、历史版本及回收站）。")]
         m["admin.driveQuotaDefaultChoice"] = [.text("实例默认 · "), .arg("limit")]
-        m["admin.driveQuotaDefaultHint"] = [.text("跟随 ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES 及其后续变更。")]
     }
 
     private static func fillAdminZhHans5(_ m: inout [String: [Node]]) {
+        m["admin.driveQuotaDefaultHint"] = [.text("跟随 ORBIT_DRIVE_ACCOUNT_QUOTA_BYTES 及其后续变更。")]
         m["admin.driveQuotaCustomChoice"] = [.text("自定义")]
         m["admin.driveQuotaSizeAria"] = [.text("配额大小")]
         m["admin.driveQuotaUnitAria"] = [.text("单位")]

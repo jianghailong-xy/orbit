@@ -292,7 +292,7 @@ struct WorktreeBar: View {
                     if let landing {
                         if !landing.isRow { landingChip(landing) }
                     } else {
-                        WorktreeMergeControl(console: console, detail: d, branch: branch).layoutPriority(2)
+                        WorktreeMergeControl(console: console, detail: d, branch: branch).id(d.id).layoutPriority(2)
                     }
                 case .none:   EmptyView()
                 }
@@ -352,7 +352,7 @@ struct WorktreeBar: View {
                         if let landing {
                             if !landing.isRow { landingChip(landing) }
                         } else {
-                            WorktreeMergeControl(console: console, detail: d, branch: branch).layoutPriority(2)
+                            WorktreeMergeControl(console: console, detail: d, branch: branch).id(d.id).layoutPriority(2)
                         }
                     case .none:   EmptyView()
                     }
@@ -916,8 +916,7 @@ private struct WorktreeMergeControl: View {
     let detail: SessionDetail
     let branch: String
     /// The branch the user picked via the caret — it only re-points the primary button's target; the
-    /// merge itself waits for a tap on the primary button. Falls back to the default when the pick is
-    /// no longer an offered target.
+    /// merge itself waits for a tap on the primary button. It may name a branch that doesn't exist yet.
     @State private var selectedTarget: String? = nil
 
     var body: some View {
@@ -926,9 +925,8 @@ private struct WorktreeMergeControl: View {
         let busy = console.worktree.busy
         let defaultTarget = detail.mergeTarget ?? WorktreeBarLogic.defaultTarget(
             targets: targets, agentDefaultTarget: detail.agent?.defaultMergeTarget)
-        // The user's caret pick re-points the primary button until they merge (falls back if the
-        // picked branch is no longer an offered target).
-        let picked = selectedTarget.flatMap { targets.contains($0) ? $0 : nil }
+        // The user's caret pick re-points the primary button until they merge.
+        let picked = selectedTarget
         // Branch divergence: the agent ran `git checkout -b` inside the worktree, so its real HEAD
         // (worktreeBranch) is no longer the branch Orbit tracks. Merge / "✓ In main" would act on the
         // wrong (tracked) branch, so we surface the untracked branch + an Adopt action instead.
@@ -1019,8 +1017,7 @@ private struct WorktreeMergeControl: View {
     /// butted directly against the target-branch caret, sharing a single capsule + border with a 1pt
     /// hairline divider between them, so the caret reads as part of the button rather than a detached
     /// pill (the old `spacing: 4` + standalone caret capsule). No reported targets → a plain pill, no
-    /// caret. The caret (MergeTargetCaret) still flips from an inline menu to a searchable sheet once
-    /// the repo has many branches.
+    /// caret. The caret (MergeTargetCaret) opens the Merge into picker.
     private func mergeSplit(title: String, tint: Color, busy: Bool, primaryTarget: String?,
                             targets: [String], currentTarget: String?) -> some View {
         let c = busy ? Color.secondary : tint
@@ -1049,11 +1046,10 @@ private struct WorktreeMergeControl: View {
     }
 }
 
-/// The split-button caret: picks another branch to merge into. A short list stays a native inline
-/// `Menu`; once the repo has many branches it becomes a searchable, height-capped sheet so the list
-/// stops running off-screen and can be filtered — mirroring web's searchable merge-target dropdown.
-/// Rendered inside the merge split button's shared capsule, so its label is a bare chevron (no pill
-/// of its own — the enclosing capsule + hairline divider frame it).
+/// The split-button caret: opens the Merge into picker, which lists the repo's branches and takes a
+/// typed name (docs/mocks/project-main-branch/02-ios.png). Rendered inside the merge split button's
+/// shared capsule, so its label is a bare chevron (no pill of its own — the enclosing capsule +
+/// hairline divider frame it).
 private struct MergeTargetCaret: View {
     let targets: [String]
     let currentTarget: String?
@@ -1064,30 +1060,13 @@ private struct MergeTargetCaret: View {
     @State private var showPicker = false
     @Environment(\.l10n) private var l10n
 
-    /// Past this many branches the inline menu is a chore to scan, so switch to the search sheet
-    /// (matches web's merge-target search threshold).
-    private static let searchThreshold = 8
-
     var body: some View {
-        if targets.count > Self.searchThreshold {
-            Button { showPicker = true } label: { caretLabel }
-                .buttonStyle(.plain)
-                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.consoleMergeChooseBranch))
-                .sheet(isPresented: $showPicker) {
-                    MergeTargetPickerSheet(targets: targets, currentTarget: currentTarget, onPick: onPick)
-                }
-        } else {
-            OrbitMenu(align: .trailing, minWidth: 208) {
-                for b in targets {
-                    OrbitMenuAction(b, selected: b == currentTarget) {
-                        onPick(b)
-                    }
-                }
-            } label: { _ in
-                caretLabel
+        Button { showPicker = true } label: { caretLabel }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.consoleMergeChooseBranch))
+            .sheet(isPresented: $showPicker) {
+                MergeTargetPickerSheet(targets: targets, currentTarget: currentTarget, onPick: onPick)
             }
-            .fixedSize()
-        }
     }
 
     /// Bare chevron — no capsule of its own; it sits inside the split button's shared capsule.
@@ -1098,8 +1077,8 @@ private struct MergeTargetCaret: View {
     }
 }
 
-/// A searchable, height-capped list of branches to merge into — shown instead of the inline menu
-/// when the repo has many branches (the iOS/macOS counterpart to web's merge-target search box).
+/// A searchable, height-capped list of branches to merge into (the iOS/macOS counterpart to web's
+/// merge-target menu). A typed name the list doesn't hold is offered as itself, as `MainBranchPicker` does.
 /// Medium-height on iOS so it never runs off-screen; picking a branch dismisses and re-points the
 /// primary merge button (the merge itself waits for a tap on that button).
 private struct MergeTargetPickerSheet: View {
@@ -1111,9 +1090,10 @@ private struct MergeTargetPickerSheet: View {
     @Environment(\.l10n) private var l10n
 
     private var filtered: [String] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return q.isEmpty ? targets : targets.filter { $0.lowercased().contains(q) }
     }
+    private var typed: String? { WorktreeBarLogic.typedTarget(query, targets: targets) }
 
     var body: some View {
         NavigationStack {
@@ -1124,11 +1104,36 @@ private struct MergeTargetPickerSheet: View {
                         onPick(b)
                     }
                 }
+                if let typed {
+                    Section {
+                        Button {
+                            dismiss()
+                            onPick(typed)
+                        } label: {
+                            Text(RunSettings.useBranch(typed, l10n: l10n)).font(.orbitProse)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } footer: {
+                        // Styled here: a plain list on iPhone draws a footer like one of its rows.
+                        Text(l10n.t(OrbitL10n.Sessions.consoleMergeTypedNote))
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                            .listRowSeparator(.hidden)
+                    }
+                }
             }
             .listStyle(.plain)
             .softTopEdgeEffect()
-            .searchable(text: $query, prompt: l10n.t(OrbitL10n.Projects.worktreeSearchBranches))
-            .overlay { if filtered.isEmpty { ContentUnavailableView.search } }
+            #if os(iOS)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: RunSettings.Words(l10n).typeABranch)
+            .textInputAutocapitalization(.never)
+            #else
+            .searchable(text: $query, prompt: RunSettings.Words(l10n).typeABranch)
+            #endif
+            .autocorrectionDisabled()
+            .overlay { if filtered.isEmpty && typed == nil { ContentUnavailableView.search } }
             .navigationTitle(l10n.t(OrbitL10n.Projects.worktreeMergeIntoTitle))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

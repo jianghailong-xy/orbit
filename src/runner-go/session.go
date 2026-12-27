@@ -854,6 +854,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	)
 	defer cancelEventCtx()
 
+	noteConversationRanElsewhere(job)
 	// Persist enough metadata for `orbit resume` to work offline.
 	writeSessionMeta(scratch, job, execDir)
 
@@ -1652,6 +1653,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			job = claimedJob
 			lastClaimJob = claimedJob
 			firstSpawn = firstSpawnFor(job)
+			noteConversationRanElsewhere(job)
 			writeSessionMeta(scratch, job, execDir)
 			engineProvider.Store(runtimeProvider(job))
 			adoptSessionClaim(job)

@@ -552,6 +552,8 @@ export const VIEWER_WRITES: ReadonlyArray<{ why: string; routes: readonly string
       'PUT /admin/sandboxes',
       'POST /admin/sandboxes/previews/:id/revoke',
       'POST /admin/sandboxes/accounts/:userId/previews/revoke',
+      'PUT /admin/services',
+      'POST /admin/services/routes/:id/revoke',
       'PUT /admin/integrations/dingtalk',
       'DELETE /admin/users/:id/dingtalk',
       'PUT /admin/sign-in/google',

@@ -67,6 +67,8 @@ export type SettingsSearchSources = {
   sandboxes?: boolean;
   /** The reader is an owner or an admin of a team, so its audit log is a page of Settings. */
   audited?: boolean;
+  /** The server has Orbit Cloud hosted services, so Services is a page of Settings. */
+  services?: boolean;
   /** The account's wikis, each a page of the Wikis group, by the name it has everywhere. */
   wikis?: ReadonlyArray<{ slug: string; name: string; repository?: string | null }>;
 };
@@ -97,7 +99,9 @@ export function searchSettings(query: string, sources: SettingsSearchSources, t 
   const routingRows: SettingsHit[] = [];
 
   const resourceOff = (path: string) =>
-    (path === '/settings/storage' && !sources.drive) || (path === '/settings/sandboxes' && !sources.sandboxes);
+    (path === '/settings/storage' && !sources.drive) ||
+    (path === '/settings/sandboxes' && !sources.sandboxes) ||
+    (path === '/settings/services' && !sources.services);
   const profile: SettingsHit[] = pageMatches(PROFILE_PAGE)
     ? [{ key: PROFILE_PAGE.path, label: labelOf(PROFILE_PAGE), to: PROFILE_PAGE.path }]
     : [];

@@ -42,6 +42,8 @@ struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// it's in, this is its path on the agent's mount, which the message carries in its text instead of an
     /// attachment id. Such a chip never gets a `remoteID`.
     var drivePath: String? = nil
+    /// Set from the start for a chip that goes to Drive, so it says so while it uploads.
+    var inDrive = false
 
     /// True until the background upload resolves — drives the chip's spinner and makes a send that
     /// lands in this window wait for the bytes (mirrors the web composer's `status === 'uploading'`).
@@ -6428,7 +6430,7 @@ final class ConsoleModel {
             ?? (type?.conforms(to: .movie) == true ? "video/quicktime" : "application/octet-stream")
         let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         pendingAttachments.append(PendingAttachment(id: uid, remoteID: nil, filename: filename, mimeType: mime,
-                                                    byteCount: size, previewImageData: nil))
+                                                    byteCount: size, previewImageData: nil, inDrive: true))
         uploadTasks[uid] = Task {
             defer { uploadTasks[uid] = nil }
             // The chip's copy first: Drive removes `file` once it's in.

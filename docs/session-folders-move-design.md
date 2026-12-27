@@ -204,6 +204,7 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 
 1. **检出认仓库**：`setupWorktree` 复用 `worktreesDir()/<sessionId>` 下的旧检出之前，先核对它属于这次任务的仓库（`--git-common-dir`）且 HEAD 是这次的分支。不符就先退役旧检出：在它自己的仓库里 `worktree remove`，分支保留；有未提交改动就整个挪到旁边保存。然后新建检出。现在只看“是不是 git 目录”，同一台机器搬到另一个仓库时，agent 会悄悄继续改旧仓库，合并也会失败。
 2. **Claude 对话搬目录**：`ensureClaudeTranscript` 在重建之前加一步：从本会话上次的执行目录（记在 `runs/<id>/meta.json`）的位置，把对话记录原样复制到新目录的位置，并改写 `cwd`（`copyTranscriptForSession` + `copyClaudeConversationDir`）。只认上次的确切目录，不去全盘搜同 id 的文件，和现有注释的立场一致。复制不成再走重建（5.2）。
+   从别的 runner 搬回来时，这台机器可能还留着上次离开前的对话记录，缺了在别处的几轮。服务端按最新一条消息由哪台 runner 存入（`run_event.ingested_by_runner_id`）判断，认领时带 `ranElsewhere`；runner 在会话目录里记下它，把旧记录挪到一边，用 Orbit 的记录重建（`session_machine_move_conversation.go`）。最新一条消息就在这台 runner 上的（同一台 runner 内搬家）不带，照常原样接上。
 3. **交接**：认领带 `seedFromRecord` 时新开对话、在第一条消息前带上交接、引擎收下后发 `session_handoff`（5.2）。各运行时共用 `session_handoff.go`。
 4. 只有声明了 `session-move/v1` 的 runner 才会被列为可搬入的目标；需要交接的会话还要求 `session-handoff/v1`。
 

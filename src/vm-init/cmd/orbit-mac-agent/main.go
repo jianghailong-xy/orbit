@@ -111,7 +111,9 @@ func screenshot(redrawing string, out, errw io.Writer) int {
 	file := filepath.Join(dir, "screen.png")
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, screenCapturePath, "-x", "-t", "png", file)
+	// -D 1 is the first active display, whatever its ID. Without it screencapture takes the main display, which macOS does not
+	// have after some restores.
+	cmd := exec.CommandContext(ctx, screenCapturePath, "-x", "-t", "png", "-D", "1", file)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

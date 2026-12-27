@@ -117,6 +117,7 @@ export const HEARTBEAT_FACTS = {
   conditionSamples: 'DELIVERY',
   repos: 'REPORT',
   runsAsRoot: 'REPORT',
+  hostTools: 'REPORT',
   reposRoot: 'REPORT',
   selfUpdate: 'REPORT',
   managedWorkload: 'DELIVERY',
@@ -137,7 +138,7 @@ export const HEADERS_FACT = '@headers';
 /** The kinds the runner row is written from; unchanged, a full reconcile leaves the row as it is (item 4 of O1). */
 export const RUNNER_ROW_FACTS: readonly string[] = [
   'status', 'version', 'leaseOwner', 'draining', 'commands', 'skills', 'modelCatalog', 'engines', 'runtimeDefaultModels',
-  'repos', 'runsAsRoot', 'reposRoot', 'selfUpdate', 'managedWorkload', 'browser', HEADERS_FACT,
+  'repos', 'runsAsRoot', 'hostTools', 'reposRoot', 'selfUpdate', 'managedWorkload', 'browser', HEADERS_FACT,
 ];
 
 /**

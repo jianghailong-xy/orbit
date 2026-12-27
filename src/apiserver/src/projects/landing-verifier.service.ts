@@ -7,7 +7,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { Prisma, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
+import { type ManagedSandboxKind, Prisma, SessionDispatchOrigin, SessionRunSource } from '@prisma/client';
 import { PermissionMode, type AgentInspectionStep } from '@orbit/shared';
 import { personOfProject } from '../auth/work-people';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -267,6 +267,11 @@ export class LandingVerifierService {
   async shellStepSandboxRefusal(ownerId: string): Promise<{ code: string; message: string } | null> {
     if (!this.sandboxes) return { code: 'SANDBOXES_UNAVAILABLE', message: 'This Orbit server has no sandboxes.' };
     return this.sandboxes.landingStepSandboxRefusal(ownerId);
+  }
+
+  /** The kinds of sandbox this owner may have on this server; read only when `shellStepSandboxRefusal` is null. */
+  sandboxKinds(ownerId: string): ManagedSandboxKind[] {
+    return this.sandboxes?.kinds(ownerId) ?? [];
   }
 
   /**

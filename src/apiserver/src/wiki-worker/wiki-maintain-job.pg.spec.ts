@@ -545,8 +545,8 @@ const HARNESS_RENEW_MS = WIKI_JOB.renewSeconds * 1000;
 
 /**
  * What the runner this spec plays announces as it settles an operation, as the `wiki_repo_op` channel's NOTIFY does:
- * the worker hears it, as the deployment's does, and its wait for an operation ends at once. A worker made with
- * `wake: false` finds the answer at its next 2-second poll, which for most cases was longer than the rest of the run.
+ * a worker hears it, as the deployment's does, and its wait for an operation ends at once instead of at the next 2-second
+ * poll — which, across this file's cases, was minutes of its time limit spent idle. `wake: false` leaves a worker the poll.
  */
 const settledListeners = new Set<(opId: string) => void>();
 const REPO_WAKE: WikiRepoOpWake = {

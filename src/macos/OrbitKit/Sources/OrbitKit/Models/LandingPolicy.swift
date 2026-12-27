@@ -384,19 +384,26 @@ public struct LandingStepBaseline: Codable, Equatable, Sendable {
 /// Where a sandboxed SHELL step runs (`ShellStepSandboxSpec`, agent-first-landing.md §6.4.1): no image means the
 /// default image, no cpu the default size.
 public struct LandingStepSandbox: Codable, Equatable, Sendable {
+    /// "macos" or "windows"; nil for Linux.
+    public let kind: String?
     public let image: String?
     public let cpu: Double?
 
-    public init(image: String? = nil, cpu: Double? = nil) {
+    public init(kind: String? = nil, image: String? = nil, cpu: Double? = nil) {
+        self.kind = kind
         self.image = image
         self.cpu = cpu
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try? c.decodeIfPresent(String.self, forKey: .kind)
         image = try? c.decodeIfPresent(String.self, forKey: .image)
         cpu = try? c.decodeIfPresent(Double.self, forKey: .cpu)
     }
+
+    /// The system's own name; nil for Linux, and for a kind this build does not know.
+    public var system: String? { kind.flatMap { ["macos": "macOS", "windows": "Windows"][$0] } }
 }
 
 /// Step spec inside `ProjectLandingPlanStep` (unifies `ShellInspectionStep` and `AgentInspectionStep`).

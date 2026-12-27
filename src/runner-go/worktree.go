@@ -2608,8 +2608,6 @@ func mergeToMain(req MergeCommand) (res mergeOutcome) {
 		if target == "" {
 			return mergeOutcome{Status: "error", Message: "no main or master branch in this repo"}
 		}
-	} else if !branchExists(repoRoot, target) {
-		return mergeOutcome{Status: "error", Message: fmt.Sprintf("target branch %q not found", target)}
 	}
 	if !branchExists(repoRoot, req.Branch) {
 		return mergeOutcome{Status: "error", Message: fmt.Sprintf("branch %q not found", req.Branch)}
@@ -2623,6 +2621,12 @@ func mergeToMain(req MergeCommand) (res mergeOutcome) {
 	sourceSha, err := git(repoRoot, "rev-parse", "--verify", "refs/heads/"+req.Branch)
 	if err != nil || sourceSha == "" {
 		return mergeOutcome{Status: "error", Message: fmt.Sprintf("could not resolve branch %q", req.Branch)}
+	}
+	if !branchExists(repoRoot, target) {
+		if out := ensureMergeTarget(repoRoot, target, req.CreateTarget); out != nil {
+			out.SourceSha, out.TargetBranch = sourceSha, target
+			return *out
+		}
 	}
 	// What this merge would publish holds no owner-request secret (secret_wire.go).
 	// Excluded is only what the destination already has: origin's target when origin tracks it, since the merge may
@@ -2783,6 +2787,73 @@ func mergeToMain(req MergeCommand) (res mergeOutcome) {
 		out.RebaseBase = targetBefore
 	}
 	return out
+}
+
+// ensureMergeTarget gives a merge the local target branch it lacks: origin's branch of that name when
+// there is one, else — only when create says the owner asked for it — a new branch at main (else
+// master). A branch created from origin's main is pushed first, so origin tracks it and the merge
+// lands there like any other. It stays when the merge then conflicts: that is what "Resolve in
+// session" rebases onto. Returns nil once the branch exists, else the error to report.
+func ensureMergeTarget(repoRoot, target string, create bool) *mergeOutcome {
+	fail := func(format string, args ...any) *mergeOutcome {
+		return &mergeOutcome{Status: "error", Message: clip(fmt.Sprintf(format, args...), 1000)}
+	}
+	if _, err := git(repoRoot, "check-ref-format", "--branch", target); err != nil || strings.HasPrefix(target, "orbit/") {
+		return fail("%q can't be used as a target branch name", target)
+	}
+	_, err := git(repoRoot, "remote", "get-url", "origin")
+	hasOrigin := err == nil
+	if hasOrigin {
+		// Asked of origin itself: a leftover refs/remotes/origin/<target> may name a deleted branch.
+		found, err := networkGit(repoRoot, networkGitTimeout, "ls-remote", "origin", "refs/heads/"+target)
+		if err != nil {
+			return fail("target branch %q is not in this checkout, and origin could not be checked for it: %s", target, gitStderr(err))
+		}
+		if strings.TrimSpace(found) != "" {
+			tip, err := recoveryRemoteTip(repoRoot, target)
+			if err == nil {
+				_, err = git(repoRoot, "branch", "--no-track", target, tip)
+			}
+			if err != nil {
+				return fail("could not fetch target branch %q from origin: %s", target, gitStderr(err))
+			}
+			return nil
+		}
+	}
+	if !create {
+		return fail("target branch %q not found", target)
+	}
+	if ie := asGitIdentityError(requireGitIdentity(repoRoot)); ie != nil {
+		out := identityMergeOutcome(ie)
+		return &out
+	}
+	base, publish := "", false
+	for _, name := range []string{"main", "master"} {
+		if hasOrigin {
+			if tip, err := recoveryRemoteTip(repoRoot, name); err == nil {
+				base, publish = tip, true
+				break
+			}
+		}
+		if tip, err := git(repoRoot, "rev-parse", "--verify", "--quiet", "refs/heads/"+name); err == nil {
+			base = tip
+			break
+		}
+	}
+	if base == "" {
+		return fail("could not create target branch %q: no main or master branch in this repo", target)
+	}
+	if _, err := git(repoRoot, "branch", "--no-track", target, base); err != nil {
+		return fail("could not create target branch %q: %s", target, gitStderr(err))
+	}
+	if publish {
+		if _, err := networkGit(repoRoot, networkGitTimeout, "push", "origin", base+":refs/heads/"+target); err != nil {
+			_, _ = git(repoRoot, "update-ref", "-d", "refs/heads/"+target, base)
+			return fail("could not create target branch %q on origin: %s", target, gitStderr(err))
+		}
+	}
+	logln(fmt.Sprintf("created merge target %s at %s", target, shortSha(base)))
+	return nil
 }
 
 // targetContainsSource answers "is this source already in that target" for two specific object

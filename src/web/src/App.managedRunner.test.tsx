@@ -87,8 +87,14 @@ const workspace = (id: string, runnerId: string, createdAt: string, position: nu
 
 interface Server {
   priorSession?: "open" | "completed";
+  /** The session lists cannot be read: they answer 500. */
+  sessionsError?: boolean;
   /** GET /api/free-model-trial's answer; day one on Orbit Cloud by default. */
   trial?: { eligible: boolean; reason: string | null };
+  /** The trial read itself fails with a 500. */
+  trialError?: boolean;
+  /** The next POST /managed-runner/wake is refused with a 409, once. */
+  wakeError?: boolean;
   capabilities: { httpStatus: number; body: unknown };
   status?: ManagedRunnerStatus | 'error';
   runners: unknown[];
@@ -113,8 +119,22 @@ beforeEach(() => {
       if (!server.status || server.status === 'error') throw new ApiError('Internal Server Error', 500);
       return server.status;
     }
+    if (path === '/managed-runner/wake' && options?.method === 'POST') {
+      if (server.wakeError) {
+        server.wakeError = false;
+        throw new ApiError('A SLEEPING managed runner cannot be woken.', 409);
+      }
+      // The demand is recorded: the desired state goes to RUNNING, and a drain is called off.
+      const status = server.status as ManagedRunnerStatus;
+      server.status = { ...status, managementState: status.managementState === 'DRAINING' ? 'READY' : status.managementState, desiredState: 'RUNNING', usable: true };
+      return server.status;
+    }
     if (path === '/managed-runner/ensure') return state('preparing: requested');
     if (path === '/runners') return server.runners;
+    // What the server answers a sign-in asked of a runner that is not connected (runners.service.ts startLogin).
+    if (path === `/runners/${MANAGED_RUNNER}/login` && options?.method === 'POST') {
+      throw new ApiError('Runner is offline — it can only sign in while connected', 400);
+    }
     if (path === '/workspaces' && options?.method === 'POST') {
       const made = workspace(MANAGED_WORKSPACE, MANAGED_RUNNER, '2026-10-09T00:00:00Z');
       server.workspaces.push(made);
@@ -123,6 +143,7 @@ beforeEach(() => {
     if (path === '/workspaces') return [...server.workspaces];
     if (path === '/users/me') return { id: 'user-1', name: 'Mia Chen', email: 'mia@example.com', preferences: {} };
     if (path.startsWith('/free-model-trial')) {
+      if (server.trialError) throw new ApiError('Internal Server Error', 500);
       return {
         ...(server.trial ?? { eligible: false, reason: 'MANAGED_RUNNER' }),
         consented: false,
@@ -130,7 +151,10 @@ beforeEach(() => {
         defaultModel: 'opencode/deepseek-v4.1-flash-free',
       };
     }
-    if (path.startsWith('/sessions?view=')) return path.includes(`view=${server.priorSession}&`) ? [{ id: SESSION }] : [];
+    if (path.startsWith('/sessions?view=')) {
+      if (server.sessionsError) throw new ApiError('Internal Server Error', 500);
+      return path.includes(`view=${server.priorSession}&`) ? [{ id: SESSION }] : [];
+    }
     throw new Error(`unexpected ${path}`);
   }) as typeof api);
   vi.mocked(getSession).mockImplementation((async (id: string) => {
@@ -382,15 +406,44 @@ describe('first run in the guide (board 05)', () => {
     expect(addressBar()).toBe(setupPath);
   });
 
-  it('not new: an open session keeps the prior landing', async () => {
+  it('an open session does not keep the guide out: /guide all the same', async () => {
     server.priorSession = 'open';
     await visit('/');
-    expect(addressBar()).toBe(setupPath);
+    expect(addressBar()).toBe('/guide');
+    expect(container.textContent).toContain('Getting started');
   });
 
-  it('deleted last workspace: a completed session keeps the prior landing', async () => {
+  it('deleted last workspace: earlier sessions land on /guide all the same', async () => {
     server.priorSession = 'completed';
     await visit('/');
+    expect(addressBar()).toBe('/guide');
+  });
+
+  it('a failed session read does not matter: /guide, and the session lists are never asked', async () => {
+    server.sessionsError = true;
+    await visit('/');
+    expect(addressBar()).toBe('/guide');
+    expect(asked('/sessions?view=open&limit=1')).toBe(false);
+    expect(asked('/sessions?view=completed&limit=1')).toBe(false);
+  });
+
+  it('a returning account with a model already connected starts at the workspace step', async () => {
+    server.priorSession = 'completed';
+    server.trial = { eligible: false, reason: 'ENGINE_SIGNED_IN' };
+    await visit('/');
+    expect(addressBar()).toBe('/guide');
+    expect(container.querySelector('[data-step="model"]')).toBeNull();
+    expect(container.querySelector('li[aria-current="step"]')?.textContent).toBe('2 · A workspace');
+  });
+
+  it('Skip setup opens the ordinary setup card for a returning account too, and does not loop back', async () => {
+    server.priorSession = 'completed';
+    await visit('/');
+    expect(addressBar()).toBe('/guide');
+    await act(async () => container.querySelector<HTMLAnchorElement>('a[href="/"]')!.click());
+    expect(addressBar()).toBe(setupPath);
+    // The ordinary card is where they stay: a beat later the address has not moved back to /guide.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(addressBar()).toBe(setupPath);
   });
 
@@ -400,7 +453,7 @@ describe('first run in the guide (board 05)', () => {
     expect(addressBar()).toBe(setupPath);
   });
 
-  it('an invited member opens their shared workspace', async () => {
+  it('an openable workspace in the list opens, not the guide', async () => {
     server.workspaces = [workspace(MAC_WORKSPACE, MANAGED_RUNNER, '2026-10-09T00:00:00Z')];
     await visit('/');
     expect(addressBar()).toBe(`/workspaces/${MAC_WORKSPACE}`);
@@ -470,8 +523,10 @@ describe('first run, step 1: a model (board 05 parts 1, 2 and 4)', () => {
     const text = step()!.textContent!;
     expect(text).toContain('A model to think with');
     expect(text).toContain('Orbit Cloud is starting. Sign-ins for the engines it has appear here once it reports them.');
-    expect(text).not.toContain('Sign in on this machine');
-    expect(step()!.querySelector('a[href="/settings/providers/new"]')?.textContent).toContain('Add an API key');
+    // The heading stays above the starting line, as the board draws it.
+    expect(text).toContain('Sign in on this machine');
+    expect(text).toContain('Add an API key');
+    expect(step()!.querySelector('a[href="/settings/providers/new"]')?.textContent).toBe('Add key');
     expect(text).toContain('Free models are coming to Orbit Cloud.');
     expect(buttonNamed('Skip for now')).toBeTruthy();
     expect(buttonNamed('Use a free model for now')).toBeUndefined();
@@ -490,12 +545,119 @@ describe('first run, step 1: a model (board 05 parts 1, 2 and 4)', () => {
     expect(text).not.toContain('Orbit Cloud is starting.');
   });
 
+  it('while Orbit Cloud is starting the line says so, not Needs a model', async () => {
+    await visit('/guide');
+    const line = container.querySelector('.first-run-cloud')!;
+    expect(line.querySelector('[role="status"]')!.textContent).toBe('Preparing');
+    expect(line.querySelector('[data-attention]')).toBeNull();
+  });
+
+  it('up but no model connected: Needs a model, in the attention tone', async () => {
+    server.status = state('available');
+    server.runners = [{ ...runner(MANAGED_RUNNER, 'Managed runner', true),
+      engines: [{ engine: 'claude', installed: true, auth: 'no' }] }];
+    await visit('/guide');
+    const status = container.querySelector('.first-run-cloud [role="status"]')!;
+    expect(status.textContent).toBe('Needs a model');
+    expect(status.getAttribute('data-attention')).toBe('true');
+  });
+
+  const wakePosts = () => apiMock.mock.calls.filter(([path, options]) =>
+    path === '/managed-runner/wake' && (options as { method?: string })?.method === 'POST');
+  const cloudLine = () => container.querySelector('.first-run-cloud')!.textContent!;
+
+  it('asleep waiting for a sign-in: the page asks Orbit Cloud to wake, and the line says so', async () => {
+    server.status = state('sleeping: waiting for a login');
+    await visit('/guide');
+    expect(wakePosts().length).toBe(1);
+    const status = container.querySelector('.first-run-cloud [role="status"]')!;
+    expect(status.textContent).toContain('Needs a model');
+    expect(status.textContent).toContain('Waking up to sign in');
+  });
+
+  it('going to sleep waiting for a sign-in: the same wake, which calls the drain off', async () => {
+    server.status = {
+      ...state('stopping: draining for sleep'),
+      reason: { code: 'MODEL_UNAVAILABLE', message: 'No runtime is signed in.', retryable: true },
+    };
+    await visit('/guide');
+    expect(wakePosts().length).toBe(1);
+    expect(container.querySelector('.first-run-cloud [role="status"]')!.textContent).toContain('Needs a model');
+  });
+
+  it('asleep with no wake the server would perform: Needs a model, and no wake is asked', async () => {
+    server.status = state('asleep, its account disabled');
+    await visit('/guide');
+    expect(apiMock.mock.calls.some(([path]) => path === '/managed-runner/wake')).toBe(false);
+    expect(container.querySelector('.first-run-cloud [role="status"]')!.textContent).toBe('Needs a model · Asleep');
+    expect(buttonNamed('Wake machine')).toBeUndefined();
+  });
+
+  it('the wake refused: the line says Asleep, and Wake machine asks again', async () => {
+    server.status = state('sleeping: waiting for a login');
+    server.wakeError = true;
+    await visit('/guide');
+    await vi.waitFor(() => expect(cloudLine()).toContain('Needs a model · Asleep'));
+    expect(wakePosts().length).toBe(1);
+    await act(async () => buttonNamed('Wake machine')!.click());
+    expect(wakePosts().length).toBe(2);
+    await vi.waitFor(() => expect(cloudLine()).toContain('Waking up to sign in'));
+  });
+
+  it('asleep again with the tab open: no second wake is sent, and the line offers Wake machine', { timeout: 15000 }, async () => {
+    server.status = state('sleeping: waiting for a login');
+    await visit('/guide');
+    await vi.waitFor(() => expect(cloudLine()).toContain('Waking up to sign in'));
+    expect(wakePosts().length).toBe(1);
+    // The machine goes back to sleep: the next status read says so.
+    server.status = state('sleeping: waiting for a login');
+    await vi.waitFor(() => expect(cloudLine()).toContain('Needs a model · Asleep'), { timeout: 9000 });
+    expect(wakePosts().length).toBe(1);
+    expect(buttonNamed('Wake machine')).toBeTruthy();
+  });
+
+  it('a model already connected: no wake is asked, and the line keeps the runner’s words', async () => {
+    server.status = state('sleeping: waiting for a login');
+    server.trial = { eligible: false, reason: 'MODEL_KEY' };
+    await visit('/guide');
+    expect(apiMock.mock.calls.some(([path]) => path === '/managed-runner/wake')).toBe(false);
+    expect(container.querySelector('.first-run-cloud [role="status"]')!.textContent).toBe('Asleep');
+  });
+
+  it('not responding keeps the runner’s own words, not Needs a model', async () => {
+    server.status = state('unresponsive: ready with a stale heartbeat');
+    await visit('/guide');
+    expect(container.querySelector('.first-run-cloud [role="status"]')!.textContent).toBe('Not responding');
+  });
+
+  it('the trial read failing is not Needs a model: the line keeps the runner’s words', async () => {
+    server.status = state('available');
+    server.trialError = true;
+    server.runners = [{ ...runner(MANAGED_RUNNER, 'Managed runner', true),
+      engines: [{ engine: 'claude', installed: true, auth: 'no' }] }];
+    await visit('/guide');
+    expect(container.querySelector('.first-run-cloud [role="status"]')!.textContent).toBe('Ready');
+  });
+
+  it('Sign in pressed before Orbit Cloud is connected shows the server’s sentence; the wake is already asked for', async () => {
+    // The engines it reported before it slept are still offered; the press itself wakes nothing.
+    server.status = state('sleeping: waiting for a login');
+    server.runners = [{ ...runner(MANAGED_RUNNER, 'Managed runner', false),
+      engines: [{ engine: 'claude', installed: true, auth: 'no' }] }];
+    await visit('/guide');
+    await act(async () => buttonNamed('Sign in')!.click());
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('Runner is offline — it can only sign in while connected'));
+    expect(apiMock.mock.calls.some(([path, options]) =>
+      path === '/managed-runner/wake' && (options as { method?: string })?.method === 'POST')).toBe(true);
+  });
+
   it.each(['ENGINE_SIGNED_IN', 'MODEL_KEY', 'ACCOUNT_POOL'])('done by the trial read (%s): starts at step 2', async reason => {
     server.trial = { eligible: false, reason };
     await visit('/guide');
     expect(step()).toBeNull();
     expect(container.querySelector('[data-step="model-done"]')?.textContent).toContain('Connected');
-    expect(container.querySelector('li[aria-current="step"]')?.textContent).toBe('A workspace');
+    expect(container.querySelector('li[aria-current="step"]')?.textContent).toBe('2 · A workspace');
     expect(container.querySelector('.msc')).not.toBeNull();
   });
 

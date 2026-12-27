@@ -569,7 +569,8 @@ const SIDEBAR_PROJECT_SELECT = {
   // The row's pause line and its Pause / Resume action (design §4.2 2b, §4.3).
   pausedAt: true,
   pausedReason: true,
-  coordinatorSession: { select: COORDINATOR_ACTIVITY_SELECT },
+  // Its workspace too: a landing is no session, so the workspace row reads it off the project.
+  coordinatorSession: { select: { ...COORDINATOR_ACTIVITY_SELECT, workspaceId: true } },
 } satisfies Prisma.ProjectSelect;
 
 const ACCEPTANCE_DEFINITIONS_INCLUDE = {
@@ -3251,6 +3252,8 @@ export class ProjectsService {
       }),
       attention: attention.get(project.id) ?? emptyProjectListAttention(),
       coordinatorActivity: coordinatorActivityOf(coordinatorSession),
+      // The workspace the project is listed in, which runs while the project is landing.
+      coordinatorWorkspaceId: coordinatorSession?.workspaceId ?? null,
       integration: bindings.get(project.id)?.integration ?? null,
       // The main branch the session list's landing line names; null with no repository bound.
       mainBranch: bindings.get(project.id)?.mainBranch ?? null,

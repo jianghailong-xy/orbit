@@ -56,6 +56,7 @@ import {
   type ServiceLogsResult,
 } from './service-lifecycle';
 import type { ServiceSecretMetadata, ServiceSecretStatus } from './service-secret-store';
+import { isTimeZone, sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SERVICE_LIFECYCLE } from './service-sweep';
 
 export {
@@ -294,6 +295,16 @@ export class ServiceControl {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     return Promise.all(rows.map((row) => this.buildView(row, row.routes[0] ?? null)));
+  }
+
+  async usage(caller: ServiceCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage> {
+    const lifecycle = this.requireLifecycle();
+    const tz = isTimeZone(timeZone) ? timeZone : 'UTC';
+    const serviceRuns = await this.prisma.managedServiceRun.findMany({
+      where: { service: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
+      select: { serviceId: true, cpu: true, startedAt: true, endedAt: true },
+    });
+    return sandboxUsage([], now, tz, serviceRuns);
   }
 
   async get(caller: ServiceCaller, id: string): Promise<ServiceView> {

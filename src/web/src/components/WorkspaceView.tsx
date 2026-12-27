@@ -635,6 +635,7 @@ import {
 } from './OwnerConfirmationCard';
 import { OwnerConfirmationReopen } from './OwnerConfirmationReopen';
 import { underReviewLine } from './OwnerConfirmationReview';
+import { ComposerFileChip } from './ComposerFileChip';
 import { ComposerMirror } from './ComposerMirror';
 import { ComposerRefMenu, rowTime, showsEmpty, type RefMenuRow, type RefMenuTone } from './ComposerRefMenu';
 import { useSearchText } from '../lib/useSearchText';
@@ -821,6 +822,7 @@ import {
   withPendingSend,
 } from '../lib/pendingSend';
 import { STOP_ANSWER_CEILING_MS, STOP_SETTLE_GRACE_MS, stopAnswer, stopSession } from '../lib/stopAnswer';
+import { inMemoryCopy, uploadFailureReason } from '../lib/uploadFailure';
 import { compatibleUuid } from '../lib/uuid';
 import {
   TASK_RUN_RESEND_AFTER_MS,
@@ -17200,29 +17202,15 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                 </button>
               </span>
             ) : (
-              <span key={im.uid} className="composer-pill composer-file">
-                {im.status === 'uploading' ? (
-                  <LoadingOutlined spin className="composer-file-icon" />
-                ) : (
-                  <PaperClipOutlined className="composer-file-icon" />
-                )}
-                <Tooltip content={im.name} truncatedOnly>
-                  <span className="composer-file-name">
-                    {im.name}
-                  </span>
-                </Tooltip>
-                {im.size !== undefined && (
-                  <span className="composer-file-size">{fmtBytes(im.size)}</span>
-                )}
-                <button
-                  type="button"
-                  className="composer-file-remove"
-                  onClick={() => removeImage(im.uid)}
-                  aria-label={t('sessions.composerRemoveFile')}
-                >
-                  <CloseOutlined />
-                </button>
-              </span>
+              <ComposerFileChip
+                key={im.uid}
+                file={im.file}
+                name={im.name}
+                mime={im.mime}
+                size={im.size === undefined ? undefined : fmtBytes(im.size)}
+                uploading={im.status === 'uploading'}
+                onRemove={() => removeImage(im.uid)}
+              />
             ),
           )}
         </div>
@@ -18610,7 +18598,8 @@ export function useComposerImages(
         { uid, file, name: file.name, mime: file.type, size: file.size, previewUrl, status: 'uploading' },
       ]);
       try {
-        const { id } = await (upload ? upload(file) : uploadAttachment(file, sessionId));
+        const copy = await inMemoryCopy(file, t);
+        const { id } = await (upload ? upload(copy) : uploadAttachment(copy, sessionId));
         setImages((prev) => prev.map((im) => (im.uid === uid ? { ...im, status: 'done', id } : im)));
       } catch (e) {
         // Drop the failed chip and free its preview; the toast explains why.
@@ -18618,7 +18607,7 @@ export function useComposerImages(
         if (previewUrl) URL.revokeObjectURL(previewUrl);
         message.error(
           t(isInlineImage ? 'sessions.composerUploadImageFailed' : 'sessions.composerUploadFileFailed'),
-          (e as Error).message,
+          uploadFailureReason(e, t),
         );
       }
     },

@@ -262,6 +262,8 @@ struct ChatAttachmentFile: View {
 /// A sent file's icon: a page in its kind's colour, a folded corner, and the badge along its foot.
 struct FileKindIcon: View {
     let kind: FileKind
+    /// Smaller than a sent file's in the composer's card.
+    var scale: CGFloat = 1
 
     private var color: Color {
         switch kind.tone {
@@ -285,6 +287,10 @@ struct FileKindIcon: View {
                     .padding(.horizontal, 2).padding(.bottom, 6)
             }
             .frame(width: 34, height: 42)
+            // The fold keeps inside the rounded corner.
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 5, bottomLeadingRadius: 5, bottomTrailingRadius: 5, topTrailingRadius: 11))
+            .scaleEffect(scale)
+            .frame(width: 34 * scale, height: 42 * scale)
             .accessibilityHidden(true)
     }
 }

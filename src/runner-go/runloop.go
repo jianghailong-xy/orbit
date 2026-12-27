@@ -824,6 +824,7 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		SeedFromRecord:     r.SeedFromRecord,
 		LeaseOwner:         r.LeaseOwner,
 		MaxSeq:             r.MaxSeq,
+		RanElsewhere:       r.RanElsewhere,
 		Source:             r.Source,
 	}
 }
@@ -2158,6 +2159,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// fresh each scan so an agent added after startup is covered without a restart.
 	repoHealth := &repoHealthProbe{dirs: runnerAgents.repoDirs}
 	go repoHealth.run(loopCtx)
+	hostTools := &hostToolsProbe{}
+	go hostTools.run(loopCtx)
 	var assetMu sync.Mutex
 	var hbCommands, hbSkills []SlashCommandInfo
 	refreshHeartbeatAssets := func() {
@@ -2522,6 +2525,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				Resources:            &resources,
 				Repos:                repoHealth.snapshotNow(),
 				RunsAsRoot:           &runsAsRoot,
+				HostTools:            hostTools.snapshotNow(),
 				ReposRoot:            machineReposRoot,
 				SelfUpdate:           selfUpdateReport(),
 				ManagedWorkload:      workload,

@@ -43,7 +43,17 @@ const height = (value: number, top: number) => `${Math.max(2, (value / top) * 10
  * A month's core-hours by day (the browser's time zone's): a slot for every day of the month. For the current month (`today !== null`), future
  * days stay empty and today is the lighter step, still adding. Only the busiest day and today print their value.
  */
-export function DailyChart({ month, days, today }: { month: string; days: readonly SandboxDayUsage[]; today: number | null }) {
+export function DailyChart({
+  month,
+  days,
+  today,
+  unitLabel = 'sandbox',
+}: {
+  month: string;
+  days: readonly SandboxDayUsage[];
+  today: number | null;
+  unitLabel?: 'sandbox' | 'service';
+}) {
   const { t, resolved: locale } = useLocale();
   const count = daysInMonth(month);
   const byDay = new Map(days.map((d) => [Number(d.day.slice(8, 10)), d]));
@@ -64,7 +74,9 @@ export function DailyChart({ month, days, today }: { month: string; days: readon
           const dayText = dayLabel(month, day, locale);
           const baseDay = isToday ? t('settings.sandboxesDaySoFar', { day: dayText }) : dayText;
           const label = usage
-            ? `${baseDay} · ${t('settings.sandboxesDaySandboxes', { count: usage.sandboxes })}`
+            ? unitLabel === 'service'
+              ? `${baseDay} · ${usage.services ?? 0} ${(usage.services ?? 0) === 1 ? 'service' : 'services'}`
+              : `${baseDay} · ${t('settings.sandboxesDaySandboxes', { count: usage.sandboxes })}`
             : baseDay;
           return (
             <Tip key={day} value={value} label={label}>

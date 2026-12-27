@@ -2,10 +2,11 @@ import {
   useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type CSSProperties, type KeyboardEvent,
   type MouseEvent as ReactMouseEvent, type SyntheticEvent, type UIEvent,
 } from 'react';
-import { ArrowUpOutlined, CloseOutlined, EyeOutlined, PaperClipOutlined, PlusOutlined } from '@ant-design/icons';
+import { ArrowUpOutlined, CloseOutlined, EyeOutlined, PlusOutlined } from '@ant-design/icons';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MAX_PROMPT_CHARS } from '@orbit/shared';
 import { ThemeProvider, useThemeMode } from '../../../lib/theme';
+import { ComposerFileChip } from '../../ComposerFileChip';
 import { ComposerMirror } from '../../ComposerMirror';
 import { applyReferencePick, materializeReferences, referenceToken, type ReferenceMap } from '../../../lib/composerRefs';
 import {
@@ -241,13 +242,8 @@ function SessionComposer() {
                 aria-label="Remove image"><CloseOutlined /></button>
             </span>
           ) : (
-            <span key={im.uid} className="composer-pill composer-file">
-              <PaperClipOutlined className="composer-file-icon" />
-              <span className="composer-file-name" title={im.name}>{im.name}</span>
-              <span className="composer-file-size">{im.size} B</span>
-              <button type="button" className="composer-file-remove" onClick={() => setImages((list) => list.filter((it) => it.uid !== im.uid))}
-                aria-label="Remove file"><CloseOutlined /></button>
-            </span>
+            <ComposerFileChip key={im.uid} name={im.name} mime={im.mime} size={`${im.size} B`} uploading={false}
+              onRemove={() => setImages((list) => list.filter((it) => it.uid !== im.uid))} />
           ))}
         </div>
       )}

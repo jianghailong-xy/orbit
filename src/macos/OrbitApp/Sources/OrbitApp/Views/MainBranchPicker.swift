@@ -32,7 +32,10 @@ struct MainBranchPicker: View {
                 } header: {
                     Text(RunSettings.branchesHead(branches, l10n: l10n))
                 } footer: {
+                    // Styled here: a plain list on iPhone draws a footer like one of its rows.
                     Text(RunSettings.Words(l10n).mainBranchHint)
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                        .listRowSeparator(.hidden)
                 }
             }
             .listStyle(.plain)

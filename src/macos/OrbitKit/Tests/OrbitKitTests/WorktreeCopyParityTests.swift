@@ -125,7 +125,7 @@ final class WorktreeCopyParityTests: XCTestCase {
             "worktreeCommitFailedTryAgain", "worktreeMergeConflictAborted", "worktreeMergeFailedTryAgain",
             "worktreeCommitLockBusy", "worktreeCommitGitBusy", "branchCommitDiffsShowMore", "branchHideCommits",
             "branchShowCommits", "branchCollapsesList", "branchExpandsList", "worktreeOpensDiff",
-            "worktreeCopyFailureReason", "worktreeCopyGitOutput", "worktreeMergeTo", "worktreeSearchBranches",
+            "worktreeCopyFailureReason", "worktreeCopyGitOutput", "worktreeMergeTo",
             "worktreeMergeIntoTitle", "worktreeShowGitOutput", "worktreeHideGitOutput", "worktreeGitOutputHidden",
             "worktreeCopyCommand", "branchBasedOnFooter", "worktreeDiffTruncated", "worktreeDiffTooLarge",
             "worktreeNoChanges", "branchCommitsHeader", "worktreeFileCouldntSave", "worktreeFileScrollToExplore",

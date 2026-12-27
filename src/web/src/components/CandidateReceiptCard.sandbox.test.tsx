@@ -12,7 +12,7 @@ const NOW = Date.parse('2026-12-12T04:03:00.000Z');
 
 function shellStep(
   id: string,
-  over: Partial<ProjectLandingPlanStepDto> & { sandbox?: { image?: string; cpu?: number } } = {},
+  over: Partial<ProjectLandingPlanStepDto> & { sandbox?: { kind?: 'macos' | 'windows'; image?: string; cpu?: number } } = {},
 ): ProjectLandingPlanStepDto {
   const { sandbox, ...rest } = over;
   return {
@@ -127,6 +127,12 @@ describe('CandidateReceiptCard Sandbox badge (agent-first-landing.md §6.4.1)', 
     expect(badge?.textContent).toBe('Sandbox· ci-node:22-bookworm · 2 CPU');
     expect(badge?.querySelector('.candidate-sandbox-image')?.textContent).toBe('· ci-node:22-bookworm · 2 CPU');
     expect(badge?.getAttribute('title')).toBe('Runs in a fresh Orbit sandbox: ghcr.io/acme/ci-node:22-bookworm · 2 CPU');
+  });
+
+  it('names the system when it is not Linux', () => {
+    const badge = badgeOf(render(candidate([shellStep('box', { sandbox: { kind: 'macos' } })])), 'box');
+    expect(badge?.textContent).toBe('Sandbox· macOS');
+    expect(badge?.getAttribute('title')).toBe('Runs in a fresh Orbit sandbox: macOS');
   });
 
   it('titles a STEP_SANDBOX_FAILED candidate by the sandbox, not as a failed shell check', () => {

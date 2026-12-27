@@ -22,9 +22,9 @@ import type { SandboxImageResolver } from './sandbox-registry';
 import { sandboxSizes } from './sandbox-sizes';
 import { isValidServiceSecretName } from './service-secret-crypto';
 import { ServiceSecretStore } from './service-secret-store';
+import { isServiceCpuMillis, largestServiceCpuMillis, maxServicesPerAccount, SERVICE_ACCOUNT_CAP, SERVICE_MAX_CPU_MILLIS } from './service-admin-setting';
 
-export const SERVICE_ACCOUNT_CAP = 3;
-export const SERVICE_MAX_CPU_MILLIS = 2_000;
+export { SERVICE_ACCOUNT_CAP, SERVICE_MAX_CPU_MILLIS };
 export const SERVICE_RETRY_AFTER_SECONDS = 5;
 export const SERVICE_LOGS_DEFAULT_LIMIT = 64 * 1024;
 export const SERVICE_LOGS_MAX_LIMIT = 256 * 1024;
@@ -101,8 +101,13 @@ export class ServiceLifecycle {
     const name = input.name.trim();
     if (!name || name.length > 63) throw new BadRequestException('Service names must be 1 to 63 characters.');
     const cpu = input.cpuMillis ?? 250;
-    if (!Number.isInteger(cpu) || cpu < 250 || cpu > SERVICE_MAX_CPU_MILLIS || cpu % 250 !== 0) {
-      throw new BadRequestException('Service CPU must be between 0.25 and 2 cores in steps of 0.25.');
+    const largestCpu = await largestServiceCpuMillis(this.db);
+    if (!isServiceCpuMillis(cpu) || (largestCpu !== null && cpu > largestCpu)) {
+      throw new BadRequestException(
+        largestCpu === null
+          ? 'Service CPU must be at least 0.25 cores in steps of 0.25.'
+          : `Service CPU must be between 0.25 and ${largestCpu / 1000} cores in steps of 0.25.`,
+      );
     }
     const requiredSecrets = [...new Set(input.requiredSecrets ?? [])];
     if (requiredSecrets.some((name) => !isValidServiceSecretName(name))) throw new BadRequestException('A required secret name is invalid.');
@@ -124,8 +129,14 @@ export class ServiceLifecycle {
         await lockSandboxAccount(tx, caller.accountId);
         await this.requireEligible(tx, caller.accountId);
         const where = { accountId: caller.accountId, deletedAt: null };
-        if (await tx.managedService.count({ where }) >= SERVICE_ACCOUNT_CAP) {
-          throw new ConflictException({ code: 'SERVICE_ACCOUNT_CAP', message: 'This account already has three hosted services.' });
+        const cap = await maxServicesPerAccount(tx);
+        if (cap !== null && (await tx.managedService.count({ where })) >= cap) {
+          throw new ConflictException({
+            code: 'SERVICE_ACCOUNT_CAP',
+            message: cap === 3
+              ? 'This account already has three hosted services.'
+              : `This account already has ${cap} hosted service${cap === 1 ? '' : 's'}.`,
+          });
         }
         return tx.managedService.create({ data: {
           id, ...release, name, purpose: input.purpose, accountId: caller.accountId, deploymentId: this.deploymentId,

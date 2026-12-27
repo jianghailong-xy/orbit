@@ -29,6 +29,7 @@ import {
   INTEGRATION_CLAIM_STALE_MS,
   INTEGRATION_PULL_REQUEST_CAPABILITY,
   LANDING_STEP_SANDBOX_CAPABILITY,
+  LANDING_STEP_SANDBOX_KINDS_CAPABILITY,
   type IntegrationJobCommand,
 } from '@orbit/shared';
 import { Client } from 'pg';
@@ -514,6 +515,21 @@ test('any ready runner of the owner may prepare and land a candidate of a REMOTE
       assert.equal(running.length, 1, `round ${round}: one landing at a time`);
       for (const { id } of jobs) await finish(id);
     }
+  });
+
+  await t.test('8b. a step for a macOS or Windows sandbox waits for a runner that declares the kinds', async () => {
+    const w = await world(db);
+    const { id, candidateId } = await w.queue('LANDING_STEP_SHELL', { ageMs: 60_000 });
+    await db.projectLandingPlanStep.updateMany({
+      where: { candidateId: candidateId! },
+      data: { spec: { kind: 'SHELL', name: 'desktop', command: 'go version', sandbox: { kind: 'windows' } } },
+    });
+    assert.deepEqual(await beat(w.source.runnerId), []);
+    assert.equal((await row(id)).state, 'QUEUED');
+    const [job] = await beat(w.source.runnerId, { capabilities: [...CAPABILITIES, LANDING_STEP_SANDBOX_KINDS_CAPABILITY] });
+    assert.equal(job?.jobId, id);
+    await finish(id);
+    assert.deepEqual(warnings, []);
   });
 
   await t.test('9. a landing goes in the way its project’s own workspace lands', async () => {

@@ -20,11 +20,9 @@ import (
 )
 
 const (
-	heartbeatMiss  = 3
 	maxSkew        = 2 * time.Second
 	maxAnswer      = 256 << 10
 	callLimit      = 30 * time.Second
-	networkLimit   = 75 * time.Second
 	teardownLimit  = time.Minute
 	greetEvery     = 100 * time.Millisecond
 	greetCallLimit = 5 * time.Second
@@ -44,7 +42,11 @@ type Host struct {
 	Clean   Clean
 
 	BootTimeout    time.Duration     // from the VM's start to the agent's answer
-	HeartbeatEvery time.Duration     // and the disk's check
+	NetworkTimeout time.Duration     // of the network's proof, the wait for the network included
+	NetworkEvery   time.Duration     // the pause before the guest tries its network again
+	HeartbeatEvery time.Duration     // the watchdog's beat: the disk's check, and a status if none is out
+	AnswerLimit    time.Duration     // of one heartbeat's status
+	SilenceLimit   time.Duration     // since the last answer; the beat after it gives the guest up
 	MinFreeBytes   uint64            // the host keeps at least this much disk free
 	Network        wire.NetworkCheck // what a guest must and must not reach
 	Log            *log.Logger
@@ -55,8 +57,10 @@ type Host struct {
 
 // NewHost has the plan's limits; the caller sets MinFreeBytes and Network for its Mac.
 func NewHost(d VmDriver, profile string, clean Clean, bundles string, logger *log.Logger) *Host {
-	return &Host{Driver: d, Profile: profile, Clean: clean, BootTimeout: time.Minute, HeartbeatEvery: 5 * time.Second,
-		Log: logger, ConsoleLocked: ConsoleIsLocked, FreeBytes: func() (uint64, error) { return freeBytes(bundles) }}
+	return &Host{Driver: d, Profile: profile, Clean: clean, BootTimeout: time.Minute, NetworkTimeout: 20 * time.Second,
+		NetworkEvery: 500 * time.Millisecond, HeartbeatEvery: 5 * time.Second,
+		AnswerLimit: 20 * time.Second, SilenceLimit: time.Minute, Log: logger,
+		ConsoleLocked: ConsoleIsLocked, FreeBytes: func() (uint64, error) { return freeBytes(bundles) }}
 }
 
 func freeBytes(path string) (uint64, error) {
@@ -168,6 +172,8 @@ type proof struct {
 	SkewBeforeMs float64 `json:"skewBeforeMs"`
 	SkewAfterMs  float64 `json:"skewAfterMs"`
 	Network      string  `json:"network"`
+	NetworkTries int     `json:"networkTries"` // how often the guest tried its public targets
+	NetworkMs    int64   `json:"networkMs"`    // when they last answered
 	ReadyMs      int64   `json:"readyMs"`
 }
 
@@ -214,7 +220,7 @@ func (h *Host) boot(ctx context.Context, name string) (p Process, err error) {
 	if err := h.setClock(ctx, name, &pr); err != nil {
 		return nil, err
 	}
-	if err := h.checkNetwork(ctx, name, &pr); err != nil {
+	if err := h.checkNetwork(ctx, name, p, start, &pr); err != nil {
 		return nil, err
 	}
 	pr.ReadyMs = time.Since(start).Milliseconds()
@@ -248,32 +254,49 @@ func (h *Host) setClock(ctx context.Context, name string, pr *proof) error {
 	return nil
 }
 
-// checkNetwork has the guest try its private targets and the public ones. A public failure is tried once more; a private
-// target that answered never is.
-func (h *Host) checkNetwork(ctx context.Context, name string, pr *proof) error {
-	cctx, cancel := context.WithTimeout(ctx, 2*networkLimit)
+// checkNetwork waits until the guest reaches its public targets, then has it try the private and the public ones in one
+// call. Only that call passes a guest. Some restores bring the network up seconds after the agent, and until then a
+// private target fails whether it is blocked or not.
+func (h *Host) checkNetwork(ctx context.Context, name string, p Process, start time.Time, pr *proof) error {
+	cctx, cancel := context.WithTimeout(ctx, h.NetworkTimeout)
 	defer cancel()
-	nc := h.Network
-	var ck wire.Check
-	var err error
-	for try := 0; try < 2; try++ {
+	public := h.Network
+	public.Blocked, public.BlockedUDP = nil, nil
+	check := func(nc wire.NetworkCheck) (ck wire.Check, err error) {
 		b, _ := json.Marshal(nc)
-		ck = wire.Check{}
-		if err = h.ask(cctx, name, b, &ck, "check-network"); err == nil {
-			if ck.Breach {
-				return failed(NetworkUnconfined, "The guest reached a private target: "+clip(ck.Detail))
-			}
-			if ck.OK {
-				pr.Network = clip(ck.Detail)
-				return nil
-			}
-			nc.Blocked, nc.BlockedUDP = nil, nil // they have passed
+		if err = h.ask(cctx, name, b, &ck, "check-network"); err == nil && ck.Breach {
+			err = failed(NetworkUnconfined, "The guest reached a private target: "+clip(ck.Detail))
+		}
+		return ck, err
+	}
+	why := ""
+	for {
+		pr.NetworkTries++
+		ck, err := check(public)
+		if err == nil && ck.OK {
+			pr.NetworkMs = time.Since(start).Milliseconds()
+			ck, err = check(h.Network)
+		}
+		var breach *Failure
+		switch {
+		case errors.As(err, &breach) && breach.Reason == NetworkUnconfined:
+			return breach
+		case err == nil && ck.OK:
+			pr.Network = clip(ck.Detail)
+			return nil
+		case err == nil:
+			why = "The guest's public network failed: " + clip(ck.Detail)
+		case why == "" || cctx.Err() == nil: // a call that the limit cut short says less than the one before it
+			why = "The guest network check did not answer: " + clip(err.Error())
+		}
+		select {
+		case <-p.Done():
+			return p.Failure()
+		case <-cctx.Done():
+			return failed(GuestCheckFailed, why)
+		case <-time.After(h.NetworkEvery):
 		}
 	}
-	if err != nil {
-		return failed(GuestCheckFailed, "The guest network check did not answer: "+clip(err.Error()))
-	}
-	return failed(GuestCheckFailed, "The guest's public network failed: "+clip(ck.Detail))
 }
 
 // teardown stops the VM and deletes its clone, whatever became of the call that asked.
