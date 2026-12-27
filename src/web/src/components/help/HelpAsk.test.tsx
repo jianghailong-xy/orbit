@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type HelpAskConversation, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
+import { rightSlot, useSlotOccupant } from '../../lib/rightSlot';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
 import { HELP_ASK_QUESTION_CHARS, helpAskQuery } from '../../lib/help/helpAsk';
 import { HelpDrawer } from '../HelpDrawer';
@@ -75,6 +76,7 @@ let votes: unknown[] = [];
 let container: HTMLDivElement;
 let root: Root | null = null;
 let queryClient: QueryClient;
+let setColumnHost: (on: boolean) => void = () => {};
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -134,6 +136,7 @@ afterEach(async () => {
     await act(async () => mounted.unmount());
     container.remove();
   }
+  act(() => rightSlot.closeAll());
   vi.unstubAllGlobals();
 });
 
@@ -156,6 +159,14 @@ function Opener({ at }: { at?: GuideAt }) {
   return !guide.open ? <button type="button" data-testid="open" onClick={() => guide.openGuide(at)} /> : null;
 }
 
+function ColumnHostSlot() {
+  const [hosted, setHosted] = useState(false);
+  const [hostEl, setHostEl] = useState<HTMLDivElement | null>(null);
+  setColumnHost = setHosted;
+  useSlotOccupant('project', hosted, () => setHosted(false), 'Project', hostEl ?? undefined);
+  return hosted ? <div data-testid="column-host" ref={setHostEl} /> : null;
+}
+
 async function mount(path: string, at?: GuideAt, errorCard = false) {
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -173,6 +184,7 @@ async function mount(path: string, at?: GuideAt, errorCard = false) {
               </Routes>
               <Where />
               <Opener at={at} />
+              <ColumnHostSlot />
               <HelpDrawer />
               <GuidePanel />
             </GuideProvider>
@@ -1100,6 +1112,115 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     });
     await settle();
     expect(posts).toEqual([{ url: '/api/help/ask/s-ask/messages', body: { content: 'Plain question after disable' } }]);
+  });
+
+  it('moving an open NewAsk GuidePanel into and out of a column host never steals focus from a textarea or button, while opening from its button and moving with focus inside the panel still focus the box', async () => {
+    await mount('/sessions/s-1');
+    // Close and re-open with focus on the opener button itself (as in a real browser click).
+    await click(button('Close assistant')!);
+    const opener = container.querySelector<HTMLButtonElement>('[data-testid="open"]')!;
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+    await click(opener);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    const otherTextarea = document.createElement('textarea');
+    otherTextarea.setAttribute('aria-label', 'Session composer');
+    const sessionRowBtn = document.createElement('button');
+    sessionRowBtn.type = 'button';
+    sessionRowBtn.textContent = 'Session row';
+    container.append(otherTextarea, sessionRowBtn);
+
+    // 1. Focus on another textarea: host appears and disappears -> focus stays on otherTextarea.
+    otherTextarea.focus();
+    expect(document.activeElement).toBe(otherTextarea);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(otherTextarea);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')).toBeNull();
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // 2. Focus on a button outside the panel: host appears and disappears -> focus stays on sessionRowBtn.
+    sessionRowBtn.focus();
+    expect(document.activeElement).toBe(sessionRowBtn);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    // 3. Focus inside the panel when host appears and disappears -> focus is restored to the remounted box.
+    pane().querySelector<HTMLTextAreaElement>('textarea')!.focus();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+  });
+
+  it('moving an open answered AskConversation GuidePanel into and out of a column host never steals focus from a textarea or button, and keeps focus when it was inside the panel', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    // Close and re-open from focused opener button on an answered conversation.
+    await click(button('Close assistant')!);
+    const opener = container.querySelector<HTMLButtonElement>('[data-testid="open"]')!;
+    opener.focus();
+    await click(opener);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    const otherTextarea = document.createElement('textarea');
+    otherTextarea.setAttribute('aria-label', 'Session composer');
+    const sessionRowBtn = document.createElement('button');
+    sessionRowBtn.type = 'button';
+    sessionRowBtn.textContent = 'Session row';
+    container.append(otherTextarea, sessionRowBtn);
+
+    // 1. Focus on a button outside the panel (stepping through session rows): host appears & disappears -> focus stays on sessionRowBtn.
+    sessionRowBtn.focus();
+    expect(document.activeElement).toBe(sessionRowBtn);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(sessionRowBtn);
+
+    // 2. Focus on another textarea outside the panel: host appears & disappears -> focus stays on otherTextarea.
+    otherTextarea.focus();
+    expect(document.activeElement).toBe(otherTextarea);
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(otherTextarea);
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // 3. Focus inside the panel when host appears & disappears -> focus returns to the remounted box.
+    pane().querySelector<HTMLTextAreaElement>('textarea')!.focus();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(container.querySelector('[data-testid="column-host"]')!.contains(pane())).toBe(true);
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
+
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(document.activeElement).toBe(pane().querySelector('textarea'));
   });
 
   it('Up-arrow in the Assistant composer recalls nothing', async () => {
