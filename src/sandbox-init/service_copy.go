@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,7 +38,12 @@ func serviceCopyMain(mode string, args []string) int {
 			fmt.Fprintln(os.Stderr, "usage: init import-release "+serviceVolumeUsage)
 			return 2
 		}
-		return releaseExit(v.populate(importServiceTree))
+		code := releaseExit(v.populate(importServiceTree))
+		if code == 0 {
+			// A copy already made reads nothing. Its sender still ends normally.
+			_, _ = io.Copy(io.Discard, os.Stdin)
+		}
+		return code
 	case "service-extract":
 		if len(args) != 1 {
 			return 2
