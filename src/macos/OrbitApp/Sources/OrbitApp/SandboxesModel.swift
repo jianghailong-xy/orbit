@@ -26,6 +26,11 @@ final class SandboxesModel {
     private(set) var historyLoadState = ListLoadState()
     private(set) var historyLoadingMore = false
     var historyErrorText: String?
+    /// The type History is narrowed to (docs/sandbox-design.md S39); nil is every type.
+    private(set) var kind: SandboxOS?
+    /// How many of that type History has, by the server's count; nil until it answers.
+    private(set) var kindTotalCount: Int?
+    private(set) var kindLoadFailed = false
     /// The sandbox currently being stopped or deleted so its controls do not double-fire.
     private(set) var busyID: String?
 
@@ -33,8 +38,8 @@ final class SandboxesModel {
     private var frozenForTests = false
     private let api: APIClient
 
-    init(baseURL: URL, tokenStore: TokenStore) {
-        api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
+    init(baseURL: URL, tokenStore: TokenStore, session: URLSession = .orbitREST) {
+        api = APIClient(baseURL: baseURL, tokenStore: tokenStore, session: session)
     }
 
     var loadedSandboxes: [AccountSandbox]? {
@@ -42,7 +47,39 @@ final class SandboxesModel {
     }
 
     var totalCount: Int {
-        historyTotalCount ?? activeTotalCount
+        historyTotalCount ?? (kind == nil ? activeTotalCount : kindTotalCount ?? 0)
+    }
+
+    /// Narrows History to one type, or back to every type. The rows and the count come from the server, since this
+    /// model holds only the pages it has loaded; those of the type before go at once.
+    func narrow(to kind: SandboxOS?, historyOpen: Bool) async {
+        guard !frozenForTests else { return }
+        if kind != self.kind {
+            self.kind = kind
+            kindTotalCount = nil
+            kindLoadFailed = false
+            historySandboxes = []
+            historyNextCursor = nil
+            historyTotalCount = nil
+            historyErrorText = nil
+            historyLoadingMore = false
+            historyLoadState = ListLoadState()
+        }
+        await loadKindTotal()
+        if historyOpen, !historyLoadState.hasLoaded { await loadHistoryFirstPage() }
+    }
+
+    func loadKindTotal() async {
+        guard !frozenForTests, let kind else { return }
+        do {
+            let page = try await api.accountSandboxesPage(scope: "active", kind: kind)
+            guard kind == self.kind else { return }
+            kindTotalCount = page.total
+            kindLoadFailed = false
+        } catch is CancellationError {
+        } catch {
+            if kind == self.kind { kindLoadFailed = true }
+        }
     }
 
     func load() async {
@@ -170,14 +207,17 @@ final class SandboxesModel {
         guard !frozenForTests else { return }
         historyLoadState.begin()
         historyErrorText = nil
+        let kind = kind
         do {
-            let page = try await api.accountSandboxesPage(cursor: nil, limit: Self.historyPageSize)
+            let page = try await api.accountSandboxesPage(cursor: nil, limit: Self.historyPageSize, kind: kind)
+            guard kind == self.kind else { return }
             historySandboxes = Self.dedupe(page.items)
             historyNextCursor = page.nextCursor
             historyTotalCount = page.total
             historyLoadState.succeed()
         } catch is CancellationError {
         } catch {
+            guard kind == self.kind else { return }
             historyErrorText = AccountSandboxes.couldNotLoad
             historyLoadState.fail()
         }
@@ -188,15 +228,17 @@ final class SandboxesModel {
         guard let cursor = historyNextCursor, !historyLoadingMore else { return }
         historyLoadingMore = true
         historyErrorText = nil
-        defer { historyLoadingMore = false }
+        let kind = kind
+        defer { if kind == self.kind { historyLoadingMore = false } }
         do {
-            let page = try await api.accountSandboxesPage(cursor: cursor, limit: Self.historyPageSize)
+            let page = try await api.accountSandboxesPage(cursor: cursor, limit: Self.historyPageSize, kind: kind)
+            guard kind == self.kind else { return }
             historySandboxes = Self.dedupe(historySandboxes + page.items)
             historyNextCursor = page.nextCursor
             historyTotalCount = page.total
         } catch is CancellationError {
         } catch {
-            historyErrorText = AccountSandboxes.couldNotLoad
+            if kind == self.kind { historyErrorText = AccountSandboxes.couldNotLoad }
         }
     }
 
@@ -232,9 +274,13 @@ final class SandboxesModel {
         total: Int,
         history: [AccountSandbox] = [],
         nextCursor: String? = nil,
-        usage: SandboxUsage?
+        usage: SandboxUsage?,
+        kind: SandboxOS? = nil,
+        all: [AccountSandbox]? = nil
     ) {
         frozenForTests = true
+        self.kind = kind
+        kindTotalCount = kind == nil ? nil : total
         activeSandboxes = active
         activeTotalCount = total
         activeErrorText = nil
@@ -246,7 +292,7 @@ final class SandboxesModel {
         if !history.isEmpty { historyLoadState.succeed() }
         self.usage = usage
         // The iPhone page reads the whole list (`GET /sandboxes/account`): the history page holds every row.
-        sandboxes = history.isEmpty ? active : history
+        sandboxes = all ?? (history.isEmpty ? active : history)
         loadState.succeed()
     }
 }

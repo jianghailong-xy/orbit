@@ -359,4 +359,26 @@ class AccountSandboxesTest {
         assertEquals(SandboxOs.LINUX, SandboxOs.of(null))
         assertNull(SandboxOs.of("PLAN9"))
     }
+
+    /** One type's usage and page as a real apiserver answered them (sandboxTypeFilterPayloads.json, docs/sandbox-design.md S39). */
+    @Test fun oneTypeReadsItsOwnMonthsAndPage() {
+        val answers = Wire.json.parseToJsonElement(File(root, "src/web/src/test/sandboxTypeFilterPayloads.json").readText()).jsonObject
+        val usage = AccountSandboxes.decodeUsage(answers["usage"]!!)
+        assertEquals(listOf(SandboxOs.LINUX, SandboxOs.WINDOWS, SandboxOs.ANDROID, SandboxOs.MACOS), usage.types)
+        val macos = usage.narrowed(SandboxOs.MACOS)!!
+        assertEquals(10.003, macos.months.first().coreHours, 0.0)
+        assertEquals(4, AccountSandboxes.monthDays(macos, "2026-12").size)
+        assertEquals(usage.months.first().coreHours, SandboxOs.entries.sumOf { usage.narrowed(it)!!.months.first().coreHours }, 0.002)
+        for (os in SandboxOs.entries) {
+            val page = AccountSandboxes.decodeTypePage(answers["byKind"]!!.jsonObject[os.name]!!.jsonObject["all"]!!, os)
+            assertEquals(page.items.size, page.total)
+            assertTrue(page.items.all(os::matches))
+        }
+        // An older apiserver: no usage by type, and a page that answers every type without naming one.
+        assertNull(AccountSandboxes.decodeUsage(JsonObject(answers["usage"]!!.jsonObject - "byKind")).narrowed(SandboxOs.MACOS))
+        assertTrue(runCatching { AccountSandboxes.decodeTypePage(answers["all"]!!, SandboxOs.MACOS) }.isFailure)
+        assertEquals("All macOS sandboxes", SandboxOs.MACOS.allLabel())
+        assertEquals("No Android sandbox is running or starting.", SandboxOs.ANDROID.emptyRunning())
+        assertEquals("No Android sandbox yet.", SandboxOs.ANDROID.emptyHistory())
+    }
 }

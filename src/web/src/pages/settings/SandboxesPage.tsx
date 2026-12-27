@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AccountSandboxView, SandboxPreviewView } from '@orbit/shared';
+import type { AccountSandboxView, SandboxKind, SandboxPreviewView } from '@orbit/shared';
 import { exposeSandbox, grantPreview, listAccountSandboxesPage, sandboxUsage, stopSandbox, unexposeSandbox } from '../../api';
 import { copyText } from '../../lib/clipboard';
 import { AppLink } from '../../components/AppLink';
@@ -89,7 +89,8 @@ function MachineLead({ row }: { row: AccountSandboxView }) {
 }
 
 /**
- * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 to 05): the account's switch, Enable sandboxes, at the top; then what the account
+ * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 to 05): the account's switch, Enable sandboxes, at the top; then the types of
+ * sandbox, each narrowing everything below it to itself (S39, docs/mocks/sandbox-type-filter); then what the account
  * uses, first. This month's core-hours as the page's figure, with what is adding to it now and a chart of it by day;
  * the sandboxes running or on their way to it, each with its share of this month and a bar; the months as a chart, the earlier ones each
  * opening to its shares; and every
@@ -110,6 +111,7 @@ export function SandboxesSettingsPage() {
   const [askingPreviews, setAskingPreviews] = useState(false);
   const [troubleOpen, setTroubleOpen] = useState(false);
   const [monthsBack, setMonthsBack] = useState(0);
+  const [picked, setPicked] = useState<SandboxKind | null>(null);
   const enabled = prefs.sandboxesEnabled ?? true;
   const previewsAvailable = me?.previewsAvailable === true;
   const previewsEnabled = prefs.previewsEnabled ?? true;
@@ -121,10 +123,23 @@ export function SandboxesSettingsPage() {
     refetchInterval: (q) => (q.state.data?.items.some((row) => !SETTLED.has(row.state)) ? 3_000 : 30_000),
   });
   const usage = useQuery({ queryKey: [QUERY_KEY, 'usage'], queryFn: sandboxUsage, refetchInterval: 60_000 });
+  // The types this server has turned on; none from an apiserver that does not say.
+  const kinds = (usage.data?.kinds ?? []).filter((it) => SANDBOX_OS[it]);
+  // An apiserver that does not tell usage apart by type cannot narrow the lists to one either: its tiles only inform.
+  const byKind = usage.data?.byKind;
+  const kind = picked && byKind?.[picked] && kinds.includes(picked) ? picked : null;
+  const kindName = kind ? t(SANDBOX_OS[kind]!.name) : null;
+  // How many of the picked type History has: the server's count, since this page holds only what it has loaded.
+  const kindList = useQuery({
+    queryKey: [QUERY_KEY, 'account', 'active', kind],
+    queryFn: () => listAccountSandboxesPage({ scope: 'active', kind: kind! }),
+    enabled: kind !== null,
+    refetchInterval: 30_000,
+  });
   const historyPages = useInfiniteQuery({
-    queryKey: [QUERY_KEY, 'account', 'history'],
+    queryKey: [QUERY_KEY, 'account', 'history', kind],
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) => listAccountSandboxesPage({ cursor: pageParam, limit: HISTORY_PAGE_SIZE }),
+    queryFn: ({ pageParam }) => listAccountSandboxesPage({ cursor: pageParam, limit: HISTORY_PAGE_SIZE, kind: kind ?? undefined }),
     getNextPageParam: (page) => page.nextCursor,
     enabled: troubleOpen,
   });
@@ -160,7 +175,9 @@ export function SandboxesSettingsPage() {
     historyPages.data?.pages.length,
   ]);
 
-  const activeRows = activeList.data?.items ?? [];
+  // Every sandbox running or on its way, which this read lists whole: the switch's question is about all of them.
+  const allActive = activeList.data?.items ?? [];
+  const activeRows = kind ? allActive.filter((row) => row.kind === kind) : allActive;
   const historyRows = (() => {
     const seen = new Set<string>();
     const out: AccountSandboxView[] = [];
@@ -173,16 +190,16 @@ export function SandboxesSettingsPage() {
     }
     return out;
   })();
-  const totalCount = historyPages.data?.pages[0]?.total ?? activeList.data?.total ?? 0;
+  const counted = kind ? kindList : activeList;
+  const totalCount = historyPages.data?.pages[0]?.total ?? counted.data?.total ?? 0;
 
-  // The types this server has turned on; none from an apiserver that does not say.
-  const kinds = (usage.data?.kinds ?? []).filter((kind) => SANDBOX_OS[kind]);
   const current = usage.data?.months[0];
   const isCurrentMonth = monthsBack === 0;
   const viewedMonth = current ? shiftMonth(current.month, -monthsBack) : null;
-  const viewedData = viewedMonth ? usage.data?.months.find((m) => m.month === viewedMonth) : undefined;
+  const months = kind ? byKind![kind] : usage.data?.months;
+  const viewedData = viewedMonth ? months?.find((m) => m.month === viewedMonth) : undefined;
   const viewedDays = viewedMonth
-    ? (viewedData?.days ?? (usage.data?.days ?? []).filter((d) => d.day.startsWith(viewedMonth)))
+    ? (viewedData?.days ?? (kind ? [] : usage.data?.days ?? []).filter((d) => d.day.startsWith(viewedMonth)))
     : [];
 
   const handleHeroTouchStart = (event: TouchEvent<HTMLDivElement>) => {
@@ -211,7 +228,7 @@ export function SandboxesSettingsPage() {
     onError: (error: Error) => toast.error(error.message),
   });
 
-  const stopping = stoppedByTurningOff(activeRows);
+  const stopping = stoppedByTurningOff(allActive);
   const question = turnOffQuestion(
     stopping.length,
     stopping.filter((row) => row.kind === 'ANDROID').length,
@@ -237,21 +254,7 @@ export function SandboxesSettingsPage() {
     <div className="settings-page sandboxes-page">
       <SettingsHeader title={t('settings.pageSandboxes')} description={t('settings.sandboxesPageDescription')} />
 
-      {kinds.length > 0 && (
-        <SettingsSection title={t('settings.sandboxesTypesHeader')}>
-          <ul className="sandbox-types">
-            {kinds.map((kind) => (
-              <li key={kind} className="sandbox-type" data-kind={kind}>
-                <SandboxOsIcon kind={kind} />
-                <span className="sandbox-type-name">{t(SANDBOX_OS[kind]!.name)}</span>
-                <span className="sandbox-type-use">{t(SANDBOX_OS[kind]!.use)}</span>
-              </li>
-            ))}
-          </ul>
-        </SettingsSection>
-      )}
-
-      {/* Then the switch, in a card of its own: whether agents may use sandboxes at all (board 05). */}
+      {/* The switch, in a card of its own: whether agents may use sandboxes at all (board 05). */}
       <SettingsCard>
         <SettingsRow
           anchor={S.sandboxesEnabled.anchor}
@@ -288,6 +291,36 @@ export function SandboxesSettingsPage() {
         )}
       </SettingsCard>
 
+      {kinds.length > 0 && (
+        <SettingsSection
+          title={t('settings.sandboxesTypesHeader')}
+          action={kind && <Button size="small" onClick={() => setPicked(null)}>{t('settings.sandboxesShowAllTypes')}</Button>}
+        >
+          <ul className="sandbox-types">
+            {kinds.map((it) => {
+              const tile = (
+                <>
+                  <SandboxOsIcon kind={it} />
+                  <span className="sandbox-type-name">{t(SANDBOX_OS[it]!.name)}</span>
+                  <span className="sandbox-type-use">{t(SANDBOX_OS[it]!.use)}</span>
+                </>
+              );
+              return (
+                <li key={it}>
+                  {byKind?.[it] ? (
+                    <button type="button" className="sandbox-type" data-kind={it} aria-pressed={kind === it} onClick={() => setPicked(kind === it ? null : it)}>
+                      {tile}
+                    </button>
+                  ) : (
+                    <div className="sandbox-type" data-kind={it}>{tile}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </SettingsSection>
+      )}
+
       <SettingsCard>
         <div
           className="sandbox-hero"
@@ -297,6 +330,7 @@ export function SandboxesSettingsPage() {
         >
           <div className="sandbox-hero-header">
             <div className="sandbox-hero-label">
+              {kindName && `${kindName} · `}
               {viewedMonth
                 ? isCurrentMonth
                   ? t('settings.sandboxesMonthSoFar', { month: monthLabel(viewedMonth, locale) })
@@ -352,7 +386,11 @@ export function SandboxesSettingsPage() {
         <SettingsCard>
           {active.length === 0 ? (
             <div className="settings-row settings-empty">
-              {activeList.isFetched ? t('settings.sandboxesEmptyRunning') : t('settings.sandboxesLoading')}
+              {!activeList.isFetched
+                ? t('settings.sandboxesLoading')
+                : kindName
+                  ? t('settings.sandboxesTypeEmptyRunning', { type: kindName })
+                  : t('settings.sandboxesEmptyRunning')}
             </div>
           ) : (
             active.map(({ row, coreHours }) => (
@@ -397,7 +435,8 @@ export function SandboxesSettingsPage() {
         />
       )}
 
-      {previewsAvailable && (
+      {/* Only a Linux sandbox has previews. */}
+      {previewsAvailable && (kind === null || kind === 'LINUX') && (
         <ActivePreviewsSection
           rows={activeRows}
           loaded={activeList.isFetched}
@@ -412,13 +451,17 @@ export function SandboxesSettingsPage() {
         <SettingsCard>
           {totalCount === 0 ? (
             <div className="settings-row settings-empty">
-              {activeList.isFetched ? t('settings.sandboxesEmptyHistory') : t('settings.sandboxesLoading')}
+              {!counted.isFetched
+                ? t('settings.sandboxesLoading')
+                : kindName
+                  ? t(kindList.isError ? 'settings.sandboxesCouldNotLoad' : 'settings.sandboxesTypeEmptyHistory', { type: kindName })
+                  : t('settings.sandboxesEmptyHistory')}
             </div>
           ) : (
             <>
               <button type="button" data-row-focus className="settings-row sandbox-fold" aria-expanded={troubleOpen} onClick={() => setTroubleOpen((o) => !o)}>
                 <RightOutlined className="sandbox-fold-chevron" data-open={troubleOpen || undefined} />
-                <span>{t('settings.sandboxesAllSandboxes')}</span>
+                <span>{kindName ? t('settings.sandboxesTypeAll', { type: kindName }) : t('settings.sandboxesAllSandboxes')}</span>
                 <span className="sandbox-fold-count">{totalCount}</span>
               </button>
               {troubleOpen && (

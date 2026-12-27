@@ -86,7 +86,13 @@ const evidenceStep = (standard: string): string =>
   'All three fields are required: claim (what you claim to have completed), ' +
   "checks (each {kind, ref}, kind one of TOOL_CALL / COMMIT / ARTIFACT, ref pointing at a row already recorded under this task's sessions; at " +
   'least one must resolve, or the whole submission is refused), and gaps (what this evidence could not ' +
-  'establish; an empty array if nothing). Run the checks you will cite with bg_run and cite the job id it ' +
+  'establish; an empty array if nothing). ' +
+  "Write both for the task's owner, who sees only the start of each on the task page. Open the claim with one " +
+  'paragraph of at most two sentences: what now works or what changed, in plain words, with no ids and no ' +
+  'mention of earlier revisions; put the detail after a blank line. Give each gap one plain sentence of at ' +
+  'most 160 characters, the one that matters most to the owner first, with its supporting numbers in the ' +
+  'claim; a gap that needs more is two gaps, never one left out. ' +
+  'Run the checks you will cite with bg_run and cite the job id it ' +
   'returns (bgj_...) as a TOOL_CALL ref: a commit sha resolves only once Orbit has recorded it for this task, ' +
   'and a repository path does not resolve at all. A TOOL_CALL may also carry command/succeeded, which the server ' +
   "checks byte for byte against the cited tool_call. Do not copy a command's raw output into the evidence " +
