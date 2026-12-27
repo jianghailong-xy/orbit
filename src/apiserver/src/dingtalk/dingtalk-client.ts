@@ -3,7 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { DingTalkLimiter } from './dingtalk-limiter';
 import {
-  BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
+  BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH,
   dingtalkApiOrigin, readAnswer, readCardDelivery, undeliveredTo,
 } from './dingtalk-protocol';
 
@@ -133,6 +133,24 @@ export class DingTalkClient {
     const { invalid, flowControlled } = undeliveredTo(answer.body);
     if (invalid.includes(staffId)) return { ok: false, kind: 'undelivered', reason: 'INVALID_RECIPIENT' };
     if (flowControlled.includes(staffId)) return { ok: false, kind: 'undelivered', reason: 'FLOW_CONTROLLED' };
+    const { processQueryKey } = answer.body;
+    return { ok: true, messageKey: typeof processQueryKey === 'string' ? processQueryKey : null };
+  }
+
+  /** One message to a group the bot is in, by the id its messages name it by. What is said of `sendToUser` holds here too. */
+  async sendToGroup(
+    app: DingTalkCredentials & { robotCode: string | null },
+    conversationId: string,
+    message: { msgKey: string; msgParam: Record<string, unknown> },
+  ): Promise<DingTalkSendResult> {
+    const answer = await this.withToken(app, SEND_TO_GROUP_PATH, {
+      robotCode: app.robotCode ?? app.clientId,
+      openConversationId: conversationId,
+      msgKey: message.msgKey,
+      msgParam: JSON.stringify(message.msgParam),
+    });
+    if (!answer.ok) return answer;
+    await this.tookASend(app.clientId);
     const { processQueryKey } = answer.body;
     return { ok: true, messageKey: typeof processQueryKey === 'string' ? processQueryKey : null };
   }

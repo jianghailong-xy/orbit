@@ -1,10 +1,16 @@
-import { IsBoolean, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import {
+  DINGTALK_CHAT_ALLOWED_MAX,
+  DINGTALK_CHAT_MAX_CONCURRENT_LIMIT,
+  DINGTALK_CHAT_SESSIONS_PER_DAY_LIMIT,
   DINGTALK_CLIENT_ID_MAX_LENGTH,
   DINGTALK_CLIENT_SECRET_MAX_LENGTH,
+  PermissionMode,
   type DingTalkAdminChange,
   type DingTalkAppChange,
   type DingTalkAppConnect,
+  type DingTalkChatChange,
+  type DingTalkChatConfirm,
 } from '@orbit/shared';
 import { IsPublicId } from '../common/public-id';
 
@@ -46,4 +52,66 @@ export class ChangeDingTalkAppDto implements DingTalkAppChange {
 export class SetDingTalkAdminDto implements DingTalkAdminChange {
   @IsBoolean()
   allowed!: boolean;
+}
+
+/** `POST /integrations/dingtalk/chats/confirm`: the group a ticket names, connected with the owner's choices. */
+export class ConfirmDingTalkChatDto implements DingTalkChatConfirm {
+  @IsString()
+  @MaxLength(128)
+  ticket!: string;
+
+  @IsPublicId()
+  workspaceId!: string;
+
+  @IsEnum(PermissionMode)
+  permissionMode!: PermissionMode;
+
+  /** Null is everyone in the group, so leaving it out is a 400 rather than that. */
+  @ValidateIf((_, value) => value !== null)
+  @IsArray()
+  @ArrayMaxSize(DINGTALK_CHAT_ALLOWED_MAX)
+  @IsString({ each: true })
+  @Length(1, 200, { each: true })
+  allowedStaffIds!: string[] | null;
+
+  @IsInt()
+  @Min(1)
+  @Max(DINGTALK_CHAT_MAX_CONCURRENT_LIMIT)
+  maxConcurrentSessions!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(DINGTALK_CHAT_SESSIONS_PER_DAY_LIMIT)
+  sessionsPerDay!: number;
+}
+
+/** `PATCH /integrations/dingtalk/chats/:id`: switch a connected group off or on, or change what it was confirmed with. */
+export class ChangeDingTalkChatDto implements DingTalkChatChange {
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @IsOptional()
+  @IsEnum(PermissionMode)
+  permissionMode?: PermissionMode;
+
+  /** Null is everyone in the group. */
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(DINGTALK_CHAT_ALLOWED_MAX)
+  @IsString({ each: true })
+  @Length(1, 200, { each: true })
+  allowedStaffIds?: string[] | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(DINGTALK_CHAT_MAX_CONCURRENT_LIMIT)
+  maxConcurrentSessions?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(DINGTALK_CHAT_SESSIONS_PER_DAY_LIMIT)
+  sessionsPerDay?: number;
 }

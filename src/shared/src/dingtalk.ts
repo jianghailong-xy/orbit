@@ -159,3 +159,93 @@ export interface DingTalkAdminSettings {
 export interface DingTalkAdminChange {
   allowed: boolean;
 }
+
+/** Where the link of `@bot connect` goes: Orbit's page that connects a group (§5), with `?ticket=`. */
+export const DINGTALK_CONNECT_GROUP_PATH = '/settings/integrations/dingtalk/connect-group';
+/** How long that link works. It works once. */
+export const DINGTALK_CHAT_TICKET_TTL_MINUTES = 30;
+
+/** The limits a group takes, and what the page starts from. */
+export const DINGTALK_CHAT_MAX_CONCURRENT_LIMIT = 100;
+export const DINGTALK_CHAT_SESSIONS_PER_DAY_LIMIT = 10_000;
+export const DINGTALK_CHAT_DEFAULT_MAX_CONCURRENT = 2;
+export const DINGTALK_CHAT_DEFAULT_SESSIONS_PER_DAY = 20;
+/** The most people a group may name as allowed senders. */
+export const DINGTALK_CHAT_ALLOWED_MAX = 200;
+
+/** Why a connected group is off: DingTalk said the bot or the group is gone, or the owner switched it off. */
+export const DINGTALK_CHAT_DISABLED_REASONS = ['BOT_REMOVED', 'OWNER'] as const;
+export type DingTalkChatDisabledReason = (typeof DINGTALK_CHAT_DISABLED_REASONS)[number];
+
+/** Someone in a group, by their userId in the app's organization. */
+export interface DingTalkChatPerson {
+  staffId: string;
+  /** As their messages named them; null when that is not known. */
+  name: string | null;
+}
+
+/** One connected group, as `GET /api/integrations/dingtalk/chats` and the writes answer it. */
+export interface DingTalkChatRoute {
+  id: string;
+  /** Null when DingTalk gave none. */
+  chatName: string | null;
+  workspaceId: string;
+  permissionMode: string;
+  /** Who may send work besides the owner, who always may; null is everyone in the group. */
+  allowedSenders: DingTalkChatPerson[] | null;
+  /** Everyone who can be allowed: those who are, and whoever wrote to the bot in the group in the last 7 days. */
+  people: DingTalkChatPerson[];
+  maxConcurrentSessions: number;
+  sessionsPerDay: number;
+  /** Sessions started from the group since midnight UTC. */
+  sessionsToday: number;
+  enabled: boolean;
+  disabledReason: DingTalkChatDisabledReason | null;
+  confirmedAt: string;
+}
+
+/** The group a live ticket would connect. */
+export interface DingTalkChatPending {
+  chatName: string | null;
+  expiresAt: string;
+  /** Whether the group is connected already, so that confirming replaces its settings. */
+  connected: boolean;
+  /** As `DingTalkChatRoute.people`: DingTalk does not say who is in a group. */
+  people: DingTalkChatPerson[];
+}
+
+/** `GET /api/integrations/dingtalk/chats?ticket=`; `pending` is null without a ticket that works. */
+export interface DingTalkChatRoutes {
+  routes: DingTalkChatRoute[];
+  pending: DingTalkChatPending | null;
+}
+
+/** `POST /api/integrations/dingtalk/chats/confirm`. */
+export interface DingTalkChatConfirm {
+  ticket: string;
+  workspaceId: string;
+  permissionMode: string;
+  /** Null lets everyone in the group send work; an empty list nobody but the owner. */
+  allowedStaffIds: string[] | null;
+  maxConcurrentSessions: number;
+  sessionsPerDay: number;
+}
+
+/** `PATCH /api/integrations/dingtalk/chats/:id`. */
+export interface DingTalkChatChange {
+  enabled?: boolean;
+  permissionMode?: string;
+  allowedStaffIds?: string[] | null;
+  maxConcurrentSessions?: number;
+  sessionsPerDay?: number;
+}
+
+/** The 409 a confirm answers for a ticket that is unknown, used or expired, or that someone who is no longer the owner asked for. */
+export const DINGTALK_CHAT_TICKET_INVALID = 'DINGTALK_CHAT_TICKET_INVALID';
+export const DINGTALK_CHAT_TICKET_INVALID_MESSAGE =
+  'This link to connect a group has expired or was already used. Send "@bot connect" in the group again for a new one.';
+/** The 409 switching a group on answers after DingTalk said that the bot or the group is gone. */
+export const DINGTALK_CHAT_BOT_REMOVED = 'DINGTALK_CHAT_BOT_REMOVED';
+export const DINGTALK_CHAT_BOT_REMOVED_MESSAGE =
+  'The bot is no longer in this group. Add it back and send "@bot connect" in the group to connect it again.';
+export const DINGTALK_CHAT_NOT_FOUND_MESSAGE = 'No such connected group.';
