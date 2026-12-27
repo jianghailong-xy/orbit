@@ -350,8 +350,8 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     const [gotRunner, listRunner, gotOwner, metaOwner] = await Promise.all([
       runnerCtrl.get(runner as Runner, sPlan.id, serviceId),
       runnerCtrl.list(runner as Runner, sPlan.id),
-      ownerCtrl.get({ userId: owner.id, email: owner.email } as never, serviceId),
-      ownerCtrl.listSecrets({ userId: owner.id, email: owner.email } as never, serviceId),
+      ownerCtrl.get({ ownerId: owner.id, actorId: owner.id, email: owner.email } as never, serviceId),
+      ownerCtrl.listSecrets({ ownerId: owner.id, actorId: owner.id, email: owner.email } as never, serviceId),
     ]);
     assert.deepEqual(gotRunner.secrets, [{ name: 'API_TOKEN', set: true }]);
     for (const payload of [gotRunner, listRunner, gotOwner, metaOwner]) {
@@ -428,8 +428,8 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
   });
 
   await t.test('cross-account access answers 404 and owner secret/visibility routes require interactive LOGIN without acting session', async () => {
-    const otherUser = { userId: other.id, email: other.email, credential: { kind: 'LOGIN' } } as never;
-    const ownerPat = { userId: owner.id, email: owner.email, credential: { kind: 'PAT' } } as never;
+    const otherUser = { ownerId: other.id, actorId: other.id, email: other.email, credential: { kind: 'LOGIN' } } as never;
+    const ownerPat = { ownerId: owner.id, actorId: owner.id, email: owner.email, credential: { kind: 'PAT' } } as never;
     const reqNoSession = { headers: {} } as Request;
     const reqWithSession = { headers: { 'x-orbit-session-id': sAuto.id } } as unknown as Request;
 
@@ -444,7 +444,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
       /SECRET_OWNER_CHANNEL_ONLY|Only the account owner/,
     );
     await assert.rejects(
-      ownerCtrl.putSecret({ userId: owner.id, email: owner.email, credential: { kind: 'LOGIN' } } as never, reqWithSession, serviceId, 'SECOND_KEY', { value: 'another_secret_value' }),
+      ownerCtrl.putSecret({ ownerId: owner.id, actorId: owner.id, email: owner.email, credential: { kind: 'LOGIN' } } as never, reqWithSession, serviceId, 'SECOND_KEY', { value: 'another_secret_value' }),
       /SECRET_OWNER_CHANNEL_ONLY|Only the account owner/,
     );
     await assert.rejects(
