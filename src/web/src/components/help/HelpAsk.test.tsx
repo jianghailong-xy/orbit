@@ -1069,4 +1069,45 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: '半分' } });
   });
+
+  it('Up-arrow in the Assistant composer recalls nothing', async () => {
+    for (const key of [
+      'orbit.composerHistory:',
+      'orbit.composerHistory:null',
+      'orbit.composerHistory:undefined',
+      'orbit.composerHistory:s-ask',
+      'orbit.composerHistory:assistant',
+      'orbit.composerHistory:guide',
+    ]) {
+      localStorage.setItem(key, JSON.stringify(['secret session prompt']));
+    }
+
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('');
+
+    await act(async () => {
+      const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true });
+      textarea.dispatchEvent(up);
+      expect(up.defaultPrevented).toBe(false);
+    });
+    expect(textarea.value).toBe('');
+
+    // Send a question and verify follow-up composer in AskConversation also recalls nothing on Up-arrow.
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await act(async () => typeText(textarea, 'Why is build-box offline?'));
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('');
+    await act(async () => {
+      const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true });
+      textarea.dispatchEvent(up);
+      expect(up.defaultPrevented).toBe(false);
+    });
+    expect(textarea.value).toBe('');
+  });
 });
