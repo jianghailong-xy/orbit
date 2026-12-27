@@ -83,7 +83,7 @@ function OpenGuidePanel() {
           <GuideHistory onPick={guide.setGuideSession} />
         ) : guide.askSession ? (
           // ＋ in the header starts a new one, so the conversation needs no way back of its own.
-          <AskConversation key={guide.askSession} onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} />
+          <AskConversation key={guide.askSession} autoFocus onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} />
         ) : failure ? (
           <div className="help-pane" role="status">
             <p>{guideObjectLabel(failure, t)}</p>
@@ -95,7 +95,7 @@ function OpenGuidePanel() {
             ) : t('common.guideReadingArticle')}
           </div>
         ) : (
-          <NewAsk key={guide.draft} query={guide.query} article={guide.article} onAsked={guide.setGuideSession} />
+          <NewAsk key={guide.draft} autoFocus query={guide.query} article={guide.article} onAsked={guide.setGuideSession} />
         )}
       </div>
       <footer className="help-drawer-foot guide-panel-foot">

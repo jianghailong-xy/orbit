@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ArrowUpOutlined, CheckOutlined, CloseOutlined, EditOutlined, ExportOutlined, FileTextOutlined, GithubOutlined, RightOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloseOutlined, EditOutlined, ExportOutlined, FileTextOutlined, GithubOutlined, RightOutlined } from '@ant-design/icons';
 import { guideObjectLabel, type GuideActionCard, type GuideCheck, type HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
+import { SessionComposer } from '../WorkspaceView';
 import { forThisPage, routeLabel } from '../../lib/help/drawerArticles';
 import { askAnswerId, useHelpVote } from '../../lib/help/helpFeedback';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery } from '../../lib/help/helpQueries';
 import { resolveOrbitLink } from '../../lib/help/helpContent';
 import {
+  HELP_ASK_QUESTION_CHARS,
   askExchanges,
   askPage,
   actionUnder,
@@ -57,6 +59,7 @@ export function NewAsk({
   article,
   setupQuestions,
   pageChip = true,
+  autoFocus = false,
   onAsked,
 }: {
   query: string | null;
@@ -65,6 +68,8 @@ export function NewAsk({
   /** The composer's removable page tag; the first-run page's composer goes without it (board
    *  guide-in-ask/05), while the page still rides with the question. */
   pageChip?: boolean;
+  /** Put the caret in the composer when the side panel opens. */
+  autoFocus?: boolean;
   onAsked: (askId: string) => void;
 }) {
   const { t } = useLocale();
@@ -85,7 +90,13 @@ export function NewAsk({
       : askPage(pathname, routeLabel(pathname), errors);
   const qc = useQueryClient();
   const toast = useToast();
+  const [text, setText] = useState(() => (query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
   const [sending, setSending] = useState(false);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setText((query ?? '').slice(0, HELP_ASK_QUESTION_CHARS)), [query]);
+  useEffect(() => {
+    if (autoFocus) composer.current?.focus();
+  }, [autoFocus, query]);
 
   // What was handed over, on the pane, as the Help center's links read it back.
   const handedOver = { 'data-help-query': query ?? undefined, 'data-help-article': article ?? undefined };
@@ -102,12 +113,14 @@ export function NewAsk({
     },
     t,
   );
-  const ask = async (content: string) => {
-    if (sending) return;
+  const ask = async (content: string, fromComposer = false) => {
+    const words = content.trim();
+    if (!words || sending) return;
     setSending(true);
     try {
       const surface = handed ? 'article' : pathname === '/help' || pathname.startsWith('/help/') ? 'help-center' : 'drawer';
-      const made = await createHelpAsk({ content, page, surface });
+      const made = await createHelpAsk({ content: words, page, surface });
+      if (fromComposer) setText('');
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
       onAsked(made.id);
     } catch (error) {
@@ -133,78 +146,49 @@ export function NewAsk({
           ))}
         </div>
       </div>
-      <AskComposer
-        placeholder={t('common.helpAskPlaceholder')}
-        initial={query ?? ''}
-        disabled={false}
+      <SessionComposer
+        role="assistant"
+        text={text}
+        setText={setText}
+        taRef={composer}
+        attachmentsBefore={
+          pageChip && page
+            ? assistantChip(
+                {
+                  label: page.label,
+                  icon: handed ? <FileTextOutlined className="composer-file-icon" /> : undefined,
+                  onRemove: () => setChipOff(true),
+                },
+                t('common.helpAskRemoveChipAria', { label: page.label }),
+              )
+            : null
+        }
+        composerPlaceholder={t('common.helpAskPlaceholder')}
+        composerDisabled={false}
+        maxLength={HELP_ASK_QUESTION_CHARS}
+        readOnlyLine={t('common.helpAskReadOnly')}
+        canSend={!!text.trim() && !sending}
         sending={sending}
-        chip={pageChip && page ? { label: page.label, icon: handed ? <FileTextOutlined /> : undefined, onRemove: () => setChipOff(true) } : null}
-        onSend={ask}
+        onSend={() => void ask(text, true)}
       />
     </div>
   );
 }
 
-/** The composer: the page chip, the question, the read-only line, and send. Enter sends; Shift+Enter is a new line. */
-function AskComposer({
-  placeholder,
-  initial = '',
-  disabled,
-  sending,
-  chip,
-  onSend,
-  inputRef,
-}: {
-  placeholder: string;
-  initial?: string;
-  disabled: boolean;
-  sending: boolean;
-  chip: { label: string; icon?: ReactNode; onRemove: () => void } | null;
-  onSend: (text: string) => void | Promise<void>;
-  /** The question box, for Still stuck → Tell it what's still wrong to put the cursor in. */
-  inputRef?: RefObject<HTMLTextAreaElement | null>;
-}) {
-  const { t } = useLocale();
-  const [text, setText] = useState(initial);
-  useEffect(() => setText(initial), [initial]);
-  const send = () => {
-    const words = text.trim();
-    if (!words || disabled || sending) return;
-    void Promise.resolve(onSend(words)).then(() => setText(''));
-  };
-  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      send();
-    }
-  };
+/** The removable context chip in `SessionComposer`'s attachment row (current page, article or failed object). */
+function assistantChip(
+  chip: { label: string; icon?: ReactNode; onRemove: () => void } | null,
+  removeLabel: string,
+): ReactNode {
+  if (!chip) return null;
   return (
-    <div className="help-ask-composer">
-      {chip && (
-        <span className="help-ask-chip" data-help-ask-chip>
-          {chip.icon ?? <span className="help-ask-chip-page" aria-hidden />}
-          <span>{chip.label}</span>
-          <button type="button" aria-label={t('common.helpAskRemoveChipAria', { label: chip.label })} onClick={chip.onRemove}>
-            <CloseOutlined />
-          </button>
-        </span>
-      )}
-      <textarea
-        ref={inputRef}
-        aria-label={placeholder}
-        placeholder={placeholder}
-        value={text}
-        rows={2}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={onKey}
-      />
-      <div className="help-ask-composer-foot">
-        <span className="help-ask-readonly">{t('common.helpAskReadOnly')}</span>
-        <button type="button" className="help-ask-send" aria-label={t('common.helpAskSendAria')} disabled={!text.trim() || disabled || sending} onClick={send}>
-          <ArrowUpOutlined />
-        </button>
-      </div>
-    </div>
+    <span className="composer-pill composer-file" data-help-ask-chip>
+      {chip.icon ?? <span className="help-ask-chip-page" aria-hidden />}
+      <span className="composer-file-name">{chip.label}</span>
+      <button type="button" className="composer-file-remove" aria-label={removeLabel} onClick={chip.onRemove}>
+        <CloseOutlined />
+      </button>
+    </span>
   );
 }
 
@@ -215,10 +199,12 @@ function AskComposer({
  */
 export function AskConversation({
   askId,
+  autoFocus = false,
   onDetach,
   onOpenArticle,
 }: {
   askId: string;
+  autoFocus?: boolean;
   onDetach?: () => void;
   onOpenArticle: (slug: string, path: string) => void;
 }) {
@@ -229,18 +215,30 @@ export function AskConversation({
   const exchanges = useMemo(() => askExchanges(data?.messages ?? []), [data?.messages]);
   const checks = data?.checks ?? [];
   const toast = useToast();
+  const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const focusedForAsk = useRef<string | null>(null);
   const working = data?.status === 'working';
+  const composerDisabled = working || !data;
+  const chipLabel = data?.failure && onDetach ? guideObjectLabel(data.failure, t) : null;
+  useEffect(() => {
+    if (!autoFocus || composerDisabled || focusedForAsk.current === askId) return;
+    composer.current?.focus();
+    focusedForAsk.current = askId;
+  }, [askId, autoFocus, composerDisabled]);
   // Down to the newest words, and once more when the answer ends and "Did this answer it?" appears under it.
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: 'end' });
   }, [exchanges.length, working, checks.length]);
-  const followUp = async (content: string) => {
+  const followUp = async () => {
+    const words = text.trim();
+    if (!words || composerDisabled || sending) return;
     setSending(true);
     try {
-      const next = await followUpHelpAsk(askId, content);
+      const next = await followUpHelpAsk(askId, words);
+      setText('');
       qc.setQueryData(helpAskQuery(askId).queryKey, next);
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
     } catch (error) {
@@ -285,7 +283,27 @@ export function AskConversation({
         {conversation.isError && <div className="help-ask-error">{(conversation.error as Error).message || t('common.helpAskReadError')}</div>}
         <div ref={bottom} />
       </div>
-      <AskComposer placeholder={t('common.helpAskFollowUpPlaceholder')} disabled={working || !data} sending={sending} chip={data?.failure && onDetach ? { label: guideObjectLabel(data.failure, t), onRemove: onDetach } : null} onSend={followUp} inputRef={composer} />
+      <SessionComposer
+        role="assistant"
+        text={text}
+        setText={setText}
+        taRef={composer}
+        attachmentsBefore={
+          chipLabel && onDetach
+            ? assistantChip(
+                { label: chipLabel, onRemove: onDetach },
+                t('common.helpAskRemoveChipAria', { label: chipLabel }),
+              )
+            : null
+        }
+        composerPlaceholder={t('common.helpAskFollowUpPlaceholder')}
+        composerDisabled={composerDisabled}
+        maxLength={HELP_ASK_QUESTION_CHARS}
+        readOnlyLine={t('common.helpAskReadOnly')}
+        canSend={!!text.trim() && !composerDisabled && !sending}
+        sending={sending}
+        onSend={() => void followUp()}
+      />
     </div>
   );
 }

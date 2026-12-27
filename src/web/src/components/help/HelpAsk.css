@@ -71,52 +71,18 @@
   cursor: pointer;
 }
 
-/* The composer */
-.help-ask-composer {
-  margin: 8px 12px 12px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-base);
+/* The shared session composer in the Assistant's pane: 16px side margin, matching .help-ask-scroll's padding. */
+.help-ask-pane > .composer-box {
+  flex: none;
+  margin: 8px 16px 12px;
 }
-.help-ask-composer textarea {
-  width: 100%;
-  box-sizing: border-box;
-  border: none;
-  outline: none;
-  resize: none;
-  background: transparent;
-  color: var(--text-1);
-  font: inherit;
+.help-ask-chip-page {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--text-3);
+  border-radius: 2px;
 }
-.help-ask-composer-foot { display: flex; align-items: center; justify-content: space-between; }
-.help-ask-readonly { color: var(--text-3); font-size: 11px; }
-.help-ask-send {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: 50%;
-  background: var(--brand);
-  color: #fff;
-  cursor: pointer;
-}
-.help-ask-send:disabled { background: var(--text-3); opacity: 0.5; cursor: default; }
-.help-ask-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 4px;
-  padding: 1px 6px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 5px;
-  background: var(--bg-sunken, var(--bg-hover));
-  color: var(--text-2);
-  font-size: 11px;
-}
-.help-ask-chip-page { width: 8px; height: 8px; border: 1px solid var(--text-3); border-radius: 2px; }
-.help-ask-chip button { padding: 0; border: none; background: none; color: var(--text-3); font-size: 9px; cursor: pointer; }
 
 /* The conversation */
 .help-ask-head {
