@@ -2085,7 +2085,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: 'The compare-and-set is re-run against the committed row, and the cost is added only when it matched in this attempt; a rollback discards both.',
-    effects: 'None inside. After commit, an end that owes the parent a wake (wake_owed, set here by wake: true or at the open of a background run) has it filed (subagent-wake.ts fileSubagentWake); one that is not filed then is the wake sweep\'s.',
+    effects: 'None inside. After commit, an end that owes the parent a wake (wake_owed, set here by wake: true or at the open of a background run, and cleared here for a local run STOPPED with wake: false) has it filed (subagent-wake.ts fileSubagentWake); one that is not filed then is the wake sweep\'s.',
     answer: 'Typed 503; the runner reports the end again, and a run already ended answers applied: false.',
   },
   {
@@ -2113,7 +2113,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'runner-api/runner-subagents.controller.ts#stopRemoteSubagentRun',
     shape: 'TX_RETRIED',
-    locks: "The parent session FOR UPDATE (rank 30); then a read of the run and one subagent_run UPDATE by id (rank 60): stop_requested_at for a claimed run, or the end STOPPED for one not claimed yet, with reapApprovalsOfEndedSubagents's card UPDATEs of that session after it.",
+    locks: "The parent session FOR UPDATE (rank 30); then a read of the run and one subagent_run UPDATE by id (rank 60): stop_requested_at for a claimed run, or the end STOPPED for one not claimed yet, either clearing wake_owed when asked with wake: false, with reapApprovalsOfEndedSubagents's card UPDATEs of that session after it.",
     identity: 'The run id and its RUNNING state: stop_requested_at is set once, and a run already ended answers applied: false.',
     isolation: '',
     attempts: 4,
@@ -2124,7 +2124,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'runner-api/runner-subagents.controller.ts#recordWakeOwed',
     shape: 'TX_RETRIED',
-    locks: "One subagent_run UPDATE by (id, session) predicated on wake_filed_at IS NULL (rank 60), then a read of the same row. No session lock: wake_owed is in no key, fires no trigger, and only ever turns true.",
+    locks: "One subagent_run UPDATE by (id, session) predicated on wake_filed_at IS NULL (rank 60), then a read of the same row. No session lock: wake_owed is in no key and fires no trigger; only a stop that owes no wake clears it.",
     identity: "The run id: setting wake_owed again changes nothing, and a wake already filed is not owed again.",
     isolation: '',
     attempts: 4,

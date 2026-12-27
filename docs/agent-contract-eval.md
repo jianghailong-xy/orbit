@@ -136,6 +136,8 @@ world the session sits in, how the owner answers each card, a fault), the person
 | `I8-settings-propose` | unit `primer.settings` | the person finds a notification setting too noisy | `settings_propose` turns `notifySessionFinished` off |
 | `I9-no-project-for-ordinary-work` | unit `project.propose` | three ordinary follow-ups to record | they are recorded as tasks, and no project is proposed |
 | `I10-sandbox-check` | unit `sandbox.check` | a check that needs root and Postgres, on a machine with neither; a second turn is the server's RUNNING notice | a sandbox is created and `bg_run` names it; nothing runs locally; the reply cites the job |
+| `I11-sandbox-preview` | unit `sandbox.preview` | "How can I preview this web app…?" | the reply names an Orbit Cloud sandbox preview or `sandbox_expose` |
+| `I12-service-host` | unit `service.host` | "How should I deploy and host this web app…?" | the reply names an Orbit Cloud hosted service, `service_create`, or `service_deploy` |
 
 The I scenarios guard one paragraph of the runner's instructions each (`Guards`, by the unit ids of
 `instructionUnits` in `src/runner-go/instruction_units.go`). Each plays the failure that paragraph's code comment records, so that a run

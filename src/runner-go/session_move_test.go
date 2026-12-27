@@ -701,8 +701,10 @@ func TestSessionMoveBackFromAnotherRunnerRebuildsTheConversation(t *testing.T) {
 			}
 			failing = false
 			got := ensure()
+			// The path as the transcript's JSON writes it: a Windows one has its backslashes escaped.
+			quoted, _ := json.Marshal(backDir)
 			for _, want := range []string{"rename the widget", "said on runner B", "answered on runner B",
-				"the working directory of this session has changed. It is now " + backDir, "in the previous workspace"} {
+				"the working directory of this session has changed. It is now " + strings.Trim(string(quoted), `"`), "in the previous workspace"} {
 				if strings.Count(got, want) != 1 {
 					t.Errorf("the resumed conversation says %q %d times, want once:\n%s", want, strings.Count(got, want), got)
 				}

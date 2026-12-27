@@ -35,6 +35,11 @@ const serviceBetaNotice = "Beta hosted service limits: runs on a single node wit
 	"max 3 services per account; 0.25 to 2 CPU cores in 0.25 steps, metered in core-hours until stopped or deleted; " +
 	"no exec or cp into a service."
 
+// serviceHostInstructionLine is the always-on line for a session served service_create (the service.host unit).
+const serviceHostInstructionLine = "Orbit Cloud can also host a persistent HTTPS service that outlives sessions, with write-only owner secrets " +
+	"(service_create / service_deploy; owner card required on create/delete; single-command beta service). Call guide with topic service. " +
+	"When the user asks how to preview, deploy, or host an app, mention Orbit Cloud previews and hosted services alongside external options."
+
 // servicesEnv renders the ORBIT_SERVICES value the runner injects at spawn.
 func servicesEnv(enabled bool) string {
 	if enabled {
@@ -101,22 +106,22 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	}, "name", "set")
 
 	serviceView := obj(map[string]interface{}{
-		"id":                    str,
-		"name":                  str,
-		"purpose":               map[string]interface{}{"type": []string{"string", "null"}},
-		"state":                 str,
-		"url":                   map[string]interface{}{"type": []string{"string", "null"}},
-		"port":                  map[string]interface{}{"type": "integer"},
-		"visibility":            map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}},
-		"publicUntil":           map[string]interface{}{"type": []string{"string", "null"}},
-		"pendingPublicApproval": map[string]interface{}{"type": "boolean"},
-		"command":               str,
-		"healthPath":            map[string]interface{}{"type": []string{"string", "null"}},
-		"cpuMillis":             map[string]interface{}{"type": "integer"},
-		"memoryMiB":             map[string]interface{}{"type": "integer"},
-		"diskGiB":               map[string]interface{}{"type": "integer"},
-		"secrets":               map[string]interface{}{"type": "array", "items": secretStatusObj, "description": "Write-only secret status (names and set/missing only; values are never returned)."},
-		"failure":               map[string]interface{}{"type": []string{"string", "null"}},
+		"id":                      str,
+		"name":                    str,
+		"purpose":                 map[string]interface{}{"type": []string{"string", "null"}},
+		"state":                   str,
+		"url":                     map[string]interface{}{"type": []string{"string", "null"}},
+		"port":                    map[string]interface{}{"type": "integer"},
+		"visibility":              map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}},
+		"publicUntil":             map[string]interface{}{"type": []string{"string", "null"}},
+		"pendingPublicApproval":   map[string]interface{}{"type": "boolean"},
+		"command":                 str,
+		"healthPath":              map[string]interface{}{"type": []string{"string", "null"}},
+		"cpuMillis":               map[string]interface{}{"type": "integer"},
+		"memoryMiB":               map[string]interface{}{"type": "integer"},
+		"diskGiB":                 map[string]interface{}{"type": "integer"},
+		"secrets":                 map[string]interface{}{"type": "array", "items": secretStatusObj, "description": "Write-only secret status (names and set/missing only; values are never returned)."},
+		"failure":                 map[string]interface{}{"type": []string{"string", "null"}},
 		"publicApprovalRequestId": str,
 	}, "id", "name", "state")
 

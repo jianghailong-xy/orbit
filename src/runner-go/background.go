@@ -929,6 +929,8 @@ func (b *bgTailer) killEngineShells() {
 //     tray still says something is running. Each is marked with bgStopReason BEFORE it is
 //     cancelled, so its own waiter reports the terminal event (finishJob) with the reason on it —
 //     and a job that had already finished is not relabelled, exactly as in killJob.
+//   - the SubAgents (delegate) and Orbit workflows, local and remote: SIGINT, the grace, the kill, as the
+//     session's end stops them (docs/subagent-design.md §5.2), but owing no wake.
 //
 // Deliberately NOT ended: the `!cmd &` shells the person started themselves. They are the runner's
 // own processes (not the engine's), nothing else in this codebase can end one except the session's
@@ -968,7 +970,11 @@ func (b *bgTailer) stopBackgroundWork() {
 		job.killReason = bgStopReason
 		jobs = append(jobs, job)
 	}
+	stopSubagents := b.stopSubagents
 	b.mu.Unlock()
+	if stopSubagents != nil {
+		go stopSubagents(subagentStopSessionStopped) // it waits out the grace
+	}
 	for _, id := range workflowIDs {
 		b.finishWorkflowTranscript(id, "killed")
 	}

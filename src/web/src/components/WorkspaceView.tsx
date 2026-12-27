@@ -53,6 +53,7 @@ import {
   ExclamationCircleOutlined,
   ExportOutlined,
   FolderOutlined,
+  FormOutlined,
   GlobalOutlined,
   InfoCircleOutlined,
   LeftOutlined,
@@ -1908,7 +1909,10 @@ export function SessionTitleRow({
   hoverTipOpen = false,
   icons = [],
   completed = false,
-}: { session: any; hoverTipOpen?: boolean; icons?: readonly SessionRowIcon[]; completed?: boolean }) {
+  live,
+}: { session: any; hoverTipOpen?: boolean; icons?: readonly SessionRowIcon[]; completed?: boolean;
+  /** A phone's state icon, which sits beside the time rather than leading the row. */
+  live?: ReactNode }) {
   const { t, resolved } = useLocale();
   return (
     <div className="session-title-row">
@@ -1931,6 +1935,7 @@ export function SessionTitleRow({
         </Tooltip>
       )}
       <SessionRowIcons icons={icons} />
+      {live && <span className="session-live">{live}</span>}
       <SessionCreatedTasksIcon active={s.createdTasksActive} />
       {/* The list row's `shared` (docs/share-links-design.md §8). The tip is hover only: on a touch screen
           a tap opens the row. */}
@@ -2030,26 +2035,33 @@ function SessionProjectStartRow({ start, projectId }: { start: StartPageRow; pro
  *  member runs, a dot while one waits on you), the title and time, then the
  *  progress chip and the row's line (docs/session-list-projects-design.md §4.1–§4.2). The row around it
  *  is its coordinator's session row (`SessionListRow`). */
-export function SessionProjectRowContent({ project }: { project: SessionProjectRow<any> }) {
+export function SessionProjectRowContent({ project, phone = false }: {
+  project: SessionProjectRow<any>;
+  /** Phone width: no leading glyph, and what it would say sits beside the time, as on iOS. */
+  phone?: boolean;
+}) {
   const { t, resolved } = useLocale();
   const copy = sessionProjectCopy(t);
   const counts = project.taskCounts;
+  const statusDot = project.indicator && project.indicator !== 'running' && (
+    <span
+      className={`session-project-status ${project.indicator}${project.indicator === 'needs-you' && project.coordinatorDown === 'failed' && project.line.tone === 'failed' ? ' is-failed' : ''}`}
+      data-state={project.indicator}
+      aria-label={t('sessions.projectWaitingForYou')}
+    />
+  );
   return (
     <>
-      <span className="session-icon session-project-icon">
-        {project.indicator === 'running' ? <RunningStatusIcon /> : (
-          <>
-            <SidebarNavIcon name="projects" />
-            {project.indicator && (
-              <span
-                className={`session-project-status ${project.indicator}${project.indicator === 'needs-you' && project.coordinatorDown === 'failed' && project.line.tone === 'failed' ? ' is-failed' : ''}`}
-                data-state={project.indicator}
-                aria-label={t('sessions.projectWaitingForYou')}
-              />
-            )}
-          </>
-        )}
-      </span>
+      {!phone && (
+        <span className="session-icon session-project-icon">
+          {project.indicator === 'running' ? <RunningStatusIcon /> : (
+            <>
+              <SidebarNavIcon name="projects" />
+              {statusDot}
+            </>
+          )}
+        </span>
+      )}
       <div className="session-main">
         <div className="session-title-row">
           <div className="session-title">{project.title}</div>
@@ -2061,6 +2073,9 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
               ...(project.coordinatorDown ? [project.coordinatorDown === 'failed' ? 'FAILED' as const : 'RETRYING' as const] : []),
               ...sessionRowIcons(project.coordinator).filter((icon) => icon !== 'FAILED' && icon !== 'RETRYING'),
             ]} />
+          )}
+          {phone && project.indicator && (
+            <span className="session-live">{project.indicator === 'running' ? <RunningStatusIcon /> : statusDot}</span>
           )}
           <SessionCreatedTasksIcon active={project.coordinator?.createdTasksActive} />
           <span className="session-time">{fmtTime(sessionListedAt(project) ?? undefined, t, resolved)}</span>
@@ -2097,12 +2112,14 @@ export function SessionProjectRowContent({ project }: { project: SessionProjectR
  *  swiped, pinned, moved nor dragged (§4.3–§4.4). */
 function SessionProjectOrphanRow({
   project,
+  phone,
   onOpen,
   menu,
   menuOpen,
   onMenuOpenChange,
 }: {
   project: SessionProjectRow<any>;
+  phone: boolean;
   onOpen: () => void;
   menu: MenuItem[];
   menuOpen: boolean;
@@ -2127,7 +2144,7 @@ function SessionProjectOrphanRow({
       }}
     >
       <div className="session-swipe">
-        <SessionProjectRowContent project={project} />
+        <SessionProjectRowContent project={project} phone={phone} />
       </div>
       <div className="session-right">
         <div className="session-actions" onClick={(e) => e.stopPropagation()}>
@@ -2368,6 +2385,9 @@ const SessionEntryRow = memo(function SessionEntryRow({
           { key: 'divider-delete', type: 'separator' },
           menuItem('delete', close, kebab),
         ];
+  const stateIcon = (
+    <StatusIcon session={actionSession} watching={watching?.word} machine={machine} managedOfflineLabel={managedOfflineLabel} />
+  );
   return (
     <SessionListRow
       rows={rows}
@@ -2398,9 +2418,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
         actions.current.openSession(actionSession, page);
       }}
     >
-      <span className="session-icon">
-        <StatusIcon session={actionSession} watching={watching?.word} machine={machine} managedOfflineLabel={managedOfflineLabel} />
-      </span>
+      {!rows.touch && <span className="session-icon">{stateIcon}</span>}
       <div className="session-main">
         {renaming ? (
           // Rename… on a session row: the title in a field where the row's two lines were.
@@ -2416,6 +2434,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
               hoverTipOpen={hoverTipOpen}
               icons={sessionRowIcons(actionSession)}
               completed={listView === 'all' && memberView === 'completed'}
+              live={rows.touch ? stateIcon : undefined}
             />
             {/* One line under the title, and all of it is what the session is doing
                 or waiting on, else its recap (sessionLine). Tags are filed and
@@ -2564,6 +2583,7 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
     return (
       <SessionProjectOrphanRow
         project={s}
+        phone={rows.touch}
         onOpen={() => { rows.closeMenu(); actions.current.projectSessions(s.projectId); }}
         menu={orphanMenu.current}
         menuOpen={menuOpen}
@@ -2615,7 +2635,7 @@ const ProjectEntryRow = memo(function ProjectEntryRow({
         actions.current.openProjectRow(s, coordinator.id);
       }}
     >
-      <SessionProjectRowContent project={s} />
+      <SessionProjectRowContent project={s} phone={rows.touch} />
     </SessionListRow>
   );
 });
@@ -4378,11 +4398,12 @@ export function WorkspaceView({
   const workspaceAcrossMachines = workspacesQ.data?.some(w => w.id === scopeWorkspaceId && w.source === 'GITHUB');
   const listRunnerId = workspaceAcrossMachines ? null : runner.id;
   // The folders opened in place on this workspace's list (board session-folder-expand 02), kept on this device.
-  const [openFolders, setOpenFolders] = useState<{ workspaceId: string | null; ids: Set<string> }>(() => ({
-    workspaceId: scopeWorkspaceId, ids: scopeWorkspaceId ? readOpenFolders(scopeWorkspaceId) : new Set(),
+  // A phone opens none (readOpenFolders), so they are read again when the window crosses its width.
+  const [openFolders, setOpenFolders] = useState<{ workspaceId: string | null; phone: boolean; ids: Set<string> }>(() => ({
+    workspaceId: scopeWorkspaceId, phone: isMobile, ids: scopeWorkspaceId ? readOpenFolders(scopeWorkspaceId) : new Set(),
   }));
-  if (openFolders.workspaceId !== scopeWorkspaceId) {
-    setOpenFolders({ workspaceId: scopeWorkspaceId, ids: scopeWorkspaceId ? readOpenFolders(scopeWorkspaceId) : new Set() });
+  if (openFolders.workspaceId !== scopeWorkspaceId || openFolders.phone !== isMobile) {
+    setOpenFolders({ workspaceId: scopeWorkspaceId, phone: isMobile, ids: scopeWorkspaceId ? readOpenFolders(scopeWorkspaceId) : new Set() });
   }
   const setFolderOpen = (folderId: string, open: boolean): void => {
     if (!scopeWorkspaceId || openFolders.ids.has(folderId) === open) return;
@@ -4390,7 +4411,7 @@ export function WorkspaceView({
     if (open) ids.add(folderId);
     else ids.delete(folderId);
     writeOpenFolders(scopeWorkspaceId, ids);
-    setOpenFolders({ workspaceId: scopeWorkspaceId, ids });
+    setOpenFolders({ workspaceId: scopeWorkspaceId, phone: isMobile, ids });
     // Closed from its pinned header, deep in its rows: the list scrolls back so the folder's row stays in view.
     if (!open) requestAnimationFrame(() => [...(listRef.current?.querySelectorAll<HTMLElement>('.session-folder-row') ?? [])]
       .find((el) => el.dataset.folderId === folderId)?.scrollIntoView({ block: 'nearest' }));
@@ -12468,14 +12489,16 @@ export function WorkspaceView({
   const folderRowView = (row: SessionFolderRow): ReactNode => {
     const enter = (): void => enterFolder(row.folder);
     // The triangle opens the folder in place; the rest of the row still opens its page. An empty folder has none.
-    const expandable = row.sessionCount > 0;
+    // Nor has one on a phone, where the whole row opens the page and a second line says what is in the folder
+    // (board docs/mocks/mobile-web-session-list).
+    const expandable = !isMobile && row.sessionCount > 0;
     const expanded = expandable && openFolders.ids.has(row.folder.id);
     // One number on the row: who waits on you takes the total's place, which moves into its label.
     const waiting = t('sessions.consoleFolderNeedsReply', { count: row.needsYou, sessions: pickedWords.sessions(row.sessionCount) });
     const folderRow = (
       <div
         data-folder-id={row.folder.id}
-        className={`session-folder-row${folderMenuOpenId === row.folder.id ? ' menu-open' : ''}${
+        className={`session-folder-row${isMobile && row.sessionCount === 0 ? ' is-empty' : ''}${folderMenuOpenId === row.folder.id ? ' menu-open' : ''}${
           dropHover === row.folder.id ? ' drop-target' : ''}${expanded ? ' expanded' : ''}${
           !expanded && selectedSession?.folderId === row.folder.id ? ' holds-active' : ''}`}
         role="button"
@@ -12506,7 +12529,7 @@ export function WorkspaceView({
           >
             <CaretRightFilled aria-hidden />
           </button>
-        ) : (
+        ) : isMobile ? null : (
           <span className="session-folder-toggle" aria-hidden="true" />
         )}
         <span className="session-icon session-folder-icon">
@@ -12530,7 +12553,20 @@ export function WorkspaceView({
             </Tooltip>
           ) : null}
         </span>
-        <span className="session-folder-name">{row.folder.name}</span>
+        {isMobile ? (
+          <span className="session-folder-lines">
+            <span className="session-folder-name">{row.folder.name}</span>
+            {row.sessionCount === 0 ? (
+              <span className="session-folder-line">{t('sessions.listNoSessions')}</span>
+            ) : row.preview ? (
+              <span className="session-folder-line">
+                {row.preview.needsYou && <span className="session-folder-line-needs">{t('common.needsYou')}</span>}
+                <span className="session-folder-line-title">{row.preview.title}</span>
+                {row.preview.timestamp && <span className="session-folder-line-time">{fmtTime(row.preview.timestamp, t, resolved)}</span>}
+              </span>
+            ) : null}
+          </span>
+        ) : <span className="session-folder-name">{row.folder.name}</span>}
         {row.needsYou > 0 ? (
           <Tooltip content={waiting} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
             <span className="session-folder-needs" aria-label={waiting}>
@@ -13775,6 +13811,48 @@ export function WorkspaceView({
         ]
       : []),
   ];
+  // What narrows the list, for a phone's bar: its filter icon does not name the view as the text trigger does.
+  const shownScope = [
+    shownView === 'open' ? null : t(SESSION_VIEWS.find((v) => v.value === shownView)!.label),
+    activeTag?.name,
+  ].filter(Boolean).join(' · ');
+  // A phone's list has one bar (board docs/mocks/mobile-web-session-list ⑦): search, filter and New session are
+  // icons at its end. A folder's page keeps the folder's own actions under the filter, as iOS does.
+  const phoneBarActions = (
+    <span className="session-phone-actions">
+      <button
+        type="button"
+        className="session-phone-button"
+        aria-label={openFolder ? folderWords.searchIn(openFolder.name) : t('common.searchSessions')}
+        onClick={openSessionSearch}
+      >
+        <SearchOutlined />
+      </button>
+      <Menu
+        side="bottom"
+        align="end"
+        nativeButton={false}
+        popupClassName="session-scope-popup"
+        items={openFolder
+          ? [...scopeItems, { key: 'folder-actions-divider', type: 'separator' as const }, ...folderMenuItems(openFolder, scopeTrigger)]
+          : scopeItems}
+        trigger={
+          <span
+            ref={scopeTrigger}
+            className={`session-phone-button${shownView !== 'open' || tagFilter || groupByTag ? ' on' : ''}`}
+            aria-label={t('sessions.listScopeOf', { view: t(SESSION_VIEWS.find((v) => v.value === shownView)!.label) })}
+          >
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M3 7h18M6.5 12h11M10 17h4" />
+            </svg>
+          </span>
+        }
+      />
+      <button type="button" className="session-phone-button" aria-label={t('sessions.newSession')} onClick={goNew}>
+        <FormOutlined />
+      </button>
+    </span>
+  );
   // The list's scope menu, at the head of the workspace's list and of a folder's page alike: the trigger
   // names the view, so a page scoped to Completed or narrowed by a tag always explains itself.
   const scopeMenu = (
@@ -14430,7 +14508,7 @@ export function WorkspaceView({
           // and the folder's own two entries. It lists the view it was opened from.
           // A row dragged onto the head — the back control or the title — leaves the folder (No Folder).
           <div
-            className={`session-col-head session-folder-head${dropHover === null ? ' drop-target' : ''}`}
+            className={`session-col-head session-folder-head${isMobile ? ' session-phone-bar' : ''}${dropHover === null ? ' drop-target' : ''}`}
           >
             <Tooltip side="bottom" align="start" content={folderWords.back(headWorkspaceName)}>
               <button
@@ -14459,9 +14537,12 @@ export function WorkspaceView({
               ) : (
                 <span className="session-folder-title">{openFolder.name}</span>
               )}
-              <span className="session-folder-workspace">{headWorkspaceName}</span>
+              <span className="session-folder-workspace">
+                {isMobile && shownScope ? `${headWorkspaceName} · ${shownScope}` : headWorkspaceName}
+              </span>
             </span>
             {waitingChip}
+            {isMobile ? folderEdit?.id !== openFolder.id && phoneBarActions : <>
             {scopeMenu}
             <Menu
               side="bottom"
@@ -14474,9 +14555,15 @@ export function WorkspaceView({
                 </span>
               }
             />
+            </>}
           </div>
         ) : (
-          <div className="session-col-head">
+          <div className={`session-col-head${isMobile ? ' session-phone-bar' : ''}`}>
+            {isMobile && openMobileNav && (
+              <button type="button" className="session-phone-button" aria-label={t('common.openMenu')} onClick={openMobileNav}>
+                <MenuOutlined />
+              </button>
+            )}
             {managedHeadRow ? (
               // The managed runner's dot is its shared state: grey asleep, never the dot of an offline runner.
               <Tooltip content={managedHeadRow.detail ? `${managedHeadRow.label} · ${managedHeadRow.detail}` : managedHeadRow.label} side="bottom" align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
@@ -14490,27 +14577,30 @@ export function WorkspaceView({
             ) : (
               <span className={`workspace-status-dot ${runner.online ? 'online' : ''}`} />
             )}
-            <span className="session-col-title">{headWorkspaceName}</span>
+            {isMobile && shownScope ? (
+              <span className="session-folder-titles">
+                <span className="session-folder-title">{headWorkspaceName}</span>
+                <span className="session-folder-workspace">{shownScope}</span>
+              </span>
+            ) : <span className="session-col-title">{headWorkspaceName}</span>}
             {waitingChip}
             {/* View + tag filter/grouping, folded into one menu rather than a tab row and a
                 chip row — both read as clutter in a narrow column, and Open is nearly always
                 the answer. The trigger names the current view so a list scoped to
                 Completed/Trash always explains itself. (The native clients still tab.) */}
-            {scopeMenu}
+            {isMobile ? phoneBarActions : scopeMenu}
           </div>
         )}
         {openFolder && folderEdit?.id === openFolder.id && folderEdit.error && (
           <div className="session-folder-error">{folderEdit.error}</div>
         )}
-        {!listProjectId && <div className={`session-new ${composing ? 'active' : ''}`} onClick={goNew}>
+        {!listProjectId && !isMobile && <div className={`session-new ${composing ? 'active' : ''}`} onClick={goNew}>
           <PlusOutlined />
           <span>{t('sessions.newSession')}</span>
-          {isStandalone && !isMobile && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
+          {isStandalone && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
         </div>}
         {/* The palette's click target, shaped like the field it opens rather than a bare glyph in
-            the header. ⌘K stays the primary way in; this is the only one on a touch device, where
-            there's no keyboard to press it with and a `title` tooltip never shows — so the label
-            and the target size have to carry it. */}
+            the header. ⌘K stays the primary way in. A phone has the icon in its bar instead. */}
         {/* Rows picked with Shift/⌘-click: the field gives way to what can be done to them all. */}
         {!listProjectId && pickedIds.length > 0 && (
           <div className="session-picked-bar" role="toolbar" aria-label={t('sessions.consoleSelectedSessions')}>
@@ -14554,7 +14644,7 @@ export function WorkspaceView({
             </Tooltip>
           </div>
         )}
-        {!listProjectId && pickedIds.length === 0 && <div
+        {!listProjectId && !isMobile && pickedIds.length === 0 && <div
           className="session-search"
           role="button"
           tabIndex={0}
@@ -14568,7 +14658,7 @@ export function WorkspaceView({
           <SearchOutlined />
           {/* On a folder's page the palette opens scoped to it, and the field says so. */}
           <span className="session-search-label">{openFolder ? folderWords.searchIn(openFolder.name) : t('common.searchSessions')}</span>
-          {!isMobile && <kbd className="session-search-kbd">{SEARCH_HINT}</kbd>}
+          <kbd className="session-search-kbd">{SEARCH_HINT}</kbd>
         </div>}
         {/* Trash says what it holds and offers to empty it, behind a confirmation. */}
         {!listProjectId && effectiveView === 'trash' && !listEmpty && !loadingSessions && (
