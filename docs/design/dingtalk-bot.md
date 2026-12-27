@@ -304,9 +304,16 @@ inside DingTalk, and a Text drew a command with Markdown and HTML in it as it wa
 5 seconds later, with another `outUpdateId`, answered `success: true` and replaced the line on the owner's screen. So a card that
 says "Answer this in Orbit." can still show how its approval ended.
 
+**The whole path on the real tenant** (S4, 27 December), with the apiserver built from this branch on an empty database. An alert and
+an approval were delivered at 04:40. The owner pressed Allow once at 12:52, 8.2 hours later and after two restarts of that server: the
+approval was allowed, and its card said "Allowed in DingTalk". With "Answer approvals in DingTalk" then off, their click on a second
+card, whose buttons were still drawn, decided nothing and the card said "Answer this in Orbit." Once it was answered in Orbit, DingTalk
+took the update of that card.
+
 **DingTalk ends a connection after 12 hours.** A connection opened at 16:55:19 received a `disconnect` frame at 04:55:19 with the
 reason `persistent connection is timeout`, and was closed 10 seconds later. DingTalk's protocol page says nothing new is pushed after
-that frame, so waiting for the close, as the script did, left a gap of 14 seconds.
+that frame, so waiting for the close, as the script did, left a gap of 14 seconds. The apiserver opens the next one on the frame:
+a connection made at 08:49:52 on 27 December was asked to reconnect at 20:49:52, and the next was open at 20:49:54.
 
 **Redelivery (F5).** Each was left unacknowledged for 3.5 minutes on an open connection, and came exactly twice:
 
