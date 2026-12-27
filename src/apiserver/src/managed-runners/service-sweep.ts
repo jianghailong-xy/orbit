@@ -57,7 +57,7 @@ export class ServiceSweep {
       deletedAt: null,
       OR: [
         { state: { notIn: ['STOPPED', 'FAILED', 'CRASH_LOOP'] } },
-        { account: { disabledAt: { not: null } } },
+        { account: { user: { disabledAt: { not: null } } } },
         { stopReason: { in: ['ACCOUNT_DISABLED', 'ACCOUNT_DELETED'] } },
       ],
     } satisfies Prisma.ManagedServiceWhereInput;

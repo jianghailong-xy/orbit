@@ -53,7 +53,7 @@ import { PreviewRateLimiter } from './preview-rate-limiter';
 
 const ROUTE_INCLUDE = {
   sandbox: { include: { account: { select: { preferences: true, user: { select: { disabledAt: true } } } } } },
-  service: { include: { account: { select: { preferences: true, disabledAt: true } } } },
+  service: { include: { account: { select: { preferences: true, user: { select: { disabledAt: true, preferences: true } } } } } },
 } satisfies Prisma.ManagedSandboxRouteInclude;
 type RouteRow = Prisma.ManagedSandboxRouteGetPayload<{ include: typeof ROUTE_INCLUDE }>;
 

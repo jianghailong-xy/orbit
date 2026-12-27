@@ -340,15 +340,6 @@ model User {
   avatar           UserAvatar? // the profile photo, when one is set (0335)
   emailOutbox      EmailOutbox[] // the welcome email of this account (after 0517), and its session invitations (0618)
 
-  /// Its Orbit Cloud hosted services (migration 2445; docs/cloud-services-design.md §1, §4.2).
-  managedServices  ManagedService[]
-  /// Write-only encrypted secrets owned by this account for its hosted services (migration 2445; §3.4).
-  managedServiceSecrets ManagedServiceSecret[]
-  /// Single-use preview auth codes granted to it (migration 2379; docs/cloud-services-design.md §3.1).
-  managedSandboxRouteAuthCodes ManagedSandboxRouteAuthCode[]
-
-  /// The account's own DingTalk app, when it connected one (migration 2412).
-  dingtalkApp      DingTalkApp?
   sessionGuestPlaces SessionGuest[] // the sessions this user was invited into as a guest (0560)
   /// Agent-First Feishu setup handoffs decided by this owner (migration 2265).
   feishuSetupSessions FeishuSetupSession[]
@@ -738,6 +729,14 @@ model Account {
   managedRunners   ManagedRunner[] // a person's own account has one, a team one for each seat (2432)
   /// Its Orbit Cloud sandboxes, kept and purged (migration 2020; on `user` until 2449; docs/sandbox-design.md §10).
   managedSandboxes ManagedSandbox[]
+  /// Its Orbit Cloud hosted services (migration 2445; on `user` until 2451; docs/cloud-services-design.md §1, §4.2).
+  managedServices  ManagedService[]
+  /// Write-only encrypted secrets owned by this account for its hosted services (migration 2445; on `user` until 2451; §3.4).
+  managedServiceSecrets ManagedServiceSecret[]
+  /// Single-use preview auth codes granted to it (migration 2379; on `user` until 2451; docs/cloud-services-design.md §3.1).
+  managedSandboxRouteAuthCodes ManagedSandboxRouteAuthCode[]
+  /// The account's own DingTalk app, when it connected one (migration 2412; on `user` until 2451).
+  dingtalkApp      DingTalkApp?
 
   /// The cell serving this account's runners, once one asked for a link token (migration 0443).
   tenantCell       TenantCell?
@@ -11312,7 +11311,7 @@ model WikiRepoFile {
 model DingTalkApp {
   id              String    @id @default(uuid(7)) @db.Uuid
   ownerId         String    @unique(map: "dingtalk_app_owner_id_key") @map("owner_id") @db.Uuid
-  owner           User      @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "dingtalk_app_owner_id_fkey")
+  owner           Account   @relation(fields: [ownerId], references: [id], onDelete: Cascade, map: "dingtalk_app_owner_id_fkey")
   clientId        String    @unique(map: "dingtalk_app_client_id_key") @map("client_id")
   /// AES-256-GCM ciphertext of the Client Secret ("iv:tag:ct", each base64).
   clientSecretEnc String    @map("client_secret_enc")
@@ -13128,7 +13127,7 @@ model ManagedSandboxRouteAuthCode {
   routeId    String              @map("route_id") @db.Uuid
   route      ManagedSandboxRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
   userId     String              @map("user_id") @db.Uuid
-  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       Account             @relation(fields: [userId], references: [id], onDelete: Cascade)
   host       String
   nonceHash  String              @map("nonce_hash")
   expiresAt  DateTime            @map("expires_at") @db.Timestamptz(3)
@@ -13197,7 +13196,7 @@ enum ManagedServiceStopReason {
 model ManagedService {
   id                   String                     @id @default(uuid(7)) @db.Uuid
   accountId            String                     @map("account_id") @db.Uuid
-  account              User                       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  account              Account                    @relation(fields: [accountId], references: [id], onDelete: Restrict)
   deploymentId         String                     @map("deployment_id")
   name                 String
   purpose              String?
@@ -13289,7 +13288,7 @@ model ManagedServiceSecret {
   serviceId String         @map("service_id") @db.Uuid
   service   ManagedService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   ownerId   String         @map("owner_id") @db.Uuid
-  owner     User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner     Account        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   name      String
   valueEnc  String         @map("value_enc")
   createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
