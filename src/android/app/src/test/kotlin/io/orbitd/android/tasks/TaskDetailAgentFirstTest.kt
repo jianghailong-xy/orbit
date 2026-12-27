@@ -71,7 +71,25 @@ class TaskDetailAgentFirstTest {
         assertEquals("Evidence r1 · sent back by a reviewing agent · Nov 12, 10:31 AM", TaskDetailLogic.evidenceMeta(rows[0], at))
         assertEquals("Evidence r3 · submitted Nov 12, 10:31 AM", TaskDetailLogic.evidenceMeta(rows[2], at))
         assertEquals(listOf("python3 -m unittest", "Commit 7c41e9a01", "File report.json", "Tool call toolu_2"),
-            rows[1].obj("evidence")!!.objects("checks").map { TaskDetailLogic.evidenceCheckText(it) })
+            TaskDetailLogic.evidenceChecks(rows[1]) { true }.map { TaskDetailLogic.evidenceCheckText(rows[1], it.index) })
+        assertEquals("by you · Nov 12, 10:31 AM", TaskDetailLogic.evidenceDecidedLine(rows[1], at))
+        assertEquals("by a reviewing agent · Nov 12, 10:31 AM", TaskDetailLogic.evidenceDecidedLine(rows[0], at))
+        assertEquals("submitted Nov 12, 10:31 AM", TaskDetailLogic.evidenceDecidedLine(rows[2], at))
+        assertEquals("2 cited runs · 1 attachment · 7c41e9a01", TaskDetailLogic.evidenceCounts(rows[1]))
+    }
+
+    @Test fun theCardLeadsWithTheOutcomeAndNamesWhatItCites() {
+        val row = json("""{"revision":"3","evidence":{"claim":"Whole now.\n\nCause: x","gaps":["a","b","c"],"checks":[
+            {"kind":"TOOL_CALL","ref":"bgj_1"},{"kind":"FILE","ref":"1dlNF8"},{"kind":"COMMIT","ref":"cffa5f8fd1"},
+            {"kind":"TOOL_CALL","ref":"bgj_4"},{"kind":"TOOL_CALL","ref":"bgj_5"},{"kind":"TOOL_CALL","ref":"bgj_6"},
+            {"kind":"TOOL_CALL","ref":"bgj_7","succeeded":false}]},
+          "citations":[{"label":"Bash · swift test"},{"label":"shot.png · 412 KB"},{"label":null}]}""")
+        assertEquals(listOf("Bash · swift test", "shot.png · 412 KB", "Commit cffa5f8fd", "Tool call bgj_4"),
+            (0..3).map { TaskDetailLogic.evidenceCheckText(row, it) })
+        assertEquals("the first paragraph, which is the owner's", "Whole now.", TaskDetailLogic.evidenceSummary(row))
+        assertEquals("a failed check is on the card", listOf(6), TaskDetailLogic.evidenceChecks(row, ::evidenceCheckFailed).map { it.index })
+        assertEquals(false, TaskDetailLogic.evidenceGapsFold(listOf("a", "b", "c")))
+        assertEquals(true, TaskDetailLogic.evidenceGapsFold(listOf("a", "b", "c", "d")))
     }
 
     @Test fun thePlanIsOneSentence() {

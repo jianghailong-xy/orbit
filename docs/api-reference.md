@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 49 |
-| `user` | 662 |
-| `admin` | 56 |
+| `user` | 663 |
+| `admin` | 60 |
 | `runner` | 308 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1079** |
+| **Total** | **1084** |
 
 ## Public routes
 
@@ -535,7 +535,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sandboxes/:id/unexpose` | body `SandboxUnexposeDto`; path `id` | `OwnerSandboxController.unexpose` |
 | `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
 | `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
-| `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
+| `GET` | `/api/sandboxes/account/page` | query `cursor`, `kind`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
 | `GET` | `/api/sandboxes/usage` | query `tz` | `OwnerSandboxController.usage` |
 | `GET` | `/api/schedule-requests` | query `kind`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |
@@ -571,6 +571,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/services/:id/start` | path `id` | `OwnerServiceController.start` |
 | `POST` | `/api/services/:id/stop` | path `id` | `OwnerServiceController.stop` |
 | `POST` | `/api/services/:id/visibility` | body `ServiceVisibilityDto`; path `id` | `OwnerServiceController.setVisibility` |
+| `GET` | `/api/services/usage` | query `tz` | `OwnerServiceController.usage` |
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
 | `POST` | `/api/session-folders` | body `CreateSessionFolderDto` | `SessionFoldersController.create` |
 | `DELETE` | `/api/session-folders/:id` | path `id` | `SessionFoldersController.remove` |
@@ -854,6 +855,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/admin/sandboxes/previews/:id/revoke` | path `id` | `SandboxAdminController.revokePreview` |
 | `GET` | `/api/admin/sandboxes/usage` | — | `SandboxAdminController.usage` |
 | `GET` | `/api/admin/sandboxes/usage/:userId` | path `userId` | `SandboxAdminController.accountUsage` |
+| `GET` | `/api/admin/services` | — | `ServiceAdminController.settings` |
+| `PUT` | `/api/admin/services` | body `SetServiceAdminDto` | `ServiceAdminController.set` |
+| `GET` | `/api/admin/services/routes` | — | `ServiceAdminController.publicRoutes` |
+| `POST` | `/api/admin/services/routes/:id/revoke` | path `id` | `ServiceAdminController.revokeRoute` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |

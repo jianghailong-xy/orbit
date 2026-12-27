@@ -638,6 +638,11 @@ export function sessionEntry<T extends SessionProjectSession>(
 export const projectIsLanding = (summary: SidebarProject | undefined, now: number = Date.now()): boolean =>
   sessionProjectLandingLine(summary?.integration, now)?.tone === 'running';
 
+/** The workspaces a landing at work belongs to: each landing project's coordinator's. */
+export const landingWorkspaceIds = (projects: readonly SidebarProject[], now: number = Date.now()): Set<string> =>
+  new Set(projects.flatMap((project) =>
+    project.coordinatorWorkspaceId && projectIsLanding(project, now) ? [project.coordinatorWorkspaceId] : []));
+
 /** What a project row is worked out with: `sessionProjectListing`'s options, as far as one row reads them. */
 export type SessionProjectRowOptions<T> = {
   now?: number;

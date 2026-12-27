@@ -6,19 +6,23 @@ import OrbitKit
 // 1:1 structural parity with Web mobile (`SandboxesPage.tsx`, `SandboxUsageCharts.tsx`, `sandboxRows.ts`),
 // drawn as an inset-grouped Form inside Settings' sheet:
 //   1. Enable sandboxes (switch + footer; turning off asks via `.orbitConfirmation`)
-//   2. Swipeable monthly core-hours hero + interactive By day bar chart
-//   3. Running and pending (each active sandbox with share bar, core-hours, session link, Stop)
-//   4. History (collapsible All sandboxes with inline History timeline, ⋯ menu, and swipe-to-delete)
+//   2. Sandbox types: each narrows everything below it to itself (docs/mocks/sandbox-type-filter)
+//   3. Swipeable monthly core-hours hero + interactive By day bar chart
+//   4. Running and pending (each active sandbox with share bar, core-hours, session link, Stop)
+//   5. History (collapsible All sandboxes with inline History timeline, ⋯ menu, and swipe-to-delete)
 
 struct SandboxesSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.l10n) private var l10n
+    @Environment(\.horizontalSizeClass) private var hSize
 
     @State private var now = Date()
     @State private var askingTurnOff = false
     @State private var pendingStop: AccountSandbox?
     @State private var pendingDelete: AccountSandbox?
     @State private var monthsBack = 0
+    /// The type picked under Sandbox types; `kind` in `body` is it while the server can narrow to it.
+    @State private var picked: SandboxOS?
     @State private var historyOpen = false
     @State private var expandedHistory: Set<String> = []
     @State private var selectedDay: Int?
@@ -27,8 +31,9 @@ struct SandboxesSettingsPage: View {
 
     init() {}
 
-    /// Opens with All sandboxes shown, at `now`, and on Stop's question for `asking`: only the shots use it.
-    init(historyOpen: Bool, now: Date, asking: AccountSandbox? = nil) {
+    /// Opens with All sandboxes shown, at `now`, on Stop's question for `asking` and on the type `kind`: only the shots use it.
+    init(historyOpen: Bool, now: Date, asking: AccountSandbox? = nil, kind: SandboxOS? = nil) {
+        _picked = State(initialValue: kind)
         _historyOpen = State(initialValue: historyOpen)
         _now = State(initialValue: now)
         _pendingStop = State(initialValue: asking)
@@ -36,8 +41,16 @@ struct SandboxesSettingsPage: View {
 
     var body: some View {
         let store = model.sandboxes
-        let rows = store?.sandboxes ?? []
         let usage = store?.usage
+        let types = usage?.types ?? []
+        let kindUsage = picked.flatMap { types.contains($0) ? usage?.narrowed(to: $0) : nil }
+        let kind = kindUsage == nil ? nil : picked
+        // Every sandbox of the account: the switch's question is about all of them, whatever the type.
+        let allRows = store?.sandboxes ?? []
+        let rows = kind.map { os in allRows.filter(os.matches) } ?? allRows
+        // One type's History is the server's pages; those of the type before are never this one's.
+        let narrowed = store?.kind == kind
+        let historyCount = kind == nil ? allRows.count : narrowed ? store?.totalCount ?? 0 : 0
         let months = usage?.months ?? []
         let current = months.first
         let running = rows.filter { AccountSandboxes.meteredStates.contains($0.state) }
@@ -45,33 +58,18 @@ struct SandboxesSettingsPage: View {
         let queued = rows.filter { $0.state == "QUEUED" }.count
         let active = AccountSandboxes.activeRows(rows, currentMonth: current)
         let largest = active.map(\.coreHours).max() ?? 0
-        let ordered = AccountSandboxes.orderedHistory(rows)
+        let ordered = kind == nil ? AccountSandboxes.orderedHistory(allRows) : narrowed ? store?.historySandboxes ?? [] : []
         let hasLoaded = store?.loadState.hasLoaded == true
+        let counted = kind == nil ? hasLoaded : narrowed && store?.kindTotalCount != nil
         let enabled = model.user?.preferences?.sandboxesOn ?? true
-        let stopping = AccountSandboxes.stoppedByTurningOff(rows)
+        let stopping = AccountSandboxes.stoppedByTurningOff(allRows)
         let turnOffPrompt = AccountSandboxes.turnOffQuestion(running: stopping.count,
                                                              android: stopping.filter(\.isAndroid).count,
                                                              windows: stopping.filter(\.isWindows).count,
                                                              macos: stopping.filter(\.isMacos).count,
                                                              l10n: l10n)
 
-        let types = SandboxTypeTiles.types(usage)
-
         Form {
-            // The types of sandbox this server runs (docs/mocks/sandbox-os-label); nothing from an apiserver that does not say.
-            if !types.isEmpty {
-                Section {
-                    SandboxTypeTiles(types: types, card: Self.card, border: .clear)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                } header: {
-                    VStack(alignment: .leading, spacing: 14) {
-                        pageLead
-                        SettingsHeader(l10n.t(OrbitL10n.Settings.sandboxesTypesHeader))
-                    }
-                }
-            }
-
             // Page lead + Enable sandboxes switch (1:1 with web board 05)
             Section {
                 Toggle(l10n.t(OrbitL10n.Settings.sandboxesEnableTitle), isOn: Binding(
@@ -89,7 +87,7 @@ struct SandboxesSettingsPage: View {
                 .settingRow("sandboxesEnabled")
                 SettingChangedLineView(key: "sandboxesEnabled")
             } header: {
-                if types.isEmpty { pageLead }
+                pageLead
             } footer: {
                 Text(l10n.t(OrbitL10n.Settings.sandboxesDescription))
             }
@@ -104,16 +102,38 @@ struct SandboxesSettingsPage: View {
                 }
             }
 
+            // The types of sandbox this server runs (docs/mocks/sandbox-os-label); nothing from an apiserver that does not say.
+            if !types.isEmpty {
+                Section {
+                    SandboxTypeTiles(types: types, card: Self.card, border: .clear, showsUse: hSize != .compact, selected: kind,
+                                     select: usage?.byKind == nil ? nil : { os in pick(os == kind ? nil : os) })
+                        // Clear of the section's own corners, rounder than a tile's: they cut the picked tile's border.
+                        .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+                        .listRowBackground(Color.clear)
+                } header: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        SettingsHeader(l10n.t(OrbitL10n.Settings.sandboxesTypesHeader))
+                        Spacer(minLength: 8)
+                        if kind != nil {
+                            Button(l10n.t(OrbitL10n.Settings.sandboxesShowAllTypes)) { pick(nil) }
+                                .font(.orbitLabel)
+                                .textCase(nil)
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                }
+            }
+
             // Monthly hero + By day chart (swipe left/right to switch months)
             Section {
-                heroCard(current: current, usage: usage,
+                heroCard(current: current, usage: kindUsage ?? usage, kind: kind,
                          runningCount: running.count, cores: cores, queued: queued)
             }
 
             // Running and pending
             Section {
                 if active.isEmpty {
-                    Text(hasLoaded ? l10n.t(OrbitL10n.Settings.sandboxesEmptyRunning) : l10n.t(OrbitL10n.Settings.sandboxesLoading))
+                    Text(hasLoaded ? kind?.emptyRunning(l10n) ?? l10n.t(OrbitL10n.Settings.sandboxesEmptyRunning) : l10n.t(OrbitL10n.Settings.sandboxesLoading))
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(active) { item in
@@ -126,22 +146,25 @@ struct SandboxesSettingsPage: View {
 
             // History (All sandboxes)
             Section {
-                if rows.isEmpty {
-                    Text(hasLoaded ? l10n.t(OrbitL10n.Settings.sandboxesEmptyHistory) : l10n.t(OrbitL10n.Settings.sandboxesLoading))
+                if historyCount == 0 {
+                    Text(kind != nil && narrowed && !counted && store?.kindLoadFailed == true
+                         ? l10n.t(OrbitL10n.Settings.sandboxesCouldNotLoad)
+                         : counted ? kind?.emptyHistory(l10n) ?? l10n.t(OrbitL10n.Settings.sandboxesEmptyHistory) : l10n.t(OrbitL10n.Settings.sandboxesLoading))
                         .foregroundStyle(.secondary)
                 } else {
                     Button {
                         withAnimation(.easeInOut(duration: 0.18)) { historyOpen.toggle() }
+                        if historyOpen, kind != nil { Task { await store?.narrow(to: kind, historyOpen: true) } }
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: historyOpen ? "chevron.down" : "chevron.right")
                                 .font(.orbitMeta.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 12)
-                            Text(l10n.t(OrbitL10n.Settings.sandboxesAllSandboxes))
+                            Text(kind?.allLabel(l10n) ?? l10n.t(OrbitL10n.Settings.sandboxesAllSandboxes))
                                 .foregroundStyle(historyOpen ? Color.primary : Color.secondary)
                             Spacer(minLength: 8)
-                            Text("\(rows.count)")
+                            Text("\(historyCount)")
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
@@ -154,6 +177,7 @@ struct SandboxesSettingsPage: View {
                         ForEach(ordered) { row in
                             historyRow(row)
                         }
+                        if kind != nil, narrowed, let store { typeHistoryFoot(store) }
                     }
                 }
             } header: {
@@ -205,6 +229,10 @@ struct SandboxesSettingsPage: View {
         .refreshable {
             now = Date()
             await model.sandboxes?.load()
+            await refreshTypeHistory()
+        }
+        .task(id: kind) {
+            await model.sandboxes?.narrow(to: kind, historyOpen: historyOpen)
         }
         .task {
             await model.sandboxes?.load()
@@ -213,6 +241,7 @@ struct SandboxesSettingsPage: View {
             }) {
                 now = Date()
                 await model.sandboxes?.loadList()
+                await model.sandboxes?.loadKindTotal()
             }
         }
         .task {
@@ -248,7 +277,7 @@ struct SandboxesSettingsPage: View {
 
     // MARK: - Hero card & Daily chart
 
-    private func heroCard(current: SandboxMonthUsage?, usage: SandboxUsage?,
+    private func heroCard(current: SandboxMonthUsage?, usage: SandboxUsage?, kind: SandboxOS?,
                           runningCount: Int, cores: Double, queued: Int) -> some View {
         let isCurrentMonth = monthsBack == 0
         let viewedMonth = current.map { AccountSandboxes.shiftMonth($0.month, by: -monthsBack) }
@@ -267,7 +296,8 @@ struct SandboxesSettingsPage: View {
                 HStack(alignment: .center, spacing: 8) {
                     Text(viewedMonth.map {
                         let m = AccountSandboxes.monthLabel($0, l10n: l10n)
-                        return isCurrentMonth ? l10n.t(OrbitL10n.Settings.sandboxesMonthSoFar, ["month": .text(m)]) : m
+                        let label = isCurrentMonth ? l10n.t(OrbitL10n.Settings.sandboxesMonthSoFar, ["month": .text(m)]) : m
+                        return [kind?.title(l10n), label].compactMap { $0 }.joined(separator: " · ")
                     } ?? l10n.t(OrbitL10n.Settings.sandboxesThisMonth))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
@@ -354,6 +384,13 @@ struct SandboxesSettingsPage: View {
         )
     }
 
+    private func pick(_ os: SandboxOS?) {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            picked = os
+            selectedDay = nil
+        }
+    }
+
     private func switchMonth(delta: Int) {
         let next = max(0, monthsBack + delta)
         guard next != monthsBack else { return }
@@ -434,6 +471,25 @@ struct SandboxesSettingsPage: View {
             (lead + Text(stateText))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Under one type's rows: the next page, read as this comes into view, or what stands in for the first one.
+    @ViewBuilder
+    private func typeHistoryFoot(_ store: SandboxesModel) -> some View {
+        if store.historyErrorText != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(l10n.t(OrbitL10n.Settings.sandboxesCouldNotLoad)).foregroundStyle(.secondary)
+                Button(l10n.t(OrbitL10n.Common.retry)) {
+                    Task { store.historyLoadState.hasLoaded ? await store.loadMoreHistory() : await store.loadHistoryFirstPage() }
+                }
+            }
+        } else if !store.historyLoadState.hasLoaded {
+            Text(l10n.t(OrbitL10n.Settings.sandboxesLoading)).foregroundStyle(.secondary)
+        } else if store.historyNextCursor != nil {
+            Button(l10n.t(OrbitL10n.Settings.sandboxesShowMore)) { Task { await store.loadMoreHistory() } }
+                .disabled(store.historyLoadingMore)
+                .onAppear { Task { await store.loadMoreHistory() } }
         }
     }
 
@@ -612,6 +668,14 @@ struct SandboxesSettingsPage: View {
         defer { savingSwitch = false }
         await model.savePreferences(UpdatePreferencesRequest(sandboxesEnabled: on))
         await model.sandboxes?.load()
+        await refreshTypeHistory()
+    }
+
+    /// One type's rows are read apart from the account's list, so what changes that list reads them again too.
+    private func refreshTypeHistory() async {
+        guard let store = model.sandboxes, store.kind != nil else { return }
+        await store.loadKindTotal()
+        if historyOpen { await store.loadHistoryFirstPage() }
     }
 
     private func stop(_ row: AccountSandbox) async {
@@ -619,6 +683,7 @@ struct SandboxesSettingsPage: View {
         if let reason = await store.stop(row.id) {
             show(reason)
         }
+        await refreshTypeHistory()
     }
 
     private func delete(_ row: AccountSandbox) async {
@@ -626,6 +691,7 @@ struct SandboxesSettingsPage: View {
         if let reason = await store.delete(row.id) {
             show(reason)
         }
+        await refreshTypeHistory()
     }
 
     private func openSession(_ id: String) {

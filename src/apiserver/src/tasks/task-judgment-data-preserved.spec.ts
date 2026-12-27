@@ -4175,7 +4175,7 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2445 adds four new hosted service tables (`managed_service`, `managed_service_release`, `managed_service_secret`,
       // `managed_service_run`) and generalizes `managed_sandbox_route` to accept nullable `sandbox_id` or `service_id`.
       // No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2445_managed_services', '2446_service_reconcile',
+      '2445_managed_services', '2446_service_reconcile', '2447_service_admin_settings',
       // 2450 adds two default-false switches and the owner's chat to dingtalk_app, and lets dingtalk_outbox carry alerts and
       // approval cards (nullable columns, one CHECK, three indexes). The one UPDATE fills the new chat column of dingtalk_app.
       // No task, preserved relation, trigger, function or DONE fence is named: its approval_id is only a pointer.

@@ -16,6 +16,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "previewsAvailable": false,
+    "servicesAvailable": false,
     "changedBy": {},
     "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
@@ -510,7 +511,65 @@
     ],
     "kinds": [
       "LINUX"
-    ]
+    ],
+    "byKind": {
+      "LINUX": [
+        {
+          "month": "2026-12",
+          "coreHours": 2.002,
+          "days": [
+            {
+              "day": "2026-12-14",
+              "coreHours": 2.002,
+              "sandboxes": 2
+            }
+          ]
+        },
+        {
+          "month": "2026-11",
+          "coreHours": 1.5,
+          "days": [
+            {
+              "day": "2026-11-30",
+              "coreHours": 1.5,
+              "sandboxes": 1
+            }
+          ]
+        },
+        {
+          "month": "2026-10",
+          "coreHours": 2.5,
+          "days": [
+            {
+              "day": "2026-10-15",
+              "coreHours": 2.5,
+              "sandboxes": 1
+            }
+          ]
+        }
+      ],
+      "ANDROID": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "WINDOWS": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "MACOS": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ]
+    }
   },
   "turnedOff": {
     "id": "4PKnRZl6srWqaBFVMeeJ5k",
@@ -531,6 +590,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "previewsAvailable": false,
+    "servicesAvailable": false,
     "changedBy": {},
     "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
@@ -1061,7 +1121,65 @@
     ],
     "kinds": [
       "LINUX"
-    ]
+    ],
+    "byKind": {
+      "LINUX": [
+        {
+          "month": "2026-12",
+          "coreHours": 2.002,
+          "days": [
+            {
+              "day": "2026-12-14",
+              "coreHours": 2.002,
+              "sandboxes": 2
+            }
+          ]
+        },
+        {
+          "month": "2026-11",
+          "coreHours": 1.5,
+          "days": [
+            {
+              "day": "2026-11-30",
+              "coreHours": 1.5,
+              "sandboxes": 1
+            }
+          ]
+        },
+        {
+          "month": "2026-10",
+          "coreHours": 2.5,
+          "days": [
+            {
+              "day": "2026-10-15",
+              "coreHours": 2.5,
+              "sandboxes": 1
+            }
+          ]
+        }
+      ],
+      "ANDROID": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "WINDOWS": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "MACOS": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ]
+    }
   },
   "refusal": {
     "code": "SANDBOXES_TURNED_OFF",
@@ -1094,6 +1212,7 @@
     "promptOptimizerAvailable": false,
     "sandboxesAvailable": true,
     "previewsAvailable": false,
+    "servicesAvailable": false,
     "changedBy": {},
     "changedByGuide": {},
     "publicId": "4PKnRZl6srWqaBFVMeeJ5k"
@@ -1112,6 +1231,36 @@
     "days": [],
     "kinds": [
       "LINUX"
-    ]
+    ],
+    "byKind": {
+      "LINUX": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "ANDROID": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "WINDOWS": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "MACOS": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ]
+    }
   }
 }

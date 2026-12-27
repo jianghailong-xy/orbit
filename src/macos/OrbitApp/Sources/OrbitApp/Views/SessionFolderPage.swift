@@ -97,11 +97,11 @@ struct SessionFolderRowView: View {
                 .layoutPriority(2)
             Spacer(minLength: 6)
             if case .needsYou(let count) = status {
+                // The ⋯ takes the count's place while it shows, as on the web, so nothing in the row shifts.
                 NeedsYouCountCapsule(count: count)
-            }
-            // A folder with a triangle has no chevron: its slot takes no room until the ⋯ shows, so the needs-you
-            // count ends where a session row's time does.
-            if sessionCount == 0 || folderRowHovered {
+                    .opacity(folderRowHovered ? 0 : 1)
+            } else if sessionCount == 0 || folderRowHovered {
+                // A folder with a triangle has no chevron: its slot takes no room until the ⋯ shows.
                 Image(systemName: "chevron.right")
                     .font(.orbitMicroLabel.weight(.semibold))
                     .foregroundStyle(OrbitTokens.Palette.text4)

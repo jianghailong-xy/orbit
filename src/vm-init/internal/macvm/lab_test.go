@@ -58,6 +58,12 @@ func newLab(t *testing.T) *lab {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The Mac is shared, so one VM at a time. The process of a VM that has just ended lives a moment longer.
+	for start := time.Now(); exec.Command("/usr/bin/pgrep", "-f", "com.apple.Virtualization.VirtualMachine").Run() == nil; time.Sleep(200 * time.Millisecond) {
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("another VM runs on this Mac")
+		}
+	}
 	var clean Clean
 	if b, err := os.ReadFile(filepath.Join(dir, "clean.json")); err == nil {
 		if err := json.Unmarshal(b, &clean); err != nil {
@@ -479,7 +485,7 @@ func TestLabVerbs(t *testing.T) {
 	})
 	t.Run("screenshot and ip", func(t *testing.T) {
 		start := time.Now()
-		png, err := m.Screenshot(ctx)
+		png, err := m.Screenshot(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -654,7 +660,7 @@ func TestLabScreenshotAfterCreate(t *testing.T) {
 }
 
 // TestLabScreenshotTimeline measures the desktop drawing after one restore, keeping every capture in a directory named by
-// ORBIT_MACVM_SCREENSHOT_TIMELINE. It stops once a later capture has the full wallpaper.
+// ORBIT_MACVM_SCREENSHOT_TIMELINE. It stops once a later capture has the complete desktop.
 func TestLabScreenshotTimeline(t *testing.T) {
 	dir := os.Getenv("ORBIT_MACVM_SCREENSHOT_TIMELINE")
 	if dir == "" {
@@ -668,7 +674,7 @@ func TestLabScreenshotTimeline(t *testing.T) {
 		if wait := at - time.Since(start); wait > 0 {
 			time.Sleep(wait)
 		}
-		shot, err := m.Screenshot(context.Background())
+		shot, err := m.Screenshot(context.Background(), nil)
 		if err != nil {
 			t.Fatalf("screenshot %d: %v; display: %s", i, err, sh(t, m, displayState))
 		}
@@ -680,7 +686,9 @@ func TestLabScreenshotTimeline(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("%s after create: %d bytes, %dx%d", time.Since(start).Round(time.Millisecond), len(shot), image.Bounds().Dx(), image.Bounds().Dy())
-		if i > 0 && len(shot) >= 1<<20 {
+		if fault := desktopFault(t, image); fault != "" {
+			t.Errorf("screenshot %d: %s", i, fault)
+		} else if i > 0 {
 			break
 		}
 	}
@@ -698,10 +706,12 @@ func TestLabScreenshotAfterSmallJump(t *testing.T) {
 func screenshotNow(t *testing.T, m *Machine) {
 	t.Helper()
 	start := time.Now()
-	shot, err := m.Screenshot(context.Background())
+	var note strings.Builder
+	shot, err := m.Screenshot(context.Background(), &note)
 	if err != nil {
 		t.Fatalf("screenshot: %v; display: %s", err, sh(t, m, displayState))
 	}
+	took := time.Since(start).Round(time.Millisecond)
 	image, err := png.Decode(bytes.NewReader(shot))
 	if err != nil {
 		t.Fatalf("the screenshot is not a valid PNG: %v", err)
@@ -712,7 +722,45 @@ func screenshotNow(t *testing.T, m *Machine) {
 		}
 	}
 	t.Logf("%d bytes of valid PNG, %dx%d, in %s; display: %s", len(shot), image.Bounds().Dx(), image.Bounds().Dy(),
-		time.Since(start).Round(time.Millisecond), sh(t, m, displayState))
+		took, sh(t, m, displayState))
+	if fault := desktopFault(t, image); fault != "" || note.Len() > 0 {
+		t.Errorf("%s %s", fault, note.String())
+	}
+}
+
+// TestLabScreenshotDock hides the Dock and then ends it. Setting the clock is what tells the agent of a restore, so the first
+// screenshot after it may wait for the desktop, up to the agent's limit of 20 s and then with a note. A later one never does.
+func TestLabScreenshotDock(t *testing.T) {
+	l, ctx := newLab(t), context.Background()
+	m := l.create()
+	for _, c := range []struct {
+		name, script string
+		limit        bool
+	}{
+		{"hidden", "defaults write com.apple.dock autohide -bool true; killall Dock; sleep 3", false},
+		{"not running", "launchctl bootout gui/$(id -u)/com.apple.Dock.agent; sleep 3; ! pgrep -x Dock", true},
+	} {
+		sh(t, m, c.script)
+		if err := l.setClock(ctx, labVM, &proof{}); err != nil {
+			t.Fatal(err)
+		}
+		restored := time.Now()
+		for _, later := range []bool{false, true} {
+			if later {
+				time.Sleep(time.Until(restored.Add(21 * time.Second)))
+			}
+			var note strings.Builder
+			start := time.Now()
+			if _, err := m.Screenshot(ctx, &note); err != nil {
+				t.Fatal(err)
+			}
+			took := time.Since(start)
+			t.Logf("Dock %s, %.1f s after the restore: %.2f s %s", c.name, start.Sub(restored).Seconds(), took.Seconds(), note.String())
+			if waited := took > 10*time.Second; waited != (c.limit && !later) || waited != (note.Len() > 0) {
+				t.Errorf("Dock %s: waited %v, said %q", c.name, waited, note.String())
+			}
+		}
+	}
 }
 
 const displayState = `pmset -g powerstate IODisplayWrangler 2>&1; python3 -c 'import ctypes; c = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"); c.CGMainDisplayID.restype = ctypes.c_uint32; d = c.CGMainDisplayID(); c.CGDisplayIsAsleep.argtypes = [ctypes.c_uint32]; c.CGDisplayIsOnline.argtypes = [ctypes.c_uint32]; print("display", d, "online", c.CGDisplayIsOnline(d), "asleep", c.CGDisplayIsAsleep(d))' 2>&1; system_profiler SPDisplaysDataType 2>/dev/null | sed -n '/Display Asleep/p;/Resolution/p'; true`
@@ -726,7 +774,7 @@ func TestLabScreenshotAfterJump(t *testing.T) {
 	start := time.Now()
 	for i := 0; i < 10; i++ {
 		at := time.Since(start).Round(100 * time.Millisecond)
-		if _, err := m.Screenshot(context.Background()); err != nil {
+		if _, err := m.Screenshot(context.Background(), nil); err != nil {
 			t.Errorf("screenshot %d, %s after the jump: %v; display: %s", i, at, err, sh(t, m, displayState))
 		}
 		time.Sleep(time.Second)

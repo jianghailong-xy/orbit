@@ -282,11 +282,11 @@ class SandboxesSettingsTest {
             compose.onAllNodesWithText("Run the runner-go tests on Windows").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Windows · win11-dev · Running", substring = true).assertExists()
-        // The types this server has turned on lead the page: Android is off here.
+        // The types this server has turned on: Android is off here. A phone's tiles name each and leave out what it is for.
         compose.waitUntil(60_000) { compose.onAllNodesWithTag("sandbox-types").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Any container image", substring = true).assertExists()
-        compose.onNodeWithText("Installers and apps", substring = true).assertExists()
-        compose.onNodeWithText("Phone or tablet", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("sandbox-type:LINUX").assertTextEquals("Linux")
+        compose.onNodeWithTag("sandbox-type:WINDOWS").assertTextEquals("Windows")
+        compose.onNodeWithTag("sandbox-type:ANDROID").assertDoesNotExist()
         // Queued sandboxes appear in Running and pending even without core-hours this month, with no Stop (web `active`, 7a5451d20b).
         val queued = AccountSandboxes.decodeSandboxes((scene["all"] as JsonObject)["items"]!!).single { it.state == "QUEUED" }
         compose.onNode(hasText("Windows · win11-dev · Queued · position 2", substring = true) and hasAnyAncestor(hasTestTag("sandbox-active:${queued.id}")))
@@ -349,8 +349,8 @@ class SandboxesSettingsTest {
         fun active(state: String) = hasAnyAncestor(hasTestTag("sandbox-active:${rows.single { it.state == state }.id}"))
         compose.onNode(hasText("macOS · macos26-dev · Running", substring = true) and active("RUNNING")).assertExists()
         compose.onNode(hasText("macOS · macos26-dev · Queued · position 2", substring = true) and active("QUEUED")).assertExists()
-        compose.onNodeWithText("Swift builds and tests", substring = true).assertExists()
-        compose.onNodeWithText("Installers and apps", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("sandbox-type:MACOS").assertTextEquals("macOS")
+        compose.onNodeWithTag("sandbox-type:WINDOWS").assertDoesNotExist()
         compose.onAllNodesWithText("Disk").assertCountEquals(0)
 
         compose.onNodeWithTag("sandboxes-enable").performClick()

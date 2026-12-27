@@ -151,6 +151,10 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 		workDir = landingStepSandboxWorkDir + "/" + clean
 	}
 
+	guest := step.Sandbox.Kind != "" && step.Sandbox.Kind != "linux"
+	if guest && landingStepGuestWorkDirs[step.Sandbox.Kind] == "" {
+		return infra(sandboxProvisionFailedCode, fmt.Sprintf("this runner does not know the sandbox kind %q", step.Sandbox.Kind))
+	}
 	sb := cmd.stepSandbox
 	if sb == nil {
 		return infra(sandboxProvisionFailedCode, "this runner has no way to reach a sandbox")
@@ -163,6 +167,10 @@ func landingStepShellInSandbox(stop context.Context, cmd IntegrationJobCommand, 
 		return infra(sandboxProvisionFailedCode, failure)
 	}
 
+	if guest {
+		rel := strings.TrimPrefix(strings.TrimPrefix(workDir, landingStepSandboxWorkDir), "/")
+		return landingStepShellInGuest(stop, cmd, repoRoot, sandboxID, rel, result, progress, infra)
+	}
 	if step.Sandbox.Tree == landingStepTreeMount {
 		return landingStepShellOnMount(stop, cmd, repoRoot, scratch, sandboxID, workDir, result, progress, infra)
 	}
@@ -348,6 +356,8 @@ func landingStepSandboxBaselineRun(stop context.Context, cmd IntegrationJobComma
 // repository that borrows repoRoot's objects via alternates.
 type landingStepArchive struct {
 	treeSha string
+	// repo is the repository that holds treeSha's objects.
+	repo    string
 	write   func(io.Writer) error
 	cleanup func()
 }
@@ -388,6 +398,7 @@ func prepareLandingStepArchive(stop context.Context, repoRoot, commitSha string,
 	fullTree = strings.ToLower(strings.TrimSpace(fullTree))
 	unfiltered := &landingStepArchive{
 		treeSha: fullTree,
+		repo:    repoRoot,
 		write:   gitArchiveOf(stop, repoRoot, commitSha),
 		cleanup: func() {},
 	}
@@ -492,6 +503,7 @@ func prepareLandingStepArchive(stop context.Context, repoRoot, commitSha string,
 	ok = true
 	return &landingStepArchive{
 		treeSha: filteredTree,
+		repo:    bareRepo,
 		write:   gitArchiveTreeOf(stop, bareRepo, filteredTree),
 		cleanup: cleanup,
 	}, nil
@@ -557,7 +569,7 @@ func runLandingStepCommand(stop context.Context, cmd IntegrationJobCommand, sb l
 		func(ctx context.Context, onStart func(*integrationOutput)) (*integrationOutput, error, error) {
 			out := newIntegrationOutput()
 			onStart(out)
-			code, err := sb.run(ctx, sandboxID, landingStepCommandArgv(step.Command), workDir, out, out)
+			code, err := sb.run(ctx, sandboxID, landingStepCommandArgv(step.Sandbox.Kind, step.Command), workDir, out, out)
 			out.closeSink()
 			exitCode = code
 			switch cause := integrationCauseOutcome(ctx); cause {
@@ -685,6 +697,13 @@ git rev-parse HEAD
 git status --porcelain --untracked-files=no`
 
 // landingStepCommandArgv runs the command as the host does, under `bash -lc`, or `sh -c` in an image without bash.
-func landingStepCommandArgv(command string) []string {
+// On macOS it is bash as a login shell, and on Windows PowerShell 7, as bg_run {sandbox} runs a command there.
+func landingStepCommandArgv(kind, command string) []string {
+	switch kind {
+	case landingStepKindMacos:
+		return append(append([]string{}, macosBash...), command)
+	case landingStepKindWindows:
+		return append(append([]string{}, windowsPwsh...), windowsCommandScript(command))
+	}
 	return []string{"sh", "-c", `if command -v bash >/dev/null 2>&1; then exec bash -lc "$1"; else exec sh -c "$1"; fi`, "landing-step", command}
 }

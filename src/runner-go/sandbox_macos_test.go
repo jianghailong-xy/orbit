@@ -504,32 +504,43 @@ func TestMacosSandboxScreenshotAndReset(t *testing.T) {
 	if err := png.Encode(&pngBytes, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
 		t.Fatal(err)
 	}
+	note := ""
 	f := newWindowsFakeServer(t, macosRows, func(w http.ResponseWriter, r *http.Request) {
 		c := relayAccept(t, w, r)
 		defer c.CloseNow()
 		relayControl(c, map[string]interface{}{"type": "started", "id": r.URL.Query().Get("id")})
+		exit := map[string]interface{}{"type": "exit", "code": 0}
 		if r.URL.Query().Get("op") == "emu-screenshot" {
 			relaySend(c, sandboxKindStdout, pngBytes.String())
+			if note != "" {
+				exit["message"] = note
+			}
 		}
-		relayControl(c, map[string]interface{}{"type": "exit", "code": 0})
+		relayControl(c, exit)
 		_ = c.Close(websocket.StatusNormalClosure, "")
 	})
 	configureCLITestRunner(t, f.srv.URL)
 	t.Setenv("ORBIT_SESSION_ID", "")
 	path := filepath.Join(t.TempDir(), "mac.png")
-	if err := runOrbitCLI([]string{"sandbox", "screenshot", "sbx-m", "--out", path}, strings.NewReader(""), io.Discard, io.Discard); err != nil {
-		t.Fatalf("screenshot: %v", err)
-	}
-	got, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(got, pngBytes.Bytes()) {
-		t.Fatalf("screenshot wrote %d bytes, %v", len(got), err)
+	for _, note = range []string{"", "orbit-mac-agent: the desktop may be incomplete in this screenshot"} {
+		var errw bytes.Buffer
+		if err := runOrbitCLI([]string{"sandbox", "screenshot", "sbx-m", "--out", path}, strings.NewReader(""), io.Discard, &errw); err != nil {
+			t.Fatalf("screenshot: %v", err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(got, pngBytes.Bytes()) {
+			t.Fatalf("screenshot wrote %d bytes, %v", len(got), err)
+		}
+		if strings.TrimSpace(errw.String()) != note {
+			t.Errorf("screenshot said %q, want %q", errw.String(), note)
+		}
 	}
 	if err := runOrbitCLI([]string{"sandbox", "reset", "sbx-m"}, strings.NewReader(""), io.Discard, io.Discard); err != nil {
 		t.Fatalf("reset: %v", err)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if len(f.execs) != 2 || f.execs[0]["op"][0] != "emu-screenshot" || f.execs[1]["op"][0] != "emu-reset" {
+	if len(f.execs) != 3 || f.execs[1]["op"][0] != "emu-screenshot" || f.execs[2]["op"][0] != "emu-reset" {
 		t.Errorf("screenshot and reset asked %v", f.execs)
 	}
 }

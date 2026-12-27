@@ -212,6 +212,15 @@ public enum WorktreeBarLogic {
         return targets.first
     }
 
+    /// A name typed in the Merge into picker that no reported branch has, to offer as itself: the runner
+    /// takes it from origin, or creates it from main. Nil for a name git refuses, or one of Orbit's
+    /// per-session `orbit/` branches. Mirrors web's `MergeButton`.
+    public static func typedTarget(_ query: String, targets: [String]) -> String? {
+        let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !targets.contains(typed), !typed.hasPrefix("orbit/"), RunSettings.takesBranchName(typed) else { return nil }
+        return typed
+    }
+
     /// Whether a failed merge can be resolved in-session: true for a real *conflict*, whatever the
     /// target — the merge aborted cleanly and moved neither tip, so retrying it replays the same
     /// rebase and conflicts identically; only the agent rebasing onto the target can clear it. An

@@ -358,10 +358,17 @@ final class TaskDetailWiringTests: XCTestCase {
             XCTAssertTrue(now.contains(read), "Now does not read \(read)")
         }
         let evidence = try section(view, from: "private func evidenceSection(", to: "// MARK: verification task")
-        for read in ["TaskDetailLogic.evidenceOutcome(row, l10n: l10n)", "TaskDetailLogic.evidenceMeta(row,",
-                     "TaskDetailLogic.evidenceCheckText(check, l10n: l10n)", "l10n.taskDetail.notCovered"] {
+        for read in ["TaskDetailLogic.evidenceOutcome(row, l10n: l10n)", "TaskDetailLogic.evidenceDecidedLine(row,",
+                     "TaskEvidenceBody(row: row) { showingEvidence = true }"] {
             XCTAssertTrue(evidence.contains(read), "Delivered does not read \(read)")
         }
+        let body = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/TaskEvidenceViews.swift")
+        for read in ["TaskDetailLogic.evidenceSummary(row)", "TaskDetailLogic.evidenceCounts(row, l10n: l10n)",
+                     "TaskDetailLogic.evidenceCheckText(row, at: index, l10n: l10n)", "l10n.taskDetail.notProven",
+                     "EvidenceFilesPage(console: console, target: target)"] {
+            XCTAssertTrue(body.contains(read), "the evidence card does not read \(read)")
+        }
+        XCTAssertTrue(view.contains(".sheet(isPresented: $showingEvidence)"), "presented by the page: a sheet on a List row goes when the row scrolls out")
         XCTAssertTrue(view.contains("TaskStatusPill(pill: TaskDetailLogic.headPill(task, l10n: l10n))"), "one status, with its time")
         XCTAssertFalse(view.contains("costUsd"), "the task page shows no money, as the web's panel")
         XCTAssertTrue(view.contains("TaskDetailLogic.planSentence(task, l10n: l10n)"))

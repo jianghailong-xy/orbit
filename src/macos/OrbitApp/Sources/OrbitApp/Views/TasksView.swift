@@ -1294,6 +1294,7 @@ private struct TaskDetailContent: View {
     /// the comment box writes to (nil: the run while one is going).
     @State private var editingEnvelope = false
     @State private var planOpen = false
+    @State private var showingEvidence = false
     @State private var importingInputInSheet = false
     @State private var composeTo: ComposeTarget?
     @Namespace private var inputPreviewNS
@@ -1451,6 +1452,9 @@ private struct TaskDetailContent: View {
             TaskRouteWhySheet(why: why)
         }
         .sheet(isPresented: $editingEnvelope) { envelopeSheet }
+        .sheet(isPresented: $showingEvidence) {
+            if let latest = tasks.evidence.last { TaskEvidenceDetails(taskID: taskID, row: latest) }
+        }
         .taskInputImagePreview($inputPreviewTarget, inputs: inputPreviewItems, ns: inputPreviewNS,
                                store: model.consoleRegistry?.attachments)
         .fileImporter(isPresented: $importingInput, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -2111,6 +2115,7 @@ private struct TaskDetailContent: View {
                     Text(hint).font(.orbitLabel).foregroundStyle(.secondary)
                 }
             }
+            .labelStyle(ActionRowLabelStyle())
             .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
         }
     }
@@ -2240,7 +2245,7 @@ private struct TaskDetailContent: View {
                     HStack(spacing: 10) {
                         TaskAvatar(name: name)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(run.resolvedRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run))
+                            Text(run.taskRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run))
                                 .font(.orbitSubtext.weight(.semibold))
                                 .foregroundStyle(Color.primary)
                             Text(nowSubline(run, task))
@@ -2299,51 +2304,20 @@ private struct TaskDetailContent: View {
     private func evidenceSection(_ task: TaskItem, _ row: TaskEvidenceRevision) -> some View {
         let outcome = TaskDetailLogic.evidenceOutcome(row, l10n: l10n)
         let tint: Color = outcome.accepted == true ? .green : outcome.accepted == false ? .orange : .secondary
-        let checks = row.evidence?.checks ?? []
-        let gaps = row.evidence?.gaps ?? []
+        let decided = TaskDetailLogic.evidenceDecidedLine(row, when: { $0.flatMap { RelativeTime.format($0) }.map(l10n.agoWords) ?? "" }, l10n: l10n)
         return Section {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(outcome.label)
-                        .font(.orbitMeta.weight(.semibold))
-                        .foregroundStyle(tint)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(tint.opacity(0.15), in: Capsule())
-                    Text(TaskDetailLogic.evidenceMeta(row, when: { $0.flatMap { RelativeTime.format($0) }.map(l10n.agoWords) ?? "" }, l10n: l10n))
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                if let claim = row.evidence?.claim?.trimmingCharacters(in: .whitespacesAndNewlines), !claim.isEmpty {
-                    Text(claim)
-                        .font(.orbitSubtext)
-                        .lineLimit(5)
-                        .padding(.leading, 9)
-                        .overlay(alignment: .leading) {
-                            Rectangle().fill(tint.opacity(0.4)).frame(width: 3)
-                        }
-                }
-                ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Text(check.succeeded == false ? "✕" : check.succeeded == true ? "✓" : "•")
-                            .font(.orbitSubtext.weight(.bold))
-                            .foregroundStyle(check.succeeded == false ? Color.red : Color.green)
-                            .frame(width: 14)
-                        Text(TaskDetailLogic.evidenceCheckText(check, l10n: l10n))
-                            .font(check.kind == "TOOL_CALL" ? .orbitMono : .orbitSubtext)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                    }
-                }
-                if !gaps.isEmpty {
-                    Text(l10n.taskDetail.notCovered(gaps.joined(separator: "; ")))
-                        .font(.orbitLabel)
-                        .foregroundStyle(.orange)
-                }
+                (Text((outcome.accepted == true ? "✓ " : "") + outcome.label).fontWeight(.semibold).foregroundStyle(tint) + Text(" " + decided))
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
                 if row.decision?.decision == "SEND_BACK", let note = row.decision?.note, !note.isEmpty {
-                    Text(note).font(.orbitLabel).foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.taskDetail.evidenceNoteTitle).font(.orbitLabel.weight(.semibold))
+                        Text(note).font(.orbitSubtext).lineLimit(4)
+                    }
+                    Divider()
                 }
+                TaskEvidenceBody(row: row) { showingEvidence = true }.id("\(task.id)#\(row.revision)")
             }
             .padding(.vertical, 2)
         } header: {
@@ -3464,7 +3438,7 @@ private struct TaskDetailContent: View {
 
     /// How long a run has been going while it goes; when it started, once it has stopped.
     private func runTime(_ session: SessionRef, _ created: String) -> String? {
-        session.resolvedRunState == .running ? RelativeTime.elapsed(created).map(l10n.spanWords) : RelativeTime.format(created).map(l10n.agoWords)
+        session.taskRunState == .running ? RelativeTime.elapsed(created).map(l10n.spanWords) : RelativeTime.format(created).map(l10n.agoWords)
     }
 
     /// Where a run stands, in the task panel's words (`ShareMarkdown.runLabel`, in the UI language).
@@ -3811,13 +3785,8 @@ extension TaskDetailContent {
         case .needsYou:
             cardTinted(.orange) {
                 Text(cardWords.reviewTheEvidence).font(.orbitSubtext.weight(.semibold))
-                let evidence = tasks.evidence.last?.evidence
-                if let claim = evidence?.claim?.trimmingCharacters(in: .whitespacesAndNewlines), !claim.isEmpty {
-                    Text(claim).font(.orbitSubtext).fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(Array((evidence?.checks ?? []).enumerated()), id: \.offset) { _, check in
-                    cardCheckLine(check.succeeded == false ? "✕" : "✓", passed: check.succeeded != false,
-                                  Text(TaskDetailLogic.evidenceCheckText(check, l10n: l10n)))
+                if let latest = tasks.evidence.last {
+                    TaskEvidenceBody(row: latest) { showingEvidence = true }.id("\(task.id)#\(latest.revision)")
                 }
                 HStack(spacing: 10) {
                     Button(cardWords.accept) { cardAccept(task, here) }
@@ -4179,7 +4148,7 @@ extension TaskDetailContent {
                         TaskAvatar(name: name, size: 24)
                         // The web's line boxes: a 14 px title on a 21 px line, the 12 px sub on an 18 px one.
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(run.resolvedRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run))
+                            Text(run.taskRunState == .running ? l10n.taskDetail.isWorking(agentName) : sessionLabel(run))
                                 .font(.orbitProseStrong)
                                 .foregroundStyle(OrbitTokens.Palette.text1)
                                 .frame(minHeight: 21)
@@ -4451,6 +4420,17 @@ extension TaskDetailContent {
     }
 }
 #endif
+
+/// An action row button's icon and words, centred as one and both in the button's own colour. A list row's own label
+/// style tints the icon with the accent, which cannot be seen on a prominent button and leaves its words off centre.
+private struct ActionRowLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
 
 private struct TaskAvatar: View {
     let name: String?

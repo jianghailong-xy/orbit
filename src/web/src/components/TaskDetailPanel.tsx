@@ -102,7 +102,7 @@ import {
   type TaskDependencyGraphResponse,
 } from '../lib/taskDependencyGraph';
 import {
-  isSessionBusy,
+  isTaskRunGoing,
   sessionReleasedOf,
   sessionRunStateOf,
   sessionWaitingOnOf,
@@ -121,6 +121,7 @@ import { TaskDependencyList } from './TaskDependencyList';
 import { TaskScheduleEditor, type WriteToast } from './TaskScheduleEditor';
 import { TaskAcceptance } from '../pages/TaskDetailPage';
 import { ShareModal, shareLinkQueryKey } from './ShareModal';
+import { evidenceDecidedLine, evidenceOutcome, TaskEvidenceBody, type TaskEvidenceRevision } from './TaskEvidence';
 import { TaskFollowedBy } from './WatchRelations';
 import { WatchEditorModal } from './WatchEditor';
 import { LazyBoundary } from './ErrorBoundary';
@@ -293,50 +294,6 @@ export function planSentence({
   if (waiting.length === 1) parts.push(t('projects.taskPlanWaits', { title: waiting[0].task.title }));
   else if (waiting.length > 1) parts.push(t('projects.taskPlanWaitMore', { title: waiting[0].task.title, count: String(waiting.length - 1) }));
   return parts.join(' ');
-}
-
-/** One version of a task's completion evidence, as `GET /tasks/:id/evidence` lists it. */
-export interface TaskEvidenceRevision {
-  revision: string;
-  submittedAt: string;
-  evidence?: {
-    claim?: string;
-    gaps?: string[];
-    checks?: Array<{ kind: string; ref: string; command?: string; succeeded?: boolean }>;
-  } | null;
-  decision?: {
-    decision: 'CONFIRM' | 'SEND_BACK' | string;
-    note?: string | null;
-    decidedAt: string;
-    decidedByType: 'USER' | 'AGENT' | string;
-  } | null;
-}
-
-/** The evidence card's chip: its decision, or that none has been made yet. */
-export function evidenceOutcome(row: TaskEvidenceRevision, t: TranslateFn = englishT): { label: string; tone: 'green' | 'amber' | 'muted' } {
-  if (row.decision?.decision === 'CONFIRM') return { label: t('projects.taskEvidenceAccepted'), tone: 'green' };
-  if (row.decision?.decision === 'SEND_BACK') return { label: t('projects.taskEvidenceSentBack'), tone: 'amber' };
-  return { label: t('projects.taskEvidenceAwaiting'), tone: 'muted' };
-}
-
-/** The line beside the chip: which version, and who decided it when, or when it was submitted. */
-export function evidenceMeta(row: TaskEvidenceRevision, when: (iso?: string | null) => string, t: TranslateFn = englishT): string {
-  const decision = row.decision;
-  if (!decision) return t('projects.taskEvidenceMetaSubmitted', { revision: row.revision, time: when(row.submittedAt) });
-  const byYou = decision.decidedByType === 'USER';
-  const key = decision.decision === 'CONFIRM'
-    ? (byYou ? 'projects.taskEvidenceMetaAcceptedYou' : 'projects.taskEvidenceMetaAcceptedAgent')
-    : (byYou ? 'projects.taskEvidenceMetaSentBackYou' : 'projects.taskEvidenceMetaSentBackAgent');
-  return t(key, { revision: row.revision, time: when(decision.decidedAt) });
-}
-
-/** One cited check, in words: the command a tool call ran, or the kind and its reference. */
-export function evidenceCheckText(check: { kind: string; ref: string; command?: string }, t: TranslateFn = englishT): string {
-  if (check.kind === 'TOOL_CALL') return check.command?.trim() || t('projects.taskEvidenceToolCall', { ref: check.ref });
-  if (check.kind === 'COMMIT') return t('projects.taskEvidenceCommit', { ref: check.ref.slice(0, 9) });
-  if (check.kind === 'ARTIFACT') return t('projects.taskEvidenceArtifact', { ref: check.ref });
-  if (check.kind === 'FILE') return t('projects.taskEvidenceFile', { ref: check.ref });
-  return `${check.kind} ${check.ref}`;
 }
 
 /** The signed-in address of a task — what Copy link hands its owner, never the public one. */
@@ -957,7 +914,7 @@ export function TaskDetailPanel({
     //     busy session while it runs, and more slowly while it waits, which can take hours.
     refetchInterval: (query) => {
       const data = query.state.data as any;
-      const busy = (data?.sessions ?? []).some((session: any) => isSessionBusy(session));
+      const busy = (data?.sessions ?? []).some((session: any) => isTaskRunGoing(session));
       // Only the states that are actively MOVING. BLOCKED can last hours — a runner is down, a
       // provider is signed out — and polling it every four seconds is a hot loop whose only output
       // is load. Those refresh on the task.changed the sweep publishes when the state does change,
@@ -1608,7 +1565,7 @@ export function TaskDetailPanel({
   // "Running" = the trigger request is in flight, or the task has a busy (queued/running)
   // session. The button shows this state and stays disabled throughout — which also
   // debounces it against repeated clicks (no second trigger until the current run ends).
-  const running = execute.isPending || sessions.some((s: any) => isSessionBusy(s));
+  const running = execute.isPending || sessions.some((s: any) => isTaskRunGoing(s));
   // What this header offers to press. A task with a run going points AT that run: this panel holds
   // the task's sessions, so unlike a list row it can say which one and link straight to it —
   // which is what "Running", a disabled button naming a state, never did. Read off the sessions
@@ -1652,7 +1609,7 @@ export function TaskDetailPanel({
   });
 
   // The run going now, if any, and what it last reported (task_progress_report).
-  const liveRun: any = sessions.find((s: any) => isSessionBusy(s)) ?? null;
+  const liveRun: any = sessions.find((s: any) => isTaskRunGoing(s)) ?? null;
   // With the facts, the run going now is Running or Queued by `phase` alone (lib/sessionDisplay), and its marks are
   // drawn beside the Now card's line; from an older control plane, the run state as before.
   const liveShown = liveRun != null ? sessionDisplayState(liveRun, t) : null;
@@ -1679,7 +1636,7 @@ export function TaskDetailPanel({
     : null;
   // Paused: nothing is running, and nothing will wake it.
   const otherEngineRunPaused = otherEngineRun != null
-    && !isSessionBusy(otherEngineRun) && otherEngineRun.waitingOn !== 'WAKE' && !otherEngineRun.runningBgCount;
+    && !isTaskRunGoing(otherEngineRun) && otherEngineRun.waitingOn !== 'WAKE' && !otherEngineRun.runningBgCount;
   const latestModel: string | null = sessions.find((s: any) => s.model)?.model ?? null;
   // A stopped task offers no Run in its header: Reopen and Run again are in ⋯.
   const stopped = ['DONE', 'CANCELLED'].includes(String(task?.status ?? '')) && !completionOwned;
@@ -2351,7 +2308,7 @@ export function TaskDetailPanel({
                     Reads the server's own answer rather than the list-row summary, like every other
                     editable field here: the summary carries neither a schedule nor a project. */}
                 <TaskScheduleEditor taskId={taskId} runAt={q.data?.runAt} projectId={q.data?.projectId} />
-                {sessions.some((s: any) => isSessionBusy(s)) && (
+                {sessions.some((s: any) => isTaskRunGoing(s)) && (
                   <div className="tdp-envelope-note">{t('projects.taskChangesNextRun')}</div>
                 )}
               </>
@@ -2547,19 +2504,9 @@ export function TaskDetailPanel({
     ) : compactState === 'NEEDS_YOU' ? (
       <section className="tdp-state is-needs-you" data-block="state" aria-label={t('projects.taskReviewEvidence')}>
         <div className="tdp-state-title">{t('projects.taskReviewEvidence')}</div>
-        {latestEvidence?.evidence?.claim?.trim() ? (
-          <div className="tdp-state-claim">{latestEvidence.evidence.claim.trim()}</div>
+        {latestEvidence ? (
+          <TaskEvidenceBody key={`${taskId}#${latestEvidence.revision}`} taskId={taskId} row={latestEvidence} when={when} />
         ) : null}
-        {(latestEvidence?.evidence?.checks ?? []).length > 0 && (
-          <ul className="tdp-checklist">
-            {(latestEvidence?.evidence?.checks ?? []).map((check, i) => (
-              <li key={`${check.kind}-${check.ref}-${i}`} className={check.succeeded === false ? 'is-failed' : 'is-passed'}>
-                <span className="tdp-check-mark">{check.succeeded === false ? '✕' : '✓'}</span>
-                <span>{evidenceCheckText(check, t)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
         <div className="tdp-state-actions">
           <Button variant="primary" loading={acceptHere.isPending || confirmDone.isPending} onClick={accept}>{t('sessions.approvalAccept')}</Button>
           <Button onClick={openConfirmationCard}>{t('projects.evidenceDecisionSendBack')}</Button>
@@ -2934,34 +2881,16 @@ export function TaskDetailPanel({
               <div className="tdp-section-title">{q.data?.status === 'DONE' ? t('projects.taskDelivered') : t('projects.taskEvidenceTitle')}</div>
               <div className={`tdp-evidence tone-${evidenceOutcome(latestEvidence, t).tone}`}>
                 <div className="tdp-evidence-head">
-                  <span className={`tdp-badge tone-${evidenceOutcome(latestEvidence, t).tone}`}>
-                    {evidenceOutcome(latestEvidence, t).label}
-                  </span>
-                  <span className="tdp-evidence-meta">{evidenceMeta(latestEvidence, when, t)}</span>
+                  <strong>{latestEvidence.decision?.decision === 'CONFIRM' ? '✓ ' : ''}{evidenceOutcome(latestEvidence, t).label}</strong>
+                  {' '}{evidenceDecidedLine(latestEvidence, when, t)}
                 </div>
-                {latestEvidence.evidence?.claim?.trim() ? (
-                  <div className="tdp-evidence-claim">{latestEvidence.evidence.claim.trim()}</div>
-                ) : null}
-                {(latestEvidence.evidence?.checks ?? []).length > 0 && (
-                  <ul className="tdp-evidence-checks">
-                    {(latestEvidence.evidence?.checks ?? []).map((check, i) => (
-                      <li key={`${check.kind}-${check.ref}-${i}`}>
-                        <span className={`tdp-evidence-mark${check.succeeded === false ? ' is-failed' : ''}`}>
-                          {check.succeeded === false ? '✕' : check.succeeded === true ? '✓' : '•'}
-                        </span>
-                        <span>{evidenceCheckText(check, t)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {(latestEvidence.evidence?.gaps ?? []).length > 0 && (
-                  <div className="tdp-evidence-gaps">
-                    {t('projects.taskNotCovered', { gaps: (latestEvidence.evidence?.gaps ?? []).join('; ') })}
-                  </div>
-                )}
                 {latestEvidence.decision?.decision === 'SEND_BACK' && latestEvidence.decision.note ? (
-                  <div className="tdp-evidence-note">{latestEvidence.decision.note}</div>
+                  <div className="tdp-evidence-sent-back">
+                    <strong>{t('projects.taskEvidenceNoteTitle')}</strong>
+                    <div className="tdp-evidence-note">{latestEvidence.decision.note}</div>
+                  </div>
                 ) : null}
+                <TaskEvidenceBody key={`${taskId}#${latestEvidence.revision}`} taskId={taskId} row={latestEvidence} when={when} />
               </div>
             </section>
           )}

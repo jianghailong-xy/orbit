@@ -73,14 +73,21 @@ public struct TaskEvidenceRevision: Decodable, Equatable, Sendable, Identifiable
     public let submittedAt: String?
     public let evidence: Envelope?
     public let decision: Decision?
+    /// What each of the envelope's checks cites, index for index; `label` is that row in words.
+    public let citations: [EvidenceDecisionCitation]
+    /// The run that submitted it: whose conversation its files are read through.
+    public let sourceSessionId: String?
 
     public var id: String { revision }
 
-    public init(revision: String, submittedAt: String? = nil, evidence: Envelope? = nil, decision: Decision? = nil) {
+    public init(revision: String, submittedAt: String? = nil, evidence: Envelope? = nil, decision: Decision? = nil,
+                citations: [EvidenceDecisionCitation] = [], sourceSessionId: String? = nil) {
         self.revision = revision
         self.submittedAt = submittedAt
         self.evidence = evidence
         self.decision = decision
+        self.citations = citations
+        self.sourceSessionId = sourceSessionId
     }
 
     public init(from decoder: Decoder) throws {
@@ -95,9 +102,11 @@ public struct TaskEvidenceRevision: Decodable, Equatable, Sendable, Identifiable
         submittedAt = try? c.decodeIfPresent(String.self, forKey: .submittedAt)
         evidence = try? c.decodeIfPresent(Envelope.self, forKey: .evidence)
         decision = try? c.decodeIfPresent(Decision.self, forKey: .decision)
+        citations = (try? c.decodeIfPresent([EvidenceDecisionCitation].self, forKey: .citations)) ?? []
+        sourceSessionId = try? c.decodeIfPresent(String.self, forKey: .sourceSessionId)
     }
 
-    enum CodingKeys: String, CodingKey { case revision, submittedAt, evidence, decision }
+    enum CodingKeys: String, CodingKey { case revision, submittedAt, evidence, decision, citations, sourceSessionId }
 }
 
 /// Where a run of the task last said it was (`task_progress_report`), as the task detail carries it

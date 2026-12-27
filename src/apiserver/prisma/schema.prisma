@@ -12626,6 +12626,20 @@ model SandboxDeploymentSetting {
   @@map("sandbox_deployment_setting")
 }
 
+/// Admin → Services caps (docs/cloud-services-design.md §6; migration 2447).
+model ServiceDeploymentSetting {
+  id                    Int      @id @default(1) @db.SmallInt
+  /// The most CPU one hosted service may ask for, in millicores; null: no limit.
+  largestCpuMillis      Int?     @map("largest_cpu_millis")
+  /// Maximum active hosted services per account; null: no limit.
+  maxServicesPerAccount Int?     @map("max_services_per_account")
+  updatedAt             DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// The administrator who set it. An id rather than a relation, so deleting them writes nothing here.
+  updatedById           String?  @map("updated_by_id") @db.Uuid
+
+  @@map("service_deployment_setting")
+}
+
 /// How a sandbox's worktree mount was asked for (docs/sandbox-worktree-mount-plan.md §6.2.3); fixed for its life.
 enum ManagedSandboxMountMode {
   READ_WRITE

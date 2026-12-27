@@ -545,6 +545,11 @@ final class AppModel {
     /// Workspace ids with at least one Session that draws the shared running spinner. Cached beside
     /// `agentNeedsYou` so the drawer, the iPad sidebar and the Mac sidebar never rescan Open once per row/render.
     private(set) var runningWorkspaceIDs: Set<String> = []
+    /// Whether a workspace's row runs: a session of it does, or a project listed in it is landing.
+    func workspaceIsRunning(_ id: String) -> Bool {
+        runningWorkspaceIDs.contains(id)
+            || WorkspaceActivityLogic.landingWorkspaceKeys(projects?.sidebarProjects ?? []).contains(PublicID.storageKey(id))
+    }
     /// Workspace ids with a session Keep Free holds for low disk: the row's amber folder badge.
     private(set) var diskHeldWorkspaceIDs: Set<String> = []
     /// How many of each workspace's sessions a full runner holds: the row's waiting clock while nothing

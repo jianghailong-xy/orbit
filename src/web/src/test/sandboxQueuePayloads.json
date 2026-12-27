@@ -359,7 +359,43 @@
     ],
     "kinds": [
       "LINUX"
-    ]
+    ],
+    "byKind": {
+      "LINUX": [
+        {
+          "month": "2026-12",
+          "coreHours": 0.5,
+          "days": [
+            {
+              "day": "2026-12-14",
+              "coreHours": 0.5,
+              "sandboxes": 1
+            }
+          ]
+        }
+      ],
+      "ANDROID": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "WINDOWS": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "MACOS": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ]
+    }
   },
   "stopWaitingReply": {
     "id": "3DqJLrBXfTDde7ouvU07At",
@@ -822,7 +858,43 @@
     ],
     "kinds": [
       "LINUX"
-    ]
+    ],
+    "byKind": {
+      "LINUX": [
+        {
+          "month": "2026-12",
+          "coreHours": 0.525,
+          "days": [
+            {
+              "day": "2026-12-14",
+              "coreHours": 0.525,
+              "sandboxes": 2
+            }
+          ]
+        }
+      ],
+      "ANDROID": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "WINDOWS": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ],
+      "MACOS": [
+        {
+          "month": "2026-12",
+          "coreHours": 0,
+          "days": []
+        }
+      ]
+    }
   },
   "history": {
     "started": [

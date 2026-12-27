@@ -1,6 +1,6 @@
 # Orbit Cloud deploys: preview URLs, then hosted services
 
-**Status:** **draft with owner rulings + P0 lab spike complete** (2026-12-23). Synthesizes independent plans from Claude Fable 5.2 and Gemini 4 Carbon against `1577e8c79d`, incorporating the owner's architectural decisions below and the measured P0 lab spike findings in [§8](#8-p0-lab-spike-report-2026-12-23). No production code changed yet.
+**Status:** **Phase 1 and Phase 2 live in production** (2026-12-27; owner rulings C1–C6 & O3 implemented and verified on `.3`/`hpc` and `orbit-prod`). Synthesizes independent plans from Claude Fable 5.2 and Gemini 4 Carbon against `1577e8c79d`, incorporating the owner's architectural decisions below and the measured P0 lab spike findings in [§8](#8-p0-lab-spike-report-2026-12-23).
 
 An agent developing a web app, API, webhook receiver, or bot in an Orbit Cloud sandbox can expose it on a live HTTPS URL for the owner (and optionally the public) without manual server setup. Phase 1 adds minimal, ephemeral **preview URLs** on existing Linux sandboxes. Phase 2 extends the same ingress and confinement plane to **persistent hosted services** that outlive sessions, recover from crashes and node reboots, hold write-only owner secrets, and stream redacted logs.
 
@@ -52,7 +52,7 @@ Phase 2 is not "a sandbox with infinite TTL". It separates lifecycle ownership (
 ### 2.1 Codebase and topology constraints
 
 - **Origin isolation is mandatory:** The web client stores `orbit_token` and `orbit_refresh` in `localStorage` ([src/web/src/api.ts](../src/web/src/api.ts)). Serving untrusted tenant HTML/JS on `orbitd.io` lets tenant JS steal the owner's full control-plane session. Using `*.orbitd.io` leaves tenant pages schemefully same-site with `orbitd.io` (allowing cookie tossing) and exceeds non-Enterprise Cloudflare Universal SSL for nested wildcards.
-- **Control plane vs. k3s topology:** `gateway` and `apiserver` run in Docker Compose on `10.66.0.4` (`orbit-prod`, behind Cloudflare), while sandbox Pods run on k3s CNI (`10.42.x.x`) on single-node `10.66.0.3` (`.3`, 8 CPU / 62 GiB) ([managed-runner-k3s-xfs-deployment.md](managed-runner-k3s-xfs-deployment.md)). NodePorts on `.3` bind only `10.66.0.3/32` (`nodeport-addresses`).
+- **Control plane vs. k3s topology:** `gateway` and `apiserver` run in Docker Compose on `10.66.0.4` (`orbit-prod`, behind Cloudflare), while sandbox Pods run on k3s CNI (`10.42.x.x`) on `10.66.0.3` (`.3`, node `workstation`, 8 CPU / 62 GiB) and `hpc` (`10.66.0.2`), the k3s server since 2026-12-23 ([topology](managed-runner-k3s-xfs-deployment.md#cluster-topology-since-2026-12-23)). NodePorts on `.3` bind only `10.66.0.3/32` (`nodeport-addresses`).
 - **Existing confinement boundaries:** `sandbox-egress` sets `ingress: []` ([network-policy.template.json](../deploy/managed-runner/sandbox/network-policy.template.json)), and `decidePodExecAdmission` refuses `pods/portforward` outright ([managed-runner-admission.ts](../src/apiserver/src/managed-runners/managed-runner-admission.ts)). The one established ingress precedent is `mount-direct`: a per-sandbox `mount-peer-<id>` NetworkPolicy on TCP 7420, owned by the run Pod and checked by the admission webhook ([sandbox-mount-direct.ts](../src/apiserver/src/managed-runners/sandbox-mount-direct.ts), [deploy/managed-runner/mount-direct/README.md](../deploy/managed-runner/mount-direct/README.md)).
 
 ### 2.2 Why the edge-proxy + `:7421` mTLS forwarder wins
@@ -77,7 +77,7 @@ flowchart LR
 
 - **DNS & TLS (C3):** Dedicated registrable domain (`PREVIEW_DOMAIN`, e.g. `orbitd.app`), Cloudflare orange-cloud proxied wildcard `*.PREVIEW_DOMAIN` with single-label hostnames (≤ 63 chars, no nested dots):
   - Phase 1: `https://p-<port>-<the sandbox's id as 32 hex digits>.<PREVIEW_DOMAIN>`. Not its public id: that is base62, and DNS and browsers fold case.
-  - Phase 2: `https://<serviceName>--<accountSlug>.<PREVIEW_DOMAIN>`.
+  - Phase 2: `https://p-<port>-<the service's id as 32 hex digits>.<PREVIEW_DOMAIN>` (implemented using the same `previewHost` format as Phase 1 so service hostnames remain single-label, case-insensitive, and collision-free without an account slug).
 - **Gateway (`gateway/nginx.conf` + `gateway/preview-listener/`):**
   - Mounted via optional include glob (like `gateway/several-apiservers/`) so self-hosted deployments without previews are unaffected.
   - Routes `/.orbit/*` directly to `apiserver:3000` (auth callback, interstitials, abuse report — never forwarded to tenant code).

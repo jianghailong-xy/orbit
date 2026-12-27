@@ -1005,6 +1005,132 @@ const SCENE_VIEW: Record<Scene, () => ReactNode> = {
   you: YouScene,
 };
 
+const PREVIEW_HOST = 'p-5173-78e11fce….orbitd.app';
+const SERVICE_HOST = 'p-8080-bb703218….orbitd.app';
+
+/** An address bar as a panel draws one: the padlock, the HTTPS address, and what stands beside it. */
+function UrlBar({ host, children }: { host: string; children?: ReactNode }) {
+  return (
+    <div className="home-url">
+      <svg viewBox="0 0 12 14" width="10" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+        <rect x="1" y="6" width="10" height="7" rx="1.4" />
+        <path d="M3.4 6V3.6a2.6 2.6 0 0 1 5.2 0V6" />
+      </svg>
+      <span className="home-url-text">
+        https://<b>{host}</b>
+      </span>
+      <span className="home-url-end">
+        {children}
+        <span className="home-url-open">Open ↗</span>
+      </span>
+    </div>
+  );
+}
+
+/** The two ways a sandbox gets an address: a preview you may open to others, and a service that stays up. */
+function DeploysDemo() {
+  const [access, setAccess] = useState<'asking' | 'public' | 'owner'>('asking');
+  const isPublic = access === 'public';
+
+  return (
+    <div className="home-two">
+      <div className="home-panel">
+        <div className="home-panel-head home-deploy-head">
+          <b>Preview URL</b>
+          <span className="home-deploy-name">billing-ui · Linux sandbox</span>
+          {access !== 'asking' && (
+            <button type="button" className="home-demo-reset" onClick={() => setAccess('asking')}>
+              Reset
+            </button>
+          )}
+          <span className={isPublic ? 'home-tag home-tag--live' : 'home-tag home-tag--ok'}>
+            <Dot kind={isPublic ? 'run' : 'on'} />
+            {isPublic ? 'Public · 30m' : 'Owner-only'}
+          </span>
+        </div>
+        <div className="home-panel-body home-deploy-body">
+          <Step tool="sandbox_expose">Port 5173 live · Vite HMR, WebSocket &amp; SSE</Step>
+          <UrlBar host={PREVIEW_HOST} />
+          <RequestCard
+            kind={access === 'asking' ? 'Make preview public?' : isPublic ? 'Preview is public' : 'Kept owner-only'}
+            settled={access !== 'asking'}
+          >
+            {access === 'asking' ? (
+              <>
+                <p>
+                  Open <code>{PREVIEW_HOST}</code> to anyone with the link for 30 minutes?
+                </p>
+                <div className="home-opts">
+                  <button type="button" className="home-btn home-btn--pri" onClick={() => setAccess('public')}>
+                    Allow public (30m)
+                  </button>
+                  <button type="button" className="home-btn" onClick={() => setAccess('owner')}>
+                    Keep owner-only
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p>
+                {isPublic ? 'Anyone with the link can open ' : 'Only you can open '}
+                <code>{PREVIEW_HOST}</code>
+                {isPublic ? ' for 30 minutes.' : '.'}
+              </p>
+            )}
+            <p className="home-rec">Public links always need your confirmation and expire automatically.</p>
+          </RequestCard>
+        </div>
+        <div className="home-panel-foot">
+          Served on a dedicated preview domain — your Orbit login never enters the sandbox
+        </div>
+      </div>
+      <div className="home-panel">
+        <div className="home-panel-head home-deploy-head">
+          <b>Hosted Service</b>
+          <span className="home-deploy-name">invoice-webhook</span>
+          <span className="home-tag home-tag--ok">
+            <Dot kind="on" />
+            Healthy
+          </span>
+        </div>
+        <div className="home-panel-body home-deploy-body">
+          <UrlBar host={SERVICE_HOST}>
+            <Chip>v2 live</Chip>
+          </UrlBar>
+          <div className="home-deploy-rows">
+            <div className="home-row">
+              <Dot kind="on" />
+              <span className="home-deploy-key">Lifecycle</span>
+              <span className="home-row-right home-row-right--strong">Outlives session · auto-restarts</span>
+            </div>
+            <div className="home-row">
+              <Dot kind="run" />
+              <span className="home-deploy-key">Secrets</span>
+              <Chip>STRIPE_SECRET</Chip>
+              <span className="home-row-right">Write-only · in RAM</span>
+            </div>
+            <div className="home-row">
+              <Dot />
+              <span className="home-deploy-key">Deploy</span>
+              <span className="home-row-right">Recreate cutover · brief 503 Retry-After</span>
+            </div>
+          </div>
+          <div className="home-log">
+            <div className="home-log-head">
+              <span>service_logs · live tail</span>
+              <span>redacted in container</span>
+            </div>
+            <div className="home-log-line">02:14:21Z APP_BOOT version=v2 port=8080</div>
+            <div className="home-log-line">
+              02:14:22Z POST /webhook <span className="home-log-ok">200 OK</span> key=<mark>[REDACTED]</mark>
+            </div>
+          </div>
+        </div>
+        <div className="home-panel-foot">Creating, deleting, or entering secrets always asks you on a card</div>
+      </div>
+    </div>
+  );
+}
+
 const QUEUED_MESSAGE = 'After merge, cap webhook retry backoff at 5m.';
 
 const LANDING_DIFF: Array<{ kind: 'file' | 'del' | 'add'; text: string }> = [
@@ -2977,6 +3103,34 @@ export function HomePage() {
               <b>Drive: shared files that stay put.</b>
               Drop in specs from the web or your phone and pick up the reports and builds your agents write, mounted at{' '}
               <code>~/Drive</code> on your cloud machine and kept after sandboxes stop.
+            </p>
+          </div>
+        </section>
+
+        <section className="home-sec" id="deploys" aria-labelledby="deploys-heading">
+          <h2 id="deploys-heading">
+            Live URLs, straight from your agents.{' '}
+            <span>
+              Preview a running sandbox over HTTPS while you build, or promote it to a hosted service that stays up
+              after the session ends.
+            </span>
+          </h2>
+          <DeploysDemo />
+          <div className="home-points">
+            <p>
+              <b>Preview any port in seconds.</b>
+              Agents expose a dev server from a running Linux sandbox and hand you an HTTPS URL with WebSocket and SSE.
+              Owner-only by default, isolated on its own domain, and public only when you confirm a card.
+            </p>
+            <p>
+              <b>Promote to a service that stays up.</b>
+              Turn a working sandbox into a hosted service that keeps running after the session ends, comes back
+              automatically if its container dies, and redeploys cleanly in place.
+            </p>
+            <p>
+              <b>Write-only secrets and clear limits.</b>
+              Enter API keys and webhook secrets on an owner card—Orbit delivers them in memory only, never writes them
+              to the Pod spec or disk, and scrubs them from logs before they leave the container.
             </p>
           </div>
         </section>

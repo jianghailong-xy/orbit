@@ -33,6 +33,11 @@ mark); and **every account has an Orbit Cloud runner as soon as it signs in**, s
 can use a free model for now** once Orbit Cloud's free trial is switched on; until then a key or a sign-in, or Skip
 for now (Q11 = A). After a second review (§10) the step's choice is kept in the browser only (§4.5, board 05).
 
+**Landing rule (2026-12-23), within revision 3.** The owner widened who lands in the guide: every account with no
+workspaces, where the guide is available and Orbit Cloud is offered, whether or not it has ever had a session. The
+landing no longer reads the session lists, so a failed read changes nothing; `useNewAccount` stays only where the
+setup card's welcome line uses it. §4.5 states the rule.
+
 **Revision 4 (2026-12-24), proposed, nothing built.** Owner's direction: the assistant "helps users use orbit, and can
 set up, manage, and troubleshoot problems they encounter". Today it answers in one model call, from reads chosen
 beforehand, and can propose three things. Revision 4 (§4.8, board 07) lets it look things up while it answers, adds
@@ -260,19 +265,22 @@ Instead:
 Owner's direction (2026-12-18): when a new user signs in, they land on the guide's chat page, and the guide walks them
 through onboarding: a model, then a workspace, and no further (board 05). Revised after the second review (§10).
 
-- **Who lands there.** An account with no openable workspace (`firstOpenableWorkspace` in `DefaultLanding`,
-  `App.tsx`) **and** no session ever (`useNewAccount`, `WelcomeCard.tsx`). `/` opens `/guide` there, at step 1 unless
-  the account already has a model. The admin's own first account right after `/setup` counts too; coming back before
-  finishing lands there again. Someone who deleted their last workspace, or whose only workspace has no machine, lands
-  as today; a member invited to a shared workspace lands in it, as today.
+- **Who lands there.** Every account with no workspaces, where the guide is available and Orbit Cloud is offered
+  (owner's decision, 2026-12-23): `/` opens `/guide` there, whether or not the account has ever had a session, at
+  step 1 unless the account already has a model. The session lists are not read for the landing, so a failed read
+  changes nothing. The admin's own first account right after `/setup` counts too; coming back before finishing lands
+  there again. Someone whose only workspace has no machine lands as today. The workspace list is the account's own
+  (`WorkspacesService.list` reads it ownerId-only), so an account with none of its own lands here even where it has
+  shared access to someone else's workspace: an invitation opens through its own link, never through this landing.
 - **The page.** Full width, not the side panel. Two steps, each drawn from state inside the chat. A card writes only
   on its own button, pressed by the person; an answer can say what to choose but never changes a card.
 - **Orbit Cloud is the computer.** Every account has one from sign-in where managed runners are on (owner,
   2026-12-18; `ManagedRunnerService.signedIn`). Its state is one line from the managed runner's own display. A new
   account's runner reads **Needs a model** (`modelUnavailable`) until a model is connected: a sign-in or a key is what
-  makes it ready, not the other way round. Idle, it drains to sleep; a key still works then, while waking it for a
-  sign-in is new server work. The person's own computer is not a step: Settings › Machines › Add a machine stays where
-  it is, and the guide links there when asked.
+  makes it ready, not the other way round. Idle, it drains to sleep; a key still works then, and asleep or going to
+  sleep waiting for a sign-in, the guide's page asks for the wake the machine page asks for (`useWakeForSignIn`,
+  `POST /managed-runner/wake`), so a sign-in runs once it is up again. The person's own computer is not a step:
+  Settings › Machines › Add a machine stays where it is, and the guide links there when asked.
 - **Step 1, a model.** Connect a model's options drawn inline (today they are a dialog, `ConnectModelDialog.tsx`):
   sign-ins for the engines Orbit Cloud has reported (none before its first report), and Add an API key. Done by the
   free-model trial eligibility read's own test (`free-model-trial.ts`: a signed-in engine, a usable key including an

@@ -50,14 +50,14 @@ fun TaskDetailLogic.elapsedLabel(iso: String?, now: Instant = Instant.now(), l10
 /** The run going now: running first, else queued. Null when nothing is moving. */
 fun TaskDetailLogic.liveRun(task: JsonObject): JsonObject? {
     val sessions = task.objects("sessions")
-    return sessions.firstOrNull { resolvedRunState(it) == "RUNNING" } ?: sessions.firstOrNull { resolvedRunState(it) == "QUEUED" }
+    return sessions.firstOrNull { taskRunState(it) == "RUNNING" } ?: sessions.firstOrNull { taskRunState(it) == "QUEUED" }
 }
 
 /** The status pill, with how long the run has been going while one is. */
 fun TaskDetailLogic.headPill(task: JsonObject, now: Instant = Instant.now(), l10n: OrbitL10n = ENGLISH_TASK_WORDS): TaskPill {
     val pill = TaskListLogic.pill(task, l10n)
     if (pill.kind != PillKind.RUNNING) return pill
-    val started = task.objects("sessions").firstOrNull { resolvedRunState(it) == "RUNNING" }?.text("createdAt")
+    val started = task.objects("sessions").firstOrNull { taskRunState(it) == "RUNNING" }?.text("createdAt")
     val elapsed = elapsedLabel(started, now, l10n) ?: return pill
     return TaskPill(PillKind.RUNNING, "${pill.label} · $elapsed")
 }
@@ -109,11 +109,52 @@ fun TaskDetailLogic.evidenceMeta(row: JsonObject, `when`: (String?) -> String, l
     return l10n.t(key, mapOf("revision" to revision, "time" to `when`(decision.text("decidedAt"))))
 }
 
-/** One cited check, in words: the command a tool call ran, or the kind and its reference. */
-fun TaskDetailLogic.evidenceCheckText(check: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+/** Who decided it and when, after `evidenceOutcome`'s word; or when it was submitted. */
+fun TaskDetailLogic.evidenceDecidedLine(row: JsonObject, `when`: (String?) -> String, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+    val decision = row.obj("decision") ?: return l10n.t(Projects.taskEvidenceSubmittedAt, mapOf("time" to `when`(row.text("submittedAt"))))
+    return l10n.t(if (decision.text("decidedByType") == "USER") Projects.taskEvidenceByYou else Projects.taskEvidenceByAgent,
+        mapOf("time" to `when`(decision.text("decidedAt"))))
+}
+
+/** What the card says the work came to: the claim's first paragraph, which agents are asked to write for the owner. */
+fun TaskDetailLogic.evidenceSummary(row: JsonObject): String =
+    row.obj("evidence")?.text("claim")?.trim().orEmpty().lines().takeWhile { it.isNotBlank() }.joinToString("\n").trim()
+
+fun evidenceGaps(row: JsonObject): List<String> =
+    (row.obj("evidence")?.get("gaps") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
+/** How many gaps the card draws, each on two lines, before they are all asked for. */
+const val EVIDENCE_GAPS_SHOWN = 3
+
+/** Whether the card holds back some of what is not proven. Decided from the text, as `folds` is. */
+fun TaskDetailLogic.evidenceGapsFold(gaps: List<String>): Boolean = gaps.size > EVIDENCE_GAPS_SHOWN || gaps.any { it.length > 90 }
+
+/** `19 cited runs · 3 attachments · cffa5f8fd`: what Details holds, counted. A run is only cited here: whether each one
+ * passed is the submitter's word, so no number of passes is claimed. */
+fun TaskDetailLogic.evidenceCounts(row: JsonObject, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+    val checks = row.obj("evidence")?.objects("checks").orEmpty()
+    fun counted(kind: String, key: String) = checks.count { it.text("kind") == kind }.takeIf { it > 0 }?.let { l10n.t(key, mapOf("count" to it)) }
+    val commits = checks.filter { it.text("kind") == "COMMIT" }
+    return listOfNotNull(counted("TOOL_CALL", Projects.taskEvidenceRuns), counted("FILE", Projects.taskEvidenceAttachments),
+        counted("ARTIFACT", Projects.taskEvidenceArtifacts),
+        if (commits.size == 1) commits[0].text("ref").orEmpty().take(9) else counted("COMMIT", Projects.taskEvidenceCommits)).joinToString(" · ")
+}
+
+/** The checks [kept] takes, each with its place in the envelope, where its citation is. */
+fun TaskDetailLogic.evidenceChecks(row: JsonObject, kept: (JsonObject) -> Boolean): List<IndexedValue<JsonObject>> =
+    row.obj("evidence")?.objects("checks").orEmpty().withIndex().filter { kept(it.value) }
+
+fun evidenceCheckFailed(check: JsonObject): Boolean = (check["succeeded"] as? JsonPrimitive)?.booleanOrNull == false
+
+/** The check at [index] of a version, in words: the command a tool call ran, else the server's label for the row it
+ * cites (`citations`, index for index with the checks), else the kind and its reference. */
+fun TaskDetailLogic.evidenceCheckText(row: JsonObject, index: Int, l10n: OrbitL10n = ENGLISH_TASK_WORDS): String {
+    val check = row.obj("evidence")?.objects("checks").orEmpty().getOrNull(index) ?: return ""
+    if (check.text("kind") == "TOOL_CALL") check.text("command")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    row.objects("citations").getOrNull(index)?.text("label")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
     val ref = check.text("ref").orEmpty()
     return when (val kind = check.text("kind").orEmpty()) {
-        "TOOL_CALL" -> check.text("command")?.trim()?.takeIf { it.isNotEmpty() } ?: l10n.t(Projects.taskEvidenceToolCall, mapOf("ref" to ref))
+        "TOOL_CALL" -> l10n.t(Projects.taskEvidenceToolCall, mapOf("ref" to ref))
         "COMMIT" -> l10n.t(Projects.taskEvidenceCommit, mapOf("ref" to ref.take(9)))
         "ARTIFACT" -> l10n.t(Projects.taskEvidenceArtifact, mapOf("ref" to ref))
         "FILE" -> l10n.t(Projects.taskEvidenceFile, mapOf("ref" to ref))

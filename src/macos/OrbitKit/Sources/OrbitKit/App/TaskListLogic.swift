@@ -151,14 +151,14 @@ public enum TaskListLogic {
     /// True execution, derived from list overlays or the richer detail's sessions.
     public static func isRunning(_ task: TaskItem) -> Bool {
         if task.running == true { return true }
-        return task.sessions?.contains { $0.resolvedRunState == .running } == true
+        return task.sessions?.contains { $0.taskRunState == .running } == true
     }
 
     /// A queued task is only labelled queued when it has no actively running session.
     public static func isQueued(_ task: TaskItem) -> Bool {
         guard !isRunning(task) else { return false }
         if task.queued == true { return true }
-        return task.sessions?.contains { $0.resolvedRunState == .queued } == true
+        return task.sessions?.contains { $0.taskRunState == .queued } == true
     }
 
     public static func isBusy(_ task: TaskItem) -> Bool {

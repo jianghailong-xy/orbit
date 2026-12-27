@@ -26,3 +26,28 @@ export function runnerOs(capabilities?: readonly string[]): string | null {
   const declared = capabilities?.find((capability) => capability.startsWith(OS_PREFIX));
   return declared ? declared.slice(OS_PREFIX.length) : null;
 }
+
+/** A tool the runner looked for on its machine (RunnerHeartbeatRequest.hostTools), kept beside the OS: found, or not. */
+const TOOL_PREFIX = 'tool:';
+const NO_TOOL_PREFIX = 'no-tool:';
+const TOOL_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+/** Replace the tool declarations with what this heartbeat's body says; one without them, or not a map, clears them. */
+export function withRunnerTools(capabilities: readonly string[], tools?: unknown): string[] {
+  const reported = tools && typeof tools === 'object' && !Array.isArray(tools) ? Object.entries(tools) : [];
+  return [
+    ...capabilities.filter((capability) => !capability.startsWith(TOOL_PREFIX) && !capability.startsWith(NO_TOOL_PREFIX)),
+    ...reported
+      .filter(([name, found]) => TOOL_NAME.test(name) && typeof found === 'boolean')
+      .slice(0, 64)
+      .map(([name, found]) => `${found ? TOOL_PREFIX : NO_TOOL_PREFIX}${name}`)
+      .sort(),
+  ];
+}
+
+/** The tools a runner last said its machine has and lacks, or null for one that has not said. */
+export function runnerTools(capabilities: readonly string[]): { has: string[]; lacks: string[] } | null {
+  const named = (prefix: string) => capabilities.filter((c) => c.startsWith(prefix)).map((c) => c.slice(prefix.length));
+  const [has, lacks] = [named(TOOL_PREFIX), named(NO_TOOL_PREFIX)];
+  return has.length + lacks.length > 0 ? { has, lacks } : null;
+}

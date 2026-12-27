@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
+import { InfiniteQueryObserver, QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { uuidToBase62 } from '@orbit/shared';
-import { ControlPlaneProvider } from './useControlPlane';
+import { ControlPlaneProvider, useRefreshSessionLists } from './useControlPlane';
 import { forgetOpenListCursors } from './openListDelta';
-import { sessionsQuery } from './queries';
+import { sessionListingQuery, sessionsQuery } from './queries';
 import { streamPoll } from './listBudget';
 
 /**
@@ -47,6 +47,13 @@ let root: Root | null = null;
 let observers: Array<() => void> = [];
 let visibility: DocumentVisibilityState = 'visible';
 
+/** What a write this tab makes calls to re-read the lists. */
+let wrote: () => void = () => {};
+function Writer() {
+  wrote = useRefreshSessionLists();
+  return null;
+}
+
 async function mount(): Promise<QueryClient> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement('div');
@@ -55,7 +62,7 @@ async function mount(): Promise<QueryClient> {
   await act(async () => {
     root!.render(
       <QueryClientProvider client={client}>
-        <ControlPlaneProvider><div /></ControlPlaneProvider>
+        <ControlPlaneProvider><Writer /></ControlPlaneProvider>
       </QueryClientProvider>,
     );
   });
@@ -314,5 +321,78 @@ describe('Open lists and the workspaces a hint names', () => {
     await act(async () => document.dispatchEvent(new Event('visibilitychange')));
     await advance(1_000);
     expect(readsOf(MINE)).toHaveLength(1);
+  });
+});
+
+describe('folders open in place on a workspace list', () => {
+  const FOLDERS = ['F1', 'F2', 'F3'];
+  const listingReads = (folderId: string | null): number => h.asked.filter((path) =>
+    path.startsWith('/sessions/listing?') && new URLSearchParams(path.split('?')[1]).get('folderId') === folderId).length;
+  const listing = async (client: QueryClient, folderId: string | null): Promise<void> => {
+    const observer = new InfiniteQueryObserver(client, {
+      ...sessionListingQuery({ runnerId: 'R', workspaceId: MINE, view: 'open', folderId }), refetchInterval: streamPoll(),
+    });
+    observers.push(observer.subscribe(() => {}));
+    await advance(0);
+  };
+  const openList = async (folders: string[], own = true): Promise<void> => {
+    h.answer = (path) => (path.startsWith('/sessions/listing?') ? { entries: [], next: null } : []);
+    const client = await mount();
+    if (own) await listing(client, null);
+    for (const folder of folders) await listing(client, folder);
+    await openHinted();
+    await advance(10_000);
+    h.asked = [];
+  };
+
+  it('reads the list on every hint, and each open folder at most once every 10 s', async () => {
+    await openList(FOLDERS);
+    for (let i = 0; i < 30; i += 1) {
+      await hint({ version: next(), scopes: [uuidToBase62(MINE)] });
+      await advance(1_000);
+    }
+    expect(listingReads(null)).toBeGreaterThanOrEqual(29);
+    for (const folder of FOLDERS) {
+      expect(listingReads(folder)).toBeGreaterThanOrEqual(3);
+      expect(listingReads(folder)).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it('reads an open folder with the list when it was not read lately, and the last change once the 10 s are over', async () => {
+    await openList(['F1']);
+    await hint({ version: next(), scopes: [uuidToBase62(MINE)] });
+    await advance(1_000);
+    expect(listingReads('F1')).toBe(1);
+    await hint({ version: next(), scopes: [uuidToBase62(MINE)] });
+    await advance(5_000);
+    expect(listingReads('F1')).toBe(1);
+    await advance(5_000);
+    expect(listingReads('F1')).toBe(2);
+  });
+
+  it("reads every open folder at once for this tab's own write", async () => {
+    await openList(FOLDERS);
+    await hint({ version: next(), scopes: [uuidToBase62(MINE)] });
+    await advance(1_000);
+    h.asked = [];
+    await act(async () => wrote());
+    await advance(1_000);
+    for (const folder of [null, ...FOLDERS]) expect(listingReads(folder)).toBe(1);
+  });
+
+  it('reads no open folder for a hint naming another workspace', async () => {
+    await openList(FOLDERS);
+    await hint({ version: next(), scopes: [uuidToBase62(OTHER)] });
+    await advance(11_000);
+    for (const folder of [null, ...FOLDERS]) expect(listingReads(folder)).toBe(0);
+  });
+
+  it("reads a folder's own page on every hint", async () => {
+    await openList(['F1'], false);
+    for (let i = 0; i < 5; i += 1) {
+      await hint({ version: next(), scopes: [uuidToBase62(MINE)] });
+      await advance(1_000);
+    }
+    expect(listingReads('F1')).toBe(5);
   });
 });

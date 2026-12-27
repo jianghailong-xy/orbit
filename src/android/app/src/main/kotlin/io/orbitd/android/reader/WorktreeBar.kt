@@ -1,5 +1,8 @@
 package io.orbitd.android.reader
 
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.foundation.text.KeyboardOptions
+import io.orbitd.android.projects.RunSettings
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -326,9 +329,9 @@ private fun CommitControl(model: WorktreeModel, state: WorktreeState, d: JsonObj
 private fun MergeControl(model: WorktreeModel, state: WorktreeState, d: JsonObject, branch: String, recovery: MergeRecovery?) {
     val status = d.string("mergeStatus")
     val targets = d.strings("mergeTargets")
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    // It may name a branch that doesn't exist yet.
+    var picked by rememberSaveable(d.string("id")) { mutableStateOf<String?>(null) }
     val defaultTarget = WorktreeBarLogic.mergeTarget(d)
-    val picked = selected?.takeIf { it in targets }
     val worktreeBranch = d.string("worktreeBranch")
     val warning = LocalOrbitColors.current.needsYou
     val error = MaterialTheme.colorScheme.error
@@ -375,20 +378,19 @@ private fun MergeControl(model: WorktreeModel, state: WorktreeState, d: JsonObje
         }
         status == "error" -> {
             val target = picked ?: d.string("mergeTarget") ?: defaultTarget
-            MergeSplit(l10n.t(Sessions.consoleRetryMergeTo, mapOf("target" to (target ?: "main"))), error, state.busy, targets, target, { model.merge(target) }) { selected = it }
+            MergeSplit(l10n.t(Sessions.consoleRetryMergeTo, mapOf("target" to (target ?: "main"))), error, state.busy, targets, target, { model.merge(target) }) { picked = it }
         }
         else -> {
             val target = picked ?: defaultTarget
-            MergeSplit(l10n.t(Sessions.projectMergeTo, mapOf("branch" to (target ?: "main"))), MaterialTheme.colorScheme.primary, state.busy, targets, target, { model.merge(target) }) { selected = it }
+            MergeSplit(l10n.t(Sessions.projectMergeTo, mapOf("branch" to (target ?: "main"))), MaterialTheme.colorScheme.primary, state.busy, targets, target, { model.merge(target) }) { picked = it }
         }
     }
 }
 
-/** The merge button and its target caret as one capsule; past eight branches the caret opens a searchable list. */
+/** The merge button and its target caret as one capsule; the caret opens the Merge into picker. */
 @Composable
 private fun MergeSplit(title: String, tint: Color, busy: Boolean, targets: List<String>, current: String?, merge: () -> Unit, pick: (String) -> Unit) {
     val c = if (busy) MaterialTheme.colorScheme.onSurfaceVariant else tint
-    var menu by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf(false) }
     val choose = LocalOrbitL10n.current.t(Sessions.consoleMergeChooseBranch)
     Row(Modifier.clip(CircleShape).background(c.copy(alpha = if (busy) 0.08f else 0.14f)).border(1.dp, c.copy(alpha = 0.3f), CircleShape),
@@ -398,40 +400,42 @@ private fun MergeSplit(title: String, tint: Color, busy: Boolean, targets: List<
             color = c, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
         if (targets.isNotEmpty()) {
             Box(Modifier.width(1.dp).height(18.dp).background(c.copy(alpha = 0.3f)))
-            Box {
-                Text("⌄", Modifier.clickable(onClickLabel = choose) { if (targets.size > 8) search = true else menu = true }
-                    .semantics { contentDescription = choose }.padding(horizontal = 8.dp, vertical = 4.dp),
-                    color = c, fontWeight = FontWeight.SemiBold)
-                OrbitDropdownMenu(menu, { menu = false }) {
-                    targets.forEach { b -> DropdownMenuItem(text = { Text(b) }, leadingIcon = { Text(if (b == current) "✓" else " ") },
-                        onClick = { menu = false; pick(b) }) }
-                }
-            }
+            Text("⌄", Modifier.clickable(onClickLabel = choose) { search = true }
+                .semantics { contentDescription = choose }.padding(horizontal = 8.dp, vertical = 4.dp),
+                color = c, fontWeight = FontWeight.SemiBold)
         }
     }
     if (search) MergeTargetPicker(targets, current, { search = false }) { search = false; pick(it) }
 }
 
-/** A searchable list of branches to merge into, for a repository with many (web's merge-target search). */
+/** A searchable list of branches to merge into; a typed name it does not hold is offered as itself, as MainBranchPicker does
+ * (docs/mocks/project-main-branch/02-ios.png). */
 @Composable
 private fun MergeTargetPicker(targets: List<String>, current: String?, close: () -> Unit, pick: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val l10n = LocalOrbitL10n.current
     val filtered = query.trim().lowercase().let { q -> if (q.isEmpty()) targets else targets.filter { it.lowercase().contains(q) } }
+    val typed = WorktreeBarLogic.typedTarget(query, targets)
     Dialog(close) { Surface(shape = RoundedCornerShape(16.dp)) { Column(Modifier.padding(16.dp).heightIn(max = 520.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(l10n.t(Projects.worktreeMergeIntoTitle), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = close) { Text(l10n.t(Common.cancel)) }
         }
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(l10n.t(Projects.worktreeSearchBranches)) }, singleLine = true)
-        if (filtered.isEmpty()) Text(l10n.t(Projects.worktreeNoResultsFor, mapOf("query" to query)), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        LazyColumn { items(filtered, key = { it }) { b ->
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text(l10n.t(Projects.startRunTypeABranch)) }, singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
+        if (filtered.isEmpty() && typed == null) Text(l10n.t(Projects.worktreeNoResultsFor, mapOf("query" to query)), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LazyColumn(Modifier.weight(1f, fill = false)) { items(filtered, key = { it }) { b ->
             Row(Modifier.fillMaxWidth().clickable { pick(b) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(branchLabel(b, MaterialTheme.colorScheme.onSurfaceVariant), Modifier.weight(1f), fontFamily = FontFamily.Monospace,
                     maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 if (b == current) Text("✓", color = MaterialTheme.colorScheme.primary)
             }
         } }
+        if (typed != null) {
+            Text(RunSettings.useBranch(typed, l10n), Modifier.fillMaxWidth().clickable { pick(typed) }.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text(l10n.t(Sessions.consoleMergeTypedNote), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     } } }
 }
 

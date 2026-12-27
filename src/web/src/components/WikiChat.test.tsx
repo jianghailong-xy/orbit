@@ -862,7 +862,7 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
     const box = composer()!;
     // The attachment row: the page, the selection, then the file staged beside them — each a chip with its cross.
     const row = [...box.querySelector('.composer-attachments')!.children];
-    expect(row.map((chip) => chip.getAttribute('data-kind') ?? chip.className)).toEqual(['page', 'quote', 'composer-pill composer-file']);
+    expect(row.map((chip) => chip.getAttribute('data-kind') ?? chip.className)).toEqual(['page', 'quote', 'composer-pill composer-file is-card']);
     expect(row.map((chip) => chip.querySelector('button')?.getAttribute('aria-label'))).toEqual([
       'Remove 3.1 §1', `Remove ${DOC.sections[0]!.blocks[0]!.sentences[0]!.text}`, 'Remove file',
     ]);
@@ -959,7 +959,7 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
       const staged = [...composer()!.querySelectorAll('.composer-attachments > :not(.wk-chat-chip)')];
       expect(staged.map((chip) => [chip.className, chip.querySelector('button')?.getAttribute('aria-label')])).toEqual([
         ['composer-pill composer-attach', 'Remove image'],
-        ['composer-pill composer-file', 'Remove file'],
+        ['composer-pill composer-file is-card', 'Remove file'],
       ]);
       await type('The timeline and the runner log from the night it went offline.');
       await press(byLabel('Send'));

@@ -31,6 +31,25 @@ final class WorkspaceActivityLogicTests: XCTestCase {
         XCTAssertEqual(ids, ["running", "self-driven"])
     }
 
+    /// A landing is no session: the workspace its project's coordinator runs in runs with it, while the
+    /// project's landing line says it is at work.
+    func testLandingWorkspaceKeysAreTheLandingProjectsCoordinators() throws {
+        func keys(_ state: String, workspace: String?) throws -> Set<String> {
+            let at = ISO8601DateFormatter().string(from: Date())
+            let job = ProjectIntegrationInFlight(state: state, startedAt: at, kind: "LANDING_STEP_SHELL",
+                                                 phase: "FETCH", heartbeatAt: at, liveness: "LIVE")
+            let project = ProjectSummary(id: "p1", title: "Project one",
+                                         integration: ProjectListIntegration(line: .projectBranch, ref: "project/one",
+                                                                             activeJobCount: 1, inFlight: job),
+                                         coordinatorWorkspaceId: workspace)
+            let read = try JSONDecoder().decode(ProjectSummary.self, from: JSONEncoder().encode(project))
+            return WorkspaceActivityLogic.landingWorkspaceKeys([read])
+        }
+        XCTAssertEqual(try keys("RUNNING", workspace: "w1"), [PublicID.storageKey("w1")])
+        XCTAssertEqual(try keys("QUEUED", workspace: "w1"), [])
+        XCTAssertEqual(try keys("RUNNING", workspace: nil), [])
+    }
+
     /// The waiting clock counts only what a full runner holds (board queue-on-folder-and-workspace): not plain
     /// Queued, not a full run or batch.
     func testCapacityHeldByWorkspaceCountsOnlyAFullRunnersHolds() {

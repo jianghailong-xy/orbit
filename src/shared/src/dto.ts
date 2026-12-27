@@ -1066,6 +1066,9 @@ export interface RunnerHeartbeatRequest {
    *  ROOT_REFUSED_PERMISSION_MODES). Absent on older runners, which are left unrestricted —
    *  an unknown must not withdraw a mode that works. */
   runsAsRoot?: boolean;
+  /** For each tool the runner looked for, whether its login shell has it (`xcode` and `android-home` are not programs).
+   *  Kept as `tool:<name>` and `no-tool:<name>` in Runner.capabilities. Absent on older runners, which have said neither. */
+  hostTools?: Record<string, boolean>;
   /** Root directory this machine clones repositories into: a clone of `<owner>/<repo>` lands at
    *  `<reposRoot>/<owner>-<repo>`. Absent on older runners, which leaves the stored value NULL —
    *  and a machine with no reported root is not offered as a clone target at all, rather than
@@ -3303,6 +3306,9 @@ export interface MergeCommand {
    *  (the original behavior). Set when the user picked a non-default target from the
    *  status bar's branch dropdown. */
   targetBranch?: string;
+  /** The owner asked for a `targetBranch` the runner has not reported: when origin has no such
+   *  branch either, the runner creates it from main (else master) instead of refusing. */
+  createTarget?: true;
   /** The commit the session's branch forked from (`session.baseSha`), so the runner replays
    *  only the session's own commits onto the target instead of everything the branch carries
    *  ahead of it. The runner keeps this in a local ref while the checkout is alive, but drops
@@ -4225,6 +4231,10 @@ export interface ClaimedSession {
   /** Highest RunEvent.seq already persisted, so a respawned runner continues the
    *  monotonic counter instead of colliding (events use skipDuplicates). */
   maxSeq: number;
+  /** A Claude session whose newest messages were stored by another runner: it was moved to this one, perhaps back to
+   *  it, and a transcript still here from an earlier stay lacks those turns. The runner rebuilds the conversation from
+   *  Orbit's record instead of resuming that file. Absent otherwise. */
+  ranElsewhere?: boolean;
   /** True when reviving an ended session: claude's session already exists, so the
    *  runner must --resume (not --session-id) even on its first spawn. */
   resume?: boolean;
@@ -4784,6 +4794,8 @@ export interface ReclaimSession {
   leaseOwner?: string;
   /** Highest persisted RunEvent.seq, so the runner continues the seq counter. */
   maxSeq: number;
+  /** Cf. ClaimedSession.ranElsewhere. */
+  ranElsewhere?: boolean;
   /** Non-null only while a transcript import is unfinished, cf. ClaimedSession.importSourceCwd. */
   importSourceCwd?: string;
   /** Cf. ClaimedSession.seedFromRecord: a runner that restarted before the engine took the handoff seeds again. */
@@ -6111,6 +6123,8 @@ export interface AccountSandboxPage {
   nextCursor: string | null;
   /** Total sandboxes the account has had on this deployment (all states). */
   total: number;
+  /** The type a read with `?kind=` was narrowed to; absent without one, and from an older apiserver, which ignores it. */
+  kind?: SandboxKind;
 }
 
 /** What a line of a sandbox's history says happened (§9). */
@@ -6153,15 +6167,37 @@ export interface SandboxCoreHours {
  * account's total, each sandbox's share, and that month's UTC days with any usage. `sandboxes` is each sandbox's total
  * over all its runs; top-level `days` duplicates the current month's UTC days for backwards compatibility.
  */
+export interface ServiceCoreHours {
+  serviceId: string;
+  coreHours: number;
+}
+
 export interface SandboxUsageView {
   asOf: string;
-  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; days?: SandboxDayUsage[] }>;
+  months: Array<{
+    month: string;
+    coreHours: number;
+    sandboxes: SandboxCoreHours[];
+    services?: ServiceCoreHours[];
+    days?: SandboxDayUsage[];
+  }>;
   sandboxes: SandboxCoreHours[];
+  services?: ServiceCoreHours[];
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
   /** The types of sandbox this server has turned on; absent from an older apiserver and from the administrator's read. */
-  kinds?: Array<'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS'>;
+  kinds?: SandboxKind[];
+  /**
+   * The months again, told apart by the sandboxes' type, every type listed; absent from an older apiserver, whose
+   * account page cannot be narrowed to a type either, and from the administrator's read.
+   */
+  byKind?: Record<SandboxKind, SandboxKindMonth[]>;
 }
+
+export type SandboxKind = 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
+
+/** One type of sandbox's core-hours in a month, and that month's days with any. The current month is always there, first. */
+export type SandboxKindMonth = { month: string; coreHours: number; days: SandboxDayUsage[] };
 
 /**
  * Admin → Users' Sandbox column (`GET /admin/sandboxes/usage`): each account's core-hours in the current UTC month
@@ -6179,6 +6215,7 @@ export interface SandboxDayUsage {
   day: string;
   coreHours: number;
   sandboxes: number;
+  services?: number;
 }
 
 /** A deployment that never set "Largest sandbox (CPU cores)" has this one, in cores. */
@@ -6211,6 +6248,37 @@ export interface AdminPublicPreviewView {
   host: string;
   port: number;
   publicUntil: string;
+  userId: string;
+  ownerEmail: string;
+}
+
+/**
+ * Admin → Services (`GET` and `PUT /api/admin/services`, docs/cloud-services-design.md §6), an administrator's only.
+ * `largestCpu` is the most CPU one service may ask for, in cores (steps of 0.25); `maxServicesPerAccount` is the
+ * per-account cap. Null on either is no limit beyond the namespace's ResourceQuota.
+ */
+export interface ServiceAdminSettings {
+  largestCpu: number | null;
+  maxServicesPerAccount: number | null;
+  memoryGiBPerCore: number;
+  diskGiBPerCore: number;
+  publicPreviews: boolean;
+}
+
+/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, or both. */
+export interface ServiceAdminChange {
+  largestCpu?: number | null;
+  maxServicesPerAccount?: number | null;
+}
+
+/** One active public hosted service route as Admin → Services lists it (`GET /admin/services/routes`). */
+export interface AdminPublicServiceRouteView {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  host: string;
+  port: number;
+  publicUntil: string | null;
   userId: string;
   ownerEmail: string;
 }
@@ -6366,11 +6434,16 @@ export interface ProjectLandingPolicySummary {
 }
 
 /**
- * Where a `SHELL` step runs instead of the runner host (§6.4.1): a fresh Linux Orbit Sandbox per
+ * Where a `SHELL` step runs instead of the runner host (§6.4.1): a fresh Orbit Sandbox per
  * attempt, seeded with the candidate commit's bare tree at `/work` (no host overlay, no installed
  * dependencies), and deleted when the step ends.
  */
 export interface ShellStepSandboxSpec {
+  /**
+   * The sandbox's system. Omitted: Linux. `macos` (the command runs in bash, the tree at /Users/orbit/work) and
+   * `windows` (PowerShell 7, C:\work) have one image and size each, and take none of the fields below.
+   */
+  kind?: ShellStepSandboxKind;
   /** A Linux image reference. Omitted: the server's default sandbox image. A custom image puts the plan before the owner. */
   image?: string;
   /** CPU cores, 0.5 to 4 in steps of 0.5; memory and disk follow (sandbox-sizes.ts). Omitted: the default size. */
@@ -6384,6 +6457,9 @@ export interface ShellStepSandboxSpec {
   tree?: ShellStepSandboxTree;
 }
 
+export type ShellStepSandboxKind = 'macos' | 'windows';
+export const SHELL_STEP_SANDBOX_KINDS: readonly ShellStepSandboxKind[] = ['macos', 'windows'];
+
 export type ShellStepSandboxTree = 'copy' | 'mount';
 export const SHELL_STEP_SANDBOX_TREES: readonly ShellStepSandboxTree[] = ['copy', 'mount'];
 
@@ -6392,6 +6468,9 @@ export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
 
 /** A runner that also serves a sandboxed `SHELL` step's tree over a mount (`tree: "mount"`) declares this. */
 export const LANDING_STEP_SANDBOX_MOUNT_CAPABILITY = 'landing-step-sandbox-mount/v1';
+
+/** A runner that also runs a sandboxed `SHELL` step on macOS and Windows (`kind`) declares this. */
+export const LANDING_STEP_SANDBOX_KINDS_CAPABILITY = 'landing-step-sandbox-kinds/v1';
 
 /**
  * A runner that can land a checked candidate on a target that moved without touching what the candidate depends on
