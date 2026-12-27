@@ -11082,7 +11082,7 @@ model DingTalkMessage {
   @@map("dingtalk_message")
 }
 
-/// A message on its way to the owner in DingTalk (docs/design/dingtalk-bot.md §6, migrations 2440 and 2450): a session's
+/// A message on its way to the owner in DingTalk (docs/design/dingtalk-bot.md §6, migrations 2440 and 2453): a session's
 /// reply, one per finished turn of a session with a dingtalk_thread, which turn-complete writes after its own transaction
 /// committed (dingtalk/dingtalk-outbox-register.ts); an alert (dingtalk/dingtalk-alerts.ts), which has a `title` and a `url`
 /// and may be about no session; or an approval's card (the same), whose `id` is the card's outTrackId, which a click on any

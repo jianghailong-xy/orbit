@@ -55,7 +55,7 @@ export function renderMessage(heading: string, text: string, url: string): { msg
 }
 
 /**
- * The outbox's worker (docs/design/dingtalk-bot.md §6, `dingtalk_outbox`, migrations 2440 and 2450), on every replica: it
+ * The outbox's worker (docs/design/dingtalk-bot.md §6, `dingtalk_outbox`, migrations 2440 and 2453), on every replica: it
  * claims due rows, a session's in order, and sends each to the owner: a reply or an alert through the send API, an
  * approval as a card. The id that comes back is what a quoted reply names (§5).
  *
