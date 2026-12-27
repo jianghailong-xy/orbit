@@ -1,0 +1,389 @@
+diff --git a/src/shared/src/i18n/generated/en.ts b/src/shared/src/i18n/generated/en.ts
+index 01a43561bf..9839b73cb0 100644
+--- a/src/shared/src/i18n/generated/en.ts
++++ b/src/shared/src/i18n/generated/en.ts
+@@ -456,6 +456,7 @@ export const messages: Messages = {
+   "settings.pageSecrets": [["text","Secrets"]],
+   "settings.pageStorage": [["text","Storage"]],
+   "settings.pageSandboxes": [["text","Sandboxes"]],
++  "settings.pageBilling": [["text","Billing"]],
+   "settings.pageServices": [["text","Services"]],
+   "settings.pageFeishu": [["text","Feishu"]],
+   "settings.pageGithub": [["text","GitHub"]],
+diff --git a/src/shared/src/i18n/generated/keys.ts b/src/shared/src/i18n/generated/keys.ts
+index 3d83662363..fd3c8f2e95 100644
+--- a/src/shared/src/i18n/generated/keys.ts
++++ b/src/shared/src/i18n/generated/keys.ts
+@@ -457,6 +457,7 @@ export interface MessageParams {
+   "settings.pageSecrets": undefined;
+   "settings.pageStorage": undefined;
+   "settings.pageSandboxes": undefined;
++  "settings.pageBilling": undefined;
+   "settings.pageServices": undefined;
+   "settings.pageFeishu": undefined;
+   "settings.pageGithub": undefined;
+diff --git a/src/shared/src/i18n/generated/zh-Hans.ts b/src/shared/src/i18n/generated/zh-Hans.ts
+index b977c97d23..7a65315366 100644
+--- a/src/shared/src/i18n/generated/zh-Hans.ts
++++ b/src/shared/src/i18n/generated/zh-Hans.ts
+@@ -456,6 +456,7 @@ export const messages: Messages = {
+   "settings.pageSecrets": [["text","密钥"]],
+   "settings.pageStorage": [["text","存储空间"]],
+   "settings.pageSandboxes": [["text","沙箱"]],
++  "settings.pageBilling": [["text","Billing"]],
+   "settings.pageServices": [["text","服务"]],
+   "settings.pageFeishu": [["text","飞书"]],
+   "settings.pageGithub": [["text","GitHub"]],
+diff --git a/src/web/src/App.tsx b/src/web/src/App.tsx
+index 8575af9599..2696941897 100644
+--- a/src/web/src/App.tsx
++++ b/src/web/src/App.tsx
+@@ -35,6 +35,7 @@ import { GeneralSettingsPage } from './pages/settings/GeneralPage';
+ import { NotificationsSettingsPage } from './pages/settings/NotificationsPage';
+ import { SandboxesSettingsPage } from './pages/settings/SandboxesPage';
+ import { ServicesSettingsPage } from './pages/settings/ServicesPage';
++import { BillingSettingsPage } from './pages/settings/BillingPage';
+ import { AppearanceSettingsPage } from './pages/settings/AppearancePage';
+ import { StorageSettingsPage } from './pages/drive/StoragePage';
+ import { ModelRoutingPage } from './pages/settings/ModelRoutingPage';
+@@ -441,6 +442,7 @@ export function App() {
+             {/* The account's Orbit Cloud sandboxes (docs/sandbox-design.md §9): not found on a server without them. */}
+             <Route path="sandboxes" element={<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>} />
+             <Route path="services" element={<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>} />
++            <Route path="billing" element={<BillingSettingsPage />} />
+             <Route path="profile" element={<ProfilePage />} />
+             {/* Old account-settings link, now Profile. Keep the redirect so existing
+                 bookmarks/deep links don't 404. */}
+diff --git a/src/web/src/components/settings/SettingsLayout.tsx b/src/web/src/components/settings/SettingsLayout.tsx
+index 19a845bea6..69baae62af 100644
+--- a/src/web/src/components/settings/SettingsLayout.tsx
++++ b/src/web/src/components/settings/SettingsLayout.tsx
+@@ -43,6 +43,7 @@ import {
+   SunOutlined,
+   PieChartOutlined,
+   UserOutlined,
++  WalletOutlined,
+ } from '@ant-design/icons';
+ import { managedRunnerCopy, type ManagedRunnerRow } from '@orbit/shared';
+ import { api } from '../../api';
+@@ -112,6 +113,7 @@ const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode>
+   '/settings/storage': <PieChartOutlined />,
+   '/settings/sandboxes': <CloudServerOutlined />,
+   '/settings/services': <CloudServerOutlined />,
++  '/settings/billing': <WalletOutlined />,
+ };
+ 
+ /** Integrations' rows' icons, one per connected service. */
+diff --git a/src/web/src/pages/settings/Billing.css b/src/web/src/pages/settings/Billing.css
+new file mode 100644
+index 0000000000..2da4199591
+--- /dev/null
++++ b/src/web/src/pages/settings/Billing.css
+@@ -0,0 +1,33 @@
++.billing-page .billing-alert { margin-bottom: 20px; }
++.billing-plan { font-weight: 600; margin-right: 8px; }
++.billing-block { padding: 16px 0; }
++.billing-block + .settings-row { border-top: 1px solid var(--border-subtle); }
++.billing-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
++.billing-figure { font-size: 34px; font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; color: var(--text-1); font-variant-numeric: tabular-nums; }
++.billing-used { font-size: 14px; color: var(--text-2); }
++.billing-used b { font-size: 22px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
++.billing-bar { display: flex; gap: 2px; height: 8px; margin: 14px 0 8px; border-radius: 4px; background: var(--fill-muted); overflow: hidden; }
++.billing-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: 13px; color: var(--text-2); }
++.billing-legend > [class]::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--k); }
++.billing-kept { background: var(--text-3); } .k-kept { --k: var(--text-3); }
++.billing-free, .billing-included { background: var(--brand); } .k-free, .k-included { --k: var(--brand); }
++.billing-extra { background: var(--warning-solid); } .k-extra { --k: var(--warning-solid); }
++.billing-note { margin: 12px 0 0; font-size: 13px; color: var(--text-2); }
++.billing-period { font-size: 13px; color: var(--text-2); }
++.billing-entry { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; font-size: 14px; color: var(--text-1); }
++.billing-entry + .billing-entry { border-top: 1px solid var(--border-subtle); }
++.billing-day { font-size: 13px; color: var(--text-2); }
++.billing-what small { display: block; font-size: 12.5px; color: var(--text-2); }
++.billing-amount { text-align: right; font-variant-numeric: tabular-nums; }
++.billing-amount[data-in] { color: var(--success); }
++.billing-amounts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
++.billing-ways { display: grid; gap: 10px; }
++.billing-choice { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); font: inherit; text-align: left; color: var(--text-1); cursor: pointer; }
++.billing-choice b { display: block; font-weight: 600; }
++.billing-amounts .billing-choice b { font-size: 20px; }
++.billing-choice span { display: block; margin-top: 2px; font-size: 12.5px; color: var(--text-2); }
++.billing-choice[aria-checked='true'] { border-color: var(--brand); background: var(--brand-tint); }
++.billing-dialog-text { margin: 12px 0 0; font-size: 13px; color: var(--text-2); }
++@media (max-width: 759.98px) {
++  .billing-page .orbit-alert { flex-wrap: wrap; }
++}
+diff --git a/src/web/src/pages/settings/BillingPage.tsx b/src/web/src/pages/settings/BillingPage.tsx
+new file mode 100644
+index 0000000000..a88f869552
+--- /dev/null
++++ b/src/web/src/pages/settings/BillingPage.tsx
+@@ -0,0 +1,227 @@
++// Throwaway prototype for docs/mocks/account-billing. Sample data only: ?s= picks the state.
++import { useState } from 'react';
++import { useSearchParams } from 'react-router-dom';
++import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
++import { AppLink } from '../../components/AppLink';
++import { Alert } from '../../components/ui/Alert';
++import { Badge } from '../../components/ui/Badge';
++import { Button } from '../../components/ui/Button';
++import { Dialog } from '../../components/ui/Dialog';
++import { Switch } from '../../components/ui/Switch';
++import './Billing.css';
++
++type Entry = [day: string, what: string, detail: string, amount: string, action?: string];
++interface State {
++  alert?: { type: 'error' | 'warning'; title: string; text: string };
++  plan: string; planLine: string; planAction?: string;
++  balance?: { figure: string; total: number; kept?: [number, string]; free: string; keep?: boolean };
++  cap?: string;
++  period?: string; used: number; included: number; extra?: string; includedLine: string; note?: string;
++  entries?: Entry[];
++  member?: boolean;
++}
++
++const START: Entry[] = [
++  ['Jan 14', 'Pro, Jan 14 to Feb 14', 'Paid from the balance', '−¥99.00'],
++  ['Jan 14', 'Added money', 'Alipay', '+¥99.00', 'Receipt'],
++];
++const YUAN = { plan: 'Pro', planLine: '¥99 a month. Renews on Feb 14 from your balance.', planAction: 'Change plan', period: 'Jan 14 to Feb 14', included: 100, includedLine: '100 included in Pro' };
++
++const STATES: Record<string, State> = {
++  main: {
++    ...YUAN,
++    balance: { figure: '¥174.00', total: 174, kept: [99, '¥99.00 kept for Pro on Feb 14'], free: '¥75.00 for extra usage, about 375 core-hours', keep: true },
++    used: 130, extra: '30 extra at ¥0.20 each: ¥6.00',
++    entries: [
++      ['Jan 26', 'Extra usage', '18 core-hours', '−¥3.60'],
++      ['Jan 25', 'Extra usage', '12 core-hours', '−¥2.40'],
++      ['Jan 20', 'Added money', 'WeChat Pay', '+¥180.00', 'Receipt'],
++      ...START,
++    ],
++  },
++  card: {
++    plan: 'Pro', planLine: '$15 a month. Renews on Feb 14 on Visa ending 4242.', planAction: 'Change plan',
++    balance: { figure: '$8.80', total: 8.8, free: 'All of it is for extra usage, about 220 core-hours' },
++    cap: '$5.00 a period. $1.20 used.',
++    period: 'Jan 14 to Feb 14', used: 130, included: 100, includedLine: '100 included in Pro', extra: '30 extra at $0.04 each: $1.20',
++    entries: [
++      ['Jan 26', 'Extra usage', '30 core-hours', '−$1.20'],
++      ['Jan 20', 'Added money', 'Visa ending 4242', '+$10.00', 'Receipt'],
++      ['Jan 14', 'Pro, Jan 14 to Feb 14', 'Visa ending 4242, not from the balance', '$15.00', 'Receipt'],
++    ],
++  },
++  renew: {
++    ...YUAN,
++    alert: { type: 'warning', title: 'Add ¥29.00 or more to keep Pro', text: 'Pro renews on Feb 14 for ¥99.00, and you have ¥70.00.' },
++    balance: { figure: '¥70.00', total: 99, kept: [70, '¥70.00 of ¥99.00 kept for Pro on Feb 14'], free: '¥0.00 for extra usage', keep: true },
++    used: 62,
++    entries: [['Jan 20', 'Added money', 'Alipay', '+¥70.00', 'Refund'], ...START],
++  },
++  late: {
++    ...YUAN,
++    planLine: '¥99 a month. Not paid since Feb 14.',
++    alert: { type: 'error', title: 'Pro was not renewed. Add ¥29.00 or more by Feb 15, 09:20 to keep it.',
++      text: 'New sandboxes wait until then, and the running ones have stopped. After that this account goes to Free. Your balance stays.' },
++    balance: { figure: '¥70.00', total: 99, kept: [70, '¥70.00 of ¥99.00 for Pro'], free: '¥0.00 for extra usage', keep: true },
++    period: 'From Feb 14', used: 0, includedLine: '100 core-hours start when Pro is paid',
++    entries: [['Jan 20', 'Added money', 'Alipay', '+¥70.00', 'Receipt'], ...START],
++  },
++  empty: {
++    ...YUAN,
++    alert: { type: 'error', title: 'No money left for extra usage. 2 sandboxes are waiting.',
++      text: 'Add money to start them. Your included core-hours come back on Feb 14.' },
++    balance: { figure: '¥99.00', total: 99, kept: [99, '¥99.00 kept for Pro on Feb 14'], free: '¥0.00 for extra usage', keep: true },
++    used: 505, extra: '405 extra at ¥0.20 each: ¥81.00',
++    entries: [
++      ['Jan 27', 'Extra usage', '290 core-hours', '−¥58.00'],
++      ['Jan 26', 'Extra usage', '115 core-hours', '−¥23.00'],
++      ['Jan 20', 'Added money', 'WeChat Pay', '+¥180.00', 'Receipt'],
++      ...START,
++    ],
++  },
++  free: {
++    plan: 'Free', planLine: 'Cloud sandboxes and services pause when the 10 core-hours are used.', planAction: 'Start Pro for ¥1',
++    period: 'January, until Feb 1 (UTC)', used: 7.4, included: 10, includedLine: '10 included in Free',
++    note: 'Pro has 100 core-hours a month, and you can add money for more. ¥1 for the first month, then ¥99.',
++  },
++  team: {
++    plan: 'Team', planLine: '3 seats at $20: $60 a month. Renews on Feb 14 on Visa ending 4242.', planAction: 'Change seats',
++    balance: { figure: '$41.60', total: 41.6, free: 'All of it is for extra usage, about 1,040 core-hours' },
++    period: 'Jan 14 to Feb 14', used: 810, included: 600, includedLine: '600 included, shared by the team', extra: '210 extra at $0.04 each: $8.40',
++    entries: [
++      ['Jan 26', 'Extra usage', '210 core-hours', '−$8.40'],
++      ['Jan 20', 'Added money', 'Mei Chen, Visa ending 4242', '+$50.00', 'Receipt'],
++      ['Jan 14', 'Team, 3 seats, Jan 14 to Feb 14', 'Visa ending 4242, not from the balance', '$60.00', 'Receipt'],
++    ],
++  },
++  member: {
++    plan: 'Team', planLine: '3 seats, until Feb 14.', member: true,
++    period: 'Jan 14 to Feb 14', used: 810, included: 600, includedLine: '600 included, shared by the team', extra: '210 extra',
++    note: 'Owners see the balance and payments: Mei Chen, Sam Ortiz.',
++  },
++};
++
++const num = (n: number) => n.toLocaleString('en-US');
++
++function Amounts() {
++  const [at, setAt] = useState(1);
++  return (
++    <div className="billing-amounts" role="radiogroup" aria-label="Amount">
++      {[['¥70', '350 core-hours'], ['¥180', '900 core-hours'], ['¥360', '1,800 core-hours']].map(([amount, hours], i) => (
++        <button key={amount} type="button" role="radio" aria-checked={at === i} className="billing-choice" onClick={() => setAt(i)}>
++          <b>{amount}</b><span>{hours}</span>
++        </button>
++      ))}
++    </div>
++  );
++}
++
++function Ways() {
++  const [at, setAt] = useState(0);
++  return (
++    <div className="billing-ways" role="radiogroup" aria-label="How to pay">
++      {[['Pay month by month', 'Alipay, WeChat Pay or a card. Later months come from your balance, and we remind you 7 days before.'],
++        ['Renew with a card', 'The card is charged ¥99.00 every month until you cancel.']].map(([title, text], i) => (
++        <button key={title} type="button" role="radio" aria-checked={at === i} className="billing-choice" onClick={() => setAt(i)}>
++          <b>{title}</b><span>{text}</span>
++        </button>
++      ))}
++    </div>
++  );
++}
++
++export function BillingSettingsPage() {
++  const [params] = useSearchParams();
++  const s = STATES[params.get('s') ?? 'main'] ?? STATES.main;
++  const [dialog, setDialog] = useState<string | null>(params.get('d'));
++  const add = <Button variant="primary" onClick={() => setDialog('add')}>Add money</Button>;
++  const b = s.balance;
++  const span = Math.max(s.used, s.included);
++  return (
++    <div className="settings-page billing-page">
++      <SettingsHeader title="Billing" description="Your plan, cloud core-hours and balance. AI models are never billed here." />
++      {s.alert && <Alert className="billing-alert" type={s.alert.type} title={s.alert.title} description={s.alert.text} action={add} />}
++      <SettingsCard>
++        <SettingsRow
++          title={<><span className="billing-plan">{s.plan}</span>{s.alert?.title.startsWith('Pro was') && <Badge tone="error">Not renewed</Badge>}</>}
++          description={s.planLine}
++          control={s.planAction && <Button variant={s.plan === 'Free' ? 'primary' : 'default'} onClick={() => setDialog('start')}>{s.planAction}</Button>}
++        />
++      </SettingsCard>
++
++      {b && (
++        <SettingsSection title="Balance">
++          <SettingsCard>
++            <div className="billing-block">
++              <div className="billing-top">
++                <div className="billing-figure">{b.figure}</div>
++                {!s.alert && add}
++              </div>
++              {b.kept && (
++                <div className="billing-bar" aria-hidden>
++                  <span className="billing-kept" style={{ width: `${(b.kept[0] / b.total) * 100}%` }} />
++                  {b.total > b.kept[0] && b.keep && s.alert == null && <span className="billing-free" style={{ flex: 1 }} />}
++                </div>
++              )}
++              <div className="billing-legend">
++                {b.kept && <span className="k-kept">{b.kept[1]}</span>}
++                <span className={b.kept ? 'k-free' : undefined}>{b.free}</span>
++              </div>
++            </div>
++            {b.kept && (
++              <SettingsRow title="Keep money for the next renewal"
++                description="Extra usage can't spend it. Turn this off to let agents use the whole balance."
++                control={<Switch aria-label="Keep money for the next renewal" checked onCheckedChange={() => undefined} />} />
++            )}
++            <SettingsRow title="Cap on extra usage" description={s.cap ?? 'None. Extra usage stops when its money runs out.'}
++              control={<Button>{s.cap ? 'Change' : 'Set cap'}</Button>} />
++          </SettingsCard>
++        </SettingsSection>
++      )}
++
++      <SettingsSection title="Core-hours" action={<span className="billing-period">{s.period}</span>}>
++        <SettingsCard>
++          <div className="billing-block">
++            <div className="billing-used"><b>{num(s.used)}</b> {s.extra ? 'core-hours used' : `of ${num(s.included)} core-hours used`}</div>
++            <div className="billing-bar" aria-hidden>
++              <span className="billing-included" style={{ width: `${(Math.min(s.used, s.included) / span) * 100}%` }} />
++              {s.used > s.included && <span className="billing-extra" style={{ flex: 1 }} />}
++            </div>
++            <div className="billing-legend">
++              <span className="k-included">{s.includedLine}</span>
++              {s.extra && <span className="k-extra">{s.extra}</span>}
++            </div>
++            {s.note && <p className="billing-note">{s.note}</p>}
++          </div>
++          <SettingsRow title="Used by sandboxes and services" control={<AppLink to="/settings/sandboxes">See usage</AppLink>} />
++        </SettingsCard>
++      </SettingsSection>
++
++      {s.entries && (
++        <SettingsSection title="History">
++          <SettingsCard>
++            {s.entries.map(([day, what, detail, amount, action], i) => (
++              <div className="billing-entry" key={i}>
++                <span className="billing-day">{day}</span>
++                <span className="billing-what">{what}<small>{detail}{action && <> · <a href="#entry">{action}</a></>}</small></span>
++                <span className="billing-amount" data-in={amount.startsWith('+') || undefined}>{amount}</span>
++              </div>
++            ))}
++          </SettingsCard>
++        </SettingsSection>
++      )}
++
++      <Dialog open={dialog === 'add'} onClose={() => setDialog(null)} title="Add money" width={460}
++        footer={<><Button onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary">Continue to payment</Button></>}>
++        <Amounts />
++        <p className="billing-dialog-text">Pay with Alipay, WeChat Pay or a card on the next page. Any tax is added there.</p>
++        <p className="billing-dialog-text">Refund it in full within 14 days if none of it has been used.</p>
++      </Dialog>
++      <Dialog open={dialog === 'start'} onClose={() => setDialog(null)} title="Start Pro" width={460}
++        footer={<><Button onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary">Pay ¥1.00</Button></>}>
++        <Ways />
++        <p className="billing-dialog-text">¥1.00 for the first month, then ¥99.00 a month. Any tax is added on the payment page.</p>
++      </Dialog>
++    </div>
++  );
++}
+diff --git a/src/web/src/pages/settings/SandboxesPage.tsx b/src/web/src/pages/settings/SandboxesPage.tsx
+index d2752c2366..5416551c38 100644
+--- a/src/web/src/pages/settings/SandboxesPage.tsx
++++ b/src/web/src/pages/settings/SandboxesPage.tsx
+@@ -7,6 +7,7 @@ import { copyText } from '../../lib/clipboard';
+ import { AppLink } from '../../components/AppLink';
+ import { SandboxOsIcon } from '../../components/SandboxOsIcon';
+ import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../../components/settings';
++import { Alert } from '../../components/ui/Alert';
+ import { Button } from '../../components/ui/Button';
+ import { Popconfirm } from '../../components/ui/Popconfirm';
+ import { Switch } from '../../components/ui/Switch';
+@@ -253,6 +254,16 @@ export function SandboxesSettingsPage() {
+   return (
+     <div className="settings-page sandboxes-page">
+       <SettingsHeader title={t('settings.pageSandboxes')} description={t('settings.sandboxesPageDescription')} />
++      {new URLSearchParams(window.location.search).get('s') === 'low' && (
++        <Alert style={{ marginBottom: 20 }} type="warning" title="About 30 minutes of cloud time left"
++          description="When it runs out, running sandboxes stop. macOS sandboxes lose their files; Linux ones keep them."
++          action={<Button variant="primary">Add money</Button>} />
++      )}
++      {new URLSearchParams(window.location.search).get('s') === 'empty' && (
++        <Alert style={{ marginBottom: 20 }} type="error" title="No money left for extra usage. 2 sandboxes are waiting."
++          description="They start when you add money, or when your included core-hours come back on Feb 14."
++          action={<Button variant="primary">Add money</Button>} />
++      )}
+ 
+       {/* The switch, in a card of its own: whether agents may use sandboxes at all (board 05). */}
+       <SettingsCard>
+diff --git a/src/web/src/pages/settings/settingsIndex.ts b/src/web/src/pages/settings/settingsIndex.ts
+index 074df7671a..e444c06763 100644
+--- a/src/web/src/pages/settings/settingsIndex.ts
++++ b/src/web/src/pages/settings/settingsIndex.ts
+@@ -28,6 +28,7 @@ export const RESOURCE_PAGES = [
+   { path: '/settings/sandboxes', label: 'Sandboxes', labelKey: 'settings.pageSandboxes' },
+   // The account's Orbit Cloud hosted services (docs/cloud-services-design.md §6).
+   { path: '/settings/services', label: 'Services', labelKey: 'settings.pageServices' },
++  { path: '/settings/billing', label: 'Billing', labelKey: 'settings.pageBilling' },
+ ] as const;
+ 
+ /**
