@@ -4752,6 +4752,8 @@ export interface MessageParams {
   "sessions.messageOpenRequest": undefined;
   "sessions.messageHandedBack": undefined;
   "sessions.messageNeverSeen": undefined;
+  "sessions.messageFromDingTalk": undefined;
+  "sessions.messageFromDingTalkNamed": { name: string };
   "sessions.messageFromFeishu": undefined;
   "sessions.messageFromFeishuNamed": { name: string };
   "sessions.messageFromNamed": { name: string };

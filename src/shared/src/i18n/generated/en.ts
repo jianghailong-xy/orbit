@@ -4751,6 +4751,8 @@ export const messages: Messages = {
   "sessions.messageOpenRequest": [["text","Open the request ↗"]],
   "sessions.messageHandedBack": [["text","Handed back by Orbit, not typed by you"]],
   "sessions.messageNeverSeen": [["text","The session never saw the request."]],
+  "sessions.messageFromDingTalk": [["text","From DingTalk"]],
+  "sessions.messageFromDingTalkNamed": [["text","From DingTalk · "],["arg","name"]],
   "sessions.messageFromFeishu": [["text","From Feishu"]],
   "sessions.messageFromFeishuNamed": [["text","From Feishu · "],["arg","name"]],
   "sessions.messageFromNamed": [["text","From "],["arg","name"]],

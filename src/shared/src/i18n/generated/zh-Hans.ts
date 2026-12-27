@@ -4751,6 +4751,8 @@ export const messages: Messages = {
   "sessions.messageOpenRequest": [["text","打开该请求 ↗"]],
   "sessions.messageHandedBack": [["text","由 Orbit 转交，不是你输入的"]],
   "sessions.messageNeverSeen": [["text","该会话从未看到这个请求。"]],
+  "sessions.messageFromDingTalk": [["text","来自钉钉"]],
+  "sessions.messageFromDingTalkNamed": [["text","来自钉钉 · "],["arg","name"]],
   "sessions.messageFromFeishu": [["text","来自飞书"]],
   "sessions.messageFromFeishuNamed": [["text","来自飞书 · "],["arg","name"]],
   "sessions.messageFromNamed": [["text","来自 "],["arg","name"]],

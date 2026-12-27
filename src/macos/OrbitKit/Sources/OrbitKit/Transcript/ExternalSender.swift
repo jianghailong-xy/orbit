@@ -7,15 +7,16 @@ import Foundation
 // over the words in the conversation, and in front of them on the row, where "You:" would put a group
 // member's request in the owner's mouth. Somebody the owner invited to reply in the session
 // (`ORBIT_GUEST`, docs/session-guests-design.md §3) is another Orbit account, recorded the same way and
-// drawn as `From <name>` in the same two places. The web reads the same fields with `parseExternalSender`
+// drawn as `From <name>` in the same two places. A connected DingTalk group's member (`DINGTALK`,
+// docs/design/dingtalk-bot.md §5.1) is a Feishu one's twin, drawn as `From DingTalk · <name>`. The web reads the same fields with `parseExternalSender`
 // (src/web/src/lib/externalSender.ts); `ExternalSenderParityTests` holds the two ends' words together.
 
 /// Who outside Orbit sent a turn. Mirrors `@orbit/shared`'s `ExternalMessageFrom`.
 public struct ExternalMessageFrom: Sendable, Equatable, Codable {
-    /// Where the sender is: `FEISHU`, a connected Feishu group's member, or `ORBIT_GUEST`, an Orbit
+    /// Where the sender is: `FEISHU` or `DINGTALK`, a connected group's member there, or `ORBIT_GUEST`, an Orbit
     /// account the owner invited to reply in this session.
     public let source: String
-    /// The sender's name when the turn was written: as Feishu gave it (nil when Feishu would not say),
+    /// The sender's name when the turn was written: as Feishu or DingTalk gave it (nil when it did not),
     /// or the guest's Orbit account name, which a guest always has.
     public let name: String?
 
@@ -42,6 +43,7 @@ public struct ExternalMessageFrom: Sendable, Equatable, Codable {
 /// What the sender line says, in the web's own words (`lib/externalSender.ts`).
 public enum ExternalSender {
     public static let feishuSource = "FEISHU"
+    public static let dingtalkSource = "DINGTALK"
     public static let guestSource = "ORBIT_GUEST"
     /// `EXTERNAL_SENDER_FROM_FEISHU`.
     public static let fromFeishu = OrbitL10n(.en).t(OrbitL10n.Sessions.messageFromFeishu)
@@ -66,6 +68,7 @@ public enum ExternalSender {
     static func known(source: String, name: String?) -> ExternalMessageFrom? {
         switch source {
         case feishuSource: return ExternalMessageFrom(source: feishuSource, name: name)
+        case dingtalkSource: return ExternalMessageFrom(source: dingtalkSource, name: name)
         case guestSource: return name.map { ExternalMessageFrom(source: guestSource, name: $0) }
         case readerSource: return ExternalMessageFrom(source: readerSource, name: nil)
         default: return nil
@@ -73,12 +76,16 @@ public enum ExternalSender {
     }
 
     /// `From <name>` for a guest; `From Feishu · <name>`, or `From Feishu` when Feishu would not say
-    /// the name (web `externalSenderLabel`).
+    /// the name; DingTalk's likewise (web `externalSenderLabel`).
     public static func label(_ from: ExternalMessageFrom) -> String { label(from, l10n: OrbitL10n(.en)) }
 
     /// The same line in one UI language.
     public static func label(_ from: ExternalMessageFrom, l10n: OrbitL10n) -> String {
         if from.source == readerSource { return l10n.t(OrbitL10n.Sessions.lineYou) }
+        if from.source == dingtalkSource {
+            guard let name = from.name else { return l10n.t(OrbitL10n.Sessions.messageFromDingTalk) }
+            return l10n.t(OrbitL10n.Sessions.messageFromDingTalkNamed, ["name": .text(name)])
+        }
         guard let name = from.name else { return l10n.t(OrbitL10n.Sessions.messageFromFeishu) }
         return l10n.t(from.source == guestSource ? OrbitL10n.Sessions.messageFromNamed : OrbitL10n.Sessions.messageFromFeishuNamed,
                       ["name": .text(name)])
