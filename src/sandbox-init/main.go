@@ -3,6 +3,7 @@
 //
 //	init copy-self --to PATH                   copy this binary to PATH (the unpack Pod's init container)
 //	init unpack --to DIR                       copy this container's / onto the PVC (the unpack Pod)
+//	init unpack-release --root ROOT ...         copy this container's / into a hosted service's volume (service_volume.go)
 //	init serve --probe HOST:PORT [--probe ...]  PID 1 of the run Pod: mounts, egress proof, commands, stop
 //	init canary                                the readiness canary (canary.go): its targets and resolvers from the env
 //	init ctl run|attach|kill|status|tar-in|tar-out|df|expose|unexpose ...
@@ -28,6 +29,7 @@ var usage = `usage:
   init copy-self --to PATH
   init unpack --to DIR
   init serve --probe HOST:PORT [--probe HOST:PORT]... [--reprobe-every DURATION] [--unattached-kill DURATION]
+             [--root ROOT] [--folder NAME=PATH]...
   init canary
 ` + ctlUsage[len("usage:\n"):]
 
@@ -48,8 +50,10 @@ func main() {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 		<-ctx.Done()
 		stop()
-	case "service-export", "service-import", "service-extract":
-		os.Exit(serviceCopyMain(os.Args[1]))
+	case "service-export", "import-release", "service-extract":
+		os.Exit(serviceCopyMain(os.Args[1], args))
+	case "unpack-release":
+		os.Exit(unpackReleaseMain(args))
 	case "serve":
 		os.Exit(serveMain(args))
 	case "canary":
