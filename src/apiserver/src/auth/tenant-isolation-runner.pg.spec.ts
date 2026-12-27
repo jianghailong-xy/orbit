@@ -996,7 +996,8 @@ test('tenant isolation: past the runner gate and through the share links, anothe
       const { reply, written } = await sent(holderM, as, route, request(h));
       const control = await sent(holderM, as, route, request(nobody() as RunnerPrivateSet));
       // A claim it does not hold and a session the platform drives are 409. A worktree whose session the team still has is not one to remove.
-      const kept = route === 'POST /runner/sessions/worktrees-removable' && answerOf(reply) === '201 {"removable":[],"resumable":[]}';
+      const kept = route === 'POST /runner/sessions/worktrees-removable' && reply.status === 201
+        && ['removable', 'resumable', 'ended'].every((list) => Array.isArray(reply.json?.[list]) && reply.json[list].length === 0);
       if (!refused(reply) && reply.status !== 409 && !kept) assert.equal(answerOf(reply), answerOf(control.reply));
       assert.deepEqual({ tells: tells(reply), writtenOfH: namingH(written) }, { tells: false, writtenOfH: [] });
     });
