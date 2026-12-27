@@ -14,7 +14,7 @@
  *   (8) a quote continues the quoted message's session, known by its id alone; any other quote reaches nothing;
  *   (9) an answer goes to the chat that asked;
  *   (10) a group the bot is gone from is switched off by the send that finds out, and only `connect` brings it back;
- *   (11) a message handled twice does everything once;
+ *   (11) a message handled twice does everything once, and one whose answer a ban holds back does not hold up the group;
  *   (12) nothing reaches another account's group, and no log line has a ticket or a message's words.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-group.pg.spec.ts
@@ -32,6 +32,7 @@ import { dingtalkSessionId } from './dingtalk-direct.service';
 import { DINGTALK_GROUP_REPLIES as SAYS, DingTalkGroupService } from './dingtalk-group.service';
 import { renderGroupMessage } from './dingtalk-outbox';
 import { SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH } from './dingtalk-protocol';
+import { FAKE_BANS } from './test-support/fake-dingtalk';
 import { directChat, until, type ChatAccount, type MessageOptions } from './test-support/direct-chat';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -418,7 +419,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await allIdle();
   });
 
-  await t.test('(11) a message handled twice does everything once', async () => {
+  await t.test('(11) a message handled twice does everything once, and one a ban holds back does not hold up the group', async () => {
     const row = await mention(alice, 'Once only', BOB);
     const state = async () => [...(await counts()), await db.activity.count(), fake.answersIn(GROUP).length, chat.sentToGroup(GROUP).length];
     const key = await answers(row.sessionId!, 'Done once.');
@@ -435,6 +436,23 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     // The owner cannot be reached: the group is told, and the same message is not a second link.
     fake.nextSends.push({ status: 400, body: JSON.stringify({ code: 'refused', message: 'no' }) });
     assert.equal((await mention(alice, 'connect', { chat: `${GROUP}-2` })).answer, SAYS.connectFailed);
+    await allIdle();
+
+    // A ban meets the group's answer once the link is out: it is said after the ban, with no second link, and the group goes on.
+    const links = chat.sent().length;
+    fake.nextWebhooks.push(FAKE_BANS['1111']);
+    const askedAgain = await chat.push(alice, 'connect', { group: true, chat: GROUP, over: { conversationTitle: 'Release train' } });
+    const held = await until('the answer held back', async () => {
+      const row = await chat.event(alice, askedAgain);
+      return row?.answerState === 'FAILED' && row.error ? row : null;
+    });
+    const later = await mention(alice, 'Do not wait for the ban');
+    assert.equal(later.decision, 'START');
+    assert.ok(later.processedAt! < held.leaseUntil!, 'the later message was not held up');
+    const said = await chat.processed(alice, askedAgain);
+    assert.deepEqual([said.answer, said.answerState, said.attempts], [SAYS.connectSent, 'SENT', 2]);
+    assert.ok(said.processedAt! >= held.leaseUntil!);
+    assert.equal(chat.sent().length, links + 1);
     await allIdle();
   });
 
