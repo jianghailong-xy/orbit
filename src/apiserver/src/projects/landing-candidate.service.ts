@@ -1492,7 +1492,16 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       };
     }, loggedRetry(this.logger, 'landingCandidate.onShellStepCompleted'));
 
-    if (!committed) return { stepId: null, candidateId: null, stepStatus: null };
+    if (!committed) {
+      // The candidate ended before this job did (a sibling step failed it, or it was superseded). Nothing is recorded,
+      // but this job's sandbox still goes (§6.4.1): one left QUEUED would start later and idle for nobody.
+      const late = await this.prisma.projectLandingPlanStep.findFirst({
+        where: { integrationJobId: input.integrationJobId, ownerId: input.ownerId },
+        select: { id: true },
+      });
+      if (late) await this.verifiers.deleteShellStepSandboxes(input.ownerId, late.id);
+      return { stepId: null, candidateId: null, stepStatus: null };
+    }
     // §6.4.1: a sandboxed step's sandbox goes with its result, deleted rather than stopped (a no-op for a host step).
     await this.verifiers.deleteShellStepSandboxes(input.ownerId, committed.stepId);
     if (!committed.alreadySettled && committed.stepStatus !== 'CANCELLED') {
