@@ -276,18 +276,20 @@ A team can have several owners. Warnings go to all of them, and every action rec
 
 ### 6.6 What people see
 
-Settings → Billing, on the web first. The design board is `docs/mocks/account-billing/01-board.html`; it waits for the
-owner's review.
+Settings → Billing, on the web first, as the last page under Resources. The design board is
+`docs/mocks/account-billing/01-board.html`.
 
 - **This period:** "62 of 100 core-hours used. Jan 14 to Feb 14."
 - **Extra usage:** "$1.20 extra (30 core-hours)", with the cap when there is one.
-- **Balance:** "$8.80 available", with **Add money**.
+- **Balance:** the whole balance as the large figure, less usage not charged yet, with **Add money**. Below it, what is
+  kept for the renewal and what extra usage may spend: "¥99.00 kept for Pro on Feb 14", "¥75.00 for extra usage, about
+  375 core-hours".
 - **Plan paid from the balance:** "Pro renews on Feb 14 for ¥99.00. You have ¥90.00: add ¥9.00 to keep it."
-  Money kept for the renewal is shown apart from what extra usage may spend.
 - **History:** top-ups, daily charges, plan payments and refunds, each with its date and amount.
 
 The Sandboxes page keeps its charts in the reader's time zone, but its allowance figure comes from the billing period,
-so it always matches Billing.
+so it always matches Billing. It warns when 30 minutes or less are left and when nothing is left (§5). The balance is
+shown nowhere else outside Billing.
 
 ### 6.7 Paying for a plan
 
@@ -475,6 +477,8 @@ consumer law were not.
 - At once, Free may run 2 cores in all and Pro 32 (was Q6, §5).
 - At the limit, what is running stops after a warning (was Q7, §5). Letting it finish could cost up to $10.24 for 32
   cores over 8 hours.
+- Billing is under Resources in Settings, its large figure is the whole balance, and outside it only the warning on
+  Sandboxes appears (§6.6).
 
 **Open:**
 
