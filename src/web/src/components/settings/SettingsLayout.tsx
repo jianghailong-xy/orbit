@@ -26,7 +26,6 @@ import {
   BlockOutlined,
   BookOutlined,
   DeleteOutlined,
-  DeploymentUnitOutlined,
   CloudOutlined,
   CodeOutlined,
   DatabaseOutlined,
@@ -88,6 +87,7 @@ import {
   RESOURCE_PAGES,
 } from '../../pages/settings/settingsIndex';
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
+import { CloudAppIcon } from '../CloudAppIcon';
 import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
@@ -112,7 +112,7 @@ const PERSONAL_ICONS: Record<(typeof PERSONAL_PAGES)[number]['path'], ReactNode>
 const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode> = {
   '/settings/storage': <PieChartOutlined />,
   '/settings/sandboxes': <CloudServerOutlined />,
-  '/settings/services': <DeploymentUnitOutlined />,
+  '/settings/services': <CloudAppIcon />,
 };
 
 /** Integrations' rows' icons, one per connected service. */
