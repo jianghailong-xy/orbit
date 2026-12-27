@@ -86,7 +86,7 @@ test('DingTalk: replies reach the owner at most once, and nothing waits on DingT
     assert.equal((await db.dingTalkOutbox.findUniqueOrThrow({ where: { id: refused.id } })).status, 'SENDING', 'acknowledged while the send still hung');
 
     const unknown = await settled(refused.id, 'UNKNOWN');
-    assert.match(unknown.lastError ?? '', /no answer within 10s/);
+    assert.match(unknown.lastError ?? '', /no answer within 15s/);
     await until('the other session’s reply', () => sentWith('Said while DingTalk hangs.') === 1);
     await sleep(500);
     assert.equal(sentWith('Refused at first.'), 2, 'not sent a third time');
@@ -236,7 +236,7 @@ test('DingTalk: replies reach the owner at most once, and nothing waits on DingT
     fake.nextWebhooks.push(null);
     const lost = await dm(bob, 'what now?', { quote: null });
     assert.deepEqual([lost.answerState, lost.attempts, at() - from], ['UNKNOWN', 1, 1]);
-    assert.match((await chat.app(bob)).lastError ?? '', /may not have arrived.*no answer within 10s/);
+    assert.match((await chat.app(bob)).lastError ?? '', /may not have arrived.*no answer within 15s/);
 
     // An address that is not DingTalk's is not called.
     const elsewhere = await dm(bob, 'what?', { quote: null, over: { sessionWebhook: 'https://example.invalid/hook' } });
