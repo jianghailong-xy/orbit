@@ -1,6 +1,7 @@
 // A folder opened in place on the workspace's own list (board docs/mocks/session-folder-expand/02-board):
 // its first few sessions under its row, and which folders are open, remembered on this device.
 import { filedListPage } from './sessionFolders';
+import { MOBILE_QUERY } from './useMediaQuery';
 
 /** How many of a folder's sessions show under its open row on the web; more than this, and the last row
  *  is Show all. */
@@ -35,8 +36,10 @@ export function folderPreview<T extends { id: string }>(
 
 const storeKey = (workspaceId: string): string => `orbit.sessionFolders.open.${workspaceId}`;
 
-/** The folders open on `workspaceId`'s list on this device; none until one is opened. */
+/** The folders open on `workspaceId`'s list on this device; none until one is opened, and none at phone width,
+ *  where a folder's row opens its page instead (docs/mocks/mobile-web-session-list). */
 export function readOpenFolders(workspaceId: string): Set<string> {
+  if (typeof window.matchMedia === 'function' && window.matchMedia(MOBILE_QUERY).matches) return new Set();
   try {
     const ids: unknown = JSON.parse(localStorage.getItem(storeKey(workspaceId)) ?? '[]');
     return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []);

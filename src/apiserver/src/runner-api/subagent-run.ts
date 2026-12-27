@@ -150,6 +150,13 @@ export class SubagentRunCreateDto implements SubagentRunCreateRequest {
   phase?: string;
 }
 
+/** The parent's stop of a remote run. `wake: false`: its end owes the parent no wake. */
+export class SubagentRunStopDto {
+  @IsOptional()
+  @IsBoolean()
+  wake?: boolean;
+}
+
 export class SubagentRunUpdateDto implements SubagentRunUpdateRequest {
   @IsOptional()
   @Matches(/^[0-9a-f]{40}$/)

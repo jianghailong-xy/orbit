@@ -274,11 +274,26 @@ final class RunnerSelfUpdateTests: XCTestCase {
         let shanghai = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
         XCTAssertEqual(RunnerPageFormat.lastUpdate(try runner(try caseInput("selfUpdate enabled and behind")),
                                                    timeZone: shanghai),
-                       "Sep 20, 4:00 PM · 0.1.189 → 0.1.190")
+                       "Updated from 0.1.189 · Sep 20, 4:00 PM")
         XCTAssertNil(RunnerPageFormat.lastUpdate(try runner(try caseInput("selfUpdate heldByRollout and behind")),
                                                  timeZone: shanghai),
-                     "one that reports but hasn't updated itself yet has no Last Update row")
+                     "one that reports but hasn't updated itself yet says nothing of an update")
         XCTAssertNil(RunnerPageFormat.lastUpdate(try runner(try caseInput("selfUpdate null")), timeZone: shanghai))
+        let movedByHand = try runner(try caseInput("selfUpdate enabled and behind") { input in
+            var runner = input["runner"] as? [String: Any] ?? [:]
+            runner["version"] = "0.1.191"
+            input["runner"] = runner
+        })
+        XCTAssertNil(RunnerPageFormat.lastUpdate(movedByHand, timeZone: shanghai), "another version since, by hand")
+    }
+
+    func testVersionPartsKeepTheWaitingReleaseApart() throws {
+        let behind = RunnerPageFormat.versionParts(try runner(try caseInput("selfUpdate enabled and behind")), latest: "0.1.197")
+        XCTAssertEqual(behind?.version, "0.1.190")
+        XCTAssertEqual(behind?.waiting, "0.1.197 installs when no turn is running")
+        let latest = RunnerPageFormat.versionParts(try runner(try caseInput("selfUpdate enabled and behind")), latest: "0.1.190")
+        XCTAssertEqual(latest?.version, "0.1.190 · Latest")
+        XCTAssertNil(latest?.waiting)
     }
 
     // MARK: the wire
@@ -322,8 +337,9 @@ final class RunnerSelfUpdateTests: XCTestCase {
                       "a failed update's card presses Update Runner Now")
         let about = try slice(page, from: "private func aboutSection(", to: "private var rotateSection: some View {")
         var from = about.startIndex
-        for piece in ["aboutRow(RunnerPageCopy.aboutVersion(l10n),",
-                      "aboutRow(RunnerPageCopy.aboutLastUpdate(l10n), managedRow == nil ? RunnerPageFormat.lastUpdate(runner, l10n: l10n) : nil)",
+        for piece in ["let lastUpdate = managedRow == nil ? RunnerPageFormat.lastUpdate(runner, l10n: l10n) : nil",
+                      "aboutRow(RunnerPageCopy.aboutVersion(l10n),", "details: [lastUpdate])",
+                      "aboutRow(RunnerPageCopy.aboutVersion(l10n), version?.version, details: [lastUpdate, version?.waiting])",
                       "if RunnerPageFormat.isBehindLatest(runner, latest: runners.latestVersion),",
                       "RunnerAttention.runnerCanUpdateNow(runner, nowMs: RunnerPageFormat.nowMs(now)) {",
                       "Button(RunnerPageCopy.updateRunnerNow(l10n)) { updateRunner() }",
@@ -441,7 +457,7 @@ final class RunnerSelfUpdateTests: XCTestCase {
         for piece in [".navigationTitle(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID, l10n: l10n))",
                       "Text(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID, l10n: l10n))",
                       "RunnerPageFormat.hostLine(runner, managed: managedRow != nil, l10n: l10n)",
-                      "RunnerPageFormat.versionValue(runner, latest: runners.latestVersion, managed: managedRow != nil, l10n: l10n))",
+                      "RunnerPageFormat.versionValue(runner, latest: runners.latestVersion, managed: managedRow != nil, l10n: l10n)",
                       "managed: managed != nil, l10n: l10n)"] {
             XCTAssertTrue(page.contains(piece), "the runner page lost `\(piece)`")
         }

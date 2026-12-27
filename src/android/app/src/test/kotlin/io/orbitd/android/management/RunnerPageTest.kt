@@ -268,9 +268,20 @@ class RunnerPageTest {
         assertEquals("0.1.190 · 0.1.197 installs when no turn is running", RunnerPage.versionValue(runnerOf(failed), "0.1.197"))
 
         val shanghai = ZoneId.of("Asia/Shanghai")
-        assertEquals("Sep 20, 4:00 PM · 0.1.189 → 0.1.190", RunnerPage.lastUpdate(runnerOf(case("selfUpdate enabled and behind")), shanghai))
+        assertEquals("Updated from 0.1.189 · Sep 20, 4:00 PM", RunnerPage.lastUpdate(runnerOf(case("selfUpdate enabled and behind")), shanghai))
         assertNull(RunnerPage.lastUpdate(runnerOf(case("selfUpdate heldByRollout and behind")), shanghai))
         assertNull(RunnerPage.lastUpdate(runnerOf(case("selfUpdate null")), shanghai))
+        val movedByHand = JsonObject(runnerOf(case("selfUpdate enabled and behind")) + ("version" to JsonPrimitive("0.1.191")))
+        assertNull("another version since, by hand", RunnerPage.lastUpdate(movedByHand, shanghai))
+        assertEquals("0.1.190" to "0.1.197 installs when no turn is running",
+            RunnerPage.versionParts(runnerOf(case("selfUpdate enabled and behind")), "0.1.197"))
+    }
+
+    @Test fun workspacesListThoseWithSomethingRunningFirstThenByName() {
+        fun row(id: String, name: String) = JsonObject(mapOf("id" to JsonPrimitive(id), "name" to JsonPrimitive(name)))
+        fun count(id: String, running: Int) = JsonObject(mapOf("workspaceId" to JsonPrimitive(id), "running" to JsonPrimitive(running)))
+        assertEquals(listOf("alpha", "zeta", "Beta", "gamma"), RunnerPage.listedWorkspaces(
+            listOf(row("1", "gamma"), row("2", "zeta"), row("3", "Beta"), row("4", "alpha")), listOf(count("2", 14), count("4", 1))).map { it.text("name") })
     }
 
     @Test fun detailsActionsAndOfflineWaitMatchOrbitKit() {

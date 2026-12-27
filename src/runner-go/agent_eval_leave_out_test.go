@@ -110,6 +110,7 @@ func TestInstructionUnitsLeaveOutOnlyTheirParagraph(t *testing.T) {
 		{Role: roleTopLevel, Watches: true, Wiki: true, Workflows: true, DriveMounted: true, CLI: exe},
 		{Role: roleHelpAsk, CLI: exe},
 		{Role: roleTopLevel, Watches: true, Wiki: true, Workflows: true, Tools: map[string]bool{"sandbox_create": true}, CLI: exe},
+		{Role: roleTopLevel, Watches: true, Wiki: true, Workflows: true, Tools: map[string]bool{"sandbox_expose": true, "service_create": true}, CLI: exe},
 	}
 	seen := map[string]bool{}
 	for _, profile := range engineProfiles {

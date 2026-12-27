@@ -1601,10 +1601,11 @@ func (s *bgJobService) followRemoteSubagent(ctx context.Context, run *subagentRu
 	s.subagents.mu.Unlock()
 }
 
-// requestRemoteStop asks the server to stop a remote run; its target stops the child (§10.3).
-func (s *bgJobService) requestRemoteStop(runID string) {
+// requestRemoteStop asks the server to stop a remote run; its target stops the child (§10.3). wake false says the
+// run's end owes the parent no wake.
+func (s *bgJobService) requestRemoteStop(runID string, wake bool) {
 	for attempt := 1; attempt <= 3; attempt++ {
-		err := s.t.do(nil, "POST", "/runner/sessions/"+s.sessionID+"/subagents/"+url.PathEscape(runID)+"/stop", map[string]interface{}{}, nil, 15*time.Second)
+		err := s.t.do(nil, "POST", "/runner/sessions/"+s.sessionID+"/subagents/"+url.PathEscape(runID)+"/stop", map[string]interface{}{"wake": wake}, nil, 15*time.Second)
 		if err == nil || !isRetryableTransportError(err) {
 			if err != nil {
 				logln("could not stop remote SubAgent", runID+":", err)

@@ -8536,6 +8536,7 @@ export const messages: Messages = {
   "projects.machineSetupFullPath": [["text","Enter the full path to an existing folder."]],
   "projects.machineSetupRunOn": [["text","Run on"]],
   "projects.machineSetupAddMore": [["text","Add more anytime in workspace settings."]],
+  "projects.machineSetupChooseMachine": [["text","Choose a machine"]],
   "projects.codexResetCountUnavailable": [["text","Reset credits · count unavailable"]],
   "projects.codexResetCount": [["plural","count",{"one":[["arg","count"],["text"," reset credit"]],"other":[["arg","count"],["text"," reset credits"]]}]],
   "projects.codexResetChecking": [["text","Checking the reset request…"]],

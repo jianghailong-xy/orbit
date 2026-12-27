@@ -2303,6 +2303,7 @@
   "machineSetupFullPath": "Enter the full path to an existing folder.",
   "machineSetupRunOn": "Run on",
   "machineSetupAddMore": "Add more anytime in workspace settings.",
+  "machineSetupChooseMachine": "Choose a machine",
   "codexResetCountUnavailable": "Reset credits · count unavailable",
   "codexResetCount": "{count, plural, one {# reset credit} other {# reset credits}}",
   "codexResetChecking": "Checking the reset request…",

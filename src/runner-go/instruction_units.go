@@ -88,6 +88,8 @@ type SessionShape struct {
 	Watches       bool
 	Browser       bool
 	Sandbox       bool
+	Preview       bool // sandbox previews (sandbox_expose / sandbox_unexpose) are switched on
+	Services      bool // Orbit Cloud hosted services (service_*) are switched on
 	Orchestration bool
 	Wiki          bool
 	Workflows     bool // the Agent's Workflows switch; the tool is offered only to a session that also delegates
@@ -142,6 +144,8 @@ func (s *ClaimedSession) sessionShape(cli string) SessionShape {
 		Watches:            s.watchesOn(),
 		Browser:            s.BrowserEnabled,
 		Sandbox:            s.SandboxEnabled,
+		Preview:            s.PreviewEnabled,
+		Services:           s.ServicesEnabled,
 		Orchestration:      s.AllowOrchestration,
 		Wiki:               !s.WikiDisabled,
 		Workflows:          s.workflowsOn(),
@@ -152,7 +156,8 @@ func (s *ClaimedSession) sessionShape(cli string) SessionShape {
 	server := &mcpServer{
 		sessionID: s.SessionID, taskID: s.TaskID, allowPermissionPrompt: true,
 		allowOrchestration: s.AllowOrchestration, watchesOff: !s.watchesOn(), wikiOff: s.WikiDisabled,
-		documentsOff: !documentsEnabledFromEnv(), browserOn: s.BrowserEnabled, sandboxOn: s.SandboxEnabled, workflowsOff: !s.workflowsOn(),
+		documentsOff: !documentsEnabledFromEnv(), browserOn: s.BrowserEnabled, sandboxOn: s.SandboxEnabled,
+		previewOn: s.PreviewEnabled, servicesOn: s.ServicesEnabled, workflowsOff: !s.workflowsOn(),
 		scheduleRun: s.ScheduleRun,
 	}
 	shape.Tools = toolNameSet(server.toolDescriptorsFor(role == roleSubAgent))
@@ -300,7 +305,7 @@ var (
 		Engine:             providerAntigravity,
 		MCPInstructions:    mcpInstructionsUnknown,
 		ToolDescriptions:   toolDescriptionsUnknown,
-		AlwaysLoad:         probeYes, // _meta["antigravity/alwaysLoad"] promotes a tool to Eager (TestAntigravityContractAlwaysLoadTaskCreateBatch)
+		AlwaysLoad:         probeYes,            // _meta["antigravity/alwaysLoad"] promotes a tool to Eager (TestAntigravityContractAlwaysLoadTaskCreateBatch)
 		Carrier:            carrierSystemPrompt, // the global rules file, in agy's system instruction
 		SurvivesCompaction: probeUnknown,
 		// agy reaches an MCP tool through its generic call_mcp_tool rather than by the tool's own name.
@@ -437,6 +442,14 @@ var instructionUnits = []instructionUnit{
 		// whose tool list names sandbox_create is told it.
 		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Tools["sandbox_create"] }, channels: []instructionChannel{channelSystem},
 		core: sandboxInstructionLine, tools: []string{"sandbox_create"}, detail: "guide topic sandbox", guardedBy: []string{"I10-sandbox-check"}},
+	{id: "sandbox.preview", owner: "sandbox previews: sandbox_expose", kind: kindDisposition,
+		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Tools["sandbox_expose"] }, channels: []instructionChannel{channelSystem},
+		core: sandboxPreviewInstructionLine, tools: []string{"sandbox_expose"}, detail: "guide topic sandbox",
+		guardedBy: []string{"I11-sandbox-preview"}},
+	{id: "service.host", owner: "hosted services: service_create, service_deploy", kind: kindDisposition,
+		appliesTo: func(s SessionShape) bool { return orbitSession(s) && s.Tools["service_create"] }, channels: []instructionChannel{channelSystem},
+		core: serviceHostInstructionLine, tools: []string{"service_create"}, detail: "guide topic service",
+		guardedBy: []string{"I12-service-host"}},
 	{id: "cli.orbit-cli", owner: "the Orbit CLI: guide, --receipt", kind: kindEnvironment,
 		appliesTo: orbitSession, channels: []instructionChannel{channelSystem}, core: orbitCLIUseInstructions,
 		detail: "guide and capabilities --json", guardedBy: []string{"X1-mcp-missing-cli-fallback"}},
