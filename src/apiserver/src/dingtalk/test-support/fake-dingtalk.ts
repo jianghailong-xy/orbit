@@ -85,6 +85,8 @@ export class FakeDingTalk {
   mostAtOnce = 0;
   /** Set, it answers every request, as the ban on an address does. */
   everything: FakeAnswer | null = null;
+  /** Set, it takes every request and answers none: each is held open until the client gives up. */
+  hanging = false;
   /**
    * Apps whose connections fail: the request to open one gets no answer, or an error of DingTalk's own; the handshake is
    * dropped; or the connection ends as soon as it is open.
@@ -103,6 +105,7 @@ export class FakeDingTalk {
   failTokens = 0;
   /** Beside the processQueryKey of a send DingTalk took. */
   sendLists: { invalidStaffIdList?: string[]; flowControlledStaffIdList?: string[] } = {};
+  private port = 0;
 
   constructor() {
     this.server.on('upgrade', (req, socket, head) => this.upgrade(req, socket as Socket, head));
@@ -119,20 +122,38 @@ export class FakeDingTalk {
   }
 
   async start(): Promise<string> {
-    await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', () => resolve()));
-    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    await this.listen();
+    this.port = (this.server.address() as AddressInfo).port;
+    return `http://127.0.0.1:${this.port}`;
+  }
+
+  /** Listen, on the port it had before if it had one. */
+  listen(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.server.once('error', reject);
+      this.server.listen(this.port, '127.0.0.1', () => {
+        this.server.off('error', reject);
+        resolve();
+      });
+    });
+  }
+
+  /** Nothing listens at its address any more, so connecting is refused; what was connected is cut. `listen` ends it. */
+  async refuseConnections(): Promise<void> {
+    for (const socket of this.sockets.values()) socket.terminate();
+    const closed = new Promise<void>((resolve) => this.server.close(() => resolve()));
+    this.server.closeAllConnections();
+    await closed;
   }
 
   async stop(): Promise<void> {
-    for (const socket of this.sockets.values()) socket.terminate();
+    await this.refuseConnections();
     this.wss.close();
-    this.server.closeAllConnections();
-    await new Promise<void>((resolve) => this.server.close(() => resolve()));
   }
 
   /** A sessionWebhook as a message carries it; `chat` is any name that is safe in a URL. */
   webhook(chat: string): string {
-    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}${WEBHOOK_PATH}${chat}`;
+    return `http://127.0.0.1:${this.port}${WEBHOOK_PATH}${chat}`;
   }
 
   /** What was said back in a chat, through its sessionWebhook. */
@@ -199,6 +220,7 @@ export class FakeDingTalk {
       at: Date.now(),
     };
     this.requests.push(request);
+    if (this.hanging) return;
     const failing = request.path === OPEN_CONNECTION_PATH ? this.failing.get(String(request.body.clientId)) : undefined;
     if (failing === 'no answer' || (request.path === TOKEN_PATH && this.failTokens > 0 && this.failTokens-- > 0)) {
       req.socket.destroy();
@@ -227,7 +249,7 @@ export class FakeDingTalk {
       if (!known(body.clientId, body.clientSecret)) return json(400, FAKE_BAD_CREDENTIALS);
       const ticket = issue();
       this.tickets.set(ticket, { clientId: body.clientId as string, subscriptions: body.subscriptions });
-      return json(200, { endpoint: `ws://127.0.0.1:${(this.server.address() as AddressInfo).port}/connect`, ticket });
+      return json(200, { endpoint: `ws://127.0.0.1:${this.port}/connect`, ticket });
     }
     if (path === SEND_TO_USERS_PATH) {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });

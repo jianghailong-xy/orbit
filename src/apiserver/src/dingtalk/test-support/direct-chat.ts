@@ -87,11 +87,12 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     const ownerId = randomUUID();
     const email = `dingtalk-${name}-${run}@dingtalk.invalid`;
     await db.user.create({ data: { id: ownerId, email, name, passwordHash: hashPassword(`password-${run}`), role: 'MEMBER' } });
-    // One runner serves the runner routes; the others only make their workspaces able to take a session.
+    // The first account's runner is the one the runner routes are called as, unless a spec names another's.
     const first = (await db.runner.count()) === 0;
+    const token = first ? runnerToken : `dingtalk-runner-${randomUUID()}`;
     const runner = await db.runner.create({
       data: {
-        id: first ? runnerId : randomUUID(), ownerId, name: `runner ${name}`, tokenHash: sha256(first ? runnerToken : randomUUID()),
+        id: first ? runnerId : randomUUID(), ownerId, name: `runner ${name}`, tokenHash: sha256(token),
         maxConcurrent: 8, status: RunnerStatus.ONLINE, lastHeartbeatAt: new Date(),
       },
     });
@@ -101,7 +102,7 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     fake.addApp(clientId, clientSecret);
     const app = await db.dingTalkApp.create({ data: { ownerId, clientId, clientSecretEnc: encryptSecret(clientSecret), ownerStaffId: staff, ownerCorpId: staff && 'corp-1' } });
     return {
-      appId: app.id, ownerId, clientId, clientSecret, workspaceId: workspace.id, runnerId: runner.id,
+      appId: app.id, ownerId, clientId, clientSecret, workspaceId: workspace.id, runnerId: runner.id, runnerToken: token,
       staff: `staff-${name}`, chat: `chat-${name}-${run}`, bearer: await jwt.signAsync({ sub: ownerId, email }),
     };
   }
@@ -191,13 +192,15 @@ export async function directChat(t: TestContext, url: string, scale: number) {
 
   const leases = new Map<string, { owner: string; generation: string }>();
   let eventSeq = 0;
-  const runnerRoute = (sessionId: string, rest: string, body: unknown) =>
-    call(server(), 'POST', `/api/runner/sessions/${uuidToBase62(sessionId)}/${rest}`, runnerToken, body);
-  const complete = (sessionId: string, turnId: string) => runnerRoute(sessionId, 'turn-complete', {
+  type Runner = Pick<Account, 'runnerId' | 'runnerToken'>;
+  const firstRunner: Runner = { runnerId, runnerToken };
+  const runnerRoute = (as: Runner, sessionId: string, rest: string, body: unknown) =>
+    call(server(), 'POST', `/api/runner/sessions/${uuidToBase62(sessionId)}/${rest}`, as.runnerToken, body);
+  const complete = (sessionId: string, turnId: string, as = firstRunner) => runnerRoute(as, sessionId, 'turn-complete', {
     turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0,
   });
-  /** The first account's runner's half of a turn: the session and the turn handed to it, its text, then turn-complete's answer. */
-  async function runTurn(sessionId: string, turnId: string, text: string) {
+  /** A runner's half of a turn: the session and the turn handed to it, its text, then turn-complete's answer. */
+  async function runTurn(sessionId: string, turnId: string, text: string, as = firstRunner) {
     let lease = leases.get(sessionId);
     if (!lease) {
       lease = { owner: randomUUID(), generation: randomUUID() };
@@ -212,7 +215,7 @@ export async function directChat(t: TestContext, url: string, scale: number) {
       await sql.query(
         `UPDATE "session" SET "turn_state" = 'IN_FLIGHT', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
                 "inbox_lease_generation" = $4::uuid, "started_at" = coalesce("started_at", now()) WHERE "id" = $1::uuid`,
-        [sessionId, runnerId, lease.owner, lease.generation]);
+        [sessionId, as.runnerId, lease.owner, lease.generation]);
       await sql.query('COMMIT');
     } catch (error) {
       await sql.query('ROLLBACK');
@@ -222,12 +225,12 @@ export async function directChat(t: TestContext, url: string, scale: number) {
       `UPDATE "conversation_turn" SET "status" = 'IN_FLIGHT', "delivered_at" = now(), "lease_deadline_at" = now() + interval '5 minutes',
               "lease_generation" = $2::uuid WHERE "id" = $1::uuid`,
       [turnId, lease.generation]);
-    const posted = await runnerRoute(sessionId, 'events', {
+    const posted = await runnerRoute(as, sessionId, 'events', {
       leaseOwner: lease.owner,
       events: [{ seq: ++eventSeq, type: 'assistant', turnId, ts: new Date().toISOString(), payload: { text } }],
     });
     assert.equal(posted.status, 202, posted.text);
-    return complete(sessionId, turnId);
+    return complete(sessionId, turnId, as);
   }
   /** The turn of a session's prompt, as the claim lays it down. */
   const firstTurn = async (sessionId: string): Promise<string> => {
@@ -241,9 +244,9 @@ export async function directChat(t: TestContext, url: string, scale: number) {
   return {
     sql, db, fake, servers, server, start, logs, account, event, push, processed, dm, again, queue, settled, post, age, session,
     runTurn, complete, firstTurn, click,
-    /** The first account's runner, as `orbit mcp` calls it. */
-    runner: (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
-      call(server(), method, `/api/runner${path}`, runnerToken, body, { 'x-orbit-runner-caller': 'mcp', ...headers }),
+    /** A runner, the first account's unless another's is named, as `orbit mcp` calls it. */
+    runner: (method: string, path: string, body?: unknown, headers: Record<string, string> = {}, as = firstRunner) =>
+      call(server(), method, `/api/runner${path}`, as.runnerToken, body, { 'x-orbit-runner-caller': 'mcp', ...headers }),
     /** The cards sent, and what each drawn again was given. */
     cards: () => fake.requestsTo(CREATE_CARD_PATH).map((r) => r.body),
     redrawn: (outTrackId: string) => fake.requestsTo(UPDATE_CARD_PATH).map((r) => r.body).filter((b) => b.outTrackId === outTrackId),
