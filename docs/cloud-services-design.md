@@ -381,7 +381,7 @@ All 13 production `sandboxProbeTargets` (`192.168.1.11:6443`, `:10250`, `:3300`,
 
 ## 9. Phase 3 proposal: permanent apps made of several components
 
-**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6). The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
+**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), and step 2, safe deploys (§9.7). The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
 
 ### 9.1 Design
 
@@ -389,7 +389,7 @@ All 13 production `sandboxProbeTargets` (`192.168.1.11:6443`, `:10250`, `:3300`,
 | --- | --- |
 | Shape | One Pod per App. One supervisor runs each component as its own process, with its own root filesystem, user, health check and log. Components meet on localhost; `/etc/hosts` names each one. No new NetworkPolicy or RBAC. An App is one trust boundary. |
 | Public access | At most one component has the URL. "Public until turned off" is an explicit flag; a null `publicUntil` keeps meaning not public. An admin revoke stops the owner publishing again. |
-| Data | C6 stands: one working volume. `/data` sits beside the root filesystems and a deploy never replaces it. The previous release is kept. |
+| Data | C6 stands: one working volume. An App lists the folders it keeps, each a name and an absolute path (owner's decision of 2026-12-28, in place of a built-in `/data`). They sit beside the root filesystems, and a deploy never replaces them. Everything else is replaced. The previous release is kept. |
 | Deploy | Stop cleanly, clone the volume, start the new release, check health. On failure the previous release and the data return together from the clone. Going back later by hand changes code only. |
 | Backups | Leave the Ceph cluster. Postgres: a daily base backup and continuous WAL archive. Other files: hourly. |
 | Postgres | A preset with a pinned version. Orbit makes its password and gives `web` its `DATABASE_URL`. |
@@ -421,12 +421,11 @@ What it changes:
 ### 9.4 Still open
 
 - A power cut of the host with Postgres writing. The forced stops above kept the host's page cache.
-- Clone, deploy and roll back an App's volume in the services namespace, with its quota.
 - Where backups go, and how a Pod that cannot reach private addresses sends them there.
 
 ### 9.5 Order
 
-1. Recovery and alerts. 2. `/data`, the kept release, the clone and paired rollback. 3. Off-cluster backups and restore. 4. Components and the Postgres preset. 5. Permanent public access, search indexing and abuse handling. 6. More capacity, shorter deploys, custom domains.
+1. Recovery and alerts. 2. The folders an App keeps, the kept release, the clone and paired rollback. 3. Off-cluster backups and restore. 4. Components and the Postgres preset. 5. Permanent public access, search indexing and abuse handling. 6. More capacity, shorter deploys, custom domains.
 
 ### 9.6 Recovery and alerts as built (step 1)
 
@@ -441,3 +440,38 @@ What it changes:
 | Requests | Authorized from PostgreSQL alone. The Pod's address is stored when the app becomes `RUNNING` and checked by every sweep. The row changes before a Pod is replaced, and the edge pins the run's own key, so an address another Pod got is refused. |
 
 Notices are phone pushes, sent at most once. While the Kubernetes API is unreachable health cannot be read, so nothing is told about it.
+
+### 9.7 Safe deploys as built (step 2)
+
+**The volume.** One PVC per App, laid out so that the folders of several components, with different users, can be added without moving data:
+
+| Directory | What it holds |
+| --- | --- |
+| `releases/<releaseId>/` | The root filesystem of a release: the one that runs and the one before it |
+| `rootfs/` | The root filesystem of a service made before this step. It stays where it is until a deploy replaces it |
+| `data/<name>/` | One folder the App keeps, bind-mounted at its path. The directory keeps the owner and mode it was filled with |
+| `orbit/` | The supervisor's own files and logs |
+
+**The folders an App keeps.**
+
+- The list goes with `service_create` and `service_deploy` as `folders: [{ name, path }]`, at most 16. A deploy without `folders` leaves the list as it is; `[]` empties it. With no folder listed, nothing is kept after a deploy, and the owner's card says so.
+- Refused: `/`, anything in `/proc`, `/sys`, `/dev` or `/.orbit`, `..`, a path inside another, a path or a name used twice, and a new name for a folder that is mounted now. The supervisor also refuses a path with a symbolic link anywhere in it.
+- A folder listed for the first time is filled once: from the running release if it has files there, otherwise from the new release.
+- A folder left out of a later deploy is no longer mounted. Its data stays, `folders` lists it with `mounted: false`, and listing the name again mounts the same data.
+
+**A deploy.**
+
+1. Ask the quota for a second PVC with a dry run. Without room the deploy is refused (`409 SERVICE_NO_ROOM`) and the App keeps running.
+2. Close the App to requests, stop it cleanly and wait until its Pod is gone.
+3. Clone the PVC (`spec.dataSource`) to `svc-<serviceId>-r<sequence>` and wait until it is bound. The clone holds the whole volume: every root filesystem and every folder.
+4. Fill folders listed for the first time, remove root filesystems older than the one that ran, unpack the new release beside it, and start. If both do not fit, the one that ran is removed too: the clone still has it, but the App then has no previous version to return to by hand.
+5. Healthy: the clone is deleted.
+6. Not healthy within 5 min, or lost: `pvcName` moves to the clone, the previous release starts from it, and the volume the failed release wrote to is deleted once the App is running. The App shows `lastDeployFailure`, and the owner is told once.
+
+Every step is recorded in PostgreSQL before it is acted on, so an apiserver that restarts part-way goes on from there. A deploy the owner stops part-way ends stopped, on the previous release and its data. The admission webhook accepts only `svc-<serviceId>` and that service's own clones.
+
+**Returning to the previous version by hand** (`service_rollback`, or the Apps page) changes the code only: the folders stay as they are now. It is a deploy of the previous release's files, so it is cloned first and can itself be returned from.
+
+**Clone depth.** Ceph-CSI allows a chain of 8. A deploy that works deletes its clone, so only a deploy that fails and returns makes the App's volume a clone of the volume before it.
+
+**What it costs.** The App is down from the stop until the new release is healthy. During a deploy it takes two of the namespace's PVCs and twice its disk against the quota.
