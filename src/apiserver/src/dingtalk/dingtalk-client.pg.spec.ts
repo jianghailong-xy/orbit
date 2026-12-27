@@ -148,8 +148,9 @@ test('calls to DingTalk: limited across apiservers, stopped by a ban, and their 
 
     await fake.dropPackets();
     const dropped = await one.sendToUser(a, 'staff', TEXT);
-    assert.deepEqual(dropped, { ok: false, kind: 'unknown', reason: 'UND_ERR_CONNECT_TIMEOUT', unsent: true });
+    assert.ok(!dropped.ok);
     assert.equal(mayHaveArrived(dropped), false);
+    assert.deepEqual(dropped, { ok: false, kind: 'unknown', reason: 'UND_ERR_CONNECT_TIMEOUT', unsent: true });
     await fake.listen();
     assert.equal(sends(), 1);
     assert.equal((await one.sendToUser(a, 'staff', TEXT)).ok, true, 'it goes out once the address can be reached');
@@ -157,8 +158,9 @@ test('calls to DingTalk: limited across apiservers, stopped by a ban, and their 
 
     fake.nextSends.push(null);
     const unanswered = await one.sendToUser(a, 'staff', TEXT);
-    assert.deepEqual(unanswered, { ok: false, kind: 'unknown', reason: 'no answer within 15s' });
+    assert.ok(!unanswered.ok);
     assert.equal(mayHaveArrived(unanswered), true);
+    assert.deepEqual(unanswered, { ok: false, kind: 'unknown', reason: 'no answer within 15s' });
     assert.equal(sends(), 3, 'it was sent, once');
   });
 
