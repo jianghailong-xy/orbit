@@ -1,6 +1,9 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import http from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
+import { connect, type AddressInfo, type Socket } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
 
 /** `ws` as the fake uses it. Required rather than imported because the apiserver carries no typings for it. */
@@ -106,6 +109,8 @@ export class FakeDingTalk {
   /** Beside the processQueryKey of a send DingTalk took. */
   sendLists: { invalidStaffIdList?: string[]; flowControlledStaffIdList?: string[] } = {};
   private port = 0;
+  /** What holds its address while packets to it are dropped (dropPackets). */
+  private hole: { child: ChildProcess; queued: Socket[] } | null = null;
 
   constructor() {
     this.server.on('upgrade', (req, socket, head) => this.upgrade(req, socket as Socket, head));
@@ -128,7 +133,8 @@ export class FakeDingTalk {
   }
 
   /** Listen, on the port it had before if it had one. */
-  listen(): Promise<void> {
+  async listen(): Promise<void> {
+    await this.closeHole();
     return new Promise((resolve, reject) => {
       this.server.once('error', reject);
       this.server.listen(this.port, '127.0.0.1', () => {
@@ -146,7 +152,37 @@ export class FakeDingTalk {
     await closed;
   }
 
+  /**
+   * Packets to its address are dropped, so a connection is neither made nor refused; what was connected is cut. `listen`
+   * ends it. A process that listens there and never accepts has its queue filled, after which Linux drops every SYN.
+   */
+  async dropPackets(): Promise<void> {
+    await this.refuseConnections();
+    const child = spawn(process.execPath, ['-e', `require('node:net').createServer().listen({ port: ${this.port}, host: '127.0.0.1', backlog: 1 }, () => {
+      require('node:fs').writeSync(1, 'listening');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+    })`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    this.hole = { child, queued: [] };
+    await once(child.stdout!, 'data');
+    for (let made = true; made;) {
+      const socket = connect(this.port, '127.0.0.1').on('error', () => undefined);
+      this.hole.queued.push(socket);
+      made = await Promise.race([once(socket, 'connect').then(() => true), sleep(500, false)]);
+    }
+  }
+
+  private async closeHole(): Promise<void> {
+    if (!this.hole) return;
+    const { child, queued } = this.hole;
+    this.hole = null;
+    for (const socket of queued) socket.destroy();
+    const gone = once(child, 'exit');
+    child.kill('SIGKILL');
+    await gone;
+  }
+
   async stop(): Promise<void> {
+    await this.closeHole();
     await this.refuseConnections();
     this.wss.close();
   }

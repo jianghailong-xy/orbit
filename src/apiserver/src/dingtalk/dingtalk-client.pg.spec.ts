@@ -9,7 +9,10 @@
  *   (3) a limit per second is tried again; the monthly quota is not, and is on the app until a send gets through; HTTP 200
  *       with the person on one of its two lists is not a delivery;
  *   (4) the ban's two answers, `{"status":1111,…}` and an HTML page, each stop every call of both, whatever the app, until
- *       the breaker's period is over, and calls go out again after it.
+ *       the breaker's period is over, and calls go out again after it;
+ *   (5) a send whose connection is never made, its packets dropped, is known not to have left, and goes out once the address
+ *       can be reached; one that was made and gets no answer may have arrived. That the outbox sends the first again and not
+ *       the second is in dingtalk-faults.pg.spec.ts.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-client.pg.spec.ts
  */
@@ -24,7 +27,7 @@ import { Client } from 'pg';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { DingTalkClient, describeFailure } from './dingtalk-client';
+import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
 import { APP_CALLS_PER_SECOND, DEPLOYMENT_CALLS_PER_SECOND, DingTalkLimiter } from './dingtalk-limiter';
 import { DINGTALK_TEST_API_ENV, SEND_TO_USERS_PATH, TOKEN_PATH } from './dingtalk-protocol';
 import { DINGTALK_TEST_TIME_SCALE_ENV, dingtalkTiming } from './dingtalk-timing';
@@ -135,6 +138,28 @@ test('calls to DingTalk: limited across apiservers, stopped by a ban, and their 
     fake.sendLists = { flowControlledStaffIdList: ['staff'] };
     assert.deepEqual(await one.sendToUser(a, 'staff', TEXT), { ok: false, kind: 'undelivered', reason: 'FLOW_CONTROLLED' });
     fake.sendLists = {};
+  });
+
+  await t.test('(5) a connection that is never made is told apart from an answer that does not come', async () => {
+    const a = app('dropped');
+    const sends = () => fake.requestsTo(SEND_TO_USERS_PATH).filter((r) => r.body.robotCode === a.clientId).length;
+    assert.equal((await one.sendToUser(a, 'staff', TEXT)).ok, true, 'it holds a token already');
+    assert.equal(sends(), 1);
+
+    await fake.dropPackets();
+    const dropped = await one.sendToUser(a, 'staff', TEXT);
+    assert.deepEqual(dropped, { ok: false, kind: 'unknown', reason: 'UND_ERR_CONNECT_TIMEOUT', unsent: true });
+    assert.equal(mayHaveArrived(dropped), false);
+    await fake.listen();
+    assert.equal(sends(), 1);
+    assert.equal((await one.sendToUser(a, 'staff', TEXT)).ok, true, 'it goes out once the address can be reached');
+    assert.equal(sends(), 2);
+
+    fake.nextSends.push(null);
+    const unanswered = await one.sendToUser(a, 'staff', TEXT);
+    assert.deepEqual(unanswered, { ok: false, kind: 'unknown', reason: 'no answer within 15s' });
+    assert.equal(mayHaveArrived(unanswered), true);
+    assert.equal(sends(), 3, 'it was sent, once');
   });
 
   for (const form of ['1111', 'html'] as const) {
