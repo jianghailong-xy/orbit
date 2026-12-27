@@ -410,16 +410,37 @@ only their **Send** puts it in the conversation, as machine checks work today.
 **Language.** It answers in the language of the question. Cards, buttons, lookup and check lines stay English
 (CLAUDE.md §5).
 
-**The composer and the panel** (reported by the owner, 2026-12-23).
+**The composer and the panel** (reported by the owner, 2026-12-23; **built on the web, 2026-12-27**).
 
-- The assistant has its own text box (`AskComposer`, `HelpAsk.tsx`). It moves to the session composer
-  (`SessionComposer`), as Wiki chat did, in the side panel, on Getting started and on the help pages. Model, mode,
-  attachments and commands are left out: the assistant cannot use them. `role="guest"` is the nearest existing
-  limited mode.
-- Its box is 4px wider than the messages on each side (12px margin against 16px padding). They get the same edges.
-- The owner's screenshot shows the panel out of line with the page beside it. It was open over another panel, and an
-  ordinary open is aligned, so the gap is probably lost in that case. **Not reproduced yet**; the fix starts there. The
-  Help center shares the frame.
+- **Built — shared composer:** `AskComposer` and the CSS only it used in `HelpAsk.tsx` / `HelpAsk.css` are gone. The
+  side panel (`GuidePanel.tsx`), Getting started (`FirstRunGuide.tsx`) and the help question page
+  (`HelpQuestionsPage.tsx`) all draw `SessionComposer` from `WorkspaceView.tsx` with `role="assistant"`. Only controls
+  that work in the assistant are offered: the text field (4,000-character cap, Enter to send, Shift+Enter newline, IME
+  composition guard, disabled while an answer is being written, draft text kept when a send fails, prefilled queries and
+  focus on open in the side panel), the removable context chip (omitted on Getting started), the
+  `"Reads only · asks before changing"` line and Send. Model, mode, effort, attachments (picker, paste and drop), `!`
+  shell mode, `/` slash commands, `@`/`#` references, Optimize, Stop and usage meters are excluded.
+- **Built — inner edges:** `.help-ask-pane > .composer-box` now uses `margin: 8px 16px 12px` (`0` inside
+  `.first-run-thread`), matching `.help-ask-scroll`'s `16px` horizontal padding instead of `AskComposer`'s `12px`
+  margin (`4px` wider on each side).
+- **Built — panel alignment against the page (proven causes and fix):** browser measurements showed that an ordinary
+  open in `.app-shell`, Settings and Admin (`.settings-shell`), `/help` (`.help-shell`), stacked over `HelpDrawer` or
+  `GuidePanel`, and stacked over `ChatHost`'s unframed `.wk-chat-slot` (Wiki, Scheduled and Drive chat) was already
+  aligned. Opening over the other five right-hand columns reproduced two defects:
+  1. Over a session's standalone docked task column (`TaskOverPagePanel.tsx`), suspending the task replaced
+     `.project-task-panel.is-docked` with a bare `<div>` under `.app-shell`. Portalling `.guide-panel` or
+     `.help-drawer` inside that `<div>` broke the direct-child selector
+     `:is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel)`, losing
+     `var(--panel-gap)` (`8px`) on top, right and bottom (`0..900` vs the page's `8..892`). Giving that wrapper
+     `.project-task-slot` and the shell's `--panel-gap` margin restores the `8px` gap.
+  2. Over a session's settings column, session HTML preview, project column (including a task docked inside the project
+     column) in `SessionRightColumn.tsx`, or shell HTML preview (`.app-html-column`) in `AppShell.tsx`, the suspended
+     outer `<SidePanel>` kept `.panel`'s `1px` border — and, on settings and HTML preview, the outer column's
+     `12px 12px 24px` or `12px 14px` padding — while portalling a second `.panel` inside it (`+13px / -25px` with a
+     `21px` right gap on settings; `+13px / -13px` with a `21px` or `23px` right gap on HTML preview; `+1px / -1px`
+     with a `9px` right gap on project). Marking suspended settings and HTML columns `.is-task-host` (`padding: 0`) and
+     stripping the duplicate `.panel` frame when hosting `.guide-panel` or `.help-drawer` aligns both the Assistant
+     panel and the Help center drawer with the page beside them in every case.
 
 **The model.** DeepSeek's API supports tool calls. Its strict argument checking is in beta, and thinking mode refuses a
 required or named tool choice, so stage 4 uses non-thinking mode and the server validates every argument.
@@ -435,7 +456,9 @@ starts.
 
 **Order.** Each step ships on its own:
 
-1. The Max Concurrent card; answers in the person's language; the shared composer and the panel's alignment.
+1. The Max Concurrent card; answers in the person's language; the shared composer and the panel's alignment (**the
+   shared composer and the panel's alignment are built on the web, 2026-12-27**; Max Concurrent and language are not
+   built yet).
 2. A test set for lookups (question, expected lookups, expected proposal or none) with a pass mark, then the loop.
 3. Setup checklists and forms opened from the chat.
 4. The other actions, checks after each action, the hand-off to a session and, if Q13 = A, unrecognised errors.
