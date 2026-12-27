@@ -1840,6 +1840,11 @@ function MachineInstallBar() {
   );
 }
 
+/** Opens a ready-to-send early access request for the Team plan, which has no sign-up yet. */
+const TEAM_EARLY_ACCESS_MAILTO = `mailto:jianghailong.rd@gmail.com?subject=${encodeURIComponent(
+  'Orbit Team early access',
+)}&body=${encodeURIComponent("Team size:\r\nWhat we'd use Orbit for:\r\n")}`;
+
 /**
  * Orbit's public front page: what a signed-out visitor sees at the root of a deployment with ORBIT_HOMEPAGE on
  * (App.tsx shows it nowhere else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
@@ -3183,7 +3188,6 @@ export function HomePage({
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Free</b>
-                  <span className="home-tag">{currency === 'CNY' ? 'orbitd.work' : 'orbitd.io'}</span>
                 </div>
                 <p className="home-plan-price">
                   <strong>{price.zero}</strong>
@@ -3290,7 +3294,7 @@ export function HomePage({
                   <span>/ seat / month</span>
                 </p>
                 <p className="home-plan-desc">
-                  Shared projects, runners, approvals and pooled Orbit Cloud for a team.
+                  Shared projects, runners, secrets and approvals, with pooled Orbit Cloud.
                 </p>
               </div>
               <div className="home-plan-rows">
@@ -3311,8 +3315,8 @@ export function HomePage({
                   <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +{price.overage}/core-h</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Shared infra</span>
-                  <span className="home-row-right home-row-right--strong">Team runners, pools &amp; secrets</span>
+                  <span className="home-meta">Sandbox cap</span>
+                  <span className="home-row-right home-row-right--strong">Up to 16 cores · kept 30d</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
@@ -3324,9 +3328,9 @@ export function HomePage({
                 </div>
               </div>
               <div className="home-plan-foot">
-                <Link className="home-pill" to="/login">
+                <a className="home-pill" href={TEAM_EARLY_ACCESS_MAILTO}>
                   Request early access
-                </Link>
+                </a>
               </div>
             </article>
           </div>
