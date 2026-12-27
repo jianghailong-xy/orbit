@@ -76,10 +76,10 @@ index 19a845bea6..69baae62af 100644
  /** Integrations' rows' icons, one per connected service. */
 diff --git a/src/web/src/pages/settings/Billing.css b/src/web/src/pages/settings/Billing.css
 new file mode 100644
-index 0000000000..2da4199591
+index 0000000000..5771c765d1
 --- /dev/null
 +++ b/src/web/src/pages/settings/Billing.css
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,38 @@
 +.billing-page .billing-alert { margin-bottom: 20px; }
 +.billing-plan { font-weight: 600; margin-right: 8px; }
 +.billing-block { padding: 16px 0; }
@@ -102,7 +102,12 @@ index 0000000000..2da4199591
 +.billing-what small { display: block; font-size: 12.5px; color: var(--text-2); }
 +.billing-amount { text-align: right; font-variant-numeric: tabular-nums; }
 +.billing-amount[data-in] { color: var(--success); }
-+.billing-amounts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
++.billing-amounts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
++.billing-amounts .billing-choice { padding: 10px 12px; }
++.billing-other { display: block; margin-top: 12px; }
++.billing-other-box { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--brand); border-radius: 8px; font-size: 16px; color: var(--text-1); }
++.billing-other-box input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: inherit; }
++.billing-other small { display: block; margin-top: 6px; font-size: 12.5px; color: var(--text-2); }
 +.billing-ways { display: grid; gap: 10px; }
 +.billing-choice { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); font: inherit; text-align: left; color: var(--text-1); cursor: pointer; }
 +.billing-choice b { display: block; font-weight: 600; }
@@ -115,10 +120,10 @@ index 0000000000..2da4199591
 +}
 diff --git a/src/web/src/pages/settings/BillingPage.tsx b/src/web/src/pages/settings/BillingPage.tsx
 new file mode 100644
-index 0000000000..a88f869552
+index 0000000000..0c469e7cdd
 --- /dev/null
 +++ b/src/web/src/pages/settings/BillingPage.tsx
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,235 @@
 +// Throwaway prototype for docs/mocks/account-billing. Sample data only: ?s= picks the state.
 +import { useState } from 'react';
 +import { useSearchParams } from 'react-router-dom';
@@ -224,16 +229,24 @@ index 0000000000..a88f869552
 +
 +const num = (n: number) => n.toLocaleString('en-US');
 +
-+function Amounts() {
-+  const [at, setAt] = useState(1);
++function Amounts({ other }: { other: boolean }) {
++  const [at, setAt] = useState(other ? 3 : 1);
 +  return (
-+    <div className="billing-amounts" role="radiogroup" aria-label="Amount">
-+      {[['¥70', '350 core-hours'], ['¥180', '900 core-hours'], ['¥360', '1,800 core-hours']].map(([amount, hours], i) => (
-+        <button key={amount} type="button" role="radio" aria-checked={at === i} className="billing-choice" onClick={() => setAt(i)}>
-+          <b>{amount}</b><span>{hours}</span>
-+        </button>
-+      ))}
-+    </div>
++    <>
++      <div className="billing-amounts" role="radiogroup" aria-label="Amount">
++        {[['¥20', '100 core-hours'], ['¥50', '250 core-hours'], ['¥100', '500 core-hours'], ['Other', 'Any amount']].map(([amount, hours], i) => (
++          <button key={amount} type="button" role="radio" aria-checked={at === i} className="billing-choice" onClick={() => setAt(i)}>
++            <b>{amount}</b><span>{hours}</span>
++          </button>
++        ))}
++      </div>
++      {at === 3 && (
++        <label className="billing-other">
++          <span className="billing-other-box">¥<input inputMode="numeric" aria-label="Amount in yuan" defaultValue="29" /></span>
++          <small>Whole yuan, ¥10 to ¥10,000. ¥29 is enough to keep Pro on Feb 14.</small>
++        </label>
++      )}
++    </>
 +  );
 +}
 +
@@ -254,7 +267,7 @@ index 0000000000..a88f869552
 +export function BillingSettingsPage() {
 +  const [params] = useSearchParams();
 +  const s = STATES[params.get('s') ?? 'main'] ?? STATES.main;
-+  const [dialog, setDialog] = useState<string | null>(params.get('d'));
++  const [dialog, setDialog] = useState<string | null>(params.get('d') === 'other' ? 'add' : params.get('d'));
 +  const add = <Button variant="primary" onClick={() => setDialog('add')}>Add money</Button>;
 +  const b = s.balance;
 +  const span = Math.max(s.used, s.included);
@@ -334,7 +347,7 @@ index 0000000000..a88f869552
 +
 +      <Dialog open={dialog === 'add'} onClose={() => setDialog(null)} title="Add money" width={460}
 +        footer={<><Button onClick={() => setDialog(null)}>Cancel</Button><Button variant="primary">Continue to payment</Button></>}>
-+        <Amounts />
++        <Amounts other={params.get('d') === 'other'} />
 +        <p className="billing-dialog-text">Pay with Alipay, WeChat Pay or a card on the next page. Any tax is added there.</p>
 +        <p className="billing-dialog-text">Refund it in full within 14 days if none of it has been used.</p>
 +      </Dialog>

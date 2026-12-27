@@ -216,8 +216,10 @@ currency, applies to each period, and 0 means no extra usage.
 
 ### 6.2 Topping up
 
-1. An owner picks an amount from their currency's price list on the web: $10, $25 or $50, or for example ¥70, ¥180 or
-   ¥360. Orbit saves an order with that amount and currency.
+1. An owner picks 20, 50 or 100 in the account's currency on the web, or **Other** and types an amount. Other takes whole
+   yuan or dollars, from ¥10 to ¥10,000 or from $10 to $1,000, and the server checks the limits. When it is opened from a
+   notice that money is missing, it is filled in with the missing amount, rounded up. Orbit saves an order
+   with that amount and currency.
 2. The provider's hosted page charges that amount in that currency, adds tax and takes the payment. Any conversion the
    provider offers on its page is switched off, so the currency cannot change there.
 3. The provider's **signed webhook** reports it. Orbit checks the order, the currency, the price before tax and that it
@@ -225,7 +227,7 @@ currency, applies to each period, and 0 means no extra usage.
 4. The payment id is unique, so a repeated webhook adds nothing. A payment that matches no order alerts an
    administrator; it is never dropped silently.
 
-**Currency.** The balance is in the account's currency, so paying ¥70 gives ¥70.00, and exchange rates never move it.
+**Currency.** The balance is in the account's currency, so paying ¥50 gives ¥50.00, and exchange rates never move it.
 The order also records the tax and the total, in the currency's smallest unit. Tax is never balance.
 
 **Only Pro and Team can add money**, because Free has no extra usage. Someone on Free without a card starts a plan with
@@ -477,10 +479,11 @@ consumer law were not.
 - At once, Free may run 2 cores in all and Pro 32 (was Q6, §5).
 - At the limit, what is running stops after a warning (was Q7, §5). Letting it finish could cost up to $10.24 for 32
   cores over 8 hours.
+- Top-ups of 20, 50 and 100, and other amounts (§6.2).
 - Billing is under Resources in Settings, its large figure is the whole balance, and outside it only the warning on
   Sandboxes appears (§6.6).
 
 **Open:**
 
 - Q4, the payment provider. Stripe, once it accepts the balance in writing (§7).
-- The yuan top-up amounts. ¥70, ¥180 and ¥360 are examples (§6.2).
+- The smallest and largest amount for Other: ¥10 to ¥10,000 and $10 to $1,000 are proposals (§6.2).

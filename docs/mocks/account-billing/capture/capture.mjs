@@ -25,7 +25,8 @@ const SHOTS = [
   ['main', `${B}?s=main`, { h: 1010 }], ['main-dark', `${B}?s=main`, { h: 1010, theme: 'dark' }],
   ['main-phone', `${B}?s=main`, { w: 390, h: 1180 }],
   ...['card', 'renew', 'late', 'empty', 'free', 'team', 'member'].map((s) => [s, `${B}?s=${s}`, { page: true }]),
-  ['add', `${B}?s=main&d=add`, { h: 640 }], ['start', `${B}?s=free&d=start`, { h: 640 }],
+  ['add', `${B}?s=main&d=add`, { w: 800, h: 560 }], ['other', `${B}?s=renew&d=other`, { w: 800, h: 560 }],
+  ['start', `${B}?s=free&d=start`, { w: 800, h: 560 }],
   ['sandboxes-low', `${S}?s=low`, { h: 640 }], ['sandboxes-empty', `${S}?s=empty`, { h: 640 }],
 ];
 async function shot([name, url, { w = 1280, h = 1500, theme = 'light', page = false }]) {
