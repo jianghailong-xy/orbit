@@ -2420,10 +2420,21 @@ extension OrbitL10n {
         public static let dingtalkSetupStep5Body = "settings.dingtalkSetupStep5Body"
         public static let dingtalkSetupStep6Title = "settings.dingtalkSetupStep6Title"
         public static let dingtalkSetupStep6Body = "settings.dingtalkSetupStep6Body"
+        public static let dingtalkConnectGroupTitle = "settings.dingtalkConnectGroupTitle"
+        public static let dingtalkConnectLinkExpiredDesc = "settings.dingtalkConnectLinkExpiredDesc"
+        public static let dingtalkBackToSettings = "settings.dingtalkBackToSettings"
+        public static let dingtalkConnectGroupConsequenceDesc = "settings.dingtalkConnectGroupConsequenceDesc"
+        public static let dingtalkEveryoneInGroup = "settings.dingtalkEveryoneInGroup"
+        public static let dingtalkPeopleHint = "settings.dingtalkPeopleHint"
+        public static let dingtalkGroupReadsTitle = "settings.dingtalkGroupReadsTitle"
+        public static let dingtalkGroupReadsDesc = "settings.dingtalkGroupReadsDesc"
+        public static let dingtalkGroupsHint = "settings.dingtalkGroupsHint"
+        public static let dingtalkGroupToday = "settings.dingtalkGroupToday"
+        public static let dingtalkOnlyYou = "settings.dingtalkOnlyYou"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2419)
+        var m = [String: [Node]](minimumCapacity: 2430)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4944,10 +4955,21 @@ extension OrbitL10n {
         m["settings.dingtalkSetupStep5Body"] = [.text("Create a version, set who can use the app (at least you), and publish it.")]
         m["settings.dingtalkSetupStep6Title"] = [.text("Connect your DingTalk account")]
         m["settings.dingtalkSetupStep6Body"] = [.text("Generate a code on this page and send it to the bot in a direct message. After that, any message you send it starts or continues a session.")]
+        m["settings.dingtalkConnectGroupTitle"] = [.text("Connect a DingTalk group")]
+        m["settings.dingtalkConnectLinkExpiredDesc"] = [.text("Send \"@bot connect\" in the group again, and open the new link the bot sends you within 30 minutes.")]
+        m["settings.dingtalkBackToSettings"] = [.text("Back to DingTalk settings")]
+        m["settings.dingtalkConnectGroupConsequenceDesc"] = [.text("Approvals and agents' questions come only to you, never to the group. People in the group can't change the mode.")]
+        m["settings.dingtalkEveryoneInGroup"] = [.text("Everyone in the group from your organization")]
+        m["settings.dingtalkPeopleHint"] = [.text("DingTalk doesn't say who is in a group, so this lists people from your organization who mentioned the bot here in the last 7 days. With nobody chosen, only you can start sessions.")]
+        m["settings.dingtalkGroupReadsTitle"] = [.text("The group reads every answer")]
+        m["settings.dingtalkGroupReadsDesc"] = [.text("Answers are posted in the group for everyone in it to read, people from other organizations included, though those people can't start or continue sessions. If the group spoke last in a session, the answer to what you write in Orbit is posted there too. Quoting one of the bot's messages continues its session.")]
+        m["settings.dingtalkGroupsHint"] = [.text("To connect a group, add the bot to it and send \"@bot connect\" there. The bot sends you a private link to choose the workspace, the permission mode and who can start sessions.")]
+        m["settings.dingtalkGroupToday"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" started today (UTC).")]
+        m["settings.dingtalkOnlyYou"] = [.text("only you")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2419)
+        var m = [String: [Node]](minimumCapacity: 2430)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7468,5 +7490,16 @@ extension OrbitL10n {
         m["settings.dingtalkSetupStep5Body"] = [.text("创建一个版本，设置可见范围（至少包含你自己），然后发布应用。")]
         m["settings.dingtalkSetupStep6Title"] = [.text("连接你的钉钉账号")]
         m["settings.dingtalkSetupStep6Body"] = [.text("在本页生成绑定码并私聊发送给机器人。完成后，向机器人发送消息即可开启或继续会话。")]
+        m["settings.dingtalkConnectGroupTitle"] = [.text("连接钉钉群聊")]
+        m["settings.dingtalkConnectLinkExpiredDesc"] = [.text("请在群聊中重新发送“@bot connect”，并在 30 分钟内打开机器人私聊发给你的新链接。")]
+        m["settings.dingtalkBackToSettings"] = [.text("返回钉钉设置")]
+        m["settings.dingtalkConnectGroupConsequenceDesc"] = [.text("审批和代理的提问只会发给你本人，不会发到群里。群成员无法更改权限模式。")]
+        m["settings.dingtalkEveryoneInGroup"] = [.text("群内本组织的所有人")]
+        m["settings.dingtalkPeopleHint"] = [.text("钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以启动会话。")]
+        m["settings.dingtalkGroupReadsTitle"] = [.text("群内可看到每条回答")]
+        m["settings.dingtalkGroupReadsDesc"] = [.text("回答会发到群里，群内所有人（包括其他组织的成员）都能看到，但其他组织的成员无法启动或继续会话。如果某个会话最后由群内成员发言，你在 Orbit 中发送的消息的回答也会发到群里。引用机器人的消息即可继续对应会话。")]
+        m["settings.dingtalkGroupsHint"] = [.text("要连接群聊，请将机器人添加到群中并发送“@bot connect”。机器人会私聊发给你一个链接，供你选择工作区、权限模式和允许启动会话的成员。")]
+        m["settings.dingtalkGroupToday"] = [.plural("count", ["one": [.text("今天（UTC）已启动 "), .arg("count"), .text(" 个会话。")], "other": [.text("今天（UTC）已启动 "), .arg("count"), .text(" 个会话。")]])]
+        m["settings.dingtalkOnlyYou"] = [.text("仅你自己")]
     }
 }

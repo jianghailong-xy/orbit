@@ -2855,6 +2855,17 @@ export interface MessageParams {
   "settings.dingtalkSetupStep5Body": undefined;
   "settings.dingtalkSetupStep6Title": undefined;
   "settings.dingtalkSetupStep6Body": undefined;
+  "settings.dingtalkConnectGroupTitle": undefined;
+  "settings.dingtalkConnectLinkExpiredDesc": undefined;
+  "settings.dingtalkBackToSettings": undefined;
+  "settings.dingtalkConnectGroupConsequenceDesc": undefined;
+  "settings.dingtalkEveryoneInGroup": undefined;
+  "settings.dingtalkPeopleHint": undefined;
+  "settings.dingtalkGroupReadsTitle": undefined;
+  "settings.dingtalkGroupReadsDesc": undefined;
+  "settings.dingtalkGroupsHint": undefined;
+  "settings.dingtalkGroupToday": { count: number };
+  "settings.dingtalkOnlyYou": undefined;
   "auth.signIn": undefined;
   "auth.signInButton": undefined;
   "auth.signingIn": undefined;
