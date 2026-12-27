@@ -72,12 +72,12 @@ groups:
           severity: warning
         annotations:
           summary: 'API p95 latency is over 2.5 s'
-          description: 'The 95th percentile of API answers has been over 2.5 seconds for 10 minutes. The merge routes and the provider key checks, which can hold for minutes when asked to, are left out.'
+          description: 'The 95th percentile of API answers has been over 2.5 seconds for 10 minutes. The merge routes, the provider key checks and the runners'' Drive change feed, which hold a request open on purpose, are left out.'
         data:
           - refId: A
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: orbit-prometheus
-            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'histogram_quantile(0.95, sum by (le) (rate(orbit_http_request_duration_seconds_bucket{route!~".*/merge|/api/providers/mine/:id/key-check|/api/providers/test"}[5m])))', instant: true, range: false}
+            model: {refId: A, datasource: {type: prometheus, uid: orbit-prometheus}, expr: 'histogram_quantile(0.95, sum by (le) (rate(orbit_http_request_duration_seconds_bucket{route!~".*/merge|/api/providers/mine/:id/key-check|/api/providers/test|/api/runner/(drive|documents)/changes"}[5m])))', instant: true, range: false}
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, datasource: {type: __expr__, uid: __expr__}, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
