@@ -715,7 +715,7 @@ test('multi-machine runnable and clone gates read active AUTO attachments', asyn
   assert.equal(scans.length, 2, 'dependency and independent sweeps');
   for (const { text } of scans) {
     const sql = text.replace(/--[^\n]*/g, '');
-    assert.match(sql, /NOT EXISTS \(SELECT 1 FROM workspace_machine wm[\s\S]*?wm\.deleted_at IS NULL AND wm\.scheduling_mode = 'AUTO'[\s\S]*?AND \(wm\.clone_state IS NULL OR wm\.clone_state = 'READY'\)\) AS "cloneHeld"/);
+    assert.match(sql, /NOT EXISTS \(SELECT 1 FROM workspace_machine wm[\s\S]*?wm\.deleted_at IS NULL AND wm\.scheduling_mode = 'AUTO' AND \(wm\."person_id" IS NULL OR wm\."person_id" = COALESCE\((t|c)\."responsible_id", \1\."requested_by_id"\) OR EXISTS \(\s+SELECT 1 FROM "added_runner" added\s+WHERE added\."runner_id" = wm\."runner_id" AND added\."account_id" = wm\."owner_id" AND added\."opened"\)\)\s+AND \(wm\.clone_state IS NULL OR wm\.clone_state = 'READY'\)\) AS "cloneHeld"/);
     for (const [, alias] of sql.matchAll(/(?:FROM|JOIN) "?workspace"?\s+(\w+)/gi)) {
       assert.doesNotMatch(sql, new RegExp(`\\b${alias}\\."?(runner_id|clone_state|work_dir\\w*)\\b`, 'i'));
     }

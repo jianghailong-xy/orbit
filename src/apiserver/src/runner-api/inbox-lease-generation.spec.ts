@@ -4,6 +4,7 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { RunStatus } from '@orbit/shared';
 import { isReleasedStatus } from '../common/session-release';
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
+import { RUNNER_NOT_ADDED_ERROR, RUNNER_NOT_OPENED_ERROR } from '../runners/added-runner';
 import { RunnerApiController } from './runner-api.controller';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 
@@ -65,8 +66,10 @@ test('dequeue row-locks runner ownership and stamps the engine generation with t
   // The word and the turn state read with the lock: the projector's SQL twin and the turn state (task T8).
   assert.match(lockSQL, /"inbox_lease_owner" AS "inboxLeaseOwner", session_legacy_status\("session"\."finished_at", "session"\."turn_state"/);
   assert.match(lockSQL, /AS "status", \(CASE WHEN "session"\."finished_at" IS NULL THEN "session"\."turn_state" END\) AS "turnState"/);
-  // The row it locks. Before these it binds only this runner, to say whether it takes the work (runners/added-runner.ts).
-  assert.deepEqual(renderRawQuery(h.rawCalls[0]).values.slice(-2), [SESSION_ID, RUNNER_ID]);
+  // Every value it binds: this runner and the two reasons it may not take the work (runnerHoldSql), then the row it locks.
+  assert.deepEqual(renderRawQuery(h.rawCalls[0]).values, [
+    RUNNER_ID, RUNNER_ID, RUNNER_ID, RUNNER_NOT_OPENED_ERROR, RUNNER_NOT_ADDED_ERROR, SESSION_ID, RUNNER_ID,
+  ]);
 
   const activeSQL = renderRawQuery(h.rawCalls[1]).text;
   assert.match(activeSQL, /FROM "inbox_lease_generation"/);
