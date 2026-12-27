@@ -418,6 +418,68 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertNil(SandboxOS(kind: "PLAN9"))
     }
 
+    /// One type's usage and pages as a real apiserver answered them (sandboxTypeFilterPayloads.json, docs/sandbox-design.md S39).
+    func testOneTypeReadsItsOwnMonthsAndPages() async throws {
+        struct Pages: Decodable { let active: AccountSandboxPage; let all: AccountSandboxPage }
+        struct Answers: Decodable { let usage: SandboxUsage; let all: AccountSandboxPage; let byKind: [String: Pages] }
+        let data = try Data(contentsOf: try repoRoot().appendingPathComponent("src/web/src/test/sandboxTypeFilterPayloads.json"))
+        let answers = try JSONDecoder().decode(Answers.self, from: data)
+        XCTAssertEqual(answers.usage.types, [.linux, .windows, .android, .macos])
+        let macos = try XCTUnwrap(answers.usage.narrowed(to: .macos))
+        XCTAssertEqual(macos.months.first?.coreHours, 10.003)
+        XCTAssertEqual(macos.months.first?.days?.count, 4)
+        let total = SandboxOS.allCases.compactMap { answers.usage.narrowed(to: $0)?.months.first?.coreHours }.reduce(0, +)
+        XCTAssertEqual(total, try XCTUnwrap(answers.usage.months.first).coreHours, accuracy: 0.002)
+        for os in SandboxOS.allCases {
+            let page = try XCTUnwrap(answers.byKind[os.rawValue]).all
+            XCTAssertEqual(page.kind, os.rawValue)
+            XCTAssertEqual(page.items.count, page.total)
+            XCTAssertTrue(page.items.allSatisfy(os.matches))
+        }
+        XCTAssertEqual(SandboxOS.macos.allLabel(), "All macOS sandboxes")
+        XCTAssertEqual(SandboxOS.android.emptyRunning(), "No Android sandbox is running or starting.")
+        XCTAssertEqual(SandboxOS.android.emptyHistory(), "No Android sandbox yet.")
+
+        // An older apiserver: no usage by type, and a page that answers every type without naming one.
+        let old = SandboxUsage(asOf: answers.usage.asOf, months: answers.usage.months, kinds: answers.usage.kinds)
+        XCTAssertNil(old.narrowed(to: .macos))
+        XCTAssertNil(answers.all.kind)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let everyType = try JSONSerialization.data(withJSONObject: try XCTUnwrap(json["all"]))
+        let ofType = try XCTUnwrap((json["byKind"] as? [String: Any])?["MACOS"] as? [String: Any])
+        let macPage = try JSONSerialization.data(withJSONObject: try XCTUnwrap(ofType["all"]))
+        final class Seen: @unchecked Sendable { var urls: [String] = [] }
+        let seen = Seen()
+        AccountSandboxesProtocol.handler = { req in seen.urls.append(req.url?.absoluteString ?? ""); return (200, macPage) }
+        let page = try await client().accountSandboxesPage(cursor: "abc123", limit: 50, kind: .macos)
+        XCTAssertEqual(page.total, 4)
+        XCTAssertEqual(seen.urls, ["https://orbit.test/api/sandboxes/account/page?cursor=abc123&limit=50&kind=MACOS"])
+        AccountSandboxesProtocol.handler = { _ in (200, everyType) }
+        do {
+            _ = try await client().accountSandboxesPage(kind: .macos)
+            XCTFail("every type's rows must not pass for one type's")
+        } catch {}
+    }
+
+    /// Both pages: the tiles are under the switch and over the usage, one type at a time, cleared two ways, and the
+    /// switch's question stays about every sandbox.
+    func testBothPagesNarrowToAType() throws {
+        for (file, enableRow, account) in [("SandboxesSettingsView", "sandboxesEnableTitle", "allRows"),
+                                           ("SettingsMacSandboxesPage", "enableCard(", "allActive")] {
+            let view = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/\(file).swift")
+            let enable = try XCTUnwrap(view.range(of: enableRow), file)
+            let tiles = try XCTUnwrap(view.range(of: "SandboxTypeTiles("), file)
+            let hero = try XCTUnwrap(view.range(of: "heroCard("), file)
+            XCTAssertTrue(enable.lowerBound < tiles.lowerBound && tiles.lowerBound < hero.lowerBound, file)
+            XCTAssertTrue(view.contains("pick(os == kind ? nil : os)"), file)
+            XCTAssertTrue(view.contains("OrbitL10n.Settings.sandboxesShowAllTypes)) { pick(nil) }"), file)
+            XCTAssertTrue(view.contains("byKind == nil ? nil :"), "\(file): an older server's tiles only inform")
+            XCTAssertTrue(view.contains("stoppedByTurningOff(\(account))"), file)
+        }
+        let tiles = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SandboxOSMark.swift")
+        XCTAssertTrue(tiles.contains(".accessibilityAddTraits(os == selected ? .isSelected : [])"))
+    }
+
     /// Windows sandboxes in Settings as a real apiserver answered them (sandboxWindowsPayloads.json), read as the web's
     /// `sandboxRows.ts` reads them (W7) and as the owner approved for the natives (W10 board).
     func testWindowsRowsReadAsWeb() throws {

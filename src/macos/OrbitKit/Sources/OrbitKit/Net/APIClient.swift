@@ -593,14 +593,19 @@ public final class APIClient: @unchecked Sendable {
         cursor: String? = nil,
         limit: Int? = nil,
         scope: String? = nil,
-        month: String? = nil
+        month: String? = nil,
+        kind: SandboxOS? = nil
     ) async throws -> AccountSandboxPage {
         var query: [URLQueryItem] = []
         if let cursor, !cursor.isEmpty { query.append(URLQueryItem(name: "cursor", value: cursor)) }
         if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
         if let scope, !scope.isEmpty { query.append(URLQueryItem(name: "scope", value: scope)) }
         if let month, !month.isEmpty { query.append(URLQueryItem(name: "month", value: month)) }
-        return try await get("sandboxes/account/page", query: query)
+        if let kind { query.append(URLQueryItem(name: "kind", value: kind.rawValue)) }
+        let page: AccountSandboxPage = try await get("sandboxes/account/page", query: query)
+        // An older apiserver ignores `kind` and answers every type: never those rows, or their count, as one type's.
+        if let kind, page.kind != kind.rawValue { throw APIError.invalidResponse }
+        return page
     }
 
     /// This account's core-hours, per calendar month, per day and per sandbox (Settings → Sandboxes, §9): days and
