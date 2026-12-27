@@ -1671,6 +1671,150 @@ button.home-send:disabled {
   margin-top: 0;
 }
 
+/* ---- Preview URLs and hosted services (#deploys) ---- */
+.home-deploy-head > * {
+  flex: none;
+}
+
+.home-deploy-head .home-deploy-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-deploy-head .home-demo-reset + .home-tag {
+  margin-left: 0;
+}
+
+.home-deploy-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-deploy-body > .home-step,
+.home-deploy-body > .home-card {
+  margin-top: 0;
+}
+
+.home-url {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-sunken);
+}
+
+.home-url svg {
+  flex: none;
+  color: var(--success);
+}
+
+.home-url-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font: 400 0.9em/1.4 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  letter-spacing: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.home-url-text b {
+  color: var(--text-1);
+  font-weight: 400;
+}
+
+.home-url-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-url-open {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-raised);
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+
+.home-deploy-rows {
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+}
+
+.home-deploy-rows .home-row {
+  min-height: 35px;
+  padding: 6px 12px;
+}
+
+.home-deploy-key {
+  min-width: 5.2em;
+  color: var(--text-2);
+}
+
+.home-log {
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--bg-sunken);
+}
+
+.home-log-line {
+  color: var(--text-2);
+  font: 400 0.87em/1.55 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+.home-log-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: 4px;
+  color: var(--text-3);
+  font-size: 0.81em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.home-log-ok {
+  color: var(--success);
+}
+
+.home-log mark {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-weight: 600;
+}
+
+/* On a phone the address keeps its own line, so its domain is never cut off. */
+@media (max-width: 640px) {
+  .home-url {
+    flex-wrap: wrap;
+  }
+
+  .home-url-text {
+    flex-basis: calc(100% - 18px);
+  }
+
+  .home-url-end {
+    margin-left: 18px;
+  }
+}
+
 /* The stages a change passes on its way to main. */
 .home-stage {
   display: flex;
