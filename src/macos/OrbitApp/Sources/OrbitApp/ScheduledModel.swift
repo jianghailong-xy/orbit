@@ -372,7 +372,7 @@ final class ScheduledModel {
     /// the view that asked: a column rebuilt mid-read still gets the answer.
     func loadChange(_ id: String) async {
         let api = api
-        guard let answer = try? await Task { try await api.scheduleChangeConversation(id) }.value else { return }
+        guard let answer = try? await Task(operation: { try await api.scheduleChangeConversation(id) }).value else { return }
         if changes[id] != answer { changes[id] = answer }
     }
 
