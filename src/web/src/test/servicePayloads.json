@@ -65,6 +65,22 @@
         { "name": "WEBHOOK_SECRET", "set": true }
       ],
       "currentReleaseId": "rel-1",
+      "folders": [
+        { "name": "uploads", "path": "/app/uploads", "mounted": true },
+        { "name": "cache", "path": "/app/cache", "mounted": false }
+      ],
+      "previousRelease": {
+        "sequence": 3,
+        "imageRef": null,
+        "sourceSandboxId": "sbx-1",
+        "command": "node server.js",
+        "liveAt": "2026-12-23T00:00:00.000Z"
+      },
+      "lastDeployFailure": {
+        "sequence": 5,
+        "failure": "The app did not become healthy within 5 minutes.",
+        "at": "2026-12-24T10:00:00.000Z"
+      },
       "crashCount": 0,
       "health": "HEALTHY",
       "healthDetail": null,
@@ -101,6 +117,9 @@
       "requiredSecrets": [],
       "secrets": [],
       "currentReleaseId": "rel-2",
+      "folders": [],
+      "previousRelease": null,
+      "lastDeployFailure": null,
       "crashCount": 0,
       "health": null,
       "healthDetail": null,
@@ -139,6 +158,9 @@
         { "name": "SLACK_BOT_TOKEN", "set": false }
       ],
       "currentReleaseId": "rel-3",
+      "folders": [],
+      "previousRelease": null,
+      "lastDeployFailure": null,
       "crashCount": 0,
       "health": null,
       "healthDetail": null,
@@ -175,6 +197,9 @@
       "requiredSecrets": [],
       "secrets": [],
       "currentReleaseId": "rel-4",
+      "folders": [],
+      "previousRelease": null,
+      "lastDeployFailure": null,
       "crashCount": 5,
       "health": null,
       "healthDetail": null,
@@ -211,6 +236,9 @@
       "requiredSecrets": [],
       "secrets": [],
       "currentReleaseId": "rel-5",
+      "folders": [],
+      "previousRelease": null,
+      "lastDeployFailure": null,
       "crashCount": 0,
       "health": null,
       "healthDetail": null,

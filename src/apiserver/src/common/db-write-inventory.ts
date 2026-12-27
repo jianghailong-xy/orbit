@@ -111,16 +111,24 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: "A name collision is 409. A transient conflict that outlives retry is 503.",
   },
   {
-    at: 'managed-runners/service-lifecycle.ts#deploy', shape: 'TX_RETRIED', isolation: '', attempts: 4,
+    at: 'managed-runners/service-lifecycle.ts#changeRelease', shape: 'TX_RETRIED', isolation: '', attempts: 4,
     locks: "The outer service advisory lock precedes the release insert and service update. The update fences on the previous state and stop reason.",
     identity: "The next sequence of the service, read under its outer lock.",
     replay: "Rollback leaves no release or cutover. Retry reads the sequence again while holding the service lock.",
-    effects: "None inside the database unit. The sweep acts only on committed intent.",
-    answer: "A transient conflict that outlives retry is 503.",
+    effects: "None inside the database unit. A dry-run clone asks the quota before it. The sweep acts only on committed intent.",
+    answer: "No room for the clone is 409 with nothing written. A transient conflict that outlives retry is 503.",
+  },
+  {
+    at: 'managed-runners/service-lifecycle.ts#step', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock: a deploy that failed is ended by returnToCurrent, which updates the failed release and then the service, fenced on its stop reason. Its other writes are single updates of the service row by id: the next try of a crash loop, a quota wait, or a failure recorded before cleanup.",
+    identity: "The target release, while it was never live and another release was.",
+    replay: "The return commits whole or not at all. Until it does, the next sweep finds the same failure and does it again.",
+    effects: "None inside the database unit. The previous release starts, and the volume left behind is deleted, only after it commits.",
+    answer: "The sweep retries from the last committed step.",
   },
   {
     at: 'managed-runners/service-lifecycle.ts#startService', shape: 'TX_RETRIED', isolation: '', attempts: 4,
-    locks: "Under the outer service advisory lock: optional update of a failed latest release, then a fenced update of the service row.",
+    locks: "Under the outer service advisory lock: optional update of a failed target release, then a fenced update of the service row.",
     identity: "The service ID and its prior stopped, failed, or crash-loop state.",
     replay: "Rollback leaves the service stopped. Retry re-applies the same release reset and fenced state transition.",
     effects: "None inside the database unit. The sweep acts only on committed intent.",
@@ -137,7 +145,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'managed-runners/service-lifecycle.ts#start', shape: 'TX_BARE', isolation: '', attempts: 1,
     locks: "Under the outer service advisory lock: update the reservation separately, then mark the pending release deploying and clear the old Pod identity atomically.",
-    identity: "The service and its latest release.",
+    identity: "The service and its target release.",
     replay: "The next sweep observes which writes committed and checks for existing Kubernetes resources before creating any.",
     effects: "PVC and Pod operations occur outside the inner DB transaction.",
     answer: "The sweep retries from the last committed step.",
@@ -4634,6 +4642,7 @@ export interface TransactionParticipant {
  */
 export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'managed-runners/service-account-deletion.ts#deleteAccountServiceRows', under: 'users/admin.controller.ts#deleteUser and users/account-purge.ts#eraseRows, after hosted service resources have been purged' },
+  { at: 'managed-runners/service-lifecycle.ts#returnToCurrent', under: 'service-lifecycle.ts#step when a deploy failed, and service-lifecycle.ts#finishStop when one is stopped part-way' },
   { at: 'managed-runners/service-lifecycle.ts#endRun', under: 'service-lifecycle.ts#recordLoss, or the service advisory unit with each statement committed on its own during deploy and stop' },
   { at: 'help/help-ask.ts#checkLimit', under: 'helpAsk.create, helpAsk.followUp and helpAsk.sendCheck, first: the account\'s advisory transaction lock, then a read of its questions in the rolling hour. It writes no row.' },
   { at: 'help/help-ask.ts#appendQuestion', under: 'helpAsk.followUp and helpAsk.sendCheck, after checkLimit holds the account\'s advisory lock: one conditional UPDATE of the help_ask_conversation row by (id, owner), only while it is not working and has room.' },
@@ -5299,10 +5308,11 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
-  { at: 'managed-runners/service-lifecycle.ts#step', class: 'ONE_ROW_BY_KEY', statements: 3, note: 'Under the service advisory lock, one of: open the next try of a crash loop (fenced on state and stopReason), record a quota wait, or record a safe failure message before requesting cleanup.' },
+  { at: 'managed-runners/service-lifecycle.ts#cloneVolume', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Under the service advisory lock, record the name of the clone before it is created, then that it is complete. A lost create is found again by that name.' },
+  { at: 'managed-runners/service-lifecycle.ts#removeRetired', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, forget a volume no longer used once it is gone. The list is read again first; until the write, the next sweep finds it gone and forgets it then.' },
   { at: 'managed-runners/service-lifecycle.ts#retryLater', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, record when a release that was live is next tried and why it is not back.' },
   { at: 'managed-runners/service-lifecycle.ts#observe', class: 'ONE_ROW_CAS', statements: 1, note: 'Store the health and address read from a running Pod: one updateMany by (id, state = RUNNING, pod_uid). A service stopped or restarted meanwhile matches nothing, and the next sweep reads again.' },
-  { at: 'managed-runners/service-lifecycle.ts#dueNotices', class: 'ONE_ROW_BY_KEY', statements: 3, note: 'Under the service advisory lock, record that the owner is told of a stop, an unhealthy spell or its end before the push is sent, so a replay or a second apiserver finds it told. At most one of the three runs per pass.' },
+  { at: 'managed-runners/service-lifecycle.ts#dueNotices', class: 'ONE_ROW_BY_KEY', statements: 4, note: 'Under the service advisory lock, record that the owner is told of a stop, a return to the previous release, an unhealthy spell or its end before the push is sent, so a replay or a second apiserver finds it told. At most one of the four runs per pass.' },
   { at: 'managed-runners/service-lifecycle.ts#delete', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, commit DELETED intent and stopReason before purging Kubernetes resources and secrets.' },
   { at: 'managed-runners/service-control.ts#setVisibility', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Owner-interactive toggle of a hosted service route between OWNER and time-boxed PUBLIC visibility, updating one managed_sandbox_route row by primary key after ownership verification.' },
   { at: 'managed-runners/service-lifecycle.ts#requestStop', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Commit stop intent before deleting any Kubernetes resources.' },
@@ -6370,6 +6380,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   {
     path: 'managed-runners/managed-runner-silence.it.ts',
     why: 'The real-Docker run of a managed runner paused 35 minutes mid-turn (owner decision, 2026-12-17: a silent managed runner\'s session is held for 60 minutes), run only by scripts/managed-runner/docker-backend-it.py (--spec managed-runner-silence.it.js) against the disposable PostgreSQL that script creates and migrates; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owner, the workspace and the task whose run is paused, as a PostgreSQL spec\'s do. tsconfig.json keeps it out of the application build, and nothing imports it.',
+  },
+  {
+    path: 'managed-runners/service-deploy.it.ts',
+    why: 'The safe-deploys drill on the lab cluster (docs/cloud-services-design.md §9.7), run only by scripts/managed-runner/lab/services.sh against a disposable, migrated PostgreSQL; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owner, and put its first release where one made before that change is. tsconfig.json keeps it out of the application build, and nothing imports it.',
   },
   {
     path: 'drive/drive-mount.pg.e2e.ts',

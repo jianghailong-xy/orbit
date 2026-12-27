@@ -5860,12 +5860,21 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"service_deploy": {
 		Object:          objectService,
-		Intent:          "Deploy a new release to an existing hosted service using single-PVC recreate cutover.",
+		Intent:          "Deploy a new release to an existing hosted service, keeping its listed folders; a release that does not become healthy gives way to the previous one and its data.",
 		Approval:        approvalKindCard,
 		ApprovalKey:     serviceDeployApprovalToolName,
 		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
 		SuccessEvidence: "A receipt with state DEPLOYING and the updated command/source.",
-		Returns:         "The service (JSON): id, name, state, url, currentReleaseId, secrets.",
+		Returns:         "The service (JSON): id, name, state, url, currentReleaseId, folders, previousRelease, lastDeployFailure, secrets.",
+	},
+	"service_rollback": {
+		Object:          objectService,
+		Intent:          "Return a hosted service to its previous version: the code only, on the data it has now.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceRollbackApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING and the previous version's command and source.",
+		Returns:         "The service (JSON): id, name, state, url, currentReleaseId, folders, previousRelease.",
 	},
 	"service_list": {
 		Object:          objectService,
@@ -5914,7 +5923,7 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"service_delete": {
 		Object:          objectService,
-		Intent:          "Permanently delete a hosted service, its volume, its route, and all stored secrets.",
+		Intent:          "Permanently delete a hosted service, its volume with the data in it, its route, and all stored secrets.",
 		Destructive:     true,
 		Approval:        approvalKindCard,
 		ApprovalKey:     serviceDeleteApprovalToolName,

@@ -251,7 +251,7 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
     await w.drop(live.id);
   });
 
-  await t.test('a new release that never gets healthy still fails, and its owner is told', async () => {
+  await t.test('a first release that never gets healthy fails, a later one gives way to the release before it, and the owner is told', async () => {
     app.current = { health: 'unhealthy' };
     const fresh = await w.lifecycle.create(w.caller, { from: { image: 'postgres:17' }, command: 'serve', port: 8080, name: 'Fresh' });
     await passFor(7 * MINUTE);
@@ -259,19 +259,20 @@ test('a hosted service recovers by itself, and its owner hears of every spell an
     assert.deepEqual(told(fresh.id), ['STOPPED']);
     await w.drop(fresh.id);
 
-    // The same for a deploy over a release that was live.
+    // A deploy over a release that was live returns to it, for as long as that takes.
     app.current = { health: 'healthy' };
     const live = await running('Replaced');
     app.current = { health: 'unhealthy' };
     await w.lifecycle.deploy(w.caller, live.id, { from: { image: 'postgres:18' } });
-    await passFor(7 * MINUTE);
-    const failed = await read(live.id);
-    assert.equal(failed.state, 'FAILED');
-    assert.match(failed.failure ?? '', /did not become healthy in time/);
     await passFor(5 * MINUTE);
-    assert.equal((await read(live.id)).state, 'FAILED', 'nothing retries a release that never worked');
-    assert.deepEqual(told(live.id), ['STOPPED']);
+    assert.notEqual((await read(live.id)).targetReleaseId, live.currentReleaseId);
+    await passFor(2 * MINUTE);
+    assert.equal((await read(live.id)).targetReleaseId, live.currentReleaseId);
     app.current = { health: 'healthy' };
+    assert.equal((await until(live.id, 'RUNNING')).currentReleaseId, live.currentReleaseId);
+    await passFor(5 * MINUTE);
+    assert.deepEqual(told(live.id), ['RETURNED']);
+    assert.match(said(live.id)[0], /did not become healthy in time\. The previous version runs again, with the data from before the deploy/);
     await w.drop(live.id);
   });
 

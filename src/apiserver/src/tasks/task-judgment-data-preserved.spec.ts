@@ -4178,7 +4178,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2445_managed_services', '2446_service_reconcile', '2447_service_admin_settings',
       // 2448 adds one enum type and ten columns to `managed_service`, and writes the stop notice and next retry of the
       // rows already stopped. No task, preserved relation, trigger, function, or DONE fence is named.
-      '2448_service_recovery'],
+      '2448_service_recovery',
+      // 2452 adds seven columns to `managed_service` and three to `managed_service_release`, and fills them from the
+      // releases already there. No task, preserved relation, trigger, function, or DONE fence is named.
+      '2452_service_safe_deploys'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

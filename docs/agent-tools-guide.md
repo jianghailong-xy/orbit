@@ -452,15 +452,16 @@ Try asking: *"Deploy this web app as a persistent hosted service."* · *"Check t
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
 | 1? | `service_list` | `orbit service list` | none | Check existing hosted services first (an account is capped at 3 hosted services). |
-| 2 | `service_create` | `orbit service create` | card | Create the service from a running Linux sandbox or a public OCI image. Always files an owner confirmation card in every permission mode (standing compute cost). |
+| 2 | `service_create` | `orbit service create` | card | Create the service from a running Linux sandbox or a public OCI image. List the folders the app writes data to in `folders`, or nothing is kept after a deploy. Always files an owner confirmation card in every permission mode (standing compute cost). |
 | 3? | `service_secret_request` | `orbit service secret-request` | owner | When the service needs credentials, file a write-only SECRET owner card; values go straight into ManagedServiceSecret and supervisor RAM, and agents see names and set/missing only. |
 | 4? | `service_get` | `orbit service get` | none | Inspect state, URL, visibility, and whether required secrets are set or missing. |
 | 5? | `service_logs` | `orbit service logs` | none | Read bounded, secret-redacted stdout/stderr logs from the service's rotated ring buffer. |
-| 6? | `service_deploy` | `orbit service deploy` | card | Deploy a new release onto the single chrooted volume (recreate cutover with brief 503 + Retry-After). |
-| 7? | `service_restart` | `orbit service restart` | card | Restart on a fresh Pod (e.g. to pick up updated secrets). |
-| 8? | `service_stop` | `orbit service stop` | card | Stop compute metering while keeping the volume and secrets. |
-| 9? | `service_start` | `orbit service start` | card | Start a stopped, failed, or crash-looped service again. |
-| 10? | `service_delete` | `orbit service delete` | card | Permanently delete the service, its volume, route, and stored secrets. Always files an owner confirmation card in every permission mode. |
+| 6? | `service_deploy` | `orbit service deploy` | card | Deploy a new release. The app stops, its volume is cloned, and the release starts; if it is not healthy within 5 minutes, the previous release and its data come back. Read service_get after it: RUNNING with lastDeployFailure set means the deploy failed. |
+| 7? | `service_rollback` | `orbit service rollback` | card | Run the previous version again when a release that did become healthy turns out wrong. It changes the code only; the data stays as it is now. |
+| 8? | `service_restart` | `orbit service restart` | card | Restart on a fresh Pod (e.g. to pick up updated secrets). |
+| 9? | `service_stop` | `orbit service stop` | card | Stop compute metering while keeping the volume and secrets. |
+| 10? | `service_start` | `orbit service start` | card | Start a stopped, failed, or crash-looped service again. |
+| 11? | `service_delete` | `orbit service delete` | card | Permanently delete the service, its volume with the data in it, route, and stored secrets. Always files an owner confirmation card in every permission mode. |
 
 **Done when:** service_get reports state RUNNING (or the requested stop/delete/secret-request completed) and service_logs confirms healthy startup.
 
@@ -560,7 +561,7 @@ Agent tools on a session counts each family as that session's engine lists it. T
 | Wiki (6) | `wiki_draft`, `wiki_get`, `wiki_note`, `wiki_propose`, `wiki_read`, `wiki_search` |
 | Orbit Cloud browser (4) | `browser_clear_logins`, `browser_open`, `browser_request_sign_in`, `browser_status` |
 | Orbit Cloud sandboxes (10) | `sandbox_create`, `sandbox_delete`, `sandbox_expose`, `sandbox_extend`, `sandbox_list`, `sandbox_mount`, `sandbox_stop`, `sandbox_unexpose`, `sandbox_unmount`, `sandbox_wake` |
-| Orbit Cloud services (10) | `service_create`, `service_delete`, `service_deploy`, `service_get`, `service_list`, `service_logs`, `service_restart`, `service_secret_request`, `service_start`, `service_stop` |
+| Orbit Cloud services (11) | `service_create`, `service_delete`, `service_deploy`, `service_get`, `service_list`, `service_logs`, `service_restart`, `service_rollback`, `service_secret_request`, `service_start`, `service_stop` |
 | Providers (7) | `model_tier_add`, `model_tier_list`, `provider_create`, `provider_delete`, `provider_list`, `provider_test`, `provider_update` |
 | Merge receipts (3) | `merge_receipt`, `merge_receipts`, `project_merge_evidence` |
 | Guide (1) | `guide` |

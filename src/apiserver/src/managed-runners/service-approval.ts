@@ -6,6 +6,7 @@ import { PermissionMode, toUuid } from '@orbit/shared';
 import { accountDefaultPermissionMode, DEFAULT_PERMISSION_MODE } from '../common/permission-mode';
 import type { PrismaService } from '../prisma/prisma.service';
 import { canonicalJson } from '../projects/canonical-json';
+import { keptSentence, parseServiceFolders, type ServiceFolder, storedFolders } from './service-folders';
 import { isValidServiceSecretName } from './service-secret-crypto';
 import type { ServiceLifecycle } from './service-lifecycle';
 
@@ -15,8 +16,8 @@ import type { ServiceLifecycle } from './service-lifecycle';
  *
  *   - `service_create` and `service_delete` ALWAYS require an owner confirmation card answered by a person
  *     (`decidedById IS NOT NULL`) in Default, Accept Edits, Auto, and Bypass modes.
- *   - `service_deploy`, `service_restart`, `service_stop`, and `service_start` require a person-answered
- *     confirmation card in Default and Accept Edits modes, and run directly in Auto and Bypass modes.
+ *   - `service_deploy`, `service_rollback`, `service_restart`, `service_stop`, and `service_start` require a
+ *     person-answered confirmation card in Default and Accept Edits modes, and run directly in Auto and Bypass modes.
  *   - Every service write is refused in Plan and Don't Ask modes (both when filing a card and when executing).
  *   - Every card is bound to a salted canonical digest of the exact target and parameters, and atomically spent
  *     once (`serviceAppliedAt`), so one owner approval covers one exact operation and cannot be replayed.
@@ -25,6 +26,7 @@ import type { ServiceLifecycle } from './service-lifecycle';
 
 export const SERVICE_CREATE_APPROVAL_TOOL_NAME = 'orbit_service_create';
 export const SERVICE_DEPLOY_APPROVAL_TOOL_NAME = 'orbit_service_deploy';
+export const SERVICE_ROLLBACK_APPROVAL_TOOL_NAME = 'orbit_service_rollback';
 export const SERVICE_RESTART_APPROVAL_TOOL_NAME = 'orbit_service_restart';
 export const SERVICE_STOP_APPROVAL_TOOL_NAME = 'orbit_service_stop';
 export const SERVICE_START_APPROVAL_TOOL_NAME = 'orbit_service_start';
@@ -33,6 +35,7 @@ export const SERVICE_DELETE_APPROVAL_TOOL_NAME = 'orbit_service_delete';
 export const SERVICE_APPROVAL_TOOL_NAMES: ReadonlySet<string> = new Set([
   SERVICE_CREATE_APPROVAL_TOOL_NAME,
   SERVICE_DEPLOY_APPROVAL_TOOL_NAME,
+  SERVICE_ROLLBACK_APPROVAL_TOOL_NAME,
   SERVICE_RESTART_APPROVAL_TOOL_NAME,
   SERVICE_STOP_APPROVAL_TOOL_NAME,
   SERVICE_START_APPROVAL_TOOL_NAME,
@@ -43,6 +46,11 @@ export const SERVICE_APPROVAL_REQUIRED = 'SERVICE_APPROVAL_REQUIRED';
 export const SERVICE_REFUSED_IN_MODE = 'SERVICE_REFUSED_IN_MODE';
 export const SERVICE_SESSION_REFUSED = 'SERVICE_SESSION_REFUSED';
 export const SERVICES_UNAVAILABLE = 'SERVICES_UNAVAILABLE';
+
+const DEPLOY_NOTICE = 'The app is down while its data is copied and the new version starts. '
+  + 'If the new version does not become healthy, Orbit returns the previous version and the data from before the deploy.';
+const ROLLBACK_NOTICE = 'Changes the code only: the previous version runs again on the data the app has now. '
+  + 'Nothing written since the last deploy is undone. The app is down while it changes.';
 
 const SPENT_KEY = 'serviceAppliedAt';
 
@@ -108,6 +116,7 @@ export interface CanonicalServiceCreate {
   visibility: 'owner' | 'public';
   publicMinutes: number | null;
   requiredSecrets: string[];
+  folders: ServiceFolder[];
 }
 
 export interface CanonicalServiceDeploy {
@@ -115,6 +124,8 @@ export interface CanonicalServiceDeploy {
   from: { sandboxId: string } | { image: string };
   command: string | null;
   healthPath: string | null | undefined;
+  /** Undefined leaves the app's list as it is. */
+  folders: ServiceFolder[] | undefined;
 }
 
 export function normalizeServiceSource(raw: unknown): { sandboxId: string } | { image: string } {
@@ -169,7 +180,7 @@ export function canonicalServiceCreateTarget(raw: Record<string, unknown>): Cano
   if (requiredSecrets.some((s) => !isValidServiceSecretName(s))) {
     throw new BadRequestException('A required secret name is invalid.');
   }
-  return { name, purpose, from, command, port, cpu: cpuMillis / 1000, healthPath, visibility, publicMinutes, requiredSecrets };
+  return { name, purpose, from, command, port, cpu: cpuMillis / 1000, healthPath, visibility, publicMinutes, requiredSecrets, folders: parseServiceFolders(raw.folders) };
 }
 
 export function canonicalServiceDeployTarget(serviceId: string, raw: Record<string, unknown>): CanonicalServiceDeploy {
@@ -184,7 +195,8 @@ export function canonicalServiceDeployTarget(serviceId: string, raw: Record<stri
   if (typeof healthPath === 'string' && (!healthPath.startsWith('/') || /\s/.test(healthPath))) {
     throw new BadRequestException('A service health path must start with / and contain no whitespace.');
   }
-  return { serviceId, from, command, healthPath };
+  const folders = raw.folders === undefined ? undefined : parseServiceFolders(raw.folders);
+  return { serviceId, from, command, healthPath, folders };
 }
 
 export function serviceWriteDigest(salt: string, toolName: string, target: unknown): string {
@@ -231,6 +243,7 @@ export async function serviceCardInput(
       ...target,
       memoryMiB: (cpuMillis / 250) * 1024,
       diskGiB: (cpuMillis / 250) * 4,
+      afterDeploy: keptSentence(target.folders),
       notice: 'Standing compute cost (metered in core-hours until stopped or deleted). Beta: single node, no backups, shared egress address.',
       writeSalt,
       writeDigest: serviceWriteDigest(writeSalt, toolName, target),
@@ -245,7 +258,7 @@ export async function serviceCardInput(
   });
   if (!service) throw new NotFoundException('Hosted service not found.');
 
-  if (toolName === SERVICE_DEPLOY_APPROVAL_TOOL_NAME || toolName === SERVICE_RESTART_APPROVAL_TOOL_NAME || toolName === SERVICE_START_APPROVAL_TOOL_NAME) {
+  if (toolName === SERVICE_DEPLOY_APPROVAL_TOOL_NAME || toolName === SERVICE_ROLLBACK_APPROVAL_TOOL_NAME || toolName === SERVICE_RESTART_APPROVAL_TOOL_NAME || toolName === SERVICE_START_APPROVAL_TOOL_NAME) {
     if (!(await lifecycle.isAccountEligible(caller.ownerId))) {
       throw new ForbiddenException('Hosted services are unavailable for this account.');
     }
@@ -261,12 +274,19 @@ export async function serviceCardInput(
 
   if (toolName === SERVICE_DEPLOY_APPROVAL_TOOL_NAME) {
     const target = canonicalServiceDeployTarget(service.id, rawInput);
+    const listed = storedFolders(service.folders);
+    const folders = target.folders ?? listed;
+    const left = listed.filter(({ name }) => !folders.some((folder) => folder.name === name)).map(({ name }) => name);
     return {
       action: 'deploy',
       ...base,
       from: target.from,
       command: target.command ?? service.command,
       healthPath: target.healthPath === undefined ? service.healthPath : target.healthPath,
+      folders,
+      afterDeploy: keptSentence(folders),
+      ...(left.length ? { noLongerMounted: `The app no longer sees ${left.join(', ')}. The data stays on its disk.` } : {}),
+      ...(service.currentReleaseId ? { notice: DEPLOY_NOTICE } : {}),
       writeSalt,
       writeDigest: serviceWriteDigest(writeSalt, toolName, target),
     };
@@ -277,8 +297,9 @@ export async function serviceCardInput(
     action: actionLabel,
     ...base,
     ...(toolName === SERVICE_DELETE_APPROVAL_TOOL_NAME
-      ? { notice: 'Permanently deletes the hosted service, its storage volume, its route, and all stored secrets.' }
+      ? { notice: 'Permanently deletes the hosted service, its storage volume with the data in every folder it keeps, its route, and all stored secrets.' }
       : {}),
+    ...(toolName === SERVICE_ROLLBACK_APPROVAL_TOOL_NAME ? { notice: ROLLBACK_NOTICE } : {}),
     writeSalt,
     writeDigest: serviceWriteDigest(writeSalt, toolName, target),
   };

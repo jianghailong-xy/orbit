@@ -585,7 +585,7 @@ func TestServiceCommandsArePreApprovedOnlyWhileTheSwitchIsOn(t *testing.T) {
 			control = append(control, cli.words)
 		}
 	}
-	if strings.Join(control, ", ") != "service create, service delete, service deploy, service get, service list, service logs, service restart, service secret-request, service start, service stop" {
+	if strings.Join(control, ", ") != "service create, service delete, service deploy, service get, service list, service logs, service restart, service rollback, service secret-request, service start, service stop" {
 		t.Fatalf("unexpected service control commands: %q", control)
 	}
 	for _, on := range []bool{true, false} {

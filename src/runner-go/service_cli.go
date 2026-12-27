@@ -12,14 +12,15 @@ import (
 )
 
 // `orbit service` (docs/cloud-services-design.md §5.2, milestone S4): the CLI companion to the
-// ten hosted service MCP tools (service_tools.go). Offered only when the services switch is on.
+// eleven hosted service MCP tools (service_tools.go). Offered only when the services switch is on.
 // Deliberately provides no `exec` or `cp` subcommand: hosted services forbid agent shell/file access.
 
 const serviceHelp = `orbit service — Orbit Cloud persistent hosted services
 
 Usage:
-  orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--json]
-  orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--json]
+  orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--folder NAME=PATH]... [--json]
+  orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [[--folder NAME=PATH]... | --no-folders] [--json]
+  orbit service rollback <id> [--json]
   orbit service list [--json]
   orbit service get <id> [--json]
   orbit service logs <id> [--tail N | --offset N | --tail-bytes N] [--limit N] [--json]
@@ -28,6 +29,8 @@ Usage:
   orbit service start <id> [--json]
   orbit service delete <id> [--json]
   orbit service secret-request <id> --why TEXT --name NAME [--name NAME]... [--json]
+
+A deploy keeps only the folders listed with --folder; with none listed, nothing is kept after a deploy.
 
 Beta limits: single node, no backups, shared egress address; max 3 services per account; 0.25 to 2 CPU cores
 metered in core-hours. There is no exec or cp into a hosted service — use ` + "`orbit service logs`" + ` for
@@ -40,14 +43,24 @@ var serviceActionHelp = map[string]string{
 	"create": `orbit service create — create a persistent hosted service (always requires an owner confirmation card)
 
 Usage:
-  orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--json]
+  orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--folder NAME=PATH]... [--json]
 
+--folder names a folder a deploy keeps, for example --folder uploads=/app/uploads. Without one, nothing is kept after a deploy.
 Refused in Plan and Don't Ask modes. Public visibility files the Phase 1 owner confirmation card.
 `,
-	"deploy": `orbit service deploy — deploy a new release using single-PVC recreate cutover
+	"deploy": `orbit service deploy — deploy a new release, or return to the previous one with its data if it does not become healthy
 
 Usage:
-  orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--json]
+  orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [[--folder NAME=PATH]... | --no-folders] [--json]
+
+--folder lists every folder the app keeps from now on, and replaces the current list; without it the list stays as it is.
+--no-folders empties the list. A folder left out is no longer mounted, and its data stays on the disk.
+Requires an owner card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.
+`,
+	"rollback": `orbit service rollback — run the previous version again (changes the code only; the app keeps the data it has now)
+
+Usage:
+  orbit service rollback <id> [--json]
 
 Requires an owner card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.
 `,
@@ -107,7 +120,7 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "service_create",
 		Argv:  []string{"orbit", "service", "create"},
-		Usage: "orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--json]",
+		Usage: "orbit service create --name NAME --command CMD --port PORT (--from-sandbox ID | --from-image REF) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--secret NAME]... [--folder NAME=PATH]... [--json]",
 		Arguments: []string{
 			"--name <name> (required)",
 			"--command <cmd> (required)",
@@ -120,6 +133,7 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 			"--visibility owner|public (--public)",
 			"--public-minutes <n> (--minutes)",
 			"--secret <NAME> (requiredSecrets; repeatable, required secret names only)",
+			"--folder <NAME=PATH> (folders; repeatable, a folder kept across deploys)",
 			"--json",
 		},
 		Mutates: true,
@@ -127,16 +141,25 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "service_deploy",
 		Argv:  []string{"orbit", "service", "deploy"},
-		Usage: "orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--json]",
+		Usage: "orbit service deploy <id> (--from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [[--folder NAME=PATH]... | --no-folders] [--json]",
 		Arguments: []string{
 			"[id] (required)",
 			"--from-sandbox <sandboxId> (from.sandboxId; mutually exclusive with --from-image)",
 			"--from-image <imageRef> (from.image; mutually exclusive with --from-sandbox)",
 			"--command <cmd>",
 			"--health-path </path>",
+			"--folder <NAME=PATH> (folders; repeatable, replaces the list)",
+			"--no-folders (folders, empty: nothing is kept)",
 			"--json",
 		},
 		Mutates: true,
+	},
+	{
+		Tool:      "service_rollback",
+		Argv:      []string{"orbit", "service", "rollback"},
+		Usage:     "orbit service rollback <id> [--json]",
+		Arguments: []string{"[id] (required)", "--json"},
+		Mutates:   true,
 	},
 	{
 		Tool:      "service_list",
@@ -269,6 +292,8 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		minutesFlag := fs.Int("minutes", 0, "")
 		var secrets repeatableStrings
 		fs.Var(&secrets, "secret", "")
+		var folders repeatableStrings
+		fs.Var(&folders, "folder", "")
 		jsonOut := fs.Bool("json", false, "")
 		if err := fs.Parse(rest); err != nil {
 			return err
@@ -319,6 +344,13 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 			}
 			toolArgs["requiredSecrets"] = arr
 		}
+		if len(folders) > 0 {
+			list, err := cliServiceFolders(folders)
+			if err != nil {
+				return fmt.Errorf("orbit service create: %w", err)
+			}
+			toolArgs["folders"] = list
+		}
 
 	case "deploy":
 		toolName = "service_deploy"
@@ -328,6 +360,9 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		fromImage := fs.String("from-image", "", "")
 		command := fs.String("command", "", "")
 		healthPath := fs.String("health-path", "", "")
+		var folders repeatableStrings
+		fs.Var(&folders, "folder", "")
+		noFolders := fs.Bool("no-folders", false, "")
 		jsonOut := fs.Bool("json", false, "")
 		id, err := parseServiceFlagsWithID(action, fs, rest)
 		if err != nil {
@@ -346,6 +381,16 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		if strings.TrimSpace(*healthPath) != "" {
 			toolArgs["healthPath"] = strings.TrimSpace(*healthPath)
 		}
+		if *noFolders && len(folders) > 0 {
+			return errors.New("orbit service deploy: --folder and --no-folders exclude each other")
+		}
+		if *noFolders || len(folders) > 0 {
+			list, err := cliServiceFolders(folders)
+			if err != nil {
+				return fmt.Errorf("orbit service deploy: %w", err)
+			}
+			toolArgs["folders"] = list
+		}
 
 	case "list":
 		toolName = "service_list"
@@ -357,7 +402,7 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		}
 		asJSON = *jsonOut
 
-	case "get", "restart", "stop", "start", "delete":
+	case "get", "rollback", "restart", "stop", "start", "delete":
 		toolName = "service_" + action
 		fs := flag.NewFlagSet("service "+action, flag.ContinueOnError)
 		fs.SetOutput(io.Discard)
@@ -470,6 +515,19 @@ func cliServiceSource(sandboxID, imageRef string) (map[string]interface{}, error
 		return map[string]interface{}{"sandboxId": sb}, nil
 	}
 	return map[string]interface{}{"image": img}, nil
+}
+
+// cliServiceFolders reads each --folder NAME=PATH. The server checks the names and the paths.
+func cliServiceFolders(raw []string) ([]interface{}, error) {
+	list := make([]interface{}, 0, len(raw))
+	for _, folder := range raw {
+		name, path, ok := strings.Cut(folder, "=")
+		if !ok || strings.TrimSpace(name) == "" || path == "" {
+			return nil, fmt.Errorf("--folder takes NAME=PATH, for example uploads=/app/uploads, not %q", folder)
+		}
+		list = append(list, map[string]interface{}{"name": strings.TrimSpace(name), "path": path})
+	}
+	return list, nil
 }
 
 // parseServiceFlagsWithID parses flags whether <id> appears before or after them, so undefined flags always

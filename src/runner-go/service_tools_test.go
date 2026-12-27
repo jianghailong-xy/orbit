@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -247,6 +249,104 @@ func TestServiceGuideTopicStatesBetaLimitsAndNoExecOrCp(t *testing.T) {
 	for _, want := range []string{"single node", "no backups", "shared egress address", "no exec or cp"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("service guide topic missing %q in rules:\n%s", want, joined)
+		}
+	}
+}
+
+// The folders an app keeps reach the owner's card and the write as one list, an empty one included; a deploy that
+// names none sends none, so the server keeps the list it has.
+func TestServiceFoldersReachTheCardAndTheWrite(t *testing.T) {
+	uploads := []interface{}{map[string]interface{}{"name": "uploads", "path": "/app/uploads"}}
+	image := map[string]interface{}{"image": "example/app:2"}
+	for name, tc := range map[string]struct {
+		cli  []string
+		tool string
+		args map[string]interface{}
+		want interface{}
+	}{
+		"create": {
+			cli:  []string{"create", "--name", "app", "--from-image", "example/app:2", "--command", "serve", "--port", "8080", "--folder", "uploads=/app/uploads"},
+			tool: "service_create", args: map[string]interface{}{"name": "app", "from": image, "command": "serve", "port": 8080, "folders": uploads}, want: uploads,
+		},
+		"deploy": {
+			cli:  []string{"deploy", "svc-1", "--from-image", "example/app:2", "--folder", "uploads=/app/uploads"},
+			tool: "service_deploy", args: map[string]interface{}{"id": "svc-1", "from": image, "folders": uploads}, want: uploads,
+		},
+		"deploy with none": {
+			cli:  []string{"deploy", "svc-1", "--from-image", "example/app:2", "--no-folders"},
+			tool: "service_deploy", args: map[string]interface{}{"id": "svc-1", "from": image, "folders": []interface{}{}}, want: []interface{}{},
+		},
+		"deploy as before": {
+			cli:  []string{"deploy", "svc-1", "--from-image", "example/app:2"},
+			tool: "service_deploy", args: map[string]interface{}{"id": "svc-1", "from": image}, want: nil,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var card, body map[string]interface{}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case strings.Contains(r.URL.Path, "/approvals/"):
+					_, _ = w.Write([]byte(`{"id":"ap-1","status":"ALLOWED","decidedById":"owner-1"}`))
+				case strings.HasSuffix(r.URL.Path, "/approvals"):
+					card = nil
+					_ = json.NewDecoder(r.Body).Decode(&card)
+					_, _ = w.Write([]byte(`{"id":"ap-1","status":"PENDING"}`))
+				default:
+					body = nil
+					_ = json.NewDecoder(r.Body).Decode(&body)
+					if body["approvalId"] == nil {
+						w.WriteHeader(http.StatusForbidden)
+						_, _ = w.Write([]byte(`{"code":"SERVICE_APPROVAL_REQUIRED","message":"approval required"}`))
+						return
+					}
+					_, _ = w.Write([]byte(`{"id":"svc-1","name":"app","state":"DEPLOYING"}`))
+				}
+			}))
+			defer srv.Close()
+			check := func(how string) {
+				t.Helper()
+				input, _ := card["input"].(map[string]interface{})
+				if !reflect.DeepEqual(input["folders"], tc.want) || !reflect.DeepEqual(body["folders"], tc.want) {
+					t.Fatalf("%s: the card has %#v and the write %#v, want %#v", how, input["folders"], body["folders"], tc.want)
+				}
+			}
+			mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", servicesOn: true}
+			if res := mcp.callTool(tc.tool, tc.args); res["isError"] == true {
+				t.Fatalf("%s: %v", tc.tool, res["content"])
+			}
+			check("mcp")
+
+			configureCLITestRunner(t, srv.URL)
+			t.Setenv("ORBIT_SESSION_ID", "sess-1")
+			t.Setenv(envServices, "on")
+			if err := cmdServiceCLI(tc.cli, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			check("cli")
+		})
+	}
+	for _, bad := range [][]string{{"--folder", "/app/uploads"}, {"--folder", "=/app"}, {"--folder", "a=/a", "--no-folders"}} {
+		if err := cmdServiceCLI(append([]string{"deploy", "svc-1", "--from-image", "x"}, bad...), io.Discard); err == nil {
+			t.Errorf("%v was accepted", bad)
+		}
+	}
+}
+
+// What a deploy keeps, and what a return leaves alone, are said where an agent decides them.
+func TestServiceToolsSayWhatADeployKeeps(t *testing.T) {
+	said := map[string]string{}
+	for _, tool := range (&mcpServer{sessionID: "sess-1", servicesOn: true}).toolDescriptorsFor(false) {
+		name, _ := tool["name"].(string)
+		said[name], _ = tool["description"].(string)
+	}
+	for tool, want := range map[string]string{
+		"service_create":   "nothing is kept after a deploy",
+		"service_deploy":   "Orbit returns the previous release and its data",
+		"service_rollback": "It changes the code only",
+		"service_delete":   "with the data in every folder it keeps",
+	} {
+		if !strings.Contains(said[tool], want) {
+			t.Errorf("%s does not say %q: %s", tool, want, said[tool])
 		}
 	}
 }

@@ -12869,7 +12869,21 @@ model ManagedService {
   reservedDiskGiB      Int                        @default(0) @map("reserved_disk_gib")
   reservedPods         Int                        @default(0) @map("reserved_pods")
   reservedAttachments  Int                        @default(0) @map("reserved_attachments")
+  /// The release that was last healthy; its root filesystem is on the volume.
   currentReleaseId     String?                    @map("current_release_id") @db.Uuid
+  /// The release that runs or is being started. Not the current one only while a deploy is under way (migration 2452).
+  targetReleaseId      String?                    @map("target_release_id") @db.Uuid
+  /// The release before the current one, while its root filesystem is still on the volume.
+  previousReleaseId    String?                    @map("previous_release_id") @db.Uuid
+  /// The folders a deploy keeps: [{ name, path }], as the target release has them.
+  folders              Json                       @default("[]")
+  /// The clone of the volume a deploy under way returns to, and when it was complete.
+  snapshotPvcName      String?                    @map("snapshot_pvc_name")
+  snapshotReadyAt      DateTime?                  @map("snapshot_ready_at") @db.Timestamptz(3)
+  /// Volumes no longer used, until each is deleted.
+  retiredPvcNames      String[]                   @default([]) @map("retired_pvc_names")
+  /// The failed release Orbit returned from, until the owner is told.
+  returnedFromReleaseId String?                   @map("returned_from_release_id") @db.Uuid
   runStartedAt         DateTime?                  @map("run_started_at") @db.Timestamptz(3)
   lastHealthyAt        DateTime?                  @map("last_healthy_at") @db.Timestamptz(3)
   /// What the supervisor last reported, or UNHEALTHY while a release that was live is being brought back.
@@ -12923,6 +12937,11 @@ model ManagedServiceRelease {
   command            String
   port               Int
   healthPath         String?                    @map("health_path")
+  folders            Json                       @default("[]")
+  /// Its root filesystem, relative to the volume. A return to the previous version uses that release's.
+  rootDir            String                     @default("rootfs") @map("root_dir")
+  /// The release whose code this one runs, when it is a return to it.
+  codeFromId         String?                    @map("code_from_id") @db.Uuid
   failure            String?
   createdBySessionId String?                    @map("created_by_session_id") @db.Uuid
   createdBySession   Session?                   @relation("ManagedServiceReleaseCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
