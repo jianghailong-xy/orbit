@@ -134,13 +134,13 @@ afterEach(async () => {
   document.body.innerHTML = '';
 });
 
-describe('Settings → Services', () => {
+describe('Settings → Apps', () => {
   it('renders beta limits, core-hour figure, daily chart, and all service states', async () => {
     await open();
     const text = container!.textContent ?? '';
     expect(text).toContain('Beta limits:');
     expect(text).toContain('14.5');
-    expect(text).toContain('1 service running (0.5 cores)');
+    expect(text).toContain('1 app running (0.5 cores)');
     expect(container!.querySelector('.sandbox-chart')).toBeTruthy();
 
     expect(text).toContain('Healthy');
@@ -168,12 +168,12 @@ describe('Settings → Services', () => {
 
   it('asks before turning off servicesEnabled and saves on confirm', async () => {
     await open();
-    const sw = container!.querySelector<HTMLElement>('[aria-label="Enable hosted services"]')!;
+    const sw = container!.querySelector<HTMLElement>('[aria-label="Enable hosted apps"]')!;
     await act(async () => {
       sw.click();
     });
     await settle();
-    expect(document.body.textContent).toContain('Turn off hosted services?');
+    expect(document.body.textContent).toContain('Turn off hosted apps?');
     expect(preferences.servicesEnabled).toBe(true);
 
     const confirm = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(

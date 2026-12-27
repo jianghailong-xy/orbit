@@ -1231,7 +1231,7 @@ Run after enabling hosted services and after any change to `orbit-cloud-services
 
 ### Turn off
 
-- **Per-account:** the owner turns off **Hosted services** in **Settings → Services** (or an administrator disables the
+- **Per-account:** the owner turns off **Enable hosted apps** in **Settings → Apps** (or an administrator disables the
   account in **Admin → Users**). Active services stop (`TURNED_OFF_IN_SETTINGS` / `ACCOUNT_DISABLED`) and their
   `expose-<id>` policies are removed.
 - **Public service links:** toggle **Admin → Sandboxes → Public previews** off (demotes all public previews and services

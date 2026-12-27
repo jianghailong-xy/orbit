@@ -75,7 +75,7 @@ export function DailyChart({
           const baseDay = isToday ? t('settings.sandboxesDaySoFar', { day: dayText }) : dayText;
           const label = usage
             ? unitLabel === 'service'
-              ? `${baseDay} · ${usage.services ?? 0} ${(usage.services ?? 0) === 1 ? 'service' : 'services'}`
+              ? `${baseDay} · ${usage.services ?? 0} ${(usage.services ?? 0) === 1 ? 'app' : 'apps'}`
               : `${baseDay} · ${t('settings.sandboxesDaySandboxes', { count: usage.sandboxes })}`
             : baseDay;
           return (
