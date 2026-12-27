@@ -1027,7 +1027,7 @@ function UrlBar({ host, children }: { host: string; children?: ReactNode }) {
   );
 }
 
-/** The two ways a sandbox gets an address: a preview you may open to others, and a service that stays up. */
+/** The two ways a sandbox gets an address: a preview you may open to others, and an app that stays up. */
 function DeploysDemo() {
   const [access, setAccess] = useState<'asking' | 'public' | 'owner'>('asking');
   const isPublic = access === 'public';
@@ -1085,7 +1085,7 @@ function DeploysDemo() {
       </div>
       <div className="home-panel">
         <div className="home-panel-head home-deploy-head">
-          <b>Hosted Service</b>
+          <b>Hosted App</b>
           <span className="home-deploy-name">invoice-webhook</span>
           <span className="home-tag home-tag--ok">
             <Dot kind="on" />
@@ -1840,11 +1840,21 @@ function MachineInstallBar() {
   );
 }
 
+/** Opens a ready-to-send early access request for the Team plan, which has no sign-up yet. */
+const TEAM_EARLY_ACCESS_MAILTO = `mailto:jianghailong.rd@gmail.com?subject=${encodeURIComponent(
+  'Orbit Team early access',
+)}&body=${encodeURIComponent("Team size:\r\nWhat we'd use Orbit for:\r\n")}`;
+
 /**
  * Orbit's public front page: what a signed-out visitor sees at the root of a deployment with ORBIT_HOMEPAGE on
  * (App.tsx shows it nowhere else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
-export function HomePage() {
+export function HomePage({
+  currency = typeof window !== 'undefined' && window.location.hostname === 'orbitd.work' ? 'CNY' : 'USD',
+}: { currency?: 'USD' | 'CNY' }) {
+  const price = currency === 'CNY'
+    ? { zero: '¥0', trial: '¥1', pro: '¥99', team: '¥149', overage: '¥0.2' }
+    : { zero: '$0', trial: '$1', pro: '$15', team: '$20', overage: '$0.04' };
   const navigate = useNavigate();
   const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
@@ -3111,7 +3121,7 @@ export function HomePage() {
           <h2 id="deploys-heading">
             Live URLs, straight from your agents.{' '}
             <span>
-              Preview a running sandbox over HTTPS while you build, or promote it to a hosted service that stays up
+              Preview a running sandbox over HTTPS while you build, or promote it to a hosted app that stays up
               after the session ends.
             </span>
           </h2>
@@ -3123,8 +3133,8 @@ export function HomePage() {
               Owner-only by default, isolated on its own domain, and public only when you confirm a card.
             </p>
             <p>
-              <b>Promote to a service that stays up.</b>
-              Turn a working sandbox into a hosted service that keeps running after the session ends, comes back
+              <b>Promote to an app that stays up.</b>
+              Turn a working sandbox into a hosted app that keeps running after the session ends, comes back
               automatically if its container dies, and redeploys cleanly in place.
             </p>
             <p>
@@ -3170,7 +3180,7 @@ export function HomePage() {
           <h2 id="pricing-heading">
             Pay for cloud hardware, not for agents.{' '}
             <span>
-              Zero markup on your own AI logins. Start free, or try Pro for $1 your first month.
+              Zero markup on your own AI logins. Start free, or try Pro for {price.trial} your first month.
             </span>
           </h2>
           <div className="home-three home-plans">
@@ -3178,10 +3188,9 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Free</b>
-                  <span className="home-tag">orbitd.io</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$0</strong>
+                  <strong>{price.zero}</strong>
                   <span>forever</span>
                 </p>
                 <p className="home-plan-desc">Start on Orbit Cloud and connect up to two of your own machines.</p>
@@ -3189,7 +3198,7 @@ export function HomePage() {
               <div className="home-plan-rows">
                 <div className="home-row">
                   <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Own logins · $0 markup</span>
+                  <span className="home-row-right home-row-right--strong">Own logins · {price.zero} markup</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Your machines</span>
@@ -3213,7 +3222,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
-                  <span className="home-row-right home-row-right--strong">Cloud pauses · $0</span>
+                  <span className="home-row-right home-row-right--strong">Cloud pauses · {price.zero}</span>
                 </div>
               </div>
               <div className="home-plan-foot">
@@ -3227,11 +3236,11 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
-                  <span className="home-tag home-tag--live">First month $1</span>
+                  <span className="home-tag home-tag--live">First month {price.trial}</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$1</strong>
-                  <span>first month · then $15 / mo</span>
+                  <strong>{price.trial}</strong>
+                  <span>first month · then {price.pro} / mo</span>
                 </p>
                 <p className="home-plan-desc">
                   Unlimited machines, a larger Cloud Machine and serious sandbox headroom.
@@ -3240,7 +3249,7 @@ export function HomePage() {
               <div className="home-plan-rows">
                 <div className="home-row">
                   <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Own logins · $0 markup</span>
+                  <span className="home-row-right home-row-right--strong">Own logins · {price.zero} markup</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Your machines</span>
@@ -3252,7 +3261,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">100 core-h / mo · then $0.04/core-h</span>
+                  <span className="home-row-right home-row-right--strong">100 core-h / mo · then {price.overage}/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandbox cap</span>
@@ -3269,7 +3278,7 @@ export function HomePage() {
               </div>
               <div className="home-plan-foot">
                 <Link className="home-pill home-pill--solid" to="/login">
-                  Try Pro for $1
+                  Try Pro for {price.trial}
                 </Link>
               </div>
             </article>
@@ -3281,17 +3290,17 @@ export function HomePage() {
                   <span className="home-tag">Coming soon</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$20</strong>
+                  <strong>{price.team}</strong>
                   <span>/ seat / month</span>
                 </p>
                 <p className="home-plan-desc">
-                  Shared projects, runners, approvals and pooled Orbit Cloud for a team.
+                  Shared projects, runners, secrets and approvals, with pooled Orbit Cloud.
                 </p>
               </div>
               <div className="home-plan-rows">
                 <div className="home-row">
                   <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Shared pools · $0 markup</span>
+                  <span className="home-row-right home-row-right--strong">Shared pools · {price.zero} markup</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Your machines</span>
@@ -3303,11 +3312,11 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +$0.04/core-h</span>
+                  <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +{price.overage}/core-h</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Shared infra</span>
-                  <span className="home-row-right home-row-right--strong">Team runners, pools &amp; secrets</span>
+                  <span className="home-meta">Sandbox cap</span>
+                  <span className="home-row-right home-row-right--strong">Up to 16 cores · kept 30d</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
@@ -3319,9 +3328,9 @@ export function HomePage() {
                 </div>
               </div>
               <div className="home-plan-foot">
-                <Link className="home-pill" to="/login">
+                <a className="home-pill" href={TEAM_EARLY_ACCESS_MAILTO}>
                   Request early access
-                </Link>
+                </a>
               </div>
             </article>
           </div>
@@ -3343,9 +3352,9 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            First-month $1 trial applies once per new Pro account and renews at $15 / month unless cancelled. Extra
-            sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed per
-            minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
+            First-month {price.trial} trial applies once per new Pro account and renews at {price.pro} / month unless cancelled. Extra
+            sandbox compute on Pro and Team is {price.overage} per core-hour (4 GiB RAM and 8 GiB disk per core, billed per
+            minute while running; stopped sandboxes cost {price.zero}), off by default until you set a monthly spend cap.
           </p>
         </section>
 

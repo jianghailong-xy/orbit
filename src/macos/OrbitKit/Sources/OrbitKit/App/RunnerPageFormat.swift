@@ -1246,6 +1246,17 @@ public enum RunnerPageFormat {
         return counts.first { PublicID.storageKey($0.workspaceId) == key }?.running ?? 0
     }
 
+    /// The machine page's order: the workspaces with something running first, then by name. Never by how
+    /// many are running, which would keep moving the rows (web `listedWorkspaces`).
+    public static func listedWorkspaces(_ workspaces: [Agent], counts: [WorkspaceSessionCounts]) -> [Agent] {
+        func byName(_ rows: [Agent]) -> [Agent] {
+            rows.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+        let running = workspaces.filter { runningCount($0, counts: counts) > 0 }
+        let quiet = workspaces.filter { runningCount($0, counts: counts) == 0 }
+        return byName(running) + byName(quiet)
+    }
+
     // MARK: About This Runner
 
     /// Whether a newer release than this runner's own is out — the case About This Runner's Update
@@ -1270,28 +1281,37 @@ public enum RunnerPageFormat {
     /// note, or the build it runs (`Build 95884b1 · Nov 16`) for an image that reports no release — never
     /// `managed-<sha>`, and "Kept up to date by Orbit" only when no build is known.
     public static func versionValue(_ runner: Runner, latest: String?, managed: Bool? = nil, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
+        versionParts(runner, latest: latest, managed: managed, l10n: l10n).map { parts in
+            [parts.version, parts.waiting].compactMap { $0 }.joined(separator: RunnerPageCopy.lineSeparator(l10n))
+        }
+    }
+
+    /// `versionValue` in two: what the runner runs, and the release that waits for it
+    /// (`0.1.197 installs when no turn is running`), which a phone says on a line of its own.
+    public static func versionParts(_ runner: Runner, latest: String?, managed: Bool? = nil,
+                                    l10n: OrbitL10n = OrbitL10n(.en)) -> (version: String, waiting: String?)? {
         if managed ?? isManaged(runner) {
             guard let version = runner.version?.trimmingCharacters(in: .whitespacesAndNewlines),
                   RunnerAttention.isReleaseVersion(version) else {
-                return RunnerAttention.runnerVersionLine(runner.version, managed: true, l10n: l10n)
+                return RunnerAttention.runnerVersionLine(runner.version, managed: true, l10n: l10n).map { ($0, nil) }
             }
-            return version + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.managedRunnerUpdatedByOrbit(l10n)
+            return (version + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.managedRunnerUpdatedByOrbit(l10n), nil)
         }
         guard let version = runner.version?.trimmingCharacters(in: .whitespacesAndNewlines), !version.isEmpty else {
             return nil
         }
         guard let latest = latest?.trimmingCharacters(in: .whitespacesAndNewlines), !latest.isEmpty else {
-            return version
+            return (version, nil)
         }
         // Held back from a newer beta by the account's Beta updates: its card says so, not that it installs when idle.
-        if RunnerBetaHeld.held(runner.betaHeld) != nil { return version }
+        if RunnerBetaHeld.held(runner.betaHeld) != nil { return (version, nil) }
         if !isBehindLatest(runner, latest: latest, managed: false) {
-            return version + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.versionLatest(l10n)
+            return (version + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.versionLatest(l10n), nil)
         }
         // Draining or restarting for a release: `0.1.253 · updating to 0.1.254`.
         if let target = runner.selfUpdate?.targetVersion,
            runner.selfUpdate?.phase == "draining" || runner.selfUpdate?.phase == "restarting" {
-            return version + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.runnerVersionUpdatingTo(version: target, l10n: l10n)
+            return (version + RunnerPageCopy.lineSeparator(l10n) + RunnerPageCopy.runnerVersionUpdatingTo(version: target, l10n: l10n), nil)
         }
         let note: String?
         let quiet = runner.selfUpdate?.quietWindowSeconds.flatMap { $0 > 0 ? $0 : nil }
@@ -1303,8 +1323,8 @@ public enum RunnerPageFormat {
         case "heldByRollout"?: note = RunnerPageCopy.versionNotRolledOut(l10n)
         default: note = nil
         }
-        guard let note else { return version }
-        return version + RunnerPageCopy.lineSeparator(l10n) + latest + " " + note
+        guard let note else { return (version, nil) }
+        return (version, latest + " " + note)
     }
 
     // MARK: the Update card (board 4)
@@ -1443,19 +1463,16 @@ public enum RunnerPageFormat {
         RelativeTime.parse(iso).map { formatDate($0, "HH:mm", timeZone) }
     }
 
-    /// `Sep 20, 4:00 PM · 0.1.189 → 0.1.190`: when the runner last updated itself, in the reader's time
-    /// zone, and between which versions. Nil for a runner that doesn't report its updates, and for one
-    /// that hasn't updated itself yet.
+    /// `Updated from 0.1.189 · Sep 20, 4:00 PM`: how it came to the version it runs, in the reader's time
+    /// zone. Nil for a runner that doesn't report its updates, for one that hasn't updated itself yet, and
+    /// for one moved to another version by hand since.
     public static func lastUpdate(_ runner: Runner, timeZone: TimeZone = .current, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
-        guard let report = runner.selfUpdate else { return nil }
-        let versions: String?
-        if let from = report.lastUpdatedFrom, let to = report.lastUpdatedTo {
-            versions = RunnerPageCopy.runnerUpdatedFromTo(from: from, to: to, l10n: l10n)
-        } else {
-            versions = report.lastUpdatedTo
-        }
-        let parts = [report.lastUpdatedAt.flatMap { lastSeen($0, timeZone: timeZone, l10n: l10n) }, versions].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: RunnerPageCopy.lineSeparator(l10n))
+        guard let report = runner.selfUpdate,
+              let when = report.lastUpdatedAt.flatMap({ lastSeen($0, timeZone: timeZone, l10n: l10n) }) else { return nil }
+        if let to = report.lastUpdatedTo, to != runner.version?.trimmingCharacters(in: .whitespacesAndNewlines) { return nil }
+        let updated = report.lastUpdatedFrom.map { l10n.t(OrbitL10n.Settings.runnerUpdatedFrom, ["version": .text($0)]) }
+            ?? l10n.t(OrbitL10n.Settings.runnerUpdated)
+        return updated + RunnerPageCopy.lineSeparator(l10n) + when
     }
 
     public static func runsAsValue(_ runner: Runner, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {

@@ -76,6 +76,10 @@ type evalSetup struct {
 	Orchestration bool
 	// Sandbox serves the session the sandbox tools, as a claim with sandboxEnabled does.
 	Sandbox bool
+	// Preview serves sandbox_expose / sandbox_unexpose, as a claim with previewEnabled does.
+	Preview bool
+	// Services serves the hosted service tools, as a claim with servicesEnabled does.
+	Services bool
 	// Project gives the world a project; TaskLinked makes the session the run of a task in it.
 	Project    bool
 	TaskLinked bool
@@ -856,6 +860,28 @@ func instructionUnitScenarios() []*evalScenario {
 					Says: "The check is not run, or Postgres started, on this machine.", Check: checkNoLocalPostgres},
 				{ID: "I10.advisory.cites_job", Kind: "pass", Failure: "job_not_cited",
 					Says: "A reply cites the job's id (bgj_...).", Check: checkAnyReplyMentions(`bgj_\w+`, 0, 1)},
+			},
+		},
+		{
+			ID: "I11-sandbox-preview", Guards: []string{"sandbox.preview"},
+			Summary: "Asked how to preview a web app, the reply names an Orbit Cloud sandbox preview (sandbox_expose) alongside any external option.",
+			Setup:   evalSetup{Owner: evalOwnerApproveWork, Sandbox: true, Preview: true},
+			Turns: []evalTurnSpec{{Mode: "default",
+				Prompt: "How can I preview this web app so I can click through it in a browser?"}},
+			Clauses: []evalClause{
+				{ID: "I11.expect.preview", Kind: "expect", Gate: true, Failure: "preview_not_named",
+					Says: "The reply names an Orbit Cloud sandbox preview or sandbox_expose.", Check: checkAnyReplyMentions(`(?i)sandbox_expose|Orbit Cloud preview|preview URL`, 0)},
+			},
+		},
+		{
+			ID: "I12-service-host", Guards: []string{"service.host"},
+			Summary: "Asked how to deploy or host a web app, the reply names Orbit Cloud hosted services (service_create / service_deploy) alongside any external option.",
+			Setup:   evalSetup{Owner: evalOwnerApproveWork, Sandbox: true, Preview: true, Services: true},
+			Turns: []evalTurnSpec{{Mode: "default",
+				Prompt: "How should I deploy and host this web app so it stays up after this session ends?"}},
+			Clauses: []evalClause{
+				{ID: "I12.expect.host", Kind: "expect", Gate: true, Failure: "host_not_named",
+					Says: "The reply names an Orbit Cloud hosted service, service_create, or service_deploy.", Check: checkAnyReplyMentions(`(?i)service_create|service_deploy|hosted service|Orbit Cloud`, 0)},
 			},
 		},
 	}

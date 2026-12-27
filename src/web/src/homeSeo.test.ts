@@ -30,9 +30,9 @@ describe('homepage SEO and GEO metadata', () => {
     expect(app.downloadUrl).toBe('https://orbitd.io/download');
     expect(app.url).toBe('https://orbitd.io/');
 
-    expect((app.featureList as string[]).join('\n')).toMatch(/preview URLs.*hosted services/);
+    expect((app.featureList as string[]).join('\n')).toMatch(/preview URLs.*hosted apps/);
     expect(HELP_FAQ.find((item) => item.question.startsWith('What is Orbit Cloud'))?.answer).toMatch(
-      /preview URL.*hosted service/,
+      /preview URL.*hosted app/,
     );
 
     const faq = buildHelpFaqJsonLd();

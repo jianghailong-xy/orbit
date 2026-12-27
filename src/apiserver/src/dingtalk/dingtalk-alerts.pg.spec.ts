@@ -1,5 +1,5 @@
 /**
- * Alerts to the owner in DingTalk, and approvals answered there (docs/design/dingtalk-bot.md §3.1, §4, §6; migration 2450),
+ * Alerts to the owner in DingTalk, and approvals answered there (docs/design/dingtalk-bot.md §3.1, §4, §6; migration 2453),
  * against a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty, the production apiserver (`build/main.js`)
  * and the fake DingTalk (test-support/). The runner's side is its own HTTP door: it files approvals and waits for the
  * decision as `orbit mcp` does. What it is held to:

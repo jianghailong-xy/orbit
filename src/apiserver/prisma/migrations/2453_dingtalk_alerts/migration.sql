@@ -31,7 +31,7 @@
 --
 -- NUMBERING, RE-RUNNABILITY
 -- -------------------------
--- 2450: branches held numbers up to 2449 when this was written (2026-12-26). Every statement can run twice.
+-- 2453: branches held numbers up to 2452 when this was numbered (2026-12-28). Every statement can run twice.
 -- ══════════════════════════════════════════════════════════════════════════════════════════════
 
 ALTER TABLE "dingtalk_app" ADD COLUMN IF NOT EXISTS "alerts_in_dingtalk" BOOLEAN NOT NULL DEFAULT false;

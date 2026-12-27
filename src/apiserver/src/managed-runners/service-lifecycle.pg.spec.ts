@@ -19,7 +19,7 @@ import { asTheApiServerSendsIt, POSTGRES, sandboxWorld } from '../test-support/s
 import { AdminController } from '../users/admin.controller';
 import type { Pod } from './kube-client';
 import { reviewServiceExecAdmission, reviewServiceExposePolicyAdmission, reviewServicePodAdmission } from './managed-runner-admission.controller';
-import { SERVICE_CONFIGURE_COMMAND, SERVICE_EXPORT_COMMAND, SERVICE_IMPORT_COMMAND, serviceCopyPodName, serviceRunPodName, serviceUnpackPodName } from './managed-service-pods';
+import { SERVICE_CONFIGURE_COMMAND, SERVICE_EXPORT_COMMAND, SERVICE_STATUS_COMMAND, serviceCopyPodName, serviceRunPodName, serviceUnpackPodName } from './managed-service-pods';
 import { SandboxControl } from './sandbox-control';
 import type { SandboxRuntime } from './sandbox-worker';
 import { ServiceLifecycle } from './service-lifecycle';
@@ -67,12 +67,18 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
   };
   cluster.onExec = (exec) => {
     if (exec.closed) return;
+    if (exec.command[2] === 'status') {
+      assert.deepEqual(exec.command, SERVICE_STATUS_COMMAND);
+      exec.stdout(JSON.stringify({ service: { health: 'healthy' } }));
+      exec.exit(0);
+      return;
+    }
     if (!exec.stdinClosed) {
       setImmediate(() => cluster.onExec!(exec));
       return;
     }
-    if (exec.command[1] === 'service-import') {
-      assert.deepEqual(exec.command, SERVICE_IMPORT_COMMAND);
+    if (exec.command[1] === 'import-release') {
+      assert.deepEqual(exec.command.slice(2, 3), ['--root']);
       assert.equal(Buffer.concat(exec.stdin).toString(), 'sandbox rootfs archive');
     } else {
       assert.deepEqual(exec.command, SERVICE_CONFIGURE_COMMAND);
@@ -84,7 +90,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     resolve: async () => POSTGRES,
   }, {
     enabled: true, now: () => world.clock.now, allowlist: new Set(['allowed@example.invalid', 'disabled@example.invalid']),
-    notifyCrashLoop: async (row) => { notices.push(row.id); },
+    notify: async (_accountId, notice) => { if (notice.kind === 'STOPPED') notices.push(notice.serviceId); },
   });
   let lifecycle = lifecycleOf();
   let sweep = new ServiceSweep(lifecycle);
@@ -152,7 +158,7 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     assert.equal((await preview.authorize({ host, cookie, method: 'GET', accept: '*/*' })).kind, 'ALLOW');
   });
 
-  await t.test('deploy removes the old Pod, waits out its attachment, reuses its PVC and answers 503 with Retry-After until healthy', async () => {
+  await t.test('deploy removes the old Pod, waits out its attachment, clones its PVC, keeps using it and answers 503 with Retry-After until healthy', async () => {
     const assertRetry = async (authRequest?: string) => {
       const headers = new Map<string, string>();
       let status: number | undefined;
@@ -190,7 +196,8 @@ test('hosted services reconcile across cutover, Pod loss and account deletion', 
     world.clock.now = new Date(world.clock.now.getTime() + 60_000);
     image = await until(image.id, 'RUNNING');
     assert.equal((await kube.persistentVolumeClaims.get(image.pvcName))?.metadata.uid, claimUid);
-    assert.equal(cluster.calls.filter((call) => call.op === 'create' && call.kind === 'persistentvolumeclaims').length, 1);
+    assert.deepEqual(cluster.calls.filter((call) => call.op === 'create' && call.kind === 'persistentvolumeclaims').map(({ name }) => name),
+      [image.pvcName, `${image.pvcName}-r2`]);
     assert.equal((await preview.authorize({ host, cookie, method: 'GET', accept: '*/*' })).kind, 'ALLOW');
     assert.deepEqual((await db.managedServiceRelease.findMany({
       where: { serviceId: image.id }, orderBy: { sequence: 'asc' }, select: { state: true },

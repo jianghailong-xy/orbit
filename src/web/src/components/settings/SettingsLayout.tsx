@@ -87,6 +87,7 @@ import {
   RESOURCE_PAGES,
 } from '../../pages/settings/settingsIndex';
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
+import { CloudAppIcon } from '../CloudAppIcon';
 import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
@@ -107,11 +108,11 @@ const PERSONAL_ICONS: Record<(typeof PERSONAL_PAGES)[number]['path'], ReactNode>
   '/settings/secrets': <LockOutlined />,
 };
 
-/** Resources' rows' icons: account-level storage and Orbit Cloud sandboxes. */
+/** Resources' rows' icons: account-level storage, Orbit Cloud sandboxes and hosted services. */
 const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode> = {
   '/settings/storage': <PieChartOutlined />,
   '/settings/sandboxes': <CloudServerOutlined />,
-  '/settings/services': <CloudServerOutlined />,
+  '/settings/services': <CloudAppIcon />,
 };
 
 /** Integrations' rows' icons, one per connected service. */

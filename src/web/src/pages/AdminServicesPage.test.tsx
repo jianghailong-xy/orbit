@@ -87,8 +87,8 @@ afterEach(async () => {
   document.body.innerHTML = '';
 });
 
-describe('Admin → Services', () => {
-  it('shows Largest service CPU, Max services per account, and saves changes', async () => {
+describe('Admin → Apps', () => {
+  it('shows Largest app CPU, Max apps per account, and saves changes', async () => {
     await open();
     expect(container!.textContent).toContain(LARGEST_SERVICE_CPU_LABEL);
     expect(container!.textContent).toContain(MAX_SERVICES_PER_ACCOUNT_LABEL);

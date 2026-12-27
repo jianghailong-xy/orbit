@@ -1282,6 +1282,16 @@ Windows runner 也能从 Orbit 用 Google 登录 Antigravity，凭据模型与 L
 - Windows 上每个 Google 模式的 agy 都带 `SSH_CONNECTION`（`antigravityTokenFileOnlyEnv`，与 macOS 同一处），并带上面三个指向临时目录的变量（`antigravityGoogleCommand`）。
 - 能力：`antigravity-google-login-windows/v1`。Windows runner 不声明它（旧 runner），控制面报 `needs_update`（「Update this runner to sign in with Google.」）。runner 只为 Linux、macOS、Windows 构建，三者都能登录，所以 `googleLogin` 只剩 `available` 和 `needs_update` 两个值；客户端把 `available` 以外的任何值都当作 `needs_update`，旧服务器对 Windows runner 回的 `unsupported_platform` 也是这样显示。
 
+### 16.14 选择套餐页与新的凭据文件名（agy 1.6.4，2026-12-27）
+
+【实测，Linux，官方 agy 1.6.4，经 relay 驱动真实 agy；Google 一侧是本机的假服务（`HTTPS_PROXY` 加自签 CA），凭据全是占位，没有真实账号参与。】
+
+- Google 接受授权码后，agy 不再直接进普通输入框，而是画 `Select plan` / `Your plans`，**等一次按键**，只有一个套餐也等。有套餐时第一项已选中，后面是 `Other plan options`；回车后画 `Activating plan...`，成功才到 `? for shortcuts`。激活失败则重画这一页，错误在套餐列表上方。
+- 没有套餐时 `Other plan options` 就是第 1 项，原因写在 `Your plans` 下面：地区不支持是 Google 的原话 `Your current account is not eligible for Antigravity, because it is not currently available in your location.`；要验证账号、`No plan found`、`loadCodeAssist` 超时也都在这里。没有 `Got an error:`，也没有 `Press any key to go back.`，所以原来的 relay 一直等到 10 分钟超时。
+- 凭据存成 `antigravity-oauth-token-unified`，旁边一个空的 `antigravity-oauth-token-unified-session`；少了后者 agy 当作未登录。同样的内容放在旧文件名 `antigravity-oauth-token` 下，1.6.4 照样读（`keyringAuth: loaded unified token`），过期时也不会写出新文件名。
+
+runner 的做法：有套餐时按一次回车，取 agy 选中的第一项；没有套餐或激活失败就立刻结束，报 `Google sign-in failed — Antigravity answered: <原因>`（原因截到第一个以冒号结尾的标签行，不带个人验证链接，也不读上面的 `Signed in as`）。登录完成后把新文件改回旧文件名，会话复制、登出和账号槽位都不用改。真实 Google 账号走完整流程【未实测】。
+
 ## 17. agy 1.4.3（2026-10-20）
 
 runner 上的 `/root/.local/bin/agy` 在 2026-10-20 从 1.4.2 自升级到 1.4.3（两个二进制的 `--version` 与 sha512 见 `results/agy-binary.txt`），

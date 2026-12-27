@@ -4612,7 +4612,7 @@ export interface RunInterruptRequest {
   attachmentIds?: string[];
   /**
    * Stop this session's background work along with the turn: the shells and Monitors the
-   * engine's own turn launched, its background Workflows, and the jobs the runner hosts
+   * engine's own turn launched, its background Workflows, its SubAgents, and the jobs the runner hosts
    * (bg_run — kind 'service' included, deliberately: a dev server or watcher is taken down
    * too, and that cost was accepted rather than softened with an allow-list).
    *

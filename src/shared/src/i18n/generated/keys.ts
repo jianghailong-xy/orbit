@@ -8542,6 +8542,7 @@ export interface MessageParams {
   "projects.machineSetupFullPath": undefined;
   "projects.machineSetupRunOn": undefined;
   "projects.machineSetupAddMore": undefined;
+  "projects.machineSetupChooseMachine": undefined;
   "projects.codexResetCountUnavailable": undefined;
   "projects.codexResetCount": { count: number };
   "projects.codexResetChecking": undefined;

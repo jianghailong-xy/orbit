@@ -41,6 +41,7 @@ vi.mock('../../lib/toast', () => ({ useToast: () => toast }));
 // Public ids, the spelling the web holds every id in (= uuidToBase62 of a v7 uuid).
 const RUNNER_ID = '33zx0JhRhJo8rd25d3qAM';
 const OTHER_RUNNER_ID = '33zx0JhRhJo8rd25d3qAR';
+const CLOUD_ID = '33zx0JhRhJo8rd25d3qAT';
 const ORBIT = '33zx0JhRhJo8rd25d3qAN';
 const SITE = '33zx0JhRhJo8rd25d3qAP';
 const MADE = '33zx0JhRhJo8rd25d3qAS';
@@ -150,7 +151,7 @@ type Sent = { method: string; path: string; body?: Record<string, unknown> };
 async function mount(
   path: string,
   workspaces = [workspace(ORBIT, 'orbit'), workspace(SITE, 'site')],
-  { rules = 2, preferences = {} as Record<string, unknown>, sessions = [] as unknown[] } = {},
+  { rules = 2, preferences = {} as Record<string, unknown>, sessions = [] as unknown[], runners = [RUNNER, OTHER] as unknown[] } = {},
 ) {
   const sent: Sent[] = [];
   let rows = workspaces;
@@ -170,7 +171,7 @@ async function mount(
       }
       return {};
     }
-    if (url === '/runners') return [RUNNER, OTHER];
+    if (url === '/runners') return runners;
     if (url === '/integrations/github') return github;
     if (url === '/workspaces') return rows;
     const one = rows.find((w) => url === `/workspaces/${w.id}`);
@@ -678,6 +679,16 @@ describe('New workspace: the machine first, then the setup card (docs/mocks/new-
     github = { available: true, connected: false, login: null, installations: null };
     await mount(`/settings/workspaces/new?machine=${OTHER_RUNNER_ID}`);
     expect(text(button('From GitHub'))).toBe('From GitHub');
+  });
+
+  it('opens on Orbit Cloud wherever the machine list has it, unless a machine was asked for', async () => {
+    const runners = [RUNNER, OTHER, { ...RUNNER, id: CLOUD_ID, displayName: null, managed: true }];
+    await mount('/settings/workspaces/new', undefined, { runners });
+    expect(document.querySelector('select')?.value).toBe(CLOUD_ID);
+    act(() => root!.unmount());
+    host!.remove();
+    await mount(`/settings/workspaces/new?machine=${RUNNER_ID}`, undefined, { runners });
+    expect(document.querySelector('select')?.value).toBe(RUNNER_ID);
   });
 
   it('keeps a machine-specific entry on its chosen machine', async () => {

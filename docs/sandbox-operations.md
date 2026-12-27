@@ -1127,7 +1127,8 @@ Run after enabling previews and after any change to `orbit-preview-edge`, `orbit
 
 Orbit Cloud persistent hosted services ([docs/cloud-services-design.md](cloud-services-design.md), Phase 2) run long-lived
 apps in a dedicated `orbit-cloud-services` namespace with their own manager identity (`orbit-service-manager`), their own
-`ResourceQuota` (`service-budget`), single chrooted Ceph RBD PVCs (`svc-<serviceId>`), in-memory write-only secrets, and
+`ResourceQuota` (`service-budget`), single chrooted Ceph RBD PVCs (`svc-<serviceId>`, or `svc-<serviceId>-r<n>` after a failed
+deploy returned the App to its clone), in-memory write-only secrets, and
 redacted ring-buffer logs (`service_logs`). They reuse gVisor (`runtimeClassName: gvisor`), `sandbox-data-xfs`,
 `orbit-sandbox-base`, and the `orbit-preview-edge` ingress plane (`*.PREVIEW_DOMAIN` → `orbit-preview-edge` → TCP `7421`
 Ed25519 mTLS), while forbidding agent `exec` and `cp`.
@@ -1140,8 +1141,7 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
 1. **Phase 1 previews enabled first.** Hosted services require `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`,
    `sandbox.preview` in `profile.json`, and `orbit-preview-edge` running in `orbit-cloud-ingress`.
 2. **Service-capable `orbit-sandbox-base`.** Confirm the `orbit-sandbox-base` image named by `sandbox.baseImage` in
-   `profile.json` carries label `org.orbit.sandbox-init.features` containing `service-v1` (published from `v0.2.4-beta.32`
-   or later via `deploy/two-stage/publish-sandbox-images.sh`), and pre-pull that digest on the k3s nodes (`k3s crictl pull`).
+   `profile.json` carries label `org.orbit.sandbox-init.features` containing `service-v2` (published via `deploy/two-stage/publish-sandbox-images.sh`), and pre-pull that digest on the k3s nodes (`k3s crictl pull`).
 3. **Apply `deploy/managed-runner/services/`** in order (`--dry-run=server` first on every manifest; never edit
    `orbit-cloud` or `orbit-cloud-sandboxes/sandbox-egress`):
    - `namespace.json` (`orbit-cloud-services`).
@@ -1171,7 +1171,7 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
    - Ensure `gateway/preview-listener/http/preview.conf` matches `preview.conf.example` (passes `?authRequest=1` to
      `/api/preview/authorize` and sets `Retry-After` on `503` for `not-ready` deploy/recovery cutovers), run `nginx -t`,
      and reload `gateway`.
-   - Back up `data/managed-runners/profile.json`, update `sandbox.baseImage` to the `service-v1` digest, and add top-level
+   - Back up `data/managed-runners/profile.json`, update `sandbox.baseImage` to the `service-v2` digest, and add top-level
      `services`:
 
      ```json
@@ -1226,12 +1226,27 @@ Run after enabling hosted services and after any change to `orbit-cloud-services
     confirm `ServiceSweep` recreates a new Pod UID automatically, updates `expose-<id>`'s `ownerReferences`, and re-delivers
     secrets in RAM with no manual action.
   - Run `service_deploy` under a `curl` loop and confirm `503` with `Retry-After: 5` during single-PVC recreate cutover.
+  - Deploy a release that changes a listed folder and then fails its health check. Confirm the App is healthy on the previous
+    release, every listed folder has the checksum it had before the deploy, and `$V get pvc` shows one PVC for the App.
   - From inside the service Pod (operator `exec`), verify every `sandboxProbeTargets` entry, cluster DNS (`10.43.0.10:53`),
     and `orbit-preview-edge:8080` are refused while `1.1.1.1:443` succeeds.
 
+### Updating to safe deploys (`service-v2`)
+
+The apiserver now asks the supervisor for `unpack-release` and `import-release`, which a `service-v1` image does not have.
+
+1. Publish the new `orbit-sandbox-base`, pull it on the nodes, and confirm its label contains `service-v2`.
+2. Set `sandbox.baseImage` to that digest in the same change that deploys the new apiserver. With the new apiserver on an old
+   image, every create and deploy fails; a failed deploy returns to the release that ran.
+3. No cluster manifest changes. The webhooks call the apiserver, and that is where their rules changed. A service that already
+   exists keeps its `rootfs/` until its next deploy.
+
+A deploy needs room for a second PVC of the App's size in `service-budget`. Without it the deploy is refused and the App keeps
+running. `$V get pvc -l orbit.dev/service=<serviceId>` shows more than one PVC only during a deploy or just after one.
+
 ### Turn off
 
-- **Per-account:** the owner turns off **Hosted services** in **Settings → Services** (or an administrator disables the
+- **Per-account:** the owner turns off **Enable hosted apps** in **Settings → Apps** (or an administrator disables the
   account in **Admin → Users**). Active services stop (`TURNED_OFF_IN_SETTINGS` / `ACCOUNT_DISABLED`) and their
   `expose-<id>` policies are removed.
 - **Public service links:** toggle **Admin → Sandboxes → Public previews** off (demotes all public previews and services

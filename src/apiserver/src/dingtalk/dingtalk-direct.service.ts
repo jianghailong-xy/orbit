@@ -145,7 +145,7 @@ export class DingTalkDirectService {
     if (app.ownerStaffId === null) return answerWith(DINGTALK_OWNER_REPLIES.noOwner);
     if (staffId === null || staffId !== app.ownerStaffId) return answerWith(DINGTALK_OWNER_REPLIES.stranger);
     if (conversationId === null) return { decision: 'NONE', sessionId: null, answer: null };
-    // For an owner bound before alerts were (migration 2450), or a chat DingTalk names differently since.
+    // For an owner bound before alerts were (migration 2453), or a chat DingTalk names differently since.
     if (conversationId !== app.ownerConversationId) await tx.dingTalkApp.updateMany({ where: { id: app.id }, data: { ownerConversationId: conversationId } });
     if (!text) return answerWith(DINGTALK_DIRECT_REPLIES.unsupported);
 

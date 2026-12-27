@@ -11,7 +11,7 @@ import {
   WarningOutlined,
 } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { machineName } from '../../lib/machineSetup';
+import { isManagedRunner, machineName } from '../../lib/machineSetup';
 import { startHistoryImport, useClaudeHistory } from '../../lib/claudeHistoryImport';
 import { useManagedRunner, useManagedRunnerId } from '../../lib/managedRunner';
 import type { SessionReach } from '../../lib/sessionReach';
@@ -1093,7 +1093,9 @@ function NewWorkspacePage() {
   // The account's managed runner reads its shared state here (Asleep, Waking up…), never Offline.
   const { managed } = useManagedRunner();
   const machineId = routeId(params.get('machine'));
-  const runner = runners.find((r) => r.id === machineId) ?? runners[0];
+  // Opened from a machine, the form starts on it; otherwise on Orbit Cloud, or the first machine without one.
+  const runner = runners.find((r) => r.id === machineId)
+    ?? runners.find((r) => isManagedRunner(r, managed?.status.runnerId)) ?? runners[0];
 
   if (runnersQ.isPending) {
     return (

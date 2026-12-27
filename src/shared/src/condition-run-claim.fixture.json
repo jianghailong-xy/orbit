@@ -208,6 +208,7 @@
         "mcp__orbit__sandbox_delete",
         "mcp__orbit__service_create",
         "mcp__orbit__service_deploy",
+        "mcp__orbit__service_rollback",
         "mcp__orbit__service_list",
         "mcp__orbit__service_get",
         "mcp__orbit__service_logs",

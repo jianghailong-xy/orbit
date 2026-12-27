@@ -463,7 +463,7 @@ describe('Settings → Shared links', { timeout: 60_000 }, () => {
     expect(rows()).toEqual([
       {
         title: 'webhook-relay',
-        where: 'Service · Port 3000',
+        where: 'App · Port 3000',
         chips: ['Port 3000'],
         updates: expect.stringMatching(/^Live · until /),
         actions: ['Copy link', '⋯'],

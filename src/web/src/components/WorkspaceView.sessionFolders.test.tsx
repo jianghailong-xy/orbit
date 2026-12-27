@@ -52,6 +52,7 @@ const { TasksSidePanel } = await import('./TasksSidePanel');
 const { ThemeProvider } = await import('../lib/theme');
 const { rememberListFolder } = await import('../lib/workspaceListFolder');
 const { encodeId } = await import('../lib/idCodec');
+const { MOBILE_QUERY } = await import('../lib/useMediaQuery');
 
 const uuid = (n: number) => `0195c0de-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const pid = (n: number) => encodeId(uuid(n));
@@ -119,6 +120,7 @@ let rows: Array<ReturnType<typeof row>> = [];
 let listCalls: string[] = [];
 let listingCalls: string[] = [];
 let ended = false;
+let phone = false;
 let location = '';
 
 function LocationProbe() {
@@ -388,7 +390,7 @@ beforeEach(() => {
     return reply([]);
   }) as unknown as typeof apiModule.api);
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query === '(hover: hover)',
+    matches: phone ? query === MOBILE_QUERY : query === '(hover: hover)',
     media: query,
     onchange: null,
     addListener: () => {},
@@ -424,6 +426,69 @@ afterEach(async () => {
     vi.unstubAllGlobals();
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
   }
+});
+
+describe('the session list on a phone (docs/mocks/mobile-web-session-list)', { timeout: 60_000 }, () => {
+  beforeEach(() => { phone = true; });
+  afterEach(() => { phone = false; });
+  const bar = () => mounted().querySelector<HTMLElement>('.session-phone-bar')!;
+  const inBar = (label: string) => bar().querySelector<HTMLElement>(`[aria-label="${label}"]`);
+  const list = `/workspaces/${WORKSPACE_ID}`;
+
+  it('has one bar with search, filter and New session, and neither the button nor the field under it', async () => {
+    await mount(list, () => expect(folderNames()).toEqual(['Release', 'Wiki']));
+    expect(bar().textContent).toBe('orbit');
+    expect(inBar('Search sessions')).not.toBeNull();
+    expect(inBar('Session scope, Open')).not.toBeNull();
+    expect(mounted().querySelector('.session-new, .session-search')).toBeNull();
+    await click(inBar('New session'), 'New session');
+    await until(() => expect(location).toBe(`${list}/new`));
+  });
+
+  it('names a view other than Open under the workspace', async () => {
+    await mount(list, () => expect(folderNames()).toEqual(['Release', 'Wiki']));
+    await click(inBar('Session scope, Open'), 'the filter');
+    await until(() => expect(menuItem('Completed')).toBeTruthy());
+    await click(menuItem('Completed'), 'Completed');
+    await until(() => expect(inBar('Session scope, Completed')).not.toBeNull());
+    expect(bar().querySelector('.session-folder-workspace')?.textContent).toBe('Completed');
+  });
+
+  it('says what is in a folder on a second line, and opens its page from the whole row', async () => {
+    // Open in place on this device from a wide window: a phone still draws it closed.
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key === `orbit.sessionFolders.open.${WORKSPACE_ID}` ? JSON.stringify([RELEASE.id]) : null),
+      setItem: () => {}, removeItem: () => {},
+    });
+    await mount(list, () => expect(folderNames()).toEqual(['Release', 'Wiki']));
+    expect(folderRow('Release').querySelector('.session-folder-toggle')).toBeNull();
+    expect(mounted().querySelector('.session-folder-preview')).toBeNull();
+    expect(folderRow('Release').querySelector('.session-folder-line-needs')?.textContent).toBe('Needs you');
+    expect(folderRow('Release').querySelector('.session-folder-line-title')?.textContent).toBe('Release notes');
+    expect(folderRow('Wiki').querySelector('.session-folder-line-title')?.textContent).toBe('Wiki cursor');
+    expect(folderRow('Wiki').querySelector('.session-folder-line-time')).not.toBeNull();
+
+    await click(folderRow('Release'), 'the Release folder row');
+    await until(() => expect(bar().querySelector('.session-folder-title')?.textContent).toBe('Release'));
+    expect(inBar('Search in Release')).not.toBeNull();
+    // The folder's own actions are in the filter menu.
+    await click(inBar('Session scope, Open'), 'the filter');
+    await until(() => expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent?.trim()))
+      .toEqual(expect.arrayContaining(['Completed', 'Rename…', 'Delete Folder…'])));
+  });
+
+  it('says an empty folder has no sessions', async () => {
+    rows = [LOOSE];
+    await mount(list, () => expect(folderNames()).toEqual(['Release', 'Wiki']));
+    expect(folderRow('Wiki').querySelector('.session-folder-line')?.textContent).toBe('No sessions');
+  });
+
+  it('leads a session row with its title, its state beside the time', async () => {
+    await mount(list, () => expect(sessionTitles()).toEqual(['Loose one']));
+    const loose = listRow('Loose one')!;
+    expect(loose.querySelector('.session-icon')).toBeNull();
+    expect(loose.querySelector('.session-title-row .session-live')).not.toBeNull();
+  });
 });
 
 describe('folders in the session list', { timeout: 60_000 }, () => {

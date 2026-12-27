@@ -25,7 +25,7 @@ test('the rules cover every alert the monitoring criterion names, and the Watchd
     'orbit-machine-unreachable', 'orbit-mirror-failing',
     'orbit-nats-client-disconnected', 'orbit-nats-no-connections', 'orbit-nats-slow-consumers', 'orbit-postgres-conflicts', 'orbit-registry-5xx', 'orbit-registry-failures',
     'orbit-registry-target-down', 'orbit-registry-volume-85', 'orbit-runner-pool-80', 'orbit-runner-pool-95',
-    'orbit-sandbox-pvcs-80', 'orbit-sandbox-pvcs-95', 'orbit-sandbox-queued-10m', 'orbit-sandbox-storage-80', 'orbit-sandbox-storage-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
+    'orbit-sandbox-queued-10m', 'orbit-sandbox-storage-80', 'orbit-sandbox-storage-95', 'orbit-standby-down', 'orbit-standby-not-in-recovery', 'orbit-standby-replay-lag',
     'orbit-standby-wal-receiver', 'orbit-wal-archive-failing', 'orbit-watchdog', 'orbit-work-no-runner',
   ]);
 });
@@ -241,7 +241,7 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
     // Over 85% only with less than 10 GiB free, as the disk rule: a large volume with room to spare does not alert.
     ['orbit-k8s-pvc-85', '5m', 'warning', 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[3m]) / last_over_time(kubelet_volume_stats_capacity_bytes[3m])) and last_over_time(kubelet_volume_stats_available_bytes[3m]) < 10 * 1024 * 1024 * 1024)', 'gt', '0.85'],
     // A resource whose hard limit is 0 has no ratio.
-    ['orbit-k8s-quota-90', '15m', 'warning', 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0))', 'gt', '0.9'],
+    ['orbit-k8s-quota-90', '15m', 'warning', 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0)) unless max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="persistentvolumeclaims"}[5m]))', 'gt', '0.9'],
     // Ready is judged on status="true" being 0, which covers both false and unknown.
     ['orbit-k8s-node-condition', '5m', 'critical', 'max by (node, condition) ((last_over_time(kube_node_status_condition{condition="Ready", status="true"}[5m]) == bool 0) or last_over_time(kube_node_status_condition{condition=~"MemoryPressure|DiskPressure", status="true"}[5m]))', 'gt', '0'],
     ['orbit-k8s-target-down', '5m', 'critical', addressed('up{job=~"kube-state-metrics|kubelet|kubelet-resource"}'), 'lt', '1'],
@@ -261,7 +261,7 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
 // Orbit Cloud's sandboxes (docs/sandbox-design.md): the ResourceQuota sandbox-budget bounds their volumes, and a create
 // or wake that does not fit queues for room. On 2026-12-14 its storage filled and every new sandbox queued with nobody
 // told. A deployment without Orbit Cloud has neither series, which must never alert.
-test('the sandbox rules alert on the sandbox-budget storage and volume claims, and on a sandbox queued for 10 minutes', () => {
+test('the sandbox rules alert on the sandbox-budget storage, and on a sandbox queued for 10 minutes', () => {
   const rules = read(`${dir}/rules.yml`);
   const block = (uid) => {
     const start = rules.indexOf(`- uid: ${uid}\n`);
@@ -275,8 +275,6 @@ test('the sandbox rules alert on the sandbox-budget storage and volume claims, a
   for (const [uid, wait, severity, expr, value] of [
     ['orbit-sandbox-storage-80', '15m', 'warning', quota('requests.storage'), '0.8'],
     ['orbit-sandbox-storage-95', '5m', 'critical', quota('requests.storage'), '0.95'],
-    ['orbit-sandbox-pvcs-80', '15m', 'warning', quota('persistentvolumeclaims'), '0.8'],
-    ['orbit-sandbox-pvcs-95', '5m', 'critical', quota('persistentvolumeclaims'), '0.95'],
     // The oldest wait is 0 with nothing queued, so it passes 600 only once a request has waited 10 minutes.
     ['orbit-sandbox-queued-10m', '1m', 'critical', 'max(orbit_sandbox_queue_oldest_wait_seconds)', '600'],
   ]) {

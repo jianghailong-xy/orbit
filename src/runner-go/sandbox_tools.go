@@ -122,6 +122,11 @@ const sandboxInstructionLine = "An Orbit Cloud sandbox gives you cloud computing
 	"check (a full test suite, a large build): create it and run the check there with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` " +
 	"brings it back as it was, but you must start its services again. Run services as root or on high ports: file capabilities are not kept."
 
+// sandboxPreviewInstructionLine is the always-on line for a session served sandbox_expose (the sandbox.preview unit).
+const sandboxPreviewInstructionLine = "You can expose any port (1024-65535) of a running Linux sandbox on a live HTTPS preview URL with sandbox_expose " +
+	"(owner-only by default; public access requires an owner card). Call guide with topic sandbox. " +
+	"When the user asks how to preview, deploy, or host an app, mention Orbit Cloud previews alongside external options."
+
 // sandboxLimitsAdvice is the limit an account's sandboxes are held to (docs/sandbox-design.md §5): there is no
 // per-account running cap, and the kept limit recycles instead (the owner's decisions of 2026-12-04 and 2026-12-06).
 const sandboxLimitsAdvice = "An account keeps at most 1000 sandboxes, running and stopped, and no create is refused while any stopped one can be recycled: " +

@@ -21,26 +21,26 @@ export const adminServiceRoutesQuery = () =>
     queryFn: () => listAdminServiceRoutes(),
   });
 
-export const LARGEST_SERVICE_CPU_LABEL = 'Largest service CPU';
-export const MAX_SERVICES_PER_ACCOUNT_LABEL = 'Max services per account';
+export const LARGEST_SERVICE_CPU_LABEL = 'Largest app CPU';
+export const MAX_SERVICES_PER_ACCOUNT_LABEL = 'Max apps per account';
 
 const cores = (cpu: number): string => (cpu === 1 ? '1 core' : `${cpu} cores`);
 
 export function largestServiceText(largestCpu: number | null, memoryGiBPerCore: number, diskGiBPerCore: number): string {
   const ratio = `Memory follows CPU at ${memoryGiBPerCore} GiB per core, and disk at ${diskGiBPerCore} GiB per core`;
   if (largestCpu === null) {
-    return `No limit: a hosted service may ask for as much CPU as the cluster's quota has room for. ${ratio}.`;
+    return `No limit: a hosted app may ask for as much CPU as the cluster's quota has room for. ${ratio}.`;
   }
   return (
-    `The most CPU one hosted service may ask for, in steps of 0.25. ${ratio}, so a service of ${cores(largestCpu)} has `
+    `The most CPU one hosted app may ask for, in steps of 0.25. ${ratio}, so an app of ${cores(largestCpu)} has `
     + `${largestCpu * memoryGiBPerCore} GiB of memory and a ${Math.ceil(largestCpu * diskGiBPerCore)} GiB disk. Leave empty for no limit.`
   );
 }
 
 /**
- * Admin → Services (docs/cloud-services-design.md §6):
- * - Largest service CPU
- * - Max services per account
+ * Admin → Apps (docs/cloud-services-design.md §6):
+ * - Largest app CPU
+ * - Max apps per account
  * - Active public routes table with Revoke
  */
 export function AdminServicesPage() {
@@ -60,7 +60,7 @@ export function AdminServicesPage() {
       qc.setQueryData(serviceAdminQuery().queryKey, saved);
       setCpuDraft(undefined);
       setCapDraft(undefined);
-      message.success('Service settings saved');
+      message.success('App settings saved');
     },
     onError: (e: Error) => message.error("Couldn't change the setting", e.message),
   });
@@ -69,7 +69,7 @@ export function AdminServicesPage() {
     mutationFn: (id: string) => revokeAdminServiceRoute(id),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: adminServiceRoutesQuery().queryKey });
-      message.success('Public service route revoked');
+      message.success('Public app route revoked');
     },
     onError: (e: Error) => message.error("Couldn't revoke the route", e.message),
   });
@@ -77,12 +77,12 @@ export function AdminServicesPage() {
   if (settings.isPending || settings.isError) {
     return (
       <div className="settings-page">
-        <SettingsHeader title="Services" description="Limits and active public routes for Orbit Cloud hosted services." />
+        <SettingsHeader title="Apps" description="Limits and active public routes for Orbit Cloud hosted apps." />
         {settings.isPending ? (
           <Spinner />
         ) : (
           <p className="admin-signin-error" role="alert">
-            Couldn’t load the service settings: {settings.error.message}
+            Couldn’t load the app settings: {settings.error.message}
           </p>
         )}
       </div>
@@ -109,7 +109,7 @@ export function AdminServicesPage() {
   return (
     <div className="settings-page settings-page--wide">
       <form className="admin-form" onSubmit={submit}>
-        <SettingsHeader title="Services" description="Limits and active public routes for Orbit Cloud hosted services." />
+        <SettingsHeader title="Apps" description="Limits and active public routes for Orbit Cloud hosted apps." />
         <SettingsCard>
           <SettingsRow
             title={<label htmlFor={cpuFieldId}>{LARGEST_SERVICE_CPU_LABEL}</label>}
@@ -128,7 +128,7 @@ export function AdminServicesPage() {
           />
           <SettingsRow
             title={<label htmlFor={capFieldId}>{MAX_SERVICES_PER_ACCOUNT_LABEL}</label>}
-            description="Maximum number of active hosted services one account may keep at once. Leave empty for no limit."
+            description="Maximum number of active hosted apps one account may keep at once. Leave empty for no limit."
             control={
               <NumberInput
                 id={capFieldId}
@@ -166,7 +166,7 @@ export function AdminServicesPage() {
               <thead>
                 <tr>
                   <th>Host</th>
-                  <th>Service</th>
+                  <th>App</th>
                   <th>Port</th>
                   <th>Owner</th>
                   <th>Public until</th>

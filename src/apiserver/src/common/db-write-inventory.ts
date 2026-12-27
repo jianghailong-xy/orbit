@@ -111,16 +111,24 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: "A name collision is 409. A transient conflict that outlives retry is 503.",
   },
   {
-    at: 'managed-runners/service-lifecycle.ts#deploy', shape: 'TX_RETRIED', isolation: '', attempts: 4,
+    at: 'managed-runners/service-lifecycle.ts#changeRelease', shape: 'TX_RETRIED', isolation: '', attempts: 4,
     locks: "The outer service advisory lock precedes the release insert and service update. The update fences on the previous state and stop reason.",
     identity: "The next sequence of the service, read under its outer lock.",
     replay: "Rollback leaves no release or cutover. Retry reads the sequence again while holding the service lock.",
-    effects: "None inside the database unit. The sweep acts only on committed intent.",
-    answer: "A transient conflict that outlives retry is 503.",
+    effects: "None inside the database unit. A dry-run clone asks the quota before it. The sweep acts only on committed intent.",
+    answer: "No room for the clone is 409 with nothing written. A transient conflict that outlives retry is 503.",
+  },
+  {
+    at: 'managed-runners/service-lifecycle.ts#step', shape: 'TX_BARE', isolation: '', attempts: 1,
+    locks: "Under the outer service advisory lock: a deploy that failed is ended by returnToCurrent, which updates the failed release and then the service, fenced on its stop reason. Its other writes are single updates of the service row by id: the next try of a crash loop, a quota wait, or a failure recorded before cleanup.",
+    identity: "The target release, while it was never live and another release was.",
+    replay: "The return commits whole or not at all. Until it does, the next sweep finds the same failure and does it again.",
+    effects: "None inside the database unit. The previous release starts, and the volume left behind is deleted, only after it commits.",
+    answer: "The sweep retries from the last committed step.",
   },
   {
     at: 'managed-runners/service-lifecycle.ts#startService', shape: 'TX_RETRIED', isolation: '', attempts: 4,
-    locks: "Under the outer service advisory lock: optional update of a failed latest release, then a fenced update of the service row.",
+    locks: "Under the outer service advisory lock: optional update of a failed target release, then a fenced update of the service row.",
     identity: "The service ID and its prior stopped, failed, or crash-loop state.",
     replay: "Rollback leaves the service stopped. Retry re-applies the same release reset and fenced state transition.",
     effects: "None inside the database unit. The sweep acts only on committed intent.",
@@ -137,7 +145,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'managed-runners/service-lifecycle.ts#start', shape: 'TX_BARE', isolation: '', attempts: 1,
     locks: "Under the outer service advisory lock: update the reservation separately, then mark the pending release deploying and clear the old Pod identity atomically.",
-    identity: "The service and its latest release.",
+    identity: "The service and its target release.",
     replay: "The next sweep observes which writes committed and checks for existing Kubernetes resources before creating any.",
     effects: "PVC and Pod operations occur outside the inner DB transaction.",
     answer: "The sweep retries from the last committed step.",
@@ -2085,7 +2093,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     isolation: '',
     attempts: 4,
     replay: 'The compare-and-set is re-run against the committed row, and the cost is added only when it matched in this attempt; a rollback discards both.',
-    effects: 'None inside. After commit, an end that owes the parent a wake (wake_owed, set here by wake: true or at the open of a background run) has it filed (subagent-wake.ts fileSubagentWake); one that is not filed then is the wake sweep\'s.',
+    effects: 'None inside. After commit, an end that owes the parent a wake (wake_owed, set here by wake: true or at the open of a background run, and cleared here for a local run STOPPED with wake: false) has it filed (subagent-wake.ts fileSubagentWake); one that is not filed then is the wake sweep\'s.',
     answer: 'Typed 503; the runner reports the end again, and a run already ended answers applied: false.',
   },
   {
@@ -2113,7 +2121,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'runner-api/runner-subagents.controller.ts#stopRemoteSubagentRun',
     shape: 'TX_RETRIED',
-    locks: "The parent session FOR UPDATE (rank 30); then a read of the run and one subagent_run UPDATE by id (rank 60): stop_requested_at for a claimed run, or the end STOPPED for one not claimed yet, with reapApprovalsOfEndedSubagents's card UPDATEs of that session after it.",
+    locks: "The parent session FOR UPDATE (rank 30); then a read of the run and one subagent_run UPDATE by id (rank 60): stop_requested_at for a claimed run, or the end STOPPED for one not claimed yet, either clearing wake_owed when asked with wake: false, with reapApprovalsOfEndedSubagents's card UPDATEs of that session after it.",
     identity: 'The run id and its RUNNING state: stop_requested_at is set once, and a run already ended answers applied: false.',
     isolation: '',
     attempts: 4,
@@ -2124,7 +2132,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'runner-api/runner-subagents.controller.ts#recordWakeOwed',
     shape: 'TX_RETRIED',
-    locks: "One subagent_run UPDATE by (id, session) predicated on wake_filed_at IS NULL (rank 60), then a read of the same row. No session lock: wake_owed is in no key, fires no trigger, and only ever turns true.",
+    locks: "One subagent_run UPDATE by (id, session) predicated on wake_filed_at IS NULL (rank 60), then a read of the same row. No session lock: wake_owed is in no key and fires no trigger; only a stop that owes no wake clears it.",
     identity: "The run id: setting wake_owed again changes nothing, and a wake already filed is not owed again.",
     isolation: '',
     attempts: 4,
@@ -4634,6 +4642,7 @@ export interface TransactionParticipant {
  */
 export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'managed-runners/service-account-deletion.ts#deleteAccountServiceRows', under: 'users/admin.controller.ts#deleteUser and users/account-purge.ts#eraseRows, after hosted service resources have been purged' },
+  { at: 'managed-runners/service-lifecycle.ts#returnToCurrent', under: 'service-lifecycle.ts#step when a deploy failed, and service-lifecycle.ts#finishStop when one is stopped part-way' },
   { at: 'managed-runners/service-lifecycle.ts#endRun', under: 'service-lifecycle.ts#recordLoss, or the service advisory unit with each statement committed on its own during deploy and stop' },
   { at: 'help/help-ask.ts#checkLimit', under: 'helpAsk.create, helpAsk.followUp and helpAsk.sendCheck, first: the account\'s advisory transaction lock, then a read of its questions in the rolling hour. It writes no row.' },
   { at: 'help/help-ask.ts#appendQuestion', under: 'helpAsk.followUp and helpAsk.sendCheck, after checkLimit holds the account\'s advisory lock: one conditional UPDATE of the help_ask_conversation row by (id, owner), only while it is not working and has room.' },
@@ -5300,7 +5309,11 @@ export interface StatementUnit {
  * whose writes are not atomic with each other.
  */
 export const STATEMENT_UNITS: readonly StatementUnit[] = [
-  { at: 'managed-runners/service-lifecycle.ts#advance', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Under the service advisory lock, record a quota wait or a safe failure message before requesting cleanup.' },
+  { at: 'managed-runners/service-lifecycle.ts#cloneVolume', class: 'ONE_ROW_BY_KEY', statements: 2, note: 'Under the service advisory lock, record the name of the clone before it is created, then that it is complete. A lost create is found again by that name.' },
+  { at: 'managed-runners/service-lifecycle.ts#removeRetired', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, forget a volume no longer used once it is gone. The list is read again first; until the write, the next sweep finds it gone and forgets it then.' },
+  { at: 'managed-runners/service-lifecycle.ts#retryLater', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, record when a release that was live is next tried and why it is not back.' },
+  { at: 'managed-runners/service-lifecycle.ts#observe', class: 'ONE_ROW_CAS', statements: 1, note: 'Store the health and address read from a running Pod: one updateMany by (id, state = RUNNING, pod_uid). A service stopped or restarted meanwhile matches nothing, and the next sweep reads again.' },
+  { at: 'managed-runners/service-lifecycle.ts#dueNotices', class: 'ONE_ROW_BY_KEY', statements: 4, note: 'Under the service advisory lock, record that the owner is told of a stop, a return to the previous release, an unhealthy spell or its end before the push is sent, so a replay or a second apiserver finds it told. At most one of the four runs per pass.' },
   { at: 'managed-runners/service-lifecycle.ts#delete', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Under the service advisory lock, commit DELETED intent and stopReason before purging Kubernetes resources and secrets.' },
   { at: 'managed-runners/service-control.ts#setVisibility', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Owner-interactive toggle of a hosted service route between OWNER and time-boxed PUBLIC visibility, updating one managed_sandbox_route row by primary key after ownership verification.' },
   { at: 'managed-runners/service-lifecycle.ts#requestStop', class: 'ONE_ROW_BY_KEY', statements: 1, note: 'Commit stop intent before deleting any Kubernetes resources.' },
@@ -5546,8 +5559,8 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "dingtalk/dingtalk-direct.service.ts#handle", class: "ONE_ROW_CAS", statements: 1, note: "A session or a turn was refused: one UPDATE of the answer on the message's dingtalk_inbound_event row by its primary key AND answer IS NULL, so the message routed again says the same and tries nothing again. No trigger, no foreign key written." },
   { at: "dingtalk/dingtalk-direct.service.ts#say", class: "ONE_ROW_CAS", statements: 4, note: "One line back in the chat, which DingTalk gives no key to make safe to repeat. Before the call, one UPDATE of answer_state to SENDING on the message's dingtalk_inbound_event row by its primary key AND answer_state null or FAILED: only the worker it matched for sends. When it matched nothing, one UPDATE of a SENDING left by a worker that died to UNKNOWN. After the call, one UPDATE of answer_state by the primary key; and for the owner's own message whose answer may not have arrived, one UPDATE of last_error on the dingtalk_app row by its primary key. No trigger, no foreign key written, no lock held over the call." },
   { at: "dingtalk/dingtalk-outbox-register.ts#registerDingTalkReply", class: "INSERT", statements: 1, note: "turn-complete's one DingTalk step (docs/design/dingtalk-bot.md §6, migration 2440), run AFTER the turn's transaction committed and outside it, as registerFeishuReply is: one INSERT … SELECT into dingtalk_outbox of the session's chat (dingtalk_thread, read unlocked, of an app of the session's own account) and the turn's last assistant run_event (read unlocked), ON CONFLICT (turn_id) DO NOTHING, so a completion posted again writes nothing more. Its foreign key takes the dingtalk_app row FOR KEY SHARE; it takes no session or turn lock. No trigger. A failure is logged and swallowed: turn-complete answers as it would have." },
-  { at: "dingtalk/dingtalk-alerts.ts#approvalRaised", class: "INSERT", statements: 1, note: "An approval to announce in DingTalk (docs/design/dingtalk-bot.md §4, migration 2450): one INSERT into dingtalk_outbox, after the approval was read as the account's own and PENDING, ON CONFLICT (app_id, approval_id) DO NOTHING, so two apiservers announcing it write one card. Its foreign key takes the dingtalk_app row FOR KEY SHARE; no trigger. A failure is logged and swallowed: the approval is in Orbit whatever happens here." },
-  { at: "dingtalk/dingtalk-alerts.ts#alert", class: "INSERT", statements: 2, note: "An alert to announce in DingTalk (docs/design/dingtalk-bot.md §6, migration 2450). First one UPDATE clearing alert_key on the row that held this key, by the unique (app_id, alert_key) AND created more than 2 minutes ago; then one INSERT into dingtalk_outbox, ON CONFLICT (app_id, alert_key) DO NOTHING, so what two apiservers announce at once is one message. Its foreign key takes the dingtalk_app row FOR KEY SHARE; no trigger. Two autocommit statements: the first alone only lets a later alert of the same thing through. A failure is logged and swallowed." },
+  { at: "dingtalk/dingtalk-alerts.ts#approvalRaised", class: "INSERT", statements: 1, note: "An approval to announce in DingTalk (docs/design/dingtalk-bot.md §4, migration 2453): one INSERT into dingtalk_outbox, after the approval was read as the account's own and PENDING, ON CONFLICT (app_id, approval_id) DO NOTHING, so two apiservers announcing it write one card. Its foreign key takes the dingtalk_app row FOR KEY SHARE; no trigger. A failure is logged and swallowed: the approval is in Orbit whatever happens here." },
+  { at: "dingtalk/dingtalk-alerts.ts#alert", class: "INSERT", statements: 2, note: "An alert to announce in DingTalk (docs/design/dingtalk-bot.md §6, migration 2453). First one UPDATE clearing alert_key on the row that held this key, by the unique (app_id, alert_key) AND created more than 2 minutes ago; then one INSERT into dingtalk_outbox, ON CONFLICT (app_id, alert_key) DO NOTHING, so what two apiservers announce at once is one message. Its foreign key takes the dingtalk_app row FOR KEY SHARE; no trigger. Two autocommit statements: the first alone only lets a later alert of the same thing through. A failure is logged and swallowed." },
   { at: "dingtalk/dingtalk-outbox.ts#claimSettled", class: "MANY_ROWS", statements: 1, note: "The outbox worker's claim of cards to draw as settled: one UPDATE … FROM (SELECT … FOR UPDATE OF the outbox rows SKIP LOCKED LIMIT) of dingtalk_outbox rows with an approval_id, SENT or UNKNOWN, not closed, due, whose approval is not PENDING (read unlocked), counting the attempt and moving due_at past the lease. SKIP LOCKED means two workers take disjoint rows. No trigger, no foreign key column written." },
   { at: "dingtalk/dingtalk-outbox.ts#settle", class: "ONE_ROW_CAS", statements: 1, note: "After a settled approval's card was drawn, or could not be: one UPDATE of its dingtalk_outbox row by the primary key AND closed_at IS NULL, to closed or to the next try's time. The update DingTalk was sent carries one outUpdateId, so drawing it again after a lost write changes nothing. No trigger, no foreign key written." },
   { at: "dingtalk/dingtalk-outbox.ts#claimDue", class: "MANY_ROWS", statements: 1, note: "The outbox worker's claim, on every apiserver: one UPDATE … FROM (SELECT … FOR UPDATE OF the outbox rows SKIP LOCKED LIMIT) of due dingtalk_outbox rows — PENDING or FAILED, no earlier row of the same session still to go, the app not over its quota since the last probe — to SENDING, counting the attempt and setting the lease. SKIP LOCKED means two workers claiming at once take disjoint rows and never wait on each other. No trigger, no foreign key column written." },
@@ -6373,6 +6386,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   {
     path: 'managed-runners/managed-runner-silence.it.ts',
     why: 'The real-Docker run of a managed runner paused 35 minutes mid-turn (owner decision, 2026-12-17: a silent managed runner\'s session is held for 60 minutes), run only by scripts/managed-runner/docker-backend-it.py (--spec managed-runner-silence.it.js) against the disposable PostgreSQL that script creates and migrates; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owner, the workspace and the task whose run is paused, as a PostgreSQL spec\'s do. tsconfig.json keeps it out of the application build, and nothing imports it.',
+  },
+  {
+    path: 'managed-runners/service-deploy.it.ts',
+    why: 'The safe-deploys drill on the lab cluster (docs/cloud-services-design.md §9.7), run only by scripts/managed-runner/lab/services.sh against a disposable, migrated PostgreSQL; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owner, and put its first release where one made before that change is. tsconfig.json keeps it out of the application build, and nothing imports it.',
   },
   {
     path: 'drive/drive-mount.pg.e2e.ts',

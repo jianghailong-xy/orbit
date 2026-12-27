@@ -234,6 +234,8 @@ final class MachineSetupWiringTests: XCTestCase {
         XCTAssertTrue(card.contains("Text(l10n.t(OrbitL10n.Sessions.folderDialogNew)).tag(false)"))
         XCTAssertTrue(card.contains("onCandidate: { setup.repository = $0 }"))
         XCTAssertTrue(card.contains("setup.githubRunnerIDs.append(row.id)"), "machine picks preserve priority order")
+        XCTAssertTrue(card.contains("ForEach(RunnerPageFormat.managedFirst(runners, managedRunnerID: app.managedRunner?.status?.runnerId))"),
+                      "Run on lists Orbit Cloud first")
         let en = OrbitL10n(.en)
         let zh = OrbitL10n(.zhHans)
         XCTAssertEqual(en.t(OrbitL10n.Projects.machineSetupSource), "Workspace source")
@@ -260,7 +262,7 @@ final class MachineSetupWiringTests: XCTestCase {
                                     "NewWorkspaceButton(machines: model.agents?.newWorkspaceMachines ?? [], visible: hovering) { model.openNewWorkspace($0) }"],
                           "the sidebar's + reveals on header hover")
         let page = try slice(try app("Views/SkillsRunnersView.swift"), from: "private func workspacesSection(", to: "} header: {")
-        try assertInOrder(page, ["ForEach(workspaces)", "if !workspaces.isEmpty {", "Button { newWorkspace() }",
+        try assertInOrder(page, ["ForEach(RunnerPageFormat.listedWorkspaces(workspaces, counts: runners.sessionCounts))", "if !workspaces.isEmpty {", "Button { newWorkspace() }",
                                  "NewWorkspaceCopy.newWorkspace(l10n)"], "the machine page's row, after its workspaces")
         XCTAssertTrue(try app("Views/SkillsRunnersView.swift").contains("model.openNewWorkspace(runner.id)"))
         let button = try app("Views/NewWorkspaceButton.swift")

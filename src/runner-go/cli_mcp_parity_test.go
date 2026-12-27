@@ -64,6 +64,8 @@ var cliParityParamAlias = map[string]string{
 	"from":            "--from-image",
 	"requiredSecrets": "--secret",
 	"names":           "--name",
+	// Singular at a terminal: --folder carries one NAME=PATH and repeats.
+	"folders": "--folder",
 }
 
 // Tools whose command takes the whole MCP input as ONE JSON document (`--input JSON | --input-file -`),

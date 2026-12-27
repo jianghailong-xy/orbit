@@ -1,0 +1,284 @@
+diff --git a/src/web/src/pages/settings/AppsPrototype.css b/src/web/src/pages/settings/AppsPrototype.css
+new file mode 100644
+index 0000000000..525790ee17
+--- /dev/null
++++ b/src/web/src/pages/settings/AppsPrototype.css
+@@ -0,0 +1,27 @@
++.app-parts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
++.app-part { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; color: var(--text-2); background: var(--bg-subtle); }
++.app-part-note { font-size: 12px; color: var(--text-3); margin-left: 2px; }
++.app-row-warn { margin-top: 6px; font-size: 12px; color: var(--warning); }
++.app-cards { display: flex; flex-direction: column; }
++.app-card { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); }
++.app-card-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; font-size: 16px; background: var(--brand-tint); color: var(--brand); }
++.app-card-main { flex: 1; min-width: 0; }
++.app-card-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 2px; font-size: 13px; color: var(--text-2); }
++.app-card-title b { color: var(--text-1); font-size: 14px; }
++.app-link { margin-left: 27px; padding: 9px 0 9px 18px; border-left: 2px solid var(--brand-border); font-size: 12px; color: var(--text-2); }
++.app-facts { border: 1px solid var(--border); border-radius: 10px; }
++.app-fact { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; }
++.app-fact + .app-fact { border-top: 1px solid var(--border-subtle); }
++.app-fact-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-1); }
++.app-ok { flex: none; font-size: 12px; color: var(--success); }
++.app-tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--fill-muted); }
++.app-tabs button { padding: 2px 10px; border: 0; border-radius: 5px; background: none; color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; }
++.app-tabs button[aria-pressed='true'] { background: var(--bg-raised); color: var(--text-1); }
++.app-dialog { display: flex; flex-direction: column; gap: 12px; padding: 4px 0; }
++.app-dialog p { margin: 0; }
++.app-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-1); }
++.app-approval { max-width: 640px; }
++.app-approval .approval-body { padding: 10px 14px; background: var(--bg-raised); }
++.app-approval .approval-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--brand-border); }
++:root[data-theme='dark'] .service-state-badge[data-tone='healthy'] { color: var(--success); background: var(--success-bg); border-color: var(--success-border); }
++:root[data-theme='dark'] .service-state-badge[data-tone='warning'] { color: var(--warning); background: var(--warning-bg); border-color: var(--warning-border); }
+diff --git a/src/web/src/pages/settings/AppsPrototype.tsx b/src/web/src/pages/settings/AppsPrototype.tsx
+new file mode 100644
+index 0000000000..2450b3bc8c
+--- /dev/null
++++ b/src/web/src/pages/settings/AppsPrototype.tsx
+@@ -0,0 +1,197 @@
++import { useState, type ReactNode } from 'react';
++import { CopyOutlined, DatabaseOutlined, ExportOutlined, GlobalOutlined, LockOutlined } from '@ant-design/icons';
++import { SettingsCard, SettingsSection } from '../../components/settings';
++import { Alert } from '../../components/ui/Alert';
++import { Button } from '../../components/ui/Button';
++import { Dialog } from '../../components/ui/Dialog';
++import { Drawer } from '../../components/ui/Drawer';
++import { Input } from '../../components/ui/Input';
++import { Switch } from '../../components/ui/Switch';
++import { ShareBar } from './SandboxUsageCharts';
++import './AppsPrototype.css';
++
++// Design prototype only: sample data, chosen by ?s= and ?d=. Nothing here calls the server.
++const query = new URLSearchParams(location.search);
++export const protoState = query.get('s');
++const dialog = query.get('d');
++
++function Badge({ tone, children }: { tone: string; children: ReactNode }) {
++  return <span className="service-state-badge" data-tone={tone}>{children}</span>;
++}
++
++const APPS = [
++  { name: 'wikids', tone: 'healthy', state: 'Healthy', parts: ['web', 'Postgres 16'], line: 'wikids.orbitd.app · Public · 0.5 core · 2 GiB', hours: 41.5, backup: 'Backed up 2 min ago' },
++  { name: 'status-page', tone: 'warning', state: 'Unhealthy', parts: ['web'], line: 'status-page.orbitd.app · Public · 0.25 core · 1 GiB', hours: 18.2, warn: 'web has not answered its health check for 4 min. Orbit is restarting it.' },
++  { name: 'webhook-relay', tone: 'healthy', state: 'Healthy', parts: ['web'], line: 'webhook-relay.orbitd.app · Only you · 0.25 core · 1 GiB', hours: 12.3, backup: 'No saved data' },
++];
++
++export function ProtoList() {
++  return (
++    <SettingsSection title="Your apps">
++      <SettingsCard>
++        {APPS.map((app) => (
++          <button key={app.name} type="button" className="settings-row sandbox-account-row service-list-row">
++            <div className="settings-row-text">
++              <div className="settings-row-title service-row-title"><span>{app.name}</span><Badge tone={app.tone}>{app.state}</Badge></div>
++              <div className="settings-row-description">{app.line}</div>
++              <div className="app-parts">
++                {app.parts.map((part) => <span key={part} className="app-part">{part.startsWith('Postgres') ? <DatabaseOutlined /> : <GlobalOutlined />}{part}</span>)}
++                {app.backup && <span className="app-part-note">{app.backup}</span>}
++              </div>
++              {app.warn && <div className="app-row-warn">{app.warn}</div>}
++            </div>
++            <div className="service-row-usage"><span className="service-row-hours">{app.hours} core-hours</span><ShareBar coreHours={app.hours} largest={41.5} /></div>
++          </button>
++        ))}
++      </SettingsCard>
++    </SettingsSection>
++  );
++}
++
++function Part({ icon, name, kind, badge, facts, children }: { icon: ReactNode; name: string; kind: string; badge: ReactNode; facts: string; children: ReactNode }) {
++  return (
++    <div className="app-card">
++      <span className="app-card-icon">{icon}</span>
++      <div className="app-card-main">
++        <div className="app-card-title"><b>{name}</b><span>{kind}</span>{badge}</div>
++        <div className="service-drawer-muted">{facts}</div>
++      </div>
++      <div className="app-card-actions">{children}</div>
++    </div>
++  );
++}
++
++function Fact({ title, detail, children }: { title: ReactNode; detail: ReactNode; children?: ReactNode }) {
++  return <div className="app-fact"><div><div className="app-fact-title">{title}</div><div className="service-drawer-muted">{detail}</div></div>{children}</div>;
++}
++
++export function ProtoDrawer() {
++  const [log, setLog] = useState('all');
++  const rolledBack = protoState === 'rollback';
++  return (
++    <Drawer open={protoState === 'app' || rolledBack} onClose={() => {}} width={640}
++      title={<span className="service-drawer-title"><span>wikids</span><Badge tone="healthy">Healthy</Badge></span>}>
++      <div className="service-drawer-body">
++        {rolledBack
++          ? <Alert type="warning" title="Version 15 did not start, so Orbit went back to version 14"
++              description="web did not pass its health check within 5 minutes. The app and its data are as they were before the deploy. Visitors saw a short “back soon” page."
++              action={<Button size="small">View failed logs</Button>} />
++          : <p className="service-drawer-purpose">Learning games for children, with accounts and progress.</p>}
++
++        <section className="service-drawer-section">
++          <div className="service-drawer-heading">Address & access</div>
++          <div className="service-drawer-url-row">
++            <a className="service-drawer-url" href="#wikids">https://wikids.orbitd.app <ExportOutlined /></a>
++            <Button size="small" icon={<CopyOutlined />}>Copy</Button>
++          </div>
++          <div className="service-drawer-vis-row">
++            <span>Public until you turn it off</span>
++            <Switch aria-label="Public" checked onCheckedChange={() => {}} />
++          </div>
++        </section>
++
++        <section className="service-drawer-section">
++          <div className="service-drawer-heading">Components</div>
++          <div className="app-cards">
++            <Part icon={<GlobalOutlined />} name="web" kind="From a sandbox" badge={<Badge tone="healthy">Healthy</Badge>} facts="Public address · 0.25 core · Version 14">
++              <Button size="small">Restart</Button>
++            </Part>
++            <div className="app-link"><LockOutlined /> Private connection. Orbit manages the password.</div>
++            <Part icon={<DatabaseOutlined />} name="db" kind="Postgres 16" badge={<Badge tone="healthy">Healthy</Badge>} facts="Private · 0.25 core · 1.2 of 8 GiB used">
++              <Button size="small">Restart</Button>
++            </Part>
++          </div>
++        </section>
++
++        <section className="service-drawer-section">
++          <div className="service-drawer-heading-row"><span className="service-drawer-heading">Data & backups</span><Button size="small">Restore…</Button></div>
++          <div className="app-facts">
++            <Fact title="Database" detail="Every 5 minutes · restore to any minute in the last 7 days"><span className="app-ok">2 min ago</span></Fact>
++            <Fact title="Files in /data" detail="Every hour · kept for 7 days"><span className="app-ok">38 min ago</span></Fact>
++            <Fact title="Restore test" detail="Orbit restores a copy every week to prove it works"><span className="app-ok">Passed Dec 26</span></Fact>
++          </div>
++        </section>
++
++        <section className="service-drawer-section">
++          <div className="service-drawer-heading">Versions</div>
++          <div className="app-facts">
++            {rolledBack && <Fact title={<>Version 15 <Badge tone="danger">Failed</Badge></>} detail="Today, 15:40 · web only" />}
++            <Fact title={<>Version 14 <Badge tone="healthy">Live</Badge></>} detail="Today, 13:05 · web only" />
++            {!rolledBack && <Fact title="Version 13" detail="Dec 24, 09:12 · web and db"><Button size="small">Go back to this</Button></Fact>}
++          </div>
++        </section>
++
++        <section className="service-drawer-section">
++          <div className="service-drawer-heading-row">
++            <span className="service-drawer-heading">Live logs (redacted)</span>
++            <span className="app-tabs">{['all', 'web', 'db'].map((name) => <button key={name} type="button" aria-pressed={log === name} onClick={() => setLog(name)}>{name === 'all' ? 'All' : name}</button>)}</span>
++          </div>
++          <pre className="service-log-tail">{`db   database system is ready to accept connections\nweb  Migrations applied.\nweb  Ready on http://0.0.0.0:3000\nweb  GET /games 200 in 41ms`}</pre>
++        </section>
++
++        <section className="service-drawer-section">
++          <div className="service-drawer-heading">Secrets (write-only)</div>
++          <ul className="service-secrets-list">
++            <li className="service-secret-row"><div className="service-secret-meta"><code className="service-secret-name">DATABASE_URL</code><span className="service-secret-status">web · Managed by Orbit</span></div></li>
++            <li className="service-secret-row"><div className="service-secret-meta"><code className="service-secret-name">AUTH_SECRET</code><span className="service-secret-status" data-set>web · Set</span></div><div className="service-secret-actions"><Button size="small">Replace</Button><Button size="small" danger>Remove</Button></div></li>
++          </ul>
++        </section>
++
++        <section className="service-drawer-section">
++          <div className="service-drawer-heading">Controls</div>
++          <div className="service-drawer-actions"><Button size="small">Stop app</Button><Button size="small">Restart app</Button><Button size="small" danger>Delete…</Button></div>
++        </section>
++      </div>
++    </Drawer>
++  );
++}
++
++export function ProtoDialogs() {
++  return (
++    <>
++      <Dialog open={dialog === 'restore'} onClose={() => {}} title="Restore wikids" width={520}
++        footer={<><Button>Cancel</Button><Button variant="primary" danger>Restore data</Button></>}>
++        <div className="app-dialog">
++          <label className="app-field"><span>Go back to</span><Input defaultValue="Dec 27, 2026, 14:52" aria-label="Go back to" /></label>
++          <p className="service-drawer-muted">Any minute from Dec 20, 15:54 to 2 minutes ago.</p>
++          <div className="app-facts">
++            <Fact title="Database" detail="Restored to 14:52" />
++            <Fact title="Files in /data" detail="Restored to 14:00, the last hourly copy before that" />
++            <Fact title="App version" detail="Stays on version 14" />
++          </div>
++          <Alert type="warning" title="Changes made after this time are removed" description="The app is offline while it restores. Orbit saves the current data first, so you can undo this for 7 days." />
++        </div>
++      </Dialog>
++      <Dialog open={dialog === 'delete'} onClose={() => {}} title="Delete wikids?" width={520}
++        footer={<><Button>Cancel</Button><Button variant="primary" danger disabled>Delete app</Button></>}>
++        <div className="app-dialog">
++          <p>This takes the site offline and deletes both components, their disk and their secrets.</p>
++          <Alert type="info" title="Backups are kept for 30 days" description="You can restore the app from them until Jan 26, 2027. After that the data cannot be recovered." />
++          <label className="app-field"><span>Type <b>wikids</b> to confirm</span><Input aria-label="App name" /></label>
++        </div>
++      </Dialog>
++    </>
++  );
++}
++
++export function ProtoCard() {
++  return (
++    <div className="app-approval">
++      <div className="approval-card">
++        <div className="approval-head">Create the app “wikids”?</div>
++        <div className="approval-body is-plan">
++          <div className="app-dialog">
++            <p>Runs Wikids as a permanent public site with its own database.</p>
++            <div className="app-facts">
++              <Fact title={<><GlobalOutlined /> web</>} detail="From sandbox wikids-preview · 0.25 core" />
++              <Fact title={<><DatabaseOutlined /> db</>} detail="Postgres 16 · 0.25 core · private to this app" />
++            </div>
++            <div className="approval-meta"><span>0.5 core · 2 GiB memory</span><span>8 GiB disk</span><span>About 360 core-hours a month</span><span>Backups on</span><span className="is-warn">Public until turned off</span></div>
++            <p className="service-drawer-muted">You will be asked for AUTH_SECRET next. Orbit creates the database password itself, and agents never see either value.</p>
++          </div>
++        </div>
++        <div className="approval-actions"><Button variant="primary">Create app</Button><Button>Create, but only I can open it</Button><Button>Decline</Button></div>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/web/src/pages/settings/ServicesPage.tsx b/src/web/src/pages/settings/ServicesPage.tsx
+index cdfc48d726..08c5433179 100644
+--- a/src/web/src/pages/settings/ServicesPage.tsx
++++ b/src/web/src/pages/settings/ServicesPage.tsx
+@@ -29,6 +29,7 @@ import { useToast } from '../../lib/toast';
+ import { usePreferences } from './preferences';
+ import { PERSONAL_SETTINGS as S } from './settingsIndex';
+ import { DailyChart, ShareBar } from './SandboxUsageCharts';
++import { ProtoCard, ProtoDialogs, ProtoDrawer, ProtoList, protoState } from './AppsPrototype';
+ 
+ const QUERY_KEY = 'services';
+ const ENABLE_TITLE = 'Enable hosted apps';
+@@ -146,6 +147,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
+     void client.invalidateQueries({ queryKey: ['share-links'] });
+   };
+ 
++  if (protoState === 'card') return <div className="settings-page"><SettingsHeader title="Apps" /><ProtoCard /></div>;
+   return (
+     <div className="settings-page sandboxes-page services-page">
+       <SettingsHeader
+@@ -154,9 +156,8 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
+       />
+ 
+       <div className="service-beta-notice" role="note">
+-        <strong>Beta limits:</strong> Hosted apps run on a single node with best-effort availability (no HA, shared
+-        egress IP). Defaults allow up to 3 apps per account, up to 2 CPU cores (8 GiB memory, 32 GiB disk) per
+-        app, and a 64 MiB rotated log cap.
++        <strong>Beta:</strong> Apps restart by themselves and their data is backed up, but they run on one machine, so
++        expect short outages. Up to 3 apps per account and 2 CPU cores per app, shared by its components.
+       </div>
+ 
+       <SettingsCard>
+@@ -249,6 +250,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
+         </div>
+       </SettingsCard>
+ 
++      {protoState ? <><ProtoList /><ProtoDrawer /><ProtoDialogs /></> : <>
+       <SettingsSection title="Your apps">
+         <SettingsCard>
+           {servicesQ.isPending ? (
+@@ -309,6 +311,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
+           )}
+         </SettingsCard>
+       </SettingsSection>
++      </>}
+ 
+       <ServiceDetailDrawer
+         service={selected}
