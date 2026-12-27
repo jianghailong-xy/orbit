@@ -31,6 +31,7 @@ import {
 } from './managed-sandbox-pods';
 import {
   SERVICE_CONFIGURE_COMMAND,
+  SERVICE_STATUS_COMMAND,
   SERVICE_COPY_CONTAINER,
   SERVICE_IMPORT_COMMAND,
   buildServiceCopyPod,
@@ -953,7 +954,8 @@ export interface ServiceExecRow {
  *   - refuses any namespace outside `orbit-cloud-services`;
  *   - admits `/.orbit/init ctl configure-service` on the active run Pod and
  *     `/.orbit/init service-import` on the sandbox promotion copier;
- *   - both commands require the exact argv, their designated container, stdin, stdout, stderr and no TTY.
+ *   - both commands require the exact argv, their designated container, stdin, stdout, stderr and no TTY;
+ *   - admits the reads `/.orbit/init ctl service-logs` and `/.orbit/init ctl status` on the active run Pod, without stdin.
  */
 export function decideServiceExecAdmission(
   request: PodAdmissionRequest,
@@ -1014,18 +1016,21 @@ export function decideServiceExecAdmission(
     && argv.length === SERVICE_CONFIGURE_COMMAND.length
     && SERVICE_CONFIGURE_COMMAND.every((part, i) => argv[i] === part);
   const validLogs = isValidServiceLogsCommand(argv);
+  const exactStatus = Array.isArray(argv)
+    && argv.length === SERVICE_STATUS_COMMAND.length
+    && SERVICE_STATUS_COMMAND.every((part, i) => argv[i] === part);
   const validConfigureOpts = exactConfigure && options?.stdin === true;
-  const validLogsOpts = validLogs && options?.stdin !== true;
+  const validReadOpts = (validLogs || exactStatus) && options?.stdin !== true;
   if (
     options?.container !== SERVICE_RUN_CONTAINER
     || options.tty === true
     || options.stdout !== true
     || options.stderr !== true
-    || (!validConfigureOpts && !validLogsOpts)
+    || (!validConfigureOpts && !validReadOpts)
   ) {
     return deny(
       'SERVICE_EXEC_REFUSED',
-      'the service manager must use an admitted Pod command (configure-service or service-logs) without a TTY',
+      'the service manager must use an admitted Pod command (configure-service, service-logs or status) without a TTY',
     );
   }
   return { allowed: true, reason: 'AUTHORIZED' };

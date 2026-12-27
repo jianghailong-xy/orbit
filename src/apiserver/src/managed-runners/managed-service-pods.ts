@@ -52,6 +52,7 @@ export const SERVICE_RUN_CONTAINER = 'service';
  * The `pods/exec` commands admitted into a hosted service run Pod (docs/cloud-services-design.md §3.4, §4.2):
  *   - `/.orbit/init ctl configure-service`: streams the start spec and decrypted secrets over stdin into RAM.
  *   - `/.orbit/init ctl service-logs ...`: reads bounded, redacted log segments from the supervisor ring buffer.
+ *   - `/.orbit/init ctl status`: reads the supervisor's state, the health of the service process included.
  */
 export const SERVICE_CONFIGURE_COMMAND: readonly string[] = Object.freeze([
   SANDBOX_INIT,
@@ -63,6 +64,12 @@ export const SERVICE_LOGS_COMMAND_PREFIX: readonly string[] = Object.freeze([
   SANDBOX_INIT,
   'ctl',
   'service-logs',
+]);
+
+export const SERVICE_STATUS_COMMAND: readonly string[] = Object.freeze([
+  SANDBOX_INIT,
+  'ctl',
+  'status',
 ]);
 
 /**

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
-import type { ManagedService, ManagedServiceRelease, ManagedServiceStopReason, Prisma, PrismaClient } from '@prisma/client';
+import type { ManagedService, ManagedServiceRelease, ManagedServiceState, ManagedServiceStopReason, Prisma, PrismaClient } from '@prisma/client';
 
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
@@ -12,7 +12,7 @@ import { SANDBOX_DEPLOYMENT_LABEL } from './managed-sandbox-pods';
 import {
   buildServiceCopyPod, buildServiceExposePolicy, buildServiceRunPod, buildServiceUnpackPod,
   SERVICE_APP_LABEL_VALUE, SERVICE_CONFIGURE_COMMAND, SERVICE_COPY_CONTAINER, SERVICE_EXPORT_COMMAND, SERVICE_ID_LABEL,
-  SERVICE_IMPORT_COMMAND, SERVICE_LOGS_COMMAND_PREFIX, SERVICE_RUN_CONTAINER, serviceCopyPodName, serviceExposePolicyName,
+  SERVICE_IMPORT_COMMAND, SERVICE_LOGS_COMMAND_PREFIX, SERVICE_RUN_CONTAINER, SERVICE_STATUS_COMMAND, serviceCopyPodName, serviceExposePolicyName,
   servicePvcName, serviceRunPodName, serviceUnpackPodName,
 } from './managed-service-pods';
 import { lockSandboxAccount } from './managed-sandbox-capacity';
@@ -33,6 +33,18 @@ const CRASH_WINDOW_MS = 10 * 60_000;
 const START_TIMEOUT_MS = 5 * 60_000;
 const COPY_TIMEOUT_MS = 4 * 60_000;
 const QUEUE_RETRY_MS = 30_000;
+/** How often the sweep asks a running service's supervisor for its health. */
+const HEALTH_EVERY_MS = 15_000;
+/** An older reading says nothing about now, so no notice is sent from it. */
+const HEALTH_FRESH_MS = 30_000;
+/** How long an app may be unhealthy before its owner is told. */
+export const UNHEALTHY_GRACE_MS = 2 * 60_000;
+/** How long an app stays healthy before its unhealthy spell is over, so one that flaps is one spell. */
+export const HEALTHY_STABLE_MS = 60_000;
+const RECOVERY_RETRY_MS = 5_000;
+const RECOVERY_RETRY_MAX_MS = 2 * 60_000;
+const CRASH_LOOP_RETRY_MS = 10 * 60_000;
+const CRASH_LOOP_RETRY_MAX_MS = 6 * 60 * 60_000;
 const SERVICE_LOCK_NAMESPACE = 2446;
 const logger = new Logger('ServiceLifecycle');
 
@@ -71,11 +83,25 @@ type Options = {
   enabled: boolean;
   allowlist?: ReadonlySet<string>;
   now?: () => Date;
-  notifyCrashLoop?: (row: ManagedService) => Promise<void>;
+  notify?: (accountId: string, notice: ServiceNotice) => Promise<void>;
 };
+/** What the owner is told about one of their apps. */
+export type ServiceNotice = { serviceId: string; kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED'; title: string; message: string };
 type OwnedObject = { metadata: { uid?: string; name?: string; deletionTimestamp?: string; labels?: Record<string, string> } };
 
 class ServiceStepFailure extends Error {}
+
+const TERMINAL_STATES: readonly ManagedServiceState[] = ['STOPPED', 'FAILED', 'CRASH_LOOP'];
+
+/** What a start, restart or deploy asked for by someone clears: every trace of the run, retries and spell before it. */
+const FRESH_START = {
+  failure: null, stopReason: null, stoppedAt: null, stopNoticeAt: null,
+  crashCount: 0, crashWindowStartedAt: null, podFailureTimes: [], stateDeadlineAt: null,
+  nextRetryAt: null, retryAttempt: 0, crashLoops: 0,
+  health: null, healthDetail: null, unhealthySince: null,
+} satisfies Prisma.ManagedServiceUpdateInput;
+
+const doubled = (first: number, attempt: number, max: number): number => Math.min(first * 2 ** (attempt - 1), max);
 
 export class ServiceLifecycle {
   readonly secrets: ServiceSecretStore;
@@ -173,7 +199,7 @@ export class ServiceLifecycle {
     return this.serial(id, async () => {
       await this.requireEligible(this.db, caller.accountId);
       const row = await this.owned(caller, id);
-      if (!['RUNNING', 'STOPPED', 'FAILED', 'CRASH_LOOP'].includes(row.state)) {
+      if (row.state !== 'RUNNING' && !TERMINAL_STATES.includes(row.state) && !(await this.recovering(row))) {
         throw new ConflictException('The hosted service is already changing state.');
       }
       return withTransactionRetry(this.db, async (tx) => {
@@ -183,17 +209,19 @@ export class ServiceLifecycle {
         } });
         // Close the authorize gate before touching the old Pod or its volume.
         return tx.managedService.update({ where: { id, state: row.state, stopReason: row.stopReason }, data: {
-          ...next, state: 'DEPLOYING', failure: null, stopReason: null, stoppedAt: null,
-          crashCount: 0, crashWindowStartedAt: null, podFailureTimes: [], stateDeadlineAt: null,
+          ...next, ...FRESH_START, state: 'DEPLOYING', queuedFrom: null, queuedAt: null,
         } });
       }, loggedRetry(logger, 'services.deploy'));
     });
   }
 
-  async stop(caller: Caller, id: string, reason: 'OWNER' | 'AGENT' | 'ADMIN' = 'OWNER'): Promise<ManagedService> {
+  /** `ownerAsked`: the owner stopped it, or confirmed the card. A stop they did not ask for is told to them. */
+  async stop(
+    caller: Caller, id: string, reason: 'OWNER' | 'AGENT' | 'ADMIN' = 'OWNER', ownerAsked = reason === 'OWNER',
+  ): Promise<ManagedService> {
     return this.serial(id, async () => {
       const row = await this.owned(caller, id);
-      await this.requestStop(row, reason);
+      await this.requestStop(row, reason, ownerAsked);
       return this.db.managedService.findUniqueOrThrow({ where: { id } });
     });
   }
@@ -218,9 +246,7 @@ export class ServiceLifecycle {
         return tx.managedService.update({
           where: { id, state: row.state, stopReason: row.stopReason },
           data: {
-            state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING',
-            failure: null, stopReason: null, stoppedAt: null,
-            crashCount: 0, crashWindowStartedAt: null, podFailureTimes: [], stateDeadlineAt: null,
+            ...FRESH_START, state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING', stopNoticeAt: missing ? this.now() : null,
           },
         });
       }, loggedRetry(logger, 'services.start'));
@@ -245,14 +271,12 @@ export class ServiceLifecycle {
           return tx.managedService.update({
             where: { id, state: row.state, stopReason: row.stopReason },
             data: {
-              state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING',
-              failure: null, stopReason: null, stoppedAt: null,
-              crashCount: 0, crashWindowStartedAt: null, podFailureTimes: [], stateDeadlineAt: null,
+              ...FRESH_START, state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING', stopNoticeAt: missing ? this.now() : null,
             },
           });
         }, loggedRetry(logger, 'services.restart'));
       }
-      if (row.state !== 'RUNNING') {
+      if (row.state !== 'RUNNING' && !(await this.recovering(row))) {
         throw new ConflictException('The hosted service is already changing state.');
       }
       const missing = await this.missingRequiredSecrets(row);
@@ -266,10 +290,8 @@ export class ServiceLifecycle {
         return tx.managedService.update({
           where: { id, state: row.state, stopReason: row.stopReason },
           data: {
-            state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING',
-            podName: null, podUid: null, runStartedAt: null,
-            failure: null, stopReason: null, stoppedAt: null,
-            crashCount: 0, crashWindowStartedAt: null, podFailureTimes: [], stateDeadlineAt: null,
+            ...FRESH_START, state: missing ? 'AWAITING_SECRETS' : 'DEPLOYING', stopNoticeAt: missing ? this.now() : null,
+            podName: null, podUid: null, podIp: null, runStartedAt: null, queuedFrom: null, queuedAt: null,
           },
         });
       }, loggedRetry(logger, 'services.restart'));
@@ -386,52 +408,198 @@ export class ServiceLifecycle {
 
   /** Each pass resumes from the release's committed filesystem checkpoint and the observed Pod identity. */
   async advance(id: string): Promise<void> {
-    const crashed = await this.serial(id, async () => {
-      const row = await this.db.managedService.findUnique({
-        where: { id, deploymentId: this.deploymentId, deletedAt: null },
-        include: { account: { select: { disabledAt: true, preferences: true, role: true, email: true } } },
-      });
-      if (!row) return;
-      if (row.stopReason === 'ACCOUNT_DELETED' || row.stopReason === 'ACCOUNT_DISABLED' || row.state === 'DELETED') return this.finishStop(row);
-      if (row.account.disabledAt) return this.requestStop(row, 'ACCOUNT_DISABLED');
-      if (row.state === 'STOPPING') return this.finishStop(row);
-      if (!this.enabled || !accountServicesEnabled(row.account) || !this.allowed(row.account)) {
-        if (['STOPPED', 'CRASH_LOOP', 'FAILED'].includes(row.state)) return;
-        return this.requestStop(row, this.enabled ? 'TURNED_OFF_IN_SETTINGS' : 'SWITCHED_OFF');
-      }
-      if (row.state === 'RUNNING') {
-        if (await this.missingRequiredSecrets(row)) return this.setAwaitingSecrets(row);
-        const pod = await this.kube.pods.get(serviceRunPodName(row.id));
-        if (this.podLost(pod, row.podUid)) return this.recordLoss(row, pod);
-        return;
-      }
-      if (['STOPPED', 'CRASH_LOOP', 'FAILED'].includes(row.state)) return;
-      if (row.state === 'QUEUED' && row.queuedAt && this.now().getTime() - row.queuedAt.getTime() < QUEUE_RETRY_MS) return;
-      try {
-        await this.start(row);
-      } catch (error) {
-        if (quotaRefused(error)) {
-          await this.db.managedService.update({ where: { id }, data: {
-            state: 'QUEUED', queuedFrom: row.queuedFrom ?? (row.state === 'PROVISIONING' ? 'PROVISIONING' : 'DEPLOYING'),
-            queuedAt: this.now(), stateDeadlineAt: null,
-          } });
-        } else if (error instanceof ServiceStepFailure || (error instanceof KubeApiError && [400, 403, 422].includes(error.status))) {
-          // Never publish raw exec output or kube errors (the payload may include user material).
-          const failure = error instanceof ServiceStepFailure ? error.message : 'Kubernetes refused the hosted service resources.';
-          const failed = await this.db.managedService.update({ where: { id }, data: { failure } });
-          await this.requestStop(failed, null);
-        } else {
-          throw error;
+    let notices: { accountId: string; notice: ServiceNotice }[] = [];
+    try {
+      await this.serial(id, async () => {
+        try {
+          await this.step(id);
+        } finally {
+          notices = await this.dueNotices(id);
         }
+      });
+    } finally {
+      for (const { accountId, notice } of notices) {
+        await this.options.notify?.(accountId, notice)
+          .catch(() => logger.warn(`The ${notice.kind} notice of hosted service ${id} was not sent.`));
       }
-    });
-    if (crashed) await this.options.notifyCrashLoop?.(crashed);
+    }
   }
 
-  private async start(row: ManagedService): Promise<void> {
-    const release = await this.db.managedServiceRelease.findFirstOrThrow({
-      where: { serviceId: row.id }, orderBy: { sequence: 'desc' },
+  private async step(id: string): Promise<void> {
+    const row = await this.db.managedService.findUnique({
+      where: { id, deploymentId: this.deploymentId, deletedAt: null },
+      include: { account: { select: { disabledAt: true, preferences: true, role: true, email: true } } },
     });
+    if (!row) return;
+    if (row.stopReason === 'ACCOUNT_DELETED' || row.stopReason === 'ACCOUNT_DISABLED' || row.state === 'DELETED') return this.finishStop(row);
+    if (row.account.disabledAt) return this.requestStop(row, 'ACCOUNT_DISABLED');
+    if (row.state === 'STOPPING') return this.finishStop(row);
+    if (!this.enabled || !accountServicesEnabled(row.account) || !this.allowed(row.account)) {
+      if (TERMINAL_STATES.includes(row.state)) return;
+      return this.requestStop(row, this.enabled && !accountServicesEnabled(row.account) ? 'TURNED_OFF_IN_SETTINGS' : 'SWITCHED_OFF');
+    }
+    if (row.state === 'RUNNING') {
+      if (await this.missingRequiredSecrets(row)) return this.setAwaitingSecrets(row);
+      const pod = await this.kube.pods.get(serviceRunPodName(row.id));
+      if (!pod || this.podLost(pod, row.podUid)) return this.recordLoss(row, pod, true);
+      return this.observe(row, pod);
+    }
+    const waiting = row.nextRetryAt !== null && row.nextRetryAt > this.now();
+    if (row.state === 'CRASH_LOOP' && row.nextRetryAt && !waiting) {
+      await this.db.managedService.update({ where: { id, state: row.state, stopReason: row.stopReason }, data: {
+        state: 'DEPLOYING', stopReason: null, stoppedAt: null, stopNoticeAt: null, nextRetryAt: null, stateDeadlineAt: null,
+        podFailureTimes: [], crashCount: 0, crashWindowStartedAt: null,
+        health: 'UNHEALTHY', healthDetail: 'The app kept failing. Orbit is starting it again.',
+      } });
+      return;
+    }
+    if (TERMINAL_STATES.includes(row.state) || waiting) return;
+    if (row.state === 'QUEUED' && row.queuedAt && this.now().getTime() - row.queuedAt.getTime() < QUEUE_RETRY_MS) return;
+    const release = await this.latestRelease(row.id);
+    try {
+      await this.start(row, release);
+    } catch (error) {
+      if (quotaRefused(error)) {
+        await this.db.managedService.update({ where: { id }, data: {
+          state: 'QUEUED', queuedFrom: row.queuedFrom ?? (row.state === 'PROVISIONING' ? 'PROVISIONING' : 'DEPLOYING'),
+          queuedAt: this.now(), stateDeadlineAt: null,
+        } });
+        return;
+      }
+      // Never publish raw exec output or kube errors (the payload may include user material).
+      const failure = error instanceof ServiceStepFailure ? error.message
+        : error instanceof KubeApiError && [400, 403, 422].includes(error.status) ? 'Kubernetes refused the hosted service resources.' : null;
+      if (release.liveAt) {
+        // This release has worked, so what stops it now is the infrastructure. It is never given up on.
+        await this.retryLater(id, failure);
+      } else if (failure) {
+        const failed = await this.db.managedService.update({ where: { id }, data: { failure } });
+        await this.requestStop(failed, null);
+      } else {
+        throw error;
+      }
+    }
+  }
+
+  private latestRelease(serviceId: string): Promise<ManagedServiceRelease> {
+    return this.db.managedServiceRelease.findFirstOrThrow({ where: { serviceId }, orderBy: { sequence: 'desc' } });
+  }
+
+  /** Orbit is bringing back a release that was live, as opposed to starting one that never was. */
+  private async recovering(row: ManagedService): Promise<boolean> {
+    return ['DEPLOYING', 'QUEUED'].includes(row.state) && (await this.latestRelease(row.id)).liveAt !== null;
+  }
+
+  private async retryLater(id: string, failure: string | null): Promise<void> {
+    const row = await this.db.managedService.findUniqueOrThrow({ where: { id } });
+    const now = this.now();
+    const attempt = row.retryAttempt + 1;
+    const wait = doubled(RECOVERY_RETRY_MS, attempt, RECOVERY_RETRY_MAX_MS);
+    logger.warn(`Hosted service ${id} is not back yet (try ${attempt}). The next try is in ${wait / 1000} seconds.`);
+    await this.db.managedService.update({ where: { id }, data: {
+      retryAttempt: attempt, nextRetryAt: new Date(now.getTime() + wait),
+      ...(failure ? { health: 'UNHEALTHY', healthDetail: failure, unhealthySince: row.unhealthySince ?? now } : {}),
+    } });
+  }
+
+  /** A live Pod: keep its address current and, every HEALTH_EVERY_MS, store what its supervisor says of the process. */
+  private async observe(row: ManagedService, pod: Pod): Promise<void> {
+    const now = this.now();
+    const data: Prisma.ManagedServiceUpdateManyMutationInput = {};
+    const podIp = pod.status?.podIP;
+    if (podIp && podIp !== row.podIp) data.podIp = podIp;
+    if (!row.healthCheckedAt || now.getTime() - row.healthCheckedAt.getTime() >= HEALTH_EVERY_MS) {
+      const reading = podReady(pod) ? await this.readHealth(row) : { healthy: false, detail: 'The app’s machine is not responding.', since: null };
+      if (reading) {
+        data.health = reading.healthy ? 'HEALTHY' : 'UNHEALTHY';
+        data.healthDetail = reading.healthy ? null : reading.detail;
+        data.healthCheckedAt = now;
+        if (reading.healthy) {
+          data.lastHealthyAt = now;
+          if (row.unhealthySince && (!reading.since || now.getTime() - reading.since.getTime() >= HEALTHY_STABLE_MS)) data.unhealthySince = null;
+          if (row.crashLoops && row.runStartedAt && now.getTime() - row.runStartedAt.getTime() >= CRASH_WINDOW_MS) data.crashLoops = 0;
+        } else {
+          data.unhealthySince = row.unhealthySince ?? now;
+        }
+      }
+    }
+    if (Object.keys(data).length) {
+      await this.db.managedService.updateMany({ where: { id: row.id, state: 'RUNNING', podUid: row.podUid }, data });
+    }
+  }
+
+  /** The supervisor's own health check, or null when it could not be read, which says nothing about the app. */
+  private async readHealth(row: ManagedService): Promise<{ healthy: boolean; detail: string; since: Date | null } | null> {
+    let exec: KubeExec | undefined;
+    try {
+      const out: Buffer[] = [];
+      let size = 0;
+      exec = await this.kube.exec(serviceRunPodName(row.id), {
+        command: [...SERVICE_STATUS_COMMAND], container: SERVICE_RUN_CONTAINER, stdin: false,
+        onStdout: (chunk) => {
+          size += chunk.length;
+          if (size <= 256 * 1024) out.push(chunk);
+        },
+      });
+      void exec.done.catch(() => undefined);
+      if ((await within(exec.done, 10_000)).exitCode !== 0) return null;
+      const { service } = JSON.parse(Buffer.concat(out).toString('utf8')) as {
+        service?: { health?: string; healthDetail?: string; healthySince?: string };
+      };
+      if (service?.health !== 'healthy' && service?.health !== 'unhealthy') return null;
+      const since = service.healthySince ? new Date(service.healthySince) : null;
+      return {
+        healthy: service.health === 'healthy',
+        detail: (service.healthDetail || 'The app does not answer its health check.').slice(0, 300),
+        since: since && !Number.isNaN(since.getTime()) ? since : null,
+      };
+    } catch {
+      return null;
+    } finally {
+      exec?.close();
+    }
+  }
+
+  /**
+   * What the owner is owed about this service now. Each is recorded before it is sent, under the service's lock, so it
+   * is sent once however many apiservers sweep and however often one restarts.
+   */
+  private async dueNotices(id: string): Promise<{ accountId: string; notice: ServiceNotice }[]> {
+    const row = await this.db.managedService.findUnique({ where: { id } });
+    if (!row) return [];
+    const now = this.now();
+    const told = (kind: ServiceNotice['kind'], title: string, message: string) =>
+      [{ accountId: row.accountId, notice: { serviceId: id, kind, title, message } }];
+
+    const stopped = ['STOPPING', 'DELETED', ...TERMINAL_STATES].includes(row.state)
+      || (row.state === 'AWAITING_SECRETS' && row.currentReleaseId !== null);
+    if (stopped) {
+      if (row.stopNoticeAt) return [];
+      const message = unrequestedStop(row, now);
+      await this.db.managedService.update({ where: { id }, data: {
+        stopNoticeAt: now,
+        // The stop opens the spell its automatic restart ends, so the owner hears that the app is back.
+        ...(row.stopReason === 'CRASH_LOOP' ? { unhealthySince: row.unhealthySince ?? now, unhealthyNoticeAt: row.unhealthyNoticeAt ?? now } : {}),
+      } });
+      return message ? told('STOPPED', `${row.name} stopped`, message) : [];
+    }
+
+    if (row.health === 'UNHEALTHY' && row.unhealthySince && !row.unhealthyNoticeAt
+      && now.getTime() - row.unhealthySince.getTime() >= UNHEALTHY_GRACE_MS
+      && (row.state !== 'RUNNING' || (row.healthCheckedAt && now.getTime() - row.healthCheckedAt.getTime() <= HEALTH_FRESH_MS))) {
+      await this.db.managedService.update({ where: { id }, data: { unhealthyNoticeAt: now } });
+      const minutes = Math.floor((now.getTime() - row.unhealthySince.getTime()) / 60_000);
+      return told('UNHEALTHY', `${row.name} is unhealthy`,
+        `It has not been healthy for ${minutes} minutes. ${row.healthDetail ?? ''}`.trim());
+    }
+    if (row.state === 'RUNNING' && row.health === 'HEALTHY' && !row.unhealthySince && row.unhealthyNoticeAt) {
+      await this.db.managedService.update({ where: { id }, data: { unhealthyNoticeAt: null } });
+      return told('RECOVERED', `${row.name} is healthy again`, 'It answers its health check again.');
+    }
+    return [];
+  }
+
+  private async start(row: ManagedService, release: ManagedServiceRelease): Promise<void> {
     const secretInput = { serviceId: row.id, ownerId: row.accountId };
     if (await this.missingRequiredSecrets(row)) {
       if (row.state !== 'AWAITING_SECRETS' || row.podName) await this.setAwaitingSecrets(row);
@@ -449,12 +617,20 @@ export class ServiceLifecycle {
     }
 
     row = await this.db.managedService.update({ where: { id: row.id }, data: {
-      state: 'DEPLOYING', queuedFrom: null, queuedAt: null,
+      state: 'DEPLOYING', queuedFrom: null, queuedAt: null, stopNoticeAt: null,
       reservedCpu: row.cpu, reservedMemoryMiB: row.memoryMiB,
       reservedDiskGiB: row.diskGiB, reservedPods: 1, reservedAttachments: 1,
       reservedEphemeralMiB: sandboxSizes(this.sandbox).ephemeralMiB,
       stateDeadlineAt: row.stateDeadlineAt ?? new Date(this.now().getTime() + START_TIMEOUT_MS),
     } });
+    const late = this.timedOut(row) && release.filesystemReadyAt !== null;
+    if (late && !release.liveAt) throw new ServiceStepFailure('The hosted service did not become healthy in time.');
+    if (late && row.health !== 'UNHEALTHY') {
+      row = await this.db.managedService.update({ where: { id: row.id }, data: {
+        health: 'UNHEALTHY', healthDetail: 'The app did not become healthy in time. Orbit keeps trying.',
+        unhealthySince: row.unhealthySince ?? new Date(row.stateDeadlineAt!.getTime() - START_TIMEOUT_MS),
+      } });
+    }
     const currentClaim = await this.claim(row);
     if (!currentClaim && release.filesystemReadyAt) throw new ServiceStepFailure('The hosted service volume is missing.');
     const pvc = currentClaim ?? await this.ensureClaim(row);
@@ -477,7 +653,7 @@ export class ServiceLifecycle {
     if (!populated || !copied) return;
     let pod = await this.findPod(serviceRunPodName(row.id), row);
     if (row.podUid && this.podLost(pod, row.podUid)) {
-      await this.recordLoss(row, pod);
+      await this.recordLoss(row, pod, release.liveAt !== null);
       return;
     }
     if (pod?.metadata.deletionTimestamp) return;
@@ -491,8 +667,16 @@ export class ServiceLifecycle {
         podName: serviceRunPodName(row.id), podUid: pod.metadata.uid,
       } });
     }
-    if (this.timedOut(row)) throw new ServiceStepFailure('The hosted service did not become healthy in time.');
+    if (late && !podReady(pod)) {
+      // The Pod itself never came up, so another one may. A ready Pod is left alone: its process may be recovering its data.
+      await this.removePod(serviceRunPodName(row.id), row);
+      await this.db.managedService.update({ where: { id: row.id }, data: { podName: null, podUid: null, stateDeadlineAt: null } });
+      throw new ServiceStepFailure('The app’s machine did not start in time. Orbit keeps trying.');
+    }
     if (!podReady(pod)) return;
+    if (late) {
+      await this.db.managedService.update({ where: { id: row.id }, data: { stateDeadlineAt: new Date(this.now().getTime() + START_TIMEOUT_MS) } });
+    }
     await this.ensureExpose(row, pod.metadata.uid);
     const metadata = await this.secrets.listSecrets(secretInput);
     const secrets = metadata.length ? await this.secrets.decryptForSupervisor(secretInput) : {};
@@ -501,7 +685,7 @@ export class ServiceLifecycle {
       return;
     }
     const healthy = await this.configure(row, release.id, secrets);
-    if (healthy) await this.markRunning(row, release, healthy);
+    if (healthy) await this.markRunning(row, release, healthy, pod.status?.podIP ?? null);
   }
 
   private async populate(row: ManagedService, release: ManagedServiceRelease): Promise<void> {
@@ -600,11 +784,12 @@ export class ServiceLifecycle {
     }
   }
 
-  private async markRunning(row: ManagedService, release: ManagedServiceRelease, peerPublicKey: string): Promise<void> {
+  private async markRunning(row: ManagedService, release: ManagedServiceRelease, peerPublicKey: string, podIp: string | null): Promise<void> {
     const now = this.now();
     await this.db.$transaction([
       this.db.managedService.update({ where: { id: row.id, state: 'DEPLOYING', stopReason: null }, data: {
         state: 'RUNNING', currentReleaseId: release.id, runStartedAt: now, lastHealthyAt: now, stateDeadlineAt: null,
+        podIp, health: 'HEALTHY', healthDetail: null, healthCheckedAt: now, nextRetryAt: null, retryAttempt: 0,
       } }),
       this.db.managedServiceRun.create({ data: { serviceId: row.id, cpu: row.cpu, startedAt: now } }),
       this.db.managedServiceRelease.updateMany({
@@ -619,7 +804,8 @@ export class ServiceLifecycle {
     ]);
   }
 
-  private async recordLoss(row: ManagedService, pod: Pod | null): Promise<void> {
+  /** `live`: the release has been healthy before. One that never was is given up on after five lost Pods. */
+  private async recordLoss(row: ManagedService, pod: Pod | null, live: boolean): Promise<void> {
     await this.removePod(serviceRunPodName(row.id), row);
     const now = this.now();
     const recent = row.podFailureTimes.filter((at) => at.getTime() > now.getTime() - CRASH_WINDOW_MS);
@@ -627,12 +813,20 @@ export class ServiceLifecycle {
     const tripped = recent.length >= 5;
     const finishedAt = pod?.metadata.uid === row.podUid
       ? pod?.status?.containerStatuses?.[0]?.state?.terminated?.finishedAt : undefined;
+    const lostAt = finishedAt && new Date(finishedAt) < now ? new Date(finishedAt) : now;
+    const crashLoops = row.crashLoops + 1;
     await this.db.$transaction(async (tx) => {
       await this.endRun(row, finishedAt ? new Date(finishedAt) : now, tx);
       await tx.managedService.update({ where: { id: row.id, stopReason: row.stopReason }, data: {
         state: tripped ? 'STOPPING' : 'DEPLOYING',
-        stopReason: tripped ? 'CRASH_LOOP' : null,
-        podName: null, podUid: null, runStartedAt: null, stateDeadlineAt: null,
+        stopReason: tripped && live ? 'CRASH_LOOP' : null,
+        podName: null, podUid: null, podIp: null, runStartedAt: null, stateDeadlineAt: null,
+        ...(tripped && !live ? { failure: 'The new release failed five times in ten minutes.' } : {}),
+        ...(tripped && live ? { crashLoops, nextRetryAt: new Date(now.getTime() + doubled(CRASH_LOOP_RETRY_MS, crashLoops, CRASH_LOOP_RETRY_MAX_MS)) } : {}),
+        ...(live ? {
+          health: 'UNHEALTHY', healthDetail: 'The app stopped unexpectedly. Orbit is starting it again.',
+          unhealthySince: row.unhealthySince ?? lostAt,
+        } : {}),
         podFailureTimes: recent, crashCount: recent.length, crashWindowStartedAt: recent[0],
       } });
     });
@@ -647,23 +841,28 @@ export class ServiceLifecycle {
   }
 
   private async setAwaitingSecrets(row: ManagedService): Promise<void> {
-    await this.db.managedService.update({ where: { id: row.id }, data: { state: 'AWAITING_SECRETS', stateDeadlineAt: null } });
+    await this.db.managedService.update({ where: { id: row.id }, data: {
+      state: 'AWAITING_SECRETS', stateDeadlineAt: null, nextRetryAt: null, retryAttempt: 0,
+      health: null, healthDetail: null, unhealthySince: null, unhealthyNoticeAt: null,
+    } });
     const gone = await Promise.all([serviceRunPodName(row.id), serviceUnpackPodName(row.id), serviceCopyPodName(row.id)]
       .map((name) => this.removePod(name, row)));
     if (gone.every(Boolean)) {
       await this.endRun(row);
-      await this.db.managedService.update({ where: { id: row.id }, data: { podName: null, podUid: null, runStartedAt: null } });
+      await this.db.managedService.update({ where: { id: row.id }, data: { podName: null, podUid: null, podIp: null, runStartedAt: null } });
     }
   }
 
-  private async requestStop(row: ManagedService, stopReason: ManagedServiceStopReason | null): Promise<ManagedService | undefined> {
+  private async requestStop(row: ManagedService, stopReason: ManagedServiceStopReason | null, ownerAsked = false): Promise<void> {
     const pendingPurge = row.stopReason === 'ACCOUNT_DISABLED' || row.stopReason === 'ACCOUNT_DELETED';
     const reason = pendingPurge && stopReason !== 'ACCOUNT_DELETED' ? row.stopReason : stopReason;
-    const stopping = await this.db.managedService.update({ where: { id: row.id, stopReason: row.stopReason }, data: { state: 'STOPPING', stopReason: reason } });
+    const stopping = await this.db.managedService.update({ where: { id: row.id, stopReason: row.stopReason }, data: {
+      state: 'STOPPING', stopReason: reason, stopNoticeAt: ownerAsked ? this.now() : null,
+    } });
     return this.finishStop(stopping);
   }
 
-  private async finishStop(row: ManagedService): Promise<ManagedService | undefined> {
+  private async finishStop(row: ManagedService): Promise<void> {
     const gone = await Promise.all([serviceRunPodName(row.id), serviceUnpackPodName(row.id), serviceCopyPodName(row.id)]
       .map((name) => this.removePod(name, row)));
     if (!gone.every(Boolean)) return;
@@ -679,11 +878,12 @@ export class ServiceLifecycle {
       }
     }
     const now = this.now();
-    const state = purge ? 'DELETED' : row.stopReason === 'CRASH_LOOP' ? 'CRASH_LOOP' : row.failure ? 'FAILED' : 'STOPPED';
-    const stopped = await this.db.$transaction(async (tx) => {
-      const terminal = await tx.managedService.update({ where: { id: row.id, stopReason: row.stopReason }, data: {
-        state, podName: null, podUid: null, runStartedAt: null, stateDeadlineAt: null, queuedFrom: null, queuedAt: null,
+    const state = purge ? 'DELETED' : row.stopReason === 'CRASH_LOOP' ? 'CRASH_LOOP' : row.failure && !row.stopReason ? 'FAILED' : 'STOPPED';
+    await this.db.$transaction(async (tx) => {
+      await tx.managedService.update({ where: { id: row.id, stopReason: row.stopReason }, data: {
+        state, podName: null, podUid: null, podIp: null, health: null, healthDetail: null, runStartedAt: null, stateDeadlineAt: null, queuedFrom: null, queuedAt: null,
         stoppedAt: now, reservedCpu: 0, reservedMemoryMiB: 0, reservedEphemeralMiB: 0, reservedPods: 0, reservedAttachments: 0,
+        ...(state === 'CRASH_LOOP' ? {} : { unhealthySince: null, unhealthyNoticeAt: null, nextRetryAt: null, retryAttempt: 0, crashLoops: 0 }),
         ...(purge ? { deletedAt: now, reservedDiskGiB: 0 } : {}),
       } });
       await tx.managedServiceRelease.updateMany({
@@ -694,9 +894,7 @@ export class ServiceLifecycle {
       await tx.managedSandboxRoute.updateMany({ where: { serviceId: row.id }, data: {
         peerPublicKey: null, peerRunStartedAt: null, ...(purge ? { revokedAt: now } : {}),
       } });
-      return terminal;
     });
-    return state === 'CRASH_LOOP' ? stopped : undefined;
   }
 
   private async endRun(row: ManagedService, at = this.now(), tx: Prisma.TransactionClient = this.db): Promise<void> {
@@ -854,6 +1052,31 @@ export class ServiceLifecycle {
 
   private podLost(pod: Pod | null, uid: string | null): boolean {
     return ['GONE', 'ENDED', 'TERMINATING'].includes(sandboxPodState(pod, uid ?? undefined).state);
+  }
+}
+
+/** Why an app stopped when its owner did not ask it to, in words for them. Null for a stop they asked for. */
+function unrequestedStop(row: ManagedService, now: Date): string | null {
+  if (row.state === 'AWAITING_SECRETS') return 'A secret it needs was removed. It starts again once the secret is set.';
+  switch (row.stopReason) {
+    case 'CRASH_LOOP': {
+      const minutes = row.nextRetryAt ? Math.max(1, Math.round((row.nextRetryAt.getTime() - now.getTime()) / 60_000)) : null;
+      return `It failed five times in ten minutes.${minutes ? ` Orbit tries again in ${minutes} minutes.` : ''}`;
+    }
+    case 'AGENT':
+      return row.state === 'DELETED' ? null : 'An agent stopped it.';
+    case 'ADMIN':
+      return 'An administrator stopped it.';
+    case 'ACCOUNT_DISABLED':
+      return 'An administrator disabled your account. The app and its data are deleted.';
+    case 'TURNED_OFF_IN_SETTINGS':
+      return 'Hosted apps were turned off in Settings.';
+    case 'SWITCHED_OFF':
+      return 'Hosted apps are no longer available to your account on this server.';
+    case null:
+      return row.failure ? `The new release failed. ${row.failure}` : null;
+    default:
+      return null;
   }
 }
 
