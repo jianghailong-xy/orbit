@@ -57,6 +57,8 @@ export interface DingTalkDirectMessage extends InboundMessage {
   /** The inbox row's id. */
   id: string;
   msgId: string;
+  /** Whether the inbox gives the message up when this handling of it fails. */
+  lastAttempt: boolean;
   /** Who acts, and through which app: what every action records. */
   credential: Extract<AuthCredential, { kind: 'DINGTALK' }>;
 }
@@ -69,6 +71,13 @@ interface Plan {
 }
 
 const answerWith = (answer: string): Plan => ({ decision: 'ANSWER', sessionId: null, answer });
+
+/** An answer a ban on this server's address held back: all that is left of its message, and nothing can say it before `until`. */
+export class DingTalkAnswerHeldBack extends Error {
+  constructor(reason: string, readonly until: Date) {
+    super(reason);
+  }
+}
 
 /** The id of the session a message starts, derived so that the same message names the same one. */
 export function dingtalkSessionId(appId: string, msgId: string): string {
@@ -94,7 +103,7 @@ export function dingtalkTurnKey(appId: string, msgId: string): string {
  *      request goes out, and one that may have arrived is never sent again.
  *
  * The inbox gives out a chat's messages one at a time, in the order they came (dingtalk-inbox.service.ts), so a decision is
- * never made before the previous message's was carried out.
+ * never made before the previous message's was carried out. Only a refused answer still to be said again is passed over.
  */
 @Injectable()
 export class DingTalkDirectService {
@@ -334,8 +343,9 @@ export class DingTalkDirectService {
 
   /**
    * One line back into the chat, through the message's sessionWebhook: it belongs to no session, so nobody needs to quote
-   * it. Throws when DingTalk proved it did not take it, so the inbox tries again; any other failure is recorded on the
-   * row, and for the owner's own messages on the app, where they can see it.
+   * it. Throws when DingTalk proved it did not take it, so the inbox tries again: after the ban, when that is why
+   * (DingTalkAnswerHeldBack). Any other failure, and one the inbox does not try again, is recorded on the row, and for the
+   * owner's own messages on the app, where they can see it.
    */
   private async say(app: DingTalkDirectApp, message: DingTalkDirectMessage, words: string): Promise<void> {
     const settle = async (state: 'SENT' | 'UNKNOWN' | 'FAILED') => {
@@ -372,6 +382,8 @@ export class DingTalkDirectService {
       return;
     }
     await settle('FAILED');
-    throw new Error(describeFailure(result));
+    const reason = describeFailure(result);
+    if (message.lastAttempt) await tell(reason);
+    throw result.kind === 'banned' ? new DingTalkAnswerHeldBack(reason, result.until) : new Error(reason);
   }
 }

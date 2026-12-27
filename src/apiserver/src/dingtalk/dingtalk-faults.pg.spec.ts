@@ -2,7 +2,7 @@
  * What a DingTalk that fails costs everything else: nothing (docs/design/dingtalk-bot.md §6), against a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, the production apiserver (`build/main.js`), the fake DingTalk and Feishu,
  * and fakes of APNs and FCM (push/test-support/fake-device-push.ts). Alice has DingTalk connected and Bob Feishu; each has
- * an iPhone and an Android phone. DingTalk in turn refuses connections, hangs, answers that the monthly quota is used up,
+ * an iPhone and an Android phone. DingTalk in turn refuses connections, has their packets dropped, hangs, answers that the monthly quota is used up,
  * delivers messages without their text (20001), and gives each of the two answers of the ban on an address. Each time:
  *
  *   (1) turn-complete is acknowledged for both accounts while DingTalk is failing, as is a message an agent sends its owner;
@@ -27,7 +27,7 @@ import { FAKE_BANS, FAKE_OVER_QUOTA } from './test-support/fake-dingtalk';
 const URL = process.env.COORDINATOR_PG_URL;
 /** The breaker's 5 minutes take 10 seconds. */
 const SCALE = 30;
-/** What does not wait on DingTalk is done well within this; one that did would take the 10 seconds a request may. */
+/** What does not wait on DingTalk is done well within this; one that did would take the 10 seconds a connection may, or the 15 a request may. */
 const PROMPT_MS = 5_000;
 
 interface Fault {
@@ -137,6 +137,13 @@ test('a DingTalk that fails holds up no turn, and no alert by APNs, FCM or anoth
       name: 'connections refused',
       begin: () => fake.refuseConnections(),
       met: (reply) => until('the refusal', async () => /ECONNREFUSED/.test((await stateOf(reply)).lastError ?? '')),
+      end: () => fake.listen(),
+      quiet: false, leaves: 'SENT',
+    },
+    {
+      name: 'packets dropped',
+      begin: () => fake.dropPackets(),
+      met: (reply) => until('the connection given up on', async () => /UND_ERR_CONNECT_TIMEOUT/.test((await stateOf(reply)).lastError ?? '')),
       end: () => fake.listen(),
       quiet: false, leaves: 'SENT',
     },

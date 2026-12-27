@@ -64,9 +64,17 @@ export function describeFailure(failure: Exclude<DingTalkSendResult, { ok: true 
   }
 }
 
-/** How long one request may take: a save waits on it, and a DingTalk that does not answer is a failure. */
-const REQUEST_TIMEOUT_MS = 10_000;
-/** Tries after a limit per second, a second apart as DingTalk advises. It did nothing with the refused call. */
+/**
+ * How long one request may take: a save waits on it, and a DingTalk that does not answer is a failure. Clearly longer than
+ * the 10 to 11 seconds `fetch` gives a connection, so one that is never made (its packets are dropped) ends as
+ * UND_ERR_CONNECT_TIMEOUT, which proves that nothing was sent, and not as an answer that did not come.
+ */
+const REQUEST_TIMEOUT_MS = 15_000;
+/**
+ * Tries after a limit per second, a second apart as DingTalk advises. It did nothing with the refused call. None starts
+ * later than REQUEST_TIMEOUT_MS after the first asked for its turn: a send is up to four of these calls, and has to be over
+ * well within `outboxLeaseMs`.
+ */
 const THROTTLE_RETRIES = 2;
 /** A cached access token is replaced this long before it runs out. */
 const TOKEN_MARGIN_MS = 5 * 60_000;
@@ -225,6 +233,7 @@ export class DingTalkClient {
     body: Record<string, unknown>,
     auth?: { method: 'POST' | 'PUT'; token: string; onStaleToken: () => void },
   ): Promise<Answer> {
+    const asked = Date.now();
     for (let attempt = 0; ; attempt++) {
       const admission = await this.limiter.admit(clientId);
       if (admission.kind === 'banned') return { ok: false, kind: 'banned', until: admission.until };
@@ -259,7 +268,7 @@ export class DingTalkClient {
           await this.prisma.$executeRaw`UPDATE "dingtalk_app" SET "quota_exceeded_at" = now() WHERE "client_id" = ${clientId}`;
           return { ok: false, kind: 'quota', code: verdict.code, message: verdict.message };
         case 'throttled':
-          if (attempt < THROTTLE_RETRIES) {
+          if (attempt < THROTTLE_RETRIES && Date.now() - asked < REQUEST_TIMEOUT_MS) {
             await sleep(1_000 + Math.random() * 250);
             continue;
           }
@@ -280,7 +289,10 @@ export class DingTalkClient {
   }
 }
 
-/** The transport's codes for a connection that was never made, so nothing was sent on it. */
+/**
+ * The transport's codes for a connection that was never made, so nothing was sent on it. `fetch` tries every address of the
+ * host and answers one of these when none connects. ETIMEDOUT is not one: a connection that was made can end with it too.
+ */
 const NOT_CONNECTED: ReadonlySet<string> = new Set([
   'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
 ]);

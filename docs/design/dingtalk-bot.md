@@ -157,7 +157,8 @@ quoted message are used, never its text.
   locked until next month. Orbit and phone notifications remain the dependable route for approvals. An old card's buttons may still
   show; clicking one finds the approval already settled.
 - **IP ban:** one limiter for the deployment, well under F3, and a cap per app. A `1111` or HTML answer stops all DingTalk calls for
-  5 minutes.
+  5 minutes. A reply, an alert or an answer in the chat that meets it waits until it is over; the chat's next messages do not wait
+  for that answer. An answer given up on, or whose `sessionWebhook` expired meanwhile, is shown in Settings.
 - **Delivery:** the result lists are checked, not just the status. A refusal that proves nothing was delivered is retried with backoff.
   A send with no answer is not retried, to avoid duplicates; that includes a card create, whose `outTrackId` does not prevent a second
   card. It is recorded as "delivery unknown" where the owner can see it: Settings lists the last such replies with their sessions.
