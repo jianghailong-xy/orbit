@@ -1123,6 +1123,130 @@ Run after enabling previews and after any change to `orbit-preview-edge`, `orbit
   $K -n orbit-cloud-ingress scale deployment/orbit-preview-edge --replicas=0
   ```
 
+## Hosted services
+
+Orbit Cloud persistent hosted services ([docs/cloud-services-design.md](cloud-services-design.md), Phase 2) run long-lived
+apps in a dedicated `orbit-cloud-services` namespace with their own manager identity (`orbit-service-manager`), their own
+`ResourceQuota` (`service-budget`), single chrooted Ceph RBD PVCs (`svc-<serviceId>`), in-memory write-only secrets, and
+redacted ring-buffer logs (`service_logs`). They reuse gVisor (`runtimeClassName: gvisor`), `sandbox-data-xfs`,
+`orbit-sandbox-base`, and the `orbit-preview-edge` ingress plane (`*.PREVIEW_DOMAIN` → `orbit-preview-edge` → TCP `7421`
+Ed25519 mTLS), while forbidding agent `exec` and `cp`.
+
+The cluster manifests live in [deploy/managed-runner/services/README.md](../deploy/managed-runner/services/README.md).
+Conventions below add `V="$K --namespace orbit-cloud-services"`.
+
+### Prerequisites and turning on
+
+1. **Phase 1 previews enabled first.** Hosted services require `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`,
+   `sandbox.preview` in `profile.json`, and `orbit-preview-edge` running in `orbit-cloud-ingress`.
+2. **Service-capable `orbit-sandbox-base`.** Confirm the `orbit-sandbox-base` image named by `sandbox.baseImage` in
+   `profile.json` carries label `org.orbit.sandbox-init.features` containing `service-v1` (published from `v0.2.4-beta.32`
+   or later via `deploy/two-stage/publish-sandbox-images.sh`), and pre-pull that digest on the k3s nodes (`k3s crictl pull`).
+3. **Apply `deploy/managed-runner/services/`** in order (`--dry-run=server` first on every manifest; never edit
+   `orbit-cloud` or `orbit-cloud-sandboxes/sandbox-egress`):
+   - `namespace.json` (`orbit-cloud-services`).
+   - `network-policy.template.json` (`orbit-cloud-services/sandbox-egress`), rendered with the exact same
+     `sandboxBlockedCidrs` as `orbit-cloud-sandboxes/sandbox-egress` so both namespaces have byte-identical `.spec`.
+   - `resource-quota.template.json` (`service-budget`), rendered with the owner's totals (O3 ruling on `.3`: `requests.cpu`
+     `2`, `requests.memory` `12Gi`, `limits.memory` `12Gi`, `requests.ephemeral-storage` `16Gi`, `limits.ephemeral-storage`
+     `16Gi`, `requests.storage` `128Gi`, `sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage` `128Gi`, `pods` `16`,
+     `persistentvolumeclaims` `32`).
+   - `manager-rbac.json` (ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding `orbit-service-manager` — no
+     `secrets` or `resourcequotas` access) plus a long-lived `kubernetes.io/service-account-token` Secret
+     (`orbit-service-manager-token`).
+   - Write a dedicated mode-`0600` kubeconfig for `orbit-service-manager` on the apiserver host (for example
+     `data/managed-runners/kubeconfig-orbit-ws03-services.json`, pointing at the cluster API server such as
+     `https://10.66.0.2:6443` and context `orbit-ws03-service-manager`). Never reuse the runner or sandbox kubeconfig.
+   - Render and apply all three validating webhooks (`pod-admission-webhook.template.json`,
+     `exec-admission-webhook.template.json`, `policy-admission-webhook.template.json`) pointing at
+     `https://<ORBIT_HOST>/api/managed-runner/admission` (`failurePolicy: Fail`, `matchConditions` matching
+     `system:serviceaccount:orbit-cloud-services:orbit-service-manager`; omit `caBundle` when `<ORBIT_HOST>` uses a
+     publicly trusted certificate).
+4. **Extend `orbit-cloud-ingress` to `orbit-cloud-services`:**
+   - Re-apply `deploy/managed-runner/preview/network-policy.template.json` (`orbit-preview-edge-lockdown`) so TCP `7421`
+     egress permits `orbit.dev/sandbox-pod=run` Pods in both `orbit-cloud-sandboxes` and `orbit-cloud-services`.
+   - Update Deployment `orbit-preview-edge`'s argument to `--allowed-namespaces=orbit-cloud-sandboxes,orbit-cloud-services`
+     and wait for rollout completion.
+5. **Update gateway `preview.conf`, `profile.json`, and `.env` on the apiserver host:**
+   - Ensure `gateway/preview-listener/http/preview.conf` matches `preview.conf.example` (passes `?authRequest=1` to
+     `/api/preview/authorize` and sets `Retry-After` on `503` for `not-ready` deploy/recovery cutovers), run `nginx -t`,
+     and reload `gateway`.
+   - Back up `data/managed-runners/profile.json`, update `sandbox.baseImage` to the `service-v1` digest, and add top-level
+     `services`:
+
+     ```json
+     "services": {
+       "context": {
+         "kubeconfig": "/var/lib/orbit-cloud-runners/kubeconfig-orbit-ws03-services.json",
+         "context": "orbit-ws03-service-manager",
+         "apiServer": "https://10.66.0.2:6443",
+         "namespace": "orbit-cloud-services",
+         "username": "system:serviceaccount:orbit-cloud-services:orbit-service-manager"
+       }
+     }
+     ```
+
+   - Check the profile with `parseManagedRunnerProfile` ([Before switching on](#before-switching-on)).
+   - Back up `.env`, set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=true`, and set `ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST`
+     to a comma-separated list of non-admin account emails (or leave it unset/empty for administrators only under O3's
+     `ADMIN_AND_ALLOWLIST` policy).
+   - Recreate `apiserver` (`docker compose up -d --wait --no-deps --no-build --force-recreate apiserver`) and confirm
+     `https://<ORBIT_HOST>/api/health` and the Linux `sandbox readiness` log lines pass.
+
+### Verify
+
+Run after enabling hosted services and after any change to `orbit-cloud-services`, `orbit-preview-edge`, or `profile.json`:
+
+- **Quota and objects:**
+  ```bash
+  $V describe resourcequota service-budget
+  $V get networkpolicy,role,rolebinding,sa
+  $K get validatingwebhookconfiguration \
+    orbit-cloud-service-pods orbit-cloud-service-exec orbit-cloud-service-network-policy
+  ```
+- **`sandbox-egress` parity and immutability:**
+  Both `orbit-cloud-sandboxes/sandbox-egress` and `orbit-cloud-services/sandbox-egress` must produce the exact same
+  canonical `.spec` digest (`jq -S .spec | sha256sum`, `4b744ac09a2eb9bc22bb5547127ddd2509f82458dea00c58325637711140d17a`
+  on `.3`).
+- **Admission webhook refusals as `orbit-service-manager`:**
+  Every command below must be denied (`rc != 0`) by `exec.services.orbit.dev` or `networkpolicies.services.orbit.dev`:
+  ```bash
+  SM=system:serviceaccount:orbit-cloud-services:orbit-service-manager
+  $V --as="$SM" exec svc-<service-id>-run -- sh -c id
+  $V --as="$SM" delete networkpolicy sandbox-egress --dry-run=server
+  printf '%s\n' '{"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":"allow-all"},"spec":{"podSelector":{},"policyTypes":["Ingress"],"ingress":[{}]}}' \
+    | $V --as="$SM" create -f - --dry-run=server
+  ```
+- **Secrets, isolation, and lifecycle smoke:**
+  - Create a service from a running sandbox with one required secret (`service_create` + `service_secret_request`), verify
+    the secret reaches the process in RAM while `service_logs` redacts raw/base64/hex occurrences to `[REDACTED]`,
+    `kubectl -n orbit-cloud-services get pod svc-<id>-run -o yaml` contains only `ORBIT_SANDBOX_PROBE_TARGETS` (no `envFrom`,
+    no `Secret` volume, zero secret values), and the PVC (`orbit/service-logs/*.log` and `rootfs/`) contains no plaintext.
+  - End the creating session and confirm the service keeps running. Delete its run Pod (`$V delete pod svc-<id>-run`) and
+    confirm `ServiceSweep` recreates a new Pod UID automatically, updates `expose-<id>`'s `ownerReferences`, and re-delivers
+    secrets in RAM with no manual action.
+  - Run `service_deploy` under a `curl` loop and confirm `503` with `Retry-After: 5` during single-PVC recreate cutover.
+  - From inside the service Pod (operator `exec`), verify every `sandboxProbeTargets` entry, cluster DNS (`10.43.0.10:53`),
+    and `orbit-preview-edge:8080` are refused while `1.1.1.1:443` succeeds.
+
+### Turn off
+
+- **Per-account:** the owner turns off **Hosted services** in **Settings → Services** (or an administrator disables the
+  account in **Admin → Users**). Active services stop (`TURNED_OFF_IN_SETTINGS` / `ACCOUNT_DISABLED`) and their
+  `expose-<id>` policies are removed.
+- **Public service links:** toggle **Admin → Sandboxes → Public previews** off (demotes all public previews and services
+  to owner-only immediately) or click **Revoke** on a single service in **Admin → Services** (demotes that service's
+  route back to owner-only without revoking its host permanently).
+- **Deployment-wide:** set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=false` (or remove it) in `.env` and recreate
+  `apiserver`. Service routes answer `404`, tools are omitted from new sessions, and the sweep stops running services
+  (`SWITCHED_OFF`) while retaining their PVCs until deleted. Keep `services.context` in `profile.json`, the kubeconfig,
+  `sandbox-egress`, and the three admission webhooks in place while any service PVC remains.
+- **Emergency stop without the apiserver:**
+  ```bash
+  $V delete pod -l orbit.dev/service-pod=run
+  ```
+  Never delete `sandbox-egress` or the validating webhooks while any service Pod exists.
+
 ## Not verified here
 
 Under [macOS sandboxes](#macos-sandboxes), these were not tried on the production Mac, so as not to disturb its owner: a restart of the Mac, a
