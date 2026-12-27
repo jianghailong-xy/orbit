@@ -490,3 +490,33 @@ Every step is recorded in PostgreSQL before it is acted on, so an apiserver that
 | Delete | No PVC and no Ceph image left |
 
 Not measured: the same in the production services namespace, and a deploy from a sandbox on a real cluster.
+
+### 9.8 Off-cluster backups (step 3)
+
+**Status:** storage not chosen yet; the owner decides before anything is built.
+
+**Where the backups go.** Prices were read on 2026-12-28. "Full" is every volume the namespace's quota allows (128 GiB) filled, and as much again for 7 days of changes: about 275 GB. Production had no App on that day, so the cost starts near zero.
+
+| | Cloudflare R2 | Backblaze B2 | A disk of HPC outside Ceph | The production server's disk |
+| --- | --- | --- | --- | --- |
+| Storage | [$0.0185 per GB-month](https://developers.cloudflare.com/r2/pricing/), 10 GB free; subscriptions from before 2027 pay $0.015 until 2027-03-15 | [$6.95 per TB-month](https://www.backblaze.com/cloud-storage/pricing), 10 GB free | None | None |
+| Download for a restore | Free | Free up to 3 times what is stored, then $0.01 per GB | Free | Free |
+| Requests | 1 million writes a month free; 16 Apps need about 0.1 million | Free | None | None |
+| Full, per month | About $5 | About $2 | $0 | $0 |
+| Reached by a service Pod with `sandbox-egress` as it is | Yes, public HTTPS | Yes, public HTTPS | No, a private address | Only through Orbit's own gateway |
+| From HPC | 88–96 MB/s up, 102 MB/s down to Cloudflare in Singapore | 0.2–0.25 s to connect to the US and EU regions; throughput not measured | Local | Not measured |
+| Lost together with the Ceph cluster | No | No | **Yes:** fire, theft, power or a break-in at the same place, and HPC holds Ceph's disks itself | No, but together with Orbit's own database |
+| Other failures | The account is also in front of the previews, so losing it loses both | A second vendor and account to look after | 670 GB free, no redundancy | App data can fill the disk Orbit's database is on |
+
+Not considered further: Ceph's own S3 gateway, because it is the cluster the backups must outlive, and AWS S3, which charges for the download of a restore.
+
+In every case Orbit encrypts before the bytes leave, so the vendor holds nothing it can read, and an internet outage stops backups but not the App. The key that writes backups can also delete them.
+
+**How the bytes leave.** Not through the apiserver, whose copy path is one tar capped at 4 minutes.
+
+1. Clone the App's volume, as a deploy does. The clone is one moment of the whole data area, so a file being written, such as a SQLite database, is not copied half old and half new. The App keeps running.
+2. A short-lived backup Pod mounts the clone. It runs Orbit's base image and no code of the App, under gVisor and the unchanged `sandbox-egress`.
+3. [restic](https://restic.net) in that Pod encrypts and sends only what changed. It talks to a small server on the Pod's own localhost, which asks the apiserver, over the exec stream that started it, for a signed URL for each object. The bytes go straight to the storage. The Pod never holds the storage key, and the apiserver decides what may be deleted.
+4. The Pod and the clone are deleted.
+
+This works with any S3-compatible storage, so the choice can be changed later.
