@@ -1,10 +1,12 @@
 # Account balance: design
 
-Status: draft, revision 2 (2026-12-27), for the owner's review. Nothing here is built. Revision 1 was reviewed by Claude
-Fable 5.2 and Gemini 4 Carbon against the code; §10 says what each finding changed.
+Status: draft, revision 3 (2026-12-27), for the owner's review. Nothing here is built. Revision 1 was reviewed by Claude
+Fable 5.2 and Gemini 4 Carbon against the code; §10 says what each finding changed. Revision 3 records the owner's
+decision to bill in the user's local currency (§3.1); the reviewers have not seen that part.
 
-An account can add money to Orbit in advance, and cloud compute beyond its plan draws it down. **The balance is in US
-dollars.** There is no credit unit: prices, caps, bills and free amounts are all shown in dollars.
+An account can add money to Orbit in advance, and cloud compute beyond its plan draws it down. **Each account has one
+billing currency, and its prices, extra usage, cap, balance and bills are all in it.** There is no credit unit. Amounts
+in this document are in US dollars, the base price list, unless they say otherwise.
 
 It is not the balance behind a provider's API key, which Orbit already shows for DeepSeek
 (`src/apiserver/src/providers/deepseek-balance.ts`).
@@ -40,8 +42,8 @@ design builds on it.
 
 ## 2. Rules
 
-1. Money is US dollars everywhere. Included usage is shown in core-hours, extra usage in dollars with its hours beside
-   it: "$1.20 extra (30 core-hours)".
+1. An account sees one currency everywhere. Included usage is shown in core-hours, extra usage in money with its hours
+   beside it: "$1.20 extra (30 core-hours)", or "¥9.00 extra (30 core-hours)".
 2. The balance pays only for compute beyond the plan. It never pays for AI tokens.
 3. Money belongs to the account, personal or team, never to a member.
 4. Nothing is charged that a person did not turn on, by topping up or by setting a cap.
@@ -50,9 +52,10 @@ design builds on it.
 
 ## 3. Counting usage
 
-**Units.** Amounts are whole millionths of a dollar in `BIGINT` columns (a 32-bit integer overflows at $2,147). At
-$0.04 per core-hour, 90,000 millicore-milliseconds cost exactly one millionth of a dollar, so the recorded intervals
-convert without floating point. A part unit is rounded down.
+**Units.** Amounts are whole millionths of the account's currency in `BIGINT` columns (a 32-bit integer overflows at
+$2,147), always stored with the currency's code. A cost is worked out in whole numbers from the period's total extra
+millicore-milliseconds and the price per core-hour, and rounded down once, so rounding does not add up. What is actually
+paid is in the currency's smallest unit, rounded down: a cent, a fen, or a whole yen.
 
 **What counts.** Sandbox runs and, once Q3 is settled, hosted service runs, across every deployment. One function
 answers it for the limit, the charge and the pages, so the three cannot disagree.
@@ -65,13 +68,40 @@ answers it for the limit, the charge and the pages, so the three cannot disagree
 This replaces the calendar month the team branch uses. With calendar months, someone could subscribe on Jan 31 for $1,
 use 100 core-hours that day and another 100 on Feb 1.
 
-**The period's terms are stored**, in one row per account and period: plan, seats, included hours and price. Today the
-allowance is worked out from current seats, so removing a member can turn hours that were covered into a charge.
+**The period's terms are stored**, in one row per account and period: plan, seats, included hours, currency and
+price. Today the allowance is worked out from current seats, so removing a member can turn hours that were covered into
+a charge.
 
 - A price change, fewer seats or a lower plan apply from the next period.
 - More seats apply at once, with hours in proportion to what is left of the period. One seat added with 10 of 30 days
   left adds 66.7 core-hours, not 200.
 - Moving from Free to Pro starts a new period with the full 100.
+
+### 3.1 Currency
+
+**Orbit sets the prices of each currency it sells in.** They are fixed amounts in a price list, not a daily conversion,
+so the price a person sees is the price they pay. For example, at about ¥7.2 to the dollar (example rate and prices):
+
+| | US dollar | Chinese yuan |
+| --- | --- | --- |
+| Pro, a month | $15 | ¥108 |
+| Team, a seat a month | $20 | ¥144 |
+| Extra core-hour | $0.04 | ¥0.30 |
+| 30 extra core-hours | $1.20 | ¥9.00 |
+| Pro with 30 extra core-hours | $16.20 | ¥117.00 |
+
+- **Choosing it.** Checkout suggests the currency of the billing country, and the owner confirms it before the first
+  payment. It is not guessed from the app's language.
+- **A currency without a price list** is billed in US dollars. The payment provider or the person's bank may still
+  convert the payment.
+- **Changing it** is possible from the start of a new period, once the balance is used or refunded. Nothing is converted
+  inside an account, and its cap is set again.
+- **Changing a price list.** An administrator does it, and is reminded when a price is more than 10% away from
+  the dollar price at the current rate. Existing accounts get the new price from their next period, after 30 days' notice.
+- **Exchange-rate risk is Orbit's** between two price changes.
+- **Totals across accounts** are never added over currencies. Income in dollars comes from the provider's payouts.
+- **Tax** is added at checkout or on the bill in the same currency. A bill in a local currency is not by itself a valid
+  local tax invoice, such as a Chinese fapiao; that is a separate question for each country.
 
 ## 4. Charging
 
@@ -91,7 +121,7 @@ charge for day D = cost of the period's extra usage through the end of D
 - Before a refund, a plan change or an account closure, usage is charged up to that moment. Deleting an account deletes
   its run rows, so this must come first.
 
-Example, a Pro account with 100 core-hours included:
+Example, a Pro account billed in US dollars, with 100 core-hours included:
 
 | Day | Used that day | Used so far | Extra so far | Cost so far | Charged that day |
 | --- | --- | --- | --- | --- | --- |
@@ -102,8 +132,8 @@ Example, a Pro account with 100 core-hours included:
 
 ## 5. Limits
 
-**What is left** at any moment = included hours left, plus the extra hours that can be paid for at $0.04. It is
-calculated from the run rows, so it includes usage that has not been charged yet.
+**What is left** at any moment = included hours left, plus the extra hours that can be paid for at the
+account's price. It is calculated from the run rows, so it includes usage that has not been charged yet.
 
 **Starting.** A create, a wake or an extension passes only if what is left covers 10 minutes of everything the account
 has running or starting, with the new one counted. Sandboxes that are still starting must count: their run row is
@@ -138,9 +168,9 @@ before this is switched on (§8).
 
 | Table | Holds |
 | --- | --- |
-| `billing_account` | one per account; the payment provider's customer id; a link to the account that is cleared when the account is erased |
-| `billing_entry` | append-only: kind, amount in millionths of a dollar, and what caused it |
-| `billing_order` | one per checkout: the dollar amount bought, its state, and what was actually paid |
+| `billing_account` | one per account; its currency; the payment provider's customer id; a link to the account that is cleared when the account is erased |
+| `billing_entry` | append-only: kind, amount in millionths of the currency, and what caused it |
+| `billing_order` | one per checkout: the amount bought, its state, and the tax and total actually paid |
 
 The balance is the sum of an account's entries. No total is stored, so none can drift.
 
@@ -157,16 +187,17 @@ The balance is the sum of an account's entries. No total is stored, so none can 
 
 ### 6.2 Topping up
 
-1. An owner picks $10, $25 or $50 on the web. Orbit saves an order with that amount.
-2. The provider's hosted page shows the price in the buyer's currency, adds tax and takes the payment.
-3. The provider's **signed webhook** reports it. Orbit checks the order, the dollar price and that it was paid, then
-   writes one `TOP_UP` for the order's dollar amount. The browser coming back proves nothing.
+1. An owner picks an amount from their currency's price list on the web: $10, $25 or $50, or for example ¥70, ¥180 or
+   ¥360. Orbit saves an order with that amount and currency.
+2. The provider's hosted page charges that amount in that currency, adds tax and takes the payment. Any conversion the
+   provider offers on its page is switched off, so the currency cannot change there.
+3. The provider's **signed webhook** reports it. Orbit checks the order, the currency, the price before tax and that it
+   was paid, then writes one `TOP_UP` for the order's amount. The browser coming back proves nothing.
 4. The payment id is unique, so a repeated webhook adds nothing. A payment that matches no order alerts an
    administrator; it is never dropped silently.
 
-**Currencies.** People may pay in their own currency, but it is converted once, by the provider, at checkout. The order
-records the currency, price, tax and total actually paid, in that currency's smallest unit. The amount is not known
-before checkout, so it is recorded, not matched. The balance does not move with exchange rates. Tax is never balance.
+**Currency.** The balance is in the account's currency, so paying ¥70 gives ¥70.00, and exchange rates never move it.
+The order also records the tax and the total, in the currency's smallest unit. Tax is never balance.
 
 **Topping up is permission to spend.** The spend cap becomes optional: with none, an account can use its balance and no
 more; with one, it stops at the cap first. On the team branch no cap means no extra usage, so that rule changes with
@@ -178,7 +209,7 @@ the app stores' rules, to be checked before they do.
 ### 6.3 Refunds and disputes
 
 - **An owner can refund** a top-up of the last 14 days if none of it has been used. It goes back in full, tax included,
-  to the card and in the currency it came from. No part amounts or exchange rates are worked out in Orbit.
+  to the payment method it came from, in the same currency. Orbit works out no part amounts.
 - Free amounts are used first, then the oldest top-up. So the newest top-up is untouched while the paid money left is at
   least its amount.
 - **Any other refund** is made by an administrator with the provider, and its webhook writes the entry.
@@ -222,7 +253,8 @@ so it always matches Billing.
 ## 7. The alternative: bill extra usage afterwards
 
 Only Pro and Team can have extra usage, and both pay by subscription. The period's extra usage could be added to the
-next subscription bill, limited by the spend cap.
+next subscription bill, limited by the spend cap. Plan and extra usage are in the account's one currency, so the bill is
+too: ¥108.00 + ¥9.00 = ¥117.00.
 
 - **Stays:** §3, §4 and §5. The daily charges become the lines behind the bill.
 - **Goes:** top-ups, orders, the balance and most of §6.3.
@@ -244,6 +276,7 @@ extra core-hours are $2.00. Prepaid can be added later on the same daily charges
 - "Off by default until you set a monthly spend cap": with prepaid, also on once money is added.
 - "Billed per minute": usage is counted to the millisecond, which never costs more. "Per second" would be closer.
 - Whether hosted services use the same core-hours (Q3).
+- The prices: show a visitor's likely currency where there is a price list, with a way to change it.
 - "Per month": a paid plan's month starts on the day it was bought.
 
 ## 9. Order of work
@@ -256,9 +289,9 @@ Each step is useful alone and has a check that settles it.
    *Check: with it off, nothing changes for anyone.*
 3. **Counting and limits** (§3, §5), for sandboxes, then services. First only record who would have been held, for one
    billing period; then enforce. *Check: starting many at once on the last cent holds all but what 10 minutes covers.*
-4. **Charges and the Billing page** (§4, §6.6), with amounts granted by an administrator and no real money. *Check: the
-   charges of a period add up to the usage page to the last unit, through a missed day, a late correction, a seat change
-   and a period's end.*
+4. **Charges and the Billing page** (§4, §6.6), with the price list (§3.1), amounts granted by an administrator and no
+   real money. *Check: the charges of a period add up to the usage page to the last unit, through a missed day, a late
+   correction, a seat change and a period's end, in dollars, yuan and yen.*
 5. **Payments:** subscriptions, then either top-ups (§6) or the bill line (§7). *Check, in the provider's test mode: a
    repeated webhook, two refunds at once, a dispute, and an erased account.*
 
@@ -271,7 +304,7 @@ Each step is useful alone and has a check that settles it.
 | Disputes were missing | ✓ | ✓ | §6.3 |
 | The allowance moved with seats inside a month | ✓ | ✓ | stored terms, §3 |
 | Late-dated run ends overcharged | ✓ | ✓ | charges can be negative, §4 |
-| The paid currency cannot be matched before checkout | ✓ | ✓ | recorded, not matched, §6.2 |
+| With conversion at checkout, the amount cannot be matched | ✓ | ✓ | Orbit sets the local price, so it can, §3.1, §6.2 |
 | Hosted services had no way to stop | ✓ | ✓ | §5 |
 | Limits before plans would hold every personal account at 10 hours | ✓ | ✓ | §9 |
 | Balance and a required cap are one control too many | ✓ | ✓ | optional cap, §6.2 |
@@ -285,14 +318,17 @@ Each step is useful alone and has a check that settles it.
 
 The main code findings were checked against the team branch. The payment provider's terms, tax and consumer law were not.
 
-## 11. Questions for the owner
+## 11. Decisions and questions
+
+**Decided 2026-12-27:** bill in the user's local currency, one currency per account (§3.1). No credit unit.
 
 | # | Question | Recommendation |
 | --- | --- | --- |
 | Q1 | Prepaid balance, or bill afterwards? | Bill afterwards (§7), unless Alipay, WeChat Pay or other one-off payments are needed at launch |
 | Q2 | Does the balance also pay for the plan itself? | No. The payment provider runs subscriptions |
 | Q3 | Do hosted services use the same core-hours? | Yes, once the homepage says so. The smallest one running all month uses about 180: more than Pro's 100, about $3.20 extra |
-| Q4 | Which payment provider? | Stripe; or a reseller such as Paddle, which handles sales tax abroad. Check current terms first |
+| Q4 | Which payment provider? | Stripe; or a reseller such as Paddle, which handles sales tax abroad. First check that it can charge subscriptions and extra usage in each currency of Q8 |
 | Q5 | Does a paid plan's month start on the day it was bought? | Yes (§3) |
 | Q6 | How much may run at once? | Free 2 cores, Pro 32 cores (§5) |
 | Q7 | At the limit, stop what is running, or let it finish? | Stop after a warning. Letting it finish could cost up to $10.24 for 32 cores over 8 hours |
+| Q8 | Which currencies first? | US dollars and one other, the one most customers use. Each currency needs its own prices, payment methods and tax check |
