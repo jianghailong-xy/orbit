@@ -22323,7 +22323,7 @@ a.evidence-decision-receipt-title:hover {
 .guest-composer-wrap.is-dragging .composer-box {
   border-color: var(--brand);
 }
-/* One read-only limits line in SessionComposer's guest role (project 3504qZwKVUy7ccEQYo3HR, D3). */
+/* One read-only limits line in SessionComposer's guest and assistant roles (project 3504qZwKVUy7ccEQYo3HR, D3). */
 .composer-guest-limits {
   flex: 1;
   min-width: 0;
@@ -22334,6 +22334,15 @@ a.evidence-decision-receipt-title:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* With no leading attach button (the Assistant's role), start on the text's 24px line (1px border + toolbar padding + left pad). */
+.composer-toolbar > .composer-guest-limits:first-child {
+  padding-left: 9.57px;
+}
+@media (max-width: 600px) {
+  .composer-toolbar > .composer-guest-limits:first-child {
+    padding-left: 11.57px;
+  }
 }
 /* Opt-in Reply action on transcript messages when TranscriptReplyCtx is provided (guest view). */
 .chat-assistant-reply-wrap {
