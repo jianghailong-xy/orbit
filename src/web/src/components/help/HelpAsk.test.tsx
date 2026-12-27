@@ -1025,4 +1025,48 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     await mount('/settings/machines', { askSession: 's-ask' });
     expect(document.activeElement).not.toBe(pane().querySelector('textarea'));
   });
+
+  it('blocks Enter with Safari IME keyCode 229 and isComposing false from sending a half-written question', async () => {
+    await mount('/settings/machines');
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, '半分'));
+
+    await act(async () => {
+      const safariCommitEnter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        keyCode: 229,
+        which: 229,
+        isComposing: false,
+        bubbles: true,
+        cancelable: true,
+      });
+      textarea.dispatchEvent(safariCommitEnter);
+      expect(safariCommitEnter.defaultPrevented).toBe(false);
+    });
+    await settle();
+    expect(posts).toEqual([]);
+    expect(textarea.value).toBe('半分');
+
+    // Composition bracket without isComposing flag also holds Enter until compositionend.
+    await act(async () => {
+      textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      const bracketedEnter = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        isComposing: false,
+        bubbles: true,
+        cancelable: true,
+      });
+      textarea.dispatchEvent(bracketedEnter);
+      expect(bracketedEnter.defaultPrevented).toBe(false);
+    });
+    expect(posts).toEqual([]);
+
+    await act(async () => {
+      textarea.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: '半分' } });
+  });
 });
