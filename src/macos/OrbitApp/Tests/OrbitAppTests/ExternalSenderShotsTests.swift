@@ -34,7 +34,8 @@ final class ExternalSenderShotsTests: XCTestCase {
         let width: CGFloat = 620
         #endif
         let view = content.padding(16).frame(width: width, alignment: .leading)
-            .background(OrbitTokens.Palette.bgBase).environment(\.colorScheme, .light)
+            .background(Color.white).environment(\.colorScheme, .light)
+            .environment(AttachmentImageStore(baseURL: URL(string: "https://orbit.test")!, tokenStore: InMemoryTokenStore()))
         #if os(iOS)
         let host = UIHostingController(rootView: view)
         host.safeAreaRegions = []
