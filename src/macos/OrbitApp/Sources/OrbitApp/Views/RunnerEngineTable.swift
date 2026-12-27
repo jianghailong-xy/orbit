@@ -872,6 +872,12 @@ struct RunnerEngineTableRow: View {
 
     // MARK: - Expanded account rows (web AccountRow + RemovedDefault)
 
+    private func accountName(_ line: RunnerPageFormat.AccountLine) -> some View {
+        Text(line.name)
+            .font(.orbitListSubtitle.weight(.medium))
+            .lineLimit(1)
+    }
+
     @ViewBuilder private func accountChips(_ line: RunnerPageFormat.AccountLine, next: Bool) -> some View {
         if line.isDefault && line.name != l10n.t(OrbitL10n.Projects.runnerAccountDefault) {
             PoolChip(text: RunnerEngineSetDefaultViews.defaultChip(l10n))
@@ -921,15 +927,17 @@ struct RunnerEngineTableRow: View {
                         .padding(.leading, 13)
                         .padding(.trailing, 25.5)
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            Text(line.name)
-                                .font(.orbitListSubtitle.weight(.medium))
-                                .lineLimit(1)
-                            if !narrow { accountChips(line, next: next) }
-                        }
-                        if narrow {
-                            HStack(spacing: 4) { accountChips(line, next: next) }
-                                .fixedSize()
+                        // The chips stand beside the name where both fit whole, else under it.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 4) {
+                                accountName(line)
+                                accountChips(line, next: next)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                accountName(line)
+                                HStack(spacing: 4) { accountChips(line, next: next) }
+                                    .fixedSize()
+                            }
                         }
                         if let meta {
                             Text(meta)
