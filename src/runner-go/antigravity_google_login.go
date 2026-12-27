@@ -31,6 +31,18 @@ const (
 	antigravityGoogleErrorMaxLen       = 300
 )
 
+// agy 1.6.4 asks for a plan once Google has taken the code, and waits there for a key (contract §16.14).
+// "Your plans" lists the account's plans with the first one selected, then "Other plan options". An
+// account with none — refused for its region, not verified, no plan — gets the reason in their place,
+// and "Other plan options" is entry 1. A plan that could not be activated brings the page back, with the
+// reason above the plans.
+const (
+	antigravityGooglePlanPageMarker = "Select plan"
+	antigravityGooglePlanListMarker = "Your plans"
+	antigravityGooglePlanListEnd    = "Other plan options"
+	antigravityGooglePlanFirstEntry = "> 1."
+)
+
 // agy's TUI asks the terminal who it is (secondary Device Attributes, CSI > c) before it draws, and
 // on macOS (agy 1.5.16) draws nothing until a terminal answers: no login menu, no link, an agy that
 // waits out the relay's timeout. The relay answers it once, as a VT220-class terminal would
@@ -68,6 +80,22 @@ func preserveAntigravityGoogleLogin(dir string) (func(bool), error) {
 	}, nil
 }
 
+// adoptAntigravityUnifiedToken moves a sign-in agy 1.6.4 saved under its new name to the one every
+// reader of the account uses (antigravityTokenFile), where agy 1.6.4 reads it just the same. The empty
+// "-session" file beside it only vouches for the new name, so it goes (contract §16.14).
+func adoptAntigravityUnifiedToken(dir string) error {
+	path := antigravityTokenFile(dir)
+	if err := os.Rename(path+"-unified", path); os.IsNotExist(err) {
+		return nil // an older agy saved it under path itself
+	} else if err != nil {
+		return err
+	}
+	if err := os.Remove(path + "-unified-session"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 func antigravityGoogleLoginProgress(out string) *LoginResultRequest {
 	if !strings.Contains(strings.ToLower(stripANSI(out)), "authorization code") {
 		return nil
@@ -94,6 +122,7 @@ type antigravityGoogleLoginOutput struct {
 	code      string // submitted code, kept private so error extraction never echoes it
 	errorText string // sanitized single-line error from agy's error page
 	ready     bool
+	planned   bool // the selected plan was taken (antigravityGooglePlanPageMarker)
 	answered  bool // the terminal identity query (antigravityGoogleDA2Query)
 	actions   []string
 	seen      map[string]bool
@@ -124,6 +153,17 @@ func (o *antigravityGoogleLoginOutput) Write(p []byte) (int, error) {
 		o.left = true
 		if o.errorText == "" {
 			o.errorText = extractAntigravityGoogleError(text, o.code)
+		}
+	}
+	if o.protected && !o.left {
+		if reason, hasPlan, drawn := readAntigravityGooglePlanPage(text, o.code); drawn {
+			if hasPlan && !o.planned {
+				o.planned = true
+				o.actions = append(o.actions, "\r")
+				o.tail = "" // the page drawn after this key is a new one
+			} else {
+				o.left, o.errorText = true, reason
+			}
 		}
 	}
 	if o.protected && strings.Contains(text, antigravityGoogleInvalidCodeMarker) {
@@ -197,7 +237,42 @@ func extractAntigravityGoogleError(text, secret string) string {
 	if start < 0 {
 		return ""
 	}
-	raw := segment[start+len(antigravityGoogleErrorPrefix):]
+	return cleanAntigravityGoogleError(segment[start+len(antigravityGoogleErrorPrefix):], secret)
+}
+
+// readAntigravityGooglePlanPage reads agy's plan page once it is drawn: whether it offers a plan, and
+// what Google said above the entries. The reason stops at the first label ("Verify:"), because the link under it can be
+// personal to the account; the address above the list ("Signed in as …") is never read.
+func readAntigravityGooglePlanPage(text, secret string) (reason string, hasPlan, drawn bool) {
+	_, page, ok := strings.Cut(text, antigravityGooglePlanPageMarker)
+	if !ok {
+		return "", false, false
+	}
+	_, list, ok := strings.Cut(page, antigravityGooglePlanListMarker)
+	if !ok {
+		return "", false, false
+	}
+	list, _, ok = strings.Cut(list, antigravityGooglePlanListEnd)
+	if !ok {
+		return "", false, false
+	}
+	list, first, ok := strings.Cut(list, antigravityGooglePlanFirstEntry)
+	if !ok {
+		return "", false, false
+	}
+	hasPlan = strings.TrimSpace(first) != ""
+	var lines []string
+	for _, line := range strings.Split(list, "\n") {
+		if strings.HasSuffix(strings.TrimSpace(line), ":") {
+			break
+		}
+		lines = append(lines, line)
+	}
+	return cleanAntigravityGoogleError(strings.Join(lines, "\n"), secret), hasPlan, true
+}
+
+// cleanAntigravityGoogleError makes one bounded line of what agy drew, or "" if it could echo the code.
+func cleanAntigravityGoogleError(raw, secret string) string {
 	var clean strings.Builder
 	clean.Grow(len(raw))
 	for i := 0; i < len(raw); i++ {
@@ -317,6 +392,10 @@ func (r *loginRelay) pumpAntigravityGoogle(run *loginRun, cmd *exec.Cmd, report 
 			return
 		}
 		if submitted && ready {
+			if err := adoptAntigravityUnifiedToken(run.googleDir); err != nil {
+				report(LoginResultRequest{Status: loginFailed, Message: "could not save the Google sign-in: " + firstLine(err.Error())})
+				return
+			}
 			if stat, err := os.Stat(antigravityTokenFile(run.googleDir)); err == nil && stat.Mode().IsRegular() {
 				problem, ok := verifyAntigravityGoogleLogin(run)
 				if ok {
