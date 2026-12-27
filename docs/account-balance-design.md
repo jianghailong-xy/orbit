@@ -1,11 +1,8 @@
 # Account balance: design
 
-Status: draft, revision 5 (2026-12-27), for the owner's review. Nothing here is built. Revision 1 was reviewed by Claude
-Fable 5.2 and Gemini 4 Carbon against the code; §10 says what each finding changed. Revision 3 records the owner's
-decision to bill in the user's local currency (§3.1). Revision 4 records two more: a prepaid balance, and US dollars and
-Chinese yuan first; it adds what the payment providers allow (§7). Revision 5 records that the company will be in
-Singapore, that a plan can be paid from the balance (§6.7), and the owner's answers to the remaining questions (§11).
-The reviewers have not seen revisions 3 to 5.
+Status: draft, revision 6 (2026-12-27), for the owner's review. Nothing here is built. The owner's decisions are in §11.
+Claude Fable 5.2 and Gemini 4 Carbon reviewed revisions 1 and 5 against the code; §10 says what each finding changed.
+They have not seen revision 6.
 
 An account can add money to Orbit in advance, and cloud compute beyond its plan draws it down. **Each account has one
 billing currency, and its prices, extra usage, cap, balance and bills are all in it.** There is no credit unit. Amounts
@@ -38,7 +35,9 @@ design builds on it.
   - The limit is checked when a sandbox starts, never while it runs. One 16-core sandbox can go on for 8 hours: 128
     core-hours, $5.12.
   - Hosted services do not count towards the limit.
-  - An owner sets their own seats and spend cap without paying.
+  - An owner sets their own seats and spend cap without paying. Anyone can also create a team, which is on the Team plan
+    at once. With no seats set, it gets 200 core-hours for every member who takes a seat: 20 people make 4,000 free
+    core-hours a month.
   - An agent whose sandbox is held is told that the cloud has no room.
 - **There is no payment code.**
 
@@ -49,7 +48,7 @@ design builds on it.
 2. The balance pays for compute beyond the plan and, for people without a card, for the plan (§6.7). It never pays for AI
    tokens, anything sold by someone else, or another account (§7).
 3. Money belongs to the account, personal or team, never to a member.
-4. Nothing is charged that a person did not turn on, by topping up or by setting a cap.
+4. Nothing is charged that a person did not turn on, by adding money or by setting a cap.
 5. An agent can see the limits and why it is held. It can never top up, raise a cap or ask for a refund.
 6. A self-hosted server has no billing.
 
@@ -60,25 +59,24 @@ $2,147), always stored with the currency's code. A cost is worked out in whole n
 millicore-milliseconds and the price per core-hour, and rounded down once, so rounding does not add up. What is actually
 paid is in the currency's smallest unit, rounded down: a cent or a fen.
 
-**What counts.** Sandbox runs and hosted service runs, across every deployment. One function
-answers it for the limit, the charge and the pages, so the three cannot disagree.
+**What counts.** Sandbox runs and hosted service runs, across every deployment. One function answers it for the limit, the
+charge and the pages, so the three cannot disagree.
 
-**Billing period.** The hours belong to a period:
+**Billing period.** Every included hour belongs to a period, and a period's terms are stored in one row: plan, seats,
+included hours, currency and price. Limits and charges read that row, never the current seats or members.
 
-- Pro and Team: the subscription's own period, for example Jan 14 to Feb 14, as the payment provider reports it.
-- Free: the UTC calendar month.
+- **Pro and Team:** one month from the day the plan was bought, for example Jan 14 to Feb 14. A period exists only once
+  it is **paid for**. Before payments are built, an administrator starts it and a job renews it each month.
+- **Free:** the UTC calendar month. After a paid plan ends, the first Free period runs from that moment to the end of
+  the month, so hours used under Pro do not count against Free's 10.
+- **A team without a paid period has nothing:** no included hours and no extra usage, whatever seats or members it has.
 
-This replaces the calendar month the team branch uses. With calendar months, someone could subscribe on Jan 31 for $1,
-use 100 core-hours that day and another 100 on Feb 1.
+Within a period:
 
-**The period's terms are stored**, in one row per account and period: plan, seats, included hours, currency and
-price. Today the allowance is worked out from current seats, so removing a member can turn hours that were covered into
-a charge.
-
-- A price change, fewer seats or a lower plan apply from the next period.
-- More seats apply at once, with hours in proportion to what is left of the period. One seat added with 10 of 30 days
-  left adds 66.7 core-hours, not 200.
-- Moving from Free to Pro starts a new period with the full 100.
+- A price change, fewer seats or a lower plan apply from the next one.
+- More seats apply at once, with hours in proportion to what is left. One seat added with 10 of 30 days left adds 66.7
+  core-hours, not 200. If the period already had extra usage, some of it is now included and the next charge gives that
+  money back. This is intended.
 
 ### 3.1 Currency
 
@@ -88,17 +86,19 @@ so the price a person sees is the price they pay. For example, at about ¥7.2 to
 | | US dollar | Chinese yuan |
 | --- | --- | --- |
 | Pro, a month | $15 | ¥108 |
+| Pro, the first month | $1 | ¥7 |
 | Team, a seat a month | $20 | ¥144 |
 | Extra core-hour | $0.04 | ¥0.30 |
 | 30 extra core-hours | $1.20 | ¥9.00 |
 | Pro with 30 extra core-hours | $16.20 | ¥117.00 |
 
-- **Choosing it.** Checkout suggests the currency of the billing country, and the owner confirms it before the first
-  payment. It is not guessed from the app's language.
+- **Choosing it.** Yuan is offered when the billing country is China, and the owner confirms it before the first payment.
+  It is not guessed from the app's language. Anyone else pays in dollars, so nobody can pick whichever list is cheaper.
 - **The first two are US dollars and Chinese yuan.** Everyone else is billed in US dollars. The payment provider or the
   person's bank may still convert the payment.
-- **Changing it** is possible from the start of a new period, once the balance is used or refunded. Nothing is converted
-  inside an account, and its cap is set again.
+- **Changing it** is done by an administrator on request: the balance is used or refunded, the last period is closed
+  (§4) and no dispute is open. What is left below a cent or a fen is dropped with an `ADJUSTMENT`. Entries are only ever
+  added up within one currency.
 - **Changing a price list.** An administrator does it, and is reminded when a price is more than 10% away from the
   dollar price at the current rate. Existing accounts get the new price from their next period, after 30 days' notice.
 - **Exchange-rate risk is Orbit's** between two price changes.
@@ -108,59 +108,72 @@ so the price a person sees is the price they pay. For example, at about ¥7.2 to
 
 ## 4. Charging
 
-A job posts one charge per account, period and **UTC day of use**, after that day has closed:
+A charge brings an account's period up to date **through a moment**:
 
 ```
-charge for day D = cost of the period's extra usage through the end of D
+charge through T = cost of the period's extra usage through T
                  − everything already charged for that period
 ```
 
-- It runs an hour after midnight UTC and goes through every day not yet posted, oldest first. A day missed in an outage
-  is posted later, not lost.
-- `(account, period, day)` is unique, so running it twice charges once.
-- **A charge can be negative.** A sandbox that crashed can have its end recorded late and dated back
-  (`sandbox-lifecycle.ts`, `podEndedAt`). The next day's charge corrects it.
-- 72 hours after a period ends, one last row corrects anything still off, and the period is closed.
-- Before a refund, a plan change or an account closure, usage is charged up to that moment. Deleting an account deletes
-  its run rows, so this must come first.
+- **When:** through the end of each UTC day, by a job an hour after midnight; and through this moment, at the end of a
+  period and before a refund, a plan change or an account closure. Deleting an account deletes its run rows, so the
+  charge comes first.
+- **Each day has its own charge.** The job goes through every day not yet done, oldest first, so an outage delays
+  charges and loses none.
+- **Once only.** `(account, period, through)` is unique, and charges are written under the account's lock. Two charges
+  on one day are fine: the second takes only what is new.
+- **A charge can be negative.** A run that ended in a crash can have its end recorded late and dated back
+  (`podEndedAt` in `sandbox-lifecycle.ts`, `recordLoss` in `service-lifecycle.ts`). The next charge corrects it.
+- **Closing.** 72 hours after a period ends, one last charge corrects anything still off, and the period is closed.
 
 Example, a Pro account billed in US dollars, with 100 core-hours included:
 
-| Day | Used that day | Used so far | Extra so far | Cost so far | Charged that day |
+| Through the end of | Used that day | Used so far | Extra so far | Cost so far | Charged |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 90 | 90 | 0 | $0.00 | $0.00 |
-| 2 | 40 | 130 | 30 | $1.20 | $1.20 |
-| 3 | 20 | 150 | 50 | $2.00 | $0.80 |
-| 4 | 5, and day 3 is corrected down by 10 | 145 | 45 | $1.80 | −$0.20 |
+| Day 1 | 90 | 90 | 0 | $0.00 | $0.00 |
+| Day 2 | 40 | 130 | 30 | $1.20 | $1.20 |
+| Day 3 | 20 | 150 | 50 | $2.00 | $0.80 |
+| Day 4 | 5, and day 3 is corrected down by 10 | 145 | 45 | $1.80 | −$0.20 |
 
 ## 5. Limits
 
-**What is left** at any moment = included hours left, plus the extra hours that can be paid for at the
-account's price. It is calculated from the run rows, so it includes usage that has not been charged yet.
+**What is left** at any moment = included hours left, plus the extra hours that can be paid for at the account's price.
+It is calculated from the run rows, so it includes usage that has not been charged yet.
 
-**Starting.** A create, a wake or an extension passes only if what is left covers 10 minutes of everything the account
-has running or starting, with the new one counted. Sandboxes that are still starting must count: their run row is
+**Running together.** Sandboxes and hosted services, running or starting, count by their cores: Free 2, Pro 32. A team
+may run 2 sandboxes a seat, as the team branch has it. Sandboxes that are still starting must count: their run row is
 written only when they are ready, so today many could start at once on the last cent.
 
-**Running together.** Free: 2 cores in all. Pro: 32 cores in all. Team: 2 sandboxes a seat, as the team branch has it.
-These bound how far an account can overshoot. 32 cores cost $1.28 an hour, so one missed minute is about 2 cents.
+**Starting** needs enough left for everything the account has running or starting, the new one included:
 
-**Held, not refused.** What does not pass waits in the existing queue, with its reason: included hours used, balance
-empty, cap reached, member's cap, or too many running. The agent is told that reason and what the owner can do. A held
-request:
+| Asked for | Enough left for | If not |
+| --- | --- | --- |
+| A Linux sandbox | 10 minutes | held |
+| A Windows, Android or macOS sandbox, which loses its files when stopped | 30 minutes | held |
+| More time for a running sandbox | 10 minutes at the current rate | refused; it runs on to its old end |
+| A hosted service | 1 hour | refused; services have no queue |
+| Anything larger than the plan ever allows, such as a 4-core macOS sandbox on Free | | refused, naming the plan's limit |
+
+**Held** means waiting in the existing queue with its reason: included hours used, balance empty, cap reached, member's
+cap, too many running, or plan not paid. The agent is told that reason and what the owner can do. A held request:
 
 - is checked before an old sandbox is recycled to make room for it;
 - does not count in other accounts' queue positions;
-- is looked at again on a top-up, a raised cap, more seats or a new period.
+- is looked at again when money is added, a cap or seats go up, something stops, or a period starts;
+- is dropped when the session that asked for it ends, so it does not start days later for nobody.
 
 **While running.** The 60-second sweep compares what is left with the current rate:
 
 - **30 minutes left or less:** the owners and the session are told once.
-- **Nothing left:** running sandboxes stop with their own stop reason. Linux sandboxes keep their files. **Windows,
-  Android and macOS sandboxes lose theirs**, and the warning says so.
+- **Nothing left:** what is running stops, with its own stop reason. Linux sandboxes and hosted services keep their
+  files. **Windows, Android and macOS sandboxes lose theirs**, and the warning says so.
 
-**Hosted services** stop on the same rule and keep their files. Because they run for weeks, their owner is also told
-when the hours are forecast to run out within 3 days. They start again by themselves once there are hours.
+A missed minute costs about 2 cents on Pro (32 cores), and 21 cents for a team of 10 seats running 20 sandboxes of 16
+cores.
+
+**Hosted services** run for weeks, so their owner is also told when the hours are forecast to run out within 3 days. Only
+those stopped by the limit start again by themselves, once there is an hour left for all of them together. One that a
+person, an agent or a crash stopped stays stopped.
 
 The homepage says that at the limit "new cloud runs wait for you". Stopping running ones is new, so that text changes
 before this is switched on (§8).
@@ -171,7 +184,7 @@ before this is switched on (§8).
 
 | Table | Holds |
 | --- | --- |
-| `billing_account` | one per account; its currency; the payment provider's customer id; a link to the account that is cleared when the account is erased |
+| `billing_account` | one per account; its currency; its spend cap for each period; the payment provider's customer id; a link to the account that is cleared when the account is erased |
 | `billing_entry` | append-only: kind, amount in millionths of the currency, and what caused it |
 | `billing_order` | one per checkout: the amount bought, its state, and the tax and total actually paid |
 
@@ -187,7 +200,11 @@ The balance is the sum of an account's entries. No total is stored, so none can 
 | `DISPUTE` | − | a cardholder disputes a payment |
 | `ADJUSTMENT` | ± | a refund failed, a dispute was won, or an administrator corrects something, with a reason |
 
-**Available** = the balance minus extra usage not charged yet. Screens and limits use this figure, never the bare sum.
+**Available** = the balance minus extra usage not charged yet, over **every period not closed**. Around a renewal two
+periods can both have some. Screens and limits use this figure, never the bare sum.
+
+The cap moves here from the team branch's `Account.spendCapCents`, which is whole US cents. It is in the account's
+currency, applies to each period, and 0 means no extra usage.
 
 ### 6.2 Topping up
 
@@ -203,9 +220,12 @@ The balance is the sum of an account's entries. No total is stored, so none can 
 **Currency.** The balance is in the account's currency, so paying ¥70 gives ¥70.00, and exchange rates never move it.
 The order also records the tax and the total, in the currency's smallest unit. Tax is never balance.
 
-**Topping up is permission to spend.** The spend cap becomes optional: with none, an account can use its balance and no
-more; with one, it stops at the cap first. On the team branch no cap means no extra usage, so that rule changes with
-this part.
+**Only Pro and Team can add money**, because Free has no extra usage. Someone on Free without a card starts a plan with
+one payment of exactly its price, such as ¥108 (§6.7).
+
+**Adding money is permission to spend it.** The spend cap becomes optional: with none, an account can use what is
+available and no more; with one, it stops at the cap first. On the team branch no cap means no extra usage, so that rule
+changes with this part.
 
 The Mac, iPhone, iPad and Android apps show the balance. Whether the phone apps may link to the top-up page depends on
 the app stores' rules, to be checked before they do.
@@ -214,11 +234,13 @@ the app stores' rules, to be checked before they do.
 
 - **An owner can refund** a top-up of the last 14 days if none of it has been used. It goes back in full, tax included,
   to the payment method it came from, in the same currency. Orbit works out no part amounts.
-- Free amounts are used first, then the oldest top-up. So the newest top-up is untouched while the paid money left is at
-  least its amount.
+- **What has been used** is worked out by going through the entries in the order they happened. Each charge uses the
+  free amounts there **at that time**, then the oldest top-up. A total is not enough: someone who spent a ¥360 top-up and
+  was then given ¥360 free could otherwise take the free amount out as cash.
 - **Any other refund** is made by an administrator with the provider, and its webhook writes the entry.
 - The `REFUND` entry is written **before** the provider is asked, under the account's lock, so two requests cannot
-  refund the same money. If the provider refuses, an `ADJUSTMENT` puts it back.
+  refund the same money. An `ADJUSTMENT` puts it back only when the provider clearly says no. After a timeout the same
+  request is sent again with the same idempotency key, so it cannot pay twice.
 - **A dispute** takes its amount off at once. While one is open, or the balance is below zero, the account keeps its
   included hours but gets no extra usage and no refund.
 
@@ -226,11 +248,12 @@ the app stores' rules, to be checked before they do.
 
 - **Pro ends:** Free has no extra usage, so the balance stays, unused. It can be refunded or used after returning to
   Pro.
-- **The account is closed:** its sandboxes and services stop, usage is charged to that moment, and the owner is offered
-  a refund of the paid money left. Then the account is closed.
+- **The account is closed:** its sandboxes and services stop, usage is charged to that moment, and unused top-ups
+  of the last 14 days are refunded in full. An administrator handles any other paid money left (§6.3). A balance below
+  zero is written off.
 - **The account is erased:** payment records stay, without the account's id, name or email. The erasure tests require
-  that no other row names the erased account, so `billing_account` clears its link. How long the records must be kept,
-  and whether the provider's customer id may stay, needs a lawyer's answer.
+  that no other row names the erased account, so `billing_account` clears its link, and the entries clear who acted. How
+  long the records must be kept, and whether the provider's customer id may stay, needs a lawyer's answer.
 - **A team is deleted:** the same steps. The team branch cannot delete a team yet.
 
 ### 6.5 Who can do what
@@ -251,6 +274,7 @@ Settings → Billing, on the web first. A design board comes before any client w
 - **Extra usage:** "$1.20 extra (30 core-hours)", with the cap when there is one.
 - **Balance:** "$8.80 available", with **Add money**.
 - **Plan paid from the balance:** "Pro renews on Feb 14 for ¥108.00. You have ¥95.00: add ¥13.00 to keep it."
+  Money kept for the renewal is shown apart from what extra usage may spend.
 - **History:** top-ups, daily charges, plan payments and refunds, each with its date and amount.
 
 The Sandboxes page keeps its charts in the reader's time zone, but its allowance figure comes from the billing period,
@@ -259,36 +283,42 @@ so it always matches Billing.
 ### 6.7 Paying for a plan
 
 - **With a card**, the provider's subscription renews the plan and the balance is not touched.
-- **Without a card**, the owner chooses to pay from the balance. This is needed because Alipay and WeChat Pay cannot
-  renew a subscription on Stripe (§7).
+- **Without a card**, the owner pays from the balance, because Alipay and WeChat Pay cannot renew a subscription on
+  Stripe (§7).
 
-From the balance:
+**Starting from Free without a card.** One checkout takes exactly the plan's price. Its webhook writes a `TOP_UP` and a
+`PLAN` entry and starts the period, in one transaction. The first-month price applies once per account.
 
-1. **Starting.** When the available balance covers the price, a `PLAN` entry takes it and the first period starts in the
-   same transaction. The first-month price applies once per account, as with a card.
-2. **Renewing.** When the period ends, its extra usage is charged first (§4). If what is available then covers the price
-   in the account's price list, a `PLAN` entry takes it and the next period starts. A period is renewed once, by a
-   unique key, so a repeat cannot charge twice.
-3. **Too little money.** Nothing is taken in part. A personal account goes to Free and keeps its balance. A team stops
-   starting cloud work until the plan is paid. Topping up and choosing the plan again starts a new period.
-4. **Warnings.** Owners are told 7 days and 1 day before, with the amount missing after the extra usage so far.
-5. **Seats added** during a period are paid at once, in the same proportion as their hours (§3): one seat at ¥144 with 10
-   of 30 days left costs ¥48.00.
-6. **Changing** between card and balance, or cancelling, takes effect at the next period.
+**The next renewal is kept aside.** While a plan is paid from the balance, extra usage can spend only what is above the
+next renewal's price. Otherwise an agent could use up the money meant for the plan. An owner can turn this off.
 
-**Extra usage can spend money meant for the plan.** The balance is one amount with no part set aside, so the page shows
-the renewal next to it. An owner who wants to keep the plan safe sets a spend cap.
+**Renewing.** At the end of a period its extra usage is charged (§4), whichever way the plan is paid. Then:
+
+| | What happens |
+| --- | --- |
+| Paid | The next period starts where the old one ended |
+| Card, the provider has not answered yet | Work goes on, for up to 24 hours, within the next period's included hours. Stripe can take an hour or more to report |
+| Card refused, or balance too small | Nothing is taken in part. Nothing new starts, and what is running stops 30 minutes later, after a warning |
+| Paid within 24 hours after that | The next period still starts where the old one ended, so nothing falls between them |
+| Not paid within 24 hours | A personal account goes to Free. A team has no period (§3): its sandboxes and services stay stopped, its Cloud Machines sleep and its files stay readable. A card subscription is cancelled, so it cannot be taken later |
+
+- A renewal from the balance is tried again whenever the balance goes up in those 24 hours, by a top-up or by a
+  correction for a run that had already ended.
+- **One period, one payment.** `(account, period start)` is unique for both ways of paying. Changing from card to balance
+  takes effect only when the provider confirms that the subscription has ended. A card payment for a period that already
+  exists is refunded.
+- **Warnings:** owners are told 7 days and 1 day before, with the amount missing.
+- **Seats added** during a period are paid at once, in the same proportion as their hours: one seat at ¥144 with 10 of
+  30 days left costs ¥48.00.
 
 Example in yuan, for Pro at ¥108:
 
-| Event | Entry | Balance |
-| --- | --- | --- |
-| Adds money | `TOP_UP` +¥180.00 | ¥180.00 |
-| Starts Pro, not at the first-month price | `PLAN` −¥108.00 | ¥72.00 |
-| Uses 30 extra core-hours | `CHARGE` −¥9.00 | ¥63.00 |
-| 7 days before renewal: told that ¥45.00 is missing | | ¥63.00 |
-| Adds money | `TOP_UP` +¥70.00 | ¥133.00 |
-| Renews | `PLAN` −¥108.00 | ¥25.00 |
+| Event | Entry | Balance | Extra usage may spend |
+| --- | --- | --- | --- |
+| Starts Pro at the full price | `TOP_UP` +¥108.00, `PLAN` −¥108.00 | ¥0.00 | ¥0.00 |
+| Adds money | `TOP_UP` +¥180.00 | ¥180.00 | ¥72.00 |
+| Uses 30 extra core-hours | `CHARGE` −¥9.00 | ¥171.00 | ¥63.00 |
+| Renews | `PLAN` −¥108.00 | ¥63.00 | ¥0.00 until ¥45.00 or more is added |
 
 ## 7. Payment methods and provider
 
@@ -346,20 +376,28 @@ renews, which Alipay and WeChat Pay on Stripe do not.
 
 ## 9. Order of work
 
-Each step is useful alone and has a check that settles it.
+Each step is useful alone and has checks that settle it. It builds on the team accounts work, and step 1 must be there
+before teams open on the hosted server.
 
-1. **Close the free-seats gap.** On the hosted server only an administrator sets seats and caps until step 5. Belongs in
-   the team accounts work. *Check: an owner's request is refused.*
-2. **The switch and the plan.** `ORBIT_BILLING_ENABLED`, off by default, and an administrator can put an account on Pro.
-   *Check: with it off, nothing changes for anyone.*
-3. **Counting and limits** (§3, §5), for sandboxes, then services. First only record who would have been held, for one
-   billing period; then enforce. *Check: starting many at once on the last cent holds all but what 10 minutes covers.*
-4. **Charges and the Billing page** (§4, §6.6), with the price list (§3.1), amounts granted by an administrator and no
-   real money. *Check: the charges of a period add up to the usage page to the last unit, through a missed day, a late
-   correction, a seat change and a period's end, in dollars and in yuan.*
-5. **Payments:** real payments wait for the list in §7; the work can start in Stripe's test mode. Top-ups by card,
-   Alipay and WeChat Pay, then plans. *Check, in test mode and in both currencies: a repeated webhook, two refunds at
-   once, a dispute, a plan renewed from a balance that is short, and an erased account.*
+1. **The switch and the plan.** `ORBIT_BILLING_ENABLED`, off by default. With it on, only an administrator sets a plan,
+   seats or a cap, and starts a period.
+   *Checks:* with it off, nothing changes for anyone. With it on, an owner's request for seats is refused, and someone
+   who creates a team and invites 20 people gets no cloud hours, Cloud Machine or Drive space of the Team plan.
+2. **Counting and limits** (§3, §5), for sandboxes and services. First only record what would have been held or stopped,
+   for one billing period. Then change the homepage (§8), then enforce.
+   *Checks,* with a few core-minutes left: starting many at once lets through only what fits; what is running is warned
+   once and stops at zero; a service counts; a 4-core request on Free is refused, not held; more time is refused; the
+   agent is told the real reason; a run across a period's end is split between the two.
+3. **Charges and the Billing page** (§4, §6.1, §6.6), with the price list (§3.1), amounts granted by an administrator and
+   no real money.
+   *Checks,* in dollars and in yuan: a period's charges add up to the counting function's cost to the last unit, through
+   a missed day, two charges on one day, the job run twice at once, a late correction and an added seat; and many starts
+   on the last cent.
+4. **Payments** (§6.2, §6.3, §6.7). Real payments wait for the list in §7; the work can start in Stripe's test mode.
+   Top-ups by card, Alipay and WeChat Pay first, then plans.
+   *Checks,* in test mode: a repeated webhook; two refunds at once; a refund that times out; a refund after a free
+   amount; a dispute after a refund; a top-up at the moment of renewal; a renewal reported an hour late; a refused card;
+   a team that does not pay; card and balance both paying one period; and an erased account.
 
 ## 10. What the reviews changed
 
@@ -376,11 +414,38 @@ Each step is useful alone and has a check that settles it.
 | Balance and a required cap are one control too many | ✓ | ✓ | optional cap, §6.2 |
 | Prepaid may not be needed | ✓ | | the owner chose prepaid, §7 |
 | $1 could buy two months' hours | ✓ | | billing periods, §3 |
-| Owners set seats without paying | ✓ | | step 1, §9 |
+| Owners set seats without paying | ✓ | | paid periods, §3; step 1, §9 |
 | Many starts at once pass the balance | | ✓ | §5 |
 | Erasure tests forbid naming a deleted account | | ✓ | §6.4 |
 | A held sandbox is told there is no room | | ✓ | §5 |
 | Two refunds at once | | ✓ | §6.3 |
+
+**The second review**, of revision 5:
+
+| Finding | Fable | Carbon | Now |
+| --- | --- | --- | --- |
+| Any new team gets free hours | ✓ | ✓ | no paid period, no hours, §3 |
+| The switch must come before the rule that needs it | ✓ | ✓ | §9 |
+| A team that does not pay keeps running | ✓ | ✓ | §6.7 |
+| Two charges on one day collide | ✓ | ✓ | charged through a moment, §4 |
+| A late payment or a slow provider ends the plan | ✓ | ✓ | 24 hours, §6.7 |
+| Services restart for two minutes at a time | ✓ | ✓ | an hour left first, §5 |
+| Checks missed failures | ✓ | ✓ | §9 |
+| Extra usage spends the plan's money | ✓ | | kept aside, §6.7 |
+| Card and balance pay the same period | ✓ | | one key, §6.7 |
+| Starts that are stopped inside the warning lose files | ✓ | | 30 minutes, §5 |
+| The cheaper price list can be picked | ✓ | | by billing country, §3.1 |
+| A held request starts days later | ✓ | | dropped with its session, §5 |
+| A request too large for the plan waits for ever | | ✓ | refused, §5 |
+| A free amount can be refunded as cash | | ✓ | entries in order, §6.3 |
+| A refund that times out pays twice | | ✓ | same key again, §6.3 |
+| Uncharged usage of the last period is missed | | ✓ | every period not closed, §6.1 |
+| Hours under Pro count against Free | | ✓ | §3 |
+| Free had to add ¥70 to buy a cheaper plan | | ✓ | one payment of the price, §6.7 |
+| Currencies could be added together | | ✓ | §3.1 |
+
+Not taken: a limit on a new account's top-ups against stolen cards, left to the provider's fraud checks at first; and
+Carbon's note that WeChat Pay cannot renew at all, because Stripe's page lists it as a private preview.
 
 The main code findings were checked against the team branch. The providers' published rules were read (§7); tax and
 consumer law were not.
@@ -400,4 +465,7 @@ consumer law were not.
 - At the limit, what is running stops after a warning (was Q7, §5). Letting it finish could cost up to $10.24 for 32
   cores over 8 hours.
 
-**Open:** Q4, the payment provider. Stripe, once it accepts the balance in writing (§7).
+**Open:**
+
+- Q4, the payment provider. Stripe, once it accepts the balance in writing (§7).
+- The yuan prices. All of those in §3.1 are examples, including ¥7 for the first month of Pro.
