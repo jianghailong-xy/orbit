@@ -61,11 +61,12 @@ describe('homepage pricing', () => {
     for (const page of [container, doc]) {
       const pricing = page.querySelector('#pricing')!.textContent!;
       expect(pricing).not.toContain('$');
+      expect(pricing).not.toContain('estimates');
       expect(pricing).toContain('Own logins · ¥0 markup');
-      expect(pricing).toContain('Try Pro for ¥7');
-      expect(pricing).toContain('renews at ¥105 / month');
-      expect(pricing).toContain('¥140/ seat / month');
-      expect(pricing).toContain('¥0.28 per core-hour');
+      expect(pricing).toContain('Try Pro for ¥1');
+      expect(pricing).toContain('renews at ¥99 / month');
+      expect(pricing).toContain('¥149/ seat / month');
+      expect(pricing).toContain('¥0.2 per core-hour');
     }
   });
 

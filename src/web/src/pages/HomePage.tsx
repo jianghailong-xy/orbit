@@ -1848,7 +1848,7 @@ export function HomePage({
   currency = typeof window !== 'undefined' && window.location.hostname === 'orbitd.work' ? 'CNY' : 'USD',
 }: { currency?: 'USD' | 'CNY' }) {
   const price = currency === 'CNY'
-    ? { zero: '¥0', trial: '¥7', pro: '¥105', team: '¥140', overage: '¥0.28' }
+    ? { zero: '¥0', trial: '¥1', pro: '¥99', team: '¥149', overage: '¥0.2' }
     : { zero: '$0', trial: '$1', pro: '$15', team: '$20', overage: '$0.04' };
   const navigate = useNavigate();
   const { hash } = useLocation();
@@ -3176,7 +3176,6 @@ export function HomePage({
             Pay for cloud hardware, not for agents.{' '}
             <span>
               Zero markup on your own AI logins. Start free, or try Pro for {price.trial} your first month.
-              {currency === 'CNY' && ' RMB prices are estimates.'}
             </span>
           </h2>
           <div className="home-three home-plans">
