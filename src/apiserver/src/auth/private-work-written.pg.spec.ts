@@ -21,7 +21,7 @@ import { DriveChatChanges } from '../drive/drive-chat-changes';
 import { DriveSyncFix } from '../drive/drive-sync-fix';
 import { DriveService } from '../drive/drive.service';
 import { DriveSyncsService } from '../drive/drive-syncs.service';
-import { FEISHU_DIRECT_REPLIES, FeishuDirectService } from '../feishu/feishu-direct.service';
+import { FeishuDirectService, feishuDirectReplies } from '../feishu/feishu-direct.service';
 import { FILE_UPLOAD_RETENTION } from '../files/file-retention';
 import { FilesService } from '../files/files.service';
 import { takeMount } from '../managed-runners/sandbox-mount-records';
@@ -217,7 +217,7 @@ test("what Orbit writes at a member's work, and what it picks for them, leaves o
     );
     await reply(own);
     await reply(theirSession);
-    assert.deepEqual([reached, said], [[[own, m]], [FEISHU_DIRECT_REPLIES.notLinked]]);
+    assert.deepEqual([reached, said], [[[own, m]], [feishuDirectReplies('zh-Hans').notLinked]]);
     await share('TEAM');
     await reply(theirSession);
     assert.deepEqual(reached, [[own, m], [theirSession, m]]);

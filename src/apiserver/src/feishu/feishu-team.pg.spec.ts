@@ -54,7 +54,10 @@ const X = { platform: 'FEISHU' as const, appId: `cli_${randomBytes(8).toString('
 const GROUP = `oc_harbor_${RUN}`;
 const STRANGER = 'ou_nobody';
 
-/** The words the bot answers with, spelled out here so the spec pins the words themselves. */
+/**
+ * The words the bot answers with, spelled out here so the spec pins the words themselves. Nobody here chose a language, so
+ * a FEISHU app answers in Chinese (feishu-locale.ts); the replies only a team gets are written in English alone.
+ */
 const UNMAPPED = "This bot doesn't know who you are, so nothing was done. Ask whoever runs it how to connect your Feishu account.";
 const UNMAPPED_CARD = "Your Feishu account isn't connected to this bot, so this card was not answered.";
 const CONNECTED = "Your Feishu account is connected. What you send this bot is done as you, in your team's Orbit account.";
@@ -263,7 +266,7 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     assert.deepEqual(await decisionOf(asked.approvalId), PENDING);
 
     const own = await click(mina.openId, asked.messageId, asked.allow);
-    assert.deepEqual(own.toast, { type: 'success', content: 'Allowed.' });
+    assert.deepEqual(own.toast, { type: 'success', content: '已允许。' });
     assert.equal(own.card?.type, 'raw', 'the card is drawn as its outcome');
     assert.deepEqual(await decisionOf(asked.approvalId), { status: 'ALLOWED', decidedById: mina.id, decidedFeishuOpenId: mina.openId });
     const activity = await db.activity.findMany({ where: { type: 'feishu.approval.decided' } });
@@ -281,7 +284,7 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
 
   await t.test('(5) a member starts and goes on with their own work, and reaches no other member\'s private session', async () => {
     const started = await say(mina.openId, 'Fix the export bug');
-    assert.match(textOf(started)[0], /^Started · /);
+    assert.match(textOf(started)[0], /^已启动 · /);
     const own = await db.session.findFirstOrThrow({ where: { ownerId: teamId, workspaceId: docs.id } });
     assert.deepEqual([own.requestedById, own.responsibleId, own.visibility], [mina.id, mina.id, 'PRIVATE']);
     const messagesIn = async (sessionId: string) => (await db.conversationTurn.findMany({ where: { sessionId, content: { not: null } }, orderBy: { seq: 'asc' } }))
@@ -294,7 +297,7 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     const theirs = await asking(max);
     await db.session.update({ where: { id: theirs.sessionId }, data: { title: 'Rotate the keys' } });
     await db.feishuMessage.updateMany({ where: { messageId: theirs.messageId }, data: { receiveId: mina.openId, chatId: p2p(mina.openId) } });
-    assert.match((await reply(theirs.messageId))[0], /^This message isn't linked to an Orbit session/);
+    assert.match((await reply(theirs.messageId))[0], /^此消息未关联到任何 Orbit 会话/);
     assert.deepEqual(await messagesIn(theirs.sessionId), []);
     assert.deepEqual(await click(mina.openId, theirs.messageId, theirs.allow), { toast: { type: 'info', content: 'Already answered in Orbit.' } });
     assert.deepEqual(await decisionOf(theirs.approvalId), PENDING);
@@ -326,12 +329,12 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     // Forwarded to Mina, the card chooses for her, and Max's message is not hers to start.
     const kept = () => db.feishuInboundEvent.findFirstOrThrow({ where: { appId: X.appId, eventId: choice.eventId } });
     const before = await kept();
-    assert.match(JSON.stringify(await click(mina.openId, 'om_forwarded', choice)), /Send your message again/);
+    assert.match(JSON.stringify(await click(mina.openId, 'om_forwarded', choice)), /重新发送消息即可开始/);
     assert.deepEqual(await kept(), before);
     assert.equal((await db.feishuMember.findFirstOrThrow({ where: { userId: max.id } })).defaultWorkspaceId, null);
 
-    assert.match(JSON.stringify(await click(max.openId, 'om_picker', choice)), /Starting one for your message now/);
-    await until('the held message started', () => repliesTo(held.messageId).some((said) => said.text?.startsWith('Started · ')));
+    assert.match(JSON.stringify(await click(max.openId, 'om_picker', choice)), /正在为你的消息开启会话/);
+    await until('the held message started', () => repliesTo(held.messageId).some((said) => said.text?.startsWith('已启动 · ')));
     const [session, ...more] = await sessionsOfMax();
     assert.equal(more.length, 0);
     assert.deepEqual([session!.creatorId, session!.responsibleId, session!.visibility], [max.id, max.id, 'PRIVATE']);
@@ -341,15 +344,15 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     assert.deepEqual(repliesTo(await tell(max.openId, file('second.log'), { root: held.messageId })), []);
     assert.deepEqual(await filesIn(session!.id), [['crash.log', teamId, max.id], ['second.log', teamId, max.id]]);
 
-    const receipt = botMessage(held.messageId, 'Started · ');
+    const receipt = botMessage(held.messageId, '已启动 · ');
     const inThread = async (text: string | Sent) => repliesTo(await tell(max.openId, text, { root: receipt })).map((said) => said.text);
     assert.deepEqual(await inThread('In a thread now'), []);
     assert.deepEqual(await lastTurnOf(session!.id), ['In a thread now', max.id]);
 
     // Mina's alone from here on: the thread is still in Max's chat, and leads nowhere.
     await db.session.update({ where: { id: session!.id }, data: { requestedById: mina.id, responsibleId: mina.id } });
-    assert.match((await inThread('Are you there?'))[0], /^This message isn't linked to an Orbit session/);
-    assert.match((await inThread(file('third.log')))[0], /^This message isn't linked to an Orbit session/);
+    assert.match((await inThread('Are you there?'))[0], /^此消息未关联到任何 Orbit 会话/);
+    assert.match((await inThread(file('third.log')))[0], /^此消息未关联到任何 Orbit 会话/);
     assert.deepEqual(await lastTurnOf(session!.id), ['In a thread now', max.id]);
     assert.equal(await db.attachment.count({ where: { ownerId: teamId, fileName: 'third.log' } }), 0, 'and no file is kept');
 
@@ -364,7 +367,7 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     assert.equal(await db.feishuChatRoute.count({ where: { appId: X.appId } }), 0);
 
     const asked = await say(adam.openId, 'connect', { group: true });
-    assert.deepEqual(textOf(asked), ["I've sent you a link in our direct chat to finish connecting this group."]);
+    assert.deepEqual(textOf(asked), ['我已在私聊中向你发送链接，请前往完成群聊连接。']);
     const card = fake.messages.filter((m) => m.path === '/open-apis/im/v1/messages').at(-1)!;
     assert.equal((card.body as { receive_id: string }).receive_id, adam.openId);
     const ticket = decodeURIComponent(/ticket=([\w%-]+)/.exec((card.body as { content: string }).content)![1]!);
@@ -375,19 +378,19 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     assert.equal(confirmed.status, 201, confirmed.text);
 
     const refused = await say(mina.openId, 'Fix it', { group: true });
-    assert.match(textOf(refused)[0], /^This group's connection doesn't take requests from you/);
-    assert.match(textOf(await say(adam.openId, 'Fix it', { group: true }))[0], /^This group's connection doesn't take requests from you/, 'nobody is above the list');
+    assert.match(textOf(refused)[0], /^此群聊的配置未向你开放使用权限/);
+    assert.match(textOf(await say(adam.openId, 'Fix it', { group: true }))[0], /^此群聊的配置未向你开放使用权限/, 'nobody is above the list');
 
     fake.resources.set('img_shot', { type: 'image', bytes: Buffer.from('shot'), contentType: 'image/png' });
     const post = (words: string): Sent => ({ type: 'post', content: { title: '', content: [[{ tag: 'text', text: words }], [{ tag: 'img', image_key: 'img_shot' }]] } });
     const asks = await say(max.openId, post('It looks like this'), { group: true });
-    assert.match(textOf(asks)[0], /^Started · /);
+    assert.match(textOf(asks)[0], /^已启动 · /);
     const theirs = await db.session.findFirstOrThrow({ where: { ownerId: teamId, workspaceId: main.id, openedBy: 'FEISHU' } });
     assert.deepEqual([theirs.requestedById, theirs.responsibleId], [max.id, max.id]);
     assert.deepEqual(repliesTo(await tell(max.openId, post('And this'), { group: true, root: asks.messageId })), []);
     assert.deepEqual(await filesIn(theirs.id), [['image.png', teamId, max.id], ['image.png', teamId, max.id]]);
     await db.session.update({ where: { id: theirs.id }, data: { requestedById: mina.id, responsibleId: mina.id, visibility: 'PRIVATE' } });
-    assert.match(textOf(await say(max.openId, 'Still there?', { group: true, root: asks.messageId }))[0], /^This topic isn't linked to a session/);
+    assert.match(textOf(await say(max.openId, 'Still there?', { group: true, root: asks.messageId }))[0], /^此话题未关联到任何会话/);
     assert.deepEqual(await lastTurnOf(theirs.id), ['And this', max.id]);
   });
 
@@ -398,7 +401,7 @@ test('Feishu in a team: an open_id acts as the member it maps to, and as nobody 
     assert.deepEqual(textOf(await say(max.openId, 'status')), [UNMAPPED]);
     assert.deepEqual(await click(max.openId, asked.messageId, asked.allow), { toast: { type: 'error', content: UNMAPPED_CARD } });
     assert.deepEqual(await decisionOf(asked.approvalId), PENDING);
-    assert.match(textOf(await say('ou_new', code))[0], /^This code isn't valid/, 'a code of somebody who left maps nobody');
+    assert.match(textOf(await say('ou_new', code))[0], /^此绑定码无效/, 'a code of somebody who left maps nobody');
     assert.equal((await mapping()).ou_new, undefined);
 
     await db.accountMember.update({ where: { accountId_userId: { accountId: teamId, userId: max.id } }, data: { removedAt: null, role: 'VIEWER' } });
