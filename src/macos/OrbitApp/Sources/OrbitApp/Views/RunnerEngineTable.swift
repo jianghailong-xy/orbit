@@ -9,6 +9,7 @@ import OrbitKit
 /// account ⋯ menus. The iPhone keeps `RunnerEngineRow`.
 struct RunnerEngineTableRow: View {
     @Environment(\.l10n) private var l10n
+    @Environment(\.machineFormMinWidth) private var machineFormMinWidth
     let runners: RunnersModel
     let health: RunnerEngineHealth
     let runner: Runner
@@ -264,16 +265,38 @@ struct RunnerEngineTableRow: View {
         return HStack(alignment: .center, spacing: 12) {
             identity(eff: eff, grouped: grouped, expanded: expanded, summary: summary,
                      updateNote: updateNote, updateWarn: updateWarn, compactMeta: showColumns)
-                .frame(width: showColumns ? 210 : nil, alignment: .leading)
-                .frame(maxWidth: showColumns ? 210 : .infinity, alignment: .leading)
+                .frame(width: showColumns ? nameWidth : nil, alignment: .leading)
+                .frame(maxWidth: showColumns ? nameWidth : .infinity, alignment: .leading)
                 .opacity(dimmed ? 0.6 : 1)
             if showColumns {
+                statusAndQuota(status) { quotaView(quota ?? .dash) }
+                    .opacity(dimmed ? 0.6 : 1)
+            }
+        }
+    }
+
+    /// The machine page is too narrow for the name, the status and the usage side by side. Zero is a page
+    /// not measured yet.
+    private var narrow: Bool { machineFormMinWidth > 0 && machineFormMinWidth < 680 }
+
+    private var nameWidth: CGFloat { narrow ? 170 : 210 }
+
+    /// The status and usage columns; on a narrow page one column, the usage under the status.
+    @ViewBuilder private func statusAndQuota<Quota: View>(
+        _ status: RunnerEngineTableLogic.StatusBadge?, @ViewBuilder quota: () -> Quota
+    ) -> some View {
+        if narrow {
+            VStack(alignment: .leading, spacing: 6) {
+                if status != nil { statusPill(status) }
+                quota()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            HStack(alignment: .center, spacing: 12) {
                 statusPill(status)
                     .frame(width: 140, alignment: .leading)
-                    .opacity(dimmed ? 0.6 : 1)
-                quotaView(quota ?? .dash)
+                quota()
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .opacity(dimmed ? 0.6 : 1)
             }
         }
     }
@@ -914,15 +937,10 @@ struct RunnerEngineTableRow: View {
                         }
                     }
                 }
-                .frame(width: 210, alignment: .leading)
+                .frame(width: nameWidth, alignment: .leading)
                 .opacity(dimmed ? 0.6 : 1)
 
-                statusPill(status)
-                    .frame(width: 140, alignment: .leading)
-                    .opacity(dimmed ? 0.6 : 1)
-
-                quotaView(quota, quotaFailure: quotaFailure)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                statusAndQuota(status) { quotaView(quota, quotaFailure: quotaFailure) }
                     .opacity(dimmed ? 0.6 : 1)
 
                 HStack(spacing: 6) {
@@ -1270,15 +1288,13 @@ struct RunnerEngineTableRow: View {
                         }
                     }
                 }
-                .frame(width: 210, alignment: .leading)
+                .frame(width: nameWidth, alignment: .leading)
 
-                statusPill(badge)
-                    .frame(width: 140, alignment: .leading)
-
-                Text("—")
-                    .font(.orbitMeta)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                statusAndQuota(badge) {
+                    Text("—")
+                        .font(.orbitMeta)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                }
 
                 if !installing && state.installable {
                     Button { installDsh() } label: { Label(l10n.t(OrbitL10n.Sessions.transcriptInstall), systemImage: "arrow.down.circle") }
