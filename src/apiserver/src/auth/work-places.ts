@@ -92,6 +92,9 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
   approval: 'c.session_id',
   background_job_wake: 'c.session_id',
   conversation_turn: 'c.session_id',
+  dingtalk_inbound_event: 'c.session_id',
+  dingtalk_message: 'c.session_id',
+  dingtalk_outbox: 'c.session_id',
   drive_chat_change: '(SELECT g.session_id FROM drive_chat_change_group g WHERE g.id = c.group_id)',
   drive_chat_change_group: 'c.session_id',
   drive_chat_held_change: '(SELECT g.session_id FROM drive_chat_change_group g WHERE g.id = c.group_id)',
@@ -134,6 +137,9 @@ export const UNDER_WORK: Readonly<Record<string, string>> = {
   managed_sandbox: ofSandbox('c'),
   managed_sandbox_event: `(SELECT ${ofSandbox('b')} FROM managed_sandbox b WHERE b.id = c.sandbox_id)`,
   managed_sandbox_exec: `(SELECT ${ofSandbox('b')} FROM managed_sandbox b WHERE b.id = c.sandbox_id)`,
+  // A preview of a sandbox's port. A hosted service's own route names no sandbox, and is the team's (below).
+  managed_sandbox_route: `(SELECT ${ofSandbox('b')} FROM managed_sandbox b WHERE b.id = c.sandbox_id)`,
+  managed_sandbox_route_auth_code: `(SELECT ${ofSandbox('b')} FROM managed_sandbox_route r JOIN managed_sandbox b ON b.id = r.sandbox_id WHERE r.id = c.route_id)`,
   managed_sandbox_run: `(SELECT ${ofSandbox('b')} FROM managed_sandbox b WHERE b.id = c.sandbox_id)`,
 
   // A file is the task's it was put on, or the session's it was sent in. One in neither yet is nobody's to find: its id
@@ -158,6 +164,8 @@ export const NOT_UNDER_WORK: Readonly<Record<string, string>> = {
   agy_hook_trust: "a trust of a runner's hook files, owned by the account; the approval is the card it was saved from",
   help_ask_conversation: 'a question a person put to the help center; the task is the one it was handed to an administrator as',
   main_checkout_request: "an update of a team workspace's main checkout; the session is who asked",
+  managed_service: "a hosted service of the team's, which runs on without the session that asked for it",
+  managed_service_release: "a release of a hosted service of the team's",
   // §7.3: Files, the wiki and task lists belong to the team and have no private part. The session is who wrote it.
   drive_entry: 'a file of the team',
   drive_move: 'a file of the team',
