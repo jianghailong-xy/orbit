@@ -16587,7 +16587,6 @@ export function SessionComposer(
   const defaultSendIntent: SessionTurnIntent = isAssistant ? 'NEXT_TURN' : props.defaultSendIntent;
   const promptOptimizer = isAssistant ? undefined : props.promptOptimizer;
   const maxLength = isAssistant ? props.maxLength : MAX_PROMPT_CHARS;
-  const assistantComposing = useRef(false);
   const projectFolder = owner?.projectFolder;
   const composerRefs = owner?.composerRefs ?? EMPTY_COMPOSER_REFS;
   const setComposerRefs = owner?.setComposerRefs ?? NOOP;
@@ -17404,12 +17403,10 @@ export function SessionComposer(
             files.forEach((f) => void addImage(f));
           }
         }}
-        onCompositionStart={isAssistant ? () => { assistantComposing.current = true; } : undefined}
-        onCompositionEnd={isAssistant ? () => { assistantComposing.current = false; } : undefined}
         // One keydown handler: drive the menu while open, else Up/Down recall
         // history (when it doesn't fight cursor movement), Enter=send / Shift+Enter=newline.
         onKeyDown={(e) => {
-          if (isAssistant && (assistantComposing.current || e.nativeEvent.isComposing || e.keyCode === 229)) return;
+          if (isAssistant && (e.nativeEvent.isComposing || e.keyCode === 229)) return;
           // One keystroke takes a whole chip: Backspace at (or just after) its end, Delete at its start.
           // Through the browser's own delete command, so ⌘Z puts the chip back as it was.
           if ((e.key === 'Backspace' || e.key === 'Delete') && !e.nativeEvent.isComposing && !e.altKey && !e.metaKey && !e.ctrlKey) {

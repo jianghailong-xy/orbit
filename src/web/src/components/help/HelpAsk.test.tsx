@@ -1047,27 +1047,59 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     expect(posts).toEqual([]);
     expect(textarea.value).toBe('半分');
 
-    // Composition bracket without isComposing flag also holds Enter until compositionend.
     await act(async () => {
-      textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
-      const bracketedEnter = new KeyboardEvent('keydown', {
-        key: 'Enter',
-        isComposing: false,
-        bubbles: true,
-        cancelable: true,
-      });
-      textarea.dispatchEvent(bracketedEnter);
-      expect(bracketedEnter.defaultPrevented).toBe(false);
-    });
-    expect(posts).toEqual([]);
-
-    await act(async () => {
-      textarea.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
       textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
     });
     await settle();
     expect(posts).toHaveLength(1);
     expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: '半分' } });
+  });
+
+  it('sends plain text on Enter after compositionstart with no compositionend when the box was disabled and re-enabled', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/settings/machines', { askSession: 's-ask' });
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+
+    await act(async () => {
+      textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    });
+
+    ask(
+      [
+        said('user', 'Why is build-box offline?'),
+        said('assistant', 'Wake build-box.'),
+        said('user', 'Follow-up'),
+      ],
+      'working',
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(textarea.disabled).toBe(true);
+
+    ask(
+      [
+        said('user', 'Why is build-box offline?'),
+        said('assistant', 'Wake build-box.'),
+        said('user', 'Follow-up'),
+        said('assistant', 'Done.'),
+      ],
+      'answered',
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(textarea.disabled).toBe(false);
+
+    posts = [];
+    await act(async () => typeText(textarea, 'Plain question after disable'));
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, isComposing: false, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/messages', body: { content: 'Plain question after disable' } }]);
   });
 
   it('Up-arrow in the Assistant composer recalls nothing', async () => {
