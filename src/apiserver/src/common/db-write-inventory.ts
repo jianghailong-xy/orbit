@@ -105,7 +105,7 @@ export interface TransactionUnit {
 export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'managed-runners/service-lifecycle.ts#create', shape: 'TX_RETRIED', isolation: '', attempts: 4,
-    locks: "The sandbox account advisory lock, then inserts the service, initial release and route, with foreign keys to the user and optional attribution session.",
+    locks: "The sandbox account advisory lock, then inserts the service, initial release and route, with foreign keys to the account and optional attribution session.",
     identity: "The generated service ID and account name, under the account cap lock.",
     replay: "Rollback removes the whole create and the next attempt counts the account again.",
     effects: "Public image resolution happens before the transaction.",
@@ -1820,7 +1820,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'dingtalk/dingtalk-app.service.ts#save',
     shape: 'TX_RETRIED',
-    locks: "pg_advisory_xact_lock(4002412, hash of the owner id) — the per-account save serializer, a key rather than a row, which nothing else takes — then the account's dingtalk_app row: an UPDATE of it by its primary key when the same Client ID is saved again, or its DELETE, which cascades to that app's rows in the other dingtalk_ tables, and the INSERT of the row replacing it, whose foreign keys take FOR KEY SHARE on the `user` row and on the default workspace's row it carries over. None of these tables has a trigger, and nothing else is written.",
+    locks: "pg_advisory_xact_lock(4002412, hash of the owner id) — the per-account save serializer, a key rather than a row, which nothing else takes — then the account's dingtalk_app row: an UPDATE of it by its primary key when the same Client ID is saved again, or its DELETE, which cascades to that app's rows in the other dingtalk_ tables, and the INSERT of the row replacing it, whose foreign keys take FOR KEY SHARE on the `account` row and on the default workspace's row it carries over. None of these tables has a trigger, and nothing else is written.",
     identity: 'The account, and the app as the request names it: its Client ID and the secret, encrypted outside the closure. Saving the same app again writes the same row again.',
     isolation: '',
     attempts: 4,
@@ -5990,7 +5990,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: 'managed-runners/sandbox-preview.ts#close', class: 'ONE_ROW_BY_KEY', statements: 1, note: "A port no longer exposed, or an expose that could not be opened: one DELETE of its route by id (its sign-in codes cascade), and only while it is not revoked when a caller asked. Deleted already, it matches nothing." },
   { at: 'managed-runners/sandbox-preview.ts#settle', class: 'MANY_ROWS', statements: 1, note: "The sweep, once a minute: one DELETE of the routes of this deployment's sandboxes that keep nothing (PURGED, CANCELLED, or FAILED before they ran). Such a sandbox never leaves that state, and a purge deletes its routes itself, so it finds a row only after a cancel or a failed create; run twice, it deletes nothing more." },
   // Hosted service write-only secret store (migration 2445, docs/cloud-services-design.md §3.4).
-  { at: 'managed-runners/service-secret-store.ts#putSecret', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Upsert one write-only hosted service secret by (service_id, name): reads existing id to bind AAD (id, serviceId, ownerId), then inserts or updates `value_enc` for that single row (managed_service and user FOR KEY SHARE via FKs). Concurrent inserts of the same name meet on `managed_service_secret_name_key` (P2002); caller retries safely." },
+  { at: 'managed-runners/service-secret-store.ts#putSecret', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Upsert one write-only hosted service secret by (service_id, name): reads existing id to bind AAD (id, serviceId, ownerId), then inserts or updates `value_enc` for that single row (managed_service and account FOR KEY SHARE via FKs). Concurrent inserts of the same name meet on `managed_service_secret_name_key` (P2002); caller retries safely." },
   { at: 'managed-runners/service-secret-store.ts#deleteSecret', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Delete one hosted service secret by (service_id, owner_id, name). Already absent matches nothing and returns `{ deleted: false }`." },
   // Android sandbox writes introduced with migration 2227.
   { at: 'managed-runners/sandbox-exec-records.ts#attachAdb', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Android ADB relay attach/resume (migration 2227): runs inside inSandboxAccount's retried transaction (pg_advisory_xact_lock 4002020 on accountId first; scanned as AUTOCOMMIT because the closure sits directly in attachAdb). After checking the sandbox and attachment cap, issues one UPDATE of managed_sandbox_exec by (sandbox_id, command_id) incrementing mount_holder or one INSERT of managed_sandbox_exec (FKs take managed_sandbox and session FOR KEY SHARE), then one UPDATE of managed_sandbox.last_exec_at by id. No trigger on either table." },
