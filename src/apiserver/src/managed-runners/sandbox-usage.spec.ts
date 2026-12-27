@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { isTimeZone, sandboxMonthUsageByAccount, sandboxUsage } from './sandbox-usage';
+import { isTimeZone, sandboxMonthUsageByAccount, sandboxUsage, sandboxUsageByKind } from './sandbox-usage';
 
 const run = (sandboxId: string, cpu: number, startedAt: string, endedAt: string | null) => ({
   sandboxId,
@@ -107,6 +107,50 @@ test('a day the clocks change in is as long as it was: 23 hours in spring, 25 in
   );
   assert.deepEqual(usage.days, [{ day: '2026-11-01', coreHours: 25, sandboxes: 1 }]);
   assert.deepEqual(usage.months.find((month) => month.month === '2026-03')?.days, [{ day: '2026-03-08', coreHours: 23, sandboxes: 1 }]);
+});
+
+test('by type: every type has its own months and days, and they add up to the account', () => {
+  const of = (kind: 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS', r: ReturnType<typeof run>) => ({ ...r, kind });
+  const runs = [
+    // Across the month's end in Shanghai (16:00Z), and across a midnight there.
+    of('LINUX', run('a', 2000, '2026-11-30T15:00:00.000Z', '2026-11-30T17:00:00.000Z')),
+    of('MACOS', run('b', 4000, '2026-12-02T15:30:00.000Z', '2026-12-02T16:30:00.000Z')),
+    of('LINUX', run('c', 500, '2026-12-02T10:00:00.000Z', '2026-12-02T12:00:00.000Z')),
+    of('WINDOWS', run('d', 4000, '2026-11-10T00:00:00.000Z', '2026-11-10T01:00:00.000Z')),
+    of('MACOS', run('e', 4000, '2026-12-04T03:00:00.000Z', null)),
+  ];
+  const now = new Date('2026-12-04T04:30:00.000Z');
+  const byKind = sandboxUsageByKind(runs, now, 'Asia/Shanghai');
+  assert.deepEqual(byKind, {
+    LINUX: [
+      { month: '2026-12', coreHours: 3, days: [{ day: '2026-12-01', coreHours: 2, sandboxes: 1 }, { day: '2026-12-02', coreHours: 1, sandboxes: 1 }] },
+      { month: '2026-11', coreHours: 2, days: [{ day: '2026-11-30', coreHours: 2, sandboxes: 1 }] },
+    ],
+    // A type with no usage still has the current month, at zero.
+    ANDROID: [{ month: '2026-12', coreHours: 0, days: [] }],
+    WINDOWS: [
+      { month: '2026-12', coreHours: 0, days: [] },
+      { month: '2026-11', coreHours: 4, days: [{ day: '2026-11-10', coreHours: 4, sandboxes: 1 }] },
+    ],
+    MACOS: [{
+      month: '2026-12',
+      coreHours: 10,
+      days: [{ day: '2026-12-02', coreHours: 2, sandboxes: 1 }, { day: '2026-12-03', coreHours: 2, sandboxes: 1 }, { day: '2026-12-04', coreHours: 6, sandboxes: 1 }],
+    }],
+  });
+
+  const account = sandboxUsage(runs, now, 'Asia/Shanghai');
+  const months = Object.values(byKind).flat();
+  for (const { month, coreHours, days } of account.months) {
+    assert.equal(months.filter((m) => m.month === month).reduce((sum, m) => sum + m.coreHours, 0), coreHours, month);
+    for (const { day, coreHours: used } of days) {
+      assert.equal(months.flatMap((m) => m.days).filter((d) => d.day === day).reduce((sum, d) => sum + d.coreHours, 0), used, day);
+    }
+  }
+
+  // A hosted service is in the account's figure and in no type.
+  const service = { serviceId: 's', cpu: 1000, startedAt: new Date('2026-12-04T01:30:00.000Z'), endedAt: null };
+  assert.equal(sandboxUsage(runs, now, 'Asia/Shanghai', [service]).months[0].coreHours, account.months[0].coreHours + 3);
 });
 
 test('isTimeZone knows IANA zones and nothing else', () => {

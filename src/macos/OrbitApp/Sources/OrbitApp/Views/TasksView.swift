@@ -1322,6 +1322,7 @@ private struct TaskDetailContent: View {
     /// the comment box writes to (nil: the run while one is going).
     @State private var editingEnvelope = false
     @State private var planOpen = false
+    @State private var showingEvidence = false
     @State private var importingInputInSheet = false
     @State private var composeTo: ComposeTarget?
     @Namespace private var inputPreviewNS
@@ -1479,6 +1480,9 @@ private struct TaskDetailContent: View {
             TaskRouteWhySheet(why: why)
         }
         .sheet(isPresented: $editingEnvelope) { envelopeSheet }
+        .sheet(isPresented: $showingEvidence) {
+            if let latest = tasks.evidence.last { TaskEvidenceDetails(taskID: taskID, row: latest) }
+        }
         .taskInputImagePreview($inputPreviewTarget, inputs: inputPreviewItems, ns: inputPreviewNS,
                                store: model.consoleRegistry?.attachments)
         .fileImporter(isPresented: $importingInput, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -2343,51 +2347,20 @@ private struct TaskDetailContent: View {
     private func evidenceSection(_ task: TaskItem, _ row: TaskEvidenceRevision) -> some View {
         let outcome = TaskDetailLogic.evidenceOutcome(row, l10n: l10n)
         let tint: Color = outcome.accepted == true ? .green : outcome.accepted == false ? .orange : .secondary
-        let checks = row.evidence?.checks ?? []
-        let gaps = row.evidence?.gaps ?? []
+        let decided = TaskDetailLogic.evidenceDecidedLine(row, when: { $0.flatMap { RelativeTime.format($0) }.map(l10n.agoWords) ?? "" }, l10n: l10n)
         return Section {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(outcome.label)
-                        .font(.orbitMeta.weight(.semibold))
-                        .foregroundStyle(tint)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(tint.opacity(0.15), in: Capsule())
-                    Text(TaskDetailLogic.evidenceMeta(row, when: { $0.flatMap { RelativeTime.format($0) }.map(l10n.agoWords) ?? "" }, l10n: l10n))
-                        .font(.orbitLabel)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                if let claim = row.evidence?.claim?.trimmingCharacters(in: .whitespacesAndNewlines), !claim.isEmpty {
-                    Text(claim)
-                        .font(.orbitSubtext)
-                        .lineLimit(5)
-                        .padding(.leading, 9)
-                        .overlay(alignment: .leading) {
-                            Rectangle().fill(tint.opacity(0.4)).frame(width: 3)
-                        }
-                }
-                ForEach(Array(checks.enumerated()), id: \.offset) { _, check in
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Text(check.succeeded == false ? "✕" : check.succeeded == true ? "✓" : "•")
-                            .font(.orbitSubtext.weight(.bold))
-                            .foregroundStyle(check.succeeded == false ? Color.red : Color.green)
-                            .frame(width: 14)
-                        Text(TaskDetailLogic.evidenceCheckText(check, l10n: l10n))
-                            .font(check.kind == "TOOL_CALL" ? .orbitMono : .orbitSubtext)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                    }
-                }
-                if !gaps.isEmpty {
-                    Text(l10n.taskDetail.notCovered(gaps.joined(separator: "; ")))
-                        .font(.orbitLabel)
-                        .foregroundStyle(.orange)
-                }
+                (Text((outcome.accepted == true ? "✓ " : "") + outcome.label).fontWeight(.semibold).foregroundStyle(tint) + Text(" " + decided))
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
                 if row.decision?.decision == "SEND_BACK", let note = row.decision?.note, !note.isEmpty {
-                    Text(note).font(.orbitLabel).foregroundStyle(.orange)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l10n.taskDetail.evidenceNoteTitle).font(.orbitLabel.weight(.semibold))
+                        Text(note).font(.orbitSubtext).lineLimit(4)
+                    }
+                    Divider()
                 }
+                TaskEvidenceBody(row: row) { showingEvidence = true }.id("\(task.id)#\(row.revision)")
             }
             .padding(.vertical, 2)
         } header: {
@@ -3855,13 +3828,8 @@ extension TaskDetailContent {
         case .needsYou:
             cardTinted(.orange) {
                 Text(cardWords.reviewTheEvidence).font(.orbitSubtext.weight(.semibold))
-                let evidence = tasks.evidence.last?.evidence
-                if let claim = evidence?.claim?.trimmingCharacters(in: .whitespacesAndNewlines), !claim.isEmpty {
-                    Text(claim).font(.orbitSubtext).fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(Array((evidence?.checks ?? []).enumerated()), id: \.offset) { _, check in
-                    cardCheckLine(check.succeeded == false ? "✕" : "✓", passed: check.succeeded != false,
-                                  Text(TaskDetailLogic.evidenceCheckText(check, l10n: l10n)))
+                if let latest = tasks.evidence.last {
+                    TaskEvidenceBody(row: latest) { showingEvidence = true }.id("\(task.id)#\(latest.revision)")
                 }
                 if let answerer = answersElsewhere(task) { AnswersToStrip(answerer: answerer) }
                 HStack(spacing: 10) {

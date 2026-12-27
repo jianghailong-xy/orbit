@@ -6220,6 +6220,8 @@ export interface AccountSandboxPage {
   nextCursor: string | null;
   /** Total sandboxes the account has had on this deployment (all states). */
   total: number;
+  /** The type a read with `?kind=` was narrowed to; absent without one, and from an older apiserver, which ignores it. */
+  kind?: SandboxKind;
 }
 
 /** What a line of a sandbox's history says happened (§9). */
@@ -6281,8 +6283,18 @@ export interface SandboxUsageView {
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
   /** The types of sandbox this server has turned on; absent from an older apiserver and from the administrator's read. */
-  kinds?: Array<'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS'>;
+  kinds?: SandboxKind[];
+  /**
+   * The months again, told apart by the sandboxes' type, every type listed; absent from an older apiserver, whose
+   * account page cannot be narrowed to a type either, and from the administrator's read.
+   */
+  byKind?: Record<SandboxKind, SandboxKindMonth[]>;
 }
+
+export type SandboxKind = 'LINUX' | 'ANDROID' | 'WINDOWS' | 'MACOS';
+
+/** One type of sandbox's core-hours in a month, and that month's days with any. The current month is always there, first. */
+export type SandboxKindMonth = { month: string; coreHours: number; days: SandboxDayUsage[] };
 
 /**
  * Admin → Users' Sandbox column (`GET /admin/sandboxes/usage`): each account's core-hours in the current UTC month

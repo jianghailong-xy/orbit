@@ -96,8 +96,8 @@ class TaskCopyParityTest {
     /** The sentences built from parts read whole in either language. */
     @Test fun sentencesInEitherLanguage() {
         val zh = OrbitL10n(UiLanguage.ZH_HANS)
-        assertEquals("Not covered: tests", TaskDetailCopy.notCovered("tests"))
-        assertEquals(zh.t(Projects.taskNotCovered, mapOf("gaps" to "tests")), TaskDetailWords(zh).notCovered("tests"))
+        assertEquals("Not proven", TaskDetailCopy.notProven)
+        assertEquals(zh.t(Projects.taskNotProven), TaskDetailWords(zh).notProven)
         assertEquals("Held · Cursor can't run", TaskAccountHold.lineText(buildJsonObject { put("reason", "Cursor can't run") }))
         assertEquals(zh.t(Projects.taskHoldLine, mapOf("reason" to "x")), TaskAccountHold.lineText(buildJsonObject { put("reason", "x") }, l10n = zh))
         val either = buildJsonObject { put("kind", "ANY_OF"); putJsonArray("operands") { add(TaskFollow.conditions[0]); add(TaskFollow.conditions[3]) } }

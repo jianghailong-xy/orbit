@@ -7,6 +7,8 @@
  * (docs/mocks/sandboxes-page-rethink board 03). Days and months are the reader's own: the calendar of the IANA time
  * zone the client sends (`?tz=`), UTC's when it sends none.
  */
+import { ManagedSandboxKind } from '@prisma/client';
+
 import { instantOfLocal, offsetAt } from '../schedules/schedule-time';
 
 /** One run as its row has it: the millicores it asked for and its interval. */
@@ -139,6 +141,24 @@ export function sandboxUsage(
     ...shares(bySandbox),
     days: listedDays(byMonthDays.get(currentMonth)),
   };
+}
+
+/** One type of sandbox's core-hours in a month, with that month's days. */
+export type SandboxKindMonth = Pick<SandboxUsage['months'][number], 'month' | 'coreHours' | 'days'>;
+
+export type SandboxUsageByKind = Record<ManagedSandboxKind, SandboxKindMonth[]>;
+
+/**
+ * The same core-hours told apart by the sandboxes' type, for the filter of Settings → Sandboxes (docs/sandbox-design.md
+ * S39): every type, on here or not, its months as `sandboxUsage` lists them. The types add up to what the account's
+ * sandboxes used. A hosted service is no sandbox and has no type: its core-hours are in the account's figure alone.
+ */
+export function sandboxUsageByKind(
+  runs: readonly (SandboxRunInterval & { kind: ManagedSandboxKind })[], now: Date, timeZone = 'UTC',
+): SandboxUsageByKind {
+  const monthsOf = (kind: ManagedSandboxKind) =>
+    sandboxUsage(runs.filter((run) => run.kind === kind), now, timeZone).months.map(({ month, coreHours, days }) => ({ month, coreHours, days }));
+  return Object.fromEntries(Object.values(ManagedSandboxKind).map((kind) => [kind, monthsOf(kind)])) as SandboxUsageByKind;
 }
 
 /** One account's core-hours in the current UTC month. */

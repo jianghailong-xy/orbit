@@ -47,7 +47,7 @@ import {
   type SandboxView,
 } from './sandbox-control';
 import type { SandboxPreviewView } from './sandbox-preview';
-import { isTimeZone, type SandboxUsage } from './sandbox-usage';
+import { isTimeZone, type SandboxUsage, type SandboxUsageByKind } from './sandbox-usage';
 import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 
 /**
@@ -207,10 +207,11 @@ export class RunnerSandboxController {
  * Settings → Sandboxes reads three more (docs/sandbox-design.md §9):
  *
  *   GET /sandboxes/account       every sandbox the account has had, a deleted one included, with its session's title
- *   GET /sandboxes/account/page  cursor-paginated account sandboxes (or `?scope=active` / `?month=YYYY-MM`) with total core-hours
+ *   GET /sandboxes/account/page  cursor-paginated account sandboxes (or `?scope=active` / `?month=YYYY-MM`) with total core-hours;
+ *                                `?kind=` one type's alone, in the rows, their paging and the total
  *   GET /sandboxes/usage         the account's core-hours per month, per day and per sandbox; `?tz=` the reader's IANA
  *                                time zone, whose days and months these are (UTC without it); and `kinds`, the types of
- *                                sandbox this server has turned on
+ *                                sandbox this server has turned on, and `byKind`, each type's own months and days
  *   GET /sandboxes/:id/history   one sandbox's history, oldest first
  */
 @UseGuards(SandboxesAvailableGuard, JwtAuthGuard)
@@ -251,16 +252,17 @@ export class OwnerSandboxController {
     @Query('limit') limit?: string,
     @Query('scope') scope?: string,
     @Query('month') month?: string,
+    @Query('kind') kind?: string,
   ): Promise<AccountSandboxPage> {
-    return this.control.accountPage(this.sandboxCaller(user), viewerOf(user), { cursor, limit, scope, month });
+    return this.control.accountPage(this.sandboxCaller(user), viewerOf(user), { cursor, limit, scope, month, kind });
   }
 
   /** The team's allowance, which its members share, so all of it: core-hours by sandbox id, and no word of what each is for. */
   @Get('usage')
   @Reads('ownerId')
-  async usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string): Promise<SandboxUsage & { kinds: ManagedSandboxKind[] }> {
+  async usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string): Promise<SandboxUsage & { kinds: ManagedSandboxKind[]; byKind: SandboxUsageByKind }> {
     if (tz !== undefined && tz !== '' && !isTimeZone(tz)) throw new BadRequestException('invalid tz');
-    return { ...(await this.control.usage(this.sandboxCaller(user), new Date(), tz || 'UTC')), kinds: this.control.kinds(user.ownerId) };
+    return this.control.ownerUsage(this.sandboxCaller(user), new Date(), tz || 'UTC');
   }
 
   @Get(':id/history')
@@ -285,6 +287,7 @@ export class OwnerSandboxController {
 
   @Post(':id/expose')
   @HttpCode(200)
+  @Reads('ownerId')
   expose(@CurrentUser() user: AuthUser, @Req() req: Request, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxExposeDto): Promise<{ preview: SandboxPreviewView }> {
     const ownerDirectPublic = dto.visibility === 'public';
     if (ownerDirectPublic && (user.credential?.kind !== 'LOGIN' || actingSession(req.headers) !== null)) {
@@ -298,6 +301,7 @@ export class OwnerSandboxController {
 
   @Post(':id/unexpose')
   @HttpCode(200)
+  @Reads('ownerId')
   unexpose(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxUnexposeDto): Promise<{ sandboxId: string; port: number; unexposed: true }> {
     return this.control.unexpose(this.sandboxCaller(user), id, dto);
   }

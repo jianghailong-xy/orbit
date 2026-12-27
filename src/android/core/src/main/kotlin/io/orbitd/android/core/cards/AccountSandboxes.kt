@@ -121,7 +121,20 @@ data class SandboxUsage(
     val days: List<SandboxDayUsage>? = null,
     /** The types of sandbox this server has turned on (`LINUX`, `WINDOWS`, `ANDROID`, `MACOS`); empty from an older apiserver. */
     val kinds: List<String> = emptyList(),
-)
+    /** Each type's own months and days (docs/sandbox-design.md S39); null from an older apiserver, whose account page
+     *  cannot be narrowed to a type either. */
+    val byKind: Map<String, List<SandboxMonthUsage>>? = null,
+) {
+    /** The types this build can name, in the order the server gave them. */
+    val types: List<SandboxOs> get() = kinds.mapNotNull { SandboxOs.of(it) }
+
+    /** The same usage, of one type alone; null when the server does not tell it apart. It carries no sandbox's share. */
+    fun narrowed(os: SandboxOs): SandboxUsage? =
+        byKind?.get(os.name)?.let { SandboxUsage(asOf = asOf, months = it, kinds = kinds) }
+}
+
+/** One page of the account's sandboxes (`GET /api/sandboxes/account/page`), and how many there are in all. */
+data class AccountSandboxPage(val items: List<AccountSandbox>, val nextCursor: String?, val total: Int)
 
 /** A type of sandbox, and what it is for in a few words (web `SANDBOX_OS`, docs/mocks/sandbox-os-label), as catalog keys. */
 enum class SandboxOs(val titleKey: String, val useKey: String) {
@@ -135,6 +148,17 @@ enum class SandboxOs(val titleKey: String, val useKey: String) {
 
     /** What it is for ("Any container image"). */
     fun use(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = l10n.t(useKey)
+
+    /** Whether a row is of this type. A payload from before kinds is Linux. */
+    fun matches(row: AccountSandbox): Boolean = of(row.kind) == this
+
+    /** "All macOS sandboxes", "No Android sandbox is running or starting.", "No Android sandbox yet.": the lists' words
+     *  while the page is narrowed to this type (web `SandboxesPage.tsx`). */
+    fun allLabel(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = l10n.t(Settings.sandboxesTypeAll, mapOf("type" to title(l10n)))
+    fun emptyRunning(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        l10n.t(Settings.sandboxesTypeEmptyRunning, mapOf("type" to title(l10n)))
+    fun emptyHistory(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+        l10n.t(Settings.sandboxesTypeEmptyHistory, mapOf("type" to title(l10n)))
 
     companion object {
         /** A payload from before kinds is Linux; null for a kind this build does not know. */
@@ -689,6 +713,14 @@ object AccountSandboxes {
     fun decodeSandboxes(element: JsonElement): List<AccountSandbox> =
         (element as? JsonArray)?.filterIsInstance<JsonObject>()?.map(::decodeSandbox).orEmpty()
 
+    /** One type's page. An older apiserver ignores `kind` and answers with every sandbox, so an answer that does not name
+     *  the type back is refused rather than shown as that type's. */
+    fun decodeTypePage(element: JsonElement, os: SandboxOs): AccountSandboxPage {
+        val obj = element as? JsonObject
+        check(obj?.str("kind") == os.name) { "This server cannot list one type of sandbox." }
+        return AccountSandboxPage(decodeSandboxes(obj!!["items"] ?: JsonArray(emptyList())), obj.str("nextCursor"), obj.int("total") ?: 0)
+    }
+
     fun decodeEvent(row: JsonObject): SandboxEvent = SandboxEvent(
         id = row.str("id").orEmpty(),
         kind = row.str("kind").orEmpty(),
@@ -719,9 +751,8 @@ object AccountSandboxes {
             )
         }
 
-    fun decodeUsage(element: JsonElement): SandboxUsage {
-        val obj = element as? JsonObject ?: return SandboxUsage(asOf = "")
-        val months = (obj["months"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map { m ->
+    private fun decodeMonths(element: JsonElement?): List<SandboxMonthUsage> =
+        (element as? JsonArray)?.filterIsInstance<JsonObject>()?.map { m ->
             SandboxMonthUsage(
                 month = m.str("month").orEmpty(),
                 coreHours = m.dbl("coreHours") ?: 0.0,
@@ -729,10 +760,15 @@ object AccountSandboxes {
                 days = decodeDays(m["days"]),
             )
         }.orEmpty()
+
+    fun decodeUsage(element: JsonElement): SandboxUsage {
+        val obj = element as? JsonObject ?: return SandboxUsage(asOf = "")
+        val months = decodeMonths(obj["months"])
         val sandboxes = (obj["sandboxes"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map(::decodeShare).orEmpty()
         val days = decodeDays(obj["days"])
         return SandboxUsage(asOf = obj.str("asOf").orEmpty(), months = months, sandboxes = sandboxes, days = days,
-            kinds = (obj["kinds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty())
+            kinds = (obj["kinds"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+            byKind = (obj["byKind"] as? JsonObject)?.mapValues { decodeMonths(it.value) })
     }
 
     // MARK: - Helpers & lookup tables

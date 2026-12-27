@@ -46,10 +46,10 @@ function refuseActingSession(headers: Headers): void {
 
 type RequestWithHeaders = { headers?: Record<string, unknown> };
 
-function explicitRequestLocale(req: RequestWithHeaders): UiLanguage | undefined {
-  const raw = req?.headers?.['x-orbit-locale'];
-  if (typeof raw === 'string' && raw.trim().length > 0) return resolveRequestLocale(req);
-  if (Array.isArray(raw) && raw.some((v) => typeof v === 'string' && v.trim().length > 0)) return resolveRequestLocale(req);
+function explicitRequestLocale(headers: Record<string, unknown> | undefined): UiLanguage | undefined {
+  const raw = headers?.['x-orbit-locale'];
+  if (typeof raw === 'string' && raw.trim().length > 0) return resolveRequestLocale({ headers });
+  if (Array.isArray(raw) && raw.some((v) => typeof v === 'string' && v.trim().length > 0)) return resolveRequestLocale({ headers });
   return undefined;
 }
 
@@ -69,21 +69,21 @@ export class HelpAskController {
   // Typed, and carrying no id: HelpAsk reads it by hand all the same, as a client may send anything.
   @Reads('actorId', 'ownerId')
   create(@CurrentUser() user: AuthUser, @Body() body: HelpAskCreateBody, @Req() request: { headers: Headers }): Promise<{ id: string }> {
-    return this.ask.create(user.actorId, body, viewerOf(user), mayGetCards(user.credential, request.headers), explicitRequestLocale(request));
+    return this.ask.create(user.actorId, body, viewerOf(user), mayGetCards(user.credential, request.headers), explicitRequestLocale(request?.headers));
   }
 
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get('conversations')
   @Reads('actorId')
   list(@CurrentUser() user: AuthUser, @Req() req: RequestWithHeaders): Promise<HelpAskList> {
-    return this.ask.list(user.actorId, explicitRequestLocale(req));
+    return this.ask.list(user.actorId, explicitRequestLocale(req?.headers));
   }
 
   @PatScope('sessions:read', { workspaceConfinable: false })
   @Get(':id')
   @Reads('actorId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Req() req: RequestWithHeaders): Promise<HelpAskConversation> {
-    return this.ask.get(user.actorId, id, explicitRequestLocale(req));
+    return this.ask.get(user.actorId, id, explicitRequestLocale(req?.headers));
   }
 
   /** A follow-up question in the same Ask. */
@@ -96,7 +96,7 @@ export class HelpAskController {
     @Body() body: HelpAskFollowUpBody,
     @Req() request: { headers: Headers },
   ): Promise<HelpAskConversation> {
-    return this.ask.followUp(user.actorId, id, body, viewerOf(user), mayGetCards(user.credential, request.headers), explicitRequestLocale(request));
+    return this.ask.followUp(user.actorId, id, body, viewerOf(user), mayGetCards(user.credential, request.headers), explicitRequestLocale(request?.headers));
   }
 
   // ── Machine checks (docs/guide-in-ask-design.md §4.4, board 02 ②) ───────────────────────────────────────────────
@@ -131,7 +131,7 @@ export class HelpAskController {
     @Req() request: { headers: Headers },
   ): Promise<HelpAskConversation> {
     refuseActingSession(request.headers);
-    return this.ask.sendCheck(user.actorId, id, checkId, viewerOf(user), explicitRequestLocale(request));
+    return this.ask.sendCheck(user.actorId, id, checkId, viewerOf(user), explicitRequestLocale(request?.headers));
   }
 
   /** Discard: what the machine collected is deleted, unsent. */
@@ -171,7 +171,7 @@ export class HelpAskController {
   ): Promise<HelpAskConversation> {
     refuseActingSession(request.headers);
     await this.actions.approve(user.actorId, id, actionId, ownerRequestClient(request.headers['x-orbit-client']), viewerOf(user));
-    return this.ask.get(user.actorId, id, explicitRequestLocale(request));
+    return this.ask.get(user.actorId, id, explicitRequestLocale(request?.headers));
   }
 
   /** Dismiss: the card is declined and nothing is carried out. The guide does not propose it again in this Ask. */
@@ -188,7 +188,7 @@ export class HelpAskController {
   ): Promise<HelpAskConversation> {
     refuseActingSession(request.headers);
     await this.actions.dismiss(user.actorId, id, actionId, ownerRequestClient(request.headers['x-orbit-client']));
-    return this.ask.get(user.actorId, id, explicitRequestLocale(request));
+    return this.ask.get(user.actorId, id, explicitRequestLocale(request?.headers));
   }
 
   /** Still stuck (board 02 ② right frame): who Ask your admin sends to, and what a GitHub report carries. */

@@ -51,37 +51,55 @@ func sandboxMachineLead(kind: String?, detail: String?, strong: Color, alone: Bo
     return name + Text(verbatim: rest)
 }
 
-/// The types of sandbox on offer, one tile each: information, not buttons.
+/// The types of sandbox on offer, one tile each: a button that narrows the page to its type (docs/mocks/sandbox-type-filter),
+/// or information alone (`select` nil) from a server that cannot tell the types apart.
 struct SandboxTypeTiles: View {
     let types: [SandboxOS]
     let card: Color
     let border: Color
+    /// What each is for, under its name; a phone's four tiles have no room for it.
+    var showsUse = true
+    var selected: SandboxOS? = nil
+    var select: ((SandboxOS) -> Void)? = nil
     @Environment(\.l10n) private var l10n
 
-    /// The kinds this build can name, in the order the server gave them.
-    static func types(_ usage: SandboxUsage?) -> [SandboxOS] {
-        (usage?.kinds ?? []).compactMap(SandboxOS.init(rawValue:))
-    }
+    private static let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
     var body: some View {
         HStack(spacing: 8) {
             ForEach(types, id: \.self) { os in
-                VStack(spacing: 2) {
-                    SandboxOSIcon(kind: os.rawValue, size: 28)
-                        .foregroundStyle(Color.accentColor)
-                        .padding(.bottom, 5)
-                    Text(os.title(l10n)).font(.orbitSubtext.weight(.semibold)).foregroundStyle(Color.primary)
-                    Text(os.use(l10n)).font(.orbitMeta).foregroundStyle(Color.secondary)
-                        .multilineTextAlignment(.center)
+                if let select {
+                    Button { select(os) } label: { tile(os).contentShape(Self.shape) }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(os == selected ? .isSelected : [])
+                        .accessibilityIdentifier("sandboxes.type.\(os.rawValue)")
+                } else {
+                    tile(os).accessibilityElement(children: .combine)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 14)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(border, lineWidth: 1))
-                .accessibilityElement(children: .combine)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func tile(_ os: SandboxOS) -> some View {
+        let on = os == selected
+        return VStack(spacing: 2) {
+            SandboxOSIcon(kind: os.rawValue, size: 28)
+                .foregroundStyle(Color.accentColor)
+                .padding(.bottom, 5)
+            Text(os.title(l10n)).font(.orbitSubtext.weight(.semibold)).foregroundStyle(Color.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            if showsUse {
+                Text(os.use(l10n)).font(.orbitMeta).foregroundStyle(Color.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(on ? Color.accentColor.opacity(0.12) : .clear, in: Self.shape)
+        .background(card, in: Self.shape)
+        .overlay(Self.shape.strokeBorder(on ? Color.accentColor : border, lineWidth: on ? 2 : 1))
     }
 }

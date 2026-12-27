@@ -202,6 +202,32 @@ class TaskDetailShotsTest {
         shot("05-runs-with-sheet")
     }
 
+    /** The card leads with the outcome and what is not proven (docs/mocks/task-evidence-card); the runs are in Details. */
+    @Test fun theEvidenceCardLeadsWithTheOutcomeAndDetailsHoldTheRest() {
+        val runs = (1..19).joinToString(",") { """{"kind":"TOOL_CALL","ref":"bgj_$it"}""" }
+        val labels = (1..19).joinToString(",") { """{"kind":"TOOL_CALL","ref":"bgj_$it","resolved":true,"label":"Bash · bash kit/run-$it.sh"}""" }
+        page(done(), """[{"revision":"3","submittedAt":"${ago(5)}","evidence":{
+            "claim":"A screenshot taken right after a macOS sandbox is created now shows the whole desktop.\n\nCause: the display is unplugged for about 6 ms.",
+            "gaps":["One screenshot failed with no known cause. It has not happened again.","Acting in the first 13 seconds without a screenshot can still hit the redraw.",
+              "The full runner-go and apiserver test suites were not run.","Free space fell to 14.4 GiB for a minute."],
+            "checks":[$runs,{"kind":"COMMIT","ref":"cffa5f8fd310"}]},"citations":[$labels,{"kind":"COMMIT","ref":"cffa5f8fd310","resolved":true,"label":null}],
+            "decision":{"decision":"CONFIRM","note":"All 20 pictures are whole.","decidedAt":"${ago(1)}","decidedByType":"AGENT"}}]""")
+        compose.onNodeWithTag("task-detail").performScrollToNode(hasTestTag("task-evidence"))
+        compose.onNodeWithTag("task-evidence-summary").assertTextEquals("A screenshot taken right after a macOS sandbox is created now shows the whole desktop.")
+        compose.onAllNodesWithText("Bash · bash kit/run-1.sh").assertCountEquals(0)
+        compose.onAllNodesWithText("Free space fell to 14.4 GiB for a minute.").assertCountEquals(0)
+        compose.onNodeWithText("19 cited runs · cffa5f8fd").assertExists()
+        shot("20-evidence-card")
+        compose.onNodeWithText("Show all 4").performScrollTo().performClick()
+        compose.onNodeWithText("Free space fell to 14.4 GiB for a minute.").assertExists()
+        compose.onNodeWithTag("task-evidence-details").performScrollTo().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("task-evidence-page").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("All 20 pictures are whole.").assertExists()
+        shot("21-evidence-details")
+        compose.onNodeWithTag("task-evidence-page").performScrollToNode(hasText("Bash · bash kit/run-1.sh"))
+        shot("22-evidence-details-runs")
+    }
+
     private fun sampleInputPng(): ByteArray {
         val bmp = Bitmap.createBitmap(840, 520, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
