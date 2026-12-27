@@ -276,7 +276,8 @@ Claude 的额度或登录失败先在下一个未尝试且合格的账号上重�
 |---|---|
 | 一轮结束（有后台 SubAgent 在跑） | 继续跑；会话显示 `Running Agent`（`runningSubagentCount` 已经把它算进去） |
 | 空闲停放（park） | **等后台 SubAgent 结束才停放**，否则停放时的检查点提交会把子 Agent 写了一半的文件提交进去（`worktree.go` 的 `Orbit-Park-Checkpoint`） |
-| 用户停止 / 会话结束 | 先停掉所有 SubAgent（宽限 10 s），再走 `finalizeWorktree` |
+| 用户按 Stop（会话继续） | 停掉所有 SubAgent 和 workflow（宽限 10 s），本机和远程都停；记 `STOPPED`，不唤醒父会话。普通 interrupt（MCP、CLI）不停它们 |
+| 会话结束 | 先停掉所有 SubAgent（宽限 10 s），再走 `finalizeWorktree` |
 | runner 重启 / 升级 | 和 `bg_run` 一样：子进程随之结束，`subagent_run` 记 `INTERRUPTED`，父会话被唤醒并收到原因 |
 | 手动 Commit 按钮 | 今天在 `runningSubagents` 非空时已经拒绝（`sessions.service.ts` `commitWorktree`），沿用 |
 

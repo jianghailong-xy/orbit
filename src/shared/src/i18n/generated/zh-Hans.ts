@@ -8536,6 +8536,7 @@ export const messages: Messages = {
   "projects.machineSetupFullPath": [["text","请输入现有文件夹的完整路径。"]],
   "projects.machineSetupRunOn": [["text","运行于"]],
   "projects.machineSetupAddMore": [["text","随时可以在工作区设置中添加更多机器。"]],
+  "projects.machineSetupChooseMachine": [["text","选择机器"]],
   "projects.codexResetCountUnavailable": [["text","重置额度 · 数量不可用"]],
   "projects.codexResetCount": [["plural","count",{"one":[["arg","count"],["text"," 个重置额度"]],"other":[["arg","count"],["text"," 个重置额度"]]}]],
   "projects.codexResetChecking": [["text","正在检查重置请求…"]],

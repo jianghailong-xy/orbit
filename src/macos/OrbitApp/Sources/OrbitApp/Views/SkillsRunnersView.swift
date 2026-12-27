@@ -837,6 +837,9 @@ struct RunnerDetailContent: View {
         // A26: the grouped Form's card is centred in its column; the rows take the Settings pages' web column, so the
         // card's edges land on the web's (305–1067 at 1100, 521–1351 at 1600).
         .environment(\.machineFormMinWidth, machineColumnMinWidth)
+        // Measured on a frame that takes the panel's width whatever the rows ask for: the rows' minimum comes from this
+        // number, so measuring the form itself left it stuck wide after a large step down.
+        .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { formWidth = $0 }
         #endif
         .navigationTitle(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID, l10n: l10n))
@@ -886,10 +889,11 @@ struct RunnerDetailContent: View {
     // MARK: sections, in the page's order
 
     /// The minimum width each grouped row takes so the form's card is the web's settings-column card (831 pt at a
-    /// 1600-wide window, 763 at 1100; the grouped style draws 20 pt wider than a row's minimum).
+    /// 1600-wide window, 763 at 1100; the grouped style draws 20 pt wider than a row's minimum). It follows the form
+    /// down to the narrowest window, so the card never runs past the panel.
     private var machineColumnMinWidth: CGFloat {
         #if os(macOS)
-        formWidth >= 870 ? 811 : 743
+        max(0, min(formWidth, SettingsMacColumn.width) - 69)
         #else
         0
         #endif
@@ -1363,7 +1367,7 @@ struct RunnerDetailContent: View {
                     .foregroundStyle(Color.secondary)
                 Button(MachineSetupCopy.startASession(l10n)) { startSession() }
             }
-            ForEach(workspaces) { workspace in
+            ForEach(RunnerPageFormat.listedWorkspaces(workspaces, counts: runners.sessionCounts)) { workspace in
                 Button { openWorkspace(workspace.id) } label: {
                     RunnerWorkspaceRow(workspace: workspace,
                                        runnerID: runner.id,
@@ -1514,27 +1518,34 @@ struct RunnerDetailContent: View {
                 .contentShape(Rectangle())
             }
             .runnerRowButtonStyle()
-            aboutRow(RunnerPageCopy.aboutHostname(l10n), runner.hostname)
-            aboutRow(RunnerPageCopy.aboutVersion(l10n),
-                     RunnerPageFormat.versionValue(runner, latest: runners.latestVersion, managed: managedRow != nil, l10n: l10n))
             // A managed runner never installs a release into itself: Orbit replaces its image.
-            aboutRow(RunnerPageCopy.aboutLastUpdate(l10n), managedRow == nil ? RunnerPageFormat.lastUpdate(runner, l10n: l10n) : nil)
+            let lastUpdate = managedRow == nil ? RunnerPageFormat.lastUpdate(runner, l10n: l10n) : nil
+            #if os(macOS)
+            aboutRow(RunnerPageCopy.aboutVersion(l10n),
+                     RunnerPageFormat.versionValue(runner, latest: runners.latestVersion, managed: managedRow != nil, l10n: l10n),
+                     details: [lastUpdate])
+            #else
+            // The release that waits takes a line of its own: beside the version it wraps on a phone.
+            let version = RunnerPageFormat.versionParts(runner, latest: runners.latestVersion, managed: managedRow != nil, l10n: l10n)
+            aboutRow(RunnerPageCopy.aboutVersion(l10n), version?.version, details: [lastUpdate, version?.waiting])
+            #endif
             // Only while a release is waiting: a check with nothing newer to install is not offered, nor one for a beta
             // the account's Beta updates holds back.
             if RunnerPageFormat.isBehindLatest(runner, latest: runners.latestVersion), RunnerBetaHeld.held(runner.betaHeld) == nil,
                RunnerAttention.runnerCanUpdateNow(runner, nowMs: RunnerPageFormat.nowMs(now)) {
                 Button(RunnerPageCopy.updateRunnerNow(l10n)) { updateRunner() }
             }
-            aboutRow(RunnerPageCopy.aboutRunsAs(l10n), RunnerPageFormat.runsAsValue(runner, l10n: l10n))
-            aboutRow(RunnerPageCopy.aboutReposFolder(l10n), runner.reposRoot)
+            aboutRow(RunnerPageCopy.aboutRunsAs(l10n), RunnerPageFormat.runsAsValue(runner, l10n: l10n),
+                     details: [runner.runsAsRoot == true ? l10n.t(OrbitL10n.Settings.runnerRootNoBypassHere) : nil])
+            aboutRow(RunnerPageCopy.aboutReposFolder(l10n), runner.reposRoot.map(RunnerPageFormat.tildePath))
+            aboutRow(RunnerPageCopy.aboutHostname(l10n), runner.hostname)
+            #if !os(macOS)
+            // The Mac's head says it, as the web's does; a phone's has no room for it.
             aboutRow(RunnerPageCopy.aboutLastCheckIn(l10n), RunnerPageFormat.lastCheckIn(runner, now: now, l10n: l10n))
+            #endif
             aboutRow(RunnerPageCopy.aboutRegistered(l10n), RunnerPageFormat.registered(runner, now: now, l10n: l10n))
         } header: {
             RunnerSectionHeader(RunnerPageCopy.about(l10n))
-        } footer: {
-            if runner.runsAsRoot == true {
-                Text(RunnerPageCopy.rootNoBypass(l10n))
-            }
         }
         .modifier(MachineFormColumn(minWidth: machineColumnMinWidth))
     }
@@ -1772,9 +1783,42 @@ struct RunnerDetailContent: View {
         #endif
     }
 
-    @ViewBuilder private func aboutRow(_ label: String, _ value: String?) -> some View {
+    /// A label and its value; `details` says more about the value, under the label on the Mac and across
+    /// the row on a phone.
+    @ViewBuilder private func aboutRow(_ label: String, _ value: String?, details: [String?] = []) -> some View {
+        let lines = details.compactMap { $0 }
         if let value, !value.isEmpty {
-            LabeledContent(label, value: value)
+            if lines.isEmpty {
+                LabeledContent(label, value: value)
+            } else {
+                #if os(macOS)
+                // Not LabeledContent: in a narrow window it drops a long value under the label.
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(label)
+                        aboutDetails(lines)
+                    }
+                    .layoutPriority(1)
+                    Spacer(minLength: 0)
+                    Text(value)
+                        .foregroundStyle(Color.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+                #else
+                VStack(alignment: .leading, spacing: 2) {
+                    LabeledContent(label, value: value)
+                    aboutDetails(lines)
+                }
+                #endif
+            }
+        }
+    }
+
+    private func aboutDetails(_ lines: [String]) -> some View {
+        ForEach(lines, id: \.self) { line in
+            Text(line)
+                .font(.orbitListSubtitle)
+                .foregroundStyle(Color.secondary)
         }
     }
 

@@ -140,6 +140,8 @@ export function GithubFolderOption({
   const root = cloneRootFor({ ...runner, managed: queued || runner.managed, up: runner.online });
   const clones = root !== null;
   const [search, setSearch] = useState('');
+  // Floats over the fields below, so it closes on a pick or on leaving the field, which opens it again.
+  const [listOpen, setListOpen] = useState(true);
   const q = useSettled(search.trim());
   const [repo, setRepo] = useState<GithubRepository | null>(null);
   const [folder, setFolder] = useState('');
@@ -180,6 +182,13 @@ export function GithubFolderOption({
     setRepo(picked);
     setFolder(repositoryFolder(picked.fullName));
     setBranch('');
+    setSearch('');
+    setListOpen(false);
+  };
+  /** Closed without another pick: the one picked stays, or the search while there is none. */
+  const closeList = () => {
+    if (repo) setSearch('');
+    setListOpen(false);
   };
   // The field's keys stay its own (a radio group takes the arrows), and Enter is the button beside it.
   const onFieldKey = (e: KeyboardEvent) => {
@@ -223,55 +232,84 @@ export function GithubFolderOption({
       {clones && (
         <>
           <div className="msc-step-title">{t('sessions.ownerRequestWikiRepository')}</div>
-          <Input
-            className="msc-input ghp-search"
-            size="small"
-            prefix={<SearchOutlined className="ghp-search-mark" />}
-            placeholder={t('settings.machineSetupGithubSearch')}
-            aria-label={t('settings.machineSetupGithubSearch')}
-            value={search}
-            disabled={disabled}
-            autoFocus
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === 'Enter' && shown[0]) pick(shown[0]);
+          <div
+            className="ghp-picker"
+            onBlur={(e) => {
+              // Another tab in front (Add repositories on GitHub) leaves the field focused, and the list open.
+              if (e.currentTarget.contains(document.activeElement)) return;
+              if (!e.currentTarget.contains(e.relatedTarget)) closeList();
             }}
-          />
-          <div className="ghp-menu" role="listbox" aria-label={t('settings.machineSetupGithubSearch')}>
-            {repositories.isPending ? (
-              <div className="ghp-note">{t('settings.machineSetupGithubLoading')}</div>
-            ) : repositories.isError ? (
-              <div className="ghp-note msc-verdict bad">{setupGithubListFailed(repositories.error.message, t)}</div>
-            ) : shown.length === 0 ? (
-              <div className="ghp-note">{t('settings.machineSetupGithubNone')}</div>
-            ) : (
-              shown.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  role="option"
-                  aria-selected={repo?.id === r.id}
-                  className="ghp-item"
-                  disabled={disabled}
-                  onClick={() => pick(r)}
-                >
-                  <span className="ghp-mark">
-                    <RepoMark repo={r} />
-                  </span>
-                  <RepositoryName fullName={r.fullName} />
-                  <span className="ghp-when">{r.private && <span className="ghp-private">{t('settings.machineSetupGithubPrivate')}</span>}{pushedAgo(r.pushedAt, undefined, t, resolved)}</span>
-                </button>
-              ))
-            )}
-            {integration.installUrl && (
-              <div className="ghp-foot">
-                {t('settings.machineSetupGithubNotListed')}{' '}
-                <a href={integration.installUrl} target="_blank" rel="noreferrer">
-                  {t('settings.machineSetupGithubAddRepositories')} <ExportOutlined />
-                </a>
+          >
+            <Input
+              className="msc-input ghp-search"
+              size="small"
+              prefix={<SearchOutlined className="ghp-search-mark" />}
+              placeholder={t('settings.machineSetupGithubSearch')}
+              aria-label={t('settings.machineSetupGithubSearch')}
+              value={repo && !listOpen ? repo.fullName : search}
+              role="combobox"
+              aria-expanded={listOpen}
+              disabled={disabled}
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              onClick={() => setListOpen(true)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setListOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (!listOpen) {
+                  if (e.key === 'ArrowDown') setListOpen(true);
+                  onFieldKey(e);
+                  return;
+                }
+                e.stopPropagation();
+                if (e.key === 'Enter' && shown[0]) pick(shown[0]);
+                if (e.key === 'Escape') closeList();
+              }}
+            />
+            {listOpen && (
+              <div
+                className="ghp-menu"
+                role="listbox"
+                aria-label={t('settings.machineSetupGithubSearch')}
+                // Pressed with the pointer, the field keeps its focus, so the list is still there for the click.
+                onMouseDown={(e) => e.preventDefault()}
+              >
+                {repositories.isPending ? (
+                  <div className="ghp-note">{t('settings.machineSetupGithubLoading')}</div>
+                ) : repositories.isError ? (
+                  <div className="ghp-note msc-verdict bad">{setupGithubListFailed(repositories.error.message, t)}</div>
+                ) : shown.length === 0 ? (
+                  <div className="ghp-note">{t('settings.machineSetupGithubNone')}</div>
+                ) : (
+                  shown.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      role="option"
+                      aria-selected={repo?.id === r.id}
+                      className="ghp-item"
+                      disabled={disabled}
+                      onClick={() => pick(r)}
+                    >
+                      <span className="ghp-mark">
+                        <RepoMark repo={r} />
+                      </span>
+                      <RepositoryName fullName={r.fullName} />
+                      <span className="ghp-when">{r.private && <span className="ghp-private">{t('settings.machineSetupGithubPrivate')}</span>}{pushedAgo(r.pushedAt, undefined, t, resolved)}</span>
+                    </button>
+                  ))
+                )}
+                {integration.installUrl && (
+                  <div className="ghp-foot">
+                    {t('settings.machineSetupGithubNotListed')}{' '}
+                    <a href={integration.installUrl} target="_blank" rel="noreferrer">
+                      {t('settings.machineSetupGithubAddRepositories')} <ExportOutlined />
+                    </a>
+                  </div>
+                )}
               </div>
             )}
           </div>

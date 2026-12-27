@@ -55,7 +55,7 @@ export const HELP_FAQ: ReadonlyArray<HomeFaqItem> = [
   {
     question: 'What is Orbit Cloud, and do I need my own machines to start?',
     answer:
-      'No—every account includes a cloud-based development environment (Cloud Machine) that wakes on messages, tasks, or schedules, plus elastic Linux, Windows, and Android sandboxes that agents spin up on demand and return at any time, and a shared Drive, so your first session needs no local setup. You can connect your own Mac, Linux, and Windows machines anytime with zero markup on your existing AI logins; Orbit is currently pre-1.0 and run on a best-effort basis with no SLA.',
+      'No—every account includes a cloud-based development environment (Cloud Machine) that wakes on messages, tasks, or schedules, plus elastic Linux, Windows, and Android sandboxes that agents spin up on demand and return at any time, and a shared Drive, so your first session needs no local setup. Agents can also give a running Linux sandbox an HTTPS preview URL, or promote it to a hosted service that stays up after the session ends. You can connect your own Mac, Linux, and Windows machines anytime with zero markup on your existing AI logins; Orbit is currently pre-1.0 and run on a best-effort basis with no SLA.',
   },
   {
     question: 'How do multiple agents work on one project without colliding?',
@@ -69,7 +69,7 @@ export const HELP_FAQ: ReadonlyArray<HomeFaqItem> = [
   },
 ];
 
-export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
+export function buildHomeJsonLd(appVersion?: string, currency: 'USD' | 'CNY' = 'USD'): Record<string, unknown> {
   const softwareApp: Record<string, unknown> = {
     '@type': 'SoftwareApplication',
     '@id': `${HOME_ORIGIN}/#software`,
@@ -86,7 +86,7 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
     offers: {
       '@type': 'Offer',
       price: '0',
-      priceCurrency: 'USD',
+      priceCurrency: currency,
     },
     featureList: [
       `Runs ${ALL_ENGINES.length} coding agent engines: ${formatEngineList()}`,
@@ -95,6 +95,7 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
       'Project task dependency graphs with coordinator and evidence-verified completion',
       'A codebase wiki that maintains and checks itself, handed to every new agent session on any engine',
       'Orbit Cloud with a cloud development environment (Cloud Machine), elastic on-demand Linux, Windows, and Android sandboxes, and shared Drive',
+      'Owner-only HTTPS preview URLs for running Linux sandboxes, and hosted services with write-only secrets that stay up after the session ends',
       'Human-in-the-loop approval cards for decisions, keys, and confirmations across Web, Mac, iOS, and Android',
     ],
     publisher: { '@id': `${HOME_ORIGIN}/#organization` },
@@ -151,10 +152,10 @@ export function serializeJsonLd(data: Record<string, unknown>): string {
 }
 
 /** Builds the SEO/GEO `<head>` snippet injected into the prerendered `home.html` for `orbitd.io/`. */
-export function buildHomeHeadHtml(appVersion?: string): string {
+export function buildHomeHeadHtml(appVersion?: string, currency: 'USD' | 'CNY' = 'USD'): string {
   const esc = (value: string) =>
     value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const jsonLd = serializeJsonLd(buildHomeJsonLd(appVersion));
+  const jsonLd = serializeJsonLd(buildHomeJsonLd(appVersion, currency));
   return [
     `<title>${esc(HOME_SEO.title)}</title>`,
     `<meta name="description" content="${esc(HOME_SEO.description)}" />`,

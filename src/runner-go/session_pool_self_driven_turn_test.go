@@ -61,6 +61,7 @@ type supervisedSession struct {
 	remoteResult   string
 	remoteOpens    []map[string]interface{}
 	remoteStops    int
+	remoteStopBody map[string]interface{}
 	// remoteEndsRead counts the answers that told the runner a remote run had ended, after which it asks no more.
 	remoteEndsRead int
 	// Workflows (subagent_workflow.go): the body of every SubAgent POST, a limit on runs open at once (0: none)
@@ -293,6 +294,8 @@ func (s *supervisedSession) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(r.URL.Path, "/subagents/") && strings.HasSuffix(r.URL.Path, "/stop") && r.Method == http.MethodPost:
 		s.mu.Lock()
 		s.remoteStops++
+		s.remoteStopBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&s.remoteStopBody)
 		s.mu.Unlock()
 	case strings.Contains(r.URL.Path, "/subagents/") && r.Method == http.MethodPatch:
 		var report map[string]interface{}

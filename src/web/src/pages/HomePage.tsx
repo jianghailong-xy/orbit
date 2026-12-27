@@ -1005,6 +1005,132 @@ const SCENE_VIEW: Record<Scene, () => ReactNode> = {
   you: YouScene,
 };
 
+const PREVIEW_HOST = 'p-5173-78e11fce….orbitd.app';
+const SERVICE_HOST = 'p-8080-bb703218….orbitd.app';
+
+/** An address bar as a panel draws one: the padlock, the HTTPS address, and what stands beside it. */
+function UrlBar({ host, children }: { host: string; children?: ReactNode }) {
+  return (
+    <div className="home-url">
+      <svg viewBox="0 0 12 14" width="10" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+        <rect x="1" y="6" width="10" height="7" rx="1.4" />
+        <path d="M3.4 6V3.6a2.6 2.6 0 0 1 5.2 0V6" />
+      </svg>
+      <span className="home-url-text">
+        https://<b>{host}</b>
+      </span>
+      <span className="home-url-end">
+        {children}
+        <span className="home-url-open">Open ↗</span>
+      </span>
+    </div>
+  );
+}
+
+/** The two ways a sandbox gets an address: a preview you may open to others, and a service that stays up. */
+function DeploysDemo() {
+  const [access, setAccess] = useState<'asking' | 'public' | 'owner'>('asking');
+  const isPublic = access === 'public';
+
+  return (
+    <div className="home-two">
+      <div className="home-panel">
+        <div className="home-panel-head home-deploy-head">
+          <b>Preview URL</b>
+          <span className="home-deploy-name">billing-ui · Linux sandbox</span>
+          {access !== 'asking' && (
+            <button type="button" className="home-demo-reset" onClick={() => setAccess('asking')}>
+              Reset
+            </button>
+          )}
+          <span className={isPublic ? 'home-tag home-tag--live' : 'home-tag home-tag--ok'}>
+            <Dot kind={isPublic ? 'run' : 'on'} />
+            {isPublic ? 'Public · 30m' : 'Owner-only'}
+          </span>
+        </div>
+        <div className="home-panel-body home-deploy-body">
+          <Step tool="sandbox_expose">Port 5173 live · Vite HMR, WebSocket &amp; SSE</Step>
+          <UrlBar host={PREVIEW_HOST} />
+          <RequestCard
+            kind={access === 'asking' ? 'Make preview public?' : isPublic ? 'Preview is public' : 'Kept owner-only'}
+            settled={access !== 'asking'}
+          >
+            {access === 'asking' ? (
+              <>
+                <p>
+                  Open <code>{PREVIEW_HOST}</code> to anyone with the link for 30 minutes?
+                </p>
+                <div className="home-opts">
+                  <button type="button" className="home-btn home-btn--pri" onClick={() => setAccess('public')}>
+                    Allow public (30m)
+                  </button>
+                  <button type="button" className="home-btn" onClick={() => setAccess('owner')}>
+                    Keep owner-only
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p>
+                {isPublic ? 'Anyone with the link can open ' : 'Only you can open '}
+                <code>{PREVIEW_HOST}</code>
+                {isPublic ? ' for 30 minutes.' : '.'}
+              </p>
+            )}
+            <p className="home-rec">Public links always need your confirmation and expire automatically.</p>
+          </RequestCard>
+        </div>
+        <div className="home-panel-foot">
+          Served on a dedicated preview domain — your Orbit login never enters the sandbox
+        </div>
+      </div>
+      <div className="home-panel">
+        <div className="home-panel-head home-deploy-head">
+          <b>Hosted Service</b>
+          <span className="home-deploy-name">invoice-webhook</span>
+          <span className="home-tag home-tag--ok">
+            <Dot kind="on" />
+            Healthy
+          </span>
+        </div>
+        <div className="home-panel-body home-deploy-body">
+          <UrlBar host={SERVICE_HOST}>
+            <Chip>v2 live</Chip>
+          </UrlBar>
+          <div className="home-deploy-rows">
+            <div className="home-row">
+              <Dot kind="on" />
+              <span className="home-deploy-key">Lifecycle</span>
+              <span className="home-row-right home-row-right--strong">Outlives session · auto-restarts</span>
+            </div>
+            <div className="home-row">
+              <Dot kind="run" />
+              <span className="home-deploy-key">Secrets</span>
+              <Chip>STRIPE_SECRET</Chip>
+              <span className="home-row-right">Write-only · in RAM</span>
+            </div>
+            <div className="home-row">
+              <Dot />
+              <span className="home-deploy-key">Deploy</span>
+              <span className="home-row-right">Recreate cutover · brief 503 Retry-After</span>
+            </div>
+          </div>
+          <div className="home-log">
+            <div className="home-log-head">
+              <span>service_logs · live tail</span>
+              <span>redacted in container</span>
+            </div>
+            <div className="home-log-line">02:14:21Z APP_BOOT version=v2 port=8080</div>
+            <div className="home-log-line">
+              02:14:22Z POST /webhook <span className="home-log-ok">200 OK</span> key=<mark>[REDACTED]</mark>
+            </div>
+          </div>
+        </div>
+        <div className="home-panel-foot">Creating, deleting, or entering secrets always asks you on a card</div>
+      </div>
+    </div>
+  );
+}
+
 const QUEUED_MESSAGE = 'After merge, cap webhook retry backoff at 5m.';
 
 const LANDING_DIFF: Array<{ kind: 'file' | 'del' | 'add'; text: string }> = [
@@ -1718,7 +1844,12 @@ function MachineInstallBar() {
  * Orbit's public front page: what a signed-out visitor sees at the root of a deployment with ORBIT_HOMEPAGE on
  * (App.tsx shows it nowhere else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
-export function HomePage() {
+export function HomePage({
+  currency = typeof window !== 'undefined' && window.location.hostname === 'orbitd.work' ? 'CNY' : 'USD',
+}: { currency?: 'USD' | 'CNY' }) {
+  const price = currency === 'CNY'
+    ? { zero: '¥0', trial: '¥1', pro: '¥99', team: '¥149', overage: '¥0.2' }
+    : { zero: '$0', trial: '$1', pro: '$15', team: '$20', overage: '$0.04' };
   const navigate = useNavigate();
   const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
@@ -2981,6 +3112,34 @@ export function HomePage() {
           </div>
         </section>
 
+        <section className="home-sec" id="deploys" aria-labelledby="deploys-heading">
+          <h2 id="deploys-heading">
+            Live URLs, straight from your agents.{' '}
+            <span>
+              Preview a running sandbox over HTTPS while you build, or promote it to a hosted service that stays up
+              after the session ends.
+            </span>
+          </h2>
+          <DeploysDemo />
+          <div className="home-points">
+            <p>
+              <b>Preview any port in seconds.</b>
+              Agents expose a dev server from a running Linux sandbox and hand you an HTTPS URL with WebSocket and SSE.
+              Owner-only by default, isolated on its own domain, and public only when you confirm a card.
+            </p>
+            <p>
+              <b>Promote to a service that stays up.</b>
+              Turn a working sandbox into a hosted service that keeps running after the session ends, comes back
+              automatically if its container dies, and redeploys cleanly in place.
+            </p>
+            <p>
+              <b>Write-only secrets and clear limits.</b>
+              Enter API keys and webhook secrets on an owner card—Orbit delivers them in memory only, never writes them
+              to the Pod spec or disk, and scrubs them from logs before they leave the container.
+            </p>
+          </div>
+        </section>
+
         <section className="home-sec" id="anywhere" aria-labelledby="anywhere-heading">
           <h2 id="anywhere-heading">
             Work from anywhere.{' '}
@@ -3016,7 +3175,7 @@ export function HomePage() {
           <h2 id="pricing-heading">
             Pay for cloud hardware, not for agents.{' '}
             <span>
-              Zero markup on your own AI logins. Start free, or try Pro for $1 your first month.
+              Zero markup on your own AI logins. Start free, or try Pro for {price.trial} your first month.
             </span>
           </h2>
           <div className="home-three home-plans">
@@ -3024,10 +3183,10 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Free</b>
-                  <span className="home-tag">orbitd.io</span>
+                  <span className="home-tag">{currency === 'CNY' ? 'orbitd.work' : 'orbitd.io'}</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$0</strong>
+                  <strong>{price.zero}</strong>
                   <span>forever</span>
                 </p>
                 <p className="home-plan-desc">Start on Orbit Cloud and connect up to two of your own machines.</p>
@@ -3035,7 +3194,7 @@ export function HomePage() {
               <div className="home-plan-rows">
                 <div className="home-row">
                   <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Own logins · $0 markup</span>
+                  <span className="home-row-right home-row-right--strong">Own logins · {price.zero} markup</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Your machines</span>
@@ -3059,7 +3218,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
-                  <span className="home-row-right home-row-right--strong">Cloud pauses · $0</span>
+                  <span className="home-row-right home-row-right--strong">Cloud pauses · {price.zero}</span>
                 </div>
               </div>
               <div className="home-plan-foot">
@@ -3073,11 +3232,11 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
-                  <span className="home-tag home-tag--live">First month $1</span>
+                  <span className="home-tag home-tag--live">First month {price.trial}</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$1</strong>
-                  <span>first month · then $15 / mo</span>
+                  <strong>{price.trial}</strong>
+                  <span>first month · then {price.pro} / mo</span>
                 </p>
                 <p className="home-plan-desc">
                   Unlimited machines, a larger Cloud Machine and serious sandbox headroom.
@@ -3086,7 +3245,7 @@ export function HomePage() {
               <div className="home-plan-rows">
                 <div className="home-row">
                   <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Own logins · $0 markup</span>
+                  <span className="home-row-right home-row-right--strong">Own logins · {price.zero} markup</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Your machines</span>
@@ -3098,7 +3257,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">100 core-h / mo · then $0.04/core-h</span>
+                  <span className="home-row-right home-row-right--strong">100 core-h / mo · then {price.overage}/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandbox cap</span>
@@ -3115,7 +3274,7 @@ export function HomePage() {
               </div>
               <div className="home-plan-foot">
                 <Link className="home-pill home-pill--solid" to="/login">
-                  Try Pro for $1
+                  Try Pro for {price.trial}
                 </Link>
               </div>
             </article>
@@ -3127,7 +3286,7 @@ export function HomePage() {
                   <span className="home-tag">Coming soon</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$20</strong>
+                  <strong>{price.team}</strong>
                   <span>/ seat / month</span>
                 </p>
                 <p className="home-plan-desc">
@@ -3137,7 +3296,7 @@ export function HomePage() {
               <div className="home-plan-rows">
                 <div className="home-row">
                   <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Shared pools · $0 markup</span>
+                  <span className="home-row-right home-row-right--strong">Shared pools · {price.zero} markup</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Your machines</span>
@@ -3149,7 +3308,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +$0.04/core-h</span>
+                  <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +{price.overage}/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Shared infra</span>
@@ -3189,9 +3348,9 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            First-month $1 trial applies once per new Pro account and renews at $15 / month unless cancelled. Extra
-            sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed per
-            minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
+            First-month {price.trial} trial applies once per new Pro account and renews at {price.pro} / month unless cancelled. Extra
+            sandbox compute on Pro and Team is {price.overage} per core-hour (4 GiB RAM and 8 GiB disk per core, billed per
+            minute while running; stopped sandboxes cost {price.zero}), off by default until you set a monthly spend cap.
           </p>
         </section>
 
