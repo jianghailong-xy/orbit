@@ -655,9 +655,9 @@ struct WikiFirstStartPage: View {
 
 /// The space beside the title, by the name a reader knows it by (design §12.3.4, mock 31 ④) — the home's head
 /// on a phone, the directory column's beside it. It is always a menu, even with one space, since it is the way to
-/// New wiki… (no sidebar or drawer has that row): every space, the current one ticked — a toggle per space, whose
-/// tick a menu draws in its own column, its name the title and the repository and documents the line under it — what waits
-/// in each in the row's icon cell, and under a divider New wiki… — the Create wiki form (docs/wiki-explicit-creation-
+/// New wiki… (no sidebar or drawer has that row): every space, the current one ticked in the leading column, its name
+/// the title and the repository and documents the line under it — what waits in each an amber number at the row's
+/// end, which a system menu has no place for, so iOS draws the menu in a popover — and under a divider New wiki… — the Create wiki form (docs/wiki-explicit-creation-
 /// design.md §3.4, board 46 part 4 ③) — then Manage spaces at the foot, into Wiki settings. Trash is not in it: it
 /// opens from Wiki settings (docs/mocks/wiki-trash/02-trash-entry).
 ///
@@ -671,6 +671,11 @@ struct WikiSpacePicker: View {
     var pick: (String) -> Void = { _ in }
     var manage: () -> Void = {}
     var create: () -> Void = {}
+    #if os(iOS)
+    @State private var showMenu = false
+    /// What the pressed row does, run once the popover has gone: UIKit drops a sheet raised while it is still up.
+    @State private var pending: (() -> Void)?
+    #endif
 
     var body: some View {
         let names = WikiSpaceLogic.names(spaces)
@@ -702,9 +707,7 @@ struct WikiSpacePicker: View {
         .accessibilityLabel(WikiCopy.spacePickerHint(l10n))
         .accessibilityValue(name)
         #else
-        Menu {
-            menuRows(names)
-        } label: {
+        spaceMenu(names) {
             #if os(macOS)
             MacWikiSpaceTrigger {
                 HStack(alignment: .center, spacing: 6) {
@@ -735,7 +738,6 @@ struct WikiSpacePicker: View {
         .buttonStyle(.plain)
         .fixedSize(horizontal: false, vertical: true)
         #endif
-        .menuIndicator(.hidden)
         .accessibilityAddTraits(.isHeader)
         .accessibilityLabel(WikiCopy.spacePickerHint(l10n))
         .accessibilityValue(name)
@@ -764,29 +766,84 @@ struct WikiSpacePicker: View {
     }
     #endif
 
-    @ViewBuilder private func menuRows(_ names: [String: String]) -> some View {
-        ForEach(WikiSpaceLogic.menuRows(spaces, names: names, l10n: l10n)) { row in
-            Toggle(isOn: Binding(get: { row.id == space.id },
-                                 set: { if $0 { pick(row.slug) } })) {
-                // The name with its icon cell, then the line under it: a menu takes the Text
-                // after the Label as the row's subtitle (inside the Label it drops it).
-                Label {
-                    Text(row.name)
-                } icon: {
-                    if wikiMenuIconsDrawAmber, let symbol = row.waitingSymbol { wikiAmberSymbol(symbol) }
+    #if os(iOS)
+    private func spaceMenu(_ names: [String: String], @ViewBuilder label: () -> some View) -> some View {
+        Button { showMenu = true } label: { label() }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showMenu, arrowEdge: .top) {
+                // As tall as its rows, scrolling only when they do not fit.
+                ViewThatFits(in: .vertical) {
+                    menuRows(names)
+                    ScrollView { menuRows(names) }
                 }
-                Text(row.subtitle(sayWaiting: !wikiMenuIconsDrawAmber))
+                .frame(width: 320)
+                .presentationCompactAdaptation(.popover)
+                .onDisappear {
+                    guard let action = pending else { return }
+                    pending = nil
+                    DispatchQueue.main.async { action() }
+                }
+            }
+    }
+
+    private func menuRows(_ names: [String: String]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(WikiSpaceLogic.menuRows(spaces, names: names, l10n: l10n)) { row in
+                let current = row.id == space.id
+                menuRow(symbol: current ? "checkmark" : nil, action: { if !current { pick(row.slug) } }) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.name)
+                        Text(row.subtitle(sayWaiting: false))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    if row.waiting > 0 {
+                        WikiWaitingBadge(count: row.waiting)
+                            .accessibilityLabel(WikiCopy.waitingOnYou(row.waiting, l10n: l10n))
+                    }
+                }
+                .accessibilityAddTraits(current ? .isSelected : [])
+            }
+            Divider()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            menuRow(symbol: "plus", action: create) {
+                Text(WikiStartCopy.newWiki(l10n))
+                Spacer(minLength: 0)
+            }
+            .accessibilityIdentifier("wiki-picker-new-wiki")
+            menuRow(symbol: "gearshape", action: manage) {
+                Text(WikiCopy.manageSpaces(l10n))
+                Spacer(minLength: 0)
             }
         }
-        Divider()
-        Button(action: create) {
-            Label(WikiStartCopy.newWiki(l10n), systemImage: "plus")
-        }
-        .accessibilityIdentifier("wiki-picker-new-wiki")
-        Button(action: manage) {
-            Label(WikiCopy.manageSpaces(l10n), systemImage: "gearshape")
-        }
+        .padding(.vertical, 8)
     }
+
+    /// One row: its mark in the leading column every row keeps, so the names line up, then its content.
+    private func menuRow(symbol: String?, action: @escaping () -> Void,
+                         @ViewBuilder content: () -> some View) -> some View {
+        Button {
+            pending = action
+            showMenu = false
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol ?? "checkmark")
+                    .opacity(symbol == nil ? 0 : 1)
+                    .frame(width: 22)
+                    .accessibilityHidden(true)
+                content()
+            }
+            .foregroundStyle(Color.primary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+    #endif
 
     private func capsule(_ name: String, names: [String: String]) -> some View {
         #if os(macOS)
@@ -808,9 +865,7 @@ struct WikiSpacePicker: View {
         .accessibilityLabel(WikiCopy.spacePickerHint(l10n))
         .accessibilityValue(name)
         #else
-        Menu {
-            menuRows(names)
-        } label: {
+        spaceMenu(names) {
             HStack(spacing: 4) {
                 Text(name)
                     .font(.orbitLabel.weight(.semibold))
@@ -2160,16 +2215,25 @@ struct WikiActivityGlyph: View {
         Image(systemName: "clock.arrow.circlepath")
             .overlay(alignment: .topTrailing) {
                 if waiting > 0 {
-                    Text("\(waiting)")
-                        .font(.orbitMeta.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 16, minHeight: 16)
-                        .background(Color.orange, in: Capsule())
-                        .fixedSize()
+                    WikiWaitingBadge(count: waiting)
                         .offset(x: 8, y: -7)
                 }
             }
+    }
+}
+
+/// What waits on the owner, as an amber number: the Activity mark's corner and the end of a space's menu row.
+struct WikiWaitingBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(.orbitMeta.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 4)
+            .frame(minWidth: 16, minHeight: 16)
+            .background(Color.orange, in: Capsule())
+            .fixedSize()
     }
 }
 
@@ -2186,33 +2250,6 @@ struct WikiShareGlyph: View {
         }
     }
 }
-
-/// Whether a system menu draws a row's icon in the icon's own colours: the space picker's amber number
-/// (design §12.3.4). Where it does not, the number is said at the end of the row's line instead, in the web
-/// option's words (`· 2 waiting`).
-let wikiMenuIconsDrawAmber = true
-
-/// A numbered circle in amber, as a menu row's icon — an image the menu keeps in its own colours.
-@ViewBuilder func wikiAmberSymbol(_ name: String) -> some View {
-    #if os(iOS)
-    if let image = UIImage(systemName: name)?.withTintColor(.systemOrange, renderingMode: .alwaysOriginal) {
-        Image(uiImage: image)
-    }
-    #else
-    if let image = wikiAmberImage(name) {
-        Image(nsImage: image)
-    }
-    #endif
-}
-
-#if os(macOS)
-private func wikiAmberImage(_ name: String) -> NSImage? {
-    guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-        .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.systemOrange])) else { return nil }
-    image.isTemplate = false
-    return image
-}
-#endif
 
 private extension View {
     /// Grouped cards on iOS, the platform's inset list on macOS — the project page's shape.
