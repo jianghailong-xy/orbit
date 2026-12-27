@@ -277,11 +277,14 @@ const menuItems = (): HTMLElement[] =>
 const menuItem = (label: string): HTMLElement | undefined =>
   menuItems().find((el) => el.textContent?.trim().startsWith(label));
 async function chooseView(label: string): Promise<void> {
-  await click(mounted().querySelector('.session-scope-menu'), 'the view menu');
+  // A phone's bar has the filter icon in the text trigger's place.
+  await click(mounted().querySelector(mobile ? '.session-phone-actions [aria-label^="Session scope"]' : '.session-scope-menu'), 'the view menu');
   await until(() => expect(menuItem(label)).toBeTruthy());
   await click(menuItem(label), label);
   if (['Open', 'Completed', 'Trash'].includes(label)) {
-    await until(() => expect(mounted().querySelector('.session-scope-menu')?.textContent).toBe(label));
+    await until(() => expect(mobile
+      ? mounted().querySelector('.session-phone-actions [aria-label^="Session scope"]')?.getAttribute('aria-label')
+      : mounted().querySelector('.session-scope-menu')?.textContent).toBe(mobile ? `Session scope, ${label}` : label));
   }
 }
 

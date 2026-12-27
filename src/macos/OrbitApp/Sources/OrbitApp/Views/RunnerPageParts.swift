@@ -494,17 +494,15 @@ struct RunnerWorkspaceRow: View {
                 .foregroundStyle(Color.secondary)
                 .frame(width: 28, height: 28)
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(workspace.name)
-                    .lineLimit(1)
-                let line = RunnerPageFormat.workspaceLine(workspace, runnerID: runnerID, l10n: l10n)
-                if !line.isEmpty {
-                    Text(line)
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(Color.secondary)
-                        .lineLimit(1)
-                }
+            #if os(macOS)
+            // The folder on the name's line, or under it where the two don't fit, as the web's row.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) { words }
+                VStack(alignment: .leading, spacing: 1) { words }
             }
+            #else
+            VStack(alignment: .leading, spacing: 1) { words }
+            #endif
             Spacer(minLength: 8)
             if running > 0 {
                 Text(RunnerPageCopy.runnerWorkspaceRunning(count: running, l10n: l10n))
@@ -514,6 +512,18 @@ struct RunnerWorkspaceRow: View {
             RunnerChevron()
         }
         .padding(.vertical, 2)
+    }
+
+    @ViewBuilder private var words: some View {
+        Text(workspace.name)
+            .lineLimit(1)
+        let line = RunnerPageFormat.workspaceLine(workspace, runnerID: runnerID, l10n: l10n)
+        if !line.isEmpty {
+            Text(line)
+                .font(.orbitListSubtitle)
+                .foregroundStyle(Color.secondary)
+                .lineLimit(1)
+        }
     }
 }
 

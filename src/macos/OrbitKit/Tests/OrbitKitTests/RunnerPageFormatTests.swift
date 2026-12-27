@@ -893,6 +893,9 @@ final class RunnerPageFormatTests: XCTestCase {
         ]
         XCTAssertNotEqual(PublicID.toPublic(uuid), uuid, "the fixture has to spell it the other way")
         XCTAssertEqual(rows.map { RunnerPageFormat.runningCount($0, counts: counts) }, [4, 0, 0])
+        // The one with something running first, wherever it was; the rest by name.
+        XCTAssertEqual(RunnerPageFormat.listedWorkspaces(rows.reversed(), counts: counts).map(\.name),
+                       [rows[0].name] + rows.dropFirst().map(\.name).sorted { $0.lowercased() < $1.lowercased() })
     }
 
     // MARK: About This Runner

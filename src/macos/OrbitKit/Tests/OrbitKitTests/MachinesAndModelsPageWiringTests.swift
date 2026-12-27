@@ -849,7 +849,7 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
     }
 
     /// ⑥ About: Name is a page of its own — no text field and Rename button on the record — and the
-    /// read-only facts, with root's footer.
+    /// read-only facts, with root's note under Runs As.
     func testAboutsNameIsAPageOfItsOwn() throws {
         let page = try detail()
         let about = try slice(page, from: "private func aboutSection(", to: "private var rotateSection: some View {")
@@ -857,8 +857,10 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         for field in ["aboutHostname", "aboutVersion", "aboutRunsAs", "aboutReposFolder", "aboutLastCheckIn", "aboutRegistered"] {
             XCTAssertTrue(about.contains("aboutRow(RunnerPageCopy.\(field)(l10n),"), "About lost \(field)")
         }
-        try assertInOrder(about, ["if runner.runsAsRoot == true {", "Text(RunnerPageCopy.rootNoBypass(l10n))"],
-                          "root's footer")
+        try assertInOrder(about, ["aboutRow(RunnerPageCopy.aboutRunsAs(l10n),",
+                                  "runner.runsAsRoot == true ? l10n.t(OrbitL10n.Settings.runnerRootNoBypassHere) : nil",
+                                  "aboutRow(RunnerPageCopy.aboutReposFolder(l10n),", "aboutRow(RunnerPageCopy.aboutHostname(l10n),"],
+                          "root's note, on the row it explains")
         let text = code(try runners())
         XCTAssertFalse(text.contains("TextField(\"Display name\""), "the record no longer edits the name in place")
         XCTAssertFalse(text.contains("TextField(RunnerPageFormat.defaultName("), "the name page's field is not on the record")

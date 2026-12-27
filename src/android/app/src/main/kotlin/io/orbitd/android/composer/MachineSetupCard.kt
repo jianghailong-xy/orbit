@@ -337,7 +337,7 @@ internal fun MachineSetupCard(
                 if (nameBad) VerdictText(nameLine, FolderVerdict.Tone.BAD) else MetaText(nameLine)
             }
 
-            if (fromGithub && choices.size > 1) RunOn(choices, runOn, enabled = !creating) { tickedIds = it }
+            if (fromGithub && choices.size > 1) RunOn(RunnerPage.managedRunnerFirst(choices), runOn, enabled = !creating) { tickedIds = it }
 
             Button(
                 onClick = create,
@@ -422,7 +422,7 @@ private fun MachinePicker(choices: List<JsonObject>, current: JsonObject, manage
     }
 }
 
-/** From GitHub's Run on (board `github` frame): the machines the clone goes to, ticked in priority order, only when there is a choice. */
+/** From GitHub's Run on (board `github` frame): the machines the clone goes to, Orbit Cloud listed first, ticked in priority order, only when there is a choice. */
 @Composable
 private fun RunOn(choices: List<JsonObject>, ticked: List<String>, enabled: Boolean, onChange: (List<String>) -> Unit) {
     val l10n = LocalOrbitL10n.current
