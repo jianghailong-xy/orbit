@@ -1,8 +1,9 @@
 # Account balance: design
 
-Status: draft, revision 3 (2026-12-27), for the owner's review. Nothing here is built. Revision 1 was reviewed by Claude
+Status: draft, revision 4 (2026-12-27), for the owner's review. Nothing here is built. Revision 1 was reviewed by Claude
 Fable 5.2 and Gemini 4 Carbon against the code; §10 says what each finding changed. Revision 3 records the owner's
-decision to bill in the user's local currency (§3.1); the reviewers have not seen that part.
+decision to bill in the user's local currency (§3.1). Revision 4 records two more: a prepaid balance, and US dollars and
+Chinese yuan first; it adds what the payment providers allow (§7). The reviewers have not seen revisions 3 and 4.
 
 An account can add money to Orbit in advance, and cloud compute beyond its plan draws it down. **Each account has one
 billing currency, and its prices, extra usage, cap, balance and bills are all in it.** There is no credit unit. Amounts
@@ -11,8 +12,7 @@ in this document are in US dollars, the base price list, unless they say otherwi
 It is not the balance behind a provider's API key, which Orbit already shows for DeepSeek
 (`src/apiserver/src/providers/deepseek-balance.ts`).
 
-The design has two parts. §3 to §5 (counting, charging, limits) are needed however extra usage is paid for. §6 (the
-prepaid balance) is needed only if the owner keeps prepaid; §7 is the alternative. That choice is Q1 in §11.
+§3 to §5 count, charge and limit usage. §6 is the prepaid balance, and §7 how money reaches it.
 
 ## 1. Where Orbit stands today
 
@@ -55,7 +55,7 @@ design builds on it.
 **Units.** Amounts are whole millionths of the account's currency in `BIGINT` columns (a 32-bit integer overflows at
 $2,147), always stored with the currency's code. A cost is worked out in whole numbers from the period's total extra
 millicore-milliseconds and the price per core-hour, and rounded down once, so rounding does not add up. What is actually
-paid is in the currency's smallest unit, rounded down: a cent, a fen, or a whole yen.
+paid is in the currency's smallest unit, rounded down: a cent or a fen.
 
 **What counts.** Sandbox runs and, once Q3 is settled, hosted service runs, across every deployment. One function
 answers it for the limit, the charge and the pages, so the three cannot disagree.
@@ -92,12 +92,12 @@ so the price a person sees is the price they pay. For example, at about ¥7.2 to
 
 - **Choosing it.** Checkout suggests the currency of the billing country, and the owner confirms it before the first
   payment. It is not guessed from the app's language.
-- **A currency without a price list** is billed in US dollars. The payment provider or the person's bank may still
-  convert the payment.
+- **The first two are US dollars and Chinese yuan.** Everyone else is billed in US dollars. The payment provider or the
+  person's bank may still convert the payment.
 - **Changing it** is possible from the start of a new period, once the balance is used or refunded. Nothing is converted
   inside an account, and its cap is set again.
-- **Changing a price list.** An administrator does it, and is reminded when a price is more than 10% away from
-  the dollar price at the current rate. Existing accounts get the new price from their next period, after 30 days' notice.
+- **Changing a price list.** An administrator does it, and is reminded when a price is more than 10% away from the
+  dollar price at the current rate. Existing accounts get the new price from their next period, after 30 days' notice.
 - **Exchange-rate risk is Orbit's** between two price changes.
 - **Totals across accounts** are never added over currencies. Income in dollars comes from the provider's payouts.
 - **Tax** is added at checkout or on the bill in the same currency. A bill in a local currency is not by itself a valid
@@ -220,7 +220,8 @@ the app stores' rules, to be checked before they do.
 
 ### 6.4 Leaving
 
-- **Pro ends:** Free has no extra usage, so the balance stays, unused. It can be refunded or used after returning to Pro.
+- **Pro ends:** Free has no extra usage, so the balance stays, unused. It can be refunded or used after returning to
+  Pro.
 - **The account is closed:** its sandboxes and services stop, usage is charged to that moment, and the owner is offered
   a refund of the paid money left. Then the account is closed.
 - **The account is erased:** payment records stay, without the account's id, name or email. The erasure tests require
@@ -250,30 +251,56 @@ Settings → Billing, on the web first. A design board comes before any client w
 The Sandboxes page keeps its charts in the reader's time zone, but its allowance figure comes from the billing period,
 so it always matches Billing.
 
-## 7. The alternative: bill extra usage afterwards
+## 7. Payment methods and provider
 
-Only Pro and Team can have extra usage, and both pay by subscription. The period's extra usage could be added to the
-next subscription bill, limited by the spend cap. Plan and extra usage are in the account's one currency, so the bill is
-too: ¥108.00 + ¥9.00 = ¥117.00.
+Read from the providers' own pages on 2026-12-27. Their terms change, so check again before building.
 
-- **Stays:** §3, §4 and §5. The daily charges become the lines behind the bill.
-- **Goes:** top-ups, orders, the balance and most of §6.3.
-- **Changes:** the cap is required, as the homepage says today. An unpaid bill turns extra usage off.
-
-| | Prepaid balance | Billed afterwards |
+| | Stripe | Paddle (sells on Orbit's behalf and handles sales tax) |
 | --- | --- | --- |
-| Work | §3 to §6 | §3 to §5, and a bill line |
-| Unpaid usage | cents | up to one period's cap per account |
-| For the customer | pays $10 or more before the first extra hour | pays for what was used, on the bill they already get |
-| One-off payment methods, such as Alipay or WeChat Pay | fit | mostly need a card or a saved method |
+| A prepaid balance | "Seller-maintained stored value or credits may be subject to limits" | **not allowed**: "stored value, including but not limited to store credit" |
+| Alipay in yuan, one payment | yes | yes, after approval |
+| Alipay, renewing | private preview, by invitation | yes, up to ¥1,600 a renewal |
+| WeChat Pay in yuan, one payment | yes, for sales to consumers only; paying in a phone's browser is a private preview | yes, on a computer only |
+| WeChat Pay, renewing | private preview | no |
 
-**Recommendation: bill afterwards at launch, unless one-off payment methods are needed.** Extra usage is small: 50
-extra core-hours are $2.00. Prepaid can be added later on the same daily charges.
+Sources: Stripe [Alipay](https://docs.stripe.com/payments/alipay),
+[WeChat Pay](https://docs.stripe.com/payments/wechat-pay) and
+[restricted businesses](https://stripe.com/legal/restricted-businesses); Paddle
+[Alipay](https://developer.paddle.com/concepts/payment-methods/alipay),
+[WeChat Pay](https://developer.paddle.com/concepts/payment-methods/wechat-pay) and
+[what cannot be sold](https://www.paddle.com/help/start/intro-to-paddle/what-am-i-not-allowed-to-sell-on-paddle).
+
+**Stripe is the candidate, and Paddle is out** while the balance is prepaid. Three things to settle first:
+
+- Orbit's company must be in a country where Stripe offers both wallets. Mainland China is not on either list; Hong
+  Kong, Singapore and the United States are on both.
+- Stripe confirms in writing that it accepts a prepaid balance for cloud compute, and any limit on it.
+- Sales tax is then Orbit's own work, not the provider's.
+
+**Paying for the plan (Q2, open).** Alipay and WeChat Pay cannot renew a subscription on Stripe today. So someone who
+has only those could top up, but could not keep Pro. The proposal:
+
+- **With a card:** the provider's subscription renews the plan, and the balance is untouched.
+- **Without a card:** the owner may choose to pay the plan from the balance. When a period ends, a `PLAN` entry takes
+  the plan's price and the next period starts. If the balance is short, the account goes to Free. The owner is told 7
+  days and 1 day before, with the amount missing. Extra usage can use up money meant for the plan, and the Billing page
+  says so.
+
+This changes rule 2 (§2): the balance would pay for compute and, when chosen, for the plan.
+
+**Alipay and WeChat Pay payments have no card-style disputes**, by Stripe's pages, so §6.3's dispute rules concern
+cards.
+Stripe takes refunds for 90 days on Alipay and 180 on WeChat Pay, so the 14 days fit. An older top-up may have to be
+paid
+back another way when an account is closed.
+
+**Not chosen:** adding extra usage to the next subscription bill. It is less work, but it relies on a payment
+method that renews, which Alipay and WeChat Pay on Stripe do not.
 
 ## 8. Text to change before limits are switched on
 
 - "New cloud runs wait for you": running ones stop too, after a warning.
-- "Off by default until you set a monthly spend cap": with prepaid, also on once money is added.
+- "Off by default until you set a monthly spend cap": it is also on once money is added.
 - "Billed per minute": usage is counted to the millisecond, which never costs more. "Per second" would be closer.
 - Whether hosted services use the same core-hours (Q3).
 - The prices: show a visitor's likely currency where there is a price list, with a way to change it.
@@ -291,9 +318,10 @@ Each step is useful alone and has a check that settles it.
    billing period; then enforce. *Check: starting many at once on the last cent holds all but what 10 minutes covers.*
 4. **Charges and the Billing page** (§4, §6.6), with the price list (§3.1), amounts granted by an administrator and no
    real money. *Check: the charges of a period add up to the usage page to the last unit, through a missed day, a late
-   correction, a seat change and a period's end, in dollars, yuan and yen.*
-5. **Payments:** subscriptions, then either top-ups (§6) or the bill line (§7). *Check, in the provider's test mode: a
-   repeated webhook, two refunds at once, a dispute, and an erased account.*
+   correction, a seat change and a period's end, in dollars and in yuan.*
+5. **Payments:** settle the provider (§7) before any of this is built. Then top-ups by card, Alipay and WeChat Pay, then
+   plans. *Check, in the provider's test mode and in both currencies: a repeated webhook, two refunds at once, a
+   dispute, a plan renewed from a balance that is short, and an erased account.*
 
 ## 10. What the reviews changed
 
@@ -308,7 +336,7 @@ Each step is useful alone and has a check that settles it.
 | Hosted services had no way to stop | ✓ | ✓ | §5 |
 | Limits before plans would hold every personal account at 10 hours | ✓ | ✓ | §9 |
 | Balance and a required cap are one control too many | ✓ | ✓ | optional cap, §6.2 |
-| Prepaid may not be needed | ✓ | | §7, Q1 |
+| Prepaid may not be needed | ✓ | | the owner chose prepaid, §7 |
 | $1 could buy two months' hours | ✓ | | billing periods, §3 |
 | Owners set seats without paying | ✓ | | step 1, §9 |
 | Many starts at once pass the balance | | ✓ | §5 |
@@ -316,19 +344,24 @@ Each step is useful alone and has a check that settles it.
 | A held sandbox is told there is no room | | ✓ | §5 |
 | Two refunds at once | | ✓ | §6.3 |
 
-The main code findings were checked against the team branch. The payment provider's terms, tax and consumer law were not.
+The main code findings were checked against the team branch. The providers' published rules were read (§7); tax and
+consumer law were not.
 
 ## 11. Decisions and questions
 
-**Decided 2026-12-27:** bill in the user's local currency, one currency per account (§3.1). No credit unit.
+**Decided by the owner, 2026-12-27:**
+
+- Bill in the user's local currency, one currency per account (§3.1).
+- A prepaid balance (was Q1).
+- US dollars and Chinese yuan first (was Q8).
+
+**Open:**
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| Q1 | Prepaid balance, or bill afterwards? | Bill afterwards (§7), unless Alipay, WeChat Pay or other one-off payments are needed at launch |
-| Q2 | Does the balance also pay for the plan itself? | No. The payment provider runs subscriptions |
+| Q2 | Can the balance also pay for the plan? | Yes, as a choice for people without a card (§7). Before yuan was decided, the recommendation was no |
 | Q3 | Do hosted services use the same core-hours? | Yes, once the homepage says so. The smallest one running all month uses about 180: more than Pro's 100, about $3.20 extra |
-| Q4 | Which payment provider? | Stripe; or a reseller such as Paddle, which handles sales tax abroad. First check that it can charge subscriptions and extra usage in each currency of Q8 |
+| Q4 | Which payment provider, and in which country is Orbit's company? | Stripe, if the country allows both wallets and Stripe accepts the balance (§7) |
 | Q5 | Does a paid plan's month start on the day it was bought? | Yes (§3) |
 | Q6 | How much may run at once? | Free 2 cores, Pro 32 cores (§5) |
 | Q7 | At the limit, stop what is running, or let it finish? | Stop after a warning. Letting it finish could cost up to $10.24 for 32 cores over 8 hours |
-| Q8 | Which currencies first? | US dollars and one other, the one most customers use. Each currency needs its own prices, payment methods and tax check |

@@ -99,7 +99,7 @@ This is the entry point for Orbit's user, operator, contributor, and maintainer 
 - [Orbit Cloud sandboxes](sandbox-design.md) — a gVisor Pod on its own Ceph RBD volume that an agent on any of the account's runners asks
   for, reaches with `orbit sandbox exec`, runs its checks in, and can wake again for 30 days after it stops.
 - [Account balance](account-balance-design.md) — draft: counting, limiting and charging cloud compute beyond the plan, in the
-  account's local currency, from a prepaid balance or on the next bill.
+  account's local currency, from a prepaid balance.
 - [Interactive runner sessions](interactive-claude-runner-design.md) — the original long-lived session design.
 - [Runner link protocol v1](runner-link-design.md) — one WebSocket per runner to its cell's gateway, protobuf
   frames, five traffic classes, presence, and the shadow-then-cutover plan that replaces the HTTP long polls.
