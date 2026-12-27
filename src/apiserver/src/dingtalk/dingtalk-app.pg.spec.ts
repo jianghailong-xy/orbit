@@ -46,7 +46,7 @@ process.env.PROVIDER_SECRET_KEY = `dingtalk-app-${randomUUID()}`;
 const RUN = randomUUID().slice(0, 8);
 const MIGRATION = readFileSync(path.resolve(__dirname, '../../prisma/migrations/2412_dingtalk_app/migration.sql'), 'utf8');
 const TABLES = [
-  'dingtalk_app', 'dingtalk_call_limit', 'dingtalk_connect_code', 'dingtalk_deployment_setting', 'dingtalk_inbound_event', 'dingtalk_link',
+  'dingtalk_app', 'dingtalk_call_limit', 'dingtalk_chat_route', 'dingtalk_connect_code', 'dingtalk_deployment_setting', 'dingtalk_inbound_event', 'dingtalk_link',
   // 2440's, with dingtalk_connect_code.
   'dingtalk_message', 'dingtalk_outbox', 'dingtalk_thread',
 ];
@@ -128,7 +128,8 @@ test('DingTalk apps: saved only once DingTalk trades the credentials, one accoun
       `SELECT indexname FROM pg_indexes WHERE tablename LIKE 'dingtalk%' AND indexdef LIKE 'CREATE UNIQUE INDEX%' AND indexname NOT LIKE '%_pkey' ORDER BY 1`,
     );
     assert.deepEqual(unique.rows.map((r) => r.indexname), [
-      'dingtalk_app_client_id_key', 'dingtalk_app_owner_id_key', 'dingtalk_inbound_event_app_id_msg_id_key',
+      'dingtalk_app_client_id_key', 'dingtalk_app_owner_id_key', 'dingtalk_chat_route_app_id_conversation_id_key',
+      'dingtalk_chat_route_ticket_hash_key', 'dingtalk_inbound_event_app_id_msg_id_key',
       'dingtalk_message_app_id_message_key_key', 'dingtalk_outbox_app_id_alert_key_key', 'dingtalk_outbox_app_id_approval_id_key',
       'dingtalk_outbox_turn_id_key',
     ]);

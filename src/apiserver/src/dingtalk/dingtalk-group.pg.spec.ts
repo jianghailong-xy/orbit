@@ -243,7 +243,7 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     const app = await chat.app(alice);
     const request = (msgId: string) => ({
       id: randomUUID(), msgId, conversationId: GROUP, chatName: null, staffId: 'staff-bob', corpId: 'corp-1', nick: 'Bob', createAt: new Date(),
-      text: 'at once', quote: null, webhook: null, credential: { kind: 'DINGTALK' as const, appId: app.id, staffId: 'staff-bob', messageId: msgId },
+      text: 'at once', quote: null, webhook: null, lastAttempt: false, credential: { kind: 'DINGTALK' as const, appId: app.id, staffId: 'staff-bob', messageId: msgId },
     });
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
