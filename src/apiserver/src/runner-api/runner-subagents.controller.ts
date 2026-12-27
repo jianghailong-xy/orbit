@@ -78,6 +78,7 @@ import {
   SUBAGENT_MAX_MOVES,
   SubagentFallbackDto,
   SubagentRunCreateDto,
+  SubagentRunStopDto,
   SubagentRunUpdateDto,
   subjectOfKey,
   TRIAL_HELD_REASON,
@@ -1073,8 +1074,11 @@ export class RunnerSubagentsController {
     @CurrentRunner() runner: Runner,
     @Param('id', PublicIdPipe) sessionId: string,
     @Param('runId', PublicIdPipe) runId: string,
+    @Body() dto?: SubagentRunStopDto,
   ): Promise<SubagentRunUpdateResponse> {
     await this.assertParentOfRunner(sessionId, runner);
+    // The person stopped the session itself: the run's end must not start it again.
+    const noWake = dto?.wake === false ? { wakeOwed: false } : {};
     const outcome = await withTransactionRetry(this.prisma, async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM "session" WHERE "id" = ${sessionId}::uuid FOR UPDATE`;
       const run = await tx.subagentRun.findFirst({ where: { id: runId, sessionId } });
@@ -1091,13 +1095,15 @@ export class RunnerSubagentsController {
           where: { id: run.id },
           data: {
             status: 'STOPPED', resultSummary: STOPPED_BEFORE_CLAIM_RESULT, endedAt: new Date(), stopRequestedAt: new Date(),
-            attempts: attempts as unknown as Prisma.InputJsonValue,
+            attempts: attempts as unknown as Prisma.InputJsonValue, ...noWake,
           },
         });
         await reapApprovalsOfEndedSubagents(tx, sessionId, run.id);
         return { answer: { runId, status: 'STOPPED' as SubagentRunStatus, applied: true }, ended: true, target: null };
       }
-      if (!run.stopRequestedAt) await tx.subagentRun.update({ where: { id: run.id }, data: { stopRequestedAt: new Date() } });
+      if (!run.stopRequestedAt || dto?.wake === false) {
+        await tx.subagentRun.update({ where: { id: run.id }, data: { stopRequestedAt: run.stopRequestedAt ?? new Date(), ...noWake } });
+      }
       return { answer: { runId, status: 'RUNNING' as SubagentRunStatus, applied: !run.stopRequestedAt }, ended: false, target: run.targetRunnerId };
     }, loggedRetry(this.logger, 'runnerSubagents.stopRemoteSubagentRun'));
     if (outcome.ended) {
@@ -1699,6 +1705,9 @@ export class RunnerSubagentsController {
           costUsd,
           ...(dto.usage ? { usage: stripNul(dto.usage) as Prisma.InputJsonValue } : {}),
           ...(dto.wake ? { wakeOwed: true } : {}),
+          // A local run stopped owing none (its session was stopped) drops the wake a background open recorded. A
+          // remote run's target always says false; its stop said which (stopRemoteSubagentRun).
+          ...(dto.wake === false && dto.status === 'STOPPED' && !open?.targetRunnerId ? { wakeOwed: false } : {}),
           endedAt: new Date(),
         },
       });

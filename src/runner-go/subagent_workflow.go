@@ -316,6 +316,9 @@ func (s *bgJobService) runWorkflow(ctx context.Context, run *workflowRun, script
 		status = subagentStatusInterrupted
 		errText = "The workflow was interrupted: the runner process hosting it stopped (a restart or an update). What its" +
 			" SubAgents changed so far is in the working tree, uncommitted."
+	case stopReason == subagentStopSessionStopped:
+		status = subagentStatusStopped
+		errText = "The workflow was stopped because its session was stopped."
 	case stopReason != "" || ctx.Err() != nil:
 		status = subagentStatusStopped
 		errText = "The workflow was stopped because the session ended."
@@ -323,7 +326,7 @@ func (s *bgJobService) runWorkflow(ctx context.Context, run *workflowRun, script
 		status = subagentStatusFailed
 		errText = out.Err
 	}
-	// The parent is woken unless nobody is left to wake: a workflow stopped because its session ended.
+	// The parent is woken unless nobody is left to wake, its session having ended, or the person stopped the session.
 	wake := status != subagentStatusStopped || stopReason == subagentStopHandedOver || (s.keptPastEnd.Load() && stopReason == "")
 	s.patchWorkflow(run.id, map[string]interface{}{
 		"status": status, "result": result, "error": errText, "costUsd": out.SpentUsd,
