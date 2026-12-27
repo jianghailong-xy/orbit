@@ -1,15 +1,20 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GuideActionCard, GuideCheck, GuideCheckOffer, HelpAskConversation, HelpAskMessage, HelpAskStuck, HelpArticleMeta, HelpIndex } from '@orbit/shared';
+import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type GuideCheckOffer, type HelpAskConversation, type HelpAskMessage, type HelpAskStuck, type HelpArticleMeta, type HelpIndex, type ManagedRunnerStatus } from '@orbit/shared';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
+import { HELP_ASK_QUESTION_CHARS } from '../../lib/help/helpAsk';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
+import { FirstRunGuide } from '../FirstRunGuide';
+import { HelpQuestionPage } from '../../pages/help/HelpQuestionsPage';
 
 /**
  * The guide's Ask (docs/mocks/guide-in-ask board 04 ④; help-center board 02 ①–②): suggested questions from the page
@@ -660,5 +665,293 @@ describe('action cards (guide-in-ask board 02 ①)', () => {
     expect(copied).toEqual(['codex login --device-auth']);
     expect(button('Copied')).toBeDefined();
     expect(posts).toEqual([]);
+  });
+});
+
+describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () => {
+  const readWebFile = (rel: string) => {
+    for (const candidate of [resolve(process.cwd(), rel), resolve(process.cwd(), 'src/web', rel)]) {
+      try {
+        return readFileSync(candidate, 'utf8');
+      } catch {
+        // try next root
+      }
+    }
+    throw new Error(`could not read ${rel}`);
+  };
+
+  function typeText(textarea: HTMLTextAreaElement, value: string) {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, value);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  it('reuses SessionComposer from WorkspaceView across the side panel, Getting started and help pages, with AskComposer gone', async () => {
+    const helpAskTsx = readWebFile('src/components/help/HelpAsk.tsx');
+    const helpAskCss = readWebFile('src/components/help/HelpAsk.css');
+    const firstRunCss = readWebFile('src/components/FirstRunGuide.css');
+
+    expect(helpAskTsx).toContain("import { SessionComposer } from '../WorkspaceView'");
+    expect(helpAskTsx.match(/<SessionComposer\b/g)).toHaveLength(2);
+    expect(helpAskTsx).not.toContain('AskComposer');
+    expect(helpAskTsx).not.toContain('help-ask-composer');
+    expect(helpAskCss).not.toContain('.help-ask-composer');
+    expect(helpAskCss).not.toContain('.help-ask-send');
+    expect(firstRunCss).not.toContain('.help-ask-composer');
+    expect(helpAskCss).toMatch(/\.help-ask-pane\s*>\s*\.composer-box\s*\{[^}]*margin:\s*8px 16px 12px;/);
+
+    // 1. Assistant side panel (NewAsk and AskConversation)
+    await mount('/settings/machines');
+    expect(pane().querySelector('.composer-box .composer-field textarea.orbit-textarea')).not.toBeNull();
+    expect(pane().querySelector('.composer-box .composer-mirror')).not.toBeNull();
+    expect(pane().querySelector('.help-ask-composer')).toBeNull();
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+
+    // 2. Getting started (/guide, FirstRunGuide): draws SessionComposer and omits the page chip
+    const fixture = JSON.parse(readWebFile('../shared/src/managed-runner-states.fixture.json')) as {
+      states: { name: string; status: ManagedRunnerStatus }[];
+    };
+    const unmapped = fixture.states.find(({ status }) => status.runnerId === null && status.actions.canEnsure)!.status;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const guideClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={guideClient}>
+          <MemoryRouter initialEntries={['/guide']}>
+            <FirstRunGuide managed={{ status: unmapped, display: managedRunnerDisplay(unmapped)! }} runners={[]} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    expect(container.querySelector('.first-run-thread .composer-box textarea.orbit-textarea')).not.toBeNull();
+    expect(container.querySelector('.first-run-thread [data-help-ask-chip]')).toBeNull();
+    expect(container.querySelector('.first-run-thread .help-ask-readonly')?.textContent).toBe('Reads only · asks before changing');
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+
+    // 3. Help question page (/help/questions/:id, HelpQuestionPage)
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')]);
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    const helpClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={helpClient}>
+          <MemoryRouter initialEntries={['/help/questions/s-ask']}>
+            <GuideProvider>
+              <Routes>
+                <Route path="/help/questions/:id" element={<HelpQuestionPage />} />
+              </Routes>
+            </GuideProvider>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+    await settle();
+    expect(container.querySelector('.help-questions-thread .composer-box textarea.orbit-textarea')).not.toBeNull();
+    expect(container.querySelector('.help-questions-thread .help-ask-readonly')?.textContent).toBe('Reads only · asks before changing');
+  });
+
+  it('offers only text, the context chip, the read-only line and send; model, mode, effort, attachments, paste/drop, slash, references, Optimize and Stop neither appear nor act', async () => {
+    doors = (url) => {
+      if (url === '/api/users/me') {
+        return [
+          200,
+          {
+            id: 'u1',
+            email: 'ada@example.com',
+            name: 'Ada',
+            createdAt: '',
+            role: 'MEMBER',
+            preferences: { promptOptimizer: true, translationEnabled: true, agentLanguage: 'en', userLanguage: 'zh-CN' },
+          },
+        ];
+      }
+      return null;
+    };
+    await mount('/settings/machines');
+    const box = pane().querySelector<HTMLElement>('.composer-box')!;
+    const textarea = box.querySelector<HTMLTextAreaElement>('textarea')!;
+
+    // Only two buttons exist inside the composer: the context chip's remove button and Send.
+    expect([...box.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Remove Settings → Machines',
+      'Send',
+    ]);
+    expect(box.querySelector('[data-help-ask-chip]')).not.toBeNull();
+    expect(box.querySelector('.help-ask-readonly')?.textContent).toBe('Reads only · asks before changing');
+
+    // No model, mode, effort, attachment pickers, usage meters, Optimize, translation tag or Stop.
+    for (const forbidden of [
+      '.composer-model-chip',
+      '.composer-model-pill',
+      '.composer-model-effort',
+      '.orbit-select',
+      '.composer-pill-workspace',
+      '.composer-attach-btn',
+      'input[type="file"]',
+      '.composer-optimize',
+      '.composer-translation-tag',
+      '.plan-usage',
+      '.context-window',
+      '[aria-label="Stop"]',
+    ]) {
+      expect(box.querySelector(forbidden), forbidden).toBeNull();
+    }
+
+    const fetchCallsBefore = vi.mocked(fetch).mock.calls.length;
+
+    // Paste of a file and paste of a session URL do not upload or turn into chips.
+    const png = new File(['png'], 'shot.png', { type: 'image/png' });
+    await act(async () => {
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', {
+        value: {
+          getData: (type: string) => (type === 'text/plain' ? 'https://orbit.example/sessions/12345' : ''),
+          items: [{ kind: 'file', type: 'image/png', getAsFile: () => png }],
+        },
+      });
+      textarea.dispatchEvent(paste);
+    });
+    expect(box.querySelector('.composer-attach')).toBeNull();
+
+    // Drag and drop of files are blocked cleanly with no upload or attachment chip.
+    const dragOver = new Event('dragover', { bubbles: true, cancelable: true }) as DragEvent;
+    const transfer = { types: ['Files'], files: [png], dropEffect: 'copy' };
+    Object.defineProperty(dragOver, 'dataTransfer', { value: transfer });
+    await act(async () => {
+      box.dispatchEvent(dragOver);
+    });
+    expect(dragOver.defaultPrevented).toBe(true);
+    expect(transfer.dropEffect).toBe('none');
+
+    const drop = new Event('drop', { bubbles: true, cancelable: true }) as DragEvent;
+    Object.defineProperty(drop, 'dataTransfer', { value: transfer });
+    await act(async () => {
+      box.dispatchEvent(drop);
+    });
+    expect(drop.defaultPrevented).toBe(true);
+    expect(box.querySelector('.composer-attach')).toBeNull();
+
+    // `!` shell prefix, `/` slash commands, `@` mentions and `#` project/task references open no menu and make no queries.
+    for (const sample of ['!ls -la', '/status', '@build-box', '#guide']) {
+      await act(async () => typeText(textarea, sample));
+      await settle();
+      expect(box.classList.contains('composer-box-shell'), sample).toBe(false);
+      expect(box.querySelector('.composer-shell-btn'), sample).toBeNull();
+      expect(box.querySelector('.composer-slash-menu'), sample).toBeNull();
+      expect(box.querySelector('.composer-ref-menu'), sample).toBeNull();
+    }
+
+    // Optimize keyboard shortcuts and Tab trigger no optimizer network request.
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'O', shiftKey: true, ctrlKey: true, bubbles: true, cancelable: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'O', shiftKey: true, metaKey: true, bubbles: true, cancelable: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    const extraUrls = vi.mocked(fetch).mock.calls.slice(fetchCallsBefore).map(([u]) => String(u));
+    expect(extraUrls).toEqual([]);
+
+    // Pressing Enter on `/status` sends it literally to the Assistant rather than running a local session command.
+    await act(async () => typeText(textarea, '/status'));
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ url: '/api/help/ask', body: { content: '/status' } });
+
+    // While an answer is being written, Stop still never appears: Send simply disables.
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+    ask([said('user', 'Why is build-box offline?')], 'working');
+    await mount('/', { askSession: 's-ask' });
+    expect(pane().querySelector('[aria-label="Stop"]')).toBeNull();
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.getAttribute('aria-label')).toBe('Send');
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+  });
+
+  it('keeps Enter, Shift+Enter, IME composition guard, 4,000-character limit, working disable, failed-send draft retention and focus on open', async () => {
+    // Prefilled query over 4,000 chars is clamped, and opening the panel focuses the textarea.
+    await mount('/settings/machines', { query: 'q'.repeat(HELP_ASK_QUESTION_CHARS + 250) });
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.activeElement).toBe(textarea);
+    expect(textarea.maxLength).toBe(4_000);
+    expect(textarea.value).toHaveLength(4_000);
+
+    // Typing/pasting more than 4,000 chars clamps to 4,000.
+    await act(async () => typeText(textarea, 'a'.repeat(4_500)));
+    expect(textarea.value).toHaveLength(4_000);
+
+    // Shift+Enter does not send; IME composition Enter does not send.
+    await act(async () => typeText(textarea, 'Line one\nLine two'));
+    await act(async () => {
+      const shiftEnter = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true });
+      textarea.dispatchEvent(shiftEnter);
+      expect(shiftEnter.defaultPrevented).toBe(false);
+
+      const composingEnter = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true });
+      textarea.dispatchEvent(composingEnter);
+      expect(composingEnter.defaultPrevented).toBe(false);
+    });
+    expect(posts).toEqual([]);
+    expect(textarea.value).toBe('Line one\nLine two');
+
+    // A failed initial send keeps the user's words in the box; once the server recovers, Enter sends and clears.
+    doors = (url, init) => (url === '/api/help/ask' && init?.method === 'POST' ? [503, { message: 'DeepSeek unavailable' }] : null);
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(textarea.value).toBe('Line one\nLine two');
+
+    doors = () => null;
+    ask([said('user', 'Line one\nLine two'), said('assistant', 'Here is why.')], 'answered');
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toMatchObject({ url: '/api/help/ask', body: { content: 'Line one\nLine two' } });
+
+    // Now inside AskConversation: focused once ready, follow-up failure keeps text, and working state disables the field & Enter.
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(document.activeElement).toBe(textarea);
+    await act(async () => typeText(textarea, 'Still failing after wake'));
+
+    doors = (url, init) => (url === '/api/help/ask/s-ask/messages' && init?.method === 'POST' ? [503, { message: 'Temporary error' }] : null);
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(textarea.value).toBe('Still failing after wake');
+
+    // Once follow-up succeeds, the conversation moves to `working`, text clears and the composer is disabled.
+    doors = () => null;
+    posts = [];
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/messages', body: { content: 'Still failing after wake' } }]);
+    expect(textarea.value).toBe('');
+    expect(textarea.disabled).toBe(true);
+    expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
+
+    // Pressing Enter while disabled does nothing.
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(posts).toHaveLength(1);
   });
 });
