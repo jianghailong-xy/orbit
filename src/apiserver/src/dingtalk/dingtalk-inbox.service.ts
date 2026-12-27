@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
+import { DingTalkAnswerHeldBack } from './dingtalk-direct.service';
 import { DingTalkPool } from './dingtalk-pool';
 import { readInbound } from './dingtalk-protocol';
 import { DingTalkRouter } from './dingtalk-router';
@@ -35,8 +36,9 @@ interface ClaimedRow {
  * therefore processed by whoever is left.
  *
  * A chat's messages are claimed one at a time in the order they came, since where one goes depends on the one before it
- * (docs/design/dingtalk-bot.md §5). Routing and the stamp are two steps: a worker that dies between them leaves a row that is
- * routed again, which repeats nothing (DingTalkDirectService).
+ * (docs/design/dingtalk-bot.md §5). A message whose answer DingTalk refused has nothing left but to be answered, so it
+ * holds up only the other answers still to be said again. Routing and the stamp are two steps: a worker that dies between
+ * them leaves a row that is routed again, which repeats nothing (DingTalkDirectService).
  */
 @Injectable()
 export class DingTalkInboxService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -108,7 +110,7 @@ export class DingTalkInboxService implements OnApplicationBootstrap, OnModuleDes
       ON CONFLICT ("app_id", "msg_id") DO NOTHING`;
   }
 
-  /** Claim up to `limit` due rows: unprocessed, attempts left, no live lease, and first of their chat. */
+  /** Claim up to `limit` due rows: unprocessed, attempts left, no live lease, and first of their chat, refused answers apart. */
   private async claim(limit: number): Promise<ClaimedRow[]> {
     return this.prisma.$queryRaw<ClaimedRow[]>`
       UPDATE "dingtalk_inbound_event" AS e
@@ -123,6 +125,7 @@ export class DingTalkInboxService implements OnApplicationBootstrap, OnModuleDes
             WHERE p."processed_at" IS NULL AND p."app_id" = d."app_id"
               AND p."payload"->>'conversationId' = d."payload"->>'conversationId'
               AND (p."attempts" < ${DINGTALK_INBOX_MAX_ATTEMPTS} OR p."lease_until" > now())
+              AND (p."answer_state" IS DISTINCT FROM 'FAILED' OR d."answer_state" = 'FAILED')
               AND (p."received_at", p."id") < (d."received_at", d."id")
           )
         ORDER BY d."received_at", d."id"
@@ -136,20 +139,21 @@ export class DingTalkInboxService implements OnApplicationBootstrap, OnModuleDes
 
   /** Route one claimed row and settle it: processed, or failed with its error and a wait before the next claim. */
   private async process(row: ClaimedRow): Promise<void> {
+    const last = row.attempts >= DINGTALK_INBOX_MAX_ATTEMPTS;
     try {
-      await this.router.route(row);
+      await this.router.route({ ...row, lastAttempt: last });
       await this.prisma.$executeRaw`
         UPDATE "dingtalk_inbound_event"
         SET "processed_at" = now(), "processed_by" = ${this.processId}, "lease_until" = NULL, "error" = NULL
         WHERE "id" = ${row.id}::uuid AND "processed_at" IS NULL`;
     } catch (error) {
       const reason = messageOf(error);
-      const last = row.attempts >= DINGTALK_INBOX_MAX_ATTEMPTS;
-      // The next claim waits 1, 2, 4, then 8 polls.
+      // The next claim waits 1, 2, 4, then 8 polls, or for the end of the ban that held the answer back.
+      const heldUntil = error instanceof DingTalkAnswerHeldBack ? error.until : null;
       const waitMs = this.timing.inboxPollMs * 2 ** (row.attempts - 1);
       await this.prisma.$executeRaw`
         UPDATE "dingtalk_inbound_event"
-        SET "error" = ${reason}, "lease_until" = now() + ${waitMs}::int * interval '1 millisecond'
+        SET "error" = ${reason}, "lease_until" = COALESCE(${heldUntil}::timestamptz, now() + ${waitMs}::int * interval '1 millisecond')
         WHERE "id" = ${row.id}::uuid AND "processed_at" IS NULL`
         .catch(() => undefined);
       this.logger.warn(

@@ -26,6 +26,8 @@ export interface DingTalkInbound {
   msgId: string;
   payload: unknown;
   receivedAt: Date;
+  /** Whether the inbox gives the message up when this handling of it fails. */
+  lastAttempt: boolean;
 }
 
 /** What a click delivered, which the inbox stores as `{ click }` (DingTalkInboxService.recordClick). */
@@ -70,12 +72,12 @@ export class DingTalkRouter {
       await this.cards.decide(app, readClick(clickOf(message.payload)));
       return route;
     }
-    const { id, msgId, receivedAt } = message;
+    const { id, msgId, receivedAt, lastAttempt } = message;
     const read = readMessage(message.payload);
     // By this server's clock at the latest, since a session's posts are timed by it too.
     const createAt = read.createAt && read.createAt < receivedAt ? read.createAt : receivedAt;
     const credential = { kind: 'DINGTALK' as const, appId: app.id, staffId: read.staffId ?? '', messageId: msgId };
-    await this.direct.handle(app, { ...read, id, msgId, createAt, credential }, route === 'DIRECT_MESSAGE' ? 'DIRECT' : 'GROUP');
+    await this.direct.handle(app, { ...read, id, msgId, lastAttempt, createAt, credential }, route === 'DIRECT_MESSAGE' ? 'DIRECT' : 'GROUP');
     return route;
   }
 }
