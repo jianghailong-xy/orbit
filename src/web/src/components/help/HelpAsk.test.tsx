@@ -10,7 +10,7 @@ import { managedRunnerDisplay, type GuideActionCard, type GuideCheck, type Guide
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
-import { HELP_ASK_QUESTION_CHARS } from '../../lib/help/helpAsk';
+import { HELP_ASK_QUESTION_CHARS, helpAskQuery } from '../../lib/help/helpAsk';
 import { HelpDrawer } from '../HelpDrawer';
 import { GuidePanel } from '../GuidePanel';
 import { FirstRunGuide } from '../FirstRunGuide';
@@ -74,6 +74,7 @@ let posts: Array<{ url: string; body: unknown }> = [];
 let votes: unknown[] = [];
 let container: HTMLDivElement;
 let root: Root | null = null;
+let queryClient: QueryClient;
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -160,6 +161,7 @@ async function mount(path: string, at?: GuideAt, errorCard = false) {
   document.body.appendChild(container);
   root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  queryClient = client;
   await act(async () => {
     root!.render(
       <QueryClientProvider client={client}>
@@ -879,7 +881,7 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     expect(pane().querySelector<HTMLButtonElement>('.composer-send')!.disabled).toBe(true);
   });
 
-  it('keeps Enter, Shift+Enter, IME composition guard, 4,000-character limit, working disable, failed-send draft retention and focus on open', async () => {
+  it('keeps Enter, Shift+Enter, IME composition guard, 4,000-character limit, working disable, failed-send draft retention and desktop focus on open', async () => {
     // Prefilled query over 4,000 chars is clamped, and opening the panel focuses the textarea.
     await mount('/settings/machines', { query: 'q'.repeat(HELP_ASK_QUESTION_CHARS + 250) });
     let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
@@ -953,5 +955,74 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     });
     await settle();
     expect(posts).toHaveLength(1);
+  });
+
+  it('never steals focus from another textarea when an answer finishes, while returning focus if focus stayed on body or in the panel', async () => {
+    ask([said('user', 'Why is build-box offline?')], 'working');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    const otherTextarea = document.createElement('textarea');
+    otherTextarea.setAttribute('aria-label', 'Session composer');
+    container.appendChild(otherTextarea);
+    otherTextarea.focus();
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // The Assistant's answer arrives while the user is typing in the session's composer.
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+    expect(document.activeElement).toBe(otherTextarea);
+
+    // Conversely, if focus stayed on body when an answer finishes, returning focus to the Assistant's box is allowed.
+    const askTextarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    askTextarea.focus();
+    await act(async () => typeText(askTextarea, 'And after that?'));
+    await act(async () => {
+      askTextarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(askTextarea.disabled).toBe(true);
+    document.body.focus();
+
+    ask(
+      [
+        said('user', 'Why is build-box offline?'),
+        said('assistant', 'Wake build-box.'),
+        said('user', 'And after that?'),
+        said('assistant', 'Turn off sleep.'),
+      ],
+      'answered',
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: helpAskQuery('s-ask').queryKey });
+    });
+    await settle();
+    expect(document.activeElement).toBe(pane().querySelector<HTMLTextAreaElement>('textarea'));
+  });
+
+  it('does not focus on open on a touch device (coarse pointer)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('pointer: coarse'),
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent: () => false,
+    }));
+
+    await mount('/settings/machines');
+    expect(document.activeElement).not.toBe(pane().querySelector('textarea'));
+
+    await act(async () => root!.unmount());
+    root = null;
+    container.remove();
+
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/settings/machines', { askSession: 's-ask' });
+    expect(document.activeElement).not.toBe(pane().querySelector('textarea'));
   });
 });

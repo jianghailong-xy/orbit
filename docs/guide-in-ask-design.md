@@ -417,7 +417,8 @@ only their **Send** puts it in the conversation, as machine checks work today.
   (`HelpQuestionsPage.tsx`) all draw `SessionComposer` from `WorkspaceView.tsx` with `role="assistant"`. Only controls
   that work in the assistant are offered: the text field (4,000-character cap, Enter to send, Shift+Enter newline, IME
   composition guard, disabled while an answer is being written, draft text kept when a send fails, prefilled queries and
-  focus on open in the side panel), the removable context chip (omitted on Getting started), the
+  desktop focus on open in the side panel — skipped on coarse pointers and never stolen when an answer finishes while
+  focus is outside the panel), the removable context chip (omitted on Getting started), the
   `"Reads only · asks before changing"` line and Send. Model, mode, effort, attachments (picker, paste and drop), `!`
   shell mode, `/` slash commands, `@`/`#` references, Optimize, Stop and usage meters are excluded.
 - **Built — inner edges:** `.help-ask-pane > .composer-box` now uses `margin: 8px 16px 12px` (`0` inside

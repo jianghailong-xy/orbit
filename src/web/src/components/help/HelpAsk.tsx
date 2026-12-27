@@ -46,6 +46,23 @@ import { GuideActionView, GuideCommandCard } from './GuideActions';
 import { GuideCheckOfferCard, GuideCheckView } from './GuideChecks';
 import './HelpAsk.css';
 
+function isCoarsePointer(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+}
+
+/**
+ * Whether focus is currently inside the Assistant panel (or unassigned on `body` / `documentElement`),
+ * so re-enabling the composer may return the caret without stealing focus from another field on the page.
+ */
+function focusInsidePanelOrBody(field: HTMLElement | null): boolean {
+  if (!field) return false;
+  const doc = field.ownerDocument;
+  const active = doc.activeElement;
+  if (!active || active === doc.body || active === doc.documentElement) return true;
+  const scope = field.closest('.guide-panel') ?? field.closest('.help-ask-pane');
+  return !!scope?.contains(active);
+}
+
 /** The line beside send in every Ask composer: the guide reads, and changes nothing without the owner's approval. */
 
 /**
@@ -95,7 +112,7 @@ export function NewAsk({
   const composer = useRef<HTMLTextAreaElement>(null);
   useEffect(() => setText((query ?? '').slice(0, HELP_ASK_QUESTION_CHARS)), [query]);
   useEffect(() => {
-    if (autoFocus) composer.current?.focus();
+    if (autoFocus && !isCoarsePointer()) composer.current?.focus();
   }, [autoFocus, query]);
 
   // What was handed over, on the pane, as the Help center's links read it back.
@@ -219,14 +236,33 @@ export function AskConversation({
   const [sending, setSending] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const focusedForAsk = useRef<string | null>(null);
+  const activeAtMount = useRef<Element | null>(null);
+  const sawWorking = useRef(false);
   const working = data?.status === 'working';
+  if (working) sawWorking.current = true;
   const composerDisabled = working || !data;
   const chipLabel = data?.failure && onDetach ? guideObjectLabel(data.failure, t) : null;
   useEffect(() => {
-    if (!autoFocus || composerDisabled || focusedForAsk.current === askId) return;
-    composer.current?.focus();
-    focusedForAsk.current = askId;
+    activeAtMount.current = document.activeElement;
+    sawWorking.current = working;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- capture active element on initial open / askId switch
+  }, [askId]);
+  useEffect(() => {
+    if (!autoFocus || composerDisabled || isCoarsePointer()) return;
+    const field = composer.current;
+    if (!field) return;
+    const active = field.ownerDocument.activeElement;
+    const openedFromTrigger =
+      !sawWorking.current &&
+      active != null &&
+      active === activeAtMount.current &&
+      !(active instanceof HTMLTextAreaElement) &&
+      !(active instanceof HTMLInputElement) &&
+      !(active as HTMLElement).isContentEditable;
+    if (focusInsidePanelOrBody(field) || openedFromTrigger) {
+      field.focus();
+    }
+    activeAtMount.current = null;
   }, [askId, autoFocus, composerDisabled]);
   // Down to the newest words, and once more when the answer ends and "Did this answer it?" appears under it.
   useEffect(() => {
