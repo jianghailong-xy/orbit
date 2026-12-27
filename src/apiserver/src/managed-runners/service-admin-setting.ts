@@ -79,7 +79,7 @@ export class ServiceAdminSettingsService {
       ? currentCap
       : change.maxServicesPerAccount;
     if (maxServices !== null && (!Number.isInteger(maxServices) || maxServices < 1)) {
-      throw new BadRequestException('Max services per account must be a positive integer, or empty for no limit.');
+      throw new BadRequestException('Max apps per account must be a positive integer, or empty for no limit.');
     }
     if (currentLargest !== largestCpuMillis || currentCap !== maxServices) {
       await this.prisma.serviceDeploymentSetting.upsert({

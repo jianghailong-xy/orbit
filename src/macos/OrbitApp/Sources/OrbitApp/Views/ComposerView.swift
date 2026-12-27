@@ -5,7 +5,6 @@ import OrbitKit
 import AppKit
 #elseif os(iOS)
 import UIKit
-import PhotosUI
 #endif
 
 #if os(macOS)
@@ -423,7 +422,6 @@ struct ComposerView: View {
     private static let editingChange = Animation.easeInOut(duration: 0.25)
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
-    @State private var pickedPhotos: [PhotosPickerItem] = []
     /// iOS: the `+` button's popover is open.
     @State private var showAddMenu = false
     /// iOS: a modal `+` action (File, Image, Drive) deferred until the popover finishes dismissing,
@@ -2410,11 +2408,8 @@ struct ComposerView: View {
         }
         .help(l10n.t(OrbitL10n.Sessions.composerAddHelp))
         .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerAddAttachment))
-        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
-                      maxSelectionCount: 5, matching: .any(of: [.images, .videos]))
-        .onChange(of: pickedPhotos) { _, items in
-            guard !items.isEmpty else { return }
-            Task { await attachPhotos(items); pickedPhotos = [] }
+        .orbitPhotoPicker(isPresented: $showPhotoPicker, limit: 5, videos: true) { items in
+            Task { await attachPhotos(items) }
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item],
                       allowsMultipleSelection: true) { result in
@@ -3066,7 +3061,7 @@ struct ComposerView: View {
         let toDrive = Self.driveUpload(app.drive)
         for url in panel.urls { Task { await console.attachFile(url: url, toDrive: toDrive) } }
         #endif
-        // iOS uses the SwiftUI `.photosPicker` / `.fileImporter` on the + menu (see addMenu) rather
+        // iOS uses `.orbitPhotoPicker` / `.fileImporter` on the + menu (see addMenu) rather
         // than an imperative panel — the pick is handled by attachPhotos / attachFiles below.
     }
 
@@ -3074,13 +3069,13 @@ struct ComposerView: View {
     /// Photos-library picks: PhotosUI hands back the original bytes (often HEIC/JPEG);
     /// `orbitPhotoUpload` turns them into an inline image under the cap before the shared attach path.
     /// A video is too big to go inline, so it goes up to Drive instead (`attachVideo`).
-    private func attachPhotos(_ items: [PhotosPickerItem]) async {
+    private func attachPhotos(_ items: [PickedMedia]) async {
         for item in items {
-            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+            if item.isVideo {
                 Task { await attachVideo(item) }
                 continue
             }
-            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            guard let data = try? await item.data() else { continue }
             guard let photo = orbitPhotoUpload(data) else {
                 console.statusMessage = l10n.t(OrbitL10n.Sessions.composerPhotoUnreadable)
                 continue
@@ -3096,16 +3091,16 @@ struct ComposerView: View {
     /// A video from Photos: staged as a chip like any video's (first frame, tap to play) while it goes up to
     /// the drive's root through Drive's resumable queue (it shows in Drive's Uploads); the message carries its
     /// path on the agent's mount, as Drive's picker would type it (`ConsoleModel.attachDriveVideo`).
-    private func attachVideo(_ item: PhotosPickerItem) async {
+    private func attachVideo(_ item: PickedMedia) async {
         guard let drive = app.drive, drive.shown else {
             console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoNeedsDrive)
             return
         }
-        guard let media = try? await item.loadTransferable(type: DriveStagedMedia.self) else {
+        guard let file = try? await item.stagedForDrive() else {
             console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoUnreadable)
             return
         }
-        console.attachDriveVideo(file: media.url) { url in
+        console.attachDriveVideo(file: file) { url in
             await drive.uploadToRoot(url).map { DriveLogic.agentPath(entryPath: $0.path, name: $0.name) }
         }
     }

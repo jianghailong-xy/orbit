@@ -1010,7 +1010,7 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
 
         let view = try native("Views/WikiView.swift")
         let picker = try slice(view, from: "struct WikiSpacePicker: View {", to: "private extension View {")
-        assertSays(picker, "Label(WikiCopy.manageSpaces(l10n), systemImage: \"gearshape\")", in: "WikiView.swift")
+        assertSays(picker, "menuRow(symbol: \"gearshape\", action: manage) {", in: "WikiView.swift")
         XCTAssertFalse(picker.contains("openTrash"), "the space menu still opens Trash")
         let home = try slice(view, from: "struct WikiHomePage: View {", to: "struct WikiSpacePicker: View {")
         XCTAssertFalse(home.contains("openTrash: actions.openTrash"), "the home still hands the space menu a way to Trash")

@@ -376,3 +376,54 @@ All 13 production `sandboxProbeTargets` (`192.168.1.11:6443`, `:10250`, `:3300`,
 5. **Handle ~0.2–0.5 s `expose-<id>` apply lag transparently (P3 & P4):** Wait briefly or retry `ECONNREFUSED` in `orbit-preview-edge` (e.g. 50 ms backoff up to ~1 s on fresh routes) so the first request immediately after `sandbox_expose` does not race kube-router's 110–502 ms policy programming window.
 6. **Keepalive strategy for Cloudflare SSE/WS & P5/P7 live check (P3, P5, P7):** Keep `orbit-preview-edge`'s 30 s WebSocket control pings, consider optional edge-injected SSE keepalive comments (`: keepalive\n\n`) on silent `text/event-stream` responses so apps without keepalives survive Cloudflare's ~100 s idle read timeout, and verify un-pinged idle cutoff once `PREVIEW_DOMAIN` (O1) is provisioned.
 7. **Phase 2 `fromSandbox` promote path (S3):** Keep the **copier-Pod** path for cross-namespace `orbit-cloud-sandboxes` -> `orbit-cloud-services` promotion (because `spec.dataSource` cannot cross namespaces and `orbit-cloud-sandboxes` sits at 100/100 PVCs). Reserve fast native CSI PVC-to-PVC cloning (~5.8 s, `nouuid`-safe) for **same-namespace** revision clones inside `orbit-cloud-services` in Phase 2.1, tracking `rbdhardmaxclonedepth=8` (flatten or copy before depth 8) and stopping/syncing the source Pod first for clean filesystem consistency.
+
+---
+
+## 9. Phase 3 proposal: permanent apps made of several components
+
+**Status:** proposed, nothing built (2026-12-28). The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
+
+### 9.1 Design
+
+| Area | Decision |
+| --- | --- |
+| Shape | One Pod per App. One supervisor runs each component as its own process, with its own root filesystem, user, health check and log. Components meet on localhost; `/etc/hosts` names each one. No new NetworkPolicy or RBAC. An App is one trust boundary. |
+| Public access | At most one component has the URL. "Public until turned off" is an explicit flag; a null `publicUntil` keeps meaning not public. An admin revoke stops the owner publishing again. |
+| Data | C6 stands: one working volume. `/data` sits beside the root filesystems and a deploy never replaces it. The previous release is kept. |
+| Deploy | Stop cleanly, clone the volume, start the new release, check health. On failure the previous release and the data return together from the clone. Going back later by hand changes code only. |
+| Backups | Leave the Ceph cluster. Postgres: a daily base backup and continuous WAL archive. Other files: hourly. |
+| Postgres | A preset with a pinned version. Orbit makes its password and gives `web` its `DATABASE_URL`. |
+| Recovery | Infrastructure failures retry with backoff and do not end in `FAILED`. The sweep reads component health, shows Unhealthy and alerts. Authorization stops calling the Kubernetes API on each request. |
+
+### 9.2 Defaults
+
+At most 5 minutes of Postgres changes and 1 hour of files lost with the disk; restore to a point in the last 7 days; backups kept 30 days after an App is deleted; a weekly automatic restore test; one previous version kept.
+
+### 9.3 Trial (2026-12-27)
+
+Run in a Linux sandbox (gVisor, 1 core, 4 GiB, Postgres 17.12), which starts commands through the same helper as a service. Scripts: [trial/](mocks/multi-component-apps/trial/).
+
+| Check | Result |
+| --- | --- |
+| `SIGKILL` of Postgres while four clients wrote, 15 times | 36,072 acknowledged commits, 0 missing; recovery 0.3–0.5 s; `pg_amcheck` clean, 0 bad checksums |
+| Whole sandbox killed (OOM, exit 137) while three clients wrote, 3 times, acknowledgements kept outside it | 37,588 acknowledged commits, 0 missing; recovery 1.6–1.7 s; `pg_amcheck` clean, 0 bad checksums |
+| Components as separate non-root users | Works with the current capabilities. `web` could not read the database's files or environment, signal it or become root; it reached `db:5433` |
+| Clean stop with a client connected | `SIGTERM`: still up after 22 s. `SIGINT`: 0.1 s |
+| Copy 1.3 GB of data, break the schema, swap back | Copy 16 s, swap and start 0.4 s, contents identical. Reflink is refused under gVisor |
+| Base backup, WAL archive, restore to a moment | 652 MB in 11 s online; a deleted row came back; 1.1 s, all on the local disk |
+
+What it changes:
+
+1. **Clone the volume, do not copy files.** A copy stops the App for a time that grows with its data. §8.2 item 7 measured a PVC clone at 1.3–5.8 s. Returning to a clone means the App changes `pvcName`, which the admission webhook must allow.
+2. **Each component has a stop signal.** The supervisor sends `SIGTERM` and kills after 20 s; Postgres needs `SIGINT`.
+3. **`/dev/shm` is 64 MB.** The Postgres preset must limit parallel query memory or use another `dynamic_shared_memory_type`.
+
+### 9.4 Still open
+
+- A power cut of the host with Postgres writing. The forced stops above kept the host's page cache.
+- Clone, deploy and roll back an App's volume in the services namespace, with its quota.
+- Where backups go, and how a Pod that cannot reach private addresses sends them there.
+
+### 9.5 Order
+
+1. Recovery and alerts. 2. `/data`, the kept release, the clone and paired rollback. 3. Off-cluster backups and restore. 4. Components and the Postgres preset. 5. Permanent public access, search indexing and abuse handling. 6. More capacity, shorter deploys, custom domains.

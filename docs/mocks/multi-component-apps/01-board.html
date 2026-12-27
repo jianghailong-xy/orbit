@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Apps made of several components</title><style>
+body{margin:0;background:#eef0f3}.b-part{font:15px/1.5 Inter,"Liberation Sans",Arial,sans-serif;color:#1f2329;width:1600px;box-sizing:border-box;padding:36px 40px;background:#fff;margin:0 0 24px}
+h2{font-size:26px;margin:0 0 4px}.sub{color:#646a73;margin:0 0 22px}.row{display:flex;gap:24px;align-items:flex-start}.col{flex:1;min-width:0}.tag{font-weight:600;margin:0 0 8px}.tag small{display:block;font-weight:400;font-size:13px;color:#646a73}
+img{display:block;width:100%;border:1px solid #dee0e3;border-radius:10px;box-sizing:border-box}</style></head><body>
+<section class="b-part"><h2>1. Creating and finding an app</h2><p class="sub">The real Settings page and card styles with a prototype and sample data. Nothing is built.</p><div class="row">
+<div class="col" style="flex:1.7"><p class="tag">Settings → Apps<small>Each app lists its components, backup age and any health problem</small></p><img src="frames/list.png"></div>
+<div class="col"><p class="tag">One approval for the whole app<small>Shown in the conversation before anything is created</small></p><img src="frames/card.png"></div></div></section>
+<section class="b-part"><h2>2. Inside an app</h2><p class="sub">Web and Postgres are one app: one address, one data store, one version history.</p><div class="row">
+<div class="col"><p class="tag">Healthy<small>Components, backups, versions, logs and secrets</small></p><img src="frames/app.png"></div>
+<div class="col"><p class="tag">After a failed deploy<small>The app and its data went back together</small></p><img src="frames/rollback.png"></div></div></section>
+<section class="b-part"><h2>3. Restoring, deleting, phone and dark</h2><p class="sub">Both destructive steps say what is lost and for how long it can be undone.</p><div class="row">
+<div class="col"><p class="tag">Restore</p><img src="frames/restore.png"></div><div class="col"><p class="tag">Delete</p><img src="frames/delete.png"></div>
+<div class="col" style="flex:.6"><p class="tag">Phone</p><img src="frames/list-phone.png"></div><div class="col"><p class="tag">Dark</p><img src="frames/app-dark.png"></div></div></section>
+</body></html>

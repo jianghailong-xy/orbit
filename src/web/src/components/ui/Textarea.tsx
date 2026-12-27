@@ -73,7 +73,7 @@ function useAutoSize(
   // A width change re-wraps the same text; measure again on the next frame.
   useEffect(() => {
     const node = field.current;
-    if (!enabled || !node) return;
+    if (!enabled || !node || typeof ResizeObserver === 'undefined') return;
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);

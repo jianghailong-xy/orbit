@@ -31,7 +31,7 @@ import { PERSONAL_SETTINGS as S } from './settingsIndex';
 import { DailyChart, ShareBar } from './SandboxUsageCharts';
 
 const QUERY_KEY = 'services';
-const ENABLE_TITLE = 'Enable hosted services';
+const ENABLE_TITLE = 'Enable hosted apps';
 const SECRET_NAME_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const ACTIVE_POLL_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'STOPPING', 'QUEUED']);
 const RUNNING_STATES = new Set<ServiceState>(['RUNNING']);
@@ -63,7 +63,7 @@ export function serviceStateInfo(state: ServiceState): { label: string; tone: Se
 
 export function serviceRunningNowLine(runningCount: number, cores: number): string {
   if (runningCount === 0) return 'Nothing is running right now';
-  const noun = runningCount === 1 ? '1 service' : `${runningCount} services`;
+  const noun = runningCount === 1 ? '1 app' : `${runningCount} apps`;
   const coreWord = cores === 1 ? '1 core' : `${cores} cores`;
   return `${noun} running (${coreWord})`;
 }
@@ -78,7 +78,7 @@ function ServiceStateBadge({ state }: { state: ServiceState }) {
 }
 
 /**
- * Settings → Services (docs/cloud-services-design.md §6):
+ * Settings → Apps (docs/cloud-services-design.md §6):
  * - per-account `servicesEnabled` switch
  * - beta limits notice
  * - core-hour hero figure & daily chart reusing SandboxesPage.tsx's components
@@ -149,14 +149,14 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
   return (
     <div className="settings-page sandboxes-page services-page">
       <SettingsHeader
-        title="Services"
-        description="Long-lived Orbit Cloud services your agents deploy and manage, with stable HTTPS URLs, write-only secrets, and redacted logs."
+        title="Apps"
+        description="Long-lived Orbit Cloud apps your agents deploy and manage, with stable HTTPS URLs, write-only secrets, and redacted logs."
       />
 
       <div className="service-beta-notice" role="note">
-        <strong>Beta limits:</strong> Hosted services run on a single node with best-effort availability (no HA, shared
-        egress IP). Defaults allow up to 3 services per account, up to 2 CPU cores (8 GiB memory, 32 GiB disk) per
-        service, and a 64 MiB rotated log cap.
+        <strong>Beta limits:</strong> Hosted apps run on a single node with best-effort availability (no HA, shared
+        egress IP). Defaults allow up to 3 apps per account, up to 2 CPU cores (8 GiB memory, 32 GiB disk) per
+        app, and a 64 MiB rotated log cap.
       </div>
 
       <SettingsCard>
@@ -181,8 +181,8 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
         anchor={switchRef}
         open={askingOff}
         onOpenChange={setAskingOff}
-        title="Turn off hosted services?"
-        description="Agents can no longer deploy or manage hosted services for this account, and service tools are removed from their sessions."
+        title="Turn off hosted apps?"
+        description="Agents can no longer deploy or manage hosted apps for this account, and app hosting tools are removed from their sessions."
         confirmText="Turn off"
         danger
         side="bottom"
@@ -244,12 +244,12 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
             />
           )}
           <div className="sandbox-hero-note">
-            A core-hour is one CPU core a service asked for, for one hour it ran. Stopped services add nothing. Days and months in your time zone.
+            A core-hour is one CPU core an app asked for, for one hour it ran. Stopped apps add nothing. Days and months in your time zone.
           </div>
         </div>
       </SettingsCard>
 
-      <SettingsSection title="Your services">
+      <SettingsSection title="Your apps">
         <SettingsCard>
           {servicesQ.isPending ? (
             <div className="settings-row settings-empty">
@@ -257,11 +257,11 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
             </div>
           ) : servicesQ.isError ? (
             <div className="settings-row settings-empty">
-              Couldn’t load hosted services: {servicesQ.error.message}
+              Couldn’t load hosted apps: {servicesQ.error.message}
             </div>
           ) : rows.length === 0 ? (
             <div className="settings-row settings-empty">
-              No hosted services yet. Ask an agent to deploy a service from a sandbox or container image.
+              No hosted apps yet. Ask an agent to deploy an app from a sandbox or container image.
             </div>
           ) : (
             rows.map((service) => {
@@ -359,12 +359,12 @@ function ServiceDetailDrawer({
     },
     onSuccess: (_res, kind) => {
       if (kind === 'delete') {
-        toast.success('Service deleted');
+        toast.success('App deleted');
         onDeleted();
         return;
       }
       toast.success(
-        kind === 'start' ? 'Service starting' : kind === 'stop' ? 'Service stopping' : 'Service restarting',
+        kind === 'start' ? 'App starting' : kind === 'stop' ? 'App stopping' : 'App restarting',
       );
       onChanged();
     },
@@ -374,7 +374,7 @@ function ServiceDetailDrawer({
   const visibility = useMutation({
     mutationFn: (next: 'owner' | 'public') => setServiceVisibility(service!.id, next),
     onSuccess: (updated) => {
-      toast.success(updated.visibility === 'public' ? 'Service is now public' : 'Service is now owner-only');
+      toast.success(updated.visibility === 'public' ? 'App is now public' : 'App is now owner-only');
       onChanged();
     },
     onError: (e: Error) => toast.error("Couldn't change visibility", e.message),
@@ -529,7 +529,7 @@ function ServiceDetailDrawer({
             open={confirmDelete}
             onOpenChange={setConfirmDelete}
             title={`Delete ${service.name}?`}
-            description="This permanently removes the hosted service, its storage volume, and its secrets."
+            description="This permanently removes the hosted app, its storage volume, and its secrets."
             confirmText="Delete"
             danger
             side="bottom"
@@ -545,7 +545,7 @@ function ServiceDetailDrawer({
               Refresh
             </Button>
           </div>
-          <pre className="service-log-tail" aria-label="Redacted service log tail">
+          <pre className="service-log-tail" aria-label="Redacted app log tail">
             {logsQ.isPending
               ? 'Loading logs…'
               : logsQ.isError

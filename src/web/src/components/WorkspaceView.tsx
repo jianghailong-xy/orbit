@@ -16505,7 +16505,33 @@ export interface GuestSessionComposerProps {
   promptOptimizer?: PromptOptimizerTarget;
 }
 
+/**
+ * The Assistant's limited role of `SessionComposer` (docs/guide-in-ask-design.md §4.8; board
+ * docs/mocks/guide-in-ask/07 part 5): text, the optional context chip in the attachment row, the
+ * read-only line in the toolbar, and Send — no model, mode, effort, attachments (picker, paste or
+ * drop), `!` shell, `/` commands, `@`/`#` references, ✦ Optimize, Stop, queue/steer or usage meters.
+ */
+export interface AssistantSessionComposerProps {
+  role: 'assistant';
+  text: string;
+  setText: Dispatch<SetStateAction<string>>;
+  taRef: RefObject<HTMLTextAreaElement | null>;
+  /** The optional context chip (current page, article or failed object) at the top of the card. */
+  attachmentsBefore?: ReactNode;
+  composerPlaceholder: string;
+  composerDisabled: boolean;
+  /** The Assistant's 4,000-character question cap (`HELP_ASK_QUESTION_CHARS`). */
+  maxLength: number;
+  /** The read-only notice beside Send ("Reads only · asks before changing"). */
+  readOnlyLine: string;
+  canSend: boolean;
+  sending: boolean;
+  onSend: () => void;
+}
+
 const EMPTY_COMPOSER_REFS: ReferenceMap = {};
+const EMPTY_COMPOSER_IMAGES: ComposerImage[] = [];
+const EMPTY_HISTORY = (): readonly string[] => [];
 const EMPTY_SLASH_ITEMS: ComposerSlashItem[] = [];
 const EMPTY_WORKSPACES: ReadonlyArray<{ id: string; name: string }> = [];
 const EMPTY_CURSOR_SETTINGS: Parameters<typeof cursorChipSettings>[0] = [];
@@ -16515,6 +16541,7 @@ const GUEST_RUNNER_STUB: Pick<Runner, 'online' | 'runsAsRoot' | 'modelCatalog'> 
   modelCatalog: undefined,
 };
 const NOOP = () => {};
+const NOOP_ADD_IMAGE = async () => {};
 const NOOP_CONFIG_MUT = { mutate: NOOP };
 
 /** The title a link preview answers with, or null when the object cannot be shown. */
@@ -16526,46 +16553,50 @@ function previewTitle(preview: LinkPreview | undefined): string | null {
   return null;
 }
 
+export function SessionComposer(props: AssistantSessionComposerProps): ReactElement;
 export function SessionComposer(props: GuestSessionComposerProps): ReactElement;
 export function SessionComposer(props: SessionComposerProps): ReactElement;
-export function SessionComposer(props: SessionComposerProps | GuestSessionComposerProps): ReactElement {
+export function SessionComposer(
+  props: SessionComposerProps | GuestSessionComposerProps | AssistantSessionComposerProps,
+): ReactElement {
   const { t, resolved } = useLocale();
   const isGuest = props.role === 'guest';
-  const owner = isGuest ? null : props;
+  const isAssistant = props.role === 'assistant';
+  const owner = isGuest || isAssistant ? null : props;
   const {
     text,
     setText,
-    histIdx,
-    setHistIdx,
-    histDraft,
-    setHistDraft,
-    selectedId,
-    recallHistory,
-    images,
-    readyImages,
-    addImage,
-    removeImage,
     taRef,
     composerPlaceholder,
     composerDisabled,
-    replyTo,
     canSend,
     sending,
     onSend,
-    queueOffered,
-    defaultSendIntent,
-    promptOptimizer,
   } = props;
+  const histIdx = isAssistant ? -1 : props.histIdx;
+  const setHistIdx = isAssistant ? NOOP : props.setHistIdx;
+  const histDraft = isAssistant ? '' : props.histDraft;
+  const setHistDraft = isAssistant ? NOOP : props.setHistDraft;
+  const selectedId = isAssistant ? null : props.selectedId;
+  const recallHistory = isAssistant ? EMPTY_HISTORY : props.recallHistory;
+  const images = isAssistant ? EMPTY_COMPOSER_IMAGES : props.images;
+  const addImage = isAssistant ? NOOP_ADD_IMAGE : props.addImage;
+  const removeImage = isAssistant ? NOOP : props.removeImage;
+  const replyTo = isAssistant ? undefined : props.replyTo;
+  const queueOffered = isAssistant ? false : props.queueOffered;
+  const defaultSendIntent: SessionTurnIntent = isAssistant ? 'NEXT_TURN' : props.defaultSendIntent;
+  const promptOptimizer = isAssistant ? undefined : props.promptOptimizer;
+  const maxLength = isAssistant ? props.maxLength : MAX_PROMPT_CHARS;
   const projectFolder = owner?.projectFolder;
   const composerRefs = owner?.composerRefs ?? EMPTY_COMPOSER_REFS;
   const setComposerRefs = owner?.setComposerRefs ?? NOOP;
-  const attachmentsBefore = owner?.attachmentsBefore;
+  const attachmentsBefore = isAssistant ? props.attachmentsBefore : owner?.attachmentsBefore;
   const offeredSuggestion = owner?.offeredSuggestion ?? null;
   const acceptSuggestion = owner?.acceptSuggestion ?? NOOP;
   const slashItems = owner?.slashItems ?? EMPTY_SLASH_ITEMS;
   const runner = owner?.runner ?? GUEST_RUNNER_STUB;
   const workspacesForRunner = owner?.workspacesForRunner ?? EMPTY_WORKSPACES;
-  const shellOffered = isGuest ? false : (owner?.shellOffered ?? true);
+  const shellOffered = isGuest || isAssistant ? false : (owner?.shellOffered ?? true);
   const measureOnPlaceholder = owner?.measureOnPlaceholder ?? false;
   const shellUnavailable = owner?.shellUnavailable ?? true;
   const workspaceReadOnly = owner?.workspaceReadOnly ?? true;
@@ -16606,7 +16637,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   const reportedContextWindow = owner?.reportedContextWindow;
   const shownProvider = owner?.shownProvider ?? '';
   const configuredProviders = owner?.configuredProviders ?? [];
-  const showStop = isGuest ? false : (owner?.showStop ?? false);
+  const showStop = isGuest || isAssistant ? false : (owner?.showStop ?? false);
   const onStop = owner?.onStop ?? NOOP;
   const stopping = owner?.stopping ?? false;
   const contextActions = owner?.contextActions;
@@ -16625,9 +16656,9 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   // In the guest role, translation follows the OWNER's settings, not the guest's, so never draw the guest's own tag.
   const navigate = useNavigate();
   const me = useQuery(meQuery());
-  const translationIsOn = isGuest ? false : translationOn(me.data);
+  const translationIsOn = isGuest || isAssistant ? false : translationOn(me.data);
   // A failing translator being skipped (policy board frame 6): warned here, before the send.
-  const translationUnavailable = useTranslationUnavailable(isGuest ? undefined : me.data);
+  const translationUnavailable = useTranslationUnavailable(isGuest || isAssistant ? undefined : me.data);
   // Settings › Translation (6A), drawn the way the Apple clients draw it: the "<Language> → <agent
   // language>" capsule sits at the composer's top-right on the empty box's first line, and gives that
   // line up to a suggestion — the tag is about the words being typed, and a guess needs the width
@@ -16700,7 +16731,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   const uploading = images.some((im) => im.status === 'uploading');
   const pressSend = (intent?: SessionTurnIntent): void => {
     if (heldSend) return;
-    const command = slashCommandName(text.trim());
+    const command = isAssistant ? null : slashCommandName(text.trim());
     if (uploading && !(command !== null && isLocalSlashCommand(command))) {
       setHeldSend({ sessionId: selectedId, intent });
       return;
@@ -16727,8 +16758,8 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The `+` menu's Drive picker (board docs/mocks/drive, 02-web frame 8).
   const [drivePickerOpen, setDrivePickerOpen] = useState(false);
-  // No Drive item on a server without Drive (ORBIT_DRIVE_ENABLED), nor until that is read, nor in the guest role.
-  const driveEnabled = useDriveEnabled(!isGuest).enabled && !isGuest;
+  // No Drive item on a server without Drive (ORBIT_DRIVE_ENABLED), nor until that is read, nor in limited roles.
+  const driveEnabled = useDriveEnabled(!isGuest && !isAssistant).enabled && !isGuest && !isAssistant;
   // Manual composer height (px). null = autoSize auto-grow (up to maxRows); once the user
   // drags the top handle, that height wins over autoSize until they double-click to reset.
   const [composerHeight, setComposerHeight] = useState<number | null>(null);
@@ -16775,7 +16806,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   const [slashDismissed, setSlashDismissed] = useState<string | null>(null);
   // The `+` menu opens the picker scoped to one asset kind; null (manual `/` typing) shows both.
   const [slashScope, setSlashScope] = useState<'command' | 'skill' | null>(null);
-  const slashToken = isGuest ? null : getSlashToken(text);
+  const slashToken = isGuest || isAssistant ? null : getSlashToken(text);
   const slashMatches = useMemo(() => {
     const items = runner.online ? slashItems : slashItems.filter((it) => it.type === 'local');
     return getSlashMatches(items, slashToken, slashScope);
@@ -16807,7 +16838,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   // session at itself.
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
-  const mentionToken = isGuest ? null : referenceToken(text, '@', composerRefs);
+  const mentionToken = isGuest || isAssistant ? null : referenceToken(text, '@', composerRefs);
   // Typed queries wait out a pause, as the ⌘K palette does: every keystroke was its own server search
   // (each up to a few hundred ms once it reaches conversation text), and each one blanked the list to
   // skeletons. A bare `@` asks at once. The previous rows stay up while the next search is in flight.
@@ -16871,7 +16902,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   // caret aligned with it.
   const [refIndex, setRefIndex] = useState(0);
   const [refDismissed, setRefDismissed] = useState<string | null>(null);
-  const refToken = isGuest ? null : referenceToken(text, '#', composerRefs);
+  const refToken = isGuest || isAssistant ? null : referenceToken(text, '#', composerRefs);
   const refProjectsQ = useQuery({
     ...openProjectsQuery(),
     // Only once the user reaches for the menu: most drafts never contain a reference.
@@ -17155,7 +17186,21 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
   };
 
   return (
-    <div ref={boxRef} className={shellMode ? 'composer-box composer-box-shell' : 'composer-box'}>
+    <div
+      ref={boxRef}
+      className={shellMode ? 'composer-box composer-box-shell' : 'composer-box'}
+      onDragOver={isAssistant ? (e) => {
+        if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'none';
+        }
+      } : undefined}
+      onDrop={isAssistant ? (e) => {
+        if (e.dataTransfer?.files?.length || Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
+          e.preventDefault();
+        }
+      } : undefined}
+    >
       {optimizer.card}
       {/* Drag to set an explicit height (overrides auto-grow); double-click to reset.
           Only shown once the box has hit its auto-grow cap or the user set a manual
@@ -17227,6 +17272,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
       )}
       {/* Hidden picker the `Image` menu item triggers; we upload via addImage
           ourselves and reset value so re-picking the same file fires onChange again. */}
+      {!isAssistant && (
       <input
         ref={imageInputRef}
         type="file"
@@ -17238,10 +17284,11 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
           e.target.value = '';
         }}
       />
+      )}
       {/* Hidden picker for the `File` menu item — any type (the runner routes by
           MIME: images/PDFs inline, everything else into the worktree). Same upload path.
-          Not drawn in the guest role (D1: images only). */}
-      {!isGuest && (
+          Not drawn in the guest role (D1: images only) or the assistant role. */}
+      {!isGuest && !isAssistant && (
       <input
         ref={fileInputRef}
         type="file"
@@ -17325,7 +17372,8 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
         // Hard-cap input length: an oversized prompt freezes the composer (autoSize
         // remeasures the whole value on every keystroke) and the transcript. Pasting past
         // the cap truncates; very large content should go through File instead.
-        maxLength={MAX_PROMPT_CHARS}
+        maxLength={maxLength}
+        aria-label={isAssistant ? composerPlaceholder : undefined}
         placeholder={offeredSuggestion ? '' : composerPlaceholder}
         measureKey={measureOnPlaceholder ? composerPlaceholder : undefined}
         aria-describedby={offeredSuggestion ? suggestionHintId : optimizer.tabOptimizes ? optimizeHintId : undefined}
@@ -17333,13 +17381,15 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
         disabled={composerDisabled}
         // Typing exits history recall: the next Up starts fresh from this draft.
         onChange={(e) => {
-          setText(e.target.value);
+          const raw = e.target.value;
+          setText(isAssistant && raw.length > maxLength ? raw.slice(0, maxLength) : raw);
           if (histIdx !== -1) setHistIdx(-1);
         }}
         // Paste a file straight from the clipboard — a screenshot, or a file copied in the
         // OS file manager (best-effort: only where the browser exposes it as a clipboard
         // file). Only swallow the paste when it carries files, so pasting text is untouched.
         onPaste={(e) => {
+          if (isAssistant) return;
           // A pasted session, project or task link becomes its chip once its title is read (owner role only).
           const pastedText = typeof e.clipboardData?.getData === 'function' ? e.clipboardData.getData('text/plain') : '';
           if (!isGuest && pastedText) chipPastedUrl(pastedText);
@@ -17356,6 +17406,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
         // One keydown handler: drive the menu while open, else Up/Down recall
         // history (when it doesn't fight cursor movement), Enter=send / Shift+Enter=newline.
         onKeyDown={(e) => {
+          if (isAssistant && (e.nativeEvent.isComposing || e.keyCode === 229)) return;
           // One keystroke takes a whole chip: Backspace at (or just after) its end, Delete at its start.
           // Through the browser's own delete command, so ⌘Z puts the chip back as it was.
           if ((e.key === 'Backspace' || e.key === 'Delete') && !e.nativeEvent.isComposing && !e.altKey && !e.metaKey && !e.ctrlKey) {
@@ -17638,7 +17689,11 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
       )}
       </div>
       <div className="composer-toolbar">
-        {isGuest ? (
+        {isAssistant ? (
+          <Tooltip content={props.readOnlyLine} truncatedOnly align="start">
+            <span className="composer-guest-limits help-ask-readonly">{props.readOnlyLine}</span>
+          </Tooltip>
+        ) : isGuest ? (
           <>
             <Tooltip content={t('sessions.composerAttachImage')}>
               <Button

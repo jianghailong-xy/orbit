@@ -888,8 +888,8 @@ final class WikiStartParityTests: XCTestCase {
 
         let view = try native("Views/WikiView.swift")
         let picker = try slice(view, from: "struct WikiSpacePicker: View {", to: "private let wikiHomeHeadColor")
-        assertOrder(picker, ["ForEach(WikiSpaceLogic.menuRows(spaces, names: names, l10n: l10n)) { row in", "Divider()", "Button(action: create) {",
-                             "Label(WikiStartCopy.newWiki(l10n), systemImage: \"plus\")", "Button(action: manage) {"], "the head picker")
+        assertOrder(picker, ["ForEach(WikiSpaceLogic.menuRows(spaces, names: names, l10n: l10n)) { row in", "Divider()", "menuRow(symbol: \"plus\", action: create) {",
+                             "Text(WikiStartCopy.newWiki(l10n))", "menuRow(symbol: \"gearshape\", action: manage) {"], "the head picker")
         assertSays(view, "create: actions.createWiki)", in: "WikiView.swift")
         assertSays(try native("Views/WikiScreens.swift"), "createWiki: { wiki.creating = true },", in: "WikiScreens.swift")
         assertSays(try native("Views/WikiContentsColumn.swift"), "create: { wiki.creating = true })", in: "WikiContentsColumn.swift")

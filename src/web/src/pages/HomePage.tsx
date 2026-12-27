@@ -1027,7 +1027,7 @@ function UrlBar({ host, children }: { host: string; children?: ReactNode }) {
   );
 }
 
-/** The two ways a sandbox gets an address: a preview you may open to others, and a service that stays up. */
+/** The two ways a sandbox gets an address: a preview you may open to others, and an app that stays up. */
 function DeploysDemo() {
   const [access, setAccess] = useState<'asking' | 'public' | 'owner'>('asking');
   const isPublic = access === 'public';
@@ -1085,7 +1085,7 @@ function DeploysDemo() {
       </div>
       <div className="home-panel">
         <div className="home-panel-head home-deploy-head">
-          <b>Hosted Service</b>
+          <b>Hosted App</b>
           <span className="home-deploy-name">invoice-webhook</span>
           <span className="home-tag home-tag--ok">
             <Dot kind="on" />
@@ -1839,6 +1839,11 @@ function MachineInstallBar() {
     </div>
   );
 }
+
+/** Opens a ready-to-send early access request for the Team plan, which has no sign-up yet. */
+const TEAM_EARLY_ACCESS_MAILTO = `mailto:jianghailong.rd@gmail.com?subject=${encodeURIComponent(
+  'Orbit Team early access',
+)}&body=${encodeURIComponent("Team size:\r\nWhat we'd use Orbit for:\r\n")}`;
 
 /**
  * Orbit's public front page: what a signed-out visitor sees at the root of a deployment with ORBIT_HOMEPAGE on
@@ -3116,7 +3121,7 @@ export function HomePage({
           <h2 id="deploys-heading">
             Live URLs, straight from your agents.{' '}
             <span>
-              Preview a running sandbox over HTTPS while you build, or promote it to a hosted service that stays up
+              Preview a running sandbox over HTTPS while you build, or promote it to a hosted app that stays up
               after the session ends.
             </span>
           </h2>
@@ -3128,8 +3133,8 @@ export function HomePage({
               Owner-only by default, isolated on its own domain, and public only when you confirm a card.
             </p>
             <p>
-              <b>Promote to a service that stays up.</b>
-              Turn a working sandbox into a hosted service that keeps running after the session ends, comes back
+              <b>Promote to an app that stays up.</b>
+              Turn a working sandbox into a hosted app that keeps running after the session ends, comes back
               automatically if its container dies, and redeploys cleanly in place.
             </p>
             <p>
@@ -3183,7 +3188,6 @@ export function HomePage({
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Free</b>
-                  <span className="home-tag">{currency === 'CNY' ? 'orbitd.work' : 'orbitd.io'}</span>
                 </div>
                 <p className="home-plan-price">
                   <strong>{price.zero}</strong>
@@ -3290,7 +3294,7 @@ export function HomePage({
                   <span>/ seat / month</span>
                 </p>
                 <p className="home-plan-desc">
-                  Shared projects, runners, approvals and pooled Orbit Cloud for a team.
+                  Shared projects, runners, secrets and approvals, with pooled Orbit Cloud.
                 </p>
               </div>
               <div className="home-plan-rows">
@@ -3311,8 +3315,8 @@ export function HomePage({
                   <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +{price.overage}/core-h</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Shared infra</span>
-                  <span className="home-row-right home-row-right--strong">Team runners, pools &amp; secrets</span>
+                  <span className="home-meta">Sandbox cap</span>
+                  <span className="home-row-right home-row-right--strong">Up to 16 cores · kept 30d</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
@@ -3324,9 +3328,9 @@ export function HomePage({
                 </div>
               </div>
               <div className="home-plan-foot">
-                <Link className="home-pill" to="/login">
+                <a className="home-pill" href={TEAM_EARLY_ACCESS_MAILTO}>
                   Request early access
-                </Link>
+                </a>
               </div>
             </article>
           </div>
