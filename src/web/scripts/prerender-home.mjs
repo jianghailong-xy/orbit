@@ -4,10 +4,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
 
 /**
- * Generates `dist/home.html` from the Vite-built `dist/index.html` by statically rendering
+ * Generates `dist/home.html` and `dist/home-cny.html` from the Vite-built `dist/index.html` by statically rendering
  * `src/pages/HomePage.tsx` and injecting the homepage's SEO/GEO `<head>` tags and JSON-LD.
  *
- * `nginx.conf` serves `dist/home.html` on `GET /` where the deployment sets `ORBIT_HOMEPAGE=true`
+ * `nginx.conf` selects the homepage by host on `GET /` where the deployment sets `ORBIT_HOMEPAGE=true`
  * (`homepage.sh`); otherwise, and on every other route, it serves `dist/index.html`. Signed-in visitors on that root get `data-boot="app"` from
  * `theme-boot.js` before first paint so the loading splash covers the prerendered homepage cleanly.
  */
@@ -15,7 +15,6 @@ import { build } from 'vite';
 const webRoot = fileURLToPath(new URL('..', import.meta.url));
 const repoPkgPath = resolve(webRoot, '../../package.json');
 const distIndexPath = resolve(webRoot, 'dist/index.html');
-const distHomePath = resolve(webRoot, 'dist/home.html');
 const ssrOutDir = resolve(webRoot, '.ssr-home-tmp');
 
 const SSI_TITLE_LINE =
@@ -61,30 +60,32 @@ async function main() {
 
     const entryUrl = pathToFileURL(resolve(ssrOutDir, 'entry-home-ssr.mjs')).href;
     const { renderHomeDocument } = await import(entryUrl);
-    const { headHtml, bodyHtml } = renderHomeDocument(appVersion);
+    for (const [currency, file] of [['USD', 'dist/home.html'], ['CNY', 'dist/home-cny.html']]) {
+      const { headHtml, bodyHtml } = renderHomeDocument(appVersion, currency);
 
-    if (!bodyHtml || !bodyHtml.includes('<h1') || !bodyHtml.includes('id="pricing"')) {
-      throw new Error('Prerendered HomePage HTML is missing expected hero or pricing content');
+      if (!bodyHtml || !bodyHtml.includes('<h1') || !bodyHtml.includes('id="pricing"')) {
+        throw new Error('Prerendered HomePage HTML is missing expected hero or pricing content');
+      }
+
+      let homeHtml = indexHtml
+        .replace(SSI_TITLE_LINE, headHtml)
+        .replace('</style>', `${HOME_BOOT_STYLE}</style>`)
+        .replace('<div id="boot">', '<div id="boot" aria-hidden="true">')
+        .replace('<div id="root"></div>', `<div id="root">${bodyHtml}</div>`);
+
+      // Strip the SSI explanatory comment that only applies to /s/<token>.
+      homeHtml = homeHtml.replace(
+        /\s*<!-- On a public link's page \(\/s\/<token>\)[\s\S]*?the title is Orbit\. -->\s*/,
+        '\n    ',
+      );
+
+      if (!homeHtml.includes(HOME_BOOT_STYLE) || homeHtml.includes('<!--#')) {
+        throw new Error(`Generated ${file} failed post-render invariant check`);
+      }
+
+      writeFileSync(resolve(webRoot, file), homeHtml, 'utf8');
+      console.log(`Prerendered ${file} (${Buffer.byteLength(homeHtml, 'utf8')} bytes)`);
     }
-
-    let homeHtml = indexHtml
-      .replace(SSI_TITLE_LINE, headHtml)
-      .replace('</style>', `${HOME_BOOT_STYLE}</style>`)
-      .replace('<div id="boot">', '<div id="boot" aria-hidden="true">')
-      .replace('<div id="root"></div>', `<div id="root">${bodyHtml}</div>`);
-
-    // Strip the SSI explanatory comment that only applies to /s/<token>.
-    homeHtml = homeHtml.replace(
-      /\s*<!-- On a public link's page \(\/s\/<token>\)[\s\S]*?the title is Orbit\. -->\s*/,
-      '\n    ',
-    );
-
-    if (!homeHtml.includes(HOME_BOOT_STYLE) || homeHtml.includes('<!--#')) {
-      throw new Error('Generated dist/home.html failed post-render invariant check');
-    }
-
-    writeFileSync(distHomePath, homeHtml, 'utf8');
-    console.log(`Prerendered dist/home.html (${Buffer.byteLength(homeHtml, 'utf8')} bytes)`);
   } finally {
     rmSync(ssrOutDir, { recursive: true, force: true });
   }

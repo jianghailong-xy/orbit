@@ -1844,7 +1844,12 @@ function MachineInstallBar() {
  * Orbit's public front page: what a signed-out visitor sees at the root of a deployment with ORBIT_HOMEPAGE on
  * (App.tsx shows it nowhere else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
-export function HomePage() {
+export function HomePage({
+  currency = typeof window !== 'undefined' && window.location.hostname === 'orbitd.work' ? 'CNY' : 'USD',
+}: { currency?: 'USD' | 'CNY' }) {
+  const price = currency === 'CNY'
+    ? { zero: '¥0', trial: '¥7', pro: '¥105', team: '¥140', overage: '¥0.28' }
+    : { zero: '$0', trial: '$1', pro: '$15', team: '$20', overage: '$0.04' };
   const navigate = useNavigate();
   const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
@@ -3170,7 +3175,8 @@ export function HomePage() {
           <h2 id="pricing-heading">
             Pay for cloud hardware, not for agents.{' '}
             <span>
-              Zero markup on your own AI logins. Start free, or try Pro for $1 your first month.
+              Zero markup on your own AI logins. Start free, or try Pro for {price.trial} your first month.
+              {currency === 'CNY' && ' RMB prices are estimates.'}
             </span>
           </h2>
           <div className="home-three home-plans">
@@ -3178,10 +3184,10 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Free</b>
-                  <span className="home-tag">orbitd.io</span>
+                  <span className="home-tag">{currency === 'CNY' ? 'orbitd.work' : 'orbitd.io'}</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$0</strong>
+                  <strong>{price.zero}</strong>
                   <span>forever</span>
                 </p>
                 <p className="home-plan-desc">Start on Orbit Cloud and connect up to two of your own machines.</p>
@@ -3189,7 +3195,7 @@ export function HomePage() {
               <div className="home-plan-rows">
                 <div className="home-row">
                   <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Own logins · $0 markup</span>
+                  <span className="home-row-right home-row-right--strong">Own logins · {price.zero} markup</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Your machines</span>
@@ -3213,7 +3219,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
-                  <span className="home-row-right home-row-right--strong">Cloud pauses · $0</span>
+                  <span className="home-row-right home-row-right--strong">Cloud pauses · {price.zero}</span>
                 </div>
               </div>
               <div className="home-plan-foot">
@@ -3227,11 +3233,11 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
-                  <span className="home-tag home-tag--live">First month $1</span>
+                  <span className="home-tag home-tag--live">First month {price.trial}</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$1</strong>
-                  <span>first month · then $15 / mo</span>
+                  <strong>{price.trial}</strong>
+                  <span>first month · then {price.pro} / mo</span>
                 </p>
                 <p className="home-plan-desc">
                   Unlimited machines, a larger Cloud Machine and serious sandbox headroom.
@@ -3240,7 +3246,7 @@ export function HomePage() {
               <div className="home-plan-rows">
                 <div className="home-row">
                   <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Own logins · $0 markup</span>
+                  <span className="home-row-right home-row-right--strong">Own logins · {price.zero} markup</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Your machines</span>
@@ -3252,7 +3258,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">100 core-h / mo · then $0.04/core-h</span>
+                  <span className="home-row-right home-row-right--strong">100 core-h / mo · then {price.overage}/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandbox cap</span>
@@ -3269,7 +3275,7 @@ export function HomePage() {
               </div>
               <div className="home-plan-foot">
                 <Link className="home-pill home-pill--solid" to="/login">
-                  Try Pro for $1
+                  Try Pro for {price.trial}
                 </Link>
               </div>
             </article>
@@ -3281,7 +3287,7 @@ export function HomePage() {
                   <span className="home-tag">Coming soon</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$20</strong>
+                  <strong>{price.team}</strong>
                   <span>/ seat / month</span>
                 </p>
                 <p className="home-plan-desc">
@@ -3291,7 +3297,7 @@ export function HomePage() {
               <div className="home-plan-rows">
                 <div className="home-row">
                   <span className="home-meta">AI models</span>
-                  <span className="home-row-right home-row-right--strong">Shared pools · $0 markup</span>
+                  <span className="home-row-right home-row-right--strong">Shared pools · {price.zero} markup</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Your machines</span>
@@ -3303,7 +3309,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +$0.04/core-h</span>
+                  <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +{price.overage}/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Shared infra</span>
@@ -3343,9 +3349,9 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            First-month $1 trial applies once per new Pro account and renews at $15 / month unless cancelled. Extra
-            sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, billed per
-            minute while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
+            First-month {price.trial} trial applies once per new Pro account and renews at {price.pro} / month unless cancelled. Extra
+            sandbox compute on Pro and Team is {price.overage} per core-hour (4 GiB RAM and 8 GiB disk per core, billed per
+            minute while running; stopped sandboxes cost {price.zero}), off by default until you set a monthly spend cap.
           </p>
         </section>
 
