@@ -143,6 +143,12 @@ export interface ServiceView {
   secrets: ServiceSecretStatus[];
   currentReleaseId: string | null;
   crashCount: number;
+  /** Whether the app answers its health check; null while it is not meant to be up. */
+  health: ManagedService['health'];
+  healthDetail: string | null;
+  unhealthySince: string | null;
+  /** When Orbit next tries by itself to start an app that keeps failing. */
+  nextRetryAt: string | null;
   stopReason: ManagedService['stopReason'];
   failure: string | null;
   createdBySessionId: string | null;
@@ -366,15 +372,17 @@ export class ServiceControl {
   async stop(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
     const lifecycle = this.requireLifecycle();
     let sessionId: string | undefined;
+    let ownerAsked = true;
     if (caller.runnerId !== null) {
       const session = await this.requireRunnerSession(caller);
       const gate = refuseServiceWriteInMode(session, session.owner, 'be stopped');
+      ownerAsked = gate.decision === 'CARD';
       if (gate.decision === 'CARD') {
         await claimServiceApproval(this.prisma, session.id, approvalId, SERVICE_STOP_APPROVAL_TOOL_NAME, { serviceId: id });
       }
       sessionId = session.id;
     }
-    const row = await lifecycle.stop({ accountId: caller.accountId, sessionId }, id, caller.runnerId ? 'AGENT' : 'OWNER');
+    const row = await lifecycle.stop({ accountId: caller.accountId, sessionId }, id, caller.runnerId ? 'AGENT' : 'OWNER', ownerAsked);
     return this.viewFor(row);
   }
 
@@ -535,6 +543,10 @@ export class ServiceControl {
       secrets,
       currentReleaseId: row.currentReleaseId,
       crashCount: row.crashCount,
+      health: row.health,
+      healthDetail: row.healthDetail,
+      unhealthySince: row.health === 'UNHEALTHY' ? (row.unhealthySince?.toISOString() ?? null) : null,
+      nextRetryAt: row.nextRetryAt?.toISOString() ?? null,
       stopReason: row.stopReason,
       failure: row.failure,
       createdBySessionId: row.createdBySessionId,

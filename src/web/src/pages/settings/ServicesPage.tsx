@@ -39,7 +39,8 @@ const LIVE_LOG_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'RUN
 
 export type ServiceBadgeTone = 'healthy' | 'deploying' | 'warning' | 'danger' | 'stopped';
 
-export function serviceStateInfo(state: ServiceState): { label: string; tone: ServiceBadgeTone } {
+export function serviceStateInfo(state: ServiceState, health?: ServiceView['health']): { label: string; tone: ServiceBadgeTone } {
+  if (health === 'UNHEALTHY') return { label: 'Unhealthy', tone: 'danger' };
   switch (state) {
     case 'RUNNING':
       return { label: 'Healthy', tone: 'healthy' };
@@ -68,8 +69,21 @@ export function serviceRunningNowLine(runningCount: number, cores: number): stri
   return `${noun} running (${coreWord})`;
 }
 
-function ServiceStateBadge({ state }: { state: ServiceState }) {
-  const { label, tone } = serviceStateInfo(state);
+/** What is wrong with an app and what Orbit does about it, or null when there is nothing to say. */
+export function serviceProblem(service: ServiceView): string | null {
+  if (service.failure) return service.failure;
+  if (service.health === 'UNHEALTHY') {
+    const since = service.unhealthySince ? ` since ${formatPublicUntil(service.unhealthySince)}` : '';
+    return `Unhealthy${since}. ${service.healthDetail ?? ''}`.trim();
+  }
+  if (service.state === 'CRASH_LOOP' && service.nextRetryAt) {
+    return `It keeps failing. Orbit tries again at ${formatPublicUntil(service.nextRetryAt)}.`;
+  }
+  return null;
+}
+
+function ServiceStateBadge({ state, health }: Pick<ServiceView, 'state' | 'health'>) {
+  const { label, tone } = serviceStateInfo(state, health);
   return (
     <span className="service-state-badge" data-tone={tone} data-service-state={state}>
       {label}
@@ -288,7 +302,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
                   <div className="settings-row-text">
                     <div className="settings-row-title service-row-title">
                       <span>{service.name}</span>
-                      <ServiceStateBadge state={service.state} />
+                      <ServiceStateBadge state={service.state} health={service.health} />
                     </div>
                     <div className="settings-row-description">
                       {[
@@ -297,7 +311,7 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
                         `${cpuCores} ${cpuCores === 1 ? 'core' : 'cores'} · ${Math.round(service.memoryMiB / 1024)} GiB`,
                       ].join(' · ')}
                     </div>
-                    {service.failure && <div className="service-row-failure">{service.failure}</div>}
+                    {serviceProblem(service) && <div className="service-row-failure">{serviceProblem(service)}</div>}
                   </div>
                   <div className="service-row-usage">
                     <span className="service-row-hours">{coreHoursLine(share)}</span>
@@ -432,15 +446,15 @@ function ServiceDetailDrawer({
       title={
         <span className="service-drawer-title">
           <span>{service.name}</span>
-          <ServiceStateBadge state={service.state} />
+          <ServiceStateBadge state={service.state} health={service.health} />
         </span>
       }
     >
       <div className="service-drawer-body" data-service-id={service.id}>
         {service.purpose && <p className="service-drawer-purpose">{service.purpose}</p>}
-        {service.failure && (
+        {serviceProblem(service) && (
           <div className="service-drawer-error" role="alert">
-            {service.failure}
+            {serviceProblem(service)}
           </div>
         )}
 

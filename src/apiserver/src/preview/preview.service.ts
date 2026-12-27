@@ -202,12 +202,16 @@ export class PreviewService {
     }
 
     const kube = route.service ? this.services!.kube : runtime.lifecycle.kube;
-    const pod = targetRow.podName ? await kube.pods.get(targetRow.podName) : null;
-    const podIP = pod?.status?.podIP;
-    if (route.service && (!podIP || !pod || pod.metadata.uid !== route.service.podUid
-        || pod.metadata.deletionTimestamp || pod.status?.phase !== 'Running'
-        || route.peerRunStartedAt?.getTime() !== route.service.runStartedAt?.getTime() || !route.peerPublicKey)) {
-      return { kind: 'RETRY', retryAfter: SERVICE_RETRY_AFTER_SECONDS };
+    let podIP: string | null | undefined;
+    if (route.service) {
+      // PostgreSQL alone, so a Kubernetes API outage does not take running apps down. The row changes before a Pod is
+      // replaced, and the edge pins the run's own key, so an address another Pod got in the meantime is refused there.
+      podIP = route.service.podIp;
+      if (!podIP || !route.peerPublicKey || route.peerRunStartedAt?.getTime() !== route.service.runStartedAt?.getTime()) {
+        return { kind: 'RETRY', retryAfter: SERVICE_RETRY_AFTER_SECONDS };
+      }
+    } else {
+      podIP = targetRow.podName ? (await kube.pods.get(targetRow.podName))?.status?.podIP : null;
     }
     if (!podIP || !route.peerPublicKey) throw notReady();
     const targetSeconds = Math.floor(now.getTime() / 1000) + PREVIEW_TARGET_SECONDS;

@@ -70,12 +70,12 @@ test('the hosted service tables and generalized route target (migration 2445)', 
     )).rows;
     const of = (table: string) => columns.filter((c) => c.table_name === table).map((c) => c.column_name).sort();
     assert.deepEqual(of('managed_service'), [
-      'account_id', 'command', 'cpu', 'crash_count', 'crash_window_started_at', 'created_at', 'created_by_session_id',
-      'current_release_id', 'deleted_at', 'deployment_id', 'disk_gib', 'failure', 'health_path', 'id', 'image_digest',
-      'image_ref', 'last_healthy_at', 'memory_mib', 'name', 'pod_failure_times', 'pod_name', 'pod_uid', 'port', 'purpose', 'pvc_name',
+      'account_id', 'command', 'cpu', 'crash_count', 'crash_loops', 'crash_window_started_at', 'created_at', 'created_by_session_id',
+      'current_release_id', 'deleted_at', 'deployment_id', 'disk_gib', 'failure', 'health', 'health_checked_at', 'health_detail', 'health_path', 'id', 'image_digest',
+      'image_ref', 'last_healthy_at', 'memory_mib', 'name', 'next_retry_at', 'pod_failure_times', 'pod_ip', 'pod_name', 'pod_uid', 'port', 'purpose', 'pvc_name',
       'queued_at', 'queued_from', 'required_secrets', 'reserved_attachments', 'reserved_cpu', 'reserved_disk_gib',
-      'reserved_ephemeral_mib', 'reserved_memory_mib', 'reserved_pods', 'run_started_at', 'source_kind',
-      'source_sandbox_id', 'state', 'state_deadline_at', 'stop_reason', 'stopped_at', 'updated_at',
+      'reserved_ephemeral_mib', 'reserved_memory_mib', 'reserved_pods', 'retry_attempt', 'run_started_at', 'source_kind',
+      'source_sandbox_id', 'state', 'state_deadline_at', 'stop_notice_at', 'stop_reason', 'stopped_at', 'unhealthy_notice_at', 'unhealthy_since', 'updated_at',
     ].sort());
     assert.deepEqual(of('managed_service_release'), [
       'command', 'created_at', 'created_by_session_id', 'ended_at', 'failure', 'filesystem_ready_at', 'health_path', 'id', 'image_digest',
@@ -99,6 +99,7 @@ test('the hosted service tables and generalized route target (migration 2445)', 
     assert.deepEqual(labels('managed_service_state'), [
       'AWAITING_SECRETS', 'PROVISIONING', 'DEPLOYING', 'RUNNING', 'STOPPING', 'STOPPED', 'CRASH_LOOP', 'QUEUED', 'FAILED', 'DELETED',
     ]);
+    assert.deepEqual(labels('managed_service_health'), ['HEALTHY', 'UNHEALTHY']);
     assert.deepEqual(labels('managed_service_source_kind'), ['SANDBOX', 'IMAGE']);
     assert.deepEqual(labels('managed_service_release_state'), ['PENDING', 'DEPLOYING', 'LIVE', 'SUPERSEDED', 'FAILED']);
     assert.deepEqual(labels('managed_service_stop_reason'), [

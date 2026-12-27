@@ -271,6 +271,11 @@ test('service exec admission is strictly limited to the manager configure-servic
   refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--tail', '10', '--offset', '0'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs duplicate modes');
   refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--bad', '1'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs unknown flag');
   refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--limit', '99999999'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs oversized limit');
+  // The health read: exactly `ctl status`, without stdin.
+  const status = ['/.orbit/init', 'ctl', 'status'];
+  assert.deepEqual(decideServiceExecAdmission(execReq({}, { stdin: false, command: status }), { ...active, state: 'RUNNING' }, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(decideServiceExecAdmission(execReq({}, { stdin: true, command: status }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'status with stdin=true');
+  refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: [...status, 'x'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'extra arg on status');
   assert.deepEqual(decideServiceExecAdmission(execReq({ userInfo: { username: 'kubernetes-admin' } }), active, execPolicy), { allowed: true, reason: 'NOT_MANAGED' });
 
   const copy = { ...active, podName: serviceCopyPodName(ID), sourceKind: 'SANDBOX' as const };

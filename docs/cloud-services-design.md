@@ -166,7 +166,7 @@ Reuses the write-only `owner-requests` secret card ([docs/design/owner-request-s
   2. **Public OCI image (`image`):** Resolved to `@sha256` digest and unpacked via the existing static unpack path.
   *(Dockerfile builds wait for a kaniko-under-gVisor spike or the microVM track in [cloud-runner-microvm-evaluation.md](cloud-runner-microvm-evaluation.md).)*
 - **Deploy cutover (recreate first, C6):** On `service_deploy`, Orbit stops the current run Pod, waits for `VolumeAttachment` release, updates/rebuilds the PVC, starts the new run Pod, streams config + secrets via `ctl configure-service`, and waits for the HTTP/TCP health check. During the brief cutover window, the edge returns `503 Service Unavailable` with `Retry-After`.
-- **Supervision & crash recovery:** `orbit-sandbox-init` restarts the service process with exponential backoff (`1s → 60s`) and probes `127.0.0.1:<port>`. If the Pod dies (`OOMKilled` or `.3` node reboot), the apiserver reconciler recreates it automatically, tripping to `CRASH_LOOP` (and notifying the owner) after 5 Pod failures in 10 minutes.
+- **Supervision & crash recovery:** `orbit-sandbox-init` restarts the service process with exponential backoff (`1s → 60s`) and probes `127.0.0.1:<port>`. If the Pod dies (`OOMKilled` or `.3` node reboot), the apiserver reconciler recreates it automatically, tripping to `CRASH_LOOP` (and notifying the owner) after 5 Pod failures in 10 minutes. §9.6 says how both are retried.
 - **Logs:** `orbit-sandbox-init` writes redacted `stdout`/`stderr` to rotated ring files outside the chroot (64 MiB cap); `service_logs` reads them by offset/tail.
 - **Follow-ups (Phase 2.1, after single-PVC recreate is live):** Multi-PVC immutable revisions + instant rollback, separate `/data` PVC, zero-downtime blue-green cutover, and opt-in `scale_to_zero` with edge hold-and-wake.
 
@@ -212,7 +212,7 @@ Web ships first (matching S11); native clients follow.
 
 - **Session panel ([SessionSandboxesStrip.tsx](../src/web/src/components/SessionSandboxesStrip.tsx)):** Each exposed preview renders under its sandbox with **Open ↗** (one-click ticket grant), **Copy URL**, port, an **Only you** or **Public until …** chip, **Make public / Make private**, and **Remove**.
 - **Settings → Sandboxes ([SandboxesPage.tsx](../src/web/src/pages/settings/SandboxesPage.tsx)):** Active previews list across the account plus a per-account `previewsEnabled` switch (mirroring S19; agents may propose turning it off, never on).
-- **Settings → Services (Phase 2):** Per-account `servicesEnabled` switch, core-hour hero & daily/monthly charts (reusing `SandboxesPage.tsx` charts), and per-service drawer: URL, state (`Healthy`, `Deploying`, `Awaiting secrets`, `Crash loop`, `Stopped`), visibility toggle, **Start / Stop / Restart / Delete**, redacted live log tail, and write-only secret names with add/replace/remove.
+- **Settings → Services (Phase 2):** Per-account `servicesEnabled` switch, core-hour hero & daily/monthly charts (reusing `SandboxesPage.tsx` charts), and per-service drawer: URL, state (`Healthy`, `Unhealthy`, `Deploying`, `Awaiting secrets`, `Crash loop`, `Stopped`), visibility toggle, **Start / Stop / Restart / Delete**, redacted live log tail, and write-only secret names with add/replace/remove.
 - **Settings → Shared links:** Public previews and public services appear when queried with `?kind=SESSION,TASK,PROJECT,WIKI,PREVIEW,SERVICE` (opt-in query parameter to stay backward-compatible with older iOS builds), giving one audit page to turn off any public link.
 - **Admin → Sandboxes / Services ([AdminSandboxesPage.tsx](../src/web/src/pages/AdminSandboxesPage.tsx)):** Deployment switch for public previews, Phase 2 caps (`Largest service CPU`, `Max services per account`), active public routes table with one-click **Revoke**, and per-account service core-hours in `Admin → Users`.
 
@@ -381,7 +381,7 @@ All 13 production `sandboxProbeTargets` (`192.168.1.11:6443`, `:10250`, `:3300`,
 
 ## 9. Phase 3 proposal: permanent apps made of several components
 
-**Status:** proposed, nothing built (2026-12-28). The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
+**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6). The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
 
 ### 9.1 Design
 
@@ -427,3 +427,17 @@ What it changes:
 ### 9.5 Order
 
 1. Recovery and alerts. 2. `/data`, the kept release, the clone and paired rollback. 3. Off-cluster backups and restore. 4. Components and the Postgres preset. 5. Permanent public access, search indexing and abuse handling. 6. More capacity, shorter deploys, custom domains.
+
+### 9.6 Recovery and alerts as built (step 1)
+
+| Case | What Orbit does |
+| --- | --- |
+| A release that was live loses its Pod, or cannot be started again | Retries after 5 s, doubling to 2 min, for as long as it takes. It never becomes `FAILED`. A Pod that is not ready within 5 min is replaced; a ready Pod is left alone, because its process may be recovering its data. |
+| A release that was never live | Fails when it is not healthy within 5 min, or after 5 lost Pods in 10 min. |
+| `CRASH_LOOP` (5 lost Pods in 10 min) | Tried again after 10 min, doubling to 6 h. Ten healthy minutes start the waits over. |
+| Health | Every 15 s the sweep runs `/.orbit/init ctl status` in the run Pod and stores the supervisor's health. A Pod that is not ready is unhealthy. A reading that fails changes nothing. |
+| Unhealthy and recovered | The owner is told once after 2 min unhealthy, and once when the app has then been healthy for 1 min, so an app that flaps is one spell. |
+| Stops | The owner is told of every stop except one they made or confirmed on a card. This includes an agent's stop without a card, a removed secret, a switch turned off and a disabled account. |
+| Requests | Authorized from PostgreSQL alone. The Pod's address is stored when the app becomes `RUNNING` and checked by every sweep. The row changes before a Pod is replaced, and the edge pins the run's own key, so an address another Pod got is refused. |
+
+Notices are phone pushes, sent at most once. While the Kubernetes API is unreachable health cannot be read, so nothing is told about it.
