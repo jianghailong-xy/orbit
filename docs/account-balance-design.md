@@ -276,7 +276,8 @@ A team can have several owners. Warnings go to all of them, and every action rec
 
 ### 6.6 What people see
 
-Settings → Billing, on the web first. A design board comes before any client work.
+Settings → Billing, on the web first. The design board is `docs/mocks/account-billing/01-board.html`; it waits for the
+owner's review.
 
 - **This period:** "62 of 100 core-hours used. Jan 14 to Feb 14."
 - **Extra usage:** "$1.20 extra (30 core-hours)", with the cap when there is one.
