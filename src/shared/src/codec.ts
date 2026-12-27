@@ -863,6 +863,12 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'serviceId',
   'sourceSandboxId',
   'currentReleaseId',
+  // Its safe deploys (migration 2452, §9.7): the release being deployed, the one before it, the failed one it came back
+  // from, and the release whose code a return runs again. Addresses of releases like the current one's; never a fence.
+  'targetReleaseId',
+  'previousReleaseId',
+  'returnedFromReleaseId',
+  'codeFromId',
 ]);
 
 /** `@db.Uuid` columns that are NOT public ids. They are opaque lease/fence tokens: the runner

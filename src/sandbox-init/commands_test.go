@@ -43,6 +43,8 @@ func TestMain(m *testing.M) {
 			}
 			main()
 			os.Exit(0)
+		case "service-extract":
+			os.Exit(serviceCopyMain(os.Args[1], os.Args[2:]))
 		case execHelperArg:
 			os.Exit(execHelperMain(os.Args[2:]))
 		case tarInArg, tarOutArg:

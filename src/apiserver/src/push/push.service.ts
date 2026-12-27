@@ -43,7 +43,9 @@ import { DECISION_CARD_PUSH_KIND, ownerCardBodyForLocale, ownerCardTitleForLocal
 import { CARD_SESSION_SELECT, crossingCardSessionId } from '../projects/project-handoff.service';
 import { FcmTransport } from './fcm-transport';
 import { WebPushTransport, webPushMessage, type WebPushKeys } from './web-push-transport';
-import { FeishuTransport, orbitUrl, type FeishuTarget } from './feishu-transport';
+import type { ChatChannel, ChatTransport } from './chat-transport';
+import { FeishuChannel, FeishuChatTransport } from './feishu-chat-transport';
+import { FeishuTransport } from './feishu-transport';
 import { fcmData } from './fcm-payload';
 import { namingAccount, type PushAccount } from './push-account';
 import { claudeRegionPushBody, regionMachineName } from '../runners/runner-region';
@@ -63,8 +65,8 @@ const APNS_HOST_SANDBOX = 'api.sandbox.push.apple.com';
 type ApnsEnvironment = 'production' | 'sandbox';
 type ApnsCredentials = { keyId: string; p8: string; cached?: { token: string; iat: number } };
 const SYNC_DEBOUNCE_MS = 300; // coalesce a burst of resolutions into one silent badge sync
-/** How soon a reconcile looks again at a Feishu card another call was drawing (FeishuTransport.closeSettled). */
-const FEISHU_BUSY_RETRY_MS = 5_000;
+/** How soon a reconcile looks again at a chat bot's card another call was drawing (ChatTransport.reconcile). */
+const CHAT_BUSY_RETRY_MS = 5_000;
 /**
  * Shortest gap between two agent-sent notifications about the same session. Every other push here
  * is edge-triggered by something that happens at most a few times per run; this one fires whenever
@@ -75,6 +77,10 @@ const AGENT_NOTIFY_MIN_INTERVAL_MS = 60_000;
 
 /** A registration, and the account an alert to it names (`channels`). */
 type PushToken = DeviceToken & { account?: PushAccount };
+
+type TeamChatChannel = ChatChannel & {
+  joinTeamStretch?: (sessionId: string, approvalId: string, elsewhere: readonly string[]) => Promise<void>;
+};
 
 /** What `badgeState` is kept by: a person has one count in each account they are in. */
 const badgeKey = (ownerId: string, personId: string): string => `${ownerId}:${personId}`;
@@ -143,6 +149,8 @@ export interface AgentNotifyResult {
   devices?: number;
   /** The owner's Feishu app took it as a card (docs/feishu-bot-design.md §6.1). Present only when it did. */
   feishu?: boolean;
+  /** It is on its way to the owner in DingTalk (docs/design/dingtalk-bot.md §6). Present only when it is. */
+  dingtalk?: boolean;
   /** The message was longer than a notification carries and was cut. */
   truncated?: boolean;
   /** Why nothing was sent. Present only when not delivered, and written to be read by an agent. */
@@ -159,10 +167,10 @@ export type OwnerNotificationResult =
   | { delivered: false; reason: 'PUSH_NOT_CONFIGURED' | 'NO_DEVICES' | 'NOT_ACCEPTED' };
 
 /**
- * What the Feishu card of an alert that is neither an approval, a settlement, an agent's message nor an owner item says
+ * What the chat alert of a push that is neither an approval, a settlement, an agent's message nor an owner item says
  * its kind is (docs/feishu-bot-design.md §6.1, last row), by the push's `kind`.
  */
-const FEISHU_EVENT_KIND_KEYS = {
+const CHAT_EVENT_KIND_KEYS = {
   'engine-signed-out': 'server.pushFeishuEventEngineSignedOut',
   'account-needs-action': 'server.pushFeishuEventAccountNeedsAction',
   'claude-region-blocked': 'server.pushFeishuEventClaudeRegionBlocked',
@@ -187,17 +195,22 @@ const FEISHU_EVENT_KIND_KEYS = {
   condition: 'server.pushFeishuEventCondition',
 } as const;
 
-const TEAM_FEISHU_EVENT_KINDS: Readonly<Record<string, string>> = {
+const TEAM_CHAT_EVENT_KINDS: Readonly<Record<string, string>> = {
   approval: 'Approval for you',
   'work-passed-on': 'Work passed to you',
 };
 
-type FeishuEventKindKey = (typeof FEISHU_EVENT_KIND_KEYS)[keyof typeof FEISHU_EVENT_KIND_KEYS];
+/** The alerts about Orbit's own upkeep, which no device is told of (ChatAlert's `housekeeping`). */
+const HOUSEKEEPING_KINDS: ReadonlySet<string> = new Set([
+  'loop-missed', 'wakeup-dropped', 'wiki-review-mode-manual', 'wiki-review-mode-tiered', 'wiki-maintenance-failing',
+]);
 
-function feishuEventKind(kind: string, locale: UiLanguage = 'en'): string {
-  const key = (FEISHU_EVENT_KIND_KEYS as Record<string, FeishuEventKindKey | undefined>)[kind];
+type ChatEventKindKey = (typeof CHAT_EVENT_KIND_KEYS)[keyof typeof CHAT_EVENT_KIND_KEYS];
+
+function chatEventLabel(kind: string, locale: UiLanguage = 'en'): string {
+  const key = (CHAT_EVENT_KIND_KEYS as Record<string, ChatEventKindKey | undefined>)[kind];
   if (key) return serverTranslator(locale).t(key);
-  return TEAM_FEISHU_EVENT_KINDS[kind] ?? serverTranslator(locale).t('server.pushFeishuEventDefault');
+  return TEAM_CHAT_EVENT_KINDS[kind] ?? serverTranslator(locale).t('server.pushFeishuEventDefault');
 }
 
 /** A push payload string, or a builder called once per distinct resolved device `UiLanguage`. */
@@ -233,9 +246,10 @@ function outsideTurnCards<T extends { backgroundJobId?: string | null; toolUseId
 }
 
 /**
- * Shared reminder eligibility and reconciliation, with independent transports: APNs, FCM, and the account's own Feishu
- * app (FeishuTransport, docs/feishu-bot-design.md §6.1). Every alert below decides once whether and when to ring, with
- * the same claims for all three; a channel that fails never costs another one its delivery.
+ * Shared reminder eligibility and reconciliation, with independent transports: APNs, FCM, and the account's own chat
+ * bots (chat-transport.ts): its Feishu app (docs/feishu-bot-design.md §6.1) and its DingTalk app
+ * (docs/design/dingtalk-bot.md §6). Every alert below decides once whether and when to ring, with the same claims for all
+ * of them; a channel that fails never costs another one its delivery.
  */
 @Injectable()
 export class PushService {
@@ -253,8 +267,9 @@ export class PushService {
   /** Whether an account is a team, which never changes. */
   private readonly teams = new Map<string, boolean>();
   private readonly syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  /** Feishu cards started in the background and not settled yet (`background`). */
-  private readonly feishuInFlight = new Set<Promise<unknown>>();
+  private readonly chatTransports: ChatTransport[] = [];
+  /** Chat alerts started in the background and not settled yet (`background`). */
+  private readonly chatInFlight = new Set<Promise<unknown>>();
   /** How long an alert quoting an agent's words waits for its card's translation (decision 3A of 'Translate every
    *  owner card'): the translation timeout. A field so specs can shorten it. */
   translationWaitMs = TRANSLATION_TIMEOUT_MS;
@@ -265,6 +280,7 @@ export class PushService {
     @Optional() private readonly feishu?: FeishuTransport,
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {
+    if (feishu) this.useChat(new FeishuChatTransport(feishu));
     this.teamId = config.get<string>('APNS_TEAM_ID');
     this.bundleId = config.get<string>('APNS_BUNDLE_ID') ?? 'io.orbitd.app';
     for (const environment of ['production', 'sandbox'] as const) {
@@ -286,6 +302,11 @@ export class PushService {
     if (!this.web.enabled) this.log.warn('Web Push not configured — browser pushes disabled');
   }
 
+  /** Alerts go to this bot too from now on. The DingTalk module, which PushModule cannot import, registers itself so. */
+  useChat(transport: ChatTransport): void {
+    this.chatTransports.push(transport);
+  }
+
   private get apnsEnabled(): boolean {
     return Object.keys(this.apnsCredentials).length > 0;
   }
@@ -296,24 +317,23 @@ export class PushService {
   }
 
   /**
-   * Start a Feishu card without waiting for it. FeishuTransport never throws, and with a Feishu outage one card can take
+   * Start a chat alert without waiting for it. A transport never throws, and with a Feishu outage one card can take
    * its three attempts and their waits (§6.3): a caller that awaits an alert — the watch delivery drain, a request — must
-   * not be held by that, nor see APNs/FCM wait on it. Only notifyAgentMessage, which reports whether Feishu took it, awaits.
+   * not be held by that, nor see APNs/FCM wait on it. Only notifyAgentMessage, which reports whether a bot took it, awaits.
    */
-  private background(work: Promise<unknown> | null | false): void {
-    if (!work) return;
-    const tracked = work.catch(() => undefined).finally(() => this.feishuInFlight.delete(tracked));
-    this.feishuInFlight.add(tracked);
+  private background(work: Promise<unknown>): void {
+    const tracked = work.catch(() => undefined).finally(() => this.chatInFlight.delete(tracked));
+    this.chatInFlight.add(tracked);
   }
 
-  /** Resolves once every Feishu card started so far has been sent, updated or given up on (specs; a drain at shutdown). */
+  /** Resolves once every chat alert started so far has been sent, updated or given up on (specs; a drain at shutdown). */
   async feishuIdle(): Promise<void> {
-    while (this.feishuInFlight.size > 0) await Promise.allSettled([...this.feishuInFlight]);
+    while (this.chatInFlight.size > 0) await Promise.allSettled([...this.chatInFlight]);
   }
 
-  /** APNs, FCM or Feishu can carry an alert (§6.1). Whether this account has a device or a bound app is `channels`'. */
+  /** APNs, FCM or a chat bot can carry an alert (§6.1). Whether this account has a device or a bound app is `channels`'. */
   private get enabled(): boolean {
-    return this.devicePushEnabled || Boolean(this.feishu);
+    return this.devicePushEnabled || this.chatTransports.length > 0;
   }
 
   /** Read the account's preferences JSON, or null when unavailable in a minimal test stub. */
@@ -329,23 +349,48 @@ export class PushService {
   }
 
   /**
-   * Where an alert about `ownerId`'s work reaches `personId`: their own devices, and the account's Feishu app when alerts
-   * reach them there ("Send alerts to Feishu" on). A personal account's person is its owner. In a team it is whoever the
-   * work waits on (docs/team-design.md §8.2): somebody who left, or who only looks on (unless `viewers`), is told nothing.
+   * Where an alert about `ownerId`'s work reaches `personId`: their own devices, and the chat bots that carry alerts to
+   * them ("Send alerts to Feishu" / "Send alerts to DingTalk" on). A personal account's person is its owner. In a team it
+   * is whoever the work waits on (docs/team-design.md §8.2): somebody who left, or who only looks on (unless `viewers`),
+   * is told nothing.
    */
-  private async channels(ownerId: string, personId = ownerId, viewers = false, knownPreferences?: unknown): Promise<{ tokens: PushToken[]; feishu: FeishuTarget | null; preferences?: unknown }> {
+  private async channels(
+    ownerId: string,
+    personId = ownerId,
+    viewers = false,
+    knownPreferences?: unknown,
+  ): Promise<{ tokens: PushToken[]; chats: TeamChatChannel[]; preferences?: unknown }> {
     const accounts = await this.accountsOf(personId, viewers);
     const account = accounts.find((a) => a.id === ownerId);
-    if (personId !== ownerId && !account) return { tokens: [], feishu: null };
-    const [tokens, feishu, preferences] = await Promise.all([
+    if (personId !== ownerId && !account) return { tokens: [], chats: [] };
+    const personal = personId === ownerId && !(await this.isTeam(ownerId));
+    const [tokens, chats, preferences] = await Promise.all([
       this.targets(personId),
-      this.feishu ? this.feishu.target(ownerId, personId) : null,
+      personal
+        ? Promise.all<TeamChatChannel | null>(this.chatTransports.map((transport) => transport.channel(ownerId)))
+        : personId !== ownerId
+          ? [await this.teamFeishuChannel(ownerId, personId)]
+          : ([] as Array<TeamChatChannel | null>),
       knownPreferences !== undefined ? knownPreferences : this.readUserPreferences(personId),
     ]);
     return {
       tokens: account && accounts.length > 1 ? tokens.map((token) => ({ ...token, account })) : tokens,
-      feishu: feishu?.alertsInFeishu ? feishu : null,
+      chats: chats.filter((chat): chat is TeamChatChannel => chat !== null),
       preferences,
+    };
+  }
+
+  private async teamFeishuChannel(ownerId: string, personId: string): Promise<TeamChatChannel | null> {
+    if (!this.feishu) return null;
+    const target = await this.feishu.target(ownerId, personId);
+    if (!target?.alertsInFeishu) return null;
+    const channel = new FeishuChannel(this.feishu, target);
+    const feishu = this.feishu;
+    return {
+      transport: 'feishu',
+      approvalRaised: (approval) => channel.approvalRaised(approval),
+      joinTeamStretch: (sessionId, approvalId, elsewhere) => feishu.joinApprovalStretch(target, sessionId, approvalId, elsewhere),
+      alert: (alert) => channel.alert(alert),
     };
   }
 
@@ -354,6 +399,7 @@ export class PushService {
    * so an alert is sent without an account's name, and a badge without the other accounts, rather than not at all.
    */
   private async accountsOf(personId: string, viewers = false): Promise<PushAccount[]> {
+    if (!this.prisma?.accountMember?.findMany) return [];
     try {
       const rows = await this.prisma.accountMember.findMany({
         where: { userId: personId, removedAt: null, ...(viewers ? {} : { role: { not: 'VIEWER' } }) },
@@ -369,6 +415,7 @@ export class PushService {
   private async isTeam(ownerId: string): Promise<boolean> {
     const known = this.teams.get(ownerId);
     if (known !== undefined) return known;
+    if (!this.prisma?.account?.findUnique) return false;
     try {
       const account = await this.prisma.account.findUnique({ where: { id: ownerId }, select: { kind: true } });
       if (account) this.teams.set(ownerId, account.kind === 'TEAM');
@@ -395,11 +442,11 @@ export class PushService {
    * With no card, the one `work` answers to. `asker` is for somebody who does not see that work: they are told who asks,
    * and nothing that leads there (§7.3).
    */
-  private async cardReaches(ownerId: string, cardId: string | null, work: WorkRef): Promise<Array<{ person: string; asker: string | null; tokens: PushToken[]; feishu: FeishuTarget | null; preferences?: unknown }>> {
+  private async cardReaches(ownerId: string, cardId: string | null, work: WorkRef): Promise<Array<{ person: string; asker: string | null; tokens: PushToken[]; chats: TeamChatChannel[]; preferences?: unknown }>> {
     const reached = await Promise.all((await this.answering(ownerId, cardId, work)).map(async (person) => ({
       person, asker: await this.unseenAsker(ownerId, person, work), ...await this.channels(ownerId, person),
     })));
-    return reached.filter(({ tokens, feishu }) => tokens.length > 0 || feishu);
+    return reached.filter(({ tokens, chats }) => tokens.length > 0 || chats.length > 0);
   }
 
   private async answering(ownerId: string, cardId: string | null, work: WorkRef): Promise<string[]> {
@@ -430,27 +477,24 @@ export class PushService {
     return counts.reduce((sum, count) => sum + count, here);
   }
 
-  /** The card of an alert in §6.1's last row: its kind in words, the push's title, and its body (FULL only). */
-  private feishuOther(
-    feishu: FeishuTarget | null,
-    input: { kind: string; title: string; body: string; collapseId?: string; sessionId?: string | null; projectId?: string | null; taskId?: string | null },
+  /** An alert in §6.1's last row, to every bot: its kind in words, the push's title, and its body. */
+  private async chatOther(
+    chats: ChatChannel[],
+    input: {
+      kind: string; title: string; body: string; collapseId?: string;
+      sessionId?: string | null; projectId?: string | null; taskId?: string | null;
+    },
     locale: UiLanguage = 'en',
-  ): Promise<boolean> {
-    if (!feishu || !this.feishu) return Promise.resolve(false);
-    return this.feishu.post(feishu, {
-      collapseKey: input.collapseId ? fitCollapseId(input.collapseId) : `${input.kind}-${randomUUID()}`,
-      kind: 'other',
-      sessionId: input.sessionId ?? null,
-      openUrl: orbitUrl(input),
-      render: async () => ({ kind: 'other', eventKind: feishuEventKind(input.kind, locale), title: input.title, body: input.body }),
-    });
+  ): Promise<void> {
+    const { kind, ...alert } = input;
+    const housekeeping = HOUSEKEEPING_KINDS.has(kind) ? { housekeeping: true as const } : {};
+    await Promise.all(chats.map((chat) => chat.alert({ kind: 'other', event: kind, eventLabel: chatEventLabel(kind, locale), ...alert, ...housekeeping })));
   }
 
-  /** `feishuOther` with the title, body and kind an APNs payload built above already carries. */
-  private feishuOfPush(feishu: FeishuTarget | null, body: string, locale: UiLanguage = 'en'): Promise<boolean> {
-    if (!feishu) return Promise.resolve(false);
+  /** `chatOther` with the title, body and kind an APNs payload built above already carries. */
+  private chatOfPush(chats: ChatChannel[], body: string, locale: UiLanguage = 'en'): Promise<void> {
     const payload = JSON.parse(body) as { aps: { alert: { title: string; body: string } }; kind: string };
-    return this.feishuOther(feishu, { kind: payload.kind, title: payload.aps.alert.title, body: payload.aps.alert.body }, locale);
+    return this.chatOther(chats, { kind: payload.kind, title: payload.aps.alert.title, body: payload.aps.alert.body }, locale);
   }
 
   /**
@@ -551,17 +595,17 @@ export class PushService {
       // reconcile won't re-push this same value. See docs/cross-platform-badge-sync.md.
       // In a team, whoever answers it (docs/team-design.md §5, sessions/card-deciders.ts), and nobody else.
       const { people, elsewhere } = await this.approvalGoesTo(session.ownerId, sessionId, approvalId);
-      const told: Array<{ person: string; tokens: PushToken[]; feishu: FeishuTarget | null; badge: number; asker: string | null; preferences?: unknown }> = [];
+      const told: Array<{ person: string; tokens: PushToken[]; chats: TeamChatChannel[]; badge: number; asker: string | null; preferences?: unknown }> = [];
       for (const person of people) {
         const ids = await this.needsYouSessions({ ownerId: session.ownerId, people: [person] });
         // Completion can race this fire-and-forget path after the approval is created. Requiring the
         // target to remain in the authoritative set prevents a stale alert from being delivered.
         const sees = ids.includes(sessionId);
         if (sees ? silenced : !ids.includes(approvalId)) continue;
-        const { tokens, feishu, preferences } = await this.channels(session.ownerId, person);
-        if (tokens.length === 0 && !feishu) continue;
+        const { tokens, chats, preferences } = await this.channels(session.ownerId, person);
+        if (tokens.length === 0 && chats.length === 0) continue;
         told.push({
-          person, tokens, feishu, badge: await this.alertBadge(session.ownerId, person, ids),
+          person, tokens, chats, badge: await this.alertBadge(session.ownerId, person, ids),
           asker: sees ? null : await this.unseenAsker(session.ownerId, person, { sessionId }), preferences,
         });
       }
@@ -572,18 +616,30 @@ export class PushService {
       // phone once per tool. Alert on the session's 0 → pending edge, which is the transition the
       // clients notify on too (SessionDelta.diff). Decided on the session row, not in this process's
       // memory: the approvals of one turn can reach different apiservers, and each used to ring once.
-      const transport = this.feishu;
-      if (!coordinatorFallback && !(await this.claimApprovalAlert(sessionId, approvalId, elsewhere))) {
-        // Feishu shows the stretch on one card, each approval with its own buttons (§6.2): one that did not open the
-        // stretch is added to the card the opening one sent, rather than sending a second.
-        for (const { feishu, asker } of told) if (feishu && transport && !asker) this.background(transport.joinApprovalStretch(feishu, sessionId, approvalId, elsewhere));
+      const opensStretch = coordinatorFallback || (await this.claimApprovalAlert(sessionId, approvalId, elsewhere));
+      if (!opensStretch) {
+        // A bot shows each approval of the stretch (Feishu adds it to the stretch's card, DingTalk sends a card per approval).
+        for (const { person, chats, asker } of told) {
+          if (asker) continue;
+          for (const chat of chats) {
+            this.background(chat.joinTeamStretch && elsewhere.length > 0
+              ? chat.joinTeamStretch(sessionId, approvalId, elsewhere)
+              : chat.approvalRaised({
+                sessionId, approvalId, opensStretch: false, coordinatorFallback,
+                translated: () => this.approvalTranslation(person, approvalId),
+              }));
+          }
+        }
         return;
       }
-      for (const { person, tokens, feishu, badge, asker, preferences } of told) {
+      for (const { person, tokens, chats, badge, asker, preferences } of told) {
         if (asker) {
           const alert = { title: `${asker} asks`, body: `Needs your reply · ${toolName}` };
           const collapseId = `approval-${approvalId}`;
-          this.background(this.feishuOther(feishu, { kind: 'approval', ...alert, collapseId }));
+          if (chats.length > 0) {
+            const locale = await this.accountLocale(person, preferences);
+            this.background(this.chatOther(chats, { kind: 'approval', ...alert, collapseId }, locale));
+          }
           await this.deliver(tokens, JSON.stringify({ aps: { alert, sound: 'default', badge }, approvalID: approvalId, kind: 'approval' }), 'alert', '10', collapseId);
           continue;
         }
@@ -605,15 +661,12 @@ export class PushService {
         });
       };
 
-      this.background(feishu && transport
-        ? (async () => {
-          // A FULL card quotes the agent's words: it waits for the approval's translation as the owner cards do (3A),
-          // and draws approval.translation when there is one. The phone's banner names only the tool, and never waits.
-          if (feishu.detail === 'FULL') await this.approvalTranslation(person, approvalId);
-          return transport.post(feishu, transport.approvalCard(feishu, sessionId, approvalId, coordinatorFallback));
-        })()
-        : null);
-
+      for (const chat of chats) {
+        this.background(chat.approvalRaised({
+          sessionId, approvalId, opensStretch: true, coordinatorFallback,
+          translated: () => this.approvalTranslation(person, approvalId),
+        }));
+      }
       await this.deliver(tokens, buildPayload, 'alert', '10', undefined, preferences);
       }
     } catch (err) {
@@ -722,8 +775,8 @@ export class PushService {
         select: { name: true, displayName: true, ownerId: true },
       });
       if (!runner) return;
-      const { tokens, feishu, preferences } = await this.channels(runner.ownerId);
-      if (tokens.length === 0 && !feishu) return;
+      const { tokens, chats, preferences } = await this.channels(runner.ownerId);
+      if (tokens.length === 0 && chats.length === 0) return;
       const alertFor = (locale: UiLanguage) => ({
         title: runner.displayName || runner.name || 'Orbit',
         body: serverTranslator(locale).t('server.pushEngineSignedOut', { engine: ENGINE_LABELS[engine] }),
@@ -742,9 +795,9 @@ export class PushService {
         kind: 'engine-signed-out',
       });
 
-      if (feishu) {
+      if (chats.length > 0) {
         const locale = await this.accountLocale(runner.ownerId, preferences);
-        this.background(this.feishuOther(feishu, { kind: 'engine-signed-out', ...alertFor(locale) }, locale));
+        this.background(this.chatOther(chats, { kind: 'engine-signed-out', ...alertFor(locale) }, locale));
       }
 
       await this.deliver(tokens, buildPayload, 'alert', '10', undefined, preferences);
@@ -764,8 +817,8 @@ export class PushService {
     if (!this.enabled) return;
     try {
       const subject = await accountSubjectNames(this.prisma, ownerId, alert.subjectKey);
-      const { tokens, feishu, preferences } = await this.channels(ownerId);
-      if (tokens.length === 0 && !feishu) return;
+      const { tokens, chats, preferences } = await this.channels(ownerId);
+      if (tokens.length === 0 && chats.length === 0) return;
       const textFor = (locale: UiLanguage) => ({
         title: subject.title,
         body: accountNeedsActionBody({ product: subject.product, kind: alert.kind, said: alert.said, trips: alert.trips }, locale),
@@ -779,9 +832,9 @@ export class PushService {
         failureKind: alert.kind,
         ...(alert.blockedUntil ? { blockedUntil: alert.blockedUntil.toISOString() } : {}),
       });
-      if (feishu) {
+      if (chats.length > 0) {
         const locale = await this.accountLocale(ownerId, preferences);
-        this.background(this.feishuOther(feishu, { kind: 'account-needs-action', ...textFor(locale) }, locale));
+        this.background(this.chatOther(chats, { kind: 'account-needs-action', ...textFor(locale) }, locale));
       }
       await this.deliver(tokens, buildPayload, 'alert', '10', undefined, preferences);
     } catch (err) {
@@ -807,8 +860,8 @@ export class PushService {
         select: { name: true, displayName: true, ownerId: true },
       });
       if (!runner) return;
-      const { tokens, feishu, preferences } = await this.channels(runner.ownerId);
-      if (tokens.length === 0 && !feishu) return;
+      const { tokens, chats, preferences } = await this.channels(runner.ownerId);
+      if (tokens.length === 0 && chats.length === 0) return;
       const alertFor = (locale: UiLanguage) => ({
         title: runner.displayName || runner.name || 'Orbit',
         body: claudeRegionPushBody(regionMachineName(runner), region, locale),
@@ -824,9 +877,9 @@ export class PushService {
         kind: 'claude-region-blocked',
       });
 
-      if (feishu) {
+      if (chats.length > 0) {
         const locale = await this.accountLocale(runner.ownerId, preferences);
-        this.background(this.feishuOther(feishu, { kind: 'claude-region-blocked', ...alertFor(locale) }, locale));
+        this.background(this.chatOther(chats, { kind: 'claude-region-blocked', ...alertFor(locale) }, locale));
       }
 
       await this.deliver(tokens, buildPayload, 'alert', '10', undefined, preferences);
@@ -849,8 +902,8 @@ export class PushService {
         select: { name: true, displayName: true, ownerId: true },
       });
       if (!runner) return;
-      const { tokens, feishu, preferences } = await this.channels(runner.ownerId);
-      if (tokens.length === 0 && !feishu) return;
+      const { tokens, chats, preferences } = await this.channels(runner.ownerId);
+      if (tokens.length === 0 && chats.length === 0) return;
       const alertFor = (locale: UiLanguage) => ({
         title: runner.displayName || runner.name || 'Orbit',
         body: runnerPresencePushBody(runner, presence, locale),
@@ -862,9 +915,9 @@ export class PushService {
         runnerID: runnerId,
         kind,
       });
-      if (feishu) {
+      if (chats.length > 0) {
         const locale = await this.accountLocale(runner.ownerId, preferences);
-        this.background(this.feishuOther(feishu, { kind, ...alertFor(locale), collapseId }, locale));
+        this.background(this.chatOther(chats, { kind, ...alertFor(locale), collapseId }, locale));
       }
       await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
     } catch (err) {
@@ -936,8 +989,8 @@ export class PushService {
         : (await this.prisma.user.findUnique({ where: { id: person }, select: { preferences: true } }))?.preferences;
       const prefs = (preferences ?? {}) as { notifySessionFinished?: boolean };
       if (session.notifyTurnFinished !== 'on' && prefs.notifySessionFinished === false) return;
-      const { tokens, feishu } = await this.channels(session.ownerId, person);
-      if (tokens.length === 0 && !feishu) return;
+      const { tokens, chats } = await this.channels(session.ownerId, person, false, preferences ?? null);
+      if (tokens.length === 0 && chats.length === 0) return;
 
       const buildPayload = (locale: UiLanguage) => {
         const localized = settleAlert({ ...session, failure }, locale) ?? alert;
@@ -959,9 +1012,9 @@ export class PushService {
       // Collapse on the session: the two triggers can both fire for one settlement (a runner
       // finalize the reaper also force-finalizes), and APNs replaces a same-id banner instead
       // of stacking a second one. Cheaper and more robust than remembering what we've sent.
-      if (feishu) {
-        const locale = await this.accountLocale(person, preferences);
-        this.background(this.feishuSettled(feishu, sessionId, session.title, settleAlert({ ...session, failure }, locale) ?? alert));
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences ?? null);
+        this.background(this.chatSettled(chats, sessionId, session.title, settleAlert({ ...session, failure }, locale) ?? alert));
       }
       await this.deliver(tokens, buildPayload, 'alert', '10', `settled-${sessionId}`, preferences);
     } catch (err) {
@@ -999,8 +1052,9 @@ export class PushService {
         select: { title: true, ownerId: true, notificationsMuted: true },
       });
       if (!session || session.notificationsMuted) return;
-      const { tokens, feishu, preferences } = await this.channels(session.ownerId, turn.sentById ?? await this.answersFor(session.ownerId, { sessionId }));
-      if (tokens.length === 0 && !feishu) return;
+      const person = turn.sentById ?? await this.answersFor(session.ownerId, { sessionId });
+      const { tokens, chats, preferences } = await this.channels(session.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
       const title = session.title || 'Orbit';
       const buildPayload = (locale: UiLanguage) => JSON.stringify({
         aps: { alert: { title, body: heldMessagePushBody(locale) }, sound: 'default', 'thread-id': sessionId },
@@ -1008,9 +1062,9 @@ export class PushService {
         kind: 'held-message',
       });
       const collapseId = `held-${turnId}`;
-      if (feishu) {
-        const locale = await this.accountLocale(session.ownerId, preferences);
-        this.background(this.feishuOther(feishu, { kind: 'held-message', title, body: heldMessagePushBody(locale), collapseId, sessionId }, locale));
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, { kind: 'held-message', title, body: heldMessagePushBody(locale), collapseId, sessionId }, locale));
       }
       await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
     } catch (err) {
@@ -1019,31 +1073,22 @@ export class PushService {
   }
 
   /**
-   * A settlement's card (§6.1, §6.2): one per settlement, which the two triggers of one settlement (a runner finalize the
-   * reaper also force-finalizes, or a give-up after it) update rather than stack. A settlement is the session's latest
-   * turn, so a session settled again after another turn gets a card of its own.
+   * A settlement in the chat bots: the session's latest turn names it, so the two triggers of one settlement (a runner
+   * finalize the reaper also force-finalizes, or a give-up after it) are one alert, and a session settled again after
+   * another turn is another.
    */
-  private async feishuSettled(
-    feishu: FeishuTarget,
+  private async chatSettled(
+    chats: ChatChannel[],
     sessionId: string,
     title: string | null,
-    alert: { kind: 'finished' | 'failed'; body: string },
-  ): Promise<boolean> {
-    if (!this.feishu) return false;
-    let seq = 0;
+    { kind, body }: { kind: 'finished' | 'failed'; body: string },
+  ): Promise<void> {
     try {
-      seq = (await this.prisma.conversationTurn.findFirst({ where: { sessionId }, orderBy: { seq: 'desc' }, select: { seq: true } }))?.seq ?? 0;
+      const turn = await this.prisma.conversationTurn.findFirst({ where: { sessionId }, orderBy: { seq: 'desc' }, select: { seq: true } });
+      await Promise.all(chats.map((chat) => chat.alert({ kind, sessionId, sessionTitle: title ?? '', seq: turn?.seq ?? 0, body })));
     } catch (err) {
-      this.log.warn(`feishu settle card failed: ${(err as Error).message}`);
-      return false;
+      this.log.warn(`settle alert to the chat bots failed: ${(err as Error).message}`);
     }
-    return this.feishu.post(feishu, {
-      collapseKey: `settled-${sessionId}-${seq}`,
-      kind: alert.kind,
-      sessionId,
-      openUrl: orbitUrl({ sessionId }),
-      render: async () => ({ kind: alert.kind, sessionTitle: title ?? '', body: alert.body }),
-    });
   }
 
   /**
@@ -1164,8 +1209,8 @@ export class PushService {
       const wait = agentNotifyWait(rang, now);
       if (!alreadyClaimed && wait !== null) return { delivered: false, reason: `rate limited — try again in ${wait}s` };
 
-      const { tokens, feishu, preferences } = await this.channels(input.ownerId, person, false, user?.preferences ?? null);
-      if (tokens.length === 0 && !feishu) {
+      const { tokens, chats, preferences } = await this.channels(input.ownerId, person, false, user?.preferences ?? null);
+      if (tokens.length === 0 && chats.length === 0) {
         // Nothing to reach this account through. Without device push on this server that is the
         // server's answer, not the account's: registering a device would change nothing.
         return this.devicePushEnabled
@@ -1200,27 +1245,26 @@ export class PushService {
       if (taken !== null) {
         return { delivered: false, reason: `rate limited — try again in ${agentNotifyWait(taken, now) ?? 1}s` };
       }
-      const feishuMessage = async () => {
+      const effectivePrefs = preferences ?? user?.preferences ?? null;
+      const chatMessage = async () => {
         const raw = input.message.trim();
         if (!coordinatorFallback) return raw;
-        const locale = await this.accountLocale(input.ownerId, user?.preferences ?? null);
+        const locale = await this.accountLocale(person, effectivePrefs);
         return serverTranslator(locale).t('server.pushAgentMessageFallback', { body: raw });
       };
-      const [devices, carded] = await Promise.all([
-        this.deliver(tokens, buildPayload, 'alert', '10', undefined, user?.preferences ?? null),
-        feishu && this.feishu
-          ? this.feishu.post(feishu, {
-            collapseKey: `agent-message-${randomUUID()}`,
-            kind: 'agent-message',
-            sessionId: input.sessionId ?? null,
-            openUrl: orbitUrl({ sessionId: input.sessionId }),
-            // The whole message: a card has room for more than a banner (FULL only, §6.4).
-            render: async () => ({ kind: 'agent-message', sessionTitle: title, message: await feishuMessage(), ...(input.sessionId ? {} : { sessionless: true }) }),
-          })
-          : false,
+      const [devices, ...took] = await Promise.all([
+        this.deliver(tokens, buildPayload, 'alert', '10', undefined, effectivePrefs),
+        ...chats.map(async (chat) => ({
+          transport: chat.transport,
+          took: await chat.alert({ kind: 'agent-message', sessionId: input.sessionId ?? null, sessionTitle: title, message: await chatMessage() }),
+        })),
       ]);
-      if (devices === 0 && !carded) return { delivered: false, reason: 'no device accepted the notification' };
-      return { delivered: true, devices, ...(carded ? { feishu: true } : {}), ...(alert.truncated ? { truncated: true } : {}) };
+      const by = (name: ChatChannel['transport']) => took.some((chat) => chat.transport === name && chat.took);
+      if (devices === 0 && !by('feishu') && !by('dingtalk')) return { delivered: false, reason: 'no device accepted the notification' };
+      return {
+        delivered: true, devices, ...(by('feishu') ? { feishu: true } : {}), ...(by('dingtalk') ? { dingtalk: true } : {}),
+        ...(alert.truncated ? { truncated: true } : {}),
+      };
     } catch (err) {
       const message = (err as Error).message;
       this.log.warn(`agent notify failed: ${message}`);
@@ -1289,8 +1333,8 @@ export class PushService {
     try {
       const team = await this.prisma.account.findUniqueOrThrow({ where: { id: input.accountId }, select: { name: true } });
       for (const [person, count] of input.received) {
-        const { tokens, feishu } = await this.channels(input.accountId, person);
-        if (tokens.length === 0 && !feishu) continue;
+        const { tokens, chats, preferences } = await this.channels(input.accountId, person);
+        if (tokens.length === 0 && chats.length === 0) continue;
         const alert = {
           title: 'Work passed to you',
           body: `${input.leaver} left ${team.name}. ${count === 1 ? '1 piece of their work' : `${count} pieces of their work`} passed to you.`,
@@ -1300,7 +1344,10 @@ export class PushService {
           // An alert that leads nowhere, as an agent's without a session is: the Android app drops a kind it does not know.
           kind: 'agent-message',
         });
-        this.background(this.feishuOther(feishu, { kind: 'work-passed-on', ...alert }));
+        if (chats.length > 0) {
+          const locale = await this.accountLocale(person, preferences);
+          this.background(this.chatOther(chats, { kind: 'work-passed-on', ...alert }, locale));
+        }
         await this.deliver(tokens, body, 'alert', '10');
       }
     } catch (err) {
@@ -1395,8 +1442,8 @@ export class PushService {
       const baseAlert = ownerItemAlert(input, 'en');
       if (!baseAlert) return;
       const person = await this.answersFor(item.ownerId, { projectId: item.projectId });
-      const { tokens, feishu, preferences } = await this.channels(item.ownerId, person);
-      if (tokens.length === 0 && !feishu) return;
+      const { tokens, chats, preferences } = await this.channels(item.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
       let alertInput = input;
       if (item.kind === 'COORDINATOR_QUESTION') {
         // The body quotes the coordinator's question: in the owner's language when its translation is ready in time.
@@ -1441,17 +1488,14 @@ export class PushService {
       // Collapse on the item: an item can be pushed twice, re-announced by a replica that raced, and
       // APNs replaces the delivered banner instead of stacking a second one about the same waiting
       // thing.
-      if (feishu && this.feishu) {
-        const locale = await this.accountLocale(item.ownerId, preferences);
-        this.background(this.feishu.post(feishu, {
-          // The same grain as the banner: an item announced again updates its card (§6.2).
-          collapseKey: `owner-item-${itemId}`,
-          kind: 'owner-item',
-          sessionId: item.project?.coordinatorSessionId ?? null,
-          openItemId: itemId,
-          openUrl: orbitUrl({ sessionId: item.project?.coordinatorSessionId, projectId: item.projectId }),
-          render: async () => ({ kind: 'owner-item', projectTitle: item.project?.title ?? null, alert: alertFor(locale) }),
-        }));
+      if (chats.length > 0) {
+        const localized = alertFor(await this.accountLocale(person, preferences));
+        for (const chat of chats) {
+          this.background(chat.alert({
+            kind: 'owner-item', itemId, sessionId: item.project?.coordinatorSessionId ?? null, projectId: item.projectId,
+            projectTitle: item.project?.title ?? null, alert: localized,
+          }));
+        }
       }
       await this.deliver(tokens, buildPayload, 'alert', '10', `owner-item-${itemId}`, preferences);
     } catch (err) {
@@ -1490,8 +1534,8 @@ export class PushService {
       });
       if (!project) return;
       const person = await this.answersFor(candidate.ownerId, { projectId: candidate.projectId });
-      const { tokens, feishu, preferences } = await this.channels(candidate.ownerId, person);
-      if (tokens.length === 0 && !feishu) return;
+      const { tokens, chats, preferences } = await this.channels(candidate.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
 
       const ids = await this.needsYouSessions({ ownerId: candidate.ownerId, people: [person] });
       const badge = await this.alertBadge(candidate.ownerId, person, ids);
@@ -1518,10 +1562,10 @@ export class PushService {
         projectID: candidate.projectId,
         candidateID: candidate.id,
       });
-      if (feishu) {
-        const locale = await this.accountLocale(candidate.ownerId, preferences);
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
         const bodyText = bodyTextFor(locale);
-        this.background(this.feishuOther(feishu, {
+        this.background(this.chatOther(chats, {
           kind: 'landing-awaiting-owner',
           title,
           body: candidate.gateSummary ? `${bodyText}\n\n${candidate.gateSummary}` : bodyText,
@@ -1553,7 +1597,7 @@ export class PushService {
       const told = await this.cardReaches(request.ownerId, requestId, { sessionId: request.askedBySessionId });
       if (told.length === 0) return;
       const collapseId = `owner-request-${requestId}`;
-      for (const { person, tokens, feishu, asker, preferences } of told) {
+      for (const { person, tokens, chats, asker, preferences } of told) {
         // The title is the agent's: in the owner's language when its translation is ready in time. A schedule's item is
         // never translated (OwnerRequestsService.queueTranslation), so nothing waits for one.
         const translation = isScheduleItemKind(request.kind) ? null : await this.cardTranslation<{ title?: string }>(
@@ -1584,9 +1628,9 @@ export class PushService {
           ownerRequestID: requestId,
           ownerRequestKind: request.kind,
         });
-        if (feishu) {
+        if (chats.length > 0) {
           const locale = await this.accountLocale(person, preferences);
-          this.background(this.feishuOther(feishu, { kind: 'owner-request', ...alertFor(locale), collapseId, ...from }, locale));
+          this.background(this.chatOther(chats, { kind: 'owner-request', ...alertFor(locale), collapseId, ...from }, locale));
         }
         await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
       }
@@ -1615,7 +1659,7 @@ export class PushService {
   }): Promise<void> {
     if (!this.enabled) return;
     try {
-      for (const { person, tokens, feishu, asker, preferences } of await this.cardReaches(alert.ownerId, alert.ownerRequestId, { scheduleId: alert.scheduleId })) {
+      for (const { person, tokens, chats, asker, preferences } of await this.cardReaches(alert.ownerId, alert.ownerRequestId, { scheduleId: alert.scheduleId })) {
         const sessionId = !asker && 'sessionId' in alert.opens ? alert.opens.sessionId : null;
         const alertFor = (locale: UiLanguage) => {
           const said = alert.render ? alert.render(locale) : { title: alert.title, body: alert.body };
@@ -1629,9 +1673,9 @@ export class PushService {
           ...(sessionId ? { sessionID: sessionId } : {}),
           ...(alert.ownerRequestId ? { ownerRequestID: alert.ownerRequestId } : {}),
         });
-        if (feishu) {
+        if (chats.length > 0) {
           const locale = await this.accountLocale(person, preferences);
-          this.background(this.feishuOther(feishu, { kind: 'schedule', ...alertFor(locale), collapseId: alert.collapseId, sessionId }, locale));
+          this.background(this.chatOther(chats, { kind: 'schedule', ...alertFor(locale), collapseId: alert.collapseId, sessionId }, locale));
         }
         await this.deliver(tokens, buildPayload, 'alert', '10', alert.collapseId, preferences);
       }
@@ -1665,8 +1709,8 @@ export class PushService {
       });
       if (!row || row.state !== 'PENDING') return;
       const person = await this.answersFor(row.ownerId, { projectId: row.toProjectId ?? row.fromProjectId });
-      const { tokens, feishu, preferences } = await this.channels(row.ownerId, person);
-      if (tokens.length === 0 && !feishu) return;
+      const { tokens, chats, preferences } = await this.channels(row.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
       // The request's title is the agent's: in the owner's language when its translation is ready in time.
       const translation = await this.cardTranslation<{ title?: string }>(person, `crossing:${handoffId}`, async () => {
         const stored = await this.prisma.projectHandoffApproval.findUnique({ where: { id: handoffId }, select: { translation: true } });
@@ -1683,9 +1727,9 @@ export class PushService {
         projectID: projectId,
         handoffID: handoffId,
       });
-      if (feishu) {
-        const locale = await this.accountLocale(row.ownerId, preferences);
-        this.background(this.feishuOther(feishu, {
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, {
           kind: 'crossing-request', ...alertFor(locale), collapseId: `crossing-request-${handoffId}`, sessionId, projectId,
         }, locale));
       }
@@ -1740,8 +1784,9 @@ export class PushService {
         sessionId: record.review.request.sessionId,
       }))) return;
       const count = ((record.body ?? {}) as { needsYou?: unknown[] }).needsYou?.length ?? 0;
-      const { tokens, feishu, preferences } = await this.channels(record.ownerId, await this.answersFor(record.ownerId, { taskId: record.taskId }));
-      if (tokens.length === 0 && !feishu) return;
+      const person = await this.answersFor(record.ownerId, { taskId: record.taskId });
+      const { tokens, chats, preferences } = await this.channels(record.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
       const alertFor = (locale: UiLanguage) => {
         const { t } = serverTranslator(locale);
         return {
@@ -1757,9 +1802,9 @@ export class PushService {
         kind: 'confirmation-raised', sessionID: record.review.request.sessionId,
         taskID: record.taskId, recordID: recordId,
       });
-      if (feishu) {
-        const locale = await this.accountLocale(record.ownerId, preferences);
-        this.background(this.feishuOther(feishu, { kind: 'confirmation-raised', ...alertFor(locale),
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, { kind: 'confirmation-raised', ...alertFor(locale),
           collapseId, sessionId: record.review.request.sessionId }, locale));
       }
       await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
@@ -1838,7 +1883,7 @@ export class PushService {
       const told = card.kind === 'SCHEDULE_CARD'
         ? await this.cardReaches(ownerId, card.subjectId, { sessionId })
         : await this.cardReaches(ownerId, null, { projectId, taskId, sessionId });
-      for (const { person, tokens, feishu, asker, preferences } of told) {
+      for (const { person, tokens, chats, asker, preferences } of told) {
         if (silenced && !asker) continue;
         const badge = await this.alertBadge(ownerId, person, await this.needsYouSessions({ ownerId, people: [person] }));
         const alertFor = (locale: UiLanguage) => {
@@ -1860,9 +1905,9 @@ export class PushService {
             ...(taskId ? { taskID: taskId } : {}),
           }),
         });
-        if (feishu) {
+        if (chats.length > 0) {
           const locale = await this.accountLocale(person, preferences);
-          this.background(this.feishuOther(feishu, {
+          this.background(this.chatOther(chats, {
             kind: DECISION_CARD_PUSH_KIND, ...alertFor(locale), collapseId, ...(asker ? {} : { sessionId, projectId }),
           }, locale));
         }
@@ -1933,8 +1978,9 @@ export class PushService {
   }): Promise<void> {
     if (!this.enabled) return;
     try {
-      const { tokens, feishu, preferences } = await this.channels(input.ownerId, await this.answersFor(input.ownerId, { projectId: input.projectId }));
-      if (tokens.length === 0 && !feishu) return;
+      const person = await this.answersFor(input.ownerId, { projectId: input.projectId });
+      const { tokens, chats, preferences } = await this.channels(input.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
       const alertFor = (locale: UiLanguage) => (input.render ? input.render(locale) : { title: input.title, body: input.body });
       const collapseId = `project-orphan-${input.noticeId}`;
       const buildPayload = (locale: UiLanguage) => JSON.stringify({
@@ -1942,9 +1988,9 @@ export class PushService {
         kind: 'project-orphan', projectID: input.projectId, taskID: input.taskId,
         ...(input.sessionId ? { sessionID: input.sessionId } : {}),
       });
-      if (feishu) {
-        const locale = await this.accountLocale(input.ownerId, preferences);
-        this.background(this.feishuOther(feishu, { kind: 'project-orphan', ...alertFor(locale), collapseId, projectId: input.projectId }, locale));
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, { kind: 'project-orphan', ...alertFor(locale), collapseId, projectId: input.projectId }, locale));
       }
       await this.deliver(tokens, buildPayload, 'alert', '10', collapseId, preferences);
     } catch (err) {
@@ -1968,8 +2014,9 @@ export class PushService {
       });
       if (!record || record.kind !== 'PROBLEMS') return;
       const count = ((record.body ?? {}) as { problems?: unknown[] }).problems?.length ?? 0;
-      const { tokens, feishu, preferences } = await this.channels(record.ownerId, await this.answersFor(record.ownerId, { taskId: record.taskId }));
-      if (tokens.length === 0 && !feishu) return;
+      const person = await this.answersFor(record.ownerId, { taskId: record.taskId });
+      const { tokens, chats, preferences } = await this.channels(record.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
       const alertFor = (locale: UiLanguage) => ({
         title: record.task.title,
         body: serverTranslator(locale).t('server.pushConfirmationProblems', { count }),
@@ -1985,9 +2032,9 @@ export class PushService {
         taskID: record.taskId,
         recordID: recordId,
       });
-      if (feishu) {
-        const locale = await this.accountLocale(record.ownerId, preferences);
-        this.background(this.feishuOther(feishu, {
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, {
           kind: 'confirmation-problems', ...alertFor(locale), collapseId: `confirmation-problems-${recordId}`,
           sessionId: record.review.request.sessionId,
         }, locale));
@@ -2016,7 +2063,7 @@ export class PushService {
   }): Promise<void> {
     if (!this.enabled) return;
     try {
-      for (const { person, tokens, feishu, asker, preferences } of await this.cardReaches(alert.ownerId, alert.ownerRequestId, { sessionId: alert.sessionId })) {
+      for (const { person, tokens, chats, asker, preferences } of await this.cardReaches(alert.ownerId, alert.ownerRequestId, { sessionId: alert.sessionId })) {
         const sessionId = asker ? null : alert.sessionId;
         const alertFor = (locale: UiLanguage) => (alert.render ? alert.render(locale) : { title: alert.title, body: alert.body });
         const buildPayload = (locale: UiLanguage) => JSON.stringify({
@@ -2026,9 +2073,9 @@ export class PushService {
           ...(sessionId ? { sessionID: sessionId } : {}),
           ...(alert.ownerRequestId ? { ownerRequestID: alert.ownerRequestId } : {}),
         });
-        if (feishu) {
+        if (chats.length > 0) {
           const locale = await this.accountLocale(person, preferences);
-          this.background(this.feishuOther(feishu, {
+          this.background(this.chatOther(chats, {
             kind: 'condition', ...alertFor(locale), collapseId: alert.collapseId, sessionId,
           }, locale));
         }
@@ -2059,8 +2106,9 @@ export class PushService {
       const watch = await this.isTeam(input.ownerId)
         ? await this.prisma.watch.findUnique({ where: { id: input.watchId }, select: { observerSessionId: true } })
         : null;
-      const { tokens, feishu, preferences } = await this.channels(input.ownerId, await this.answersFor(input.ownerId, { sessionId: watch?.observerSessionId }));
-      if (tokens.length === 0 && !feishu) return;
+      const person = await this.answersFor(input.ownerId, { sessionId: watch?.observerSessionId });
+      const { tokens, chats, preferences } = await this.channels(input.ownerId, person);
+      if (tokens.length === 0 && chats.length === 0) return;
       const titleFor = (locale: UiLanguage) => serverTranslator(locale).t('server.pushWatchMatchedTitle');
       const buildPayload = (locale: UiLanguage) => JSON.stringify({
         aps: {
@@ -2072,9 +2120,9 @@ export class PushService {
         generation: input.generation,
         kind: 'watch-matched',
       });
-      if (feishu) {
-        const locale = await this.accountLocale(input.ownerId, preferences);
-        this.background(this.feishuOther(feishu, {
+      if (chats.length > 0) {
+        const locale = await this.accountLocale(person, preferences);
+        this.background(this.chatOther(chats, {
           kind: 'watch-matched', title: titleFor(locale), body: input.reason, collapseId: `watch-${input.watchId}-${input.generation}`,
         }, locale));
       }
@@ -2109,9 +2157,10 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu, preferences } = await this.channels(input.ownerId, await this.answersFor(input.ownerId, { sessionId: input.sessionId }));
-      if (!feishu) return;
-      const locale = await this.accountLocale(input.ownerId, preferences);
+      const person = await this.answersFor(input.ownerId, { sessionId: input.sessionId });
+      const { chats, preferences } = await this.channels(input.ownerId, person);
+      if (chats.length === 0) return;
+      const locale = await this.accountLocale(person, preferences);
       const { t } = serverTranslator(locale);
       const { missed } = input;
       const reason = t(WAKEUP_MISSED_REASON_KEYS[input.reason]);
@@ -2122,7 +2171,7 @@ export class PushService {
           : t('server.pushWakeupDroppedBody', { reason }),
       };
       const collapseId = 'loopId' in missed ? `loop-${missed.loopId}-${missed.alertedAt.getTime()}` : `wakeup-${missed.wakeupId}`;
-      this.background(this.feishuOther(feishu, {
+      this.background(this.chatOther(chats, {
         kind: 'loopId' in missed ? 'loop-missed' : 'wakeup-dropped', ...alert, collapseId, sessionId: input.sessionId,
       }, locale));
     } catch (err) {
@@ -2150,8 +2199,8 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu, preferences } = await this.channels(input.ownerId);
-      if (!feishu) return;
+      const { chats, preferences } = await this.channels(input.ownerId);
+      if (chats.length === 0) return;
       const locale = await this.accountLocale(input.ownerId, preferences);
       const { t } = serverTranslator(locale);
       const body = JSON.stringify({
@@ -2170,7 +2219,7 @@ export class PushService {
         wikiSpaceID: input.spaceId,
         kind: 'wiki-review-mode-manual',
       });
-      this.background(this.feishuOfPush(feishu, body, locale));
+      this.background(this.chatOfPush(chats, body, locale));
     } catch (err) {
       this.log.warn(`wiki review-mode notify failed: ${(err as Error).message}`);
     }
@@ -2194,8 +2243,8 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu, preferences } = await this.channels(input.ownerId);
-      if (!feishu) return;
+      const { chats, preferences } = await this.channels(input.ownerId);
+      if (chats.length === 0) return;
       const locale = await this.accountLocale(input.ownerId, preferences);
       const { t } = serverTranslator(locale);
       const body = JSON.stringify({
@@ -2214,7 +2263,7 @@ export class PushService {
         wikiSpaceID: input.spaceId,
         kind: 'wiki-review-mode-tiered',
       });
-      this.background(this.feishuOfPush(feishu, body, locale));
+      this.background(this.chatOfPush(chats, body, locale));
     } catch (err) {
       this.log.warn(`wiki verification notify failed: ${(err as Error).message}`);
     }
@@ -2237,8 +2286,8 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu, preferences } = await this.channels(input.ownerId);
-      if (!feishu) return;
+      const { chats, preferences } = await this.channels(input.ownerId);
+      if (chats.length === 0) return;
       const locale = await this.accountLocale(input.ownerId, preferences);
       const { t } = serverTranslator(locale);
       const body = JSON.stringify({
@@ -2253,7 +2302,7 @@ export class PushService {
         wikiSpaceID: input.spaceId,
         kind: 'wiki-maintenance-failing',
       });
-      this.background(this.feishuOfPush(feishu, body, locale));
+      this.background(this.chatOfPush(chats, body, locale));
     } catch (err) {
       this.log.warn(`wiki memory writes notify failed: ${(err as Error).message}`);
     }
@@ -2269,8 +2318,8 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu, preferences } = await this.channels(input.ownerId);
-      if (!feishu) return;
+      const { chats, preferences } = await this.channels(input.ownerId);
+      if (chats.length === 0) return;
       const locale = await this.accountLocale(input.ownerId, preferences);
       const { t } = serverTranslator(locale);
       const rawDetail = input.detail.split('\n', 1)[0]!.trim();
@@ -2287,7 +2336,7 @@ export class PushService {
         wikiSpaceID: input.spaceId,
         kind: 'wiki-maintenance-failing',
       });
-      this.background(this.feishuOfPush(feishu, body, locale));
+      this.background(this.chatOfPush(chats, body, locale));
     } catch (err) {
       this.log.warn(`wiki repository notify failed: ${(err as Error).message}`);
     }
@@ -2304,8 +2353,8 @@ export class PushService {
     try {
       // Feishu only, never a device: nobody has to act on it now, and the session or the space shows it
       // when its owner next looks (a phone banner here was a lock-screen line about Orbit's own housekeeping).
-      const { feishu, preferences } = await this.channels(input.ownerId);
-      if (!feishu) return;
+      const { chats, preferences } = await this.channels(input.ownerId);
+      if (chats.length === 0) return;
       const locale = await this.accountLocale(input.ownerId, preferences);
       const { t } = serverTranslator(locale);
       const said = (input.lastError ?? '').split('\n', 1)[0]!.trim();
@@ -2324,7 +2373,7 @@ export class PushService {
         wikiSpaceID: input.spaceId,
         kind: 'wiki-maintenance-failing',
       });
-      this.background(this.feishuOfPush(feishu, body, locale));
+      this.background(this.chatOfPush(chats, body, locale));
     } catch (err) {
       this.log.warn(`wiki maintenance notify failed: ${(err as Error).message}`);
     }
@@ -2514,7 +2563,7 @@ export class PushService {
    *  resolved, a session left RUNNING, a session ended — possibly on another device). Coalesce a
    *  burst into one silent sync. Called from RealtimeService.publish() on the event's origin replica. */
   scheduleBadgeSync(ownerId: string): void {
-    // The same reconcile closes the owner's Feishu cards that no longer hold (§6.2), so it runs with Feishu alone too.
+    // The same reconcile closes the owner's chat cards that no longer hold (§6.2), so it runs with a chat bot alone too.
     if (!this.enabled) return;
     clearTimeout(this.syncTimers.get(ownerId));
     this.syncTimers.set(
@@ -2528,7 +2577,7 @@ export class PushService {
 
   /** Recompute the owner's badge; if it moved or a session dropped out of "needs you", push a
    *  silent badge update to their devices and name the sessions whose banners should be cleared.
-   *  Then, from the same "needs you", close the owner's Feishu cards whose matter was settled
+   *  Then, from the same "needs you", close the owner's cards in the chat bots whose matter was settled
    *  elsewhere (docs/feishu-bot-design.md §6.2) — whether or not the badge moved: an approval
    *  answered beside another still pending leaves the count where it was. */
   private async reconcileBadge(ownerId: string): Promise<void> {
@@ -2538,7 +2587,11 @@ export class PushService {
         const delta = badgeDiff(this.badgeState.get(key), ids);
         if (delta.badge === 0) this.badgeState.delete(key);
         else this.badgeState.set(key, { badge: delta.badge, sessions: delta.sessions });
-        if (this.feishu) this.background(this.closeFeishuCards(ownerId, personId, delta.sessions));
+        if (personId === ownerId) {
+          for (const transport of this.chatTransports) this.background(this.reconcileChat(transport, ownerId, delta.sessions));
+        } else if (this.feishu) {
+          this.background(this.closeFeishuCards(ownerId, personId, delta.sessions));
+        }
         if (delta.changed) await this.syncBadge(ownerId, personId, delta.badge, delta.clearSessions);
       }
     } catch (err) {
@@ -2546,12 +2599,18 @@ export class PushService {
     }
   }
 
-  /** The Feishu half of the reconcile. A card another call held is looked at again once that call can have let go. */
+  /** A chat bot's half of the reconcile. A card another call held is looked at again once that call can have let go. */
+  private async reconcileChat(transport: ChatTransport, ownerId: string, needsYou: ReadonlySet<string>): Promise<void> {
+    const { busy } = await transport.reconcile(ownerId, needsYou);
+    if (busy) setTimeout(() => this.scheduleBadgeSync(ownerId), CHAT_BUSY_RETRY_MS).unref?.();
+  }
+
+  /** The Feishu half of a team member's reconcile. A card another call held is looked at again once that call can have let go. */
   private async closeFeishuCards(ownerId: string, personId: string, needsYou: ReadonlySet<string>): Promise<void> {
     const target = this.feishu ? await this.feishu.target(ownerId, personId) : null;
     if (!target || !this.feishu) return;
     const { busy } = await this.feishu.closeSettled(target, needsYou);
-    if (busy) setTimeout(() => this.scheduleBadgeSync(ownerId), FEISHU_BUSY_RETRY_MS).unref?.();
+    if (busy) setTimeout(() => this.scheduleBadgeSync(ownerId), CHAT_BUSY_RETRY_MS).unref?.();
   }
 
   /** Silent (content-available) push: updates the icon badge with no banner/sound, and carries

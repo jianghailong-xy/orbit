@@ -4275,8 +4275,15 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `managed_service_secret`.`owner_id`): each references `account`(id) where it referenced `user`(id).
       // No row is written, and no `task`, preserved relation, trigger, function, or DONE fence is touched.
       '2451_owner_account_dingtalk_services',
-      // 2452 is one index on `activity`, built CONCURRENTLY. No row is written.
-      '2452_team_audit_idx'],
+      // 2452 adds seven columns to `managed_service` and three to `managed_service_release`, and fills them from the
+      // releases already there. No task, preserved relation, trigger, function, or DONE fence is named.
+      '2452_service_safe_deploys',
+      // 2453 adds two default-false switches and the owner's chat to dingtalk_app, and lets dingtalk_outbox carry alerts and
+      // approval cards (nullable columns, one CHECK, three indexes). The one UPDATE fills the new chat column of dingtalk_app.
+      // No task, preserved relation, trigger, function or DONE fence is named: its approval_id is only a pointer.
+      '2453_dingtalk_alerts',
+      // 2454 is one index on `activity`, built CONCURRENTLY. No row is written.
+      '2454_team_audit_idx'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

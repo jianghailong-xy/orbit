@@ -1,7 +1,10 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import http from 'node:http';
-import type { AddressInfo, Socket } from 'node:net';
-import { BOT_MESSAGE_TOPIC, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH, TOKEN_PATH } from '../dingtalk-protocol';
+import { connect, type AddressInfo, type Socket } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
 
 /** `ws` as the fake uses it. Required rather than imported because the apiserver carries no typings for it. */
 interface WsSocket {
@@ -20,6 +23,7 @@ const { WebSocketServer } = require('ws') as { WebSocketServer: new (options: { 
 
 /** A request as it arrived, its body parsed. */
 export interface FakeRequest {
+  method: string;
   path: string;
   token: string | undefined;
   body: Record<string, unknown>;
@@ -65,7 +69,7 @@ export const FAKE_BANS: Readonly<Record<'html' | '1111', FakeAnswer>> = {
  * DingTalk for specs, on a port of the spec's own process: what the apiserver is pointed at with ORBIT_TEST_DINGTALK_API_URL
  * (dingtalk-protocol.ts). It knows the internal apps a spec registers and speaks what is documented
  * (docs/design/dingtalk-bot.md §1): the token trade, opening a Stream connection — a `ws://` endpoint on this same server and a
- * ticket that works once — and sending to people. Every request is kept in `requests`, and every token and ticket handed
+ * ticket that works once — sending to people, and cards. Every request is kept in `requests`, and every token and ticket handed
  * out in `credentials`, so a spec can hold Orbit to never logging or storing one.
  */
 export class FakeDingTalk {
@@ -84,6 +88,8 @@ export class FakeDingTalk {
   mostAtOnce = 0;
   /** Set, it answers every request, as the ban on an address does. */
   everything: FakeAnswer | null = null;
+  /** Set, it takes every request and answers none: each is held open until the client gives up. */
+  hanging = false;
   /**
    * Apps whose connections fail: the request to open one gets no answer, or an error of DingTalk's own; the handshake is
    * dropped; or the connection ends as soon as it is open.
@@ -91,12 +97,20 @@ export class FakeDingTalk {
   readonly failing = new Map<string, 'no answer' | '503' | 'handshake' | 'ends'>();
   /** Sends answered with these before DingTalk takes one, in order; `null` is a request that is never answered. */
   readonly nextSends: (FakeAnswer | null)[] = [];
+  /** The same for creating a card, and for updating one. */
+  readonly nextCards: (FakeAnswer | null)[] = [];
+  readonly nextUpdates: (FakeAnswer | null)[] = [];
+  /** The outTrackIds of the cards it delivered. */
+  readonly cards = new Set<string>();
   /** The same for answers posted to a sessionWebhook. */
   readonly nextWebhooks: (FakeAnswer | null)[] = [];
   /** This many requests for a token get no answer: the connection is cut. */
   failTokens = 0;
   /** Beside the processQueryKey of a send DingTalk took. */
   sendLists: { invalidStaffIdList?: string[]; flowControlledStaffIdList?: string[] } = {};
+  private port = 0;
+  /** What holds its address while packets to it are dropped (dropPackets). */
+  private hole: { child: ChildProcess; queued: Socket[] } | null = null;
 
   constructor() {
     this.server.on('upgrade', (req, socket, head) => this.upgrade(req, socket as Socket, head));
@@ -113,20 +127,69 @@ export class FakeDingTalk {
   }
 
   async start(): Promise<string> {
-    await new Promise<void>((resolve) => this.server.listen(0, '127.0.0.1', () => resolve()));
-    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    await this.listen();
+    this.port = (this.server.address() as AddressInfo).port;
+    return `http://127.0.0.1:${this.port}`;
+  }
+
+  /** Listen, on the port it had before if it had one. */
+  async listen(): Promise<void> {
+    await this.closeHole();
+    return new Promise((resolve, reject) => {
+      this.server.once('error', reject);
+      this.server.listen(this.port, '127.0.0.1', () => {
+        this.server.off('error', reject);
+        resolve();
+      });
+    });
+  }
+
+  /** Nothing listens at its address any more, so connecting is refused; what was connected is cut. `listen` ends it. */
+  async refuseConnections(): Promise<void> {
+    for (const socket of this.sockets.values()) socket.terminate();
+    const closed = new Promise<void>((resolve) => this.server.close(() => resolve()));
+    this.server.closeAllConnections();
+    await closed;
+  }
+
+  /**
+   * Packets to its address are dropped, so a connection is neither made nor refused; what was connected is cut. `listen`
+   * ends it. A process that listens there and never accepts has its queue filled, after which Linux drops every SYN.
+   */
+  async dropPackets(): Promise<void> {
+    await this.refuseConnections();
+    const child = spawn(process.execPath, ['-e', `require('node:net').createServer().listen({ port: ${this.port}, host: '127.0.0.1', backlog: 1 }, () => {
+      require('node:fs').writeSync(1, 'listening');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+    })`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    this.hole = { child, queued: [] };
+    await once(child.stdout!, 'data');
+    for (let made = true; made;) {
+      const socket = connect(this.port, '127.0.0.1').on('error', () => undefined);
+      this.hole.queued.push(socket);
+      made = await Promise.race([once(socket, 'connect').then(() => true), sleep(500, false)]);
+    }
+  }
+
+  private async closeHole(): Promise<void> {
+    if (!this.hole) return;
+    const { child, queued } = this.hole;
+    this.hole = null;
+    for (const socket of queued) socket.destroy();
+    const gone = once(child, 'exit');
+    child.kill('SIGKILL');
+    await gone;
   }
 
   async stop(): Promise<void> {
-    for (const socket of this.sockets.values()) socket.terminate();
+    await this.closeHole();
+    await this.refuseConnections();
     this.wss.close();
-    this.server.closeAllConnections();
-    await new Promise<void>((resolve) => this.server.close(() => resolve()));
   }
 
   /** A sessionWebhook as a message carries it; `chat` is any name that is safe in a URL. */
   webhook(chat: string): string {
-    return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}${WEBHOOK_PATH}${chat}`;
+    return `http://127.0.0.1:${this.port}${WEBHOOK_PATH}${chat}`;
   }
 
   /** What was said back in a chat, through its sessionWebhook. */
@@ -155,6 +218,11 @@ export class FakeDingTalk {
     return this.push(connection, 'CALLBACK', BOT_MESSAGE_TOPIC, data, timeoutMs);
   }
 
+  /** Push a click on a card: `data` as DingTalk writes it. */
+  click(connection: FakeConnection, data: unknown): Promise<FakeAck> {
+    return this.push(connection, 'CALLBACK', CARD_CLICK_TOPIC, data);
+  }
+
   /** Push any frame, and resolve with its answer; rejects when none comes in time. */
   push(connection: FakeConnection, type: string, topic: string, data: unknown, timeoutMs = 10_000): Promise<FakeAck> {
     const messageId = `frame-${randomBytes(8).toString('hex')}`;
@@ -181,12 +249,14 @@ export class FakeDingTalk {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const request: FakeRequest = {
+      method: req.method ?? '',
       path: req.url ?? '',
       token: req.headers['x-acs-dingtalk-access-token'] as string | undefined,
       body: JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>,
       at: Date.now(),
     };
     this.requests.push(request);
+    if (this.hanging) return;
     const failing = request.path === OPEN_CONNECTION_PATH ? this.failing.get(String(request.body.clientId)) : undefined;
     if (failing === 'no answer' || (request.path === TOKEN_PATH && this.failTokens > 0 && this.failTokens-- > 0)) {
       req.socket.destroy();
@@ -198,7 +268,7 @@ export class FakeDingTalk {
     res.end(answer.body);
   }
 
-  private answer({ path, token, body }: FakeRequest): FakeAnswer | null {
+  private answer({ method, path, token, body }: FakeRequest): FakeAnswer | null {
     const known = (id: unknown, secret: unknown) => typeof id === 'string' && this.secrets.has(id) && this.secrets.get(id) === secret;
     const issue = () => {
       const value = randomBytes(16).toString('hex');
@@ -215,12 +285,27 @@ export class FakeDingTalk {
       if (!known(body.clientId, body.clientSecret)) return json(400, FAKE_BAD_CREDENTIALS);
       const ticket = issue();
       this.tickets.set(ticket, { clientId: body.clientId as string, subscriptions: body.subscriptions });
-      return json(200, { endpoint: `ws://127.0.0.1:${(this.server.address() as AddressInfo).port}/connect`, ticket });
+      return json(200, { endpoint: `ws://127.0.0.1:${this.port}/connect`, ticket });
     }
     if (path === SEND_TO_USERS_PATH) {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
       if (this.nextSends.length > 0) return this.nextSends.shift()!;
       return json(200, { processQueryKey: `sent-${randomBytes(4).toString('hex')}`, ...this.sendLists });
+    }
+    if ((path === CREATE_CARD_PATH && method === 'POST') || (path === UPDATE_CARD_PATH && method === 'PUT')) {
+      if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
+      const next = path === CREATE_CARD_PATH ? this.nextCards : this.nextUpdates;
+      if (next.length > 0) return next.shift()!;
+      // Whatever is wrong with a card, this is all DingTalk says of it. A function call as an `action` is (§7.1).
+      if (/"action":\{"functionCall"/.test((body.a2uiMessages as string[]).join())) return json(400, { code: 'param.invalid', message: 'param.invalid' });
+      const id = String(body.outTrackId);
+      if (path === UPDATE_CARD_PATH) {
+        return this.cards.has(id) ? json(200, { success: true, result: true }) : json(400, { code: 'param.cardNotExist', message: 'no such card' });
+      }
+      this.cards.add(id);
+      return json(200, {
+        success: true, result: { outTrackId: id, deliverResults: [{ spaceType: 'IM_ROBOT', success: true, carrierId: `card-${randomBytes(4).toString('hex')}` }] },
+      });
     }
     if (path.startsWith(WEBHOOK_PATH)) {
       // No id comes back (docs/design/dingtalk-bot.md §7.1, answer 2).

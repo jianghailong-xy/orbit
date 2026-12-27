@@ -19,7 +19,7 @@ export class ConnectDingTalkAppDto implements DingTalkAppConnect {
   clientSecret!: string;
 }
 
-/** `PATCH /integrations/dingtalk`: the app's own switch, and where the owner's new direct messages start a session. */
+/** `PATCH /integrations/dingtalk`: the app's own switch, where the owner's new direct messages start a session, and what else goes to them. */
 export class ChangeDingTalkAppDto implements DingTalkAppChange {
   @IsOptional()
   @IsBoolean()
@@ -30,6 +30,16 @@ export class ChangeDingTalkAppDto implements DingTalkAppChange {
   @ValidateIf((_, value) => value !== null)
   @IsPublicId()
   defaultWorkspaceId?: string | null;
+
+  /** "Send alerts to DingTalk". */
+  @IsOptional()
+  @IsBoolean()
+  alertsInDingTalk?: boolean;
+
+  /** "Answer approvals in DingTalk". */
+  @IsOptional()
+  @IsBoolean()
+  approvalsInDingTalk?: boolean;
 }
 
 /** `PUT /admin/integrations/dingtalk`: "Allow accounts to connect DingTalk bots". */

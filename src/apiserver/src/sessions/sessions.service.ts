@@ -12579,7 +12579,8 @@ export class SessionsService {
    *  (docs/feishu-bot-design.md §7.2): its clicker's open_id and the card's message_id are recorded
    *  beside it, and it carries only a plain allow or deny — "always allow" widens a standing grant and
    *  "Create and start" starts work, both of which stay in the app — so either is refused before anything
-   *  is written. A Feishu decision that lands also writes an Activity row. */
+   *  is written. A Feishu decision that lands also writes an Activity row. A DINGTALK one is a click on a DingTalk card
+   *  (docs/design/dingtalk-bot.md §4) and held to the same; who clicked and on which card is in its Activity row alone. */
   async decideApproval(
     ownerId: string,
     id: string,
@@ -12590,8 +12591,9 @@ export class SessionsService {
     actorId = ownerId,
   ): Promise<ApprovalInfo> {
     const feishu = credential?.kind === 'FEISHU' ? credential : null;
-    if (feishu && (dto.rememberRules !== undefined || dto.startAfterCreate !== undefined)) {
-      throw new BadRequestException('a decision from a Feishu card is a plain allow or deny: "always allow" and "Create and start" stay in Orbit');
+    const dingtalk = credential?.kind === 'DINGTALK' ? credential : null;
+    if ((feishu || dingtalk) && (dto.rememberRules !== undefined || dto.startAfterCreate !== undefined)) {
+      throw new BadRequestException(`a decision from a ${feishu ? 'Feishu' : 'DingTalk'} card is a plain allow or deny: "always allow" and "Create and start" stay in Orbit`);
     }
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
@@ -12671,7 +12673,7 @@ export class SessionsService {
       throw new NotFoundException('approval not found');
     }
     // A hooks trust card (agy-hook-trust.ts). Its yes writes the approval of that file for the account, so it is the
-    // owner's own press in Orbit and nothing else: not a Feishu click, and never with "always allow". Its "Use
+    // owner's own press in Orbit and nothing else: not a click in Feishu or DingTalk, and never with "always allow". Its "Use
     // Bypass for this session" is a no that also changes the session's mode, and belongs to no other card.
     const trustCard = answering?.toolName === AGY_HOOKS_TRUST_TOOL_NAME
       ? (answering.input as unknown as AgyHooksTrustCardInput)
@@ -12688,7 +12690,7 @@ export class SessionsService {
       throw new BadRequestException(AGY_HOOKS_TRUST_COPY.bypassUnavailable);
     }
     if (trustCard && dto.behavior === 'allow') {
-      if (feishu) throw new BadRequestException('trusting a hooks.json is answered in Orbit, where the card lists what it runs');
+      if (feishu || dingtalk) throw new BadRequestException('trusting a hooks.json is answered in Orbit, where the card lists what it runs');
       if (dto.rememberRules !== undefined) throw new BadRequestException('a hooks trust card has no "always allow"');
     }
     // Before the decision, so a mode change that is refused leaves the card asking. The reload this queues waits for
@@ -12783,6 +12785,19 @@ export class SessionsService {
             payload: {
               sessionId: id, approvalId, behavior: dto.behavior,
               appId: feishu.appId, openId: feishu.openId, messageId: feishu.messageId ?? null,
+            } as Prisma.InputJsonValue,
+          },
+        });
+      }
+      if (dingtalk && landed.count > 0) {
+        await db.activity.create({
+          data: {
+            actorId: ownerId,
+            type: 'dingtalk.approval.decided',
+            credentialKind: 'DINGTALK',
+            payload: {
+              sessionId: id, approvalId, behavior: dto.behavior,
+              appId: dingtalk.appId, staffId: dingtalk.staffId, messageId: dingtalk.messageId ?? null,
             } as Prisma.InputJsonValue,
           },
         });

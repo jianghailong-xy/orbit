@@ -5,21 +5,22 @@ import type { ManagedService, ManagedServiceRelease, ManagedServiceState, Manage
 
 import { redactSecrets } from '../common/secret-redaction';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
-import { KubeApiError, sandboxPodState, type KubeExec, type KubeResource, type Pod, type SandboxKubeClient } from './kube-client';
+import { KubeApiError, sandboxPodState, type KubeExec, type KubeResource, type PersistentVolumeClaim, type Pod, type SandboxKubeClient } from './kube-client';
 import { accountServicesEnabled } from './managed-runner-services-gate';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import { SANDBOX_DEPLOYMENT_LABEL } from './managed-sandbox-pods';
 import {
   buildServiceCopyPod, buildServiceExposePolicy, buildServiceRunPod, buildServiceUnpackPod,
   SERVICE_APP_LABEL_VALUE, SERVICE_CONFIGURE_COMMAND, SERVICE_COPY_CONTAINER, SERVICE_EXPORT_COMMAND, SERVICE_ID_LABEL,
-  SERVICE_IMPORT_COMMAND, SERVICE_LOGS_COMMAND_PREFIX, SERVICE_RUN_CONTAINER, SERVICE_STATUS_COMMAND, serviceCopyPodName, serviceExposePolicyName,
-  servicePvcName, serviceRunPodName, serviceUnpackPodName,
+  SERVICE_LOGS_COMMAND_PREFIX, SERVICE_RUN_CONTAINER, SERVICE_STATUS_COMMAND, serviceCopyPodName, serviceExposePolicyName,
+  serviceImportCommand, servicePvcName, serviceRunPodName, serviceSnapshotPvcName, serviceUnpackPodName,
 } from './managed-service-pods';
 import { lockSandboxAccount } from './managed-sandbox-capacity';
 import { checkedPublicPreviewMinutes, PREVIEW_INGRESS_PORT, PREVIEW_PUBLIC_OFF, previewHost, publicPreviewsEnabled } from './sandbox-preview';
 import { quotaRefused } from './sandbox-queue';
 import type { SandboxImageResolver } from './sandbox-registry';
 import { sandboxSizes } from './sandbox-sizes';
+import { refuseRenamedFolder, type ServiceFolder, type ServiceVolume, serviceVolume, storedFolders, targetRelease } from './service-folders';
 import { isValidServiceSecretName } from './service-secret-crypto';
 import { ServiceSecretStore } from './service-secret-store';
 import { isServiceCpuMillis, largestServiceCpuMillis, maxServicesPerAccount, SERVICE_ACCOUNT_CAP, SERVICE_MAX_CPU_MILLIS } from './service-admin-setting';
@@ -67,6 +68,7 @@ export interface ServiceLogsResult {
 
 type Source = { sandboxId: string } | { image: string };
 type ServiceSource = Pick<ManagedService, 'sourceKind' | 'sourceSandboxId' | 'imageRef' | 'imageDigest'>;
+type ReleaseCode = ServiceSource & Pick<ManagedService, 'command' | 'port' | 'healthPath'>;
 type Caller = { accountId: string; sessionId?: string };
 type ReleaseInput = { from: Source; command: string; port: number; healthPath?: string | null };
 type CreateInput = ReleaseInput & {
@@ -74,6 +76,8 @@ type CreateInput = ReleaseInput & {
   purpose?: string;
   cpuMillis?: number;
   requiredSecrets?: string[];
+  /** What a deploy keeps, checked by parseServiceFolders. */
+  folders?: ServiceFolder[];
   visibility?: 'OWNER' | 'PUBLIC';
   /** True only when the account owner's interactive LOGIN session requests public access directly. */
   ownerDirectPublic?: boolean;
@@ -86,7 +90,7 @@ type Options = {
   notify?: (accountId: string, notice: ServiceNotice) => Promise<void>;
 };
 /** What the owner is told about one of their apps. */
-export type ServiceNotice = { serviceId: string; kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED'; title: string; message: string };
+export type ServiceNotice = { serviceId: string; kind: 'UNHEALTHY' | 'RECOVERED' | 'STOPPED' | 'RETURNED'; title: string; message: string };
 type OwnedObject = { metadata: { uid?: string; name?: string; deletionTimestamp?: string; labels?: Record<string, string> } };
 
 class ServiceStepFailure extends Error {}
@@ -98,8 +102,16 @@ const FRESH_START = {
   failure: null, stopReason: null, stoppedAt: null, stopNoticeAt: null,
   crashCount: 0, crashWindowStartedAt: null, podFailureTimes: [], stateDeadlineAt: null,
   nextRetryAt: null, retryAttempt: 0, crashLoops: 0,
-  health: null, healthDetail: null, unhealthySince: null,
+  health: null, healthDetail: null, unhealthySince: null, returnedFromReleaseId: null,
 } satisfies Prisma.ManagedServiceUpdateInput;
+
+/** The code of a release, which its service carries too. */
+const codeOf = ({ sourceKind, sourceSandboxId, imageRef, imageDigest, command, port, healthPath }: ReleaseCode): ReleaseCode =>
+  ({ sourceKind, sourceSandboxId, imageRef, imageDigest, command, port, healthPath });
+
+/** A release that never worked, in place of one that did: it is returned from, not given up on. */
+const replaces = (row: ManagedService, release: ManagedServiceRelease): boolean =>
+  release.liveAt === null && row.currentReleaseId !== null && row.currentReleaseId !== release.id;
 
 const doubled = (first: number, attempt: number, max: number): number => Math.min(first * 2 ** (attempt - 1), max);
 
@@ -149,6 +161,8 @@ export class ServiceLifecycle {
       : null;
     const release = await this.releaseInput(caller, input);
     const id = randomUUID();
+    const first = randomUUID();
+    const folders = asJson(input.folders ?? []);
     const preview = this.sandbox.preview!;
     try {
       return await withTransactionRetry(this.db, async (tx) => {
@@ -168,8 +182,10 @@ export class ServiceLifecycle {
           id, ...release, name, purpose: input.purpose, accountId: caller.accountId, deploymentId: this.deploymentId,
           state: requiredSecrets.length ? 'AWAITING_SECRETS' : 'PROVISIONING',
           pvcName: servicePvcName(id), cpu, memoryMiB: cpu / 250 * 1024, diskGiB: cpu / 250 * 4,
-          requiredSecrets, createdBySessionId: caller.sessionId,
-          releases: { create: { ...release, sequence: 1, createdBySessionId: caller.sessionId } },
+          requiredSecrets, createdBySessionId: caller.sessionId, folders, targetReleaseId: first,
+          releases: { create: {
+            ...release, id: first, sequence: 1, rootDir: releaseRoot(first), folders, createdBySessionId: caller.sessionId,
+          } },
           routes: { create: directPublicUntil
             ? {
                 host: previewHost(id, input.port, preview.domain), port: input.port,
@@ -189,30 +205,78 @@ export class ServiceLifecycle {
     }
   }
 
-  async deploy(caller: Caller, id: string, input: Omit<ReleaseInput, 'port' | 'command'> & { command?: string }): Promise<ManagedService> {
+  /** `folders` replaces the list of folders to keep; without it the list stays as it is. */
+  async deploy(
+    caller: Caller, id: string, input: Omit<ReleaseInput, 'port' | 'command'> & { command?: string; folders?: ServiceFolder[] },
+  ): Promise<ManagedService> {
     await this.requireEligible(this.db, caller.accountId);
     const original = await this.owned(caller, id);
     const next = await this.releaseInput(caller, {
       ...input, port: original.port, command: input.command ?? original.command,
       healthPath: input.healthPath === undefined ? original.healthPath : input.healthPath,
     });
+    return this.changeRelease(caller, id, async (row) => {
+      if (input.folders && row.currentReleaseId) refuseRenamedFolder(storedFolders(row.folders), input.folders);
+      return { code: next, folders: input.folders };
+    });
+  }
+
+  /** Runs the previous version's code again, on the data the app has now. It is a release like any other, and can fail like one. */
+  async rollback(caller: Caller, id: string): Promise<ManagedService> {
+    await this.requireEligible(this.db, caller.accountId);
+    return this.changeRelease(caller, id, async (row) => {
+      const previous = row.previousReleaseId
+        ? await this.db.managedServiceRelease.findUnique({ where: { id: row.previousReleaseId } }) : null;
+      if (!previous) {
+        throw new ConflictException({ code: 'SERVICE_NO_PREVIOUS_VERSION', message: 'This app has no previous version to return to.' });
+      }
+      return { code: codeOf(previous), reuse: previous };
+    });
+  }
+
+  /** Records a new release as the target and closes the app. The sweep clones the volume, then replaces what runs. */
+  private changeRelease(
+    caller: Caller, id: string,
+    choose: (row: ManagedService) => Promise<{ code: ReleaseCode; folders?: ServiceFolder[]; reuse?: ManagedServiceRelease }>,
+  ): Promise<ManagedService> {
     return this.serial(id, async () => {
       await this.requireEligible(this.db, caller.accountId);
       const row = await this.owned(caller, id);
       if (row.state !== 'RUNNING' && !TERMINAL_STATES.includes(row.state) && !(await this.recovering(row))) {
         throw new ConflictException('The hosted service is already changing state.');
       }
+      const { code, folders, reuse } = await choose(row);
+      if (row.currentReleaseId) await this.requireRoomToClone(row);
       return withTransactionRetry(this.db, async (tx) => {
         const last = await tx.managedServiceRelease.findFirstOrThrow({ where: { serviceId: id }, orderBy: { sequence: 'desc' } });
+        const releaseId = randomUUID();
+        const kept = asJson(folders ?? storedFolders(row.folders));
         await tx.managedServiceRelease.create({ data: {
-          ...next, serviceId: id, sequence: last.sequence + 1, createdBySessionId: caller.sessionId,
+          ...code, id: releaseId, serviceId: id, sequence: last.sequence + 1, folders: kept, createdBySessionId: caller.sessionId,
+          ...(reuse
+            ? { rootDir: reuse.rootDir, codeFromId: reuse.codeFromId ?? reuse.id, filesystemReadyAt: this.now() }
+            : { rootDir: releaseRoot(releaseId) }),
         } });
         // Close the authorize gate before touching the old Pod or its volume.
         return tx.managedService.update({ where: { id, state: row.state, stopReason: row.stopReason }, data: {
-          ...next, ...FRESH_START, state: 'DEPLOYING', queuedFrom: null, queuedAt: null,
+          ...code, ...FRESH_START, folders: kept, targetReleaseId: releaseId, state: 'DEPLOYING', queuedFrom: null, queuedAt: null,
         } });
       }, loggedRetry(logger, 'services.deploy'));
     });
+  }
+
+  /** Asks the quota before the app is stopped. Any other answer is left to the deploy, which returns by itself. */
+  private async requireRoomToClone(row: ManagedService): Promise<void> {
+    try {
+      await this.kube.persistentVolumeClaims.create(this.claimSpec(row, `${servicePvcName(row.id)}-room`, row.pvcName), { dryRun: true });
+    } catch (error) {
+      if (!quotaRefused(error)) return;
+      throw new ConflictException({
+        code: 'SERVICE_NO_ROOM',
+        message: 'There is no room to copy the app’s data before the change, so nothing was changed and the app is as it was. '
+          + 'Try again later, or delete an app that is no longer needed.',
+      });
+    }
   }
 
   /** `ownerAsked`: the owner stopped it, or confirmed the card. A stop they did not ask for is told to them. */
@@ -236,11 +300,11 @@ export class ServiceLifecycle {
       }
       const missing = await this.missingRequiredSecrets(row);
       return withTransactionRetry(this.db, async (tx) => {
-        const latest = await tx.managedServiceRelease.findFirst({ where: { serviceId: id }, orderBy: { sequence: 'desc' } });
-        if (latest && latest.state === 'FAILED') {
+        const target = await targetRelease(tx, row);
+        if (target.state === 'FAILED') {
           await tx.managedServiceRelease.update({
-            where: { id: latest.id },
-            data: { state: latest.filesystemReadyAt ? 'DEPLOYING' : 'PENDING', endedAt: null, failure: null },
+            where: { id: target.id },
+            data: { state: target.filesystemReadyAt ? 'DEPLOYING' : 'PENDING', endedAt: null, failure: null },
           });
         }
         return tx.managedService.update({
@@ -261,11 +325,11 @@ export class ServiceLifecycle {
       if (['STOPPED', 'FAILED', 'CRASH_LOOP'].includes(row.state)) {
         const missing = await this.missingRequiredSecrets(row);
         return withTransactionRetry(this.db, async (tx) => {
-          const latest = await tx.managedServiceRelease.findFirst({ where: { serviceId: id }, orderBy: { sequence: 'desc' } });
-          if (latest && latest.state === 'FAILED') {
+          const target = await targetRelease(tx, row);
+          if (target.state === 'FAILED') {
             await tx.managedServiceRelease.update({
-              where: { id: latest.id },
-              data: { state: latest.filesystemReadyAt ? 'DEPLOYING' : 'PENDING', endedAt: null, failure: null },
+              where: { id: target.id },
+              data: { state: target.filesystemReadyAt ? 'DEPLOYING' : 'PENDING', endedAt: null, failure: null },
             });
           }
           return tx.managedService.update({
@@ -438,6 +502,7 @@ export class ServiceLifecycle {
       if (TERMINAL_STATES.includes(row.state)) return;
       return this.requestStop(row, this.enabled && !accountServicesEnabled(row.account) ? 'TURNED_OFF_IN_SETTINGS' : 'SWITCHED_OFF');
     }
+    await this.removeRetired(row);
     if (row.state === 'RUNNING') {
       if (await this.missingRequiredSecrets(row)) return this.setAwaitingSecrets(row);
       const pod = await this.kube.pods.get(serviceRunPodName(row.id));
@@ -455,7 +520,7 @@ export class ServiceLifecycle {
     }
     if (TERMINAL_STATES.includes(row.state) || waiting) return;
     if (row.state === 'QUEUED' && row.queuedAt && this.now().getTime() - row.queuedAt.getTime() < QUEUE_RETRY_MS) return;
-    const release = await this.latestRelease(row.id);
+    const release = await targetRelease(this.db, row);
     try {
       await this.start(row, release);
     } catch (error) {
@@ -472,6 +537,11 @@ export class ServiceLifecycle {
       if (release.liveAt) {
         // This release has worked, so what stops it now is the infrastructure. It is never given up on.
         await this.retryLater(id, failure);
+      } else if (failure && replaces(row, release)) {
+        const latest = await this.db.managedService.findUniqueOrThrow({ where: { id } });
+        await this.db.$transaction((tx) => this.returnToCurrent(tx, latest, release, failure, {
+          ...FRESH_START, state: 'DEPLOYING', returnedFromReleaseId: release.id,
+        }));
       } else if (failure) {
         const failed = await this.db.managedService.update({ where: { id }, data: { failure } });
         await this.requestStop(failed, null);
@@ -481,13 +551,52 @@ export class ServiceLifecycle {
     }
   }
 
-  private latestRelease(serviceId: string): Promise<ManagedServiceRelease> {
-    return this.db.managedServiceRelease.findFirstOrThrow({ where: { serviceId }, orderBy: { sequence: 'desc' } });
+  /**
+   * Ends a deploy that did not work: the release that worked before is the target again, with its folders, and with the
+   * data as it was before the deploy when the clone was made. Until then nothing had been written to the volume.
+   */
+  private async returnToCurrent(
+    tx: Prisma.TransactionClient, row: ManagedService, release: ManagedServiceRelease, failure: string,
+    data: Prisma.ManagedServiceUpdateInput,
+  ): Promise<void> {
+    const current = await tx.managedServiceRelease.findUniqueOrThrow({ where: { id: row.currentReleaseId! } });
+    const cloned = row.snapshotReadyAt !== null && row.snapshotPvcName !== null;
+    const retired = cloned ? row.pvcName : row.snapshotPvcName;
+    await tx.managedServiceRelease.update({ where: { id: release.id }, data: { state: 'FAILED', endedAt: this.now(), failure } });
+    await tx.managedService.update({ where: { id: row.id, stopReason: row.stopReason }, data: {
+      ...codeOf(current), folders: asJson(storedFolders(current.folders)), targetReleaseId: current.id,
+      pvcName: cloned ? row.snapshotPvcName! : row.pvcName, snapshotPvcName: null, snapshotReadyAt: null,
+      retiredPvcNames: [...row.retiredPvcNames, ...(retired ? [retired] : [])],
+      podName: null, podUid: null, podIp: null, ...data,
+    } });
+  }
+
+  /** Deletes the volumes a deploy or a return left behind, once the app is up on another or stopped. */
+  private async removeRetired(row: ManagedService): Promise<void> {
+    if (!row.retiredPvcNames.length || (row.state !== 'RUNNING' && !TERMINAL_STATES.includes(row.state))) return;
+    for (const name of row.retiredPvcNames) {
+      try {
+        if (name !== row.pvcName && name !== row.snapshotPvcName && !(await this.removeClaim(row, name))) continue;
+        const { retiredPvcNames } = await this.db.managedService.findUniqueOrThrow({ where: { id: row.id }, select: { retiredPvcNames: true } });
+        await this.db.managedService.update({ where: { id: row.id }, data: { retiredPvcNames: retiredPvcNames.filter((kept) => kept !== name) } });
+      } catch {
+        logger.warn(`The volume ${name} is no longer used and could not be deleted. The next sweep tries again.`);
+      }
+    }
+  }
+
+  /** True once the claim is gone. A volume still attached to a node is left for the next pass. */
+  private async removeClaim(row: ManagedService, name: string): Promise<boolean> {
+    const pvc = await this.claim(row, name);
+    if (!pvc) return true;
+    if (!(await this.detached(pvc.spec.volumeName))) return false;
+    if (!pvc.metadata.deletionTimestamp) await this.kube.persistentVolumeClaims.delete(name, { uid: pvc.metadata.uid });
+    return !(await this.claim(row, name));
   }
 
   /** Orbit is bringing back a release that was live, as opposed to starting one that never was. */
   private async recovering(row: ManagedService): Promise<boolean> {
-    return ['DEPLOYING', 'QUEUED'].includes(row.state) && (await this.latestRelease(row.id)).liveAt !== null;
+    return ['DEPLOYING', 'QUEUED'].includes(row.state) && (await targetRelease(this.db, row)).liveAt !== null;
   }
 
   private async retryLater(id: string, failure: string | null): Promise<void> {
@@ -584,6 +693,12 @@ export class ServiceLifecycle {
       return message ? told('STOPPED', `${row.name} stopped`, message) : [];
     }
 
+    if (row.state === 'RUNNING' && row.returnedFromReleaseId) {
+      await this.db.managedService.update({ where: { id }, data: { returnedFromReleaseId: null } });
+      const failed = await this.db.managedServiceRelease.findUnique({ where: { id: row.returnedFromReleaseId } });
+      return told('RETURNED', `${row.name} is back on its previous version`,
+        `The new version failed. ${failed?.failure ?? ''} The previous version runs again, with the data from before the deploy.`.replace('  ', ' '));
+    }
     if (row.health === 'UNHEALTHY' && row.unhealthySince && !row.unhealthyNoticeAt
       && now.getTime() - row.unhealthySince.getTime() >= UNHEALTHY_GRACE_MS
       && (row.state !== 'RUNNING' || (row.healthCheckedAt && now.getTime() - row.healthCheckedAt.getTime() <= HEALTH_FRESH_MS))) {
@@ -623,6 +738,11 @@ export class ServiceLifecycle {
       reservedEphemeralMiB: sandboxSizes(this.sandbox).ephemeralMiB,
       stateDeadlineAt: row.stateDeadlineAt ?? new Date(this.now().getTime() + START_TIMEOUT_MS),
     } });
+    if (replaces(row, release) && !row.snapshotReadyAt) {
+      const cloned = await this.cloneVolume(row, release);
+      if (!cloned) return;
+      row = cloned;
+    }
     const late = this.timedOut(row) && release.filesystemReadyAt !== null;
     if (late && !release.liveAt) throw new ServiceStepFailure('The hosted service did not become healthy in time.');
     if (late && row.health !== 'UNHEALTHY') {
@@ -657,9 +777,15 @@ export class ServiceLifecycle {
       return;
     }
     if (pod?.metadata.deletionTimestamp) return;
+    const spec = buildServiceRunPod({ ...row, ...await serviceVolume(this.db, row) }, this.sandbox, this.kube.namespace);
+    if (pod && runs(pod) !== runs(spec)) {
+      // The Pod of the release this one returns from. The next pass goes on once it is gone.
+      await this.removePod(serviceRunPodName(row.id), row);
+      return;
+    }
     if (!pod) {
       if (!(await this.detached(pvc.spec.volumeName))) return;
-      pod = await this.ensurePod(row, buildServiceRunPod(row, this.sandbox, this.kube.namespace));
+      pod = await this.ensurePod(row, spec);
     }
     if (!pod.metadata.uid) throw new ServiceStepFailure('The hosted service Pod has no identity.');
     if (row.podUid !== pod.metadata.uid) {
@@ -688,14 +814,43 @@ export class ServiceLifecycle {
     if (healthy) await this.markRunning(row, release, healthy, pod.status?.podIP ?? null);
   }
 
+  /**
+   * The clone a deploy returns to: made once nothing uses the volume, and before anything is written to it. Null while it
+   * is being made. Its name is recorded first, so that one made by a lost request is found, and later deleted.
+   */
+  private async cloneVolume(row: ManagedService, release: ManagedServiceRelease): Promise<ManagedService | null> {
+    if (this.timedOut(row)) throw new ServiceStepFailure('The app’s data could not be copied in time, so the new version was not started.');
+    const name = serviceSnapshotPvcName(row.id, release.sequence);
+    if (row.snapshotPvcName !== name) {
+      row = await this.db.managedService.update({ where: { id: row.id }, data: { snapshotPvcName: name } });
+    }
+    let clone = await this.claim(row, name);
+    if (!clone) {
+      if (!(await this.claim(row))) throw new ServiceStepFailure('The hosted service volume is missing.');
+      try {
+        clone = await this.createObject(this.kube.persistentVolumeClaims, this.claimSpec(row, name, row.pvcName), row);
+      } catch (error) {
+        if (quotaRefused(error)) throw new ServiceStepFailure('There was no room to copy the app’s data, so the new version was not started.');
+        throw error;
+      }
+    }
+    if (clone.status?.phase !== 'Bound' || clone.metadata.deletionTimestamp) return null;
+    return this.db.managedService.update({ where: { id: row.id }, data: {
+      snapshotReadyAt: this.now(), stateDeadlineAt: new Date(this.now().getTime() + START_TIMEOUT_MS),
+    } });
+  }
+
   private async populate(row: ManagedService, release: ManagedServiceRelease): Promise<void> {
     if (this.timedOut(row)) throw new ServiceStepFailure('The hosted service filesystem did not finish preparing in time.');
+    const volume = await serviceVolume(this.db, row);
     const spec = row.sourceKind === 'IMAGE'
-      ? buildServiceUnpackPod(row, this.sandbox, this.kube.namespace)
-      : buildServiceCopyPod(row, this.sandbox, this.kube.namespace);
+      ? buildServiceUnpackPod({ ...row, ...volume }, this.sandbox, this.kube.namespace)
+      : buildServiceCopyPod({ ...row, ...volume }, this.sandbox, this.kube.namespace);
     const pod = await this.ensurePod(row, spec);
     const phase = sandboxPodState(pod);
-    if (phase.state === 'ENDED' && phase.phase === 'Failed') throw new ServiceStepFailure('The hosted service filesystem could not be prepared.');
+    if (phase.state === 'ENDED' && phase.phase === 'Failed') {
+      throw new ServiceStepFailure(volumeRefusal(terminationMessage(pod)) ?? 'The hosted service filesystem could not be prepared.');
+    }
     if (row.sourceKind === 'IMAGE') {
       if (phase.state !== 'ENDED' || phase.phase !== 'Succeeded') return;
     } else {
@@ -707,7 +862,15 @@ export class ServiceLifecycle {
         throw new ServiceStepFailure('The source sandbox Pod is unavailable.');
       }
       await this.db.managedService.update({ where: { id: row.id }, data: { podName: spec.metadata.name } });
-      await this.copyFilesystem(source.podName, spec.metadata.name!);
+      const deadline = Date.now() + COPY_TIMEOUT_MS;
+      let copy = await this.copyFilesystem(source.podName, spec.metadata.name!, serviceImportCommand(volume), deadline);
+      if (copy.exitCode === COPY_TOO_LARGE && volume.previousRootDir) {
+        // It does not fit beside the release it replaces, which the clone has too.
+        copy = await this.copyFilesystem(source.podName, spec.metadata.name!, serviceImportCommand(volume, true), deadline);
+      }
+      if (copy.exitCode !== 0) {
+        throw new ServiceStepFailure(volumeRefusal(copy.stderr) ?? 'The source filesystem could not be copied to the hosted service.');
+      }
     }
     await this.db.$transaction([
       this.db.managedServiceRelease.update({ where: { id: release.id }, data: { filesystemReadyAt: this.now() } }),
@@ -717,8 +880,15 @@ export class ServiceLifecycle {
     ]);
   }
 
-  private async copyFilesystem(sourcePod: string, targetPod: string): Promise<void> {
-    const target = await this.kube.exec(targetPod, { command: [...SERVICE_IMPORT_COMMAND], container: SERVICE_COPY_CONTAINER, stdin: true });
+  /** One copy, and how its import ended. The import may end before the source does: it refuses a folder at once. */
+  private async copyFilesystem(
+    sourcePod: string, targetPod: string, command: string[], deadline: number,
+  ): Promise<{ exitCode: number; stderr: string }> {
+    let stderr = '';
+    const target = await this.kube.exec(targetPod, {
+      command, container: SERVICE_COPY_CONTAINER, stdin: true,
+      onStderr: (chunk) => { stderr = (stderr + chunk.toString('utf8')).slice(-4096); },
+    });
     let source: KubeExec | undefined;
     let closed = false;
     void target.done.then(
@@ -727,23 +897,29 @@ export class ServiceLifecycle {
     );
     let pending = Promise.resolve();
     const transfer = async () => {
-      source = await this.sourceKube.exec(sourcePod, {
-        command: [...SERVICE_EXPORT_COMMAND], container: 'sandbox',
-        onStdout: (chunk) => {
-          source?.pause();
-          pending = pending.then(() => target.write(chunk)).finally(() => source?.resume());
-          void pending.catch(() => source?.close());
-        },
-      });
-      if (closed) source.close();
-      const result = await source.done;
-      await pending;
-      if (result.exitCode !== 0) throw new ServiceStepFailure('The source sandbox filesystem could not be read.');
+      try {
+        source = await this.sourceKube.exec(sourcePod, {
+          command: [...SERVICE_EXPORT_COMMAND], container: 'sandbox',
+          onStdout: (chunk) => {
+            source?.pause();
+            pending = pending.then(() => target.write(chunk)).finally(() => source?.resume());
+            void pending.catch(() => source?.close());
+          },
+        });
+        if (closed) source.close();
+        const result = await source.done;
+        await pending;
+        if (result.exitCode !== 0) throw new ServiceStepFailure('The source sandbox filesystem could not be read.');
+      } catch (error) {
+        const ended = await within(target.done, 2_000).catch(() => null);
+        if (ended && ended.exitCode !== 0) return { exitCode: ended.exitCode, stderr };
+        throw error;
+      }
       target.closeStdin();
-      if ((await target.done).exitCode !== 0) throw new ServiceStepFailure('The source filesystem could not be copied to the hosted service.');
+      return { exitCode: (await target.done).exitCode, stderr };
     };
     try {
-      await within(transfer(), COPY_TIMEOUT_MS);
+      return await within(transfer(), Math.max(1, deadline - Date.now()));
     } finally {
       closed = true;
       source?.close();
@@ -751,7 +927,7 @@ export class ServiceLifecycle {
     }
   }
 
-  private async configure(row: ManagedService, release: string, secrets: Record<string, string>): Promise<string | null> {
+  private async configure(row: ManagedService, release: string, secrets: Record<string, string>): Promise<{ pubKey: string; roots: string[] } | null> {
     const out: Buffer[] = [];
     let outputSize = 0;
     const exec = await this.kube.exec(serviceRunPodName(row.id), {
@@ -775,21 +951,31 @@ export class ServiceLifecycle {
       };
       if ((await within(send(), 15_000)).exitCode !== 0) return null;
       if (outputSize > 4096 || !out.length) return null;
-      const answer = JSON.parse(Buffer.concat(out).toString()) as { state?: string; ingress?: { pubKey?: string } };
+      const answer = JSON.parse(Buffer.concat(out).toString()) as { state?: string; ingress?: { pubKey?: string }; roots?: string[] };
       if (!answer.ingress?.pubKey || !/^[a-f0-9]{64}$/.test(answer.ingress.pubKey)) return null;
-      return answer.state === 'healthy' ? answer.ingress.pubKey : null;
+      return answer.state === 'healthy' ? { pubKey: answer.ingress.pubKey, roots: answer.roots ?? [] } : null;
     } finally {
       payload.fill(0);
       exec.close();
     }
   }
 
-  private async markRunning(row: ManagedService, release: ManagedServiceRelease, peerPublicKey: string, podIp: string | null): Promise<void> {
+  private async markRunning(
+    row: ManagedService, release: ManagedServiceRelease, supervisor: { pubKey: string; roots: string[] }, podIp: string | null,
+  ): Promise<void> {
     const now = this.now();
+    const replaced = replaces(row, release)
+      ? await this.db.managedServiceRelease.findUnique({ where: { id: row.currentReleaseId! } }) : null;
     await this.db.$transaction([
       this.db.managedService.update({ where: { id: row.id, state: 'DEPLOYING', stopReason: null }, data: {
         state: 'RUNNING', currentReleaseId: release.id, runStartedAt: now, lastHealthyAt: now, stateDeadlineAt: null,
         podIp, health: 'HEALTHY', healthDetail: null, healthCheckedAt: now, nextRetryAt: null, retryAttempt: 0,
+        targetReleaseId: release.id,
+        // A new release works: the one before it can be returned to while its files are there, and the clone goes.
+        ...(replaced ? { previousReleaseId: supervisor.roots.includes(replaced.rootDir) ? replaced.id : null } : {}),
+        ...(row.snapshotPvcName ? {
+          snapshotPvcName: null, snapshotReadyAt: null, retiredPvcNames: [...row.retiredPvcNames, row.snapshotPvcName],
+        } : {}),
       } }),
       this.db.managedServiceRun.create({ data: { serviceId: row.id, cpu: row.cpu, startedAt: now } }),
       this.db.managedServiceRelease.updateMany({
@@ -799,7 +985,7 @@ export class ServiceLifecycle {
         where: { id: release.id }, data: { state: 'LIVE', liveAt: release.liveAt ?? now },
       }),
       this.db.managedSandboxRoute.updateMany({
-        where: { serviceId: row.id, revokedAt: null }, data: { peerPublicKey, peerRunStartedAt: now },
+        where: { serviceId: row.id, revokedAt: null }, data: { peerPublicKey: supervisor.pubKey, peerRunStartedAt: now },
       }),
     ]);
   }
@@ -818,10 +1004,9 @@ export class ServiceLifecycle {
     await this.db.$transaction(async (tx) => {
       await this.endRun(row, finishedAt ? new Date(finishedAt) : now, tx);
       await tx.managedService.update({ where: { id: row.id, stopReason: row.stopReason }, data: {
-        state: tripped ? 'STOPPING' : 'DEPLOYING',
+        state: tripped && live ? 'STOPPING' : 'DEPLOYING',
         stopReason: tripped && live ? 'CRASH_LOOP' : null,
         podName: null, podUid: null, podIp: null, runStartedAt: null, stateDeadlineAt: null,
-        ...(tripped && !live ? { failure: 'The new release failed five times in ten minutes.' } : {}),
         ...(tripped && live ? { crashLoops, nextRetryAt: new Date(now.getTime() + doubled(CRASH_LOOP_RETRY_MS, crashLoops, CRASH_LOOP_RETRY_MAX_MS)) } : {}),
         ...(live ? {
           health: 'UNHEALTHY', healthDetail: 'The app stopped unexpectedly. Orbit is starting it again.',
@@ -830,6 +1015,9 @@ export class ServiceLifecycle {
         podFailureTimes: recent, crashCount: recent.length, crashWindowStartedAt: recent[0],
       } });
     });
+    if (tripped && !live) {
+      throw new ServiceStepFailure(volumeRefusal(terminationMessage(pod)) ?? 'The new release failed five times in ten minutes.');
+    }
   }
 
   private async missingRequiredSecrets(row: ManagedService): Promise<boolean> {
@@ -870,21 +1058,24 @@ export class ServiceLifecycle {
     if (!await this.removePolicy(row)) return;
     const purge = row.state === 'DELETED' || row.stopReason === 'ACCOUNT_DISABLED' || row.stopReason === 'ACCOUNT_DELETED';
     if (purge) {
-      const pvc = await this.claim(row);
-      if (pvc) {
-        if (!(await this.detached(pvc.spec.volumeName))) return;
-        if (!pvc.metadata.deletionTimestamp) await this.kube.persistentVolumeClaims.delete(row.pvcName, { uid: pvc.metadata.uid });
-        if (await this.claim(row)) return;
-      }
+      // The app's data goes with it: its volume, the clone of a deploy under way, and any not deleted yet.
+      const names = new Set([row.pvcName, ...(row.snapshotPvcName ? [row.snapshotPvcName] : []), ...row.retiredPvcNames]);
+      const removed = await Promise.all([...names].map((name) => this.removeClaim(row, name)));
+      if (!removed.every(Boolean)) return;
     }
+    const target = await targetRelease(this.db, row);
     const now = this.now();
     const state = purge ? 'DELETED' : row.stopReason === 'CRASH_LOOP' ? 'CRASH_LOOP' : row.failure && !row.stopReason ? 'FAILED' : 'STOPPED';
     await this.db.$transaction(async (tx) => {
+      // Stopped in the middle of a deploy: the next start runs the release that worked, on its own data.
+      if (!purge && replaces(row, target)) {
+        await this.returnToCurrent(tx, row, target, row.failure ?? 'The app was stopped before the new version was healthy.', {});
+      }
       await tx.managedService.update({ where: { id: row.id, stopReason: row.stopReason }, data: {
         state, podName: null, podUid: null, podIp: null, health: null, healthDetail: null, runStartedAt: null, stateDeadlineAt: null, queuedFrom: null, queuedAt: null,
         stoppedAt: now, reservedCpu: 0, reservedMemoryMiB: 0, reservedEphemeralMiB: 0, reservedPods: 0, reservedAttachments: 0,
         ...(state === 'CRASH_LOOP' ? {} : { unhealthySince: null, unhealthyNoticeAt: null, nextRetryAt: null, retryAttempt: 0, crashLoops: 0 }),
-        ...(purge ? { deletedAt: now, reservedDiskGiB: 0 } : {}),
+        ...(purge ? { deletedAt: now, reservedDiskGiB: 0, snapshotPvcName: null, snapshotReadyAt: null, retiredPvcNames: [] } : {}),
       } });
       await tx.managedServiceRelease.updateMany({
         where: { serviceId: row.id, state: { in: ['PENDING', 'DEPLOYING'] } },
@@ -902,7 +1093,7 @@ export class ServiceLifecycle {
     await tx.managedServiceRun.updateMany({ where: { serviceId: row.id, endedAt: null }, data: { endedAt } });
   }
 
-  private async releaseInput(caller: Caller, input: ReleaseInput): Promise<ServiceSource & Pick<ManagedService, 'command' | 'port' | 'healthPath'>> {
+  private async releaseInput(caller: Caller, input: ReleaseInput): Promise<ReleaseCode> {
     if (!input.command.trim() || input.command.includes('\0')) throw new BadRequestException('A service command is required.');
     if (!Number.isInteger(input.port) || input.port < 1024 || input.port > 65535 || input.port === PREVIEW_INGRESS_PORT) throw new BadRequestException('Choose a service port from 1024 to 65535 other than 7421.');
     if (input.healthPath && (!input.healthPath.startsWith('/') || /\s/.test(input.healthPath))) {
@@ -984,22 +1175,26 @@ export class ServiceLifecycle {
     }
   }
 
-  private async claim(row: ManagedService) {
-    const pvc = await this.kube.persistentVolumeClaims.get(row.pvcName);
+  private async claim(row: ManagedService, name = row.pvcName) {
+    const pvc = await this.kube.persistentVolumeClaims.get(name);
     this.assertOwned(row, pvc);
     return pvc;
   }
 
-  private async ensureClaim(row: ManagedService) {
-    const claims = this.kube.persistentVolumeClaims;
-    return this.createObject(claims, {
+  private ensureClaim(row: ManagedService) {
+    return this.createObject(this.kube.persistentVolumeClaims, this.claimSpec(row, row.pvcName), row);
+  }
+
+  private claimSpec(row: ManagedService, name: string, cloneOf?: string): PersistentVolumeClaim {
+    return {
       apiVersion: 'v1', kind: 'PersistentVolumeClaim',
-      metadata: { name: row.pvcName, namespace: this.kube.namespace, labels: this.labels(row) },
+      metadata: { name, namespace: this.kube.namespace, labels: this.labels(row) },
       spec: {
         storageClassName: this.sandbox.storageClass, accessModes: ['ReadWriteOnce'], volumeMode: 'Filesystem',
         resources: { requests: { storage: `${row.diskGiB}Gi` } },
+        ...(cloneOf ? { dataSource: { kind: 'PersistentVolumeClaim', name: cloneOf } } : {}),
       },
-    }, row);
+    };
   }
 
   private async findPod(name: string, row: ManagedService) {
@@ -1089,6 +1284,28 @@ function unrequestedStop(row: ManagedService, now: Date): string | null {
       return null;
   }
 }
+
+const releaseRoot = (releaseId: string): string => `releases/${releaseId}`;
+const asJson = (folders: ServiceFolder[]): Prisma.InputJsonValue => folders as unknown as Prisma.InputJsonValue;
+
+/** What a run Pod runs, and on which volume: two that differ belong to two releases. */
+function runs(pod: Pod): string {
+  const { containers, volumes } = pod.spec as { containers?: { command?: string[] }[]; volumes?: { persistentVolumeClaim?: { claimName?: string } }[] };
+  return JSON.stringify([containers?.[0]?.command, volumes?.find((v) => v.persistentVolumeClaim)?.persistentVolumeClaim?.claimName]);
+}
+
+/** The supervisor's exit code for a filesystem that does not fit (src/sandbox-init/service_volume.go). */
+const COPY_TOO_LARGE = 3;
+
+/** Why the supervisor refused a release's files, for the app's owner; null for any other output, which is never shown. */
+function volumeRefusal(output: string | undefined): string | null {
+  const folder = /FOLDER_REFUSED: ([^\n]{1,600})/.exec(output ?? '');
+  if (folder) return `A folder cannot be kept: ${folder[1].replace(/[^\x20-\x7e]/g, '?')}.`;
+  return output?.includes('IMAGE_TOO_LARGE') ? 'The new version does not fit on the app’s disk.' : null;
+}
+
+/** What the supervisor wrote as it ended. No code of the app can write it (src/sandbox-init/mounts.go). */
+const terminationMessage = (pod: Pod | null): string | undefined => pod?.status?.containerStatuses?.[0]?.state?.terminated?.message;
 
 function podReady(pod: Pod | null): boolean {
   return pod?.status?.phase === 'Running' && !pod.metadata.deletionTimestamp

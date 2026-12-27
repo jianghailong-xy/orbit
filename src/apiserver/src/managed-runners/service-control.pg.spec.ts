@@ -34,6 +34,7 @@ import {
   SERVICE_DEPLOY_APPROVAL_TOOL_NAME,
   SERVICE_REFUSED_IN_MODE,
   SERVICE_RESTART_APPROVAL_TOOL_NAME,
+  SERVICE_ROLLBACK_APPROVAL_TOOL_NAME,
   SERVICE_SESSION_REFUSED,
   SERVICE_START_APPROVAL_TOOL_NAME,
   SERVICE_STOP_APPROVAL_TOOL_NAME,
@@ -79,6 +80,8 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
   cluster.policyAdmission = (req) => reviewServiceExposePolicyAdmission(prisma, profile, GATE, req);
 
   let fakeLogText = '';
+  /** The release roots unpacked so far, as the supervisor lists them. */
+  const roots: string[] = [];
   const serviceKube = {
     ...kube,
     exec: async (pod: string, options: Parameters<typeof kube.exec>[1]) => {
@@ -117,7 +120,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
       return;
     }
     assert.deepEqual(exec.command, SERVICE_CONFIGURE_COMMAND);
-    exec.stdout(JSON.stringify({ state: 'healthy', ingress: { pubKey: 'b'.repeat(64) } }));
+    exec.stdout(JSON.stringify({ state: 'healthy', ingress: { pubKey: 'b'.repeat(64) }, roots }));
     exec.exit(0);
   };
 
@@ -215,6 +218,8 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
         });
       }
       if ((await kube.pods.get(serviceUnpackPodName(id)))?.status?.phase === 'Running') {
+        const { command } = (cluster.object<Pod>('pods', serviceUnpackPodName(id))!.spec.containers as { command: string[] }[])[0];
+        roots.push(command[command.indexOf('--root') + 1]);
         cluster.stopPod(serviceUnpackPodName(id));
       }
       const row = await db.managedService.findUniqueOrThrow({ where: { id } });
@@ -456,6 +461,52 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
       ownerCtrl.setVisibility(ownerPat, reqNoSession, serviceId, { visibility: 'owner' }),
       /PREVIEW_PUBLIC_OWNER_LOGIN_REQUIRED|Only the account owner/,
     );
+  });
+
+  await t.test('the cards say what a deploy keeps, the approval covers the folders, and a return says it changes the code only', async () => {
+    const cardFor = (toolName: string, input: Record<string, unknown>) => serviceCardInput(
+      prisma, lifecycle, { ownerId: owner.id, runnerId: runner.id, sessionId: sDefault.id }, toolName, input);
+    const uploads = { name: 'uploads', path: '/app/uploads' };
+    const from = { image: 'postgres:19' };
+
+    assert.equal((await cardFor(SERVICE_CREATE_APPROVAL_TOOL_NAME, createPayload))?.afterDeploy, 'Nothing is kept after a deploy.');
+    const kept = await cardFor(SERVICE_CREATE_APPROVAL_TOOL_NAME, { ...createPayload, folders: [uploads] });
+    assert.deepEqual(kept?.folders, [uploads]);
+    assert.equal(kept?.afterDeploy, 'Kept after a deploy: uploads (/app/uploads). Everything else is replaced.');
+    await assert.rejects(cardFor(SERVICE_CREATE_APPROVAL_TOOL_NAME, { ...createPayload, folders: [{ name: 'p', path: '/proc' }] }), /Orbit provides/);
+
+    const none = await cardFor(SERVICE_DEPLOY_APPROVAL_TOOL_NAME, { serviceId, from });
+    assert.equal(none?.afterDeploy, 'Nothing is kept after a deploy.');
+    assert.match(String(none?.notice), /returns the previous version and the data from before the deploy/);
+
+    // A list that is not the approved one needs a card of its own, and a refused one reaches no card.
+    const card = await approveCard(sDefault.id, SERVICE_DEPLOY_APPROVAL_TOOL_NAME, { serviceId, from, folders: [uploads] });
+    for (const folders of [undefined, [], [{ name: 'uploads', path: '/data' }]]) {
+      await assert.rejects(runnerCtrl.deploy(runner as Runner, sDefault.id, serviceId, { from, folders, approvalId: card.id }),
+        (e) => errCode(e) === SERVICE_APPROVAL_REQUIRED);
+    }
+    await assert.rejects(runnerCtrl.deploy(runner as Runner, sAuto.id, serviceId, { from, folders: [{ name: 'x', path: '/a/../b' }] }), /without "\.\."/);
+    const deployed = await runnerCtrl.deploy(runner as Runner, sDefault.id, serviceId, { from, folders: [uploads], approvalId: card.id });
+    assert.deepEqual(deployed.folders, [{ ...uploads, mounted: true }]);
+    await stepTo(serviceId, 'RUNNING');
+
+    const left = await cardFor(SERVICE_DEPLOY_APPROVAL_TOOL_NAME, { serviceId, from, folders: [] });
+    assert.equal(left?.noLongerMounted, 'The app no longer sees uploads. The data stays on its disk.');
+    assert.equal((await cardFor(SERVICE_DEPLOY_APPROVAL_TOOL_NAME, { serviceId, from }))?.afterDeploy, kept?.afterDeploy);
+
+    // The return: refused in Plan, a card in Default, direct in Auto.
+    await assert.rejects(runnerCtrl.rollback(runner as Runner, sPlan.id, serviceId, {}), (e) => errCode(e) === SERVICE_REFUSED_IN_MODE);
+    await assert.rejects(runnerCtrl.rollback(runner as Runner, sDefault.id, serviceId, {}), (e) => errCode(e) === SERVICE_APPROVAL_REQUIRED);
+    const back = await approveCard(sDefault.id, SERVICE_ROLLBACK_APPROVAL_TOOL_NAME, { serviceId });
+    assert.match(String((back.input as { notice?: string }).notice), /^Changes the code only: .* on the data the app has now/);
+    assert.equal((await runnerCtrl.rollback(runner as Runner, sDefault.id, serviceId, { approvalId: back.id })).state, 'DEPLOYING');
+    await stepTo(serviceId, 'RUNNING');
+    const { previousRelease } = await runnerCtrl.get(runner as Runner, sAuto.id, serviceId);
+    assert.equal(previousRelease?.imageRef, 'postgres:19');
+    assert.equal((await runnerCtrl.rollback(runner as Runner, sAuto.id, serviceId, {})).imageRef, 'postgres:19');
+    await stepTo(serviceId, 'RUNNING');
+    await assert.rejects(ownerCtrl.rollback({ ownerId: other.id, actorId: other.id, email: other.email, credential: { kind: 'LOGIN' } } as never, serviceId), /not found/i);
+    assert.match(String((await cardFor(SERVICE_DELETE_APPROVAL_TOOL_NAME, { serviceId }))?.notice), /Permanently deletes .* with the data in every folder it keeps/);
   });
 
   await t.test('service_delete requires a person-answered owner card in every mode (including Auto and Bypass) and purges PVC and secrets', async () => {

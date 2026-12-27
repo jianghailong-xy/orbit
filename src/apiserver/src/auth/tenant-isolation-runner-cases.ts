@@ -945,6 +945,8 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/deploy':
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/rollback':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/restart':
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/stop':
@@ -1916,8 +1918,12 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
   'POST /runner/services/:id/deploy body from.sandboxId':
     "looked up strictly by (id, accountId = caller.accountId, deploymentId, kind = LINUX, state = RUNNING) in ServiceLifecycle.sourceSandbox so another account's sandbox answers 404 (managed-runners/service-lifecycle.ts:587)",
+  'POST /runner/services/:id/rollback header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
   'POST /runner/services/:id/restart header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
+  'POST /runner/services/:id/rollback body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
   'POST /runner/services/:id/restart body approvalId':
     "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
   'POST /runner/services/:id/stop header x-orbit-session-id':
