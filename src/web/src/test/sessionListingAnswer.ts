@@ -30,6 +30,7 @@ export interface ListingRules {
 
 interface Row {
   id: string;
+  title?: string | null;
   workspace?: { id?: string | null } | null;
   workspaceId?: string | null;
   folderId?: string | null;
@@ -112,7 +113,7 @@ export function answerListing(
     workspaceId: uuid(workspaceId),
     folderId: uuid(folderId),
     sessions: inScope.map((row) => ({
-      id: uuid(row.id), folderId: uuid(row.folderId), pinnedAt: date(row.pinnedAt), listedAt: date(row.listedAt),
+      id: uuid(row.id), title: row.title, folderId: uuid(row.folderId), pinnedAt: date(row.pinnedAt), listedAt: date(row.listedAt),
       createdAt: date(row.createdAt) ?? new Date(0), lastTurnAt: date(row.lastTurnAt),
       completedAt: date(row.completedAt ?? row.archivedAt), projectId: uuid(row.projectMembership?.projectId),
       // The row's own fields, which place it in Open's attention sections (ListingRowFacts).

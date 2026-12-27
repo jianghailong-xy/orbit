@@ -21307,6 +21307,165 @@ a.evidence-decision-receipt-title:hover {
   .app-shell:has(.session-project-page) .app-main {
     padding-top: 0;
   }
+  /* The session list's own bar (docs/mocks/mobile-web-session-list ⑦) is the one bar over it, as on iPhone:
+     ☰ or ‹, the workspace or the folder, then search, filter and New session. */
+  .app-shell:has(.session-phone-bar) .app-topbar {
+    display: none;
+  }
+  .app-shell:has(.session-phone-bar) .app-main {
+    padding-top: 0;
+  }
+  .session-col:has(> .session-phone-bar) {
+    padding-top: 0;
+  }
+  .session-phone-bar {
+    height: 52px;
+    gap: 4px;
+    margin: 0 -8px;
+    padding: 0;
+  }
+  .session-phone-bar .session-col-title,
+  .session-phone-bar .session-folder-title {
+    font-size: 17px;
+    line-height: 21px;
+  }
+  .session-phone-bar .session-col-title {
+    min-width: 0;
+  }
+  .session-phone-bar .session-folder-workspace {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  /* The online dot follows the name, so the name starts where the bar's button ends. */
+  .session-phone-bar > .workspace-status-dot {
+    order: 1;
+    margin: 0 4px;
+  }
+  .session-phone-bar > .session-waiting-chip {
+    order: 2;
+  }
+  .session-phone-bar:not(.session-folder-head) > .session-folder-titles {
+    flex: 0 1 auto;
+  }
+  .session-phone-actions {
+    display: flex;
+    flex: none;
+    order: 3;
+    margin-left: auto;
+  }
+  .session-phone-button,
+  .session-phone-bar > .session-folder-back {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-1);
+    font-size: 20px;
+    cursor: pointer;
+  }
+  .session-phone-button:active,
+  .session-phone-bar > .session-folder-back:active {
+    background: var(--bg-hover);
+  }
+  .session-phone-button.on {
+    background: var(--brand-tint);
+    color: var(--brand);
+  }
+  /* A folder's row is two lines: its name, then the session it last heard from or who in it waits on you. */
+  .session-folder-row {
+    height: 60px;
+    padding: 0 2px;
+    border-bottom-color: var(--bg-hover);
+  }
+  .session-folder-row .session-folder-icon {
+    width: 24px;
+    font-size: 23px;
+  }
+  .session-folder-row.is-empty .session-folder-icon {
+    color: var(--text-4);
+  }
+  .session-folder-row .session-folder-activity {
+    width: 9px;
+    height: 9px;
+    box-shadow: 0 0 0 2px var(--row-bg);
+  }
+  .session-folder-lines {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .session-folder-lines > .session-folder-name {
+    flex: none;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 21px;
+  }
+  .session-folder-line {
+    display: flex;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .session-folder-line-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .session-folder-line-needs,
+  .session-folder-line-time {
+    flex: none;
+  }
+  .session-folder-line-needs {
+    font-weight: 500;
+    color: var(--warning);
+  }
+  .session-folder-line-needs::after,
+  .session-folder-line-time::before {
+    content: '·';
+    margin: 0 4px;
+    font-weight: 400;
+    color: var(--text-4);
+  }
+  /* A session's row leads with its title; its state sits beside the time, and Idle, the resting state, draws nothing. */
+  .session-row {
+    padding-right: 2px;
+    padding-left: 2px;
+  }
+  .session-row .session-title {
+    font-size: 16px;
+  }
+  .session-row .session-preview {
+    font-size: 14px;
+  }
+  .session-live {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+  .session-live .anticon {
+    font-size: 14px !important;
+  }
+  .session-live:has(.anticon-message) {
+    display: none;
+  }
+  .session-live .session-project-status {
+    position: static;
+    width: 8px;
+    height: 8px;
+    box-shadow: none;
+  }
   /* As the sole top bar the header sits a touch tighter than the roomy desktop version. */
   .workspace-split.show-conversation .workspace-header {
     padding-bottom: 10px;
