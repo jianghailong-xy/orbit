@@ -572,7 +572,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sandboxes/:id/unexpose` | body `SandboxUnexposeDto`; path `id` | `OwnerSandboxController.unexpose` |
 | `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
 | `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
-| `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
+| `GET` | `/api/sandboxes/account/page` | query `cursor`, `kind`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
 | `GET` | `/api/sandboxes/usage` | query `tz` | `OwnerSandboxController.usage` |
 | `GET` | `/api/schedule-requests` | query `kind`, `scope`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |

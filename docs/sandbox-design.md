@@ -200,6 +200,7 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | S31 | Enable sandboxes first | The owner, 2026-12-04: the switch is an **Enable** toggle at the very top. It leads the page as "Enable sandboxes", in its own card under the heading, with no Access section: whether agents may use sandboxes at all comes before what they used. Search and the other clients' settings cards still call the setting Sandboxes (PERSONAL_SETTINGS), so only the page's row is renamed. Board 05. |
 | S32 | The fold is History | The owner, 2026-12-05: the list of every sandbox reads as history. Its section is **History**, and its fold row "All sandboxes" with their count (it was the section "All sandboxes" with the fold row "State, disk and history"). On 2026-12-06 the owner dropped the per-row History button and the `⋯` menu, showing each sandbox's total core-hours (`GET /sandboxes/usage`'s `sandboxes`) on the right instead. |
 | S38 | Ended sandboxes go by date | The owner, 2026-12-26: under All sandboxes only the running ones stay on top; stopped, cancelled, failed and deleted ones are one list, newest first by when they were made. Before, deleted ones came last (S27), so a macOS, Windows or Android sandbox, whose files go when it stops, was at the bottom the moment it ended. |
+| S39 | One type at a time | The owner, 2026-12-26 (`docs/mocks/sandbox-type-filter`): the tiles under Sandbox types are buttons, below the switches and above the usage. Picking one narrows everything under them to that type; picking it again, or **Show all types**, goes back to all. The switches, and what turning them off asks, stay about the whole account. The server does the narrowing (`byKind` on `GET /sandboxes/usage`, `?kind=` on `GET /sandboxes/account/page`); on an older server, which has neither, the tiles are not buttons. |
 
 ## Owner decision (2026-12-04): no room is a queue
 
@@ -1047,13 +1048,30 @@ secret.
 - **Settings → Sandboxes** (S19–S21, S26–S32, web; `/settings/sandboxes`, a page only where the deployment has
   sandboxes: `GET /users/me` answers `sandboxesAvailable`). It reads as a statement of what the account uses, history
   last (boards `docs/mocks/sandboxes-page-rethink/02` to `05`):
-  - **Sandbox types**, at the top: a tile for each type this server has turned on, with its logo, name and what it is for (Linux
-    "Any container image", Windows "Installers and apps", Android "Phone or tablet"). It informs; the tiles are not
-    buttons. The types are the usage answer's `kinds`; from an older server, which sends none, the section is hidden
-    (board `docs/mocks/sandbox-os-label`, option B; web, macOS, iOS and Android).
-  - **Enable sandboxes** (S31), next, in a card of its own: the switch (§3), with the line a
+  - **Enable sandboxes** (S31), at the top, in a card of its own: the switch (§3), with the line a
     setting changed from a conversation gets. Turning it off asks first and names how many running sandboxes will stop;
     turning it on saves at once.
+  - **Sandbox types** (S39), under the switches: a tile for each type this server has turned on, on one row, with its logo,
+    name and what it is for (Linux "Any container image", Windows "Installers and apps", Android "Phone or tablet", macOS
+    "Swift builds and tests"), the last left out on a phone and below 600 px. The types are the usage answer's `kinds`; from an
+    older server, which sends none, the section is hidden (boards `docs/mocks/sandbox-os-label`, option B, and
+    `docs/mocks/sandbox-type-filter`; web, macOS, iOS and Android).
+    - Each tile is a toggle button, none pressed at first. The one picked narrows what follows: the figure ("macOS · December
+      2026 so far"), what runs now, the chart by day, Running and pending ("No Android sandbox is running or starting."),
+      and History ("All macOS sandboxes" with that type's count, or "No Android sandbox yet."). **Active previews** (web) is
+      there for every type and for Linux, the only type that has previews.
+    - **Usage**: `GET /sandboxes/usage` answers `byKind`, for each of the four types its months with their core-hours and
+      days, this month always among them, no sandbox's share. A hosted service has no type: its core-hours are in the
+      account's figure and in none of the types', so the types and the services add up to the account. Each figure is rounded
+      to 0.001 by itself.
+    - **History**: `GET /sandboxes/account/page?kind=LINUX|ANDROID|WINDOWS|MACOS` narrows the rows, their paging and `total`,
+      with the same order (S38), and names the type back as `kind`; any other value is `400 invalid kind`. Without `kind` the
+      answer is what it was. A client never filters its own rows for this list or its count, since it holds only the pages
+      it has read. Running and pending is different: `?scope=active` (and iOS's and Android's `GET /sandboxes/account`)
+      lists every active sandbox whole, and the turn-off question needs them all, so the client picks the type out of it.
+    - **An older server** has no `byKind`: the filter is disabled there, its tiles informing as before. While servers of two
+      versions answer side by side, a page asked for one type that does not name it back is refused by the client ("Couldn't
+      load sandboxes."), so no unfiltered row or count is shown as one type's.
   - **This month's figure**, in **core-hours**: the CPU cores a sandbox asked for, times the hours it ran, for the
     calendar month so far. Under it, what is adding to it now: "2 running now · 3 cores · adds 3 core-hours an
     hour" (the sandboxes in `RUNNING` or `SEEDING`, and their `cpuMillis`), or "Nothing running now"; last month's

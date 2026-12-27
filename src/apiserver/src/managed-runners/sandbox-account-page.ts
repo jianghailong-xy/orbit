@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { ManagedSandboxState } from '@prisma/client';
+import { ManagedSandboxKind, type ManagedSandboxState } from '@prisma/client';
 
 /**
  * Cursor-based pagination helpers for `GET /sandboxes/account/page` (docs/sandbox-design.md §9).
@@ -33,6 +33,8 @@ export interface ParsedAccountSandboxPageQuery {
   limit: number;
   scope: AccountSandboxPageScope;
   month: { start: Date; end: Date } | null;
+  /** Only sandboxes of this type, in the rows and in the total; null for every type. */
+  kind: ManagedSandboxKind | null;
 }
 
 export function sandboxHistoryGroup(state: ManagedSandboxState): number {
@@ -69,6 +71,7 @@ export function parseAccountSandboxPageQuery(raw: {
   limit?: string;
   scope?: string;
   month?: string;
+  kind?: string;
 }): ParsedAccountSandboxPageQuery {
   let limit = DEFAULT_ACCOUNT_PAGE_LIMIT;
   if (raw.limit !== undefined && raw.limit !== '') {
@@ -96,8 +99,14 @@ export function parseAccountSandboxPageQuery(raw: {
     };
   }
 
+  let kind: ManagedSandboxKind | null = null;
+  if (raw.kind !== undefined && raw.kind !== '') {
+    kind = Object.values(ManagedSandboxKind).find((known) => known === raw.kind) ?? null;
+    if (!kind) throw new BadRequestException('invalid kind');
+  }
+
   const cursor = raw.cursor !== undefined && raw.cursor !== '' ? decodeAccountSandboxCursor(raw.cursor) : null;
-  return { cursor, limit, scope, month };
+  return { cursor, limit, scope, month, kind };
 }
 
 export interface KeysetPageResult<T extends { id: string; state: ManagedSandboxState; createdAt: Date }> {

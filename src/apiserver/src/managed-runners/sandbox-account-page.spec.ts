@@ -46,6 +46,7 @@ describe('sandbox-account-page', () => {
       limit: DEFAULT_ACCOUNT_PAGE_LIMIT,
       scope: 'all',
       month: null,
+      kind: null,
     });
     assert.equal(parseAccountSandboxPageQuery({ limit: '500' }).limit, MAX_ACCOUNT_PAGE_LIMIT);
     assert.equal(parseAccountSandboxPageQuery({ limit: '20', scope: 'active' }).scope, 'active');
@@ -53,6 +54,11 @@ describe('sandbox-account-page', () => {
     const dec = parseAccountSandboxPageQuery({ month: '2026-12' }).month!;
     assert.equal(dec.start.toISOString(), '2026-12-01T00:00:00.000Z');
     assert.equal(dec.end.toISOString(), '2027-01-01T00:00:00.000Z');
+
+    assert.equal(parseAccountSandboxPageQuery({ kind: '' }).kind, null, 'an empty one is every type');
+    for (const kind of ['LINUX', 'ANDROID', 'WINDOWS', 'MACOS']) assert.equal(parseAccountSandboxPageQuery({ kind }).kind, kind);
+    for (const kind of ['macos', 'PLAN9', 'toString']) assert.throws(() => parseAccountSandboxPageQuery({ kind }), BadRequestException, kind);
+    assert.throws(() => parseAccountSandboxPageQuery({ kind: ['LINUX', 'MACOS'] as unknown as string }), BadRequestException, 'two of them');
 
     assert.throws(() => parseAccountSandboxPageQuery({ limit: '0' }), BadRequestException);
     assert.throws(() => parseAccountSandboxPageQuery({ limit: '-5' }), BadRequestException);

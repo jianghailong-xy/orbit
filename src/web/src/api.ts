@@ -39,6 +39,7 @@ import type {
   BackgroundJobStopResponse,
   SandboxEventView,
   SandboxPreviewView,
+  SandboxKind,
   SandboxUsageView,
   SandboxView,
   BackgroundJobTailResponse,
@@ -731,19 +732,24 @@ export const revokeAdminServiceRoute = (id: string): Promise<{ id: string; revok
 export const listAccountSandboxes = (): Promise<AccountSandboxView[]> => api<AccountSandboxView[]>('/sandboxes/account');
 
 /** One page of the account's sandboxes (or `?scope=active` / `?month=YYYY-MM`), with total count and per-row core-hours (§9). */
-export const listAccountSandboxesPage = (params?: {
+export const listAccountSandboxesPage = async (params?: {
   cursor?: string | null;
   limit?: number;
   scope?: 'all' | 'active';
   month?: string;
+  kind?: SandboxKind;
 }): Promise<AccountSandboxPage> => {
   const query = new URLSearchParams();
   if (params?.cursor) query.set('cursor', params.cursor);
   if (params?.limit !== undefined) query.set('limit', String(params.limit));
   if (params?.scope) query.set('scope', params.scope);
   if (params?.month) query.set('month', params.month);
+  if (params?.kind) query.set('kind', params.kind);
   const qs = query.toString();
-  return api<AccountSandboxPage>(`/sandboxes/account/page${qs ? `?${qs}` : ''}`);
+  const page = await api<AccountSandboxPage>(`/sandboxes/account/page${qs ? `?${qs}` : ''}`);
+  // An older apiserver ignores `kind` and answers every type: never those rows, or their count, as one type's.
+  if (params?.kind && page.kind !== params.kind) throw new Error('This server cannot list one type of sandbox.');
+  return page;
 };
 
 /** One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (§9). */

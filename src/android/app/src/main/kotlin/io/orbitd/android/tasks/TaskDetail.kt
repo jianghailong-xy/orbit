@@ -362,6 +362,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                     }
                 },
                 openConfirmationCard = ::openCard,
+                evidenceDetails = { sheet = "evidence" },
                 readSession = { session -> runCatching { api.read(listOf("sessions", session)) as? JsonObject }.getOrNull() },
             ),
             open = open, link = link, menu = taskMenu,
@@ -450,7 +451,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
                 }
             }
             TaskDetailLogic.liveRun(task)?.let { live -> item(key = "now") { NowSection(task, live, data, open) } }
-            data.evidence.lastOrNull()?.let { latest -> item(key = "evidence") { EvidenceSection(task, latest) } }
+            data.evidence.lastOrNull()?.let { latest -> item(key = "evidence") { EvidenceSection(task, latest) { sheet = "evidence" } } }
             // Where the task's work stands after DONE (§2.7a): the newest landing attempt and why it waits or where it stopped.
             if (TaskLandingLogic.status(TaskIntegrationView.of(task)) != null) item(key = "landing") {
                 TaskLandingLogic.status(TaskIntegrationView.of(task), l10n = LocalOrbitL10n.current)?.let { LandingSection(it) }
@@ -611,6 +612,7 @@ internal fun TaskDetail(app: OrbitApplication, handle: SessionHandle, id: String
         "runs-with" -> RunsWithSheet(app, handle, task, data, workspaces, assigneeWorkspace, enabled, close = ::closeSheet, edit = { sheet = it },
             pin = { pin(it) }, view = { viewing = it }, remove = { confirm = DetailConfirm.RemoveInput(it) },
             uploaded = { message -> if (message != null) data.error = message; scope.launch { load() } }) { fields -> patch(fields) }
+        "evidence" -> data.evidence.lastOrNull()?.let { TaskEvidenceDetails(app, handle, id, it) { sheet = null } }
         "share" -> ShareSheet(app, handle, ShareRootKind.TASK, id, close = { sheet = null }) { data.share = it }
         // Each sheet stays up until the server takes what it sent (iOS `TaskDetailParts`), so a refusal
         // — an override reason the server asks for, the account going offline, an unknown answer —
@@ -980,40 +982,25 @@ private fun NowSection(task: JsonObject, run: JsonObject, data: TaskDetailData, 
 
 /** What the work delivered, and on what grounds: the newest evidence version and its decision. */
 @Composable
-private fun EvidenceSection(task: JsonObject, row: JsonObject) {
+private fun EvidenceSection(task: JsonObject, row: JsonObject, details: () -> Unit) {
     val l10n = LocalOrbitL10n.current
     val detailWords = TaskDetailWords(l10n)
     val (label, accepted) = TaskDetailLogic.evidenceOutcome(row, l10n)
     val tint = when (accepted) { true -> LocalOrbitColors.current.success; false -> LocalOrbitColors.current.needsYou; null -> MaterialTheme.colorScheme.onSurfaceVariant }
-    val envelope = row.obj("evidence")
-    val gaps = (envelope?.get("gaps") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
     TaskSectionHeader(if (task.text("status") == "DONE") detailWords.deliveredHeading else detailWords.evidenceHeading)
     Column(Modifier.fillMaxWidth().testTag("task-evidence"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(label, Modifier.background(tint.copy(alpha = 0.15f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
-                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tint)
-            Text(TaskDetailLogic.evidenceMeta(row, { iso -> iso?.let { TaskTime.relative(it, l10n = l10n) }.orEmpty() }, l10n), style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-        }
-        envelope?.text("claim")?.trim()?.takeIf { it.isNotEmpty() }?.let { claim ->
-            Row(Modifier.height(IntrinsicSize.Min)) {
-                Box(Modifier.width(3.dp).fillMaxHeight().background(tint.copy(alpha = 0.4f)))
-                Text(claim, Modifier.padding(start = 9.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        envelope?.objects("checks").orEmpty().forEach { check ->
-            val succeeded = (check["succeeded"] as? JsonPrimitive)?.booleanOrNull
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(when (succeeded) { false -> "✕"; true -> "✓"; null -> "•" }, Modifier.width(14.dp), fontWeight = FontWeight.Bold,
-                    color = if (succeeded == false) MaterialTheme.colorScheme.error else LocalOrbitColors.current.success)
-                SelectionContainer { Text(TaskDetailLogic.evidenceCheckText(check, l10n), style = MaterialTheme.typography.bodySmall,
-                    fontFamily = if (check.text("kind") == "TOOL_CALL") FontFamily.Monospace else null) }
-            }
-        }
-        if (gaps.isNotEmpty()) Text(detailWords.notCovered(gaps.joinToString("; ")), style = MaterialTheme.typography.labelMedium,
-            color = LocalOrbitColors.current.needsYou)
+        Text(buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = tint)) { append((if (accepted == true) "✓ " else "") + label) }
+            append(" " + TaskDetailLogic.evidenceDecidedLine(row, { iso -> iso?.let { TaskTime.relative(it, l10n = l10n) }.orEmpty() }, l10n))
+        }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         row.obj("decision")?.takeIf { it.text("decision") == "SEND_BACK" }?.text("note")?.takeIf { it.isNotEmpty() }?.let {
-            Text(it, style = MaterialTheme.typography.labelMedium, color = LocalOrbitColors.current.needsYou) }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(detailWords.evidenceNoteTitle, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(it, Modifier.testTag("task-evidence-note"), style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            }
+            HorizontalDivider()
+        }
+        TaskEvidenceBody(row, details)
     }
 }
 

@@ -14,6 +14,7 @@ import {
   getSessionEventPage,
   getShareLink,
   getWorktreeFile,
+  listAccountSandboxesPage,
   listQueuedTurns,
   listShareLinks,
   putShareLink,
@@ -463,5 +464,28 @@ describe('decideApproval', () => {
     expect(sent[0].body).toEqual({ behavior: 'allow', startAfterCreate: true });
     expect(sent[1].body).toEqual({ behavior: 'allow' });
     expect(sent[2].body).toEqual({ behavior: 'allow' });
+  });
+});
+
+/** docs/sandbox-design.md S39: an older apiserver ignores `kind` and answers every type of sandbox. */
+describe('listAccountSandboxesPage', () => {
+  const answer = (body: unknown) => {
+    const fetchMock = vi.fn(async (_url: string) => okJson(body));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+
+  it('asks for one type and takes the answer that names it', async () => {
+    const page = { items: [], nextCursor: null, total: 4, kind: 'MACOS' };
+    const fetchMock = answer(page);
+    await expect(listAccountSandboxesPage({ scope: 'active', kind: 'MACOS' })).resolves.toEqual(page);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/sandboxes\/account\/page\?scope=active&kind=MACOS$/);
+  });
+
+  it('refuses an answer that does not, and takes it when no type was asked for', async () => {
+    const page = { items: [], nextCursor: null, total: 8 };
+    answer(page);
+    await expect(listAccountSandboxesPage({ kind: 'MACOS' })).rejects.toThrow('This server cannot list one type of sandbox.');
+    await expect(listAccountSandboxesPage({})).resolves.toEqual(page);
   });
 });
