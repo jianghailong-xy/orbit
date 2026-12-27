@@ -26,6 +26,7 @@ import {
   BlockOutlined,
   BookOutlined,
   DeleteOutlined,
+  DeploymentUnitOutlined,
   CloudOutlined,
   CodeOutlined,
   DatabaseOutlined,
@@ -107,11 +108,11 @@ const PERSONAL_ICONS: Record<(typeof PERSONAL_PAGES)[number]['path'], ReactNode>
   '/settings/secrets': <LockOutlined />,
 };
 
-/** Resources' rows' icons: account-level storage and Orbit Cloud sandboxes. */
+/** Resources' rows' icons: account-level storage, Orbit Cloud sandboxes and hosted services. */
 const RESOURCE_ICONS: Record<(typeof RESOURCE_PAGES)[number]['path'], ReactNode> = {
   '/settings/storage': <PieChartOutlined />,
   '/settings/sandboxes': <CloudServerOutlined />,
-  '/settings/services': <CloudServerOutlined />,
+  '/settings/services': <DeploymentUnitOutlined />,
 };
 
 /** Integrations' rows' icons, one per connected service. */

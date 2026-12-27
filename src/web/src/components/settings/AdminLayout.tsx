@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ApiOutlined, CloudServerOutlined, GithubOutlined, LeftOutlined, LoginOutlined, MailOutlined, OrderedListOutlined, QuestionCircleOutlined, TeamOutlined } from '@ant-design/icons';
+import { ApiOutlined, CloudServerOutlined, DeploymentUnitOutlined, GithubOutlined, LeftOutlined, LoginOutlined, MailOutlined, OrderedListOutlined, QuestionCircleOutlined, TeamOutlined } from '@ant-design/icons';
 import { api } from '../../api';
 import { settingsReturnPath } from '../../lib/settingsReturn';
 import { meQuery } from '../../lib/queries';
@@ -134,7 +134,7 @@ function AdminNav() {
             trailing={modelTiers.data ? <span className="settings-nav-meta">{modelTiers.data.rows.length}</span> : undefined}
           />
           {sandboxes && <NavRow to="/admin/sandboxes" icon={<CloudServerOutlined />} label={t('admin.navSandboxes')} />}
-          {services && <NavRow to="/admin/services" icon={<CloudServerOutlined />} label={t('admin.navServices')} />}
+          {services && <NavRow to="/admin/services" icon={<DeploymentUnitOutlined />} label={t('admin.navServices')} />}
           <NavRow to="/admin/help-feedback" icon={<QuestionCircleOutlined />} label={t('admin.navHelpFeedback')} />
         </NavGroup>
         <NavGroup title={t('admin.navGroupIntegrations')}>
