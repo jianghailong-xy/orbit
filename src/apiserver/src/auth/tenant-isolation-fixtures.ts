@@ -101,8 +101,8 @@ export async function takeSingletonSweeps(sql: Client, db: PrismaClient): Promis
 }
 
 /**
- * A census server's environment with Orbit Cloud's sandboxes and browsers on, which there is no cluster for: the guards
- * that answer 404 while a switch is off let every request through, and what would change a sandbox is refused 409.
+ * A census server's environment with Orbit Cloud's sandboxes, services and browsers on, which there is no cluster for: the guards
+ * that answer 404 while a switch is off let every request through, and what would change a sandbox or service is refused 409.
  */
 export function switchedOn(dir: string): { NODE_OPTIONS: string } {
   const preload = path.join(dir, 'switches-on.cjs');
@@ -111,10 +111,14 @@ const built = ${JSON.stringify(path.resolve(__dirname, '..', 'managed-runners'))
 const { ConflictException } = require(${JSON.stringify(require.resolve('@nestjs/common'))});
 require(built + '/browser-state.js').ManagedRunnerBrowserEnabledGuard.prototype.canActivate = () => true;
 const { SandboxControl } = require(built + '/sandbox-control.js');
+const { ServiceControl } = require(built + '/service-control.js');
 const refuse = async () => { throw new ConflictException('the census runs no sandbox'); };
-const cluster = new Proxy({ deploymentId: 'census' }, { get: (own, name) => own[name] ?? refuse });
+const sub = new Proxy({}, { get: () => refuse });
+const cluster = new Proxy({ deploymentId: 'census', enabled: true, previews: sub, secrets: sub }, { get: (own, name) => own[name] ?? refuse });
 Object.defineProperty(SandboxControl.prototype, 'available', { get: () => true });
 SandboxControl.prototype.lifecycle = () => cluster;
+Object.defineProperty(ServiceControl.prototype, 'available', { get: () => true });
+ServiceControl.prototype.requireLifecycle = () => cluster;
 `);
   return { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require ${preload}`.trim() };
 }
