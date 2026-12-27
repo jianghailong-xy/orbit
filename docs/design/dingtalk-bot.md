@@ -216,6 +216,18 @@ Not determined: whether a click on an old card, or a click by a contact outside 
 clicked a card about 17 hours old and the bot received nothing. Either could be the reason, or the time of the click. All clicks that
 did arrive were made within 20 minutes of the card being sent. S4 has to test an old card, since an approval may be answered late.
 
+**A click on an old card arrives** (S4, 26 and 27 December). A script connected with a second app sent four cards to the bound owner:
+
+| Card | Sent | Clicked | Age | Connected since | Arrived |
+|---|---|---|---|---|---|
+| 1 | 26 December, 16:02:16 | 16:39:45 | 0.6 h | 16:15:31 | yes |
+| 2 | 26 December, 16:02:14 | 27 December, 04:38:09 | **12.6 h** | 18:09:30 | yes |
+| 3 | 26 December, 16:02:12 | 16:14:04 | 0.2 h | 16:02:10 | yes |
+| 4, a spare | 26 December, 16:15 | not clicked | | | |
+
+The click on card 2 named the owner as in answer 1, came over a connection opened after the card was sent, and its update was drawn. So
+a late approval can be answered on its card. Clicks on cards older than this were not tried, and every card has Open in Orbit anyway.
+
 **2. Quoted replies carry the id the send returned,** in groups and in direct chats:
 
 | Quoted message | The send returned | The quote's `originalProcessQueryKey` |
