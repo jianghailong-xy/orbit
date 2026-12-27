@@ -13,6 +13,8 @@
  *   (5) a worker that dies after a message's effects are committed and before the inbox row is stamped: the next one routes
  *       it again, and there is still one session, one turn, one binding and one reply;
  *   (6) an answer in the chat that DingTalk refused is tried again, and one it never answered is not;
+ *   (6a) one that a ban holds back is said once after it, without a call before and without holding up the chat's next message;
+ *       one given up on, or whose address expires meanwhile, is shown in Settings;
  *   (7) the test message; settled rows are purged after 7 days.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-outbox.pg.spec.ts
@@ -26,6 +28,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { DingTalkAppService } from './dingtalk-app.service';
 import type { DingTalkClient } from './dingtalk-client';
 import { DINGTALK_DIRECT_REPLIES as SAYS } from './dingtalk-direct.service';
+import { DINGTALK_INBOX_MAX_ATTEMPTS } from './dingtalk-inbox.service';
 import { DingTalkOutboxService } from './dingtalk-outbox';
 import { DINGTALK_OWNER_REPLIES as OWNER } from './dingtalk-owner.service';
 import { TOKEN_PATH } from './dingtalk-protocol';
@@ -241,6 +244,61 @@ test('DingTalk: replies reach the owner at most once, and nothing waits on DingT
     // An address that is not DingTalk's is not called.
     const elsewhere = await dm(bob, 'what?', { quote: null, over: { sessionWebhook: 'https://example.invalid/hook' } });
     assert.equal(elsewhere.answerState, 'FAILED');
+  });
+
+  await t.test('(6a) an answer a ban holds back is said once after it; one given up on is shown to the owner', async () => {
+    const fay = await chat.account('fay');
+    await until('fay’s connection', () => fake.open(fay.clientId)[0], 60_000);
+    const answers = () => fake.answersIn(fay.chat);
+    const told = async () => (await chat.settings(fay)).json.app.lastError as string | null;
+
+    // A reply meets the ban, and opens the breaker.
+    fake.nextSends.push(FAKE_BANS['1111']);
+    const reply = await queue(bob, await session(bob, 'bob’s banned session'), 'meets the ban');
+    const breaker = await until('the breaker open', async () =>
+      (await sql.query(`SELECT blocked_until AS until FROM dingtalk_call_limit WHERE scope = '*' AND blocked_until > now()`)).rows[0]?.until as Date | undefined);
+    const met = fake.requests.length;
+    const quoted = await chat.push(fay, 'what?', { quote: null });
+    const usage = await chat.push(fay, '/new');
+    const expired = await chat.push(fay, '/new', { chat: 'another-chat', over: { sessionWebhookExpiredTime: breaker.getTime() - 500 } });
+    const later = await dm(fay, '/new Do not wait for the ban');
+    assert.ok(later.processedAt! < breaker, 'the later message was not held up');
+    assert.deepEqual((await chat.sessions(fay)).map((s) => s.prompt), ['Do not wait for the ban']);
+    for (const id of [quoted, usage, expired]) {
+      const held = await until(`${id} held back`, async () => {
+        const row = await chat.event(fay, id);
+        return row?.answerState === 'FAILED' && row.error ? row : null;
+      });
+      assert.deepEqual([held.attempts, held.processedAt, held.leaseUntil], [1, null, breaker]);
+    }
+    assert.ok(Date.now() < breaker.getTime(), 'all of it while the breaker was open');
+
+    for (const id of [quoted, usage]) {
+      const said = await chat.processed(fay, id);
+      assert.deepEqual([said.answerState, said.attempts], ['SENT', 2]);
+      assert.ok(said.processedAt! >= breaker);
+    }
+    await settled(reply, 'SENT');
+    await sleep(500);
+    assert.deepEqual(answers(), [SAYS.unknownQuote, SAYS.newUsage], 'each once, in order');
+    assert.deepEqual(fake.requests.slice(met).filter((r) => r.at < breaker.getTime()), [], 'DingTalk is not called while the breaker is open');
+
+    // Its address was good until just before the ban ended.
+    assert.equal((await chat.processed(fay, expired)).answerState, 'FAILED');
+    assert.deepEqual(fake.answersIn('another-chat'), []);
+    assert.match((await told()) ?? '', /may not have arrived.*address has expired/);
+
+    // Refused every time: given up on, and the chat goes on meanwhile.
+    await db.dingTalkApp.update({ where: { id: fay.appId }, data: { lastError: null } });
+    const from = answers().length;
+    fake.nextWebhooks.push(...Array.from({ length: DINGTALK_INBOX_MAX_ATTEMPTS }, () => refusal(400, 'NotThisTime')));
+    const hopeless = await chat.push(fay, 'what?', { quote: null });
+    await until('the owner told', told);
+    const row = (await chat.event(fay, hopeless))!;
+    assert.deepEqual([row.answerState, row.attempts, row.processedAt], ['FAILED', DINGTALK_INBOX_MAX_ATTEMPTS, null]);
+    assert.match((await told())!, /may not have arrived.*NotThisTime/);
+    assert.equal((await dm(fay, '/new')).answerState, 'SENT');
+    assert.equal(answers().length - from, DINGTALK_INBOX_MAX_ATTEMPTS + 1);
   });
 
   await t.test('(7) the test message, and the purge', async () => {
