@@ -234,6 +234,8 @@ final class MachineSetupWiringTests: XCTestCase {
         XCTAssertTrue(card.contains("Text(l10n.t(OrbitL10n.Sessions.folderDialogNew)).tag(false)"))
         XCTAssertTrue(card.contains("onCandidate: { setup.repository = $0 }"))
         XCTAssertTrue(card.contains("setup.githubRunnerIDs.append(row.id)"), "machine picks preserve priority order")
+        XCTAssertTrue(card.contains("ForEach(RunnerPageFormat.managedFirst(runners, managedRunnerID: app.managedRunner?.status?.runnerId))"),
+                      "Run on lists Orbit Cloud first")
         let en = OrbitL10n(.en)
         let zh = OrbitL10n(.zhHans)
         XCTAssertEqual(en.t(OrbitL10n.Projects.machineSetupSource), "Workspace source")
