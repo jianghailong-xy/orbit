@@ -73,7 +73,7 @@ The DingTalk transport only writes `dingtalk_outbox` rows (`dingtalk-alerts.ts`)
 ### 3.3 Data
 
 First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_inbound_event`, `dingtalk_connect_code`,
-`dingtalk_message`, `dingtalk_thread`, `dingtalk_outbox`. Groups add `dingtalk_chat_route`.
+`dingtalk_message`, `dingtalk_thread`, `dingtalk_outbox`. Groups add `dingtalk_chat_route` and `dingtalk_thread.is_group`.
 
 - Messages are unique on `(app_id, data.msgId)`. A card click carries an `eventId` that stays the same when it is pushed again.
   It is undocumented, so safety does not rest on it: a decision applies only while the approval is still pending. The inbox keys a
@@ -145,8 +145,29 @@ Details the rules leave open, as built in S2:
 So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it gets a question back. Feishu starts
 a new session for every unquoted message; its topics and quotes make that workable, and DingTalk's do not.
 
-In groups (second release), `@bot <text>` starts a session and `@bot` quoting its message continues that session. Only the ids of a
-quoted message are used, never its text.
+### 5.1 Groups
+
+`@bot <text>` starts a session and `@bot` quoting its message continues that session. Only the ids of a quoted message are used, never
+its text. A group has no current session: an unquoted mention always starts one. The safety rules are Feishu §8.3's. As built in S5:
+
+- **Connecting.** The owner sends `@bot connect`. The bot sends them a link in their direct chat, and the group reads one line that says
+  so. The link works once, for 30 minutes, while whoever asked for it is still the owner. It opens a page of Orbit where they choose the
+  workspace, the permission mode, who may send work and the limits; those routes take the owner's own sign-in and refuse a personal access
+  token. Only the ticket's hash is stored, so the link does not go through the outbox. Nothing starts before the page is confirmed.
+- **Who may send.** The owner, and the people they allowed or everyone. A sender without a `senderStaffId`, or whose `senderCorpId` is not
+  the owner's, may not, even when everyone may (F11). DingTalk does not tell an app who is in a group, so the page offers the people who
+  mentioned the bot there in the last 7 days.
+- **Limits.** Sessions at a time (2 unless changed) and a day, from midnight UTC (20). The slot is taken in the transaction that decides
+  what the message comes to, with the group's row locked, so two requests at once cannot both have the last one. A quote takes no slot.
+- **What the group reads.** Each finished turn's last words under the session's title, with no link, at most 15,000 bytes, and one line
+  when something is refused. None of the bot's own words names Orbit. Approvals and questions go to the owner alone, when their alerts
+  are on; an approval's card says who started the session and in which group.
+- **Which chat an answer goes to.** A session of a group can be continued by its owner directly too, by quoting its card. An answer goes to
+  the chat whose message it answers, and one that answers no chat's message (written in Orbit) to the chat that spoke last.
+- **Who sent it.** A turn from anyone but the owner has `external_sender_source = DINGTALK`, their staff id and their `senderNick`. Clients
+  draw "From DingTalk · <name>", and the runner tells the agent that the message is not the owner's.
+- **The bot is gone.** DingTalk has no event for that. When a send answers `group.disbanded`, `bot.stopped`, `resource.unavailable` or
+  `invalid.openConversationId`, the group is switched off and Settings says why. Only another `@bot connect` brings it back.
 
 ## 6. Sending
 

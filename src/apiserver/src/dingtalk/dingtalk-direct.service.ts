@@ -302,8 +302,7 @@ export class DingTalkDirectService {
         // Written with the turn, so handled again it writes nothing more.
         onTurnWritten: async (tx, written) => {
           await this.spokeTo(tx, app, message, sessionId, chat);
-          // Its answer goes to this chat, whoever speaks to the session elsewhere meanwhile (registerDingTalkReply).
-          await tx.dingTalkInboundEvent.updateMany({ where: { id: message.id }, data: { turnId: written.id } });
+          await this.keepTurn(tx, message, written.id);
           await this.recordActivity(tx, app, message, 'dingtalk.session.turn', { sessionId, turnId: written.id });
         },
       };
@@ -329,6 +328,11 @@ export class DingTalkDirectService {
       VALUES (${app.id}::uuid, ${message.conversationId}, ${sessionId}::uuid, ${message.staffId}, ${chat === 'GROUP'}::boolean, ${message.createAt}::timestamptz)
       ON CONFLICT ("app_id", "conversation_id", "session_id") DO UPDATE
         SET "last_spoken_at" = GREATEST(t."last_spoken_at", EXCLUDED."last_spoken_at"), "staff_id" = EXCLUDED."staff_id"`;
+  }
+
+  /** The turn the message wrote: its answer goes to this chat, whoever speaks to the session elsewhere meanwhile (registerDingTalkReply). */
+  private async keepTurn(tx: Prisma.TransactionClient, message: DingTalkDirectMessage, turnId: string): Promise<void> {
+    await tx.dingTalkInboundEvent.updateMany({ where: { id: message.id }, data: { turnId } });
   }
 
   /** The record that this was done from DingTalk, by whom, with which message. Its id is the message's, so there is one. */

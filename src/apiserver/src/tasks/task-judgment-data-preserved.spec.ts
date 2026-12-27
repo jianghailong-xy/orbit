@@ -4185,7 +4185,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2453 adds two default-false switches and the owner's chat to dingtalk_app, and lets dingtalk_outbox carry alerts and
       // approval cards (nullable columns, one CHECK, three indexes). The one UPDATE fills the new chat column of dingtalk_app.
       // No task, preserved relation, trigger, function or DONE fence is named: its approval_id is only a pointer.
-      '2453_dingtalk_alerts'],
+      '2453_dingtalk_alerts',
+      // 2454 creates dingtalk_chat_route, keyed to dingtalk_app and workspace, adds a default-false flag to dingtalk_thread and a
+      // nullable column to dingtalk_inbound_event, and admits DINGTALK in the closed CHECKs of "conversation_turn"'s external
+      // sender and "session"'s copy of it; 2455 validates them. No row is written, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2454_dingtalk_groups', '2455_dingtalk_external_sender_validate'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
