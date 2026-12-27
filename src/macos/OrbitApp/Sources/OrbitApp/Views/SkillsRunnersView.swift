@@ -878,10 +878,11 @@ struct RunnerDetailContent: View {
     // MARK: sections, in the page's order
 
     /// The minimum width each grouped row takes so the form's card is the web's settings-column card (831 pt at a
-    /// 1600-wide window, 763 at 1100; the grouped style draws 20 pt wider than a row's minimum).
+    /// 1600-wide window, 763 at 1100; the grouped style draws 20 pt wider than a row's minimum). It follows the form
+    /// down to the narrowest window, so the card never runs past the panel.
     private var machineColumnMinWidth: CGFloat {
         #if os(macOS)
-        formWidth >= 870 ? 811 : 743
+        max(0, min(formWidth, SettingsMacColumn.width) - 69)
         #else
         0
         #endif
