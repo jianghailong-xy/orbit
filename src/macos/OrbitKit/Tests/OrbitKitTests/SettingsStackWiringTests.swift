@@ -75,6 +75,20 @@ final class SettingsStackWiringTests: XCTestCase {
             .joined(separator: "\n")
     }
 
+    /// Photos are picked through `PhotoPicker.swift` alone: the loads behind SwiftUI's picker race
+    /// inside PhotosUI and can end the app.
+    func testNothingPicksPhotosThroughSwiftUIsPicker() throws {
+        for (path, text) in try appSources() {
+            let code = code(text)
+            for call in [".photosPicker(", "PhotosPicker(", "PhotosPickerItem", "loadTransferable("] {
+                XCTAssertFalse(code.contains(call), "\(path) uses \(call)")
+            }
+        }
+        let picker = code(try appSource("Views/PhotoPicker.swift"))
+        XCTAssertTrue(picker.contains("provider.loadItem(forTypeIdentifier:"))
+        XCTAssertFalse(picker.contains("Representation("), "PhotosUI's own loads are the ones that race")
+    }
+
     /// Choosing Settings on iOS presents it; it never becomes the section. The one way in is the
     /// drawer's gear — on iPhone, and on iPad, whose sidebar is the same drawer — and the section
     /// switch itself stays what it was (`NavigationEntrancesWiringTests` holds it to that).
@@ -490,7 +504,7 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertTrue(card.contains("avatar.overlay(alignment: .bottomTrailing) { CameraBadge() }"))
         XCTAssertFalse(card.contains("confirmationDialog") || card.contains("orbitConfirmation"),
                        "the photo's actions are a menu at the avatar, not a sheet from the bottom")
-        XCTAssertTrue(card.contains(".photosPicker(isPresented: $showingLibrary, selection: $libraryPick, matching: .images)"))
+        XCTAssertTrue(card.contains(".orbitPhotoPicker(isPresented: $showingLibrary) { items in"))
         XCTAssertTrue(card.contains(".fileImporter(isPresented: $choosingFile, allowedContentTypes: [.image])"))
         XCTAssertTrue(card.contains("CameraPicker { taken in photoFlow = taken.map(PhotoFlow.crop) }"))
         XCTAssertTrue(card.contains("AvatarCropView(image: image, cancel: { photoFlow = nil }) { jpeg in"))
