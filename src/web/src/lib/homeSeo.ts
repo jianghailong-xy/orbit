@@ -55,7 +55,7 @@ export const HELP_FAQ: ReadonlyArray<HomeFaqItem> = [
   {
     question: 'What is Orbit Cloud, and do I need my own machines to start?',
     answer:
-      'No—every account includes a cloud-based development environment (Cloud Machine) that wakes on messages, tasks, or schedules, plus elastic Linux, Windows, and Android sandboxes that agents spin up on demand and return at any time, and a shared Drive, so your first session needs no local setup. Agents can also give a running Linux sandbox an HTTPS preview URL, or promote it to a hosted service that stays up after the session ends. You can connect your own Mac, Linux, and Windows machines anytime with zero markup on your existing AI logins; Orbit is currently pre-1.0 and run on a best-effort basis with no SLA.',
+      'No—every account includes a cloud-based development environment (Cloud Machine) that wakes on messages, tasks, or schedules, plus elastic Linux, Windows, and Android sandboxes that agents spin up on demand and return at any time, and a shared Drive, so your first session needs no local setup. Agents can also give a running Linux sandbox an HTTPS preview URL, or promote it to a hosted app that stays up after the session ends. You can connect your own Mac, Linux, and Windows machines anytime with zero markup on your existing AI logins; Orbit is currently pre-1.0 and run on a best-effort basis with no SLA.',
   },
   {
     question: 'How do multiple agents work on one project without colliding?',
@@ -95,7 +95,7 @@ export function buildHomeJsonLd(appVersion?: string, currency: 'USD' | 'CNY' = '
       'Project task dependency graphs with coordinator and evidence-verified completion',
       'A codebase wiki that maintains and checks itself, handed to every new agent session on any engine',
       'Orbit Cloud with a cloud development environment (Cloud Machine), elastic on-demand Linux, Windows, and Android sandboxes, and shared Drive',
-      'Owner-only HTTPS preview URLs for running Linux sandboxes, and hosted services with write-only secrets that stay up after the session ends',
+      'Owner-only HTTPS preview URLs for running Linux sandboxes, and hosted apps with write-only secrets that stay up after the session ends',
       'Human-in-the-loop approval cards for decisions, keys, and confirmations across Web, Mac, iOS, and Android',
     ],
     publisher: { '@id': `${HOME_ORIGIN}/#organization` },

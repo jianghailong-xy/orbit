@@ -1027,7 +1027,7 @@ function UrlBar({ host, children }: { host: string; children?: ReactNode }) {
   );
 }
 
-/** The two ways a sandbox gets an address: a preview you may open to others, and a service that stays up. */
+/** The two ways a sandbox gets an address: a preview you may open to others, and an app that stays up. */
 function DeploysDemo() {
   const [access, setAccess] = useState<'asking' | 'public' | 'owner'>('asking');
   const isPublic = access === 'public';
@@ -1085,7 +1085,7 @@ function DeploysDemo() {
       </div>
       <div className="home-panel">
         <div className="home-panel-head home-deploy-head">
-          <b>Hosted Service</b>
+          <b>Hosted App</b>
           <span className="home-deploy-name">invoice-webhook</span>
           <span className="home-tag home-tag--ok">
             <Dot kind="on" />
@@ -3116,7 +3116,7 @@ export function HomePage({
           <h2 id="deploys-heading">
             Live URLs, straight from your agents.{' '}
             <span>
-              Preview a running sandbox over HTTPS while you build, or promote it to a hosted service that stays up
+              Preview a running sandbox over HTTPS while you build, or promote it to a hosted app that stays up
               after the session ends.
             </span>
           </h2>
@@ -3128,8 +3128,8 @@ export function HomePage({
               Owner-only by default, isolated on its own domain, and public only when you confirm a card.
             </p>
             <p>
-              <b>Promote to a service that stays up.</b>
-              Turn a working sandbox into a hosted service that keeps running after the session ends, comes back
+              <b>Promote to an app that stays up.</b>
+              Turn a working sandbox into a hosted app that keeps running after the session ends, comes back
               automatically if its container dies, and redeploys cleanly in place.
             </p>
             <p>
