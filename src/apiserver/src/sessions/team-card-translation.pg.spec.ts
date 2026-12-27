@@ -50,7 +50,7 @@ test("a team's cards are translated for whoever reads them", { skip: !URL, concu
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     if (!String(input).startsWith('https://api.deepseek.com/')) return realFetch(input, init);
     const { messages } = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> };
-    const said = (role: string) => messages.find((message) => message.role === role)!.content;
+    const said = (role: string) => messages.find((message) => message.role === role)!.content.replace(/^<source_text>\n([\s\S]*)\n<\/source_text>$/, '$1');
     asked.push({ text: said('user'), system: said('system') });
     const lang = said('system').includes(nameOf('ja')) ? 'ja' : 'zh-Hans';
     const content = said('system').includes('"segments"')
@@ -118,8 +118,8 @@ test("a team's cards are translated for whoever reads them", { skip: !URL, concu
     assert.deepEqual((await requests.get(ownerId, id, o)).translation, (await requests.list(reading(o), 'all')).requests.find((row) => row.id === id)!.translation);
 
     asked.length = 0;
-    await requests.complete(ownerId, id, { text: 'the near one' }, null, m);
-    assert.deepEqual(asked.map(({ text }) => text), ['the near one'], '(c)');
+    await requests.complete(ownerId, id, { text: '近的那个' }, null, m);
+    assert.deepEqual(asked.map(({ text }) => text), ['近的那个'], '(c)');
     assert.ok(asked[0]!.system.includes(nameOf('zh-Hans')) && asked[0]!.system.includes(nameOf('en')), asked[0]!.system);
   });
 
@@ -148,9 +148,9 @@ test("a team's cards are translated for whoever reads them", { skip: !URL, concu
     asked.length = 0;
     const { evidenceRevision } = await rowFor(m);
     await evidence.decide(ownerId, taskId, { type: CreatorType.USER, id: m }, {
-      decidingSessionId: judging, decision: 'SEND_BACK', evidenceRevision, note: 'check the phones',
+      decidingSessionId: judging, decision: 'SEND_BACK', evidenceRevision, note: '请检查手机',
     } as never, { door: 'USER', userId: ownerId });
-    assert.deepEqual(asked.map(({ text }) => text), ['check the phones'], '(c)');
+    assert.deepEqual(asked.map(({ text }) => text), ['请检查手机'], '(c)');
     assert.ok(asked[0]!.system.includes(nameOf('zh-Hans')), asked[0]!.system);
   });
   const sessions = new SessionsService(prisma, quiet, quiet);
@@ -159,12 +159,12 @@ test("a team's cards are translated for whoever reads them", { skip: !URL, concu
   await t.test('the sender, not the session requester, chooses the message and reply languages', async () => {
     const sessionId = await session(m, 'shared conversation', { turnState: 'IN_FLIGHT', numTurns: 1, provider: 'claude', engine: 'claude' });
     const sent = await sessions.createTurn(ownerId, sessionId, {
-      clientTurnId: randomUUID(), content: 'Please check', intent: 'NEXT_TURN',
+      clientTurnId: randomUUID(), content: '確認してください', intent: 'NEXT_TURN',
     }, { translate: true, sentById: o });
     await sessions.translationsSettled();
     const turn = await db.conversationTurn.findUniqueOrThrow({ where: { id: sent.turnId } });
     assert.equal(turn.translationLang, 'ja');
-    assert.equal(turn.content, into('ja', 'Please check'));
+    assert.equal(turn.content, into('ja', '確認してください'));
     const runner = new RunnerApiController(prisma, quiet, quiet, quiet, quiet, quiet, quiet, undefined, undefined, undefined, undefined, sessions);
     await runner.events({ id: runnerId } as never, sessionId, {
       events: [turn.id, null].map((turnId, i) => ({
