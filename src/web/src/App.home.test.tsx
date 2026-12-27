@@ -185,6 +185,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       'projects',
       'wiki',
       'cloud',
+      'deploys',
       'anywhere',
       'pricing',
     ]);
@@ -436,7 +437,13 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     ]);
     expect(pricing!.textContent).toContain('Pay for cloud hardware, not for agents.');
     expect(pricing!.textContent).toContain('Own logins · $0 markup');
-    expect(pricing!.textContent).toContain('Team runners, pools & secrets');
+    // Every plan answers the same questions in the same order, so the cards compare line by line.
+    const rows = plans.map((p) => [...p.querySelectorAll('.home-row .home-meta')].map((l) => l.textContent));
+    expect(rows[0]).toContain('Sandbox cap');
+    expect(rows[1]).toEqual(rows[0]);
+    expect(rows[2]).toEqual(rows[0]);
+    expect(plans[0].querySelector('.home-tag')).toBeNull();
+    expect(pricing!.textContent).toContain('Shared projects, runners, secrets and approvals');
     expect(pricing!.textContent).toContain('Cloud Machine');
     expect(pricing!.textContent).toContain('2 cores · 4 GiB · 256 GiB disk');
     expect(pricing!.textContent).toContain('4 cores · 8 GiB · 512 GiB disk');
@@ -458,7 +465,9 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).not.toContain('after 1.0');
     expect(hrefOf('Start for free')).toEqual(['/login']);
     expect(hrefOf('Try Pro for $1')).toEqual(['/login']);
-    expect(hrefOf('Request early access')).toEqual(['/login']);
+    const [earlyAccess] = hrefOf('Request early access');
+    expect(earlyAccess).toMatch(/^mailto:jianghailong\.rd@gmail\.com\?/);
+    expect(new URL(earlyAccess!).searchParams.get('subject')).toBe('Orbit Team early access');
     expect(hrefOf('self-hosting guide')).toEqual([]);
     expect(requests).toEqual([]);
   });

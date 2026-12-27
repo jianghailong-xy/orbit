@@ -123,7 +123,8 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -
                         prevWasHeading -> 6.dp
                         else -> 10.dp
                     }
-                    Box(Modifier.padding(top = topGap)) {
+                    // A paragraph with images or file rows draws several pieces: they stack, never overlap.
+                    Column(Modifier.padding(top = topGap), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         when (block) {
                             is TaskLinkPlacement.Run.Item -> MarkdownNode(block.item, open, tail?.takeIf { block.item === tailNode }, resolvedStyle)
                             is TaskLinkPlacement.Run.Card -> TaskLinkCard(block.ref, open)

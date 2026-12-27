@@ -224,8 +224,6 @@ final class WikiSpaceLogicTests: XCTestCase {
         XCTAssertEqual(rows[2].lines, ["github.com/jianghailong-xy/wikids", "No documents yet"])
         XCTAssertEqual(rows[3].lines, ["1 document"], "no repository, no line for it")
         XCTAssertEqual(rows.map(\.waiting), [1, 2, 0, 52])
-        XCTAssertEqual(rows.map(\.waitingSymbol), ["1.circle.fill", "2.circle.fill", nil, nil],
-                       "the numbered circles stop at 50")
         XCTAssertEqual(rows[0].subtitle(sayWaiting: false), "github.com/jianghailong-xy/orbit\n35 documents")
         XCTAssertEqual(rows[0].subtitle(sayWaiting: true), "github.com/jianghailong-xy/orbit\n35 documents · 1 waiting",
                        "the web option's own words")

@@ -683,6 +683,16 @@ test('Cross-workspace SubAgents: choice of workspace, refusals, hand-over, relay
       { runId: unclaimed.runId, status: 'STOPPED', applied: true });
     assert.deepEqual(await remoteSubagentHeartbeat(prisma, e.mac.id), { remoteSubagentRuns: [], stopSubagentRunIds: [] });
 
+    // Stopped with its session (wake: false), a background run owes no wake, claimed or not; any other stop leaves it owed.
+    for (const [toolUseId, claimed, wake] of [['toolu_01NoWakeA', true, false], ['toolu_01NoWakeB', false, false], ['toolu_01Wake', true, true]] as const) {
+      const run = await subagents.openSubagentRun(e.hpc, e.sessionId, create({ toolUseId, workspace: 'orbit-macos', background: true }));
+      if (claimed) await subagents.claimRemoteSubagentRun(e.mac, run.runId);
+      await subagents.stopRemoteSubagentRun(e.hpc, e.sessionId, run.runId, { wake });
+      if (claimed) await subagents.endRemoteSubagentRun(e.mac, run.runId, update({ status: 'STOPPED', wake: false }));
+      const row = await prisma.subagentRun.findUniqueOrThrow({ where: { id: run.runId } });
+      assert.deepEqual([row.status, row.wakeOwed], ['STOPPED', wake], toolUseId);
+    }
+
     // The parent's end stops a claimed run without anyone asking.
     const ending = await subagents.openSubagentRun(e.hpc, e.sessionId, create({ toolUseId: 'toolu_01ParentEnds', workspace: 'orbit-macos' }));
     await subagents.claimRemoteSubagentRun(e.mac, ending.runId);

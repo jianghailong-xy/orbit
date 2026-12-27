@@ -6,10 +6,11 @@ import { rightSlot } from '../lib/rightSlot';
 import { SessionRightColumn, type SessionRightColumnProps } from './SessionRightColumn';
 
 vi.mock('./HtmlFileView', () => ({ HtmlFilePanel: () => <div className="html-panel" /> }));
+vi.mock('./SessionSettingsDrawer', () => ({ SessionSettingsDrawer: () => <aside className="session-col settings-panel" /> }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function props(): SessionRightColumnProps {
+function props(mode: 'project' | 'html' | 'settings' = 'project'): SessionRightColumnProps {
   const handleProps = {};
   return {
     setDetailHost: () => {},
@@ -17,9 +18,9 @@ function props(): SessionRightColumnProps {
       file: { key: 'attachment:1', name: 'runloop.go', path: null, url: 'blob:x' } as never,
       crowds: false, expanded: false, onExpandedChange: () => {}, width: 480, resizing: false, handleProps, onClose: () => {},
     },
-    settings: { props: null, width: 400, resizing: false, handleProps, crowds: false },
+    settings: { props: mode === 'settings' ? ({ onClose: () => {} } as never) : null, width: 400, resizing: false, handleProps, crowds: false },
     project: {
-      open: true, projectId: 'p1', onDemand: false, onClose: () => {}, width: 480, resizing: false, handleProps,
+      open: mode === 'project', projectId: mode === 'project' ? 'p1' : null, onDemand: false, onClose: () => {}, width: 480, resizing: false, handleProps,
       canHostTask: true, setSlotHost: () => {}, label: 'Project', renderHead: () => null, renderItems: () => null, loading: false,
     },
   };
@@ -61,5 +62,34 @@ describe('SessionRightColumn', () => {
     const column = render();
     expect(column.querySelector('.session-project-task-host')).not.toBeNull();
     expect(column.classList.contains('is-task-host')).toBe(true);
+  });
+
+  it('strips the outer panel frame when Assistant or Help center stacks over project, html or settings', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    for (const [under, selector] of [
+      ['project', '.session-project-column'],
+      ['html', '.session-html-column'],
+      ['settings', '.session-col'],
+    ] as const) {
+      for (const over of ['guide', 'help'] as const) {
+        act(() => {
+          rightSlot.closeAll();
+          rightSlot.open({ id: under, backLabel: under, onEvict: () => {} }, 'replace');
+          root!.render(<SessionRightColumn {...props(under)} />);
+        });
+        const column = host.querySelector(selector)!;
+        expect(column.classList.contains('is-task-host')).toBe(false);
+
+        act(() => rightSlot.open({ id: over, onEvict: () => {} }, 'push'));
+        expect(host.querySelector(selector)!.classList.contains('is-task-host')).toBe(true);
+        expect(host.querySelector(selector)!.querySelector('.session-project-task-host')).not.toBeNull();
+
+        act(() => rightSlot.back());
+        expect(host.querySelector(selector)!.classList.contains('is-task-host')).toBe(false);
+      }
+    }
   });
 });

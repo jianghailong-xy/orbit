@@ -966,7 +966,7 @@ struct SectionSidebar: View {
                     // The selected row is drawn in the brand colour, its folder too.
                     selected: selection == .agent(agent.id),
                     offline: agents?.runnerIsOffline(agent.recommendedRunnerID) ?? false,
-                    running: model.runningWorkspaceIDs.contains(agent.id),
+                    running: model.workspaceIsRunning(agent.id),
                     diskHeld: model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
                     capacityHeld: model.capacityHeldByWorkspace[agent.id] ?? 0,

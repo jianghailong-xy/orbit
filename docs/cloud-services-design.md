@@ -1,6 +1,6 @@
 # Orbit Cloud deploys: preview URLs, then hosted services
 
-**Status:** **draft with owner rulings + P0 lab spike complete** (2026-12-23). Synthesizes independent plans from Claude Fable 5.2 and Gemini 4 Carbon against `1577e8c79d`, incorporating the owner's architectural decisions below and the measured P0 lab spike findings in [§8](#8-p0-lab-spike-report-2026-12-23). No production code changed yet.
+**Status:** **Phase 1 and Phase 2 live in production** (2026-12-27; owner rulings C1–C6 & O3 implemented and verified on `.3`/`hpc` and `orbit-prod`). Synthesizes independent plans from Claude Fable 5.2 and Gemini 4 Carbon against `1577e8c79d`, incorporating the owner's architectural decisions below and the measured P0 lab spike findings in [§8](#8-p0-lab-spike-report-2026-12-23).
 
 An agent developing a web app, API, webhook receiver, or bot in an Orbit Cloud sandbox can expose it on a live HTTPS URL for the owner (and optionally the public) without manual server setup. Phase 1 adds minimal, ephemeral **preview URLs** on existing Linux sandboxes. Phase 2 extends the same ingress and confinement plane to **persistent hosted services** that outlive sessions, recover from crashes and node reboots, hold write-only owner secrets, and stream redacted logs.
 
@@ -52,7 +52,7 @@ Phase 2 is not "a sandbox with infinite TTL". It separates lifecycle ownership (
 ### 2.1 Codebase and topology constraints
 
 - **Origin isolation is mandatory:** The web client stores `orbit_token` and `orbit_refresh` in `localStorage` ([src/web/src/api.ts](../src/web/src/api.ts)). Serving untrusted tenant HTML/JS on `orbitd.io` lets tenant JS steal the owner's full control-plane session. Using `*.orbitd.io` leaves tenant pages schemefully same-site with `orbitd.io` (allowing cookie tossing) and exceeds non-Enterprise Cloudflare Universal SSL for nested wildcards.
-- **Control plane vs. k3s topology:** `gateway` and `apiserver` run in Docker Compose on `10.66.0.4` (`orbit-prod`, behind Cloudflare), while sandbox Pods run on k3s CNI (`10.42.x.x`) on single-node `10.66.0.3` (`.3`, 8 CPU / 62 GiB) ([managed-runner-k3s-xfs-deployment.md](managed-runner-k3s-xfs-deployment.md)). NodePorts on `.3` bind only `10.66.0.3/32` (`nodeport-addresses`).
+- **Control plane vs. k3s topology:** `gateway` and `apiserver` run in Docker Compose on `10.66.0.4` (`orbit-prod`, behind Cloudflare), while sandbox Pods run on k3s CNI (`10.42.x.x`) on `10.66.0.3` (`.3`, node `workstation`, 8 CPU / 62 GiB) and `hpc` (`10.66.0.2`), the k3s server since 2026-12-23 ([topology](managed-runner-k3s-xfs-deployment.md#cluster-topology-since-2026-12-23)). NodePorts on `.3` bind only `10.66.0.3/32` (`nodeport-addresses`).
 - **Existing confinement boundaries:** `sandbox-egress` sets `ingress: []` ([network-policy.template.json](../deploy/managed-runner/sandbox/network-policy.template.json)), and `decidePodExecAdmission` refuses `pods/portforward` outright ([managed-runner-admission.ts](../src/apiserver/src/managed-runners/managed-runner-admission.ts)). The one established ingress precedent is `mount-direct`: a per-sandbox `mount-peer-<id>` NetworkPolicy on TCP 7420, owned by the run Pod and checked by the admission webhook ([sandbox-mount-direct.ts](../src/apiserver/src/managed-runners/sandbox-mount-direct.ts), [deploy/managed-runner/mount-direct/README.md](../deploy/managed-runner/mount-direct/README.md)).
 
 ### 2.2 Why the edge-proxy + `:7421` mTLS forwarder wins
@@ -77,7 +77,7 @@ flowchart LR
 
 - **DNS & TLS (C3):** Dedicated registrable domain (`PREVIEW_DOMAIN`, e.g. `orbitd.app`), Cloudflare orange-cloud proxied wildcard `*.PREVIEW_DOMAIN` with single-label hostnames (≤ 63 chars, no nested dots):
   - Phase 1: `https://p-<port>-<the sandbox's id as 32 hex digits>.<PREVIEW_DOMAIN>`. Not its public id: that is base62, and DNS and browsers fold case.
-  - Phase 2: `https://<serviceName>--<accountSlug>.<PREVIEW_DOMAIN>`.
+  - Phase 2: `https://p-<port>-<the service's id as 32 hex digits>.<PREVIEW_DOMAIN>` (implemented using the same `previewHost` format as Phase 1 so service hostnames remain single-label, case-insensitive, and collision-free without an account slug).
 - **Gateway (`gateway/nginx.conf` + `gateway/preview-listener/`):**
   - Mounted via optional include glob (like `gateway/several-apiservers/`) so self-hosted deployments without previews are unaffected.
   - Routes `/.orbit/*` directly to `apiserver:3000` (auth callback, interstitials, abuse report — never forwarded to tenant code).
@@ -166,7 +166,7 @@ Reuses the write-only `owner-requests` secret card ([docs/design/owner-request-s
   2. **Public OCI image (`image`):** Resolved to `@sha256` digest and unpacked via the existing static unpack path.
   *(Dockerfile builds wait for a kaniko-under-gVisor spike or the microVM track in [cloud-runner-microvm-evaluation.md](cloud-runner-microvm-evaluation.md).)*
 - **Deploy cutover (recreate first, C6):** On `service_deploy`, Orbit stops the current run Pod, waits for `VolumeAttachment` release, updates/rebuilds the PVC, starts the new run Pod, streams config + secrets via `ctl configure-service`, and waits for the HTTP/TCP health check. During the brief cutover window, the edge returns `503 Service Unavailable` with `Retry-After`.
-- **Supervision & crash recovery:** `orbit-sandbox-init` restarts the service process with exponential backoff (`1s → 60s`) and probes `127.0.0.1:<port>`. If the Pod dies (`OOMKilled` or `.3` node reboot), the apiserver reconciler recreates it automatically, tripping to `CRASH_LOOP` (and notifying the owner) after 5 Pod failures in 10 minutes.
+- **Supervision & crash recovery:** `orbit-sandbox-init` restarts the service process with exponential backoff (`1s → 60s`) and probes `127.0.0.1:<port>`. If the Pod dies (`OOMKilled` or `.3` node reboot), the apiserver reconciler recreates it automatically, tripping to `CRASH_LOOP` (and notifying the owner) after 5 Pod failures in 10 minutes. §9.6 says how both are retried.
 - **Logs:** `orbit-sandbox-init` writes redacted `stdout`/`stderr` to rotated ring files outside the chroot (64 MiB cap); `service_logs` reads them by offset/tail.
 - **Follow-ups (Phase 2.1, after single-PVC recreate is live):** Multi-PVC immutable revisions + instant rollback, separate `/data` PVC, zero-downtime blue-green cutover, and opt-in `scale_to_zero` with edge hold-and-wake.
 
@@ -212,7 +212,7 @@ Web ships first (matching S11); native clients follow.
 
 - **Session panel ([SessionSandboxesStrip.tsx](../src/web/src/components/SessionSandboxesStrip.tsx)):** Each exposed preview renders under its sandbox with **Open ↗** (one-click ticket grant), **Copy URL**, port, an **Only you** or **Public until …** chip, **Make public / Make private**, and **Remove**.
 - **Settings → Sandboxes ([SandboxesPage.tsx](../src/web/src/pages/settings/SandboxesPage.tsx)):** Active previews list across the account plus a per-account `previewsEnabled` switch (mirroring S19; agents may propose turning it off, never on).
-- **Settings → Services (Phase 2):** Per-account `servicesEnabled` switch, core-hour hero & daily/monthly charts (reusing `SandboxesPage.tsx` charts), and per-service drawer: URL, state (`Healthy`, `Deploying`, `Awaiting secrets`, `Crash loop`, `Stopped`), visibility toggle, **Start / Stop / Restart / Delete**, redacted live log tail, and write-only secret names with add/replace/remove.
+- **Settings → Services (Phase 2):** Per-account `servicesEnabled` switch, core-hour hero & daily/monthly charts (reusing `SandboxesPage.tsx` charts), and per-service drawer: URL, state (`Healthy`, `Unhealthy`, `Deploying`, `Awaiting secrets`, `Crash loop`, `Stopped`), visibility toggle, **Start / Stop / Restart / Delete**, redacted live log tail, and write-only secret names with add/replace/remove.
 - **Settings → Shared links:** Public previews and public services appear when queried with `?kind=SESSION,TASK,PROJECT,WIKI,PREVIEW,SERVICE` (opt-in query parameter to stay backward-compatible with older iOS builds), giving one audit page to turn off any public link.
 - **Admin → Sandboxes / Services ([AdminSandboxesPage.tsx](../src/web/src/pages/AdminSandboxesPage.tsx)):** Deployment switch for public previews, Phase 2 caps (`Largest service CPU`, `Max services per account`), active public routes table with one-click **Revoke**, and per-account service core-hours in `Admin → Users`.
 
@@ -376,3 +376,117 @@ All 13 production `sandboxProbeTargets` (`192.168.1.11:6443`, `:10250`, `:3300`,
 5. **Handle ~0.2–0.5 s `expose-<id>` apply lag transparently (P3 & P4):** Wait briefly or retry `ECONNREFUSED` in `orbit-preview-edge` (e.g. 50 ms backoff up to ~1 s on fresh routes) so the first request immediately after `sandbox_expose` does not race kube-router's 110–502 ms policy programming window.
 6. **Keepalive strategy for Cloudflare SSE/WS & P5/P7 live check (P3, P5, P7):** Keep `orbit-preview-edge`'s 30 s WebSocket control pings, consider optional edge-injected SSE keepalive comments (`: keepalive\n\n`) on silent `text/event-stream` responses so apps without keepalives survive Cloudflare's ~100 s idle read timeout, and verify un-pinged idle cutoff once `PREVIEW_DOMAIN` (O1) is provisioned.
 7. **Phase 2 `fromSandbox` promote path (S3):** Keep the **copier-Pod** path for cross-namespace `orbit-cloud-sandboxes` -> `orbit-cloud-services` promotion (because `spec.dataSource` cannot cross namespaces and `orbit-cloud-sandboxes` sits at 100/100 PVCs). Reserve fast native CSI PVC-to-PVC cloning (~5.8 s, `nouuid`-safe) for **same-namespace** revision clones inside `orbit-cloud-services` in Phase 2.1, tracking `rbdhardmaxclonedepth=8` (flatten or copy before depth 8) and stopping/syncing the source Pod first for clean filesystem consistency.
+
+---
+
+## 9. Phase 3 proposal: permanent apps made of several components
+
+**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), and step 2, safe deploys (§9.7). The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
+
+### 9.1 Design
+
+| Area | Decision |
+| --- | --- |
+| Shape | One Pod per App. One supervisor runs each component as its own process, with its own root filesystem, user, health check and log. Components meet on localhost; `/etc/hosts` names each one. No new NetworkPolicy or RBAC. An App is one trust boundary. |
+| Public access | At most one component has the URL. "Public until turned off" is an explicit flag; a null `publicUntil` keeps meaning not public. An admin revoke stops the owner publishing again. |
+| Data | C6 stands: one working volume. An App lists the folders it keeps, each a name and an absolute path (owner's decision of 2026-12-28, in place of a built-in `/data`). They sit beside the root filesystems, and a deploy never replaces them. Everything else is replaced. The previous release is kept. |
+| Deploy | Stop cleanly, clone the volume, start the new release, check health. On failure the previous release and the data return together from the clone. Going back later by hand changes code only. |
+| Backups | Leave the Ceph cluster. Postgres: a daily base backup and continuous WAL archive. Other files: hourly. |
+| Postgres | A preset with a pinned version. Orbit makes its password and gives `web` its `DATABASE_URL`. |
+| Recovery | Infrastructure failures retry with backoff and do not end in `FAILED`. The sweep reads component health, shows Unhealthy and alerts. Authorization stops calling the Kubernetes API on each request. |
+
+### 9.2 Defaults
+
+At most 5 minutes of Postgres changes and 1 hour of files lost with the disk; restore to a point in the last 7 days; backups kept 30 days after an App is deleted; a weekly automatic restore test; one previous version kept.
+
+### 9.3 Trial (2026-12-27)
+
+Run in a Linux sandbox (gVisor, 1 core, 4 GiB, Postgres 17.12), which starts commands through the same helper as a service. Scripts: [trial/](mocks/multi-component-apps/trial/).
+
+| Check | Result |
+| --- | --- |
+| `SIGKILL` of Postgres while four clients wrote, 15 times | 36,072 acknowledged commits, 0 missing; recovery 0.3–0.5 s; `pg_amcheck` clean, 0 bad checksums |
+| Whole sandbox killed (OOM, exit 137) while three clients wrote, 3 times, acknowledgements kept outside it | 37,588 acknowledged commits, 0 missing; recovery 1.6–1.7 s; `pg_amcheck` clean, 0 bad checksums |
+| Components as separate non-root users | Works with the current capabilities. `web` could not read the database's files or environment, signal it or become root; it reached `db:5433` |
+| Clean stop with a client connected | `SIGTERM`: still up after 22 s. `SIGINT`: 0.1 s |
+| Copy 1.3 GB of data, break the schema, swap back | Copy 16 s, swap and start 0.4 s, contents identical. Reflink is refused under gVisor |
+| Base backup, WAL archive, restore to a moment | 652 MB in 11 s online; a deleted row came back; 1.1 s, all on the local disk |
+
+What it changes:
+
+1. **Clone the volume, do not copy files.** A copy stops the App for a time that grows with its data. §8.2 item 7 measured a PVC clone at 1.3–5.8 s. Returning to a clone means the App changes `pvcName`, which the admission webhook must allow.
+2. **Each component has a stop signal.** The supervisor sends `SIGTERM` and kills after 20 s; Postgres needs `SIGINT`.
+3. **`/dev/shm` is 64 MB.** The Postgres preset must limit parallel query memory or use another `dynamic_shared_memory_type`.
+
+### 9.4 Still open
+
+- A power cut of the host with Postgres writing. The forced stops above kept the host's page cache.
+- Where backups go, and how a Pod that cannot reach private addresses sends them there.
+
+### 9.5 Order
+
+1. Recovery and alerts. 2. The folders an App keeps, the kept release, the clone and paired rollback. 3. Off-cluster backups and restore. 4. Components and the Postgres preset. 5. Permanent public access, search indexing and abuse handling. 6. More capacity, shorter deploys, custom domains.
+
+### 9.6 Recovery and alerts as built (step 1)
+
+| Case | What Orbit does |
+| --- | --- |
+| A release that was live loses its Pod, or cannot be started again | Retries after 5 s, doubling to 2 min, for as long as it takes. It never becomes `FAILED`. A Pod that is not ready within 5 min is replaced; a ready Pod is left alone, because its process may be recovering its data. |
+| A release that was never live | Fails when it is not healthy within 5 min, or after 5 lost Pods in 10 min. |
+| `CRASH_LOOP` (5 lost Pods in 10 min) | Tried again after 10 min, doubling to 6 h. Ten healthy minutes start the waits over. |
+| Health | Every 15 s the sweep runs `/.orbit/init ctl status` in the run Pod and stores the supervisor's health. A Pod that is not ready is unhealthy. A reading that fails changes nothing. |
+| Unhealthy and recovered | The owner is told once after 2 min unhealthy, and once when the app has then been healthy for 1 min, so an app that flaps is one spell. |
+| Stops | The owner is told of every stop except one they made or confirmed on a card. This includes an agent's stop without a card, a removed secret, a switch turned off and a disabled account. |
+| Requests | Authorized from PostgreSQL alone. The Pod's address is stored when the app becomes `RUNNING` and checked by every sweep. The row changes before a Pod is replaced, and the edge pins the run's own key, so an address another Pod got is refused. |
+
+Notices are phone pushes, sent at most once. While the Kubernetes API is unreachable health cannot be read, so nothing is told about it.
+
+### 9.7 Safe deploys as built (step 2)
+
+**The volume.** One PVC per App, laid out so that the folders of several components, with different users, can be added without moving data:
+
+| Directory | What it holds |
+| --- | --- |
+| `releases/<releaseId>/` | The root filesystem of a release: the one that runs and the one before it |
+| `rootfs/` | The root filesystem of a service made before this step. It stays where it is until a deploy replaces it |
+| `data/<name>/` | One folder the App keeps, bind-mounted at its path. The directory keeps the owner and mode it was filled with |
+| `orbit/` | The supervisor's own files and logs |
+
+**The folders an App keeps.**
+
+- The list goes with `service_create` and `service_deploy` as `folders: [{ name, path }]`, at most 16. A deploy without `folders` leaves the list as it is; `[]` empties it. With no folder listed, nothing is kept after a deploy, and the owner's card says so.
+- Refused: `/`, anything in `/proc`, `/sys`, `/dev`, `/run` or `/.orbit`, the image’s own `/etc`, `/usr`, `/bin` and `/lib`, `..`, a path inside another, a path or a name used twice, and a new name for a folder that is mounted now. The supervisor also refuses a path with a symbolic link anywhere in it.
+- A folder listed for the first time is filled once: from the running release if it has files there, otherwise from the new release.
+- A folder left out of a later deploy is no longer mounted. Its data stays, `folders` lists it with `mounted: false`, and listing the name again mounts the same data.
+
+**A deploy.**
+
+1. Ask the quota for a second PVC with a dry run. Without room the deploy is refused (`409 SERVICE_NO_ROOM`) and the App keeps running.
+2. Close the App to requests, stop it cleanly and wait until its Pod is gone.
+3. Clone the PVC (`spec.dataSource`) to `svc-<serviceId>-r<sequence>` and wait until it is bound. The clone holds the whole volume: every root filesystem and every folder.
+4. Fill folders listed for the first time, remove root filesystems older than the one that ran, unpack the new release beside it, and start. If both do not fit, the one that ran is removed too: the clone still has it, but the App then has no previous version to return to by hand.
+5. Healthy: the clone is deleted.
+6. Not healthy within 5 min, or lost: `pvcName` moves to the clone, the previous release starts from it, and the volume the failed release wrote to is deleted once the App is running. The App shows `lastDeployFailure`, and the owner is told once.
+
+Every step is recorded in PostgreSQL before it is acted on, so an apiserver that restarts part-way goes on from there. A deploy the owner stops part-way ends stopped, on the previous release and its data. The admission webhook accepts only `svc-<serviceId>` and that service's own clones.
+
+**Returning to the previous version by hand** (`service_rollback`, or the Apps page) changes the code only: the folders stay as they are now. It is a deploy of the previous release's files, so it is cloned first and can itself be returned from.
+
+**Clone depth.** Ceph-CSI allows a chain of 8. A deploy that works deletes its clone, so only a deploy that fails and returns makes the App's volume a clone of the volume before it, and Ceph-CSI flattens such a chain by itself: see the measurements.
+
+**What it costs.** The App is down from the stop until the new release is healthy. During a deploy it takes two of the namespace's PVCs and twice its disk against the quota.
+
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md): one VM with real k3s, Ceph-CSI and gVisor, the manifests of `deploy/managed-runner/services` with their webhooks, and an App with two folders of about 100 MB. The checksums cover every file's content, name, owner, mode and modification time, and were read from the node, outside the App. Repeat it with `scripts/managed-runner/lab/services.sh`.
+
+| Check | Result |
+| --- | --- |
+| A release that spoils both folders and then never answers its health check, with the apiserver killed while the clone was made and again while the release started | Healthy on the previous release; both checksums equal the ones from before the deploy; the owner told once. Down for 375 s, 300 s of it the wait for health |
+| A deploy that works | Down for 50–77 s. The clone took one sweep, 5 s |
+| Folders listed for the first time | Same checksums as the running release's own files |
+| A folder left out, then listed again | Same checksum throughout |
+| Return by hand | The previous version runs, a file the newer version wrote is still there. Down for 52 s |
+| Ten deploys in a row that fail and return | Data identical. The chain never passed 3. Down for 46–136 s each; the clone took 5–40 s |
+| The cluster's API server crashed while a clone was made (not planned) | The deploy went on by itself |
+| Delete | No PVC and no Ceph image left |
+
+Not measured: the same in the production services namespace, and a deploy from a sandbox on a real cluster.

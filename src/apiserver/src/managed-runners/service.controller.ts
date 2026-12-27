@@ -45,7 +45,7 @@ import type { ServiceSecretMetadata } from './service-secret-store';
  * The runner's door for Orbit Cloud hosted services (docs/cloud-services-design.md §5.2, milestone S4).
  *
  *   - `create` and `delete` ALWAYS require an owner confirmation card answered by a person;
- *   - `deploy`, `restart`, `stop`, and `start` require a card in Default and Accept Edits, and run directly
+ *   - `deploy`, `rollback`, `restart`, `stop`, and `start` require a card in Default and Accept Edits, and run directly
  *     in Auto and Bypass;
  *   - every write is refused in Plan and Don't Ask;
  *   - `list`, `get`, and `logs` are read-only;
@@ -115,6 +115,17 @@ export class RunnerServiceController {
     @Body() dto: ServiceDeployDto,
   ): Promise<ServiceView> {
     return this.control.deploy(this.serviceCaller(runner, session), id, dto);
+  }
+
+  @Post(':id/rollback')
+  @HttpCode(202)
+  rollback(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') session: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() dto: ServiceActionApprovalDto,
+  ): Promise<ServiceView> {
+    return this.control.rollback(this.serviceCaller(runner, session), id, dto?.approvalId);
   }
 
   @Post(':id/restart')
@@ -220,6 +231,11 @@ export class OwnerServiceController {
     return this.control.list(this.serviceCaller(user));
   }
 
+  @Get('usage')
+  usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string) {
+    return this.control.usage(this.serviceCaller(user), new Date(), tz || 'UTC');
+  }
+
   @Get(':id')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
     return this.control.get(this.serviceCaller(user), id);
@@ -245,6 +261,13 @@ export class OwnerServiceController {
     @Body() dto: ServiceDeployDto,
   ): Promise<ServiceView> {
     return this.control.deploy(this.serviceCaller(user), id, dto);
+  }
+
+  /** Changes the code only: the data stays as it is now. */
+  @Post(':id/rollback')
+  @HttpCode(202)
+  rollback(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
+    return this.control.rollback(this.serviceCaller(user), id);
   }
 
   @Post(':id/restart')

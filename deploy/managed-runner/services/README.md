@@ -12,7 +12,7 @@ The cluster operator applies these objects; the apiserver never creates or modif
 | `manager-rbac.json` | ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding `orbit-service-manager` | Dedicated service manager identity (no agent exec path; no `secrets` or `resourcequotas` access) |
 | `network-policy.template.json` | NetworkPolicy `sandbox-egress` | Byte-identical spec copy of `orbit-cloud-sandboxes/sandbox-egress` (`ingress: []`, public IPv4 egress only) |
 | `pod-admission-webhook.template.json` | ValidatingWebhookConfiguration `orbit-cloud-service-pods` | Admits only the exact service run, unpack and sandbox copier Pod shapes from `orbit-service-manager`; refuses secrets in Pod specs |
-| `exec-admission-webhook.template.json` | ValidatingWebhookConfiguration `orbit-cloud-service-exec` | Restricts `pods/exec` by `orbit-service-manager` to `/.orbit/init ctl configure-service` on active service run Pods and `/.orbit/init service-import` on the one-shot promotion copier; refuses `pods/attach`, `pods/portforward`, shells, and all other commands |
+| `exec-admission-webhook.template.json` | ValidatingWebhookConfiguration `orbit-cloud-service-exec` | Restricts `pods/exec` by `orbit-service-manager` to `/.orbit/init ctl configure-service`, `ctl service-logs` and `ctl status` on active service run Pods and `/.orbit/init import-release …` on the one-shot promotion copier; refuses `pods/attach`, `pods/portforward`, shells, and all other commands |
 | `policy-admission-webhook.template.json` | ValidatingWebhookConfiguration `orbit-cloud-service-network-policy` | Admits only `expose-<serviceId>` CREATE/DELETE backed by a live service route; refuses any touch of `sandbox-egress` |
 
 ## Security invariants
@@ -20,7 +20,7 @@ The cluster operator applies these objects; the apiserver never creates or modif
 - **No agent exec path.** The manager streams service configuration over stdin to
   `/.orbit/init ctl configure-service` after the run Pod proves egress confinement. Sandbox promotion
   streams a filesystem archive from the source namespace into the dedicated copier's
-  `/.orbit/init service-import` command. Admission checks the exact command, Pod and service state.
+  `/.orbit/init import-release` command. Admission checks the exact command, Pod and service state.
 - **Write-only secrets never touch Kubernetes manifests or volumes.** Service Pods carry only
   `ORBIT_SANDBOX_PROBE_TARGETS` in `spec.containers[].env` (no `envFrom`, no Kubernetes `Secret` volumes, no
   plaintext in Pod specs). `orbit-service-manager` has zero RBAC on `secrets`.

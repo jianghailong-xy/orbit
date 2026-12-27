@@ -50,6 +50,7 @@ internal class TaskRunCardActions(
     val accept: () -> Unit,
     /** Send back, and Accept on a report under review: the conversation's own confirmation card. */
     val openConfirmationCard: () -> Unit,
+    val evidenceDetails: () -> Unit,
     val readSession: suspend (String) -> JsonObject?,
 )
 
@@ -118,12 +119,7 @@ internal fun TaskRunCardList(
                         TaskRunCardState.RUNNING -> TaskDetailLogic.liveRun(task)?.let { now(it) }
                         TaskRunCardState.NEEDS_YOU -> Tinted(LocalOrbitColors.current.needsYou, "task-card-review") {
                             Text(cardWords.REVIEW_THE_EVIDENCE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            val evidence = data.evidence.lastOrNull()?.obj("evidence")
-                            evidence?.text("claim")?.trim()?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                            evidence?.objects("checks").orEmpty().forEach { check ->
-                                val failed = (check["succeeded"] as? JsonPrimitive)?.booleanOrNull == false
-                                CheckLine(if (failed) "✕" else "✓", if (failed) false else true, AnnotatedString(TaskDetailLogic.evidenceCheckText(check, l10n)))
-                            }
+                            data.evidence.lastOrNull()?.let { TaskEvidenceBody(it, actions.evidenceDetails) }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(onClick = actions.accept, enabled = enabled) { Text(cardWords.ACCEPT) }
                                 OutlinedButton(onClick = actions.openConfirmationCard) { Text(cardWords.SEND_BACK) }

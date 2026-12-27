@@ -11004,6 +11004,11 @@ model DingTalkApp {
   /// The organization they were bound in (senderCorpId).
   ownerCorpId     String?   @map("owner_corp_id")
   ownerName       String?   @map("owner_name")
+  /// Their direct chat with the bot, where alerts arrive (migration 2453); null until a message of theirs named it.
+  ownerConversationId String? @map("owner_conversation_id")
+  /// The account's switches (migration 2453): alerts to the owner in DingTalk, and with them Allow once / Deny on a card.
+  alertsInDingTalk    Boolean @default(false) @map("alerts_in_dingtalk")
+  approvalsInDingTalk Boolean @default(false) @map("approvals_in_dingtalk")
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
@@ -11066,7 +11071,7 @@ model DingTalkMessage {
   app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_message_app_id_fkey")
   conversationId String      @map("conversation_id")
   sessionId      String      @map("session_id") @db.Uuid
-  /// The processQueryKey the send answered; null while there is none, and for good when no answer came.
+  /// The processQueryKey the send answered, or a card's carrierId; null while there is none, and for good when no answer came.
   messageKey     String?     @map("message_key")
   /// When the send was answered, or given up on without an answer; null while it is under way.
   postedAt       DateTime?   @map("posted_at") @db.Timestamptz(3)
@@ -11077,22 +11082,36 @@ model DingTalkMessage {
   @@map("dingtalk_message")
 }
 
-/// A session's reply on its way to DingTalk (docs/design/dingtalk-bot.md §6, migration 2440): one row per finished turn of a
-/// session with a dingtalk_thread. turn-complete writes it after its own transaction committed
-/// (dingtalk/dingtalk-outbox-register.ts); a worker on any replica sends it (dingtalk/dingtalk-outbox.ts). `status` is
-/// PENDING | FAILED | SENDING | SENT | UNKNOWN | GAVE_UP (a CHECK); `dingtalk_outbox_due_idx` is partial and cannot be
+/// A message on its way to the owner in DingTalk (docs/design/dingtalk-bot.md §6, migrations 2440 and 2453): a session's
+/// reply, one per finished turn of a session with a dingtalk_thread, which turn-complete writes after its own transaction
+/// committed (dingtalk/dingtalk-outbox-register.ts); an alert (dingtalk/dingtalk-alerts.ts), which has a `title` and a `url`
+/// and may be about no session; or an approval's card (the same), whose `id` is the card's outTrackId, which a click on any
+/// copy of it carries. `dingtalk_outbox_kind_chk` holds the three apart. A worker on any replica sends it, and draws a card once
+/// more when its approval is settled (dingtalk/dingtalk-outbox.ts). `status` is the send's: PENDING | FAILED | SENDING | SENT
+/// | UNKNOWN | GAVE_UP (a CHECK). `dingtalk_outbox_due_idx` and `dingtalk_outbox_open_card_idx` are partial and cannot be
 /// spelled here. Settled rows go after 7 days.
 model DingTalkOutbox {
   id             String      @id @default(uuid(7)) @db.Uuid
   appId          String      @map("app_id") @db.Uuid
   app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_outbox_app_id_fkey")
-  sessionId      String      @map("session_id") @db.Uuid
-  turnId         String      @unique(map: "dingtalk_outbox_turn_id_key") @map("turn_id") @db.Uuid
-  conversationId String      @map("conversation_id")
+  sessionId      String?     @map("session_id") @db.Uuid
+  turnId         String?     @unique(map: "dingtalk_outbox_turn_id_key") @map("turn_id") @db.Uuid
+  /// Null for an alert whose owner's chat is not known yet.
+  conversationId String?     @map("conversation_id")
   staffId        String      @map("staff_id")
-  /// The turn's last assistant text.
+  /// What an alert is about, so that it is sent once when two apiservers announce it; dropped again after two minutes.
+  alertKey       String?     @map("alert_key")
+  /// An alert's heading, and the address it opens in Orbit. A reply's are its session's, read when it is sent.
+  title          String?
+  url            String?
+  /// The approval a card is for. What the card shows is read from it each time, and `text` is empty.
+  approvalId     String?     @map("approval_id") @db.Uuid
+  /// When a card was drawn as settled, or that was given up on.
+  closedAt       DateTime?   @map("closed_at") @db.Timestamptz(3)
+  /// The turn's last assistant text, or what the alert says.
   text           String
   status         String      @default("PENDING")
+  /// Tries of the send, and once a card is out, of drawing it as settled.
   attempts       Int         @default(0)
   /// When it is next due: now, a claim's lease, or the backoff after a refusal.
   dueAt          DateTime    @default(now()) @map("due_at") @db.Timestamptz(3)
@@ -11102,6 +11121,8 @@ model DingTalkOutbox {
   updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([sessionId, createdAt], map: "dingtalk_outbox_session_id_created_at_idx")
+  @@unique([appId, alertKey], map: "dingtalk_outbox_app_id_alert_key_key")
+  @@unique([appId, approvalId], map: "dingtalk_outbox_app_id_approval_id_key")
   @@index([appId, updatedAt], map: "dingtalk_outbox_app_id_updated_at_idx")
   @@map("dingtalk_outbox")
 }
@@ -12605,6 +12626,20 @@ model SandboxDeploymentSetting {
   @@map("sandbox_deployment_setting")
 }
 
+/// Admin → Services caps (docs/cloud-services-design.md §6; migration 2447).
+model ServiceDeploymentSetting {
+  id                    Int      @id @default(1) @db.SmallInt
+  /// The most CPU one hosted service may ask for, in millicores; null: no limit.
+  largestCpuMillis      Int?     @map("largest_cpu_millis")
+  /// Maximum active hosted services per account; null: no limit.
+  maxServicesPerAccount Int?     @map("max_services_per_account")
+  updatedAt             DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// The administrator who set it. An id rather than a relation, so deleting them writes nothing here.
+  updatedById           String?  @map("updated_by_id") @db.Uuid
+
+  @@map("service_deployment_setting")
+}
+
 /// How a sandbox's worktree mount was asked for (docs/sandbox-worktree-mount-plan.md §6.2.3); fixed for its life.
 enum ManagedSandboxMountMode {
   READ_WRITE
@@ -12776,6 +12811,14 @@ enum ManagedServiceState {
   @@map("managed_service_state")
 }
 
+/// Whether a hosted service answers its health check (migration 2448).
+enum ManagedServiceHealth {
+  HEALTHY
+  UNHEALTHY
+
+  @@map("managed_service_health")
+}
+
 /// How a hosted service release's filesystem is populated (docs/cloud-services-design.md §4.2; migration 2445).
 enum ManagedServiceSourceKind {
   SANDBOX
@@ -12827,6 +12870,8 @@ model ManagedService {
   pvcName              String                     @map("pvc_name")
   podName              String?                    @map("pod_name")
   podUid               String?                    @map("pod_uid")
+  /// The run Pod's address, written when the service becomes RUNNING: requests are authorized from it (migration 2448).
+  podIp                String?                    @map("pod_ip")
   sourceKind           ManagedServiceSourceKind   @map("source_kind")
   sourceSandboxId      String?                    @map("source_sandbox_id") @db.Uuid
   imageRef             String?                    @map("image_ref")
@@ -12845,9 +12890,37 @@ model ManagedService {
   reservedDiskGiB      Int                        @default(0) @map("reserved_disk_gib")
   reservedPods         Int                        @default(0) @map("reserved_pods")
   reservedAttachments  Int                        @default(0) @map("reserved_attachments")
+  /// The release that was last healthy; its root filesystem is on the volume.
   currentReleaseId     String?                    @map("current_release_id") @db.Uuid
+  /// The release that runs or is being started. Not the current one only while a deploy is under way (migration 2452).
+  targetReleaseId      String?                    @map("target_release_id") @db.Uuid
+  /// The release before the current one, while its root filesystem is still on the volume.
+  previousReleaseId    String?                    @map("previous_release_id") @db.Uuid
+  /// The folders a deploy keeps: [{ name, path }], as the target release has them.
+  folders              Json                       @default("[]")
+  /// The clone of the volume a deploy under way returns to, and when it was complete.
+  snapshotPvcName      String?                    @map("snapshot_pvc_name")
+  snapshotReadyAt      DateTime?                  @map("snapshot_ready_at") @db.Timestamptz(3)
+  /// Volumes no longer used, until each is deleted.
+  retiredPvcNames      String[]                   @default([]) @map("retired_pvc_names")
+  /// The failed release Orbit returned from, until the owner is told.
+  returnedFromReleaseId String?                   @map("returned_from_release_id") @db.Uuid
   runStartedAt         DateTime?                  @map("run_started_at") @db.Timestamptz(3)
   lastHealthyAt        DateTime?                  @map("last_healthy_at") @db.Timestamptz(3)
+  /// What the supervisor last reported, or UNHEALTHY while a release that was live is being brought back.
+  health               ManagedServiceHealth?
+  healthDetail         String?                    @map("health_detail")
+  healthCheckedAt      DateTime?                  @map("health_checked_at") @db.Timestamptz(3)
+  /// Start of the current unhealthy spell; it ends once the app has stayed healthy for a minute.
+  unhealthySince       DateTime?                  @map("unhealthy_since") @db.Timestamptz(3)
+  /// When the owner was told of the spell. Cleared when they are told it is over.
+  unhealthyNoticeAt    DateTime?                  @map("unhealthy_notice_at") @db.Timestamptz(3)
+  /// When the owner was told of this stop, or asked for it.
+  stopNoticeAt         DateTime?                  @map("stop_notice_at") @db.Timestamptz(3)
+  nextRetryAt          DateTime?                  @map("next_retry_at") @db.Timestamptz(3)
+  retryAttempt         Int                        @default(0) @map("retry_attempt")
+  /// Crash loops since the app last ran for ten healthy minutes; each doubles the wait before the next try.
+  crashLoops           Int                        @default(0) @map("crash_loops")
   podFailureTimes      DateTime[]                 @default([]) @map("pod_failure_times") @db.Timestamptz(3)
   crashCount           Int                        @default(0) @map("crash_count")
   crashWindowStartedAt DateTime?                  @map("crash_window_started_at") @db.Timestamptz(3)
@@ -12885,6 +12958,11 @@ model ManagedServiceRelease {
   command            String
   port               Int
   healthPath         String?                    @map("health_path")
+  folders            Json                       @default("[]")
+  /// Its root filesystem, relative to the volume. A return to the previous version uses that release's.
+  rootDir            String                     @default("rootfs") @map("root_dir")
+  /// The release whose code this one runs, when it is a return to it.
+  codeFromId         String?                    @map("code_from_id") @db.Uuid
   failure            String?
   createdBySessionId String?                    @map("created_by_session_id") @db.Uuid
   createdBySession   Session?                   @relation("ManagedServiceReleaseCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)

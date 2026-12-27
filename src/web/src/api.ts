@@ -35,9 +35,11 @@ import type {
   AccountSandboxPage,
   AccountSandboxView,
   AdminPublicPreviewView,
+  AdminPublicServiceRouteView,
   BackgroundJobStopResponse,
   SandboxEventView,
   SandboxPreviewView,
+  SandboxKind,
   SandboxUsageView,
   SandboxView,
   BackgroundJobTailResponse,
@@ -593,23 +595,176 @@ export const revokeAdminPreview = (id: string): Promise<{ id: string; revoked: t
     body: '{}',
   });
 
+export type ServiceState =
+  | 'AWAITING_SECRETS'
+  | 'PROVISIONING'
+  | 'DEPLOYING'
+  | 'RUNNING'
+  | 'STOPPING'
+  | 'STOPPED'
+  | 'CRASH_LOOP'
+  | 'QUEUED'
+  | 'FAILED'
+  | 'DELETED';
+
+export interface ServiceSecretStatus {
+  name: string;
+  set: boolean;
+}
+
+export interface ServiceSecretMetadata {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceView {
+  id: string;
+  name: string;
+  purpose: string | null;
+  state: ServiceState;
+  url: string | null;
+  port: number;
+  visibility: 'owner' | 'public';
+  publicUntil: string | null;
+  pendingPublicApproval: boolean;
+  sourceKind: 'SANDBOX' | 'IMAGE';
+  sourceSandboxId: string | null;
+  imageRef: string | null;
+  imageDigest: string | null;
+  command: string;
+  healthPath: string | null;
+  cpuMillis: number;
+  memoryMiB: number;
+  diskGiB: number;
+  requiredSecrets: string[];
+  secrets: ServiceSecretStatus[];
+  currentReleaseId: string | null;
+  /** What a deploy keeps. One not mounted was left out of a later deploy: its data stays on the disk. */
+  folders: { name: string; path: string; mounted: boolean }[];
+  /** The version a person can return to: its code, over the data as it is now. */
+  previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null } | null;
+  /** Set when the last deploy failed and the app went back to the release before it. */
+  lastDeployFailure: { sequence: number; failure: string | null; at: string | null } | null;
+  crashCount: number;
+  /** Whether the app answers its health check; null while it is not meant to be up. */
+  health: 'HEALTHY' | 'UNHEALTHY' | null;
+  healthDetail: string | null;
+  unhealthySince: string | null;
+  /** When Orbit next tries by itself to start an app that keeps failing. */
+  nextRetryAt: string | null;
+  stopReason: string | null;
+  failure: string | null;
+  createdBySessionId: string | null;
+  runStartedAt: string | null;
+  lastHealthyAt: string | null;
+  stoppedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceLogsResult {
+  startOffset: number;
+  nextOffset: number;
+  oldestOffset: number;
+  endOffset: number;
+  truncated: boolean;
+  hasMore: boolean;
+  data: string;
+}
+
+export const listServices = (): Promise<ServiceView[]> => api<ServiceView[]>('/services');
+
+export const getService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}`);
+
+export const getServiceLogs = (
+  id: string,
+  params?: { offset?: number; tail?: number; tailBytes?: number; limit?: number },
+): Promise<ServiceLogsResult> => {
+  const query = new URLSearchParams();
+  if (params?.offset !== undefined) query.set('offset', String(params.offset));
+  if (params?.tail !== undefined) query.set('tail', String(params.tail));
+  if (params?.tailBytes !== undefined) query.set('tailBytes', String(params.tailBytes));
+  if (params?.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  return api<ServiceLogsResult>(`/services/${encodeURIComponent(id)}/logs${qs ? `?${qs}` : ''}`);
+};
+
+export const startService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/start`, { method: 'POST', body: '{}' });
+
+export const stopService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' });
+
+export const restartService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/restart`, { method: 'POST', body: '{}' });
+
+export const rollbackService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/rollback`, { method: 'POST', body: '{}' });
+
+export const deleteService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+export const setServiceVisibility = (
+  id: string,
+  visibility: 'owner' | 'public',
+  publicMinutes?: number,
+): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/visibility`, {
+    method: 'POST',
+    body: publicMinutes === undefined ? { visibility } : { visibility, publicMinutes },
+  });
+
+export const listServiceSecrets = (id: string): Promise<ServiceSecretMetadata[]> =>
+  api<ServiceSecretMetadata[]>(`/services/${encodeURIComponent(id)}/secrets`);
+
+export const putServiceSecret = (id: string, name: string, value: string): Promise<ServiceSecretMetadata> =>
+  api<ServiceSecretMetadata>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, {
+    method: 'PUT',
+    body: { value },
+  });
+
+export const deleteServiceSecret = (id: string, name: string): Promise<{ deleted: boolean }> =>
+  api<{ deleted: boolean }>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+  });
+
+export const serviceUsage = (): Promise<SandboxUsageView> =>
+  api<SandboxUsageView>(`/services/usage?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
+
+export const listAdminServiceRoutes = (): Promise<{ routes: AdminPublicServiceRouteView[] }> =>
+  api<{ routes: AdminPublicServiceRouteView[] }>('/admin/services/routes');
+
+export const revokeAdminServiceRoute = (id: string): Promise<{ id: string; revoked: true }> =>
+  api<{ id: string; revoked: true }>(`/admin/services/routes/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    body: '{}',
+  });
+
 /** Every sandbox the account has had, newest first, a deleted one included (Settings → Sandboxes, §9). */
 export const listAccountSandboxes = (): Promise<AccountSandboxView[]> => api<AccountSandboxView[]>('/sandboxes/account');
 
 /** One page of the account's sandboxes (or `?scope=active` / `?month=YYYY-MM`), with total count and per-row core-hours (§9). */
-export const listAccountSandboxesPage = (params?: {
+export const listAccountSandboxesPage = async (params?: {
   cursor?: string | null;
   limit?: number;
   scope?: 'all' | 'active';
   month?: string;
+  kind?: SandboxKind;
 }): Promise<AccountSandboxPage> => {
   const query = new URLSearchParams();
   if (params?.cursor) query.set('cursor', params.cursor);
   if (params?.limit !== undefined) query.set('limit', String(params.limit));
   if (params?.scope) query.set('scope', params.scope);
   if (params?.month) query.set('month', params.month);
+  if (params?.kind) query.set('kind', params.kind);
   const qs = query.toString();
-  return api<AccountSandboxPage>(`/sandboxes/account/page${qs ? `?${qs}` : ''}`);
+  const page = await api<AccountSandboxPage>(`/sandboxes/account/page${qs ? `?${qs}` : ''}`);
+  // An older apiserver ignores `kind` and answers every type: never those rows, or their count, as one type's.
+  if (params?.kind && page.kind !== params.kind) throw new Error('This server cannot list one type of sandbox.');
+  return page;
 };
 
 /** One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (§9). */
@@ -1564,11 +1719,11 @@ export const armAutoRetry = (sessionId: string, retryAt: Date) =>
 // SessionDetail.shareToken.
 
 export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI';
-export type ShareLinkKind = ShareRootKind | 'PREVIEW';
+export type ShareLinkKind = ShareRootKind | 'PREVIEW' | 'SERVICE';
 /** Every kind of root this client draws — what it asks Settings → Shared links for by name. */
 export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI'];
-/** Every kind Settings → Shared links queries, including public sandbox previews. */
-export const SHARE_LIST_KINDS: readonly ShareLinkKind[] = [...SHARE_ROOT_KINDS, 'PREVIEW'];
+/** Every kind Settings → Shared links queries, including public sandbox previews and hosted services. */
+export const SHARE_LIST_KINDS: readonly ShareLinkKind[] = [...SHARE_ROOT_KINDS, 'PREVIEW', 'SERVICE'];
 /** The layers a link can turn on or off; which of them a link has depends on its root. Overview is
  *  not one of them: it is always included. */
 export type ShareLayer = 'taskPages' | 'commentsAndFiles' | 'conversations' | 'toolOutput' | 'footnotes';

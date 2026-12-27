@@ -473,6 +473,23 @@ test('the sidebar says when each project was started, and null for one nobody ha
   assert.deepEqual(rows.map((row) => row.startedAt), [startedAt, null]);
 });
 
+// A landing is no session, so a workspace row runs with one off this field.
+test('the sidebar names the workspace each project\'s coordinator runs in, and null with no coordinator', async () => {
+  const service = serviceWith({
+    project: {
+      findMany: async (args: any) => {
+        assert.equal(args.select.coordinatorSession.select.workspaceId, true, 'the rail selects the workspace');
+        return [{ id: 'led', coordinatorSession: { workspaceId: 'w1', runningSubagents: [], _count: { approvals: 0 } } }, { id: 'bare', coordinatorSession: null }];
+      },
+    },
+    projectCodebase: { findMany: async () => [] },
+    $queryRaw: async () => [],
+  });
+
+  const rows = await service.listSidebar(OWNER_ID);
+  assert.deepEqual(rows.map((row) => row.coordinatorWorkspaceId), ['w1', null]);
+});
+
 // The sidebar's working dot and its order both read this, so it has to be the session list's own
 // spinner: a project whose coordinator the list shows spinning must not read idle, nor the reverse.
 test('the index says whether each coordinator is working, exactly when the session list spins', async () => {

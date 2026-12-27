@@ -341,7 +341,7 @@ public enum TaskRunHandoff {
     /// carries the flags but no session, gets the same entry without one rather than a guess.
     public static func entry(for task: TaskItem, l10n: OrbitL10n = OrbitL10n(.en)) -> Entry {
         let words = Words(l10n)
-        let busy = (task.sessions ?? []).first { $0.status == .running || $0.status == .pending }
+        let busy = TaskDetailLogic.liveRun(task)
         if task.running == true || task.queued == true || busy != nil {
             return Entry(kind: .openRun, label: words.openTheRun, hint: words.openRunEntryHint,
                          sessionID: busy?.id)

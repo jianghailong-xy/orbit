@@ -59,6 +59,7 @@ const WINDOWS_EXEC_REFUSED: PodAdmissionDecision = { allowed: false, code: 'WIND
 import { managedRunnerUnavailableReason } from './managed-runner-status';
 import { decideMountPeerPolicyAdmission, sandboxOfMountPeerPolicy, type PolicyAdmissionRequest } from './sandbox-mount-direct';
 import { accountPreviewsEnabled, sandboxOfExposePolicy } from './sandbox-preview';
+import { serviceVolume } from './service-folders';
 
 /** A server running managed runners on Docker has no Kubernetes admission webhook to answer. */
 export const MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE = 'MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE';
@@ -333,7 +334,7 @@ export async function reviewPolicyAdmission(
 
 /** Pod admission in `orbit-cloud-services`, backed by the `ManagedService` row in PostgreSQL. */
 export async function reviewServicePodAdmission(
-  prisma: Pick<PrismaService, 'managedService'>,
+  prisma: Pick<PrismaService, 'managedService' | 'managedServiceRelease'>,
   profile: ManagedRunnerProfile,
   gate: Pick<ManagedRunnerServicesGate, 'enabled'>,
   request: PodAdmissionRequest,
@@ -352,6 +353,9 @@ export async function reviewServicePodAdmission(
         imageRef: true,
         imageDigest: true,
         pvcName: true,
+        folders: true,
+        targetReleaseId: true,
+        currentReleaseId: true,
         reservedCpu: true,
         reservedMemoryMiB: true,
         reservedEphemeralMiB: true,
@@ -359,7 +363,7 @@ export async function reviewServicePodAdmission(
       },
     })
     : null;
-  return decideServicePodAdmission(request, row, {
+  return decideServicePodAdmission(request, row && { ...row, ...await serviceVolume(prisma, row) }, {
     sandbox: profile.sandbox,
     services: profile.services,
     deploymentId: sandboxDeploymentId(profile),
@@ -369,7 +373,7 @@ export async function reviewServicePodAdmission(
 
 /** `pods/exec` admission for service configuration and sandbox promotion. */
 export async function reviewServiceExecAdmission(
-  prisma: Pick<PrismaService, 'managedService'>,
+  prisma: Pick<PrismaService, 'managedService' | 'managedServiceRelease'>,
   profile: ManagedRunnerProfile,
   gate: Pick<ManagedRunnerServicesGate, 'enabled'>,
   request: PodAdmissionRequest,
@@ -381,10 +385,14 @@ export async function reviewServiceExecAdmission(
   const row = named && named.kind !== 'unpack'
     ? await prisma.managedService.findUnique({
       where: { id: named.id },
-      select: { deploymentId: true, state: true, podName: true, sourceKind: true },
+      select: {
+        id: true, deploymentId: true, state: true, podName: true, sourceKind: true,
+        pvcName: true, folders: true, targetReleaseId: true, currentReleaseId: true,
+      },
     })
     : null;
-  return decideServiceExecAdmission(request, row, {
+  const volume = row && named?.kind === 'copy' ? await serviceVolume(prisma, row) : undefined;
+  return decideServiceExecAdmission(request, row && { ...row, volume }, {
     services: profile.services,
     deploymentId,
     enabled: gate.enabled,

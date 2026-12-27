@@ -540,7 +540,8 @@ const HARNESS_RENEW_MS = WIKI_JOB.renewSeconds * 1000;
 
 /**
  * What the runner this spec plays announces as it settles an operation, as the `wiki_repo_op` channel's NOTIFY does:
- * a worker made with `wake` hears it, and its wait for an operation ends at once instead of at the next 2-second poll.
+ * a worker hears it, as the deployment's does, and its wait for an operation ends at once instead of at the next 2-second
+ * poll — which, across this file's cases, was minutes of its time limit spent idle. `wake: false` leaves a worker the poll.
  */
 const settledListeners = new Set<(opId: string) => void>();
 const REPO_WAKE: WikiRepoOpWake = {
@@ -577,7 +578,7 @@ function worker(h: Harness, over: { triageChallengesMax?: number; stalenessSweep
     repoWaitMs: over.repoWaitMs ?? 5_000,
     triageChallengesMax: over.triageChallengesMax,
     stalenessSweepMax: over.stalenessSweepMax,
-    ...(over.wake === true ? { repoWake: REPO_WAKE } : {}),
+    ...(over.wake === false ? {} : { repoWake: REPO_WAKE }),
   };
   const maintain = wikiMaintainJobRunner(deps);
   const runners: Record<string, WikiJobRunner> = {
@@ -789,13 +790,17 @@ async function readItems(h: Harness, spaceId: string, input: Record<string, unkn
   return items;
 }
 
-/** Run the workers and the runner until `done`, or fail the case: a job left queued here is the next case's flake. */
+/**
+ * Run the workers and the runner until `done`, or fail the case: a job left queued here is the next case's flake. `rounds`
+ * only ends a hang. At 400 it also ended jobs a slow machine was still working through: a page of 250 anchor checks, 24
+ * adopted ops, a full cap of challenges (2026-12-24).
+ */
 async function pass(
   h: Harness,
   which: { queue: WikiModelRequestQueue; executor: WikiJobExecutor },
   done: () => Promise<boolean>,
   over: RunnerPlay = {},
-  rounds = 400,
+  rounds = 1_600,
 ): Promise<void> {
   for (let i = 0; i < rounds; i += 1) {
     await which.executor.runOnce();

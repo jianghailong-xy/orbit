@@ -97,6 +97,8 @@ class WorktreeBarLogicTest {
         assertEquals("trunk", L.defaultTarget(listOf("trunk", "release"), null))
         assertNull(L.defaultTarget(emptyList(), "main"))
         assertTrue(L.resolvable("conflict")); assertFalse(L.resolvable("error")); assertFalse(L.resolvable(null))
+        assertEquals("develop", L.typedTarget(" develop ", listOf("main")))
+        listOf("", "main", "bad name", "a..b", "-x", "x.lock", "a/", "orbit/other").forEach { assertNull(it, L.typedTarget(it, listOf("main"))) }
         assertEquals("release/1.2", L.conflictTarget("release/1.2", listOf("main", "release/1.2"), null))
         assertEquals("master", L.conflictTarget(null, listOf("master", "dev"), null))
         assertEquals("main", L.conflictTarget(null, emptyList(), null))

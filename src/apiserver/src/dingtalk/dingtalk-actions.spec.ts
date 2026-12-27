@@ -12,7 +12,7 @@ import { DINGTALK_ACTIONS, DINGTALK_ALLOWED_ACTIONS, DINGTALK_INFRASTRUCTURE } f
 //       nothing the module does not call;
 //   (3) DINGTALK_ACTIONS against the code: each handler exists, makes exactly the listed calls, and every listed method
 //       is some action's;
-//   (4) DINGTALK_ACTIONS against dingtalk-direct.pg.spec.ts: a cross-account case for every action, and for nothing else.
+//   (4) DINGTALK_ACTIONS against the module's pg specs: a cross-account case for every action, and for nothing else.
 
 const DIR = path.resolve(__dirname, '../../src/dingtalk');
 const SERVICES: Record<string, { prototype: object }> = { SessionsService };
@@ -65,7 +65,7 @@ test('(3) every action has its handler, which makes exactly the calls it lists',
 });
 
 test('(4) every action has its cross-account case, and no case is for an action that is not listed', () => {
-  const spec = readFileSync(path.join(DIR, 'dingtalk-direct.pg.spec.ts'), 'utf8');
+  const spec = ['dingtalk-direct.pg.spec.ts', 'dingtalk-alerts.pg.spec.ts'].map((file) => readFileSync(path.join(DIR, file), 'utf8')).join('\n');
   const cases = [...spec.matchAll(/\[isolation:([\w-]+)\]/g)].map((m) => m[1]);
   assert.deepEqual(unique(cases), DINGTALK_ACTIONS.map((a) => a.key).sort());
 });

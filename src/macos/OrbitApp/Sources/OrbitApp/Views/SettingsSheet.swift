@@ -1,7 +1,6 @@
 #if os(iOS)
 import SwiftUI
 import UIKit
-import PhotosUI
 import UniformTypeIdentifiers
 import OrbitKit
 
@@ -758,7 +757,6 @@ private struct ProfileEditSheet: View {
     /// The chosen photo, decoded once for the card to show until Save.
     @State private var chosenImage: PlatformImage?
     @State private var showingLibrary = false
-    @State private var libraryPick: PhotosPickerItem?
     @State private var choosingFile = false
     /// The camera, or a new photo on its way through the crop screen.
     @State private var photoFlow: PhotoFlow?
@@ -800,12 +798,9 @@ private struct ProfileEditSheet: View {
                 .disabled(saving)
                 .accessibilityLabel(l10n.t(OrbitL10n.Settings.choosePhoto))
                 .padding(.top, 28)
-                .photosPicker(isPresented: $showingLibrary, selection: $libraryPick, matching: .images)
-                .onChange(of: libraryPick) { _, item in
-                    guard let item else { return }
-                    libraryPick = nil
+                .orbitPhotoPicker(isPresented: $showingLibrary) { items in
                     Task {
-                        guard let data = try? await item.loadTransferable(type: Data.self),
+                        guard let data = try? await items.first?.data(),
                               let image = UIImage(data: data) else { return }
                         photoFlow = .crop(image)
                     }

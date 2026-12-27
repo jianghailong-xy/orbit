@@ -46,6 +46,7 @@ describe('sandbox-account-page', () => {
       limit: DEFAULT_ACCOUNT_PAGE_LIMIT,
       scope: 'all',
       month: null,
+      kind: null,
     });
     assert.equal(parseAccountSandboxPageQuery({ limit: '500' }).limit, MAX_ACCOUNT_PAGE_LIMIT);
     assert.equal(parseAccountSandboxPageQuery({ limit: '20', scope: 'active' }).scope, 'active');
@@ -53,6 +54,11 @@ describe('sandbox-account-page', () => {
     const dec = parseAccountSandboxPageQuery({ month: '2026-12' }).month!;
     assert.equal(dec.start.toISOString(), '2026-12-01T00:00:00.000Z');
     assert.equal(dec.end.toISOString(), '2027-01-01T00:00:00.000Z');
+
+    assert.equal(parseAccountSandboxPageQuery({ kind: '' }).kind, null, 'an empty one is every type');
+    for (const kind of ['LINUX', 'ANDROID', 'WINDOWS', 'MACOS']) assert.equal(parseAccountSandboxPageQuery({ kind }).kind, kind);
+    for (const kind of ['macos', 'PLAN9', 'toString']) assert.throws(() => parseAccountSandboxPageQuery({ kind }), BadRequestException, kind);
+    assert.throws(() => parseAccountSandboxPageQuery({ kind: ['LINUX', 'MACOS'] as unknown as string }), BadRequestException, 'two of them');
 
     assert.throws(() => parseAccountSandboxPageQuery({ limit: '0' }), BadRequestException);
     assert.throws(() => parseAccountSandboxPageQuery({ limit: '-5' }), BadRequestException);
@@ -62,7 +68,7 @@ describe('sandbox-account-page', () => {
     assert.throws(() => parseAccountSandboxPageQuery({ month: '2026-1' }), BadRequestException);
   });
 
-  it('pages across all four state groups in exact order with createdAt DESC, id DESC tie-breaking', async () => {
+  it('pages active sandboxes first, then every ended one by date, in exact order with createdAt DESC, id DESC tie-breaking', async () => {
     type Row = { id: string; state: ManagedSandboxState; createdAt: Date };
     const t1 = new Date('2026-12-05T10:00:00.000Z');
     const t2 = new Date('2026-12-05T12:00:00.000Z');
@@ -111,12 +117,12 @@ describe('sandbox-account-page', () => {
     } while (cursor !== null);
 
     assert.equal(pages, 3);
-    assert.deepEqual(visited, [idC, idB, idD, idE, idF, idA]);
+    assert.deepEqual(visited, [idC, idB, idF, idD, idA, idE]);
     assert.equal(sandboxHistoryGroup('QUEUED'), 0);
     assert.equal(sandboxHistoryGroup('STOPPED'), 1);
     assert.equal(sandboxHistoryGroup('CANCELLED'), 1);
-    assert.equal(sandboxHistoryGroup('FAILED'), 2);
-    assert.equal(sandboxHistoryGroup('PURGED'), 3);
+    assert.equal(sandboxHistoryGroup('FAILED'), 1);
+    assert.equal(sandboxHistoryGroup('PURGED'), 1);
   });
 
   it('returns empty page and null cursor when there are no sandboxes', async () => {

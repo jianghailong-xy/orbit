@@ -1416,7 +1416,7 @@ struct NavigationDrawer: View {
                     runnerLabel: agents.runnerLabel(agent.recommendedRunnerID, l10n: l10n),
                     selected: selected,
                     offline: offline,
-                    running: live && model.runningWorkspaceIDs.contains(agent.id),
+                    running: live && model.workspaceIsRunning(agent.id),
                     diskHeld: live && model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
                     capacityHeld: live ? model.capacityHeldByWorkspace[agent.id] ?? 0 : 0,

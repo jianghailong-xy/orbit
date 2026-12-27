@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { approvalCard, approvalOutcome } from './dingtalk-cards';
+
+// What an approval's card says and offers (docs/design/dingtalk-bot.md §4). dingtalk-alerts.pg.spec.ts holds the sending,
+// the clicks and the settling.
+
+type Component = Record<string, unknown>;
+const URL = 'https://orbit.example/sessions/s';
+const componentsOf = (toolName: string, input: unknown, answerHere = true) =>
+  new Map((approvalCard({ sessionTitle: 'Deploy the site', toolName, input }, answerHere, URL).messages
+    .flatMap((m) => ((m.updateComponents as { components: Component[] } | undefined)?.components ?? []))).map((c) => [c.id as string, c]));
+
+test('the call is shown whole and as plain text, or it cannot be allowed here', () => {
+  const command = 'echo "**safe**"\n<a atId="x">look</a>';
+  const whole = componentsOf('Bash', { command });
+  assert.ok(whole.has('allow') && whole.has('deny'));
+  assert.equal(whole.get('input')?.component, 'Text', 'Markdown could hide some of it');
+  assert.ok((whole.get('input')?.text as string).includes(JSON.stringify(command)));
+  assert.ok((whole.get('input')?.maxLine as number) > 100, 'a Text cuts at three lines, and says nothing of it');
+
+  const long = componentsOf('Bash', { command: `${'x'.repeat(4_100)} && rm -rf /` });
+  assert.ok(!long.has('allow') && !long.has('deny'));
+  assert.match(long.get('note')?.text as string, /cut short.*only be answered in Orbit/);
+});
+
+test('every card leads to the approval in Orbit, whether or not it can be answered on it', () => {
+  for (const [tool, answerHere, buttons] of [
+    ['Bash', true, true], ['Bash', false, false], ['AskUserQuestion', true, false], ['orbit_task_create', true, false],
+  ] as const) {
+    const components = componentsOf(tool, { command: 'ls' }, answerHere);
+    assert.equal(components.has('allow'), buttons, tool);
+    assert.equal(components.get('open')?.content, `[Open in Orbit](${URL})`, tool);
+    assert.ok((components.get('root')?.children as string[]).includes('open'));
+  }
+});
+
+test('an outcome says what became of the approval, and where', () => {
+  const decidedAt = new Date('2026-12-26T08:05:00Z');
+  const of = (toolName: string, status: string, decidedCredentialKind: string | null) => approvalOutcome({ toolName, status, decidedCredentialKind, decidedAt });
+  assert.equal(of('Bash', 'ALLOWED', 'DINGTALK'), 'Allowed in DingTalk · 08:05 UTC');
+  assert.equal(of('Bash', 'DENIED', 'LOGIN'), 'Denied in Orbit · 08:05 UTC');
+  assert.equal(of('Bash', 'ALLOWED', 'FEISHU'), 'Allowed in Feishu · 08:05 UTC');
+  assert.equal(of('AskUserQuestion', 'ALLOWED', 'LOGIN'), 'Answered in Orbit · 08:05 UTC');
+  assert.equal(of('Bash', 'EXPIRED', null), 'No longer waiting for an answer');
+  assert.equal(approvalOutcome(null), 'No longer waiting for an answer');
+});

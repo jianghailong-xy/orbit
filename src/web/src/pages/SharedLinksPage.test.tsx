@@ -435,4 +435,44 @@ describe('Settings → Shared links', { timeout: 60_000 }, () => {
     );
     expect(turnOffShareLinks).toHaveBeenCalledWith([previewLink.id]);
   });
+
+  it('Active: includes public hosted services returned by ?kind=...,SERVICE', async () => {
+    const serviceLink: ShareLink = {
+      id: 'route-svc-1',
+      kind: 'SERVICE',
+      token: 'webhook-relay--owner.orbitd.app',
+      include: {},
+      expiresAt: at(7 * DAY),
+      revokedAt: null,
+      viewCount: 0,
+      lastViewedAt: null,
+      createdAt: at(-1 * DAY),
+      updatedAt: at(-1 * DAY),
+      state: 'ACTIVE',
+      stateReason: null,
+      root: {
+        id: 'svc-healthy-1',
+        title: 'webhook-relay',
+        port: 3000,
+        url: 'https://webhook-relay--owner.orbitd.app',
+      },
+    };
+    serve([serviceLink]);
+    await open();
+
+    expect(rows()).toEqual([
+      {
+        title: 'webhook-relay',
+        where: 'App · Port 3000',
+        chips: ['Port 3000'],
+        updates: expect.stringMatching(/^Live · until /),
+        actions: ['Copy link', '⋯'],
+        opens: false,
+      },
+    ]);
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await click(page().querySelector('.shared-link-actions button[aria-label="Copy link"]'), 'Copy link');
+    expect(writeText).toHaveBeenCalledWith('https://webhook-relay--owner.orbitd.app');
+  });
 });

@@ -5,7 +5,6 @@ import OrbitKit
 import AppKit
 #elseif os(iOS)
 import UIKit
-import PhotosUI
 #endif
 
 #if os(macOS)
@@ -17,6 +16,7 @@ import PhotosUI
 private final class ComposerPasteState {
     var focused = false
     var attach: ((Data) -> Void)?
+    var attachFiles: (([URL]) -> Void)?
 }
 #endif
 
@@ -422,7 +422,6 @@ struct ComposerView: View {
     private static let editingChange = Animation.easeInOut(duration: 0.25)
     @State private var showPhotoPicker = false
     @State private var showFileImporter = false
-    @State private var pickedPhotos: [PhotosPickerItem] = []
     /// iOS: the `+` button's popover is open.
     @State private var showAddMenu = false
     /// iOS: a modal `+` action (File, Image, Drive) deferred until the popover finishes dismissing,
@@ -990,8 +989,8 @@ struct ComposerView: View {
         // three for every member of the stack, so this can't drift away from the bars above it.
         //
         // A focused field editor consumes ⌘V before any SwiftUI .onPasteCommand fires, so intercept
-        // the keystroke here: when the composer is focused and the clipboard holds an image, attach
-        // it (web parity) and swallow the paste; anything else falls through to normal text paste.
+        // the keystroke here: when the composer is focused and the clipboard holds files or an
+        // image, attach them and swallow the paste; anything else falls through to normal text paste.
         .onAppear {
             #if os(macOS)
             // A field just inserted is not in the window yet, and a focus set now is dropped (⌘N
@@ -1003,8 +1002,14 @@ struct ComposerView: View {
             pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard pasteState.focused,
                       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-                      event.charactersIgnoringModifiers?.lowercased() == "v",
-                      let attach = pasteState.attach,
+                      event.charactersIgnoringModifiers?.lowercased() == "v"
+                else { return event }
+                let files = NSPasteboard.general.orbitPastedFiles()
+                if !files.isEmpty, let attachFiles = pasteState.attachFiles {
+                    attachFiles(files)
+                    return nil
+                }
+                guard let attach = pasteState.attach,
                       NSPasteboard.general.canReadObject(forClasses: [NSImage.self], options: nil),
                       let image = NSImage(pasteboard: NSPasteboard.general),
                       let png = image.orbitPNGData()
@@ -1039,8 +1044,14 @@ struct ComposerView: View {
             // Weakly, and the console alone: capturing `self` made the box and this view's state
             // storage hold each other, and `leaks` found the pair alive after the composer closed.
             let console = console
+            let app = app
             pasteState.attach = { [weak console] png in
                 Task { @MainActor in await console?.attachPastedImage(pngData: png) }
+            }
+            pasteState.attachFiles = { [weak console, weak app] urls in
+                Task { @MainActor in
+                    await console?.attachPastedFiles(urls, toDrive: Self.driveUpload(app?.drive))
+                }
             }
             mentionDismissed = nil
         }
@@ -2395,11 +2406,8 @@ struct ComposerView: View {
         }
         .help(l10n.t(OrbitL10n.Sessions.composerAddHelp))
         .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerAddAttachment))
-        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
-                      maxSelectionCount: 5, matching: .any(of: [.images, .videos]))
-        .onChange(of: pickedPhotos) { _, items in
-            guard !items.isEmpty else { return }
-            Task { await attachPhotos(items); pickedPhotos = [] }
+        .orbitPhotoPicker(isPresented: $showPhotoPicker, limit: 5, videos: true) { items in
+            Task { await attachPhotos(items) }
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item],
                       allowsMultipleSelection: true) { result in
@@ -3029,6 +3037,17 @@ struct ComposerView: View {
         return .handled
     }
 
+    #if os(macOS)
+    /// Uploads a file past the attachments' cap to the drive's root and answers its path on the agent's
+    /// mount (`ConsoleModel.attachFile`); nil on a server without Drive, where such a file is refused.
+    private static func driveUpload(_ drive: DriveModel?) -> ((URL) async -> String?)? {
+        guard let drive, drive.shown else { return nil }
+        return { url in
+            await drive.uploadToRoot(url).map { DriveLogic.agentPath(entryPath: $0.path, name: $0.name) }
+        }
+    }
+    #endif
+
     private func pickFiles(images: Bool) {
         #if os(macOS)
         let panel = NSOpenPanel()
@@ -3037,9 +3056,10 @@ struct ComposerView: View {
         panel.canChooseFiles = true
         if images { panel.allowedContentTypes = [.png, .jpeg, .webP, .gif] }
         guard panel.runModal() == .OK else { return }
-        for url in panel.urls { Task { await console.attachFile(url: url) } }
+        let toDrive = Self.driveUpload(app.drive)
+        for url in panel.urls { Task { await console.attachFile(url: url, toDrive: toDrive) } }
         #endif
-        // iOS uses the SwiftUI `.photosPicker` / `.fileImporter` on the + menu (see addMenu) rather
+        // iOS uses `.orbitPhotoPicker` / `.fileImporter` on the + menu (see addMenu) rather
         // than an imperative panel — the pick is handled by attachPhotos / attachFiles below.
     }
 
@@ -3047,13 +3067,13 @@ struct ComposerView: View {
     /// Photos-library picks: PhotosUI hands back the original bytes (often HEIC/JPEG);
     /// `orbitPhotoUpload` turns them into an inline image under the cap before the shared attach path.
     /// A video is too big to go inline, so it goes up to Drive instead (`attachVideo`).
-    private func attachPhotos(_ items: [PhotosPickerItem]) async {
+    private func attachPhotos(_ items: [PickedMedia]) async {
         for item in items {
-            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+            if item.isVideo {
                 Task { await attachVideo(item) }
                 continue
             }
-            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            guard let data = try? await item.data() else { continue }
             guard let photo = orbitPhotoUpload(data) else {
                 console.statusMessage = l10n.t(OrbitL10n.Sessions.composerPhotoUnreadable)
                 continue
@@ -3069,16 +3089,16 @@ struct ComposerView: View {
     /// A video from Photos: staged as a chip like any video's (first frame, tap to play) while it goes up to
     /// the drive's root through Drive's resumable queue (it shows in Drive's Uploads); the message carries its
     /// path on the agent's mount, as Drive's picker would type it (`ConsoleModel.attachDriveVideo`).
-    private func attachVideo(_ item: PhotosPickerItem) async {
+    private func attachVideo(_ item: PickedMedia) async {
         guard let drive = app.drive, drive.shown else {
             console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoNeedsDrive)
             return
         }
-        guard let media = try? await item.loadTransferable(type: DriveStagedMedia.self) else {
+        guard let file = try? await item.stagedForDrive() else {
             console.statusMessage = l10n.t(OrbitL10n.Sessions.composerVideoUnreadable)
             return
         }
-        console.attachDriveVideo(file: media.url) { url in
+        console.attachDriveVideo(file: file) { url in
             await drive.uploadToRoot(url).map { DriveLogic.agentPath(entryPath: $0.path, name: $0.name) }
         }
     }
@@ -3163,8 +3183,8 @@ private struct PromptSuggestionLine: View {
     }
 }
 
-/// The staged attachments a message is about to carry: 48² thumbnails for images, name + size
-/// chips for other files. It sits at the top of the composer card, above the text it goes out with
+/// The staged attachments a message is about to carry: 48² thumbnails for images and videos, cards as
+/// tall for other files (docs/mocks/composer-attachment-consistency, option A), wrapping onto new rows. It sits at the top of the composer card, above the text it goes out with
 /// (web parity: `.composer-attachments` is the first row of `.composer-box`), so a screenshot you
 /// just added reads as part of the message you're sending — not as one more strip of the band,
 /// separated from the text by the watching card, the tray and the git bar.
@@ -3199,11 +3219,11 @@ struct ComposerAttachmentsView: View {
     var body: some View {
         if !console.pendingAttachments.isEmpty || leading != nil {
             let previews = previewImages
-            HStack(alignment: .top, spacing: 8) {
+            FlowLayout(spacing: 8) {
                 if let leading { leading }
                 ForEach(console.pendingAttachments) { attachmentChip($0, previews: previews) }
-                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             // Inset from the card's edges; the text below brings its own top padding, so this
             // row owns no gap beneath it.
             #if os(macOS)
@@ -3239,26 +3259,7 @@ struct ComposerAttachmentsView: View {
                 onRemove: { console.removeAttachment(att) }
             )
         } else {
-            // Other file: a name + size chip (web's .composer-file). The leading icon spins while
-            // the upload is in flight, then settles to a paperclip (web parity).
-            HStack(spacing: 6) {
-                if att.isUploading {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "paperclip").foregroundStyle(.secondary)
-                }
-                Text(att.filename).lineLimit(1).truncationMode(.middle)
-                Text(byteString(att.byteCount)).foregroundStyle(.secondary)
-                Button { console.removeAttachment(att) } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help(l10n.t(OrbitL10n.Sessions.composerRemoveFile))
-            }
-            .font(.orbitLabel)
-            .padding(.vertical, 4).padding(.horizontal, 8)
-            .frame(maxWidth: 220, alignment: .leading)
-            .background(.gray.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            ComposerFileCard(att: att, onRemove: { console.removeAttachment(att) })
         }
     }
 
@@ -3269,9 +3270,71 @@ struct ComposerAttachmentsView: View {
         let index = previews.firstIndex { $0.id == att.id } ?? 0
         return { previewTarget = ImagePreviewTarget(index: index, id: att.id) }
     }
+}
 
-    private func byteString(_ bytes: Int) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+private extension PendingAttachment {
+    /// Its size, and Drive when that is where it goes; nil for one handed back with no size known.
+    func sizeLine(_ l10n: OrbitL10n) -> String? {
+        guard byteCount > 0 else { return nil }
+        let size = ByteCountFormatter.string(fromByteCount: Int64(byteCount), countStyle: .file)
+        return inDrive ? l10n.t(OrbitL10n.Sessions.composerSizeInDrive, ["size": .text(size)]) : size
+    }
+}
+
+/// A staged file that is no picture or video: a card as tall as their thumbnails, with the icon a sent
+/// file has, its name, and its size or what is happening to it (web `.composer-file.is-card`).
+private struct ComposerFileCard: View {
+    @Environment(\.l10n) private var l10n
+    let att: PendingAttachment
+    let onRemove: () -> Void
+
+    private var kind: FileKind { FileKind(name: att.filename, mime: att.mimeType) }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            FileKindIcon(kind: kind, scale: 0.8)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(att.filename).font(.orbitLabel.weight(.semibold)).truncationMode(.middle)
+                HStack(spacing: 5) {
+                    if att.isUploading {
+                        ProgressView().controlSize(.mini)
+                        Text(l10n.t(att.inDrive ? OrbitL10n.Sessions.composerUploadingDrive : OrbitL10n.Sessions.composerUploading))
+                    } else {
+                        Text(att.sizeLine(l10n) ?? kind.kind)
+                    }
+                }
+                .font(.orbitMeta).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+        }
+        .padding(.leading, 8).padding(.trailing, 24)
+        .frame(maxWidth: 220, alignment: .leading)
+        .frame(height: 48)
+        // Dark: a step lighter than the box (web `--fill-muted`), so the ✕ shows.
+        .background(Color(light: .white, dark: Color(red: 0.22, green: 0.22, blue: 0.235)), in: RoundedRectangle(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.12)) }
+        #if os(macOS)
+        .help(att.filename)
+        #endif
+        .overlay(alignment: .topTrailing) {
+            Button(action: onRemove) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(removeGlyphFont)
+                    .foregroundStyle(.white, .black.opacity(0.55))
+                    #if os(iOS)
+                    // The image chip's enlarged touch target (see `ComposerImageChip`).
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle())
+                    .offset(x: 7, y: -7)
+                    #endif
+            }
+            .buttonStyle(.plain)
+            #if os(macOS)
+            .padding(2)
+            #endif
+            .help(l10n.t(OrbitL10n.Sessions.composerRemoveFile))
+            .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerRemoveNamed, ["name": .text(att.filename)]))
+        }
     }
 }
 
@@ -3301,7 +3364,11 @@ private struct ComposerImageChip: View {
             .overlay {
                 if att.isUploading {
                     RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
+                    #if os(macOS)
+                    SpinnerGlyph(color: .white, size: 16) // a Mac's ProgressView takes no tint
+                    #else
                     ProgressView().controlSize(.small).tint(.white)
+                    #endif
                 } else {
                     #if os(macOS)
                     if hovering {
@@ -3374,7 +3441,11 @@ private struct ComposerVideoChip: View {
             .overlay {
                 if att.isUploading {
                     RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
+                    #if os(macOS)
+                    SpinnerGlyph(color: .white, size: 16) // a Mac's ProgressView takes no tint
+                    #else
                     ProgressView().controlSize(.small).tint(.white)
+                    #endif
                 } else {
                     Image(systemName: "play.fill")
                         .font(.orbitMeta)
@@ -3387,7 +3458,7 @@ private struct ComposerVideoChip: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: onPlay)
             #if os(macOS)
-            .help(l10n.t(OrbitL10n.Sessions.composerPlayVideo))
+            .help([l10n.t(OrbitL10n.Sessions.composerPlayVideo), att.sizeLine(l10n)].compactMap { $0 }.joined(separator: " · "))
             #endif
             .accessibilityElement()
             .accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerPlayNamed, ["name": .text(att.filename)]))

@@ -19,6 +19,16 @@ public enum WorkspaceActivityLogic {
         return ids
     }
 
+    /// The workspaces a landing at work belongs to, by storage key: each landing project's coordinator's.
+    /// A landing is no session, so `runningWorkspaceIDs` does not see one; the workspace row runs with it
+    /// as the folder its project is filed in does. Web: `landingWorkspaceIds`.
+    public static func landingWorkspaceKeys(_ projects: [ProjectSummary], now: Date = Date()) -> Set<String> {
+        Set(projects.compactMap { project in
+            guard let id = project.coordinatorWorkspaceId, SessionProjectCopy.isLanding(project, now: now) else { return nil }
+            return PublicID.storageKey(id)
+        })
+    }
+
     /// Workspace ids with a session Keep Free holds (`QueuedDiskLow.holds`): the workspace row's
     /// amber badge, shown while low disk is costing a session its start (board
     /// docs/mocks/workspace-disk-low-mark, B).

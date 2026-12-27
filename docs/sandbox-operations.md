@@ -84,8 +84,8 @@ Each of these must hold on every node that may run a sandbox. None is written by
      refuses: every node's public egress address, the public address of every other host of the cluster and of
      Ceph, and the deployment's own when it shares a host. The same list is in the NetworkPolicy's `except`.
    - `sandboxProbeTargets` are `host:port` pairs that **listen** and that an unconfined Pod reaches: the Kubernetes
-     API and the kubelet on each node address, each Ceph monitor, the registry, the cluster's API service. Check
-     each from a node before writing it (`timeout 3 bash -c '</dev/tcp/<host>/<port>' && echo open`): a target
+     API on each address of the server node, the kubelet on each node address, each Ceph monitor, the registry, the
+     cluster's API service. Check each from a node before writing it (`timeout 3 bash -c '</dev/tcp/<host>/<port>' && echo open`): a target
      nothing listens on proves nothing.
 
 Check the profile with the apiserver's own parser before it is used:
@@ -899,7 +899,7 @@ section turns off macOS alone.
 ### Readiness, refusals and reasons
 
 Every minute the apiserver asks each Mac how it is. At startup and every `canary.intervalSeconds` it makes a canary machine there:
-the channel proves the guest's network before it calls it ready, and the apiserver then checks the guest agent and its clock.
+the channel waits up to 20 s for the guest's network and proves it before it calls it ready, and the apiserver then checks the guest agent and its clock.
 The canary needs a free slot. On a Mac that is already proven, it gives way to waiting sandboxes.
 `docker logs orbit-apiserver 2>&1 | grep 'sandbox readiness'` shows both.
 
@@ -919,7 +919,50 @@ A sandbox already accepted fails when every Mac is locked at its turn; one accep
 queue when that Mac is full. A Mac that does not answer for five minutes has lost
 its machines: their sandboxes are `LOST`, and the sweep deletes what is still there ten minutes after the Mac is back.
 
+### Production's Mac and its limits
+
+Since 2026-12-26 production's one Mac is `mac-mini-1` (10.66.0.5, M4, 16 GiB), which is also the owner's desktop. The channel is
+in `~/orbit-macvm/prod` of the user `long`, and answers 10.66.0.4 alone. What that means:
+
+- **One sandbox at a time, with 4 GiB.** A second one, and the canary, wait in the queue until the first ends.
+- **No sandboxes while the Mac is locked.** macOS restores a saved VM only in an unlocked console session. A new create is
+  refused with `CONSOLE_LOCKED`, and a queued one fails at its turn.
+- **None while the Mac is off or restarting.** FileVault is on, so after a restart nothing runs until the owner logs in;
+  launchd then starts the channel. Creates are answered `MACOS_HOST_UNAVAILABLE`, then `MACOS_READINESS_UNPROVEN` until a canary passes.
+- **None below 15 GiB free on its disk** (`minFreeBytes`). A full disk counts as no room: a sandbox waits in the queue, with no word
+  of the disk, and a running one ends with `DISK_FULL`. A loaded run needs a few GiB for its clone and for swap, so keep 18 GiB free.
+- **A busy Mac is slow, and its creates may fail.** Other sessions build on it. The creates that failed on 2026-12-26 failed because
+  the channel's network check gave up too early ([research](macos-sandbox-research.md#m10-results-production-on-the-owners-mac-2026-12-26-one-vm)), not because of the load, but a create under a load average of several hundred has not been proven since.
+- **Some sandboxes have no main display, and their first screenshot can take longer.** Until 2026-12-26 a screenshot failed for good in such a guest. The channel (`c5cf0478ec` or later) now
+  captures its active display: 100 of 100 creates in a row gave a whole desktop, the 2 without a main display after 3.4 and 6.7 s ([research](macos-sandbox-research.md#a-screenshot-without-a-main-display-fixed-in-the-channel-2026-12-26)).
+  As in any new sandbox, the first screenshot waits for the desktop until 20 s after the restore at most, and says so if it may be incomplete. Programs in the guest that ask macOS for its main display still find none;
+  `orbit sandbox reset` cleared that in the one sandbox where it was tried, and discards the checkout and what was installed. Running `screencapture` as a sandbox command does not work in any guest, since macOS allows it
+  only to what Tart's agent starts.
+- **Two changes wait for the next guest image** and are unproven until it is baked: the guest agent captures the active display itself, and Tart's guest agent runs as `Interactive`, so that a heavy build does not starve the heartbeats.
+- **A guest that has really hung holds the slot for up to 65 s,** and its teardown comes on top. The channel asks the guest agent for its status one call at a time, each
+  with 20 s to answer, and gives the guest up at the first 5 s beat after 60 s without an answer. The sandbox is then `LOST` with `AGENT_OFFLINE`. The limit is that long because a
+  heavy build can keep a healthy guest from answering for 10 s and more. A VM that ends is noticed at once, and a disk at its floor within 5 s. The channel's log names every silence of more than
+  15 s that ended with an answer (`of silence`).
+- **`--seed checkout` needs runner 0.2.4-beta.32 or later** on the session's own machine (the fix is `6a53f91a6d`). With an older one the sandbox runs without the checkout and says `/Users/orbit/work is not empty`,
+  because of a file that the image has there. There, remove `/Users/orbit/work/.metadata_never_index` and copy the files in with `orbit sandbox cp`.
+  From 0.2.4-beta.32 it is proven ([run](macos-sandbox-research.md#m10-results-production-on-the-owners-mac-2026-12-26-one-vm)). The seed is the session's own checkout, so one made from an old commit brings
+  that commit's code, and its `.orbit/checkout-exclude` too: files that a newer list keeps are missing in it. Start from a current commit before you seed.
+
+The Mac's state is in its channel's log, `~/orbit-macvm/prod/channel.log`. Each `ready` line there says how long a create took and how long
+it waited for the guest's network (`networkTries`, `networkMs`). In `~/orbit-macvm/prod/bin` each channel binary is kept under its commit beside `orbit-mac-channel`, the one that
+runs. To go back, copy the older one over it while no sandbox runs, and restart the LaunchAgent: `launchctl kickstart -k gui/$(id -u)/org.orbit.mac-channel`.
+
+**Moving to a dedicated Mac.** Set it up as [plan §9 M2](macos-sandbox-plan.md#9-decisions-for-the-owner) says and install a channel with an
+`instanceId` of its own ([README](../deploy/managed-runner/mac-channel/README.md)). Bake the image there. Then add it to `hosts` and recreate the
+apiserver. Once its canary passes, take `mac-mini-1` out of `hosts`, but only when it has no machine left, since Orbit no longer reaches a
+Mac that is not listed. Recreate the apiserver again, and take the channel off the old Mac as the README says.
+
 ### Turning off macOS sandboxes
+
+On 10.66.0.4 the profile from before macOS is `data/managed-runners/profile.json.bak-20261226T070702Z-before-macos`. Putting it back with
+`cp -p` and a rename, and recreating the apiserver, was tried on 2026-12-26: creates were then refused with `MACOS_SANDBOX_DISABLED`. The apiserver
+answered 502 for 15 to 19 s each time it was recreated. **Do not put that copy back any more:** it undoes every later change of the profile, and the
+deploy of v0.2.4-beta.32 the same day has since changed the hosted runners' image in it. Set `enabled` instead, as below.
 
 Stop the running macOS sandboxes first. Then set `sandbox.macos.enabled` to `false` and recreate the apiserver. Once it is off
 the apiserver no longer reaches the Macs, so a machine still running stays until its channel is restarted, which deletes it.
@@ -1080,9 +1123,150 @@ Run after enabling previews and after any change to `orbit-preview-edge`, `orbit
   $K -n orbit-cloud-ingress scale deployment/orbit-preview-edge --replicas=0
   ```
 
+## Hosted services
+
+Orbit Cloud persistent hosted services ([docs/cloud-services-design.md](cloud-services-design.md), Phase 2) run long-lived
+apps in a dedicated `orbit-cloud-services` namespace with their own manager identity (`orbit-service-manager`), their own
+`ResourceQuota` (`service-budget`), single chrooted Ceph RBD PVCs (`svc-<serviceId>`, or `svc-<serviceId>-r<n>` after a failed
+deploy returned the App to its clone), in-memory write-only secrets, and
+redacted ring-buffer logs (`service_logs`). They reuse gVisor (`runtimeClassName: gvisor`), `sandbox-data-xfs`,
+`orbit-sandbox-base`, and the `orbit-preview-edge` ingress plane (`*.PREVIEW_DOMAIN` → `orbit-preview-edge` → TCP `7421`
+Ed25519 mTLS), while forbidding agent `exec` and `cp`.
+
+The cluster manifests live in [deploy/managed-runner/services/README.md](../deploy/managed-runner/services/README.md).
+Conventions below add `V="$K --namespace orbit-cloud-services"`.
+
+### Prerequisites and turning on
+
+1. **Phase 1 previews enabled first.** Hosted services require `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`,
+   `sandbox.preview` in `profile.json`, and `orbit-preview-edge` running in `orbit-cloud-ingress`.
+2. **Service-capable `orbit-sandbox-base`.** Confirm the `orbit-sandbox-base` image named by `sandbox.baseImage` in
+   `profile.json` carries label `org.orbit.sandbox-init.features` containing `service-v2` (published via `deploy/two-stage/publish-sandbox-images.sh`), and pre-pull that digest on the k3s nodes (`k3s crictl pull`).
+3. **Apply `deploy/managed-runner/services/`** in order (`--dry-run=server` first on every manifest; never edit
+   `orbit-cloud` or `orbit-cloud-sandboxes/sandbox-egress`):
+   - `namespace.json` (`orbit-cloud-services`).
+   - `network-policy.template.json` (`orbit-cloud-services/sandbox-egress`), rendered with the exact same
+     `sandboxBlockedCidrs` as `orbit-cloud-sandboxes/sandbox-egress` so both namespaces have byte-identical `.spec`.
+   - `resource-quota.template.json` (`service-budget`), rendered with the owner's totals (O3 ruling on `.3`: `requests.cpu`
+     `2`, `requests.memory` `12Gi`, `limits.memory` `12Gi`, `requests.ephemeral-storage` `16Gi`, `limits.ephemeral-storage`
+     `16Gi`, `requests.storage` `128Gi`, `sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage` `128Gi`, `pods` `16`,
+     `persistentvolumeclaims` `32`).
+   - `manager-rbac.json` (ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding `orbit-service-manager` — no
+     `secrets` or `resourcequotas` access) plus a long-lived `kubernetes.io/service-account-token` Secret
+     (`orbit-service-manager-token`).
+   - Write a dedicated mode-`0600` kubeconfig for `orbit-service-manager` on the apiserver host (for example
+     `data/managed-runners/kubeconfig-orbit-ws03-services.json`, pointing at the cluster API server such as
+     `https://10.66.0.2:6443` and context `orbit-ws03-service-manager`). Never reuse the runner or sandbox kubeconfig.
+   - Render and apply all three validating webhooks (`pod-admission-webhook.template.json`,
+     `exec-admission-webhook.template.json`, `policy-admission-webhook.template.json`) pointing at
+     `https://<ORBIT_HOST>/api/managed-runner/admission` (`failurePolicy: Fail`, `matchConditions` matching
+     `system:serviceaccount:orbit-cloud-services:orbit-service-manager`; omit `caBundle` when `<ORBIT_HOST>` uses a
+     publicly trusted certificate).
+4. **Extend `orbit-cloud-ingress` to `orbit-cloud-services`:**
+   - Re-apply `deploy/managed-runner/preview/network-policy.template.json` (`orbit-preview-edge-lockdown`) so TCP `7421`
+     egress permits `orbit.dev/sandbox-pod=run` Pods in both `orbit-cloud-sandboxes` and `orbit-cloud-services`.
+   - Update Deployment `orbit-preview-edge`'s argument to `--allowed-namespaces=orbit-cloud-sandboxes,orbit-cloud-services`
+     and wait for rollout completion.
+5. **Update gateway `preview.conf`, `profile.json`, and `.env` on the apiserver host:**
+   - Ensure `gateway/preview-listener/http/preview.conf` matches `preview.conf.example` (passes `?authRequest=1` to
+     `/api/preview/authorize` and sets `Retry-After` on `503` for `not-ready` deploy/recovery cutovers), run `nginx -t`,
+     and reload `gateway`.
+   - Back up `data/managed-runners/profile.json`, update `sandbox.baseImage` to the `service-v2` digest, and add top-level
+     `services`:
+
+     ```json
+     "services": {
+       "context": {
+         "kubeconfig": "/var/lib/orbit-cloud-runners/kubeconfig-orbit-ws03-services.json",
+         "context": "orbit-ws03-service-manager",
+         "apiServer": "https://10.66.0.2:6443",
+         "namespace": "orbit-cloud-services",
+         "username": "system:serviceaccount:orbit-cloud-services:orbit-service-manager"
+       }
+     }
+     ```
+
+   - Check the profile with `parseManagedRunnerProfile` ([Before switching on](#before-switching-on)).
+   - Back up `.env`, set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=true`, and set `ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST`
+     to a comma-separated list of non-admin account emails (or leave it unset/empty for administrators only under O3's
+     `ADMIN_AND_ALLOWLIST` policy).
+   - Recreate `apiserver` (`docker compose up -d --wait --no-deps --no-build --force-recreate apiserver`) and confirm
+     `https://<ORBIT_HOST>/api/health` and the Linux `sandbox readiness` log lines pass.
+
+### Verify
+
+Run after enabling hosted services and after any change to `orbit-cloud-services`, `orbit-preview-edge`, or `profile.json`:
+
+- **Quota and objects:**
+  ```bash
+  $V describe resourcequota service-budget
+  $V get networkpolicy,role,rolebinding,sa
+  $K get validatingwebhookconfiguration \
+    orbit-cloud-service-pods orbit-cloud-service-exec orbit-cloud-service-network-policy
+  ```
+- **`sandbox-egress` parity and immutability:**
+  Both `orbit-cloud-sandboxes/sandbox-egress` and `orbit-cloud-services/sandbox-egress` must produce the exact same
+  canonical `.spec` digest (`jq -S .spec | sha256sum`, `4b744ac09a2eb9bc22bb5547127ddd2509f82458dea00c58325637711140d17a`
+  on `.3`).
+- **Admission webhook refusals as `orbit-service-manager`:**
+  Every command below must be denied (`rc != 0`) by `exec.services.orbit.dev` or `networkpolicies.services.orbit.dev`:
+  ```bash
+  SM=system:serviceaccount:orbit-cloud-services:orbit-service-manager
+  $V --as="$SM" exec svc-<service-id>-run -- sh -c id
+  $V --as="$SM" delete networkpolicy sandbox-egress --dry-run=server
+  printf '%s\n' '{"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":"allow-all"},"spec":{"podSelector":{},"policyTypes":["Ingress"],"ingress":[{}]}}' \
+    | $V --as="$SM" create -f - --dry-run=server
+  ```
+- **Secrets, isolation, and lifecycle smoke:**
+  - Create a service from a running sandbox with one required secret (`service_create` + `service_secret_request`), verify
+    the secret reaches the process in RAM while `service_logs` redacts raw/base64/hex occurrences to `[REDACTED]`,
+    `kubectl -n orbit-cloud-services get pod svc-<id>-run -o yaml` contains only `ORBIT_SANDBOX_PROBE_TARGETS` (no `envFrom`,
+    no `Secret` volume, zero secret values), and the PVC (`orbit/service-logs/*.log` and `rootfs/`) contains no plaintext.
+  - End the creating session and confirm the service keeps running. Delete its run Pod (`$V delete pod svc-<id>-run`) and
+    confirm `ServiceSweep` recreates a new Pod UID automatically, updates `expose-<id>`'s `ownerReferences`, and re-delivers
+    secrets in RAM with no manual action.
+  - Run `service_deploy` under a `curl` loop and confirm `503` with `Retry-After: 5` during single-PVC recreate cutover.
+  - Deploy a release that changes a listed folder and then fails its health check. Confirm the App is healthy on the previous
+    release, every listed folder has the checksum it had before the deploy, and `$V get pvc` shows one PVC for the App.
+  - From inside the service Pod (operator `exec`), verify every `sandboxProbeTargets` entry, cluster DNS (`10.43.0.10:53`),
+    and `orbit-preview-edge:8080` are refused while `1.1.1.1:443` succeeds.
+
+### Updating to safe deploys (`service-v2`)
+
+The apiserver now asks the supervisor for `unpack-release` and `import-release`, which a `service-v1` image does not have.
+
+1. Publish the new `orbit-sandbox-base`, pull it on the nodes, and confirm its label contains `service-v2`.
+2. Set `sandbox.baseImage` to that digest in the same change that deploys the new apiserver. With the new apiserver on an old
+   image, every create and deploy fails; a failed deploy returns to the release that ran.
+3. No cluster manifest changes. The webhooks call the apiserver, and that is where their rules changed. A service that already
+   exists keeps its `rootfs/` until its next deploy.
+
+A deploy needs room for a second PVC of the App's size in `service-budget`. Without it the deploy is refused and the App keeps
+running. `$V get pvc -l orbit.dev/service=<serviceId>` shows more than one PVC only during a deploy or just after one.
+
+### Turn off
+
+- **Per-account:** the owner turns off **Enable hosted apps** in **Settings → Apps** (or an administrator disables the
+  account in **Admin → Users**). Active services stop (`TURNED_OFF_IN_SETTINGS` / `ACCOUNT_DISABLED`) and their
+  `expose-<id>` policies are removed.
+- **Public service links:** toggle **Admin → Sandboxes → Public previews** off (demotes all public previews and services
+  to owner-only immediately) or click **Revoke** on a single service in **Admin → Services** (demotes that service's
+  route back to owner-only without revoking its host permanently).
+- **Deployment-wide:** set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=false` (or remove it) in `.env` and recreate
+  `apiserver`. Service routes answer `404`, tools are omitted from new sessions, and the sweep stops running services
+  (`SWITCHED_OFF`) while retaining their PVCs until deleted. Keep `services.context` in `profile.json`, the kubeconfig,
+  `sandbox-egress`, and the three admission webhooks in place while any service PVC remains.
+- **Emergency stop without the apiserver:**
+  ```bash
+  $V delete pod -l orbit.dev/service-pod=run
+  ```
+  Never delete `sandbox-egress` or the validating webhooks while any service Pod exists.
+
 ## Not verified here
 
-Nothing under [macOS sandboxes](#macos-sandboxes) was run against a real Mac: the apiserver's side was tested against a fake channel.
+Under [macOS sandboxes](#macos-sandboxes), these were not tried on the production Mac, so as not to disturb its owner: a restart of the Mac, a
+full disk, and a console that locks while a sandbox runs. Their words are from the code and its tests against a fake channel
+(`macos-sandbox-lifecycle.pg.spec.ts`). A create that the real channel refused while the console was locked was seen. Two Macs, and moving from one to the other, were not tried either.
 
 
 The gVisor install of step 1 under [Before switching on](#before-switching-on) was not repeated from these words: the

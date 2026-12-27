@@ -84,6 +84,8 @@ test('a terminal merge is claimed by the heartbeat owner with an operation CAS',
         branch: true,
         baseSha: true,
         mergeTarget: true,
+        mergeTargets: true,
+        mergeRequestedBy: true,
         mergeRecovery: true,
         mergeRecoveryAction: true,
         mergeOperationId: true,
@@ -112,6 +114,26 @@ test('a terminal merge is claimed by the heartbeat owner with an operation CAS',
       data: { mergeOperationOwner: NEW_OWNER, mergeRequestedAt: restampedAt },
     },
   ]);
+});
+
+test("only the owner's merge into a branch the runner has not reported may create it", async () => {
+  const createTarget = async (mergeTarget: string, mergeRequestedBy: string | null) => {
+    const [command] = await service({
+      session: {
+        findMany: async () => [{
+          id: SESSION_ID, branch: 'orbit/session', mergeTarget, mergeTargets: ['main'], mergeRequestedBy,
+          mergeOperationId: OPERATION_ID, finishedAt: new Date(), workspace: { workDir: '/repo' },
+        }],
+        updateMany: async () => ({ count: 1 }),
+      },
+    }).drainMergeRequests(RUNNER_ID, NEW_OWNER);
+    return command.createTarget;
+  };
+  assert.equal(await createTarget('develop', 'USER'), true);
+  assert.equal(await createTarget('main', 'USER'), undefined);
+  assert.equal(await createTarget('develop', 'AGENT'), undefined);
+  assert.equal(await createTarget('develop', null), undefined);
+  assert.equal(await createTarget('project/alpha', 'USER'), undefined);
 });
 
 test('recovery redelivery carries the saved candidate, checks, and the same operation identity', async () => {

@@ -5128,6 +5128,11 @@ button.toast--pill:focus-visible {
   padding: 6px;
   border-top: 1px solid var(--border-subtle);
 }
+.wt-merge-menu-note {
+  padding: 6px 8px;
+  color: var(--text-3);
+  font-size: 12px;
+}
 .wt-merge-menu-empty {
   padding: 12px 8px;
   color: var(--text-3);
@@ -9895,6 +9900,16 @@ button.composer-usage:focus-visible {
   overflow: hidden;
   width: 48px;
   height: 48px;
+  border-radius: 8px;
+}
+/* The hairline a file card has, over the picture. */
+.composer-attach::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  pointer-events: none;
 }
 .composer-attach-thumb {
   width: 48px;
@@ -9918,6 +9933,37 @@ button.composer-usage:focus-visible {
 .composer-attach .orbit-image-cover {
   border-radius: inherit;
 }
+/* A staged video: its first frame, with a play badge, which opens the player. */
+.composer-attach-video {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+.composer-attach-video .composer-attach-thumb {
+  cursor: inherit;
+}
+.composer-attach-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 5px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  font-size: 11px;
+  transform: translate(-50%, -50%);
+}
+.composer-video-player {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  background: #000;
+}
 /* Dim + center a spinner over a thumbnail still uploading. */
 .composer-attach-spin {
   position: absolute;
@@ -9925,7 +9971,7 @@ button.composer-usage:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--bg-raised);
+  color: #fff;
   font-size: 16px;
   background: rgba(0, 0, 0, 0.35);
 }
@@ -9942,15 +9988,15 @@ button.composer-usage:focus-visible {
   border: none;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.55);
-  color: var(--bg-raised);
+  color: #fff;
   font-size: 9px;
   cursor: pointer;
 }
 .composer-attach-remove:hover {
   background: rgba(0, 0, 0, 0.8);
 }
-/* A non-image upload staged in the composer: a horizontal chip (icon + name + size) with a
-   remove button, instead of the image thumbnail. */
+/* A chip in the attachment row that is not an upload: what a wiki or Scheduled chat's message is about
+   (icon + name + remove). A staged file is the card below. */
 .composer-file {
   gap: 6px;
   padding: 4px 6px 4px 8px;
@@ -9974,6 +10020,48 @@ button.composer-usage:focus-visible {
 .composer-file-size {
   flex: none;
   color: var(--text-3);
+}
+/* A staged file: a card as tall as a thumbnail (docs/mocks/composer-attachment-consistency, option A). */
+.composer-file.is-card {
+  position: relative;
+  gap: 9px;
+  height: 48px;
+  max-width: 200px;
+  padding: 0 24px 0 8px;
+  border-color: var(--border);
+  background: var(--bg-raised);
+}
+:root[data-theme='dark'] .composer-file.is-card {
+  background: var(--fill-muted);
+}
+.composer-file.is-card .chat-file-icon {
+  width: 27px;
+  height: 34px;
+  padding-bottom: 5px;
+  border-radius: 4px 9px 4px 4px;
+  font-size: 8px;
+  letter-spacing: 0;
+}
+.composer-file.is-card .chat-file-icon::after {
+  width: 9px;
+  height: 9px;
+}
+.composer-file-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.composer-file.is-card .composer-file-name {
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 18px;
+}
+.composer-file.is-card .composer-file-size {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .composer-file-remove {
   display: flex;
@@ -12390,6 +12478,7 @@ a.md-reference:hover .md-reference-name {
   width: 34px;
   height: 42px;
   padding-bottom: 6px;
+  overflow: hidden;
   border-radius: 5px 11px 5px 5px;
   background: #8e8e93;
   color: #fff;
@@ -20826,23 +20915,26 @@ a.evidence-decision-receipt-title:hover {
   border-color: var(--warning-border);
   background: var(--warning-bg);
 }
-.tdp-evidence-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.tdp-evidence-head,
+.tdp-evidence-meta {
   font-size: 12.5px;
   color: var(--text-2);
 }
-.tdp-evidence-claim {
-  margin: 8px 0 4px;
-  padding-left: 10px;
-  border-left: 3px solid var(--border);
-  font-size: 13px;
+.tdp-evidence.tone-green .tdp-evidence-head strong {
+  color: var(--success);
+}
+.tdp-evidence.tone-amber .tdp-evidence-head strong {
+  color: var(--warning);
+}
+.tdp-evidence-summary {
+  margin: 6px 0 0;
+  font-size: 13.5px;
   line-height: 1.55;
   color: var(--text-1);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 6;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -20859,6 +20951,9 @@ a.evidence-decision-receipt-title:hover {
   padding: 2px 0;
   overflow-wrap: anywhere;
 }
+.tdp-evidence-checks .is-code {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
 .tdp-evidence-mark {
   flex: none;
   width: 14px;
@@ -20869,11 +20964,107 @@ a.evidence-decision-receipt-title:hover {
 .tdp-evidence-mark.is-failed {
   color: var(--error);
 }
-.tdp-evidence-gaps,
-.tdp-evidence-note {
+.tdp-evidence-mark.is-neutral {
+  color: var(--text-3);
+}
+.tdp-evidence-sent-back {
   margin-top: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-subtle);
   font-size: 12.5px;
-  color: var(--warning);
+}
+.tdp-evidence-note {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-1);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tdp-evidence-gaps {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+}
+.tdp-evidence-gaps-title {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.tdp-evidence-gaps-title span {
+  font-weight: 400;
+  color: var(--text-3);
+}
+.tdp-evidence-gaps ul,
+.tdp-evidence-gap-list {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  line-height: 1.5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.tdp-evidence-gaps li + li,
+.tdp-evidence-gap-list li + li {
+  margin-top: 4px;
+}
+.tdp-evidence-gaps .is-folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tdp-evidence-gaps .tdp-link-button {
+  margin-top: 4px;
+}
+.tdp-evidence-details {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.tdp-evidence-details strong {
+  display: block;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.tdp-evidence-details:hover strong {
+  color: var(--brand);
+}
+.tdp-evidence-details small {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.tdp-evidence-page section + section {
+  margin-top: 18px;
+}
+.tdp-evidence-page h3 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.tdp-evidence-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.tdp-evidence-gap-list {
+  font-size: 13px;
 }
 .tdp-brief {
   margin-top: 14px;
@@ -21115,6 +21306,165 @@ a.evidence-decision-receipt-title:hover {
   }
   .app-shell:has(.session-project-page) .app-main {
     padding-top: 0;
+  }
+  /* The session list's own bar (docs/mocks/mobile-web-session-list ⑦) is the one bar over it, as on iPhone:
+     ☰ or ‹, the workspace or the folder, then search, filter and New session. */
+  .app-shell:has(.session-phone-bar) .app-topbar {
+    display: none;
+  }
+  .app-shell:has(.session-phone-bar) .app-main {
+    padding-top: 0;
+  }
+  .session-col:has(> .session-phone-bar) {
+    padding-top: 0;
+  }
+  .session-phone-bar {
+    height: 52px;
+    gap: 4px;
+    margin: 0 -8px;
+    padding: 0;
+  }
+  .session-phone-bar .session-col-title,
+  .session-phone-bar .session-folder-title {
+    font-size: 17px;
+    line-height: 21px;
+  }
+  .session-phone-bar .session-col-title {
+    min-width: 0;
+  }
+  .session-phone-bar .session-folder-workspace {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  /* The online dot follows the name, so the name starts where the bar's button ends. */
+  .session-phone-bar > .workspace-status-dot {
+    order: 1;
+    margin: 0 4px;
+  }
+  .session-phone-bar > .session-waiting-chip {
+    order: 2;
+  }
+  .session-phone-bar:not(.session-folder-head) > .session-folder-titles {
+    flex: 0 1 auto;
+  }
+  .session-phone-actions {
+    display: flex;
+    flex: none;
+    order: 3;
+    margin-left: auto;
+  }
+  .session-phone-button,
+  .session-phone-bar > .session-folder-back {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-1);
+    font-size: 20px;
+    cursor: pointer;
+  }
+  .session-phone-button:active,
+  .session-phone-bar > .session-folder-back:active {
+    background: var(--bg-hover);
+  }
+  .session-phone-button.on {
+    background: var(--brand-tint);
+    color: var(--brand);
+  }
+  /* A folder's row is two lines: its name, then the session it last heard from or who in it waits on you. */
+  .session-folder-row {
+    height: 60px;
+    padding: 0 2px;
+    border-bottom-color: var(--bg-hover);
+  }
+  .session-folder-row .session-folder-icon {
+    width: 24px;
+    font-size: 23px;
+  }
+  .session-folder-row.is-empty .session-folder-icon {
+    color: var(--text-4);
+  }
+  .session-folder-row .session-folder-activity {
+    width: 9px;
+    height: 9px;
+    box-shadow: 0 0 0 2px var(--row-bg);
+  }
+  .session-folder-lines {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .session-folder-lines > .session-folder-name {
+    flex: none;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 21px;
+  }
+  .session-folder-line {
+    display: flex;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .session-folder-line-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .session-folder-line-needs,
+  .session-folder-line-time {
+    flex: none;
+  }
+  .session-folder-line-needs {
+    font-weight: 500;
+    color: var(--warning);
+  }
+  .session-folder-line-needs::after,
+  .session-folder-line-time::before {
+    content: '·';
+    margin: 0 4px;
+    font-weight: 400;
+    color: var(--text-4);
+  }
+  /* A session's row leads with its title; its state sits beside the time, and Idle, the resting state, draws nothing. */
+  .session-row {
+    padding-right: 2px;
+    padding-left: 2px;
+  }
+  .session-row .session-title {
+    font-size: 16px;
+  }
+  .session-row .session-preview {
+    font-size: 14px;
+  }
+  .session-live {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+  .session-live .anticon {
+    font-size: 14px !important;
+  }
+  .session-live:has(.anticon-message) {
+    display: none;
+  }
+  .session-live .session-project-status {
+    position: static;
+    width: 8px;
+    height: 8px;
+    box-shadow: none;
   }
   /* As the sole top bar the header sits a touch tighter than the roomy desktop version. */
   .workspace-split.show-conversation .workspace-header {
@@ -21973,7 +22323,7 @@ a.evidence-decision-receipt-title:hover {
 .guest-composer-wrap.is-dragging .composer-box {
   border-color: var(--brand);
 }
-/* One read-only limits line in SessionComposer's guest role (project 3504qZwKVUy7ccEQYo3HR, D3). */
+/* One read-only limits line in SessionComposer's guest and assistant roles (project 3504qZwKVUy7ccEQYo3HR, D3). */
 .composer-guest-limits {
   flex: 1;
   min-width: 0;
@@ -21984,6 +22334,15 @@ a.evidence-decision-receipt-title:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* With no leading attach button (the Assistant's role), start on the text's 24px line (1px border + toolbar padding + left pad). */
+.composer-toolbar > .composer-guest-limits:first-child {
+  padding-left: 9.57px;
+}
+@media (max-width: 600px) {
+  .composer-toolbar > .composer-guest-limits:first-child {
+    padding-left: 11.57px;
+  }
 }
 /* Opt-in Reply action on transcript messages when TranscriptReplyCtx is provided (guest view). */
 .chat-assistant-reply-wrap {
@@ -35477,17 +35836,24 @@ td > .routing-report-tier + .model-routing-flag {
   }
   /* Shell-level columns beside the main view sit directly on the canvas. */
   .app-shell > .task-detail-panel.panel,
+  .app-shell > .project-task-slot,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
   :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
+  .app-shell > .project-task-slot,
   :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
+  .app-shell > .project-task-slot {
+    display: flex;
+    min-height: 0;
+  }
+  .app-shell :is(.help-drawer, .guide-panel),
+  .settings-shell:not(.settings-shell--narrow) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }
@@ -35537,16 +35903,17 @@ td > .routing-report-tier + .model-routing-flag {
        few frames and then a ghost of the panel, which read as the page flickering (owner 11-27). */
     animation: none;
   }
-  /* Over an open project column it draws inside that column (docs/mocks/right-panel-stack, owner 11-29): the
-     column's own box, width and divider stay, so going from the coordinator to a run moves nothing. */
-  .app-shell .session-project-column.is-task-host {
-    padding: 0;
+  /* Over an open right-hand column it draws inside that column (docs/mocks/right-panel-stack, owner 11-29): the
+     column's own width and divider stay, and a portalled Help drawer or Assistant panel takes its full frame. */
+  .app-shell :is(.session-col, .app-html-column).is-task-host:not(.panel--float):has(> .session-project-task-host > :is(.help-drawer, .guide-panel)) {
+    border: 0;
+    background: none;
+    box-shadow: none;
   }
-  .app-shell .session-project-task-host {
-    display: flex;
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
+  .app-shell :is(.session-col, .app-html-column).is-task-host.panel--float > .session-project-task-host > :is(.help-drawer, .guide-panel) {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
   .app-shell .project-task-panel.is-docked.is-in-column > .task-detail-panel {
     flex: 1;
@@ -35559,6 +35926,17 @@ td > .routing-report-tier + .model-routing-flag {
     box-shadow: none;
     background: none;
   }
+}
+
+.app-shell :is(.session-col, .app-html-column).is-task-host {
+  padding: 0;
+  overflow: hidden;
+}
+.app-shell .session-project-task-host {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
 }
 
 /* Keep the desktop values first for gen-mac-tokens, then flatten mobile panels. */

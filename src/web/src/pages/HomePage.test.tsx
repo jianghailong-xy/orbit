@@ -51,6 +51,32 @@ function renderHome() {
   });
 }
 
+describe('homepage pricing', () => {
+  it('shows RMB throughout the live and prerendered orbitd.work pricing section', () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work/'));
+    renderHome();
+    const { bodyHtml, headHtml } = renderHomeDocument('1.0.0', 'CNY');
+    const doc = new DOMParser().parseFromString(bodyHtml, 'text/html');
+    expect(headHtml).toContain('"priceCurrency":"CNY"');
+    for (const page of [container, doc]) {
+      const pricing = page.querySelector('#pricing')!.textContent!;
+      expect(pricing).not.toContain('$');
+      expect(pricing).not.toContain('estimates');
+      expect(pricing).toContain('Own logins · ¥0 markup');
+      expect(pricing).toContain('Try Pro for ¥1');
+      expect(pricing).toContain('renews at ¥99 / month');
+      expect(pricing).toContain('¥149/ seat / month');
+      expect(pricing).toContain('¥0.2 per core-hour');
+    }
+  });
+
+  it('keeps USD on unrelated hosts', () => {
+    vi.stubGlobal('location', new URL('https://orbitd.work.example/'));
+    renderHome();
+    expect(container.querySelector('#pricing')!.textContent).toContain('Try Pro for $1');
+  });
+});
+
 describe('HomePage hero interactive demo', () => {
   it('lets visitors pick a decision option, submit it, and reset the project scene', () => {
     renderHome();
@@ -159,6 +185,49 @@ describe('HomePage hero interactive demo', () => {
     });
     expect(container.textContent).toContain('2 need you');
     expect(container.textContent).toContain('Confirmed done');
+  });
+
+  describe('live URLs', () => {
+    const section = () => container.querySelector<HTMLElement>('#deploys')!;
+    const press = (label: string) => {
+      const button = [...section().querySelectorAll('button')].find((b) => b.textContent === label);
+      expect(button, label).toBeTruthy();
+      act(() => button!.click());
+    };
+    const previewTag = () => section().querySelector('.home-tag')?.textContent;
+
+    it('sits between Orbit Cloud and work from anywhere, with both panels and three points', () => {
+      renderHome();
+      expect(section().previousElementSibling?.id).toBe('cloud');
+      expect(section().nextElementSibling?.id).toBe('anywhere');
+      expect(section().querySelectorAll('.home-panel')).toHaveLength(2);
+      expect(section().querySelectorAll('.home-points > p')).toHaveLength(3);
+      expect(section().querySelector('.home-log')?.textContent).toContain('key=[REDACTED]');
+    });
+
+    it('makes the preview public only once confirmed, and resets', () => {
+      renderHome();
+      expect(previewTag()).toBe('Owner-only');
+      expect(section().textContent).toContain('Make preview public?');
+
+      press('Allow public (30m)');
+      expect(previewTag()).toBe('Public · 30m');
+      expect(section().querySelector('.home-card--done')?.textContent).toContain('Preview is public');
+
+      press('Reset');
+      expect(previewTag()).toBe('Owner-only');
+      expect(section().querySelector('.home-card--done')).toBeNull();
+      expect(section().querySelector('.home-demo-reset')).toBeNull();
+    });
+
+    it('keeps the preview owner-only when declined', () => {
+      renderHome();
+      press('Keep owner-only');
+      expect(previewTag()).toBe('Owner-only');
+      expect(section().querySelector('.home-card--done')?.textContent).toContain('Kept owner-only');
+      press('Reset');
+      expect(section().textContent).toContain('Make preview public?');
+    });
   });
 
   describe('work from anywhere', () => {

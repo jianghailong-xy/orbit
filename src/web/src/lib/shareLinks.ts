@@ -61,12 +61,14 @@ export function includeChips(
   t: Translator['t'] = englishTranslator.t,
 ): { label: string; warn?: true }[] {
   const on = (layer: keyof ShareLink['include'], fallback: boolean) => link.include[layer] ?? fallback;
-  if (link.kind === 'PREVIEW') {
+  if (link.kind === 'PREVIEW' || link.kind === 'SERVICE') {
     return [
       {
         label: link.root?.port
           ? t('settings.shareLayerPreviewPort', { port: String(link.root.port) })
-          : t('settings.shareLayerLivePreview'),
+          : link.kind === 'SERVICE'
+            ? 'Hosted app'
+            : t('settings.shareLayerLivePreview'),
       },
     ];
   }

@@ -15,6 +15,7 @@ import {
   homeShortPath,
   isFolderPath,
   isConnecting,
+  isManagedRunner,
   isValidNewFolder,
   makesNewFolders,
   newFolderPath,
@@ -44,7 +45,9 @@ import { probeReportsSignedIn } from './RunnerSignIn';
 import type { Runner } from './TasksSidePanel';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
-import { managedRowOf, useMachineName } from '../lib/managedRunner';
+import { MultiSelect } from './ui/MultiSelect';
+import { MachineChoice } from './settings/WorkspaceMachinesPanel';
+import { managedFirst, managedRowOf, useMachineName } from '../lib/managedRunner';
 import { runnerIsOffline } from '../lib/runnerAttention';
 import './MachineSetupCard.css';
 import { useLocale } from '../lib/locale';
@@ -137,6 +140,7 @@ export function MachineSetupCard({
   const { t } = useLocale();
   // Orbit Cloud for the account's managed runner (machineName).
   const machineSelectId = useId();
+  const runOnId = useId();
   const machineNameOf = useMachineName();
   const github = useQuery(githubIntegrationQuery());
   const offersGithub = github.data?.available === true;
@@ -151,6 +155,7 @@ export function MachineSetupCard({
   const activeIds = runners.length === 1 ? [runners[0].id] : selectedIds.filter(id => runners.some(r => r.id === id));
   const runner = runners.find(r => r.id === (fromGithub ? activeIds[0] : localId)) ?? initialRunner;
   const machine = machineNameOf(runner);
+  const cloudId = runners.find(r => isManagedRunner(r, managed?.status.runnerId))?.id ?? null;
   const managedState = managedSetupState(runner.id, managed?.status);
   const offline = !managedState && runner.online !== true;
   const [existingFolder, setExistingFolder] = useState(false);
@@ -387,15 +392,21 @@ export function MachineSetupCard({
             </div>
 
             {fromGithub && runners.length > 1 && (
-              <fieldset className="msc-run-on" disabled={creating}>
-                <legend>{t('projects.machineSetupRunOn')}</legend>
-                {runners.map(r => <label key={r.id}>
-                  <input type="checkbox" checked={activeIds.includes(r.id)} onChange={e => {
-                    setSelectedIds(e.target.checked ? [...activeIds, r.id] : activeIds.filter(id => id !== r.id));
-                  }} /> {machineNameOf(r)}
-                </label>)}
-                <div className="msc-meta">{t('projects.machineSetupAddMore')}</div>
-              </fieldset>
+              <div className="msc-field" data-field="run-on">
+                <label className="msc-step-title" htmlFor={runOnId}>{t('projects.machineSetupRunOn')}</label>
+                <MultiSelect
+                  id={runOnId}
+                  className="msc-run-on"
+                  popupClassName="msc-run-on-list"
+                  placeholder={t('projects.machineSetupChooseMachine')}
+                  value={activeIds}
+                  disabled={creating}
+                  onValueChange={setSelectedIds}
+                  options={managedFirst(runners, cloudId).map(r => ({ value: r.id, label: machineNameOf(r) }))}
+                  renderOption={option => <MachineChoice open runner={runners.find(r => r.id === option.value)} />}
+                />
+                <div className="msc-line msc-meta">{t('projects.machineSetupAddMore')}</div>
+              </div>
             )}
             {history && !fromGithub && (
               <div className="msc-field" data-field="history">

@@ -64,6 +64,10 @@ is "screen lock" "screenLock is off" "$(sysadminctl -screenLock status 2>&1 | se
 status=$(/usr/local/bin/orbit-mac-agent ctl status)
 is "the agent's profile" macos26-dev "$(python3 -c 'import json, sys; print(json.load(sys.stdin)["profile"])' <<< "$status")"
 is "the agent's user" orbit "$(ps -axo user=,args= | awk '/orbit-mac-agent serv[e]/ {print $1}')"
+# Every create has the agent try addresses like these two, and macOS would ask on the screen whether it may.
+/usr/local/bin/orbit-mac-agent ctl check-network <<< '{"blocked":["192.168.64.1:9","169.254.169.254:80"],"timeoutMs":1000}' >/dev/null
+sleep 2
+no "Local Network prompt" pgrep -f UserNotificationCenter.app
 is "a screenshot" 89504e47 "$(/usr/local/bin/orbit-mac-agent ctl screenshot | head -c 4 | xxd -p)"
 
 echo "{${json#,}}"

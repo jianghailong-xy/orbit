@@ -57,6 +57,8 @@ type configureServiceResult struct {
 	HealthPath string        `json:"healthPath,omitempty"`
 	State      string        `json:"state"`
 	Ingress    *exposeResult `json:"ingress,omitempty"`
+	// Roots are the release root filesystems on the volume.
+	Roots []string `json:"roots,omitempty"`
 }
 
 type serviceExit struct {
@@ -888,6 +890,9 @@ func (s *supervisor) handleConfigureService(c *net.UnixConn, req ctlRequest) {
 	if err != nil {
 		send(c, control{Error: err.Error()})
 		return
+	}
+	if s.volume != nil {
+		res.Roots = s.volume.roots()
 	}
 	if cfg.Release != "" {
 		// A retry of the same release polls the same process, including after an ambiguous exec result.

@@ -26,6 +26,8 @@ export const RESOURCE_PAGES = [
   // The account's Orbit Cloud sandboxes: its switch, every sandbox with its history, and core-hours
   // (docs/sandbox-design.md §9).
   { path: '/settings/sandboxes', label: 'Sandboxes', labelKey: 'settings.pageSandboxes' },
+  // The account's Orbit Cloud hosted services (docs/cloud-services-design.md §6).
+  { path: '/settings/services', label: 'Apps', labelKey: 'settings.pageServices' },
 ] as const;
 
 /**

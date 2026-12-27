@@ -1,6 +1,7 @@
 import { t as englishT, type createTranslator } from '@orbit/shared';
 import { ApiError } from '../api';
 import { encodeId } from './idCodec';
+import { isTaskRunGoing, type SessionStateSource } from './sessionState';
 
 type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
@@ -290,9 +291,9 @@ export function taskRunEntry(task: {
   status: string;
   running?: boolean;
   queued?: boolean;
-  sessions?: readonly { id: string; status: string }[];
+  sessions?: readonly (SessionStateSource & { id: string })[];
 }, t: TranslateFn = englishT): TaskRunEntryView {
-  const busy = (task.sessions ?? []).find((s) => s.status === 'RUNNING' || s.status === 'PENDING');
+  const busy = (task.sessions ?? []).find((s) => isTaskRunGoing(s));
   if (task.running || task.queued || busy) {
     return {
       kind: 'OPEN_RUN',

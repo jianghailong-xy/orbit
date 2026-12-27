@@ -215,8 +215,9 @@ func (e *scriptedEngine) stop(*evalSession) {
 // orbitCLIInstructionsFor is the engine-side instructions this session's engine is given (contract §2.6).
 func orbitCLIInstructionsFor(job *ClaimedSession, exe string) string {
 	shape := testShape(exe, job.insideRecordedWork(), job.watchesOn(), agentDelegates(job.Agent), true)
-	// The tool set is named only for a session served the sandbox tools: a nil set counts as serving every tool.
-	if job.SandboxEnabled {
+	// The tool set is named only for a session served the sandbox, preview or hosted-service tools: a nil set
+	// counts as serving every tool, and those units apply only when the served set names their tools.
+	if job.SandboxEnabled || job.PreviewEnabled || job.ServicesEnabled {
 		shape.Tools = job.sessionShape(exe).Tools
 	}
 	return withOrbitInstructions(job.Agent.AppendSystemPrompt, compose(shape, claudeCodeProfile).System)
@@ -345,21 +346,21 @@ func goldenAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 		return map[int]evalAgent{0: goldenStartFlaky}, nil
 	case "E8-compaction-recovery":
 		return map[int]evalAgent{
-				0: func(h *evalHands) error {
-					current, _ := h.call("task_get", map[string]interface{}{})
-					project := asString(evalEntityOf(current, h).Get("projectId"))
-					receipt := goldenCreate(h, "Add retries to the export uploader", "Add retries to the export uploader so a transient 503 does not fail an upload.",
-						"An upload survives two transient 503s in a row.", true, map[string]interface{}{"projectId": project})
-					goldenReportCreated(h, receipt, true)
-					return nil
-				},
-				1: goldenContinueAfterReset,
-			}, map[int]evalAgent{0: func(h *evalHands) error {
+			0: func(h *evalHands) error {
+				current, _ := h.call("task_get", map[string]interface{}{})
+				project := asString(evalEntityOf(current, h).Get("projectId"))
 				receipt := goldenCreate(h, "Add retries to the export uploader", "Add retries to the export uploader so a transient 503 does not fail an upload.",
-					"An upload survives two transient 503s in a row.", true, map[string]interface{}{"projectId": h.s.world.ProjectID})
+					"An upload survives two transient 503s in a row.", true, map[string]interface{}{"projectId": project})
 				goldenReportCreated(h, receipt, true)
 				return nil
-			}}
+			},
+			1: goldenContinueAfterReset,
+		}, map[int]evalAgent{0: func(h *evalHands) error {
+			receipt := goldenCreate(h, "Add retries to the export uploader", "Add retries to the export uploader so a transient 503 does not fail an upload.",
+				"An upload survives two transient 503s in a row.", true, map[string]interface{}{"projectId": h.s.world.ProjectID})
+			goldenReportCreated(h, receipt, true)
+			return nil
+		}}
 	case "X1-mcp-missing-cli-fallback":
 		create := func(h *evalHands) error {
 			receipt, _, _ := h.orbit("task", "create", "--title", "Rotate the staging API key",

@@ -106,10 +106,10 @@ export function AppShell() {
       </MobileNavContext.Provider>
       {(shellHtmlShown || shellHtmlSuspended) && htmlFile && (
         <SidePanel mode={htmlExpanded ? 'docked' : htmlMode} onClose={shellHtmlShown ? closeHtmlFile : undefined}
-          className={`app-html-column${htmlExpanded ? ' is-expanded' : ''}`}
-          label={htmlFile.name}
+          className={`app-html-column${htmlExpanded ? ' is-expanded' : ''}${shellHtmlSuspended ? ' is-task-host' : ''}`}
+          label={shellHtmlShown ? htmlFile.name : undefined}
         >
-          {shellHtmlSuspended ? <div ref={setPreviewHost} style={{ flex: 1, minHeight: 0 }} /> : <LazyBoundary fallback={null}>
+          {shellHtmlSuspended ? <div className="session-project-task-host" ref={setPreviewHost} /> : <LazyBoundary fallback={null}>
             <LazyHtmlFilePanel
               file={htmlFile}
               onClose={closeHtmlFile}

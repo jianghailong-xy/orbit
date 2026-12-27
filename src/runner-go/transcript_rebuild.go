@@ -98,9 +98,10 @@ func ensureClaudeTranscript(ctx context.Context, t *Transport, job *ClaimedSessi
 		logln("transcript rebuild: cannot resolve transcript path:", err)
 		return true
 	}
-	// A session switched to this machine from another had its last turns there, so a conversation found
-	// here is one it left behind on an earlier stay: set aside, never resumed, and rebuilt below whole.
-	arrived := arrivedByMachineMove(job.SessionID)
+	// A session switched to this machine from another, or moved here from another runner's workspace, had
+	// its last turns there, so a conversation found here is one it left behind on an earlier stay: set
+	// aside, never resumed, and rebuilt below whole.
+	arrived := arrivedByMachineMove(job.SessionID) || conversationRanElsewhere(job.SessionID)
 	if arrived {
 		if err := os.Rename(path, path+".before-move"); err != nil && !os.IsNotExist(err) {
 			logln("transcript rebuild: cannot set aside the conversation left here before", job.SessionID, "moved:", err)
@@ -682,7 +683,7 @@ func movedSessionNote(job *ClaimedSession, cwd string) string {
 			"conversation may be stale, so re-read files before relying on their contents."
 	}
 	meta := readSessionMeta(filepath.Join(runDir(job.SessionID), "meta.json"))
-	if meta == nil || !meta.ArrivedWithHistory && (meta.PreviousWorkDir == "" || meta.PreviousWorkDir == cwd) {
+	if meta == nil || !meta.ArrivedWithHistory && !conversationRanElsewhere(job.SessionID) && (meta.PreviousWorkDir == "" || meta.PreviousWorkDir == cwd) {
 		return ""
 	}
 	earlier := "Changes you made earlier were left in the previous workspace"

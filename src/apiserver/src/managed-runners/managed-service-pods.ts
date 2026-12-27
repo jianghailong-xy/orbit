@@ -11,13 +11,13 @@ import {
   SANDBOX_TERMINATION_GRACE_SECONDS,
   SANDBOX_UNPACK_BIN_MOUNT,
   SANDBOX_UNPACK_BIN_SIZE_LIMIT,
-  SANDBOX_UNPACK_COMMAND,
   SANDBOX_UNPACK_VOLUME_MOUNT,
   canonicalCpu,
   canonicalMiB,
   sandboxImagePullRef,
 } from './managed-sandbox-pods';
 import { PREVIEW_EDGE_LABELS, PREVIEW_INGRESS_PORT } from './sandbox-preview';
+import type { ServiceVolume } from './service-folders';
 import { sandboxSizes, scaledCpuMillis, scaledMemoryMiB } from './sandbox-sizes';
 
 /**
@@ -26,7 +26,7 @@ import { sandboxSizes, scaledCpuMillis, scaledMemoryMiB } from './sandbox-sizes'
  * profile, and rebuilt inside `decideServicePodAdmission` (`managed-runner-admission.ts`) so the
  * manager and admission webhook can never disagree.
  *
- *   PVC   svc-<id>          single chrooted PVC per service (C6)
+ *   PVC   svc-<id>          single chrooted PVC per service (C6); svc-<id>-r<n> is its clone from before release n
  *   Pod   svc-<id>-unpack   copies a public OCI image by digest onto the PVC (no image entrypoint runs)
  *   Pod   svc-<id>-run      runs `orbit-sandbox-base` (`/.orbit/init serve`) under gVisor with no secrets
  *                           in `spec.containers[].env`, `envFrom`, or `volumes`; secrets arrive only in
@@ -44,7 +44,6 @@ export const SERVICE_APP_LABEL_VALUE = 'orbit-service';
 export const SERVICE_ID_LABEL = 'orbit.dev/service';
 export const SERVICE_POD_LABEL = 'orbit.dev/service-pod';
 export const SERVICE_COPY_CONTAINER = 'copier';
-export const SERVICE_IMPORT_COMMAND = [SANDBOX_INIT, 'service-import'] as const;
 export const SERVICE_EXPORT_COMMAND = [SANDBOX_INIT, 'service-export'] as const;
 export const SERVICE_RUN_CONTAINER = 'service';
 
@@ -52,6 +51,7 @@ export const SERVICE_RUN_CONTAINER = 'service';
  * The `pods/exec` commands admitted into a hosted service run Pod (docs/cloud-services-design.md §3.4, §4.2):
  *   - `/.orbit/init ctl configure-service`: streams the start spec and decrypted secrets over stdin into RAM.
  *   - `/.orbit/init ctl service-logs ...`: reads bounded, redacted log segments from the supervisor ring buffer.
+ *   - `/.orbit/init ctl status`: reads the supervisor's state, the health of the service process included.
  */
 export const SERVICE_CONFIGURE_COMMAND: readonly string[] = Object.freeze([
   SANDBOX_INIT,
@@ -63,6 +63,12 @@ export const SERVICE_LOGS_COMMAND_PREFIX: readonly string[] = Object.freeze([
   SANDBOX_INIT,
   'ctl',
   'service-logs',
+]);
+
+export const SERVICE_STATUS_COMMAND: readonly string[] = Object.freeze([
+  SANDBOX_INIT,
+  'ctl',
+  'status',
 ]);
 
 /**
@@ -103,6 +109,30 @@ export function servicePvcName(serviceId: string): string {
   return `svc-${serviceId}`;
 }
 
+/** The clone of a service's volume made before a release is deployed. A return makes it the working volume. */
+export function serviceSnapshotPvcName(serviceId: string, sequence: number): string {
+  return `${servicePvcName(serviceId)}-r${sequence}`;
+}
+
+export function isServicePvcName(serviceId: string, name: string): boolean {
+  const own = servicePvcName(serviceId);
+  return name === own || (name.startsWith(own) && /^-r[1-9]\d{0,8}$/.test(name.slice(own.length)));
+}
+
+/** What tells the supervisor which release this is, which one it replaces, and which folders to keep. */
+function volumeArgs(volume: ServiceVolume, previous: boolean): string[] {
+  return [
+    '--root', volume.rootDir,
+    ...(previous && volume.previousRootDir ? ['--previous-root', volume.previousRootDir] : []),
+    ...volume.folders.flatMap(({ name, path }) => ['--folder', `${name}=${path}`]),
+  ];
+}
+
+/** The copier's command. `dropPrevious`: the second try, when the new release did not fit beside the one it replaces. */
+export function serviceImportCommand(volume: ServiceVolume, dropPrevious = false): string[] {
+  return [SANDBOX_INIT, 'import-release', ...volumeArgs(volume, true), ...(dropPrevious ? ['--drop-previous'] : [])];
+}
+
 export function serviceUnpackPodName(serviceId: string): string {
   return `svc-${serviceId}-unpack`;
 }
@@ -132,8 +162,8 @@ export function serviceOfExposePolicy(name: string | undefined): string | null {
   return match ? match[1] : null;
 }
 
-/** What a service Pod is built from: identity, optional image digest (for unpack), and reservation. */
-export interface ServicePodRow {
+/** What a service Pod is built from: identity, volume, optional image digest (for unpack), and reservation. */
+export interface ServicePodRow extends ServiceVolume {
   id: string;
   deploymentId: string;
   imageRef: string | null;
@@ -207,7 +237,7 @@ function pod(name: string, namespace: string, podLabels: Record<string, string>,
   return { apiVersion: 'v1', kind: 'Pod', metadata: { name, namespace, labels: podLabels }, spec };
 }
 
-/** The service unpack Pod: copies a public OCI image by digest onto `svc-<id>` without running image code. */
+/** The service unpack Pod: copies a public OCI image by digest onto its volume without running image code. */
 export function buildServiceUnpackPod(
   row: ServicePodRow,
   sandbox: ManagedRunnerSandboxProfile,
@@ -224,7 +254,7 @@ export function buildServiceUnpackPod(
       securityContext: { ...asRoot, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true },
       volumeMounts: [{ name: 'orbit-bin', mountPath: SANDBOX_UNPACK_BIN_MOUNT }],
     })],
-    containers: [container('unpack', sandboxImagePullRef(row.imageRef, row.imageDigest), [...SANDBOX_UNPACK_COMMAND, '--replace'], resources, {
+    containers: [container('unpack', sandboxImagePullRef(row.imageRef, row.imageDigest), [`${SANDBOX_UNPACK_BIN_MOUNT}/init`, 'unpack-release', ...volumeArgs(row, true)], resources, {
       securityContext: { ...asRoot, allowPrivilegeEscalation: false },
       volumeMounts: [
         { name: 'data', mountPath: SANDBOX_UNPACK_VOLUME_MOUNT },
@@ -232,7 +262,7 @@ export function buildServiceUnpackPod(
       ],
     })],
     volumes: [
-      { name: 'data', persistentVolumeClaim: { claimName: servicePvcName(row.id) } },
+      { name: 'data', persistentVolumeClaim: { claimName: row.pvcName } },
       { name: 'orbit-bin', emptyDir: { sizeLimit: SANDBOX_UNPACK_BIN_SIZE_LIMIT } },
     ],
   });
@@ -250,13 +280,13 @@ export function buildServiceCopyPod(
       securityContext: { runAsUser: 0, runAsGroup: 0, privileged: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true },
       volumeMounts: [{ name: 'data', mountPath: SANDBOX_UNPACK_VOLUME_MOUNT }],
     })],
-    volumes: [{ name: 'data', persistentVolumeClaim: { claimName: servicePvcName(row.id) } }],
+    volumes: [{ name: 'data', persistentVolumeClaim: { claimName: row.pvcName } }],
   });
 }
 
 /**
  * The service run Pod: `orbit-sandbox-base` under gVisor with read-only root, CAP_SYS_ADMIN only, and
- * `svc-<id>` mounted at `/.orbit/vol`. Never carries service secrets, `envFrom`, or Kubernetes `Secret` volumes.
+ * the service's volume mounted at `/.orbit/vol`. Never carries service secrets, `envFrom`, or Kubernetes `Secret` volumes.
  */
 export function buildServiceRunPod(
   row: ServicePodRow,
@@ -266,7 +296,7 @@ export function buildServiceRunPod(
   return pod(serviceRunPodName(row.id), namespace, labels(row.deploymentId, 'run', row.id), {
     ...commonSpec(sandbox),
     terminationGracePeriodSeconds: SANDBOX_TERMINATION_GRACE_SECONDS,
-    containers: [container(SERVICE_RUN_CONTAINER, sandbox.baseImage, SANDBOX_SERVE_COMMAND, rowResources(row, sandbox), {
+    containers: [container(SERVICE_RUN_CONTAINER, sandbox.baseImage, [...SANDBOX_SERVE_COMMAND, ...volumeArgs(row, false)], rowResources(row, sandbox), {
       readinessProbe: {
         exec: { command: [SANDBOX_INIT, 'ctl', 'service-ready'] },
         periodSeconds: 2,
@@ -285,7 +315,7 @@ export function buildServiceRunPod(
       },
       volumeMounts: [{ name: 'data', mountPath: SANDBOX_RUN_VOLUME_MOUNT }],
     })],
-    volumes: [{ name: 'data', persistentVolumeClaim: { claimName: servicePvcName(row.id) } }],
+    volumes: [{ name: 'data', persistentVolumeClaim: { claimName: row.pvcName } }],
   });
 }
 

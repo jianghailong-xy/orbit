@@ -59,6 +59,7 @@ type supervisor struct {
 	commands    map[string]*command          // by id, running and ended
 	ingress     *ingressForwarder            // TCP 7421 mTLS preview forwarder
 	service     *serviceManager              // hosted service supervisor
+	volume      *serviceVolume               // a hosted service's releases and folders; nil in a sandbox
 }
 
 func newSupervisor(vol, exe string, targets []string) *supervisor {
@@ -86,6 +87,11 @@ func serveMain(args []string) int {
 	var targets []string
 	reprobe := defaultReprobe
 	unattached := defaultUnattachedLimit
+	// A hosted service names its release's root and the folders it keeps; a sandbox has the one root.
+	volume, args, err := parseServiceVolume(volRoot, args)
+	if err != nil {
+		return fatal(2, "CONFIG: "+err.Error())
+	}
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "--probe" && i+1 < len(args):
@@ -121,6 +127,9 @@ func serveMain(args []string) int {
 	}
 	s := newSupervisor(volRoot, exe, targets)
 	s.unattachedLimit = unattached
+	if volume.root != "" {
+		s.volume, s.rootfs = volume, volume.rootfs()
+	}
 	// Nothing in the sandbox may read or trace PID 1 through /proc/1 (its root, its exe, its memory).
 	_ = unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0)
 
@@ -133,6 +142,11 @@ func serveMain(args []string) int {
 			reason = "MOUNT_FAILED: " + reason
 		}
 		return fatal(4, reason)
+	}
+	if s.volume != nil {
+		if err := s.volume.mountFolders(); err != nil {
+			return fatal(4, err.Error())
+		}
 	}
 	logf("mounts ready under %s", s.rootfs)
 	if err := clearRunMountRecords(s.vol); err != nil {

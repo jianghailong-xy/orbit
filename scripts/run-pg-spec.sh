@@ -52,6 +52,9 @@
 #     pcc_* role. As root it runs as `nobody`, since initdb refuses root. Its restart command is
 #     `pg_ctl restart`, plain words, because the restart specs split it on spaces and run it without
 #     a shell. It is whatever version is installed, not $IMAGE: the version line below says which.
+#     Its locale is named, never the caller's: in a shell with no LANG (a sandbox) initdb picks `C`,
+#     where pg_trgm drops every non-ASCII character, so Chinese text has no trigrams and the wiki's
+#     similar entries differ from $IMAGE's, whose locale is UTF-8.
 #   * A template database migrated once, cloned per spec. Specs that own schema would otherwise
 #     hand the next one a database they left rearranged.
 #   * Readiness over TCP, from inside the container. The entrypoint runs an init server that
@@ -210,7 +213,7 @@ start_local_server() {
   case "$LOCAL_DIR" in *[[:space:]]*) die "the PGDATA path has a space, which the restart command cannot carry: $LOCAL_DIR" ;; esac
   [ "${#AS_PG[@]}" = 0 ] || chown nobody "$LOCAL_DIR" || die "could not hand $LOCAL_DIR to nobody"
   # Run from inside the data directory: as nobody, the caller's directory may not be readable.
-  ( cd "$LOCAL_DIR" && "${AS_PG[@]}" "$PGBIN/initdb" -D "$LOCAL_DIR/data" -U "$ADMIN" --auth=trust -E UTF8 >/dev/null ) ||
+  ( cd "$LOCAL_DIR" && "${AS_PG[@]}" "$PGBIN/initdb" -D "$LOCAL_DIR/data" -U "$ADMIN" --auth=trust -E UTF8 --locale=C.UTF-8 >/dev/null ) ||
     die "initdb failed"
   ( cd "$LOCAL_DIR" && "${AS_PG[@]}" "$PGBIN/pg_ctl" -D "$LOCAL_DIR/data" -l "$LOCAL_DIR/server.log" \
       -o "-p $PORT -k $LOCAL_DIR -c listen_addresses=127.0.0.1" -w start >/dev/null ) ||

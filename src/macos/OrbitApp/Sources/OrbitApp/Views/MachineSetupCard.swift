@@ -377,7 +377,7 @@ private struct MachineSetupCard: View {
         if runners.count > 1 {
             VStack(alignment: .leading, spacing: 4) {
                 Text(l10n.t(OrbitL10n.Projects.machineSetupRunOn)).fontWeight(.semibold)
-                ForEach(runners) { row in
+                ForEach(RunnerPageFormat.managedFirst(runners, managedRunnerID: app.managedRunner?.status?.runnerId)) { row in
                     Toggle(machineLabel(row), isOn: Binding(get: { githubRunnerIDs.contains(row.id) }, set: { selected in
                         setup.githubRunnerIDs = githubRunnerIDs.filter { $0 != row.id }
                         if selected { setup.githubRunnerIDs.append(row.id) }

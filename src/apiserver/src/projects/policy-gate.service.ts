@@ -1,4 +1,5 @@
 import { candidateHostSession } from './landing-candidate-host-session';
+import { runnerOs, runnerTools } from '../common/runner-platform';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -17,6 +18,7 @@ import {
   type GateVerdict,
   type LandingPlanRiskLevel,
   type ShellInspectionStep,
+  type ShellStepSandboxSpec,
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
@@ -397,11 +399,24 @@ export class PolicyGateService {
       catchUp,
       shellSandbox: sandboxRefusal
         ? { available: false, reason: `${sandboxRefusal.code}: ${sandboxRefusal.message}` }
-        : { available: true },
+        : { available: true, kinds: this.verifiers.sandboxKinds(ownerId) },
+      shellHost: await this.shellHost(candidate.projectId, candidate.landingId),
       attemptBudget: POLICY_GATE_ATTEMPT_BUDGET,
     };
     const prompt = renderPolicyGatePlanningPrompt(partialBundle);
     return { ...partialBundle, prompt };
+  }
+
+  /** The machine this candidate's host steps would be queued to now, as its runner last reported it. */
+  private async shellHost(projectId: string, landingId: string): Promise<PolicyGateContextBundle['shellHost']> {
+    const project = await this.prisma.project.findUnique({ where: { id: projectId }, select: { coordinatorSessionId: true } });
+    const { wakeRunnerId } = await candidateHostSession(this.prisma, {
+      coordinatorSessionId: project?.coordinatorSessionId, landingId,
+    });
+    const runner = wakeRunnerId
+      ? await this.prisma.runner.findUnique({ where: { id: wakeRunnerId }, select: { capabilities: true } })
+      : null;
+    return runner && { os: runnerOs(runner.capabilities), tools: runnerTools(runner.capabilities) };
   }
 
   /**
@@ -629,12 +644,12 @@ export class PolicyGateService {
         // §6.4.1: a receipt stands only for a step that ran where this one would — a host receipt is no proof that the
         // command passes in a bare sandbox, nor the reverse.
         if (step.kind === 'SHELL' && !sameShellStepPlacement(
-          (prior.spec as { sandbox?: { image?: string; cpu?: number } } | null)?.sandbox,
+          (prior.spec as { sandbox?: ShellStepSandboxSpec } | null)?.sandbox,
           step.sandbox,
         )) {
           throw new BadRequestException({
             code: 'REUSED_STEP_INVALID',
-            message: `REUSED step "${step.name}" cites receipt ${step.reusedStepId}, which did not run where this step runs (the runner host or a sandbox, and the sandbox's image and size). Run the step instead.`,
+            message: `REUSED step "${step.name}" cites receipt ${step.reusedStepId}, which did not run where this step runs (the runner host or a sandbox, and the sandbox's kind, image and size). Run the step instead.`,
           });
         }
         const exactTreeMatch = prior.planTreeSha === candidate.candidateTreeSha;
@@ -1219,6 +1234,15 @@ export class PolicyGateService {
           message: `SHELL step(s) ${sandboxedSteps.map((s) => `"${s.name}"`).join(', ')} ask for a sandbox, which this account cannot have now `
             + `(${refusal.code}: ${refusal.message}). Run them on the runner host (drop \`sandbox\`), use another check, or list them in explicitlySkipped.`,
           sandboxRefusal: refusal.code,
+        });
+      }
+      const kinds = this.verifiers.sandboxKinds(input.ownerId);
+      const missing = sandboxedSteps.filter((s) => s.kind === 'SHELL' && s.sandbox?.kind && !kinds.includes(s.sandbox.kind === 'macos' ? 'MACOS' : 'WINDOWS'));
+      if (missing.length > 0) {
+        throw new BadRequestException({
+          code: 'SHELL_STEP_SANDBOX_UNAVAILABLE',
+          message: `SHELL step(s) ${missing.map((s) => `"${s.name}"`).join(', ')} ask for a kind of sandbox this account cannot have here. `
+            + `It can have: ${kinds.join(', ')}. Use another kind, the runner host or another check, or list them in explicitlySkipped.`,
         });
       }
     }

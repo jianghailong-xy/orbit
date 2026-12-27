@@ -41,7 +41,7 @@ import { SERVICE_NAMESPACE, parseManagedRunnerProfile } from './managed-runner-p
 import {
   SERVICE_CONFIGURE_COMMAND,
   SERVICE_COPY_CONTAINER,
-  SERVICE_IMPORT_COMMAND,
+  serviceImportCommand,
   SERVICE_RUN_CONTAINER,
   buildServiceExposePolicy,
   buildServiceRunPod,
@@ -84,6 +84,9 @@ function serviceRow(state: ManagedServiceState, over: Partial<ServiceAdmissionRo
     imageRef: 'ghcr.io/example/api:1.0',
     imageDigest: DIGEST,
     pvcName: servicePvcName(ID),
+    rootDir: `releases/${ID}`,
+    previousRootDir: null,
+    folders: [],
     reservedCpu: 250,
     reservedMemoryMiB: 1024,
     reservedEphemeralMiB: 1024,
@@ -219,6 +222,22 @@ test('service Pod admission admits only exact run and unpack shapes from orbit-s
     refusedWith(decideServicePodAdmission(mutate(base, fn), serviceRow('DEPLOYING'), podPolicy), code, label);
   }
 
+  // A service on the clone it returned to, and one that keeps folders: the row says the volume, the release and the folders.
+  const kept = { folders: [{ name: 'uploads', path: '/app/uploads' }], previousRootDir: 'rootfs' };
+  const clone = `${servicePvcName(ID)}-r2`;
+  for (const [build, state] of [[buildServiceRunPod, 'DEPLOYING'], [buildServiceUnpackPod, 'DEPLOYING']] as const) {
+    const row = serviceRow(state, { ...kept, pvcName: clone });
+    const pod = build(row, sandbox);
+    assert.deepEqual(decideServicePodAdmission(createPodReq(pod), row, podPolicy), { allowed: true, reason: 'AUTHORIZED' });
+    refusedWith(decideServicePodAdmission(createPodReq(pod), serviceRow(state, kept), podPolicy), 'NOT_THE_SERVICE_SHAPE', 'a volume the row does not name');
+    refusedWith(decideServicePodAdmission(createPodReq(pod), serviceRow(state, { ...kept, pvcName: clone, folders: [] }), podPolicy), 'NOT_THE_SERVICE_SHAPE', 'a folder the row does not list');
+    refusedWith(decideServicePodAdmission(createPodReq(pod), serviceRow(state, { ...kept, pvcName: clone, rootDir: 'rootfs' }), podPolicy), 'NOT_THE_SERVICE_SHAPE', 'a release that is not the target');
+  }
+  for (const pvcName of [servicePvcName(OTHER_ID), `${servicePvcName(OTHER_ID)}-r2`, `${servicePvcName(ID)}-r`, `${servicePvcName(ID)}-r0`, `${servicePvcName(ID)}-r2-r3`, `${servicePvcName(ID)}-x-r2`, `x${servicePvcName(ID)}`]) {
+    const row = serviceRow('DEPLOYING', { pvcName });
+    refusedWith(decideServicePodAdmission(createPodReq(buildServiceRunPod(row, sandbox)), row, podPolicy), 'NOT_THE_VOLUME', pvcName);
+  }
+
   // UPDATE immutability, ephemeralcontainers, resize.
   const built = withApiDefaults(runPod);
   const mutated = structuredClone(built);
@@ -271,10 +290,25 @@ test('service exec admission is strictly limited to the manager configure-servic
   refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--tail', '10', '--offset', '0'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs duplicate modes');
   refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--bad', '1'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs unknown flag');
   refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: ['/.orbit/init', 'ctl', 'service-logs', '--limit', '99999999'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'service-logs oversized limit');
+  // The health read: exactly `ctl status`, without stdin.
+  const status = ['/.orbit/init', 'ctl', 'status'];
+  assert.deepEqual(decideServiceExecAdmission(execReq({}, { stdin: false, command: status }), { ...active, state: 'RUNNING' }, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(decideServiceExecAdmission(execReq({}, { stdin: true, command: status }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'status with stdin=true');
+  refusedWith(decideServiceExecAdmission(execReq({}, { stdin: false, command: [...status, 'x'] }), active, execPolicy), 'SERVICE_EXEC_REFUSED', 'extra arg on status');
   assert.deepEqual(decideServiceExecAdmission(execReq({ userInfo: { username: 'kubernetes-admin' } }), active, execPolicy), { allowed: true, reason: 'NOT_MANAGED' });
 
-  const copy = { ...active, podName: serviceCopyPodName(ID), sourceKind: 'SANDBOX' as const };
-  const copyRequest = execReq({ name: copy.podName }, { command: SERVICE_IMPORT_COMMAND, container: SERVICE_COPY_CONTAINER });
+  const volume = { pvcName: servicePvcName(ID), rootDir: `releases/${ID}`, previousRootDir: `releases/${OTHER_ID}`, folders: [{ name: 'uploads', path: '/app/uploads' }] };
+  const copy = { ...active, podName: serviceCopyPodName(ID), sourceKind: 'SANDBOX' as const, volume };
+  const importReq = (command: string[]) => execReq({ name: copy.podName }, { command, container: SERVICE_COPY_CONTAINER });
+  const copyRequest = importReq(serviceImportCommand(volume));
+  assert.deepEqual(serviceImportCommand(volume), [
+    '/.orbit/init', 'import-release', '--root', `releases/${ID}`, '--previous-root', `releases/${OTHER_ID}`, '--folder', 'uploads=/app/uploads',
+  ]);
+  assert.deepEqual(decideServiceExecAdmission(importReq(serviceImportCommand(volume, true)), copy, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
+  refusedWith(decideServiceExecAdmission(importReq(serviceImportCommand(volume, true)), { ...copy, volume: { ...volume, previousRootDir: null } }, execPolicy), 'SERVICE_EXEC_REFUSED', 'no previous release to drop');
+  refusedWith(decideServiceExecAdmission(importReq(serviceImportCommand({ ...volume, folders: [] })), copy, execPolicy), 'SERVICE_EXEC_REFUSED', 'a folder left out');
+  refusedWith(decideServiceExecAdmission(importReq(serviceImportCommand({ ...volume, rootDir: 'rootfs' })), copy, execPolicy), 'SERVICE_EXEC_REFUSED', 'another release');
+  refusedWith(decideServiceExecAdmission(copyRequest, { ...copy, volume: undefined }, execPolicy), 'SERVICE_EXEC_REFUSED', 'no volume read');
   assert.deepEqual(decideServiceExecAdmission(copyRequest, copy, execPolicy), { allowed: true, reason: 'AUTHORIZED' });
   refusedWith(decideServiceExecAdmission(copyRequest, { ...copy, state: 'RUNNING' }, execPolicy), 'SERVICE_EXEC_REFUSED', 'copier outside deployment');
   refusedWith(decideServiceExecAdmission(copyRequest, { ...copy, sourceKind: 'IMAGE' }, execPolicy), 'SERVICE_EXEC_REFUSED', 'copier for an image source');
@@ -437,6 +471,7 @@ test('ManagedRunnerAdmissionController routes service Pods, exec, and NetworkPol
     managedService: {
       findUnique: async ({ where }: any) => (where.id === ID ? activeService : null),
     },
+    managedServiceRelease: { findFirstOrThrow: async () => ({ id: ID, rootDir: `releases/${ID}` }) },
   };
   const runtime = { available: true, profile } as unknown as ManagedRunnerRuntime;
   const controller = new ManagedRunnerAdmissionController(

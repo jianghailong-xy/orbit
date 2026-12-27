@@ -556,6 +556,16 @@ class SessionProjectsTest {
         put("line", "MAIN"); put("ref", "main"); put("activeJobCount", count); job?.let { put("inFlight", it) } }
     private fun queued(count: Int = 1) = integration(count, inFlight("QUEUED", ago(13), "LAND_PROMOTION"))
 
+    /** …and so does the workspace its coordinator runs in. */
+    @Test fun aWorkspaceRunsWhileAProjectListedInItIsLanding() {
+        fun landing(integration: JsonObject?, workspace: String? = "w1") = SessionProjectGrouping.landingWorkspaces(
+            listOf(JsonObject(project(integration = integration) + ("coordinatorWorkspaceId" to JsonPrimitive(workspace)))), now)
+        val running = integration(3, inFlight("RUNNING", ago(1), "LANDING_STEP_SHELL", phase = "FETCH", heartbeatAt = ago(0)))
+        assertEquals(setOf("w1"), landing(running))
+        assertEquals(emptySet<String>(), landing(running, workspace = null))
+        assertEquals(emptySet<String>(), landing(queued()))
+    }
+
     /** A landing is no session: the folder its project is filed in runs with it, while the row's landing line says it is at work. */
     @Test fun aFolderRunsWhileAProjectFiledInItIsLanding() {
         val folders = listOf(folder("f1", "Release"), folder("f2", "Tasks"))

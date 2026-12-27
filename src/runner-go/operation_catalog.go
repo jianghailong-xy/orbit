@@ -1149,7 +1149,7 @@ func buildOperationCatalog() []*operation {
 				"taskId": taskIDProp,
 				"evidence": map[string]interface{}{
 					"type":        "object",
-					"description": "The envelope, three fields: `claim` (what you assert you completed), `checks` (each {kind, ref}, kind one of TOOL_CALL / COMMIT / ARTIFACT / FILE, ref naming a row recorded under this task — a TOOL_CALL may also carry `command` and `succeeded`, which are checked against the cited row; a FILE ref is the id file_upload returned for a file or folder bundle of this task, and one that names none refuses the whole submission; Orbit writes the file's sha256 into the check, so the digest binds those bytes and you leave it out), and `gaps` (what this evidence does NOT establish, each a plain sentence; [] says nothing is missing). Optionally `gapClauses`, parallel to `gaps`: when a gap leaves a clause of the task's standard unproven, add {gap, criterionClause, followUpTaskId?} — gap is its 0-based index in `gaps`, criterionClause names the clause it hits, followUpTaskId the task in this project that will prove it (file it with task_create first; one that is not a task of this project is refused). Evidence with a clause-naming gap and no followUpTaskId cannot be CONFIRMed, only sent back, so mark every gap that hits the standard and name its follow-up. Do not copy command output in: it is part of the evidence digest, where whitespace is significant, and Orbit already stores it on the cited row. Work whose answer is only an exit code belongs to EXECUTABLE acceptance, not here. Object-key order is not significant; array order and string whitespace are.",
+					"description": "The envelope, three fields: `claim` (what you assert you completed), `checks` (each {kind, ref}, kind one of TOOL_CALL / COMMIT / ARTIFACT / FILE, ref naming a row recorded under this task — a TOOL_CALL may also carry `command` and `succeeded`, which are checked against the cited row; a FILE ref is the id file_upload returned for a file or folder bundle of this task, and one that names none refuses the whole submission; Orbit writes the file's sha256 into the check, so the digest binds those bytes and you leave it out), and `gaps` (what this evidence does NOT establish, each a plain sentence; [] says nothing is missing). Write both for the task's owner, who sees only the start of each on the task page. Open the claim with one paragraph of at most two sentences: what now works or what changed, in plain words, with no ids and no mention of earlier revisions; put the detail after a blank line. Give each gap one plain sentence of at most 160 characters, the one that matters most to the owner first, with its supporting numbers in the claim; a gap that needs more is two gaps, never one left out. Optionally `gapClauses`, parallel to `gaps`: when a gap leaves a clause of the task's standard unproven, add {gap, criterionClause, followUpTaskId?} — gap is its 0-based index in `gaps`, criterionClause names the clause it hits, followUpTaskId the task in this project that will prove it (file it with task_create first; one that is not a task of this project is refused). Evidence with a clause-naming gap and no followUpTaskId cannot be CONFIRMed, only sent back, so mark every gap that hits the standard and name its follow-up. Do not copy command output in: it is part of the evidence digest, where whitespace is significant, and Orbit already stores it on the cited row. Work whose answer is only an exit code belongs to EXECUTABLE acceptance, not here. Object-key order is not significant; array order and string whitespace are.",
 				},
 				"idempotencyKey": map[string]interface{}{
 					"type":        "string",
@@ -5860,12 +5860,21 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"service_deploy": {
 		Object:          objectService,
-		Intent:          "Deploy a new release to an existing hosted service using single-PVC recreate cutover.",
+		Intent:          "Deploy a new release to an existing hosted service, keeping its listed folders; a release that does not become healthy gives way to the previous one and its data.",
 		Approval:        approvalKindCard,
 		ApprovalKey:     serviceDeployApprovalToolName,
 		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
 		SuccessEvidence: "A receipt with state DEPLOYING and the updated command/source.",
-		Returns:         "The service (JSON): id, name, state, url, currentReleaseId, secrets.",
+		Returns:         "The service (JSON): id, name, state, url, currentReleaseId, folders, previousRelease, lastDeployFailure, secrets.",
+	},
+	"service_rollback": {
+		Object:          objectService,
+		Intent:          "Return a hosted service to its previous version: the code only, on the data it has now.",
+		Approval:        approvalKindCard,
+		ApprovalKey:     serviceRollbackApprovalToolName,
+		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
+		SuccessEvidence: "A receipt with state DEPLOYING and the previous version's command and source.",
+		Returns:         "The service (JSON): id, name, state, url, currentReleaseId, folders, previousRelease.",
 	},
 	"service_list": {
 		Object:          objectService,
@@ -5914,7 +5923,7 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"service_delete": {
 		Object:          objectService,
-		Intent:          "Permanently delete a hosted service, its volume, its route, and all stored secrets.",
+		Intent:          "Permanently delete a hosted service, its volume with the data in it, its route, and all stored secrets.",
 		Destructive:     true,
 		Approval:        approvalKindCard,
 		ApprovalKey:     serviceDeleteApprovalToolName,

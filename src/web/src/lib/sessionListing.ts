@@ -53,6 +53,7 @@ export function listingFolderRows(
         !!tally?.projectIds?.some((id) => projectIsLanding(projects.get(id), opts.now))),
       waiting: !opts.runnerOffline && !!tally?.waiting,
       queued: !opts.runnerOffline && !!tally?.queued,
+      preview: tally ? tally.preview : null,
     }];
   });
 }

@@ -33,6 +33,11 @@ mark); and **every account has an Orbit Cloud runner as soon as it signs in**, s
 can use a free model for now** once Orbit Cloud's free trial is switched on; until then a key or a sign-in, or Skip
 for now (Q11 = A). After a second review (§10) the step's choice is kept in the browser only (§4.5, board 05).
 
+**Landing rule (2026-12-23), within revision 3.** The owner widened who lands in the guide: every account with no
+workspaces, where the guide is available and Orbit Cloud is offered, whether or not it has ever had a session. The
+landing no longer reads the session lists, so a failed read changes nothing; `useNewAccount` stays only where the
+setup card's welcome line uses it. §4.5 states the rule.
+
 **Revision 4 (2026-12-24), proposed, nothing built.** Owner's direction: the assistant "helps users use orbit, and can
 set up, manage, and troubleshoot problems they encounter". Today it answers in one model call, from reads chosen
 beforehand, and can propose three things. Revision 4 (§4.8, board 07) lets it look things up while it answers, adds
@@ -260,19 +265,22 @@ Instead:
 Owner's direction (2026-12-18): when a new user signs in, they land on the guide's chat page, and the guide walks them
 through onboarding: a model, then a workspace, and no further (board 05). Revised after the second review (§10).
 
-- **Who lands there.** An account with no openable workspace (`firstOpenableWorkspace` in `DefaultLanding`,
-  `App.tsx`) **and** no session ever (`useNewAccount`, `WelcomeCard.tsx`). `/` opens `/guide` there, at step 1 unless
-  the account already has a model. The admin's own first account right after `/setup` counts too; coming back before
-  finishing lands there again. Someone who deleted their last workspace, or whose only workspace has no machine, lands
-  as today; a member invited to a shared workspace lands in it, as today.
+- **Who lands there.** Every account with no workspaces, where the guide is available and Orbit Cloud is offered
+  (owner's decision, 2026-12-23): `/` opens `/guide` there, whether or not the account has ever had a session, at
+  step 1 unless the account already has a model. The session lists are not read for the landing, so a failed read
+  changes nothing. The admin's own first account right after `/setup` counts too; coming back before finishing lands
+  there again. Someone whose only workspace has no machine lands as today. The workspace list is the account's own
+  (`WorkspacesService.list` reads it ownerId-only), so an account with none of its own lands here even where it has
+  shared access to someone else's workspace: an invitation opens through its own link, never through this landing.
 - **The page.** Full width, not the side panel. Two steps, each drawn from state inside the chat. A card writes only
   on its own button, pressed by the person; an answer can say what to choose but never changes a card.
 - **Orbit Cloud is the computer.** Every account has one from sign-in where managed runners are on (owner,
   2026-12-18; `ManagedRunnerService.signedIn`). Its state is one line from the managed runner's own display. A new
   account's runner reads **Needs a model** (`modelUnavailable`) until a model is connected: a sign-in or a key is what
-  makes it ready, not the other way round. Idle, it drains to sleep; a key still works then, while waking it for a
-  sign-in is new server work. The person's own computer is not a step: Settings › Machines › Add a machine stays where
-  it is, and the guide links there when asked.
+  makes it ready, not the other way round. Idle, it drains to sleep; a key still works then, and asleep or going to
+  sleep waiting for a sign-in, the guide's page asks for the wake the machine page asks for (`useWakeForSignIn`,
+  `POST /managed-runner/wake`), so a sign-in runs once it is up again. The person's own computer is not a step:
+  Settings › Machines › Add a machine stays where it is, and the guide links there when asked.
 - **Step 1, a model.** Connect a model's options drawn inline (today they are a dialog, `ConnectModelDialog.tsx`):
   sign-ins for the engines Orbit Cloud has reported (none before its first report), and Add an API key. Done by the
   free-model trial eligibility read's own test (`free-model-trial.ts`: a signed-in engine, a usable key including an
@@ -402,16 +410,39 @@ only their **Send** puts it in the conversation, as machine checks work today.
 **Language.** It answers in the language of the question. Cards, buttons, lookup and check lines stay English
 (CLAUDE.md §5).
 
-**The composer and the panel** (reported by the owner, 2026-12-23).
+**The composer and the panel** (reported by the owner, 2026-12-23; **built on the web, 2026-12-27**).
 
-- The assistant has its own text box (`AskComposer`, `HelpAsk.tsx`). It moves to the session composer
-  (`SessionComposer`), as Wiki chat did, in the side panel, on Getting started and on the help pages. Model, mode,
-  attachments and commands are left out: the assistant cannot use them. `role="guest"` is the nearest existing
-  limited mode.
-- Its box is 4px wider than the messages on each side (12px margin against 16px padding). They get the same edges.
-- The owner's screenshot shows the panel out of line with the page beside it. It was open over another panel, and an
-  ordinary open is aligned, so the gap is probably lost in that case. **Not reproduced yet**; the fix starts there. The
-  Help center shares the frame.
+- **Built — shared composer:** `AskComposer` and the CSS only it used in `HelpAsk.tsx` / `HelpAsk.css` are gone. The
+  side panel (`GuidePanel.tsx`), Getting started (`FirstRunGuide.tsx`) and the help question page
+  (`HelpQuestionsPage.tsx`) all draw `SessionComposer` from `WorkspaceView.tsx` with `role="assistant"`. Only controls
+  that work in the assistant are offered: the text field (4,000-character cap, Enter to send, Shift+Enter newline, IME
+  composition guard, disabled while an answer is being written, draft text kept when a send fails, prefilled queries and
+  desktop focus once per opening of the side panel — skipped on coarse pointers, and never stolen when the panel moves
+  into or out of a column host or when an answer finishes while focus is outside the panel), the removable context chip
+  (omitted on Getting started), the
+  `"Reads only · asks before changing"` line and Send. Model, mode, effort, attachments (picker, paste and drop), `!`
+  shell mode, `/` slash commands, `@`/`#` references, Optimize, Stop and usage meters are excluded.
+- **Built — inner edges:** `.help-ask-pane > .composer-box` now uses `margin: 8px 16px 12px` (`0` inside
+  `.first-run-thread`), matching `.help-ask-scroll`'s `16px` horizontal padding instead of `AskComposer`'s `12px`
+  margin (`4px` wider on each side).
+- **Built — panel alignment against the page (proven causes and fix):** browser measurements showed that an ordinary
+  open in `.app-shell`, Settings and Admin (`.settings-shell`), `/help` (`.help-shell`), stacked over `HelpDrawer` or
+  `GuidePanel`, and stacked over `ChatHost`'s unframed `.wk-chat-slot` (Wiki, Scheduled and Drive chat) was already
+  aligned. Opening over the other five right-hand columns reproduced two defects:
+  1. Over a session's standalone docked task column (`TaskOverPagePanel.tsx`), suspending the task replaced
+     `.project-task-panel.is-docked` with a bare `<div>` under `.app-shell`. Portalling `.guide-panel` or
+     `.help-drawer` inside that `<div>` broke the direct-child selector
+     `:is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel)`, losing
+     `var(--panel-gap)` (`8px`) on top, right and bottom (`0..900` vs the page's `8..892`). Giving that wrapper
+     `.project-task-slot` and the shell's `--panel-gap` margin restores the `8px` gap.
+  2. Over a session's settings column, session HTML preview, project column (including a task docked inside the project
+     column) in `SessionRightColumn.tsx`, or shell HTML preview (`.app-html-column`) in `AppShell.tsx`, the suspended
+     outer `<SidePanel>` kept `.panel`'s `1px` border — and, on settings and HTML preview, the outer column's
+     `12px 12px 24px` or `12px 14px` padding — while portalling a second `.panel` inside it (`+13px / -25px` with a
+     `21px` right gap on settings; `+13px / -13px` with a `21px` or `23px` right gap on HTML preview; `+1px / -1px`
+     with a `9px` right gap on project). Marking suspended settings and HTML columns `.is-task-host` (`padding: 0`) and
+     stripping the duplicate `.panel` frame when hosting `.guide-panel` or `.help-drawer` aligns both the Assistant
+     panel and the Help center drawer with the page beside them in every case.
 
 **The model.** DeepSeek's API supports tool calls. Its strict argument checking is in beta, and thinking mode refuses a
 required or named tool choice, so stage 4 uses non-thinking mode and the server validates every argument.
@@ -427,7 +458,9 @@ starts.
 
 **Order.** Each step ships on its own:
 
-1. The Max Concurrent card; answers in the person's language; the shared composer and the panel's alignment.
+1. The Max Concurrent card; answers in the person's language; the shared composer and the panel's alignment (**the
+   shared composer and the panel's alignment are built on the web, 2026-12-27**; Max Concurrent and language are not
+   built yet).
 2. A test set for lookups (question, expected lookups, expected proposal or none) with a pass mark, then the loop.
 3. Setup checklists and forms opened from the chat.
 4. The other actions, checks after each action, the hand-off to a session and, if Q13 = A, unrecognised errors.

@@ -336,10 +336,14 @@ func (m *endMark) flush() {
 }
 
 func (t *Tart) Exec(ctx context.Context, name string, args []string, stdio Stdio) (int, error) {
+	return t.exec(ctx, name, append([]string{AgentPath, "ctl"}, args...), stdio)
+}
+
+// exec runs any command of the driver's own in the guest.
+func (t *Tart) exec(ctx context.Context, name string, args []string, stdio Stdio) (int, error) {
 	if _, err := t.dir(name); err != nil {
 		return 0, err
 	}
-	args = append([]string{AgentPath, "ctl"}, args...)
 	if stdio.In == nil {
 		args = append([]string{"exec", name}, args...)
 	} else {
@@ -380,16 +384,54 @@ func (t *Tart) Exec(ctx context.Context, name string, args []string, stdio Stdio
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")
 
-func (t *Tart) Screenshot(ctx context.Context, name string) ([]byte, error) {
-	out, errw := limited{max: ctl.MaxScreen}, tail{max: logTail}
-	code, err := t.Exec(ctx, name, []string{"screenshot"}, Stdio{Out: &out, Err: &errw})
+// screenshotScript runs in the guest, started by Tart's agent, which macOS allows to capture the screen. After some restores
+// macOS has no main display, while the one display is active and drawn. The published image's orbit-mac-agent captures the main
+// display and fails then, so here the script takes the first active one, which is what -D 1 means whatever its ID. It waits for
+// the desktop as that agent does (desktop.go there), until 20 s after the restore, whose time is that of the agent's file.
+// In any other guest, and when it cannot tell, the agent takes the picture. This can go once the image's agent captures so itself.
+const screenshotScript = `file=~/.orbit-mac-agent/redrawing left=0
+at=$(/usr/bin/stat -f %m "$file" 2>/dev/null) && left=$((at + 20 - $(/bin/date +%s)))
+[ "$left" -ge 0 ] && [ "$left" -le 20 ] || left=0
+case $(/usr/bin/osascript -l JavaScript -e "$1" "$left") in
+whole) ;;
+late) echo "orbit-mac-channel: the desktop may be incomplete in this screenshot: its wallpaper and Dock were not seen whole within 20 s of the sandbox starting" >&2 ;;
+*) exec "$2" ctl screenshot ;;
+esac
+dir=$(/usr/bin/mktemp -d) || exit
+trap '/bin/rm -rf "$dir"' EXIT
+/usr/sbin/screencapture -x -t png -D 1 "$dir/screen.png" && /bin/cat "$dir/screen.png"`
+
+// awaitDesktop prints nothing if the guest has a main display or no active one. Otherwise it waits for the Dock's windows on
+// the active one, for at most the given seconds, and prints whole, or late if they did not come. With no seconds left there is
+// no wait, as in the agent.
+const awaitDesktop = `
+ObjC.import('CoreGraphics'); ObjC.import('Foundation')
+function run([left]) {
+  const end = Date.now() + left * 1000, ids = Ref(), n = Ref()
+  if ($.CGMainDisplayID() != 0 || $.CGGetActiveDisplayList(1, ids, n) != 0 || n[0] == 0) return ''
+  while (Date.now() < end) {
+    const size = $.CGDisplayBounds(ids[0]).size
+    const dock = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll, 0))).filter(w => w.kCGWindowOwnerName == 'Dock')
+    if (dock.every(w => w.kCGWindowBounds.Width == size.width && w.kCGWindowBounds.Height == size.height) &&
+      dock.some(w => w.kCGWindowLayer < 0) && dock.some(w => w.kCGWindowLayer > 0)) return 'whole'
+    delay(0.1)
+  }
+  return left > 0 ? 'late' : 'whole'
+}`
+
+func (t *Tart) Screenshot(ctx context.Context, name string, errw io.Writer) ([]byte, error) {
+	out, said := limited{max: ctl.MaxScreen}, tail{max: logTail}
+	code, err := t.exec(ctx, name, []string{"/bin/sh", "-c", screenshotScript, "screenshot", awaitDesktop, AgentPath}, Stdio{Out: &out, Err: &said})
 	switch {
 	case err != nil:
 		return nil, err
 	case code != 0:
-		return nil, fmt.Errorf("the guest's screencapture exited %d: %s", code, clip(string(errw.b)))
+		return nil, fmt.Errorf("the guest's screencapture exited %d: %s", code, clip(string(said.b)))
 	case !bytes.HasPrefix(out.b, pngMagic):
 		return nil, errors.New("the guest sent no PNG")
+	}
+	if errw != nil {
+		_, _ = errw.Write(said.b)
 	}
 	return out.b, nil
 }

@@ -1,5 +1,6 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.core.cards.LandingPullRequest
 import io.orbitd.android.core.cards.PullRequestStage
 import io.orbitd.android.core.cards.PullRequestTone
@@ -102,6 +103,11 @@ internal object WorktreeBarLogic {
 
     /** A real conflict can only be cleared by the agent rebasing; an `error` is a precondition a plain retry follows. */
     fun resolvable(mergeStatus: String?): Boolean = mergeStatus == "conflict"
+
+    /** A name typed in the Merge into picker that no reported branch has, to offer as itself: the runner takes it from origin, or creates
+     * it from main. Null for a name git refuses, or one of Orbit's per-session `orbit/` branches. OrbitKit's `typedTarget`. */
+    fun typedTarget(query: String, targets: List<String>): String? =
+        query.trim().takeIf { it !in targets && !it.startsWith("orbit/") && RunSettings.isBranchName(it) }
 
     fun conflictTarget(mergeTarget: String?, targets: List<String>, agentDefaultTarget: String?): String =
         mergeTarget ?: defaultTarget(targets, agentDefaultTarget) ?: "main"

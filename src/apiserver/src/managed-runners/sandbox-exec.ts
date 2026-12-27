@@ -441,7 +441,9 @@ export class ExecRelay {
         this.answerKill(Buffer.concat(out), exitCode);
       } else if (!this.ended) {
         if (this.attachment) this.record(() => endExec(this.deps.prisma, this.attachment!.execId, 'EXITED', exitCode, this.deps.now()));
-        this.send(controlMessage({ type: 'exit', code: exitCode }));
+        // A Mac's agent says on stderr when the desktop may be incomplete in the screenshot it took.
+        const note = op === 'emu-screenshot' && this.sandbox.kind === 'MACOS' ? this.stderrTail.trim() : '';
+        this.send(controlMessage({ type: 'exit', code: exitCode, ...(note && { message: note }) }));
         this.end('sandbox', `the copy ended with ${exitCode}`, 1000);
       }
     } catch (error) {

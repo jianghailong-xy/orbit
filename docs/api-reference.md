@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 49 |
-| `user` | 662 |
-| `admin` | 56 |
-| `runner` | 308 |
+| `user` | 664 |
+| `admin` | 60 |
+| `runner` | 309 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1079** |
+| **Total** | **1086** |
 
 ## Public routes
 
@@ -535,7 +535,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sandboxes/:id/unexpose` | body `SandboxUnexposeDto`; path `id` | `OwnerSandboxController.unexpose` |
 | `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
 | `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
-| `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
+| `GET` | `/api/sandboxes/account/page` | query `cursor`, `kind`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
 | `GET` | `/api/sandboxes/usage` | query `tz` | `OwnerSandboxController.usage` |
 | `GET` | `/api/schedule-requests` | query `kind`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |
@@ -565,12 +565,14 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `OwnerServiceController.deploy` |
 | `GET` | `/api/services/:id/logs` | path `id`; query `limit`, `offset`, `tail`, `tailBytes` | `OwnerServiceController.logs` |
 | `POST` | `/api/services/:id/restart` | path `id` | `OwnerServiceController.restart` |
+| `POST` | `/api/services/:id/rollback` | path `id` | `OwnerServiceController.rollback` |
 | `GET` | `/api/services/:id/secrets` | path `id` | `OwnerServiceController.listSecrets` |
 | `DELETE` | `/api/services/:id/secrets/:name` | path `id`, `name` | `OwnerServiceController.deleteSecret` |
 | `PUT` | `/api/services/:id/secrets/:name` | body `ServicePutSecretDto`; path `id`, `name` | `OwnerServiceController.putSecret` |
 | `POST` | `/api/services/:id/start` | path `id` | `OwnerServiceController.start` |
 | `POST` | `/api/services/:id/stop` | path `id` | `OwnerServiceController.stop` |
 | `POST` | `/api/services/:id/visibility` | body `ServiceVisibilityDto`; path `id` | `OwnerServiceController.setVisibility` |
+| `GET` | `/api/services/usage` | query `tz` | `OwnerServiceController.usage` |
 | `GET` | `/api/session-folders` | — | `SessionFoldersController.list` |
 | `POST` | `/api/session-folders` | body `CreateSessionFolderDto` | `SessionFoldersController.create` |
 | `DELETE` | `/api/session-folders/:id` | path `id` | `SessionFoldersController.remove` |
@@ -854,6 +856,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/admin/sandboxes/previews/:id/revoke` | path `id` | `SandboxAdminController.revokePreview` |
 | `GET` | `/api/admin/sandboxes/usage` | — | `SandboxAdminController.usage` |
 | `GET` | `/api/admin/sandboxes/usage/:userId` | path `userId` | `SandboxAdminController.accountUsage` |
+| `GET` | `/api/admin/services` | — | `ServiceAdminController.settings` |
+| `PUT` | `/api/admin/services` | body `SetServiceAdminDto` | `ServiceAdminController.set` |
+| `GET` | `/api/admin/services/routes` | — | `ServiceAdminController.publicRoutes` |
+| `POST` | `/api/admin/services/routes/:id/revoke` | path `id` | `ServiceAdminController.revokeRoute` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
@@ -1051,6 +1057,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `RunnerServiceController.deploy` |
 | `GET` | `/api/runner/services/:id/logs` | path `id`; query `limit`, `offset`, `tail`, `tailBytes` | `RunnerServiceController.logs` |
 | `POST` | `/api/runner/services/:id/restart` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.restart` |
+| `POST` | `/api/runner/services/:id/rollback` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.rollback` |
 | `POST` | `/api/runner/services/:id/secret-requests` | body `ServiceSecretRequestDto`; path `id` | `RunnerServiceController.requestSecrets` |
 | `POST` | `/api/runner/services/:id/start` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.start` |
 | `POST` | `/api/runner/services/:id/stop` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.stop` |
@@ -1104,7 +1111,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/runner/sessions/:id/subagents/:runId/events` | path `id`, `runId`; query `after` | `RunnerSubagentsController.readRelayedSubagentEvents` |
 | `POST` | `/api/runner/sessions/:id/subagents/:runId/fallback` | body `SubagentFallbackDto`; path `id`, `runId` | `RunnerSubagentsController.nextSubagentCandidate` |
 | `POST` | `/api/runner/sessions/:id/subagents/:runId/rating` | body `SubagentRatingDto`; path `id`, `runId` | `RunnerSubagentsController.rateSubagentRun` |
-| `POST` | `/api/runner/sessions/:id/subagents/:runId/stop` | path `id`, `runId` | `RunnerSubagentsController.stopRemoteSubagentRun` |
+| `POST` | `/api/runner/sessions/:id/subagents/:runId/stop` | body `SubagentRunStopDto`; path `id`, `runId` | `RunnerSubagentsController.stopRemoteSubagentRun` |
 | `POST` | `/api/runner/sessions/:id/takeover-leases` | body `Object`; path `id` | `RunnerApiController.takeoverLeases` |
 | `POST` | `/api/runner/sessions/:id/turn-complete` | body `Object`; path `id` | `RunnerApiController.turnComplete` |
 | `GET` | `/api/runner/sessions/:id/turns` | path `id`; query `around`, `limit` | `RunnerSessionsController.sessionTurns` |
