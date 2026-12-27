@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, Put, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { ReadsNeither } from '../auth/owner-actor-reads.decorator';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
@@ -19,20 +19,21 @@ export class DingTalkAdminController {
   constructor(private readonly apps: DingTalkAppService) {}
 
   @Get('integrations/dingtalk')
+  @ReadsNeither()
   settings() {
     return this.apps.adminSettings();
   }
 
   /** Switch it; answered with what GET answers. */
   @Put('integrations/dingtalk')
-  @ReadsNeither()
+  @Reads('actorId')
   setAllowed(@CurrentUser() admin: AuthUser, @Body() dto: SetDingTalkAdminDto) {
     return this.apps.setAllowed(admin.actorId, dto.allowed);
   }
 
   /** Remove an account's app. */
   @Delete('users/:id/dingtalk')
-  @ReadsNeither()
+  @Reads('actorId')
   removeApp(@CurrentUser() admin: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.apps.removeByAdmin(admin.actorId, id);
   }

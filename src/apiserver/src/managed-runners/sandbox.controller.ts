@@ -287,6 +287,7 @@ export class OwnerSandboxController {
 
   @Post(':id/expose')
   @HttpCode(200)
+  @Reads('ownerId')
   expose(@CurrentUser() user: AuthUser, @Req() req: Request, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxExposeDto): Promise<{ preview: SandboxPreviewView }> {
     const ownerDirectPublic = dto.visibility === 'public';
     if (ownerDirectPublic && (user.credential?.kind !== 'LOGIN' || actingSession(req.headers) !== null)) {
@@ -300,6 +301,7 @@ export class OwnerSandboxController {
 
   @Post(':id/unexpose')
   @HttpCode(200)
+  @Reads('ownerId')
   unexpose(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: SandboxUnexposeDto): Promise<{ sandboxId: string; port: number; unexposed: true }> {
     return this.control.unexpose(this.sandboxCaller(user), id, dto);
   }

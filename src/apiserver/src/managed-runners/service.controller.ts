@@ -18,6 +18,7 @@ import type { Runner } from '@prisma/client';
 import type { Request } from 'express';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
@@ -56,6 +57,7 @@ import type { ServiceSecretMetadata } from './service-secret-store';
  */
 @UseGuards(ServicesAvailableGuard, RunnerAuthGuard)
 @Controller('runner/services')
+@ReadsNeither()
 export class RunnerServiceController {
   constructor(
     private readonly control: ServiceControl,
@@ -199,6 +201,7 @@ export class OwnerServiceController {
 
   @Post()
   @HttpCode(202)
+  @Reads('ownerId')
   async create(
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
@@ -217,21 +220,25 @@ export class OwnerServiceController {
   }
 
   @Get()
+  @Reads('ownerId')
   list(@CurrentUser() user: AuthUser): Promise<ServiceView[]> {
     return this.control.list(this.serviceCaller(user));
   }
 
   @Get('usage')
+  @Reads('ownerId')
   usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string) {
     return this.control.usage(this.serviceCaller(user), new Date(), tz || 'UTC');
   }
 
   @Get(':id')
+  @Reads('ownerId')
   get(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
     return this.control.get(this.serviceCaller(user), id);
   }
 
   @Get(':id/logs')
+  @Reads('ownerId')
   logs(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -245,6 +252,7 @@ export class OwnerServiceController {
 
   @Post(':id/deploy')
   @HttpCode(202)
+  @Reads('ownerId')
   deploy(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -255,24 +263,28 @@ export class OwnerServiceController {
 
   @Post(':id/restart')
   @HttpCode(202)
+  @Reads('ownerId')
   restart(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
     return this.control.restart(this.serviceCaller(user), id);
   }
 
   @Post(':id/stop')
   @HttpCode(202)
+  @Reads('ownerId')
   stop(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
     return this.control.stop(this.serviceCaller(user), id);
   }
 
   @Post(':id/start')
   @HttpCode(202)
+  @Reads('ownerId')
   start(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
     return this.control.start(this.serviceCaller(user), id);
   }
 
   @Delete(':id')
   @HttpCode(202)
+  @Reads('ownerId')
   delete(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
     return this.control.delete(this.serviceCaller(user), id);
   }
@@ -281,6 +293,7 @@ export class OwnerServiceController {
   @TeamRole('ADMIN')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(200)
+  @Reads('ownerId')
   async setVisibility(
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
@@ -297,6 +310,7 @@ export class OwnerServiceController {
   }
 
   @Get(':id/secrets')
+  @Reads('ownerId')
   listSecrets(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceSecretMetadata[]> {
     return this.control.listSecrets(this.serviceCaller(user), id);
   }
@@ -305,6 +319,7 @@ export class OwnerServiceController {
   @TeamRole('ADMIN')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(200)
+  @Reads('ownerId')
   async putSecret(
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
@@ -325,6 +340,7 @@ export class OwnerServiceController {
   @TeamRole('ADMIN')
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(200)
+  @Reads('ownerId')
   async deleteSecret(
     @CurrentUser() user: AuthUser,
     @Req() req: Request,

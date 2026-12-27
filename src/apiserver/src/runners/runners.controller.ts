@@ -457,6 +457,7 @@ export class RunnersController {
   // the other machine controls; no path or shell command is accepted from the caller.
   @PatForbidden('RUNNER_CONTROL')
   @Post(':id/worktree-reclaim')
+  @Reads('ownerId')
   requestWorktreeReclaim(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,
@@ -470,6 +471,7 @@ export class RunnersController {
 
   @PatForbidden('RUNNER_CONTROL')
   @Get(':id/worktree-reclaim')
+  @Reads('ownerId')
   worktreeReclaim(
     @CurrentUser() user: AuthUser,
     @Param('id', PublicIdPipe) id: string,

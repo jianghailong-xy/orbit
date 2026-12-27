@@ -17,6 +17,7 @@ import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import type { Request, Response } from 'express';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Reads, ReadsNeither } from '../auth/owner-actor-reads.decorator';
 import { TeamRole } from '../auth/team-role';
 import { PatForbidden } from '../auth/pat-scope.decorator';
 import { CurrentUser, type AuthUser } from '../common/current-user.decorator';
@@ -57,6 +58,7 @@ export class PreviewController {
   constructor(private readonly previews: PreviewService) {}
 
   @Get('preview/authorize')
+  @ReadsNeither()
   async authorize(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string, @Query('authRequest') authRequest?: string): Promise<void> {
     previewResponseHeaders(res);
     let answer;
@@ -114,6 +116,7 @@ export class PreviewController {
   @UseGuards(JwtAuthGuard)
   @PatForbidden('OWNER_INTERACTIVE')
   @HttpCode(HttpStatus.OK)
+  @Reads('ownerId')
   grant(@CurrentUser() user: AuthUser, @Req() req: Request, @Body() dto: PreviewGrantDto): Promise<{ authorizationUrl: string }> {
     if (user.credential?.kind !== 'LOGIN') {
       throw new ForbiddenException({ code: 'PREVIEW_OWNER_LOGIN_REQUIRED', message: 'Open the preview from the account owner\'s signed-in Orbit session.' });
@@ -125,6 +128,7 @@ export class PreviewController {
   }
 
   @Get('.orbit/auth')
+  @ReadsNeither()
   async auth(
     @Req() req: Request,
     @Res() res: Response,
@@ -143,6 +147,7 @@ export class PreviewController {
   }
 
   @Get('.orbit/public-ack')
+  @ReadsNeither()
   async publicAck(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
     const answer = await this.previews.publicAck(req.headers.host, rt);
     previewResponseHeaders(res);
@@ -151,6 +156,7 @@ export class PreviewController {
   }
 
   @Get('.orbit/report')
+  @ReadsNeither()
   async reportPage(@Req() req: Request, @Res() res: Response): Promise<void> {
     const answer = await this.previews.reportPage(req.headers.host);
     previewResponseHeaders(res);
@@ -160,6 +166,7 @@ export class PreviewController {
 
   @Post('.orbit/report')
   @HttpCode(HttpStatus.ACCEPTED)
+  @ReadsNeither()
   async report(@Req() req: Request, @Res() res: Response, @Body() dto: PreviewReportDto): Promise<void> {
     const answer = await this.previews.report(req.headers.host, dto.reason, dto.details, visitorAddress(req));
     previewResponseHeaders(res);
@@ -171,6 +178,7 @@ export class PreviewController {
   }
 
   @Get('.orbit/public-warning')
+  @ReadsNeither()
   async publicWarning(@Req() req: Request, @Res() res: Response, @Query('rt') rt?: string): Promise<void> {
     const answer = await this.previews.publicWarningPage(req.headers.host, rt ?? headerValue(req.headers['x-orbit-original-uri']));
     previewResponseHeaders(res);
@@ -178,6 +186,7 @@ export class PreviewController {
   }
 
   @Get('.orbit/stopped')
+  @ReadsNeither()
   async stopped(@Req() req: Request, @Res() res: Response, @Query('format') format?: string): Promise<void> {
     const answer = await this.previews.stoppedPage(req.headers.host);
     previewResponseHeaders(res);
