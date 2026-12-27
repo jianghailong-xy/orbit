@@ -1,6 +1,6 @@
 # Orbit Cloud deploys: preview URLs, then hosted services
 
-**Status:** **draft with owner rulings + P0 lab spike complete** (2026-12-23). Synthesizes independent plans from Claude Fable 5.2 and Gemini 4 Carbon against `1577e8c79d`, incorporating the owner's architectural decisions below and the measured P0 lab spike findings in [§8](#8-p0-lab-spike-report-2026-12-23). No production code changed yet.
+**Status:** **Phase 1 and Phase 2 live in production** (2026-12-27; owner rulings C1–C6 & O3 implemented and verified on `.3`/`hpc` and `orbit-prod`). Synthesizes independent plans from Claude Fable 5.2 and Gemini 4 Carbon against `1577e8c79d`, incorporating the owner's architectural decisions below and the measured P0 lab spike findings in [§8](#8-p0-lab-spike-report-2026-12-23).
 
 An agent developing a web app, API, webhook receiver, or bot in an Orbit Cloud sandbox can expose it on a live HTTPS URL for the owner (and optionally the public) without manual server setup. Phase 1 adds minimal, ephemeral **preview URLs** on existing Linux sandboxes. Phase 2 extends the same ingress and confinement plane to **persistent hosted services** that outlive sessions, recover from crashes and node reboots, hold write-only owner secrets, and stream redacted logs.
 
@@ -77,7 +77,7 @@ flowchart LR
 
 - **DNS & TLS (C3):** Dedicated registrable domain (`PREVIEW_DOMAIN`, e.g. `orbitd.app`), Cloudflare orange-cloud proxied wildcard `*.PREVIEW_DOMAIN` with single-label hostnames (≤ 63 chars, no nested dots):
   - Phase 1: `https://p-<port>-<the sandbox's id as 32 hex digits>.<PREVIEW_DOMAIN>`. Not its public id: that is base62, and DNS and browsers fold case.
-  - Phase 2: `https://<serviceName>--<accountSlug>.<PREVIEW_DOMAIN>`.
+  - Phase 2: `https://p-<port>-<the service's id as 32 hex digits>.<PREVIEW_DOMAIN>` (implemented using the same `previewHost` format as Phase 1 so service hostnames remain single-label, case-insensitive, and collision-free without an account slug).
 - **Gateway (`gateway/nginx.conf` + `gateway/preview-listener/`):**
   - Mounted via optional include glob (like `gateway/several-apiservers/`) so self-hosted deployments without previews are unaffected.
   - Routes `/.orbit/*` directly to `apiserver:3000` (auth callback, interstitials, abuse report — never forwarded to tenant code).
