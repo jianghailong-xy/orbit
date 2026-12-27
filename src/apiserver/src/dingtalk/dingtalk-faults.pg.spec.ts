@@ -110,6 +110,8 @@ test('a DingTalk that fails holds up no turn, and no alert by APNs, FCM or anoth
   /** The words are on both of the account's phones, and in Feishu for Bob. */
   const alerted = (a: ChatAccount, words: string) => until(`“${words}” on both phones${a === bob ? ' and in Feishu' : ''}`, () =>
     reached(a, 'apns', words) && reached(a, 'fcm', words) && (a !== bob || inFeishu(words)), PROMPT_MS);
+  /** How often DingTalk was asked for something with these words in it. */
+  const asked = (words: string) => fake.requests.filter((r) => JSON.stringify(r.body).includes(words)).length;
   const stateOf = (id: string) => db.dingTalkOutbox.findUniqueOrThrow({ where: { id } });
   const pausedUntil = async () => (await sql.query(`SELECT blocked_until AS until FROM dingtalk_call_limit WHERE scope = '*' AND blocked_until > now()`)).rows[0]?.until as Date | undefined;
   const connected = () => until('Alice’s connection', () => fake.open(alice.clientId)[0], 60_000);
@@ -144,8 +146,9 @@ test('a DingTalk that fails holds up no turn, and no alert by APNs, FCM or anoth
         fake.hanging = true;
         fake.drop(alice.clientId);
       },
-      met: (reply) => until('the send in hand', async () => (await stateOf(reply)).status === 'SENDING'),
-      during: (rows) => until('all of it in hand', async () => (await Promise.all(rows.map(stateOf))).every((row) => row.status === 'SENDING'), PROMPT_MS),
+      // The requests themselves: a row says SENDING a moment before its request is made.
+      met: () => until('the send left unanswered', () => asked('First reply, no answer')),
+      during: (rows) => until('all three sends left unanswered', () => ['First reply, no answer', 'Second reply, no answer', rows[2]].every(asked), PROMPT_MS),
       end: () => { fake.hanging = false; },
       quiet: false, leaves: 'UNKNOWN',
     },
@@ -189,7 +192,6 @@ test('a DingTalk that fails holds up no turn, and no alert by APNs, FCM or anoth
       tells: [await working(alice, `Alice’s agent, ${name}`), await working(bob, `Bob’s agent, ${name}`)],
     };
     await fault.begin();
-    const from = fake.requests.length;
     const first = (await finish(alice, sessions.first, `First reply, ${name}`))!;
     await fault.met(first);
     const met = fake.requests.length;
@@ -232,8 +234,7 @@ test('a DingTalk that fails holds up no turn, and no alert by APNs, FCM or anoth
     // (4)
     for (const id of rows) await chat.settled(id, fault.leaves);
     if (fault.leaves === 'UNKNOWN') {
-      const tries = fake.requests.slice(from).filter((r) => JSON.stringify(r.body).includes(`First reply, ${name}`)).length;
-      assert.equal(tries, 1, 'what DingTalk may have is not sent again');
+      assert.equal(asked(`First reply, ${name}`), 1, 'what DingTalk may have is not sent again');
     }
     await well(`after ${name}`);
     assert.deepEqual([chat.servers.length, server.child.exitCode], [1, null], 'the same process');
