@@ -553,7 +553,7 @@ struct RunnerEngineTableRow: View {
                 Text(l10n.t(OrbitL10n.Settings.poolResetsWhen, ["when": .text(resets)]))
                     .font(.orbitMeta)
                     .foregroundStyle(OrbitTokens.Palette.text3)
-                    .lineLimit(1)
+                    .lineLimit(2)
             }
         }
         .frame(maxWidth: 220, alignment: .leading)
@@ -872,6 +872,16 @@ struct RunnerEngineTableRow: View {
 
     // MARK: - Expanded account rows (web AccountRow + RemovedDefault)
 
+    @ViewBuilder private func accountChips(_ line: RunnerPageFormat.AccountLine, next: Bool) -> some View {
+        if line.isDefault && line.name != l10n.t(OrbitL10n.Projects.runnerAccountDefault) {
+            PoolChip(text: RunnerEngineSetDefaultViews.defaultChip(l10n))
+        }
+        if next {
+            PoolChip(text: SharedPoolPage.nextChip(l10n))
+                .help(l10n.t(OrbitL10n.Projects.runnerAccountNextHint))
+        }
+    }
+
     private func accountRow(
         _ line: RunnerPageFormat.AccountLine,
         eff: RunnerEngineHealth,
@@ -915,13 +925,11 @@ struct RunnerEngineTableRow: View {
                             Text(line.name)
                                 .font(.orbitListSubtitle.weight(.medium))
                                 .lineLimit(1)
-                            if line.isDefault && line.name != l10n.t(OrbitL10n.Projects.runnerAccountDefault) {
-                                PoolChip(text: RunnerEngineSetDefaultViews.defaultChip(l10n))
-                            }
-                            if next {
-                                PoolChip(text: SharedPoolPage.nextChip(l10n))
-                                    .help(l10n.t(OrbitL10n.Projects.runnerAccountNextHint))
-                            }
+                            if !narrow { accountChips(line, next: next) }
+                        }
+                        if narrow {
+                            HStack(spacing: 4) { accountChips(line, next: next) }
+                                .fixedSize()
                         }
                         if let meta {
                             Text(meta)
