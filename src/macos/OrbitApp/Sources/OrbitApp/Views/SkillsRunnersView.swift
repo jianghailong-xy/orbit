@@ -830,6 +830,9 @@ struct RunnerDetailContent: View {
         // A26: the grouped Form's card is centred in its column; the rows take the Settings pages' web column, so the
         // card's edges land on the web's (305–1067 at 1100, 521–1351 at 1600).
         .environment(\.machineFormMinWidth, machineColumnMinWidth)
+        // Measured on a frame that takes the panel's width whatever the rows ask for: the rows' minimum comes from this
+        // number, so measuring the form itself left it stuck wide after a large step down.
+        .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { formWidth = $0 }
         #endif
         .navigationTitle(RunnerPageFormat.displayName(runner, managedRunnerID: managedRow?.runnerID, l10n: l10n))
