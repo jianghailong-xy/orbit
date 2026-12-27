@@ -455,7 +455,7 @@ Notices are phone pushes, sent at most once. While the Kubernetes API is unreach
 **The folders an App keeps.**
 
 - The list goes with `service_create` and `service_deploy` as `folders: [{ name, path }]`, at most 16. A deploy without `folders` leaves the list as it is; `[]` empties it. With no folder listed, nothing is kept after a deploy, and the owner's card says so.
-- Refused: `/`, anything in `/proc`, `/sys`, `/dev` or `/.orbit`, `..`, a path inside another, a path or a name used twice, and a new name for a folder that is mounted now. The supervisor also refuses a path with a symbolic link anywhere in it.
+- Refused: `/`, anything in `/proc`, `/sys`, `/dev`, `/run` or `/.orbit`, the image’s own `/etc`, `/usr`, `/bin` and `/lib`, `..`, a path inside another, a path or a name used twice, and a new name for a folder that is mounted now. The supervisor also refuses a path with a symbolic link anywhere in it.
 - A folder listed for the first time is filled once: from the running release if it has files there, otherwise from the new release.
 - A folder left out of a later deploy is no longer mounted. Its data stays, `folders` lists it with `mounted: false`, and listing the name again mounts the same data.
 
