@@ -511,14 +511,12 @@ a.msc-change:hover {
   border-color: var(--brand);
   background: var(--brand-tint);
 }
-.msc-machine, .msc-run-on {
+.msc-machine {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
-.msc-run-on { border: 1px solid var(--border); border-radius: 8px; }
-.msc-run-on .msc-meta { flex-basis: 100%; }
 .msc-machine label { flex-basis: 100%; font-weight: 600; }
 .msc-machine select {
   flex: 1;
@@ -538,8 +536,11 @@ a.msc-change:hover {
   border-top: 1px solid var(--border-subtle);
 }
 
-.msc-run-on legend { width: auto; font: inherit; font-weight: 600; }
-.msc-run-on label { display: inline-flex; align-items: center; gap: 4px; }
+.msc-run-on { width: 100%; margin-top: 6px; }
+/* The check has its own column, so a row's status stays put as the row is chosen. */
+.msc-run-on-list .orbit-multi-option.orbit-select-option .orbit-select-option-label { padding-right: 26px; }
+.msc-run-on-list .wm-choice-info { grid-template-columns: minmax(0, 1fr); }
+.msc-run-on-list .wm-choice .wm-status { min-width: 78px; }
 .ghp-private { margin-inline-end: 4px; color: var(--text-2); font-weight: 600; }
 
 .ghp-item[aria-selected=true] { background: var(--brand-tint); color: var(--brand); }

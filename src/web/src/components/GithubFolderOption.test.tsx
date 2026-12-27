@@ -160,6 +160,17 @@ async function type(input: HTMLInputElement, value: string): Promise<void> {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+/** Run on: the machines chosen, and the open list's rows. */
+const chips = () => [...host!.querySelectorAll('.msc-run-on .orbit-multi-chip')].map((chip) => said(chip));
+const runOnRows = () => [...document.querySelectorAll<HTMLElement>('.msc-run-on-list [role="option"]')];
+const openRunOn = async () => {
+  const input = host!.querySelector<HTMLElement>('.msc-run-on input')!;
+  await act(async () => {
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  });
+  await settle();
+};
 const repoRows = () => [...host!.querySelectorAll('.ghp-item')].map((row) => said(row));
 /** Main's folder field: one folder name in the machine's home. */
 const nameField = () => host!.querySelector<HTMLInputElement>('.msc-input input[aria-label="Folder"]')!;
@@ -386,13 +397,30 @@ describe('P3: a repository picked', () => {
     const runners = [machine(), machine({ id: 'lab', displayName: 'Lab Mac' })];
     await open({ runner: runners[0], runners });
     await chooseGithub();
-    const boxes = host!.querySelectorAll<HTMLInputElement>('.msc-run-on input');
-    expect([...boxes].map(box => box.checked)).toEqual([true, false]);
-    await press(boxes[1]);
+    expect(chips()).toEqual(['orbit@austin']);
+    await openRunOn();
+    await press(runOnRows()[1]);
+    expect(chips()).toEqual(['orbit@austin', 'Lab Mac']);
     await press(host!.querySelector<HTMLButtonElement>('.ghp-item')!);
     await wait(450);
     await press(button('Create workspace')!);
     expect(created?.runnerIds).toEqual([RUNNER_ID, 'lab']);
+  });
+
+  it('lists Orbit Cloud first under Run on, and waits while no machine is chosen', async () => {
+    const cloud = machine({ id: 'cloud', name: 'orbit-cloud-xyz', managed: true });
+    await open({ runner: cloud, runners: [machine(), machine({ id: 'lab', displayName: 'Lab Mac', online: false }), cloud] });
+    await chooseGithub();
+    await press(host!.querySelector<HTMLButtonElement>('.ghp-item')!);
+    await wait(450);
+    expect(chips()).toEqual(['Orbit Cloud']);
+    await openRunOn();
+    expect(runOnRows().map((row) => said(row.querySelector('.wm-choice-name')))).toEqual(['Orbit Cloud', 'orbit@austin', 'Lab Mac']);
+    expect(runOnRows().map((row) => said(row.querySelector('.wm-status')))).toEqual(['Online', 'Online', 'Offline']);
+    await press(runOnRows()[0]);
+    expect(chips()).toEqual([]);
+    expect(said(host!.querySelector('.msc-run-on'))).toContain('Choose a machine');
+    expect(button('Create workspace')!.disabled).toBe(true);
   });
 
   it('a folder already there can’t be cloned into: it says so, and Create workspace is off', async () => {

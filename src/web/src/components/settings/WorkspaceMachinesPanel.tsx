@@ -108,9 +108,9 @@ function MachineRow({ machine, editable, rank, last, busy, progress, change }: {
 
 const MANAGED_TONE: Readonly<Record<string, Tone>> = { ready: 'ready', progress: 'busy', idle: 'off', attention: 'error' };
 
-/** A machine in Add a machine's picker, drawn as the Machines rows are (docs/mocks/workspace-settings-redesign):
+/** A machine in Add a machine's picker and Create workspace's Run on, drawn as the Machines rows are (docs/mocks/workspace-settings-redesign):
  *  its name and OS, its providers under them in the open list, and its status dot and word at the end. */
-function MachineChoice({ runner, open }: { runner: Runner | undefined; open?: boolean }) {
+export function MachineChoice({ runner, open }: { runner: Runner | undefined; open?: boolean }) {
   const { t } = useLocale();
   const { managed } = useManagedRunner();
   if (!runner) return null;
