@@ -4,7 +4,8 @@ Status: draft, revision 5 (2026-12-27), for the owner's review. Nothing here is 
 Fable 5.2 and Gemini 4 Carbon against the code; §10 says what each finding changed. Revision 3 records the owner's
 decision to bill in the user's local currency (§3.1). Revision 4 records two more: a prepaid balance, and US dollars and
 Chinese yuan first; it adds what the payment providers allow (§7). Revision 5 records that the company will be in
-Singapore and that a plan can be paid from the balance (§6.7). The reviewers have not seen revisions 3 to 5.
+Singapore, that a plan can be paid from the balance (§6.7), and the owner's answers to the remaining questions (§11).
+The reviewers have not seen revisions 3 to 5.
 
 An account can add money to Orbit in advance, and cloud compute beyond its plan draws it down. **Each account has one
 billing currency, and its prices, extra usage, cap, balance and bills are all in it.** There is no credit unit. Amounts
@@ -59,7 +60,7 @@ $2,147), always stored with the currency's code. A cost is worked out in whole n
 millicore-milliseconds and the price per core-hour, and rounded down once, so rounding does not add up. What is actually
 paid is in the currency's smallest unit, rounded down: a cent or a fen.
 
-**What counts.** Sandbox runs and, once Q3 is settled, hosted service runs, across every deployment. One function
+**What counts.** Sandbox runs and hosted service runs, across every deployment. One function
 answers it for the limit, the charge and the pages, so the three cannot disagree.
 
 **Billing period.** The hours belong to a period:
@@ -339,7 +340,7 @@ renews, which Alipay and WeChat Pay on Stripe do not.
 - "New cloud runs wait for you": running ones stop too, after a warning.
 - "Off by default until you set a monthly spend cap": it is also on once money is added.
 - "Billed per minute": usage is counted to the millisecond, which never costs more. "Per second" would be closer.
-- Whether hosted services use the same core-hours (Q3).
+- Hosted services use the same core-hours. The smallest one running all month uses about 180, more than Pro's 100.
 - The prices: show a visitor's likely currency where there is a price list, with a way to change it.
 - "Per month": a paid plan's month starts on the day it was bought.
 
@@ -393,13 +394,10 @@ consumer law were not.
 - US dollars and Chinese yuan first (was Q8).
 - People without a card can pay for their plan from the balance (was Q2, §6.7).
 - The company is expected to be registered in Singapore (§7).
+- Hosted services use the same core-hours, once the homepage says so (was Q3, §3, §8).
+- A paid plan's month starts on the day it was bought (was Q5, §3).
+- At once, Free may run 2 cores in all and Pro 32 (was Q6, §5).
+- At the limit, what is running stops after a warning (was Q7, §5). Letting it finish could cost up to $10.24 for 32
+  cores over 8 hours.
 
-**Open:**
-
-| # | Question | Recommendation |
-| --- | --- | --- |
-| Q3 | Do hosted services use the same core-hours? | Yes, once the homepage says so. The smallest one running all month uses about 180: more than Pro's 100, about $3.20 extra |
-| Q4 | Is Stripe the payment provider? | Yes, once it accepts the balance in writing (§7) |
-| Q5 | Does a paid plan's month start on the day it was bought? | Yes (§3) |
-| Q6 | How much may run at once? | Free 2 cores, Pro 32 cores (§5) |
-| Q7 | At the limit, stop what is running, or let it finish? | Stop after a warning. Letting it finish could cost up to $10.24 for 32 cores over 8 hours |
+**Open:** Q4, the payment provider. Stripe, once it accepts the balance in writing (§7).
