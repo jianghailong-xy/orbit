@@ -187,10 +187,9 @@ public enum WikiSpaceLogic {
 
     // MARK: the native picker
 
-    /// One space as the native picker draws it (design §12.3.4, mock 31 ④): a system menu's row has a
-    /// title, a subtitle and an icon. The name is the title; the repository and the documents are the
-    /// subtitle, a line each; what waits is the amber number in the icon cell (`N.circle.fill`), and where
-    /// a menu cannot draw it amber, the subtitle ends with the web option's `· N waiting` instead.
+    /// One space as the native picker draws it (design §12.3.4, mock 31 ④). The name is the title; the
+    /// repository and the documents are the subtitle, a line each; what waits is the amber number at the row's
+    /// end, or, where a menu cannot draw it, the web option's `· N waiting` at the subtitle's end.
     public struct MenuRow: Equatable, Sendable, Identifiable {
         public let id: String
         public let slug: String
@@ -199,12 +198,7 @@ public enum WikiSpaceLogic {
         public let lines: [String]
         public let waiting: Int
 
-        /// The SF Symbol of the number in the icon cell: the numbered circles stop at 50.
-        public var waitingSymbol: String? {
-            waiting > 0 && waiting <= 50 ? "\(waiting).circle.fill" : nil
-        }
-
-        /// The subtitle, one line under another; with `sayWaiting` — no amber icon to carry it — the last
+        /// The subtitle, one line under another; with `sayWaiting` — no amber number to carry it — the last
         /// line ends with `· N waiting`.
         public func subtitle(sayWaiting: Bool, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
             var lines = self.lines

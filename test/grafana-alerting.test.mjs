@@ -241,7 +241,7 @@ test('the Kubernetes rules wait as long as they say, and stay quiet on a deploym
     // Over 85% only with less than 10 GiB free, as the disk rule: a large volume with room to spare does not alert.
     ['orbit-k8s-pvc-85', '5m', 'warning', 'max by (namespace, persistentvolumeclaim) ((1 - last_over_time(kubelet_volume_stats_available_bytes[3m]) / last_over_time(kubelet_volume_stats_capacity_bytes[3m])) and last_over_time(kubelet_volume_stats_available_bytes[3m]) < 10 * 1024 * 1024 * 1024)', 'gt', '0.85'],
     // A resource whose hard limit is 0 has no ratio.
-    ['orbit-k8s-quota-90', '15m', 'warning', 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0))', 'gt', '0.9'],
+    ['orbit-k8s-quota-90', '15m', 'warning', 'max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{type="used"}[5m]) / ignoring (type) (last_over_time(kube_resourcequota{type="hard"}[5m]) > 0)) unless max by (namespace, resourcequota, resource) (last_over_time(kube_resourcequota{namespace="orbit-cloud-sandboxes", resourcequota="sandbox-budget", resource="persistentvolumeclaims"}[5m]))', 'gt', '0.9'],
     // Ready is judged on status="true" being 0, which covers both false and unknown.
     ['orbit-k8s-node-condition', '5m', 'critical', 'max by (node, condition) ((last_over_time(kube_node_status_condition{condition="Ready", status="true"}[5m]) == bool 0) or last_over_time(kube_node_status_condition{condition=~"MemoryPressure|DiskPressure", status="true"}[5m]))', 'gt', '0'],
     ['orbit-k8s-target-down', '5m', 'critical', addressed('up{job=~"kube-state-metrics|kubelet|kubelet-resource"}'), 'lt', '1'],

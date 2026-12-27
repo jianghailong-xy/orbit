@@ -332,8 +332,9 @@ final class WikiWiringTests: XCTestCase {
                               "Button(action: actions.openSettings)", "Image(systemName: \"gearshape\")"],
                     "the home's bar")
         let glyph = code(try slice(try source("Views/WikiView.swift"),
-                                   from: "struct WikiActivityGlyph: View {", to: "let wikiMenuIconsDrawAmber"))
-        assertOrder(glyph, ["Image(systemName: \"clock.arrow.circlepath\")", "if waiting > 0 {", "Text(\"\\(waiting)\")",
+                                   from: "struct WikiActivityGlyph: View {", to: "struct WikiShareGlyph: View {"))
+        assertOrder(glyph, ["Image(systemName: \"clock.arrow.circlepath\")", "if waiting > 0 {", "WikiWaitingBadge(count: waiting)",
+                            "struct WikiWaitingBadge: View {", "Text(\"\\(count)\")",
                             ".background(Color.orange, in: Capsule())"], "the Activity badge")
         let contents = try slice(toolbar, from: "if !besideContents {", to: "Button(action: actions.openActivity)")
         XCTAssertTrue(contents.contains("Button(action: actions.openContents)"), "beside the directory column, no Contents")
@@ -347,7 +348,7 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertTrue(home.contains("ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore)"))
         XCTAssertTrue(home.contains("shareLive: shareRead?.link.map { $0.state != .ended } ?? false,"))
         let globe = code(try slice(try source("Views/WikiView.swift"), from: "struct WikiShareGlyph: View {",
-                                   to: "let wikiMenuIconsDrawAmber"))
+                                   to: "private extension View {"))
         assertOrder(globe, ["if live {", "Image(systemName: \"globe\").foregroundStyle(Color.green)", "} else {"],
                     "the Share globe")
         let quiet = try XCTUnwrap(globe.components(separatedBy: "} else {").last)
@@ -358,7 +359,7 @@ final class WikiWiringTests: XCTestCase {
     }
 
     /// The space beside the title (§12.3.4): always a menu, one space or several — it is the way to New wiki… —
-    /// of toggles — name, then the repository and documents under it, the amber number in the icon cell — with
+    /// of rows — name, then the repository and documents under it, the amber number at the row's end — with
     /// Manage spaces at the foot, into Wiki settings.
     func testTheSpaceIsAlwaysAPicker() throws {
         let picker = code(try slice(try source("Views/WikiView.swift"),
@@ -368,22 +369,20 @@ final class WikiWiringTests: XCTestCase {
         // Both looks — the head's title (board docs/mocks/wiki-rail-name B) and the capsule — open the space menu.
         for look in ["private func titled(", "private func capsule("] {
             let drawn = try slice(picker, from: look, to: "\n    }\n")
-            XCTAssertTrue(drawn.contains("Menu {\n            menuRows(names)\n        } label: {"), "the space menu, \(look)")
+            XCTAssertTrue(drawn.contains("spaceMenu(names) {"), "the space menu, \(look)")
         }
         let title = try slice(picker, from: "private func titled(", to: "private func menuRows(")
         XCTAssertTrue(title.contains(".font(font)") && title.contains("Image(systemName: \"chevron.down\")"),
                       "the name in the head's type, a small chevron after it")
         XCTAssertFalse(title.contains("Capsule()"), "the title is no capsule")
         let menu = try slice(picker, from: "private func menuRows(", to: "private func capsule(")
-        assertOrder(menu, ["Toggle(isOn: Binding(get: { row.id == space.id },",
-                           "pick(row.slug)", "Text(row.name)",
-                           "if wikiMenuIconsDrawAmber, let symbol = row.waitingSymbol { wikiAmberSymbol(symbol) }",
-                           "Text(row.subtitle(sayWaiting: !wikiMenuIconsDrawAmber))",
-                           "Divider()", "Button(action: manage)",
-                           "Label(WikiCopy.manageSpaces(l10n), systemImage: \"gearshape\")"], "the space menu")
-        let amber = code(try source("Views/WikiView.swift"))
-        XCTAssertTrue(amber.contains(".withTintColor(.systemOrange, renderingMode: .alwaysOriginal)"),
-                      "the number keeps its amber in a menu row's icon cell")
+        assertOrder(menu, ["menuRow(symbol: current ? \"checkmark\" : nil", "pick(row.slug)", "Text(row.name)",
+                           "Text(row.subtitle(sayWaiting: false))", "Spacer(minLength: 8)",
+                           "if row.waiting > 0 {", "WikiWaitingBadge(count: row.waiting)",
+                           "Divider()", "menuRow(symbol: \"gearshape\", action: manage)",
+                           "Text(WikiCopy.manageSpaces(l10n))"], "the space menu")
+        XCTAssertTrue(picker.contains("DispatchQueue.main.async { action() }"),
+                      "a row acts once the popover has gone, so New wiki…'s sheet is not dropped")
     }
 
     /// Activity draws `WikiLogic.ActivityBand` in its order under Review's bar — the title and the space's

@@ -796,7 +796,7 @@ iPhone 抽屉、web 手机抽屉、web 桌面侧栏、iPad 与 macOS 侧栏都�
 - **两个以上**（图 31 ④ 下半）：
   - iOS 用 `Menu` + `Toggle`，一个 space 一行：名字、仓库地址，再附文档数（`35 documents`，还没有的写 `No documents yet`）和等你的数（琥珀，0 不画）。最底下隔开一项 `Manage spaces`，进 Wiki 设置。
   - web 用原生 select：选项写名字，有等你的加 `· N waiting`。仓库地址和文档数在 Wiki 设置里看。
-  - 系统菜单的一行只有标题、副标题、图标三格：名字是标题，地址和文档数是副标题，琥珀数放在图标格（`N.circle.fill`，按原色渲染）。CI 截图上画不成琥珀的话，退成副标题末尾的 `· N waiting`，和 web 同一句。
+  - 12-27 起 iOS 改用 popover 自己画这份菜单，琥珀数放在行尾，和 Android、macOS 一致：系统菜单的一行只有标题、副标题、图标三格，数字只能进图标格，会把那一行的名字往右推。
 - **默认打开**，web 与 iOS 同一条规则：**当前所在的 workspace（或项目）对应的 space → 上次看的 → 文档最多的**。
   - 当前 workspace：web 是侧栏的 `activeWorkspaceId`，没有就用最近一次进过的 workspace；iOS 是当前选中的 workspace；在项目里看项目协调会话所在的 workspace。对应关系读 `GET /wiki/spaces` 每行的 `workspaceIds`。
   - 上次看的：web 记在 localStorage，iOS 记在 UserDefaults（`orbit.wiki.space`），存的是 slug。今天 web 每次都回到按 slug 排第一的，10-06 改为记住上次看的。

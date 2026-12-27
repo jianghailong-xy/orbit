@@ -107,12 +107,27 @@ while true; do
   # agy 1.5.27: non-invalid_grant token exchange failure (network/proxy/TLS) uses the same error page.
   printf '\r\x1b[7d\x1b[11M\x1b[K\n \x1b[31mGot an error:\x1b[m token exchange failed: Post "https://oauth2.googleapis.com/token": dial tcp: lookup oauth2.googleapis.com: network is unreachable\r\n\x1b[K\n Press any key to go back.'
   sleep 30
+ elif [[ "$GOOGLE_REPLAY_MODE" == plan_refused ]]; then
+  # agy 1.6.4: the code was taken, Google refused the account, and the menu waits for a key.
+  printf '\r\x1b[7d\x1b[13M\x1b[K\n Signing in...\r \x1b[90mSigned in as private@example.com\x1b[m\r\n\n Select plan\r\n\n Your plans\r\n\n \x1b[33mYour current account is not eligible for Antigravity, because it is not currently available in your location.\x1b[m\r\n\n > 1. Other plan options\n\x1b[4G2. Retry\n\x1b[4G3. Sign out'
+  sleep 30
  elif [[ "$GOOGLE_REPLAY_MODE" == hang ]]; then sleep 30
  else
   mkdir -p "$gd/antigravity-cli"
   printf '{"placeholder":true}' > "$gd/antigravity-cli/antigravity-oauth-token"
   chmod 600 "$gd/antigravity-cli/antigravity-oauth-token"
   if [[ "$GOOGLE_REPLAY_MODE" == post_setup ]]; then onboard; fi
+  if [[ "$GOOGLE_REPLAY_MODE" == plan_select ]]; then
+   printf '\r \x1b[90mSigned in as private@example.com\x1b[m\r\n\n Select plan\r\n\n Your plans\r\n\n > 1. Google AI Pro\n\x1b[4G2. Other plan options\n\x1b[4G3. Sign out'
+   take $'\r'
+   if [[ -n "${GOOGLE_REPLAY_PLAN_ERROR:-}" ]]; then
+    printf '\r\x1b[10d\x1b[J Activating plan...\x1b[K\r Signed in as private@example.com\r\n\n Select plan\r\n\n Your plans\r\n\n \x1b[31m%s\x1b[m\r\n\n > 1. Google AI Pro\n\x1b[4G2. Other plan options\n\x1b[4G3. Retry' "$GOOGLE_REPLAY_PLAN_ERROR"
+    sleep 30
+   fi
+   # It also saves the sign-in under a new name, with an empty file that vouches for it.
+   mv "$gd/antigravity-cli/antigravity-oauth-token" "$gd/antigravity-cli/antigravity-oauth-token-unified"
+   : > "$gd/antigravity-cli/antigravity-oauth-token-unified-session"
+  fi
   printf '\n? for shortcuts'
   # The real login remains interactive even after it has saved the token.
   sleep 30
@@ -436,6 +451,54 @@ func TestAntigravityGoogleLoginReplayErrorPageSurfacesReason(t *testing.T) {
 		if strings.Contains(output, googleReplayCode) || strings.Contains(output, googleReplayCode[:8]) || strings.Contains(output, googleReplayCode[8:]) {
 			t.Fatalf("authorization code leaked: %q", output)
 		}
+	}
+}
+
+func TestAntigravityGoogleLoginReplayRefusedAccountSurfacesReason(t *testing.T) {
+	h := newGoogleLoginHarness(t, "plan_refused")
+	h.start()
+	h.wait(t, loginAwaitingCode)
+	h.code()
+	failed := h.wait(t, loginFailed)
+	want := "Google sign-in failed — Antigravity answered: Your current account is not eligible for Antigravity, because it is not currently available in your location."
+	if failed.Message != want {
+		t.Fatalf("message = %q, want %q", failed.Message, want)
+	}
+}
+
+func TestAntigravityGoogleLoginReplayTakesTheSelectedPlan(t *testing.T) {
+	h := newGoogleLoginHarness(t, "plan_select")
+	h.start()
+	h.wait(t, loginAwaitingCode)
+	h.code()
+	h.wait(t, loginDone)
+	saved, err := filepath.Glob(antigravityGoogleTokenPath() + "*")
+	if err != nil || len(saved) != 1 || saved[0] != antigravityGoogleTokenPath() {
+		t.Fatalf("saved sign-in = %v, want only %s", saved, antigravityGoogleTokenPath())
+	}
+}
+
+func TestAntigravityGoogleLoginReplayFailedPlanSurfacesReason(t *testing.T) {
+	h := newGoogleLoginHarness(t, "plan_select")
+	t.Setenv("GOOGLE_REPLAY_PLAN_ERROR", "The plan is not available.")
+	h.start()
+	h.wait(t, loginAwaitingCode)
+	h.code()
+	failed := h.wait(t, loginFailed)
+	if failed.Message != "Google sign-in failed — Antigravity answered: The plan is not available." {
+		t.Fatalf("message = %q", failed.Message)
+	}
+}
+
+func TestReadAntigravityGooglePlanPage(t *testing.T) {
+	const verify = " Signed in as private@example.com\r\n\n Select plan\r\n\n Your plans\r\n\n Verify your account to continue.\r\n Verify:\r\n" +
+		" \x1b]8;id=x;https://accounts.google.com/signin/continue?x=1\ahttps://accounts.google.com/signin/continue?x=1\x1b]8;;\a\r\n\n > 1. "
+	if _, _, drawn := readAntigravityGooglePlanPage(verify, ""); drawn {
+		t.Fatal("read a page agy was still drawing")
+	}
+	reason, hasPlan, drawn := readAntigravityGooglePlanPage(verify+"Other plan options", "")
+	if !drawn || hasPlan || reason != "Verify your account to continue." {
+		t.Fatalf("reason = %q, hasPlan = %v, drawn = %v", reason, hasPlan, drawn)
 	}
 }
 

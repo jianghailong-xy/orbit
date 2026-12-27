@@ -899,7 +899,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
 | Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
 | Volume claim over 85% | A mounted PersistentVolumeClaim is over 85% full and has less than 10 GiB free. | 5 min |
-| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. | 15 min |
+| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. The volume claims of `sandbox-budget` are left out: when they run out, Orbit deletes the oldest stopped sandboxes to make room. | 15 min |
 | Sandbox storage quota over 80% | The volumes of Orbit Cloud sandboxes request more than 80% of `requests.storage` in the ResourceQuota `sandbox-budget` (namespace `orbit-cloud-sandboxes`). At 100% every new sandbox queues for room. The volumes are thin Ceph RBD images, so a quota can promise more than Ceph holds: read it beside "Ceph pool over 80%" before raising it. | 15 min |
 | Sandbox storage quota over 95% | The same, over 95%. Critical. | 5 min |
 | Sandboxes queued for room over 10 minutes | `orbit_sandbox_queue_oldest_wait_seconds` is over 600: a sandbox create or wake has waited for room for more than 10 minutes. The capacity dashboard's queue panels say how many wait and why. Critical. | 1 min |
@@ -920,7 +920,7 @@ The standby, Ceph, registry and capacity rules treat no data as OK, so a deploym
 standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
 rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; the sandbox quota rules read the
 ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota they stay quiet. The sandbox
-storage rules overlap "ResourceQuota over 90%", which covers every quota; they add the early warning
+storage rules overlap "ResourceQuota over 90%", which covers every quota but the sandboxes' volume claims; they add the early warning
 and the page.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.

@@ -5,7 +5,6 @@ import OrbitKit
 import AppKit
 #elseif os(iOS)
 import UIKit
-import PhotosUI
 #endif
 
 /// One shared session as its guest reads it (docs/session-guests-design.md §4): the guest door's
@@ -754,7 +753,6 @@ struct GuestConversationPage: View {
     @State private var pasteFocus = GuestPasteFocus()
     #elseif os(iOS)
     @State private var showPhotoPicker = false
-    @State private var pickedPhotos: [PhotosPickerItem] = []
     #endif
 
     var body: some View {
@@ -1318,11 +1316,8 @@ struct GuestConversationPage: View {
         }
         .menuIndicator(.hidden)
         .accessibilityLabel("Attach images")
-        .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
-                      maxSelectionCount: 5, matching: .images)
-        .onChange(of: pickedPhotos) { _, items in
-            guard !items.isEmpty else { return }
-            Task { await attachPhotos(items); pickedPhotos = [] }
+        .orbitPhotoPicker(isPresented: $showPhotoPicker, limit: 5) { items in
+            Task { await attachPhotos(items) }
         }
         #else
         Button { pickImages() } label: {
@@ -1442,9 +1437,9 @@ struct GuestConversationPage: View {
     }
     #elseif os(iOS)
     /// Photo-library picks, made an inline image under the cap as the owner composer does.
-    private func attachPhotos(_ items: [PhotosPickerItem]) async {
+    private func attachPhotos(_ items: [PickedMedia]) async {
         for item in items {
-            guard let data = try? await item.loadTransferable(type: Data.self),
+            guard let data = try? await item.data(),
                   let photo = orbitPhotoUpload(data) else { continue }
             conversation.attachImage(filename: photo.filename, mimeType: photo.mimeType, data: photo.data)
         }
