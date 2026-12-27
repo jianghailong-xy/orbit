@@ -472,6 +472,21 @@ Every step is recorded in PostgreSQL before it is acted on, so an apiserver that
 
 **Returning to the previous version by hand** (`service_rollback`, or the Apps page) changes the code only: the folders stay as they are now. It is a deploy of the previous release's files, so it is cloned first and can itself be returned from.
 
-**Clone depth.** Ceph-CSI allows a chain of 8. A deploy that works deletes its clone, so only a deploy that fails and returns makes the App's volume a clone of the volume before it.
+**Clone depth.** Ceph-CSI allows a chain of 8. A deploy that works deletes its clone, so only a deploy that fails and returns makes the App's volume a clone of the volume before it, and Ceph-CSI flattens such a chain by itself: see the measurements.
 
 **What it costs.** The App is down from the stop until the new release is healthy. During a deploy it takes two of the namespace's PVCs and twice its disk against the quota.
+
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md): one VM with real k3s, Ceph-CSI and gVisor, the manifests of `deploy/managed-runner/services` with their webhooks, and an App with two folders of about 100 MB. The checksums cover every file's content, name, owner, mode and modification time, and were read from the node, outside the App. Repeat it with `scripts/managed-runner/lab/services.sh`.
+
+| Check | Result |
+| --- | --- |
+| A release that spoils both folders and then never answers its health check, with the apiserver killed while the clone was made and again while the release started | Healthy on the previous release; both checksums equal the ones from before the deploy; the owner told once. Down for 375 s, 300 s of it the wait for health |
+| A deploy that works | Down for 50–77 s. The clone took one sweep, 5 s |
+| Folders listed for the first time | Same checksums as the running release's own files |
+| A folder left out, then listed again | Same checksum throughout |
+| Return by hand | The previous version runs, a file the newer version wrote is still there. Down for 52 s |
+| Ten deploys in a row that fail and return | Data identical. The chain never passed 3. Down for 46–136 s each; the clone took 5–40 s |
+| The cluster's API server crashed while a clone was made (not planned) | The deploy went on by itself |
+| Delete | No PVC and no Ceph image left |
+
+Not measured: the same in the production services namespace, and a deploy from a sandbox on a real cluster.
