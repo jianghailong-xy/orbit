@@ -389,11 +389,11 @@ export class ServiceLifecycle {
     const crashed = await this.serial(id, async () => {
       const row = await this.db.managedService.findUnique({
         where: { id, deploymentId: this.deploymentId, deletedAt: null },
-        include: { account: { select: { disabledAt: true, preferences: true, role: true, email: true } } },
+        include: { account: { select: ELIGIBLE_ACCOUNT_SELECT } },
       });
       if (!row) return;
       if (row.stopReason === 'ACCOUNT_DELETED' || row.stopReason === 'ACCOUNT_DISABLED' || row.state === 'DELETED') return this.finishStop(row);
-      if (row.account.disabledAt) return this.requestStop(row, 'ACCOUNT_DISABLED');
+      if (this.accountDisabled(row.account)) return this.requestStop(row, 'ACCOUNT_DISABLED');
       if (row.state === 'STOPPING') return this.finishStop(row);
       if (!this.enabled || !accountServicesEnabled(row.account) || !this.allowed(row.account)) {
         if (['STOPPED', 'CRASH_LOOP', 'FAILED'].includes(row.state)) return;
@@ -736,17 +736,27 @@ export class ServiceLifecycle {
 
   /** Whether this account may create or operate hosted services (admin or allowlisted, services enabled in settings). */
   async isAccountEligible(accountId: string): Promise<boolean> {
-    const account = await this.db.user.findUnique({ where: { id: accountId }, select: { role: true, email: true, disabledAt: true, preferences: true } });
-    return Boolean(this.enabled && this.sandbox.preview && account && !account.disabledAt && this.allowed(account) && accountServicesEnabled(account));
+    const account = await this.db.account.findUnique({ where: { id: accountId }, select: ELIGIBLE_ACCOUNT_SELECT });
+    return Boolean(this.enabled && this.sandbox.preview && account && !this.accountDisabled(account) && this.allowed(account) && accountServicesEnabled(account));
   }
 
-  private allowed(account: { role: string; email: string }): boolean {
-    return account.role === 'ADMIN' || !!this.options.allowlist?.has(account.email.toLowerCase());
+  private accountDisabled(account: EligibleAccount): boolean {
+    return account.kind === 'PERSONAL' ? !account.user || Boolean(account.user.disabledAt) : false;
   }
 
-  private async requireEligible(db: Pick<PrismaClient, 'user'>, accountId: string): Promise<void> {
-    const account = await db.user.findUnique({ where: { id: accountId }, select: { role: true, email: true, disabledAt: true, preferences: true } });
-    if (!this.enabled || !this.sandbox.preview || !account || account.disabledAt || !this.allowed(account) || !accountServicesEnabled(account)) {
+  private personAllowed(user: { role: string; email: string }): boolean {
+    return user.role === 'ADMIN' || Boolean(this.options.allowlist?.has(user.email.toLowerCase()));
+  }
+
+  private allowed(account: EligibleAccount): boolean {
+    if (account.kind === 'PERSONAL') return Boolean(account.user && this.personAllowed(account.user));
+    return Boolean(this.options.allowlist?.has(account.slug.toLowerCase()))
+      || account.members.some(({ user }) => !user.disabledAt && this.personAllowed(user));
+  }
+
+  private async requireEligible(db: Pick<PrismaClient, 'account'>, accountId: string): Promise<void> {
+    const account = await db.account.findUnique({ where: { id: accountId }, select: ELIGIBLE_ACCOUNT_SELECT });
+    if (!this.enabled || !this.sandbox.preview || !account || this.accountDisabled(account) || !this.allowed(account) || !accountServicesEnabled(account)) {
       throw new ForbiddenException('Hosted services are unavailable for this account.');
     }
   }
@@ -886,6 +896,18 @@ function buildServiceLogsArgs(opts: ServiceLogsOptions): { args: string[]; limit
   args.push('--limit', String(boundedLimit));
   return { args, limit: boundedLimit };
 }
+
+const ELIGIBLE_ACCOUNT_SELECT = {
+  kind: true,
+  slug: true,
+  preferences: true,
+  user: { select: { disabledAt: true, preferences: true, role: true, email: true } },
+  members: {
+    where: { removedAt: null, role: { in: ['OWNER', 'ADMIN'] } },
+    select: { user: { select: { disabledAt: true, role: true, email: true } } },
+  },
+} as const satisfies Prisma.AccountSelect;
+type EligibleAccount = Prisma.AccountGetPayload<{ select: typeof ELIGIBLE_ACCOUNT_SELECT }>;
 
 async function within<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

@@ -1313,11 +1313,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         host: true,
         port: true,
         sandbox: { select: { account: { select: { user: { select: { disabledAt: true } } } } } },
-        service: { select: { name: true, account: { select: { disabledAt: true } } } },
+        service: { select: { name: true, account: { select: { user: { select: { disabledAt: true } } } } } },
       },
     });
     const ownerAccount = route?.sandbox?.account ?? route?.service?.account ?? null;
-    const ownerDisabled = route?.sandbox ? route.sandbox.account.user?.disabledAt : route?.service?.account.disabledAt;
+    const ownerDisabled = ownerAccount?.user?.disabledAt;
     if (!route || !ownerAccount || ownerDisabled) throw new NotFoundException('preview not found');
     if (!(await publicPreviewsEnabled(this.prisma))) {
       throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews are off on this Orbit server.' });
@@ -1400,8 +1400,8 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         where: {
           id: payload.routeId, pendingPublicApproval: true, revokedAt: null, visibility: 'OWNER',
           OR: [
-            { sandbox: { accountId: ownerId, account: { disabledAt: null } } },
-            { service: { accountId: ownerId, deletedAt: null, state: { not: 'DELETED' }, account: { disabledAt: null } } },
+            { sandbox: { accountId: ownerId, account: { NOT: { user: { disabledAt: { not: null } } } } } },
+            { service: { accountId: ownerId, deletedAt: null, state: { not: 'DELETED' }, account: { NOT: { user: { disabledAt: { not: null } } } } } },
           ],
         },
         data: { visibility: 'PUBLIC', publicUntil, pendingPublicApproval: false },

@@ -50,7 +50,7 @@ export class ServiceAdminController {
         revokedAt: null,
         OR: [{ publicUntil: null }, { publicUntil: { gt: now } }],
       },
-      include: { service: { select: { name: true, accountId: true, account: { select: { email: true } } } } },
+      include: { service: { select: { name: true, accountId: true, account: { select: { name: true, user: { select: { email: true } } } } } } },
       orderBy: [{ publicUntil: 'asc' }, { id: 'asc' }],
     });
     return {
@@ -62,7 +62,7 @@ export class ServiceAdminController {
         port: route.port,
         publicUntil: route.publicUntil ? route.publicUntil.toISOString() : null,
         userId: route.service!.accountId,
-        ownerEmail: route.service!.account.email,
+        ownerEmail: route.service!.account.user?.email ?? route.service!.account.name,
       })),
     };
   }

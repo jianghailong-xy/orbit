@@ -411,7 +411,7 @@ export async function reviewServiceExposePolicyAdmission(
       select: {
         deploymentId: true,
         state: true,
-        account: { select: { preferences: true } },
+        account: { select: { preferences: true, user: { select: { preferences: true } } } },
         _count: { select: { routes: { where: { revokedAt: null } } } },
       },
     })
