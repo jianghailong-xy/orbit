@@ -16,15 +16,18 @@ struct PickedMedia {
 
     var isVideo: Bool { types.contains { $0.conforms(to: .movie) } }
 
-    /// A photo's original bytes.
+    /// A photo's bytes, as Photos hands them over (a HEIC may arrive converted to JPEG).
     func data() async throws -> Data {
         try await read([.image]) { try Data(contentsOf: $0) }
     }
 
-    /// A copy in Drive's staging folder, under the name Photos gave it.
+    /// A copy in Drive's staging folder, under the name it has in Photos. The lent file's own name is
+    /// a Photos query (`uuid=…&code=001….mov`), good only for its extension.
     func stagedForDrive() async throws -> URL {
         try await read([.movie, .image]) { file in
-            let copy = try DriveModel.stagingSlot().appendingPathComponent(file.lastPathComponent)
+            let copy = try DriveModel.stagingSlot()
+                .appendingPathComponent(provider.suggestedName ?? "photo")
+                .appendingPathExtension(file.pathExtension)
             try FileManager.default.copyItem(at: file, to: copy)
             return copy
         }
