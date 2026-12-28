@@ -3968,13 +3968,20 @@ func (r *failedCommitRegistry) forget(reported []CommitErrorExpiry) {
 	}
 }
 
-// sessionCommitMessage is the message of a commit Orbit makes of a session's work. A model writes it on the login of this
-// machine itself, so the diffstat does for a session whose requester may not use that
-// (ClaimedSession.NoMachineLogin). One this machine has no record of, as when its run folder was removed, is asked for.
+const noMachineLoginMarker = "orbit-no-machine-login"
+
+// sessionCommitMessage uses a file summary for a session whose requester may not use this machine's
+// login. The checkout marker carries that restriction after the run directory is pruned.
 func sessionCommitMessage(sessionID, wtPath, branch string) string {
 	fallback := diffstatFallbackMessage(wtPath, branch)
-	if meta := readSessionMeta(filepath.Join(runDir(sessionID), "meta.json")); meta != nil && meta.NoMachineLogin {
-		return fallback
+	if meta := readSessionMeta(filepath.Join(runDir(sessionID), "meta.json")); meta != nil {
+		if meta.NoMachineLogin {
+			return fallback
+		}
+	} else if gitDir, _ := checkoutGitDirs(wtPath); gitDir != "" {
+		if _, err := os.Lstat(filepath.Join(gitDir, noMachineLoginMarker)); err == nil {
+			return fallback
+		}
 	}
 	return generateCommitMessage(wtPath, fallback)
 }

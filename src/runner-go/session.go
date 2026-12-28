@@ -583,6 +583,15 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 		NoMachineLogin:       job.NoMachineLogin,
 		NoMachineSetup:       job.NoMachineSetup,
 	}
+	if meta.NoMachineLogin {
+		// The Commit button can still use the session checkout after its run directory is pruned.
+		// Look up that checkout directly because execDir can be a subdirectory or a shared checkout.
+		if gitDir, _ := checkoutGitDirs(filepath.Join(worktreesDir(), job.SessionID)); gitDir != "" {
+			if err := writeFileAtomically(filepath.Join(gitDir, noMachineLoginMarker), nil, 0o600); err != nil {
+				logln("session", job.SessionID, "could not record noMachineLogin in its checkout:", err)
+			}
+		}
+	}
 	if b, err := json.Marshal(meta); err == nil {
 		_ = writeFileAtomically(filepath.Join(scratch, "meta.json"), b, 0o644)
 	}
