@@ -447,6 +447,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     await assert.rejects(ownerCtrl.get(otherUser, serviceId), /not found/i);
     await assert.rejects(ownerCtrl.logs(otherUser, serviceId), /not found/i);
     await assert.rejects(ownerCtrl.listSecrets(otherUser, serviceId), /not found/i);
+    await assert.rejects(ownerCtrl.setEnvironment(otherUser, serviceId, 'web', { environment: { TAKEN: '1' } }), /not found/i);
     await assert.rejects(runnerCtrl.get(otherRunner as Runner, undefined, serviceId), /not found/i);
     await assert.rejects(runnerCtrl.get(otherRunner as Runner, sAuto.id, serviceId), (e) => errCode(e) === SERVICE_SESSION_REFUSED);
 

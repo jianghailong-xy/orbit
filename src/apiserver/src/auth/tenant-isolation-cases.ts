@@ -1099,6 +1099,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before any Pod exec runs (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'POST /services/:id/deploy':
     "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'PUT /services/:id/components/:component/environment':
+    "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before the component is looked for or anything is written, and a component is a name within that service (managed-runners/service-lifecycle.ts:298 (setEnvironment)); service-control.pg.spec.ts sends another account's service",
   'POST /services/:id/rollback':
     "read by (id, the caller's account, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'GET /services/:id/backups':
