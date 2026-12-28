@@ -316,6 +316,9 @@ func (s *bgJobService) runWorkflow(ctx context.Context, run *workflowRun, script
 		status = subagentStatusInterrupted
 		errText = "The workflow was interrupted: the runner process hosting it stopped (a restart or an update). What its" +
 			" SubAgents changed so far is in the working tree, uncommitted."
+	case stopReason == subagentStopSessionStopped:
+		status = subagentStatusStopped
+		errText = "The workflow was stopped because its session was stopped."
 	case stopReason != "" || ctx.Err() != nil:
 		status = subagentStatusStopped
 		errText = "The workflow was stopped because the session ended."
@@ -323,7 +326,7 @@ func (s *bgJobService) runWorkflow(ctx context.Context, run *workflowRun, script
 		status = subagentStatusFailed
 		errText = out.Err
 	}
-	// The parent is woken unless nobody is left to wake: a workflow stopped because its session ended.
+	// The parent is woken unless nobody is left to wake, its session having ended, or the person stopped the session.
 	wake := status != subagentStatusStopped || stopReason == subagentStopHandedOver || (s.keptPastEnd.Load() && stopReason == "")
 	s.patchWorkflow(run.id, map[string]interface{}{
 		"status": status, "result": result, "error": errText, "costUsd": out.SpentUsd,
@@ -347,17 +350,9 @@ func (s *bgJobService) runWorkflow(ctx context.Context, run *workflowRun, script
 
 // patchWorkflow reports a workflow's end, retrying a transport failure: the server owes the wake from here.
 func (s *bgJobService) patchWorkflow(id string, body map[string]interface{}) {
-	for attempt := 1; attempt <= 5; attempt++ {
-		err := s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/workflows/"+id, body, nil, 30*time.Second)
-		if err == nil {
-			return
-		}
-		if !isRetryableTransportError(err) || attempt == 5 {
-			logln("could not report the end of workflow", id, "of session", s.sessionID+":", err)
-			return
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
+	_ = reportRunEnd("workflow "+id+" of session "+s.sessionID, func() error {
+		return s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/workflows/"+id, body, nil, 30*time.Second)
+	})
 }
 
 // stopWorkflows stops every running workflow's script for reason; its calls are stopped as SubAgents

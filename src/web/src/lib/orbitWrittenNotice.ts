@@ -143,8 +143,8 @@ export function parseSandboxNotice(
       let statusFact: string;
       const summaryParts = [image];
 
-      if (live.state === 'STOPPING' && (live.kind === 'WINDOWS' || live.kind === 'ANDROID') && !live.stopReason) {
-        // An Android or Windows reset: a stop with no reason, back to RUNNING with its TTL kept.
+      if (live.state === 'STOPPING' && (live.kind === 'WINDOWS' || live.kind === 'MACOS' || live.kind === 'ANDROID') && !live.stopReason) {
+        // An Android, Windows or macOS reset: a stop with no reason, back to RUNNING with its TTL kept.
         title = 'Sandbox resetting';
         statusFact = 'Resetting';
       } else if (live.state === 'STOPPING') {
@@ -159,7 +159,7 @@ export function parseSandboxNotice(
         tone = 'error';
         if (failureReason) summaryParts.push(firstSentence(failureReason));
         statusFact = failureReason ? `Failed: ${failureReason}` : 'Failed';
-      } else if (live.state === 'PURGED' && live.kind === 'WINDOWS') {
+      } else if (live.state === 'PURGED' && (live.kind === 'WINDOWS' || live.kind === 'MACOS')) {
         title = 'Sandbox stopped';
         summaryParts.push(stopWord ?? 'files deleted');
         statusFact = stopWord ? `Stopped: ${stopWord} · files deleted` : 'Stopped · files deleted';

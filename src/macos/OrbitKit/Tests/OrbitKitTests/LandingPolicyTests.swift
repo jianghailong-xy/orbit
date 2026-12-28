@@ -101,6 +101,8 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertNil(InlineLandingCopy.sandboxDetail(LandingStepSandbox()))
         XCTAssertEqual(InlineLandingCopy.sandboxHelp(LandingStepSandbox()), "Runs in a fresh Orbit sandbox (default image).")
         XCTAssertEqual(InlineLandingCopy.sandboxDetail(LandingStepSandbox(cpu: 0.5)), "0.5 CPU")
+        XCTAssertEqual(InlineLandingCopy.sandboxDetail(LandingStepSandbox(kind: "macos")), "macOS")
+        XCTAssertEqual(InlineLandingCopy.sandboxHelp(LandingStepSandbox(kind: "windows")), "Runs in a fresh Orbit sandbox: Windows")
 
         let host = try JSONDecoder().decode(LandingPlanStepSpec.self, from: Data("""
         {"kind":"SHELL","name":"Typecheck","command":"npm run typecheck"}
@@ -603,18 +605,19 @@ final class LandingPolicyTests: XCTestCase {
 
     func testSettingsLandingSurfaceHasPolicyControlsAndZeroEscalateAfter() throws {
         let settings = try appSource("Views/ProjectLandingSettingsView.swift")
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.target"))
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.intoTarget(targetBranch)"))
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.authorityAutomatic"))
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.authorityAskMe"))
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.landingPolicy"))
-        XCTAssertTrue(settings.contains("LandingSettingsCopy.hardGuardrails"))
+        XCTAssertTrue(settings.contains("private var copy: LandingSettingsCopy.Words"))
+        XCTAssertTrue(settings.contains("copy.target"))
+        XCTAssertTrue(settings.contains("copy.intoTarget(targetBranch)"))
+        XCTAssertTrue(settings.contains("copy.authorityAutomatic"))
+        XCTAssertTrue(settings.contains("copy.authorityAskMe"))
+        XCTAssertTrue(settings.contains("copy.landingPolicy"))
+        XCTAssertTrue(settings.contains("copy.hardGuardrails"))
         XCTAssertFalse(settings.contains("escalateAfter"), "Zero Escalate after in LANDING settings")
         XCTAssertFalse(settings.contains("Escalation"), "Zero Escalate after in LANDING settings")
 
         let projects = try appSource("Views/ProjectsView.swift")
         XCTAssertTrue(projects.contains("ProjectLandingSettingsView("))
-        XCTAssertTrue(projects.contains("LandingSettingsCopy.sectionTitle"))
+        XCTAssertTrue(projects.contains("LandingSettingsCopy.Words(l10n).sectionTitle"))
     }
 
     func testStartCardWikiBadgeIsStrictlyInsideExpandedLandingPolicyEditor() throws {
@@ -622,8 +625,8 @@ final class LandingPolicyTests: XCTestCase {
         let policyEditorRange = try XCTUnwrap(approval.range(of: "case .landingPolicy:"))
         let atMostRange = try XCTUnwrap(approval.range(of: "case .atMost:", range: policyEditorRange.upperBound..<approval.endIndex))
         let editorSlice = String(approval[policyEditorRange.lowerBound..<atMostRange.lowerBound])
-        XCTAssertTrue(editorSlice.contains("StartPolicyCopy.groundedInWiki(draft.verifiedWikiCount)"))
-        XCTAssertEqual(approval.components(separatedBy: "StartPolicyCopy.groundedInWiki").count - 1, 1,
+        XCTAssertTrue(editorSlice.contains("StartPolicyCopy.Words(l10n).groundedInWiki(draft.verifiedWikiCount)"))
+        XCTAssertEqual(approval.components(separatedBy: "groundedInWiki").count - 1, 1,
                        "Verified Wiki badge must only appear inside the expanded in-place Landing policy editor")
     }
 
@@ -831,13 +834,13 @@ final class LandingPolicyTests: XCTestCase {
     /// draws the coordinator's options and no Merge of its own.
     func testEveryAppleMergeButtonIsGatedByOwnerActions() throws {
         let receipt = try appSource("Views/LandingCandidateReceiptView.swift")
-        let merges = receipt.components(separatedBy: "InlineLandingCopy.mergeInto(branch)").count - 1
+        let merges = receipt.components(separatedBy: "inline.mergeInto(branch)").count - 1
         // The owner bar's Merge wraps its title (`ownerButtonTitle`) so it can stack at large text sizes (b5b42f7188).
         let gated = receipt.components(separatedBy: "if buttons.contains(.merge), let onApprove {\n"
             + "            Button(action: onApprove) {\n"
-            + "                ownerButtonTitle(InlineLandingCopy.mergeInto(branch)").count - 1
+            + "                ownerButtonTitle(inline.mergeInto(branch)").count - 1
             + receipt.components(separatedBy: "if buttons.contains(.merge), let onApprove {\n"
-            + "                        Button(InlineLandingCopy.mergeInto(branch)").count - 1
+            + "                        Button(inline.mergeInto(branch)").count - 1
         XCTAssertEqual(merges, 2, "The receipt view draws Merge in its owner bar and its audit sheet's footer")
         XCTAssertEqual(gated, merges, "Every Merge in the receipt view sits behind OwnerReviewLanding.ownerButtons")
         XCTAssertEqual(receipt.components(separatedBy: "OwnerReviewLanding.ownerButtons(for: candidate)").count - 1, 2)
@@ -1035,11 +1038,35 @@ final class LandingPolicyTests: XCTestCase {
             catchUpFromId: PublicID.toPublic(originUUID))
         XCTAssertEqual(LandingCandidateCall.mountedItemID(for: caughtUp, in: items), "toolu_submit_origin")
 
+        // Caught up twice: its parent has no call of its own, the one before that does.
+        let caughtUpTwice = ProjectLandingCandidate(
+            id: "0196b800-0000-7000-8000-00000000eeee",
+            projectId: "p1",
+            upstreamRef: "refs/heads/main",
+            state: .awaitingOwner,
+            catchUpFromId: caughtUp.id)
+        XCTAssertNil(LandingCandidateCall.mountedItemID(for: caughtUpTwice, in: items))
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(for: caughtUpTwice, ancestors: [originUUID], in: items),
+                       "toolu_submit_origin")
+
         let unanchored = ProjectLandingCandidate(id: "0196b800-0000-7000-8000-00000000dddd",
                                                  projectId: "p1",
                                                  upstreamRef: "refs/heads/main",
                                                  state: .awaitingOwner)
         XCTAssertNil(LandingCandidateCall.mountedItemID(for: unanchored, in: items))
+    }
+
+    /// A landing that caught up with main is a new candidate: the call's card draws it, not "moved on".
+    func testACallsCardDrawsTheCatchUpThatTookItsPlace() throws {
+        let json = #"{"projectId":"p1","candidates":[{"id":"c1","projectId":"p1","upstreamRef":"refs/heads/main","state":"SUPERSEDED"}],"latestInLineage":{"id":"c3","projectId":"p1","upstreamRef":"refs/heads/main","state":"AWAITING_OWNER","catchUpFromId":"c2","catchUpAttempt":2}}"#
+        let resp = try JSONDecoder().decode(ProjectLandingsResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(resp.shown(for: "c1")?.id, "c3")
+
+        let alone = ProjectLandingsResponse(projectId: "p1", candidates: resp.candidates)
+        XCTAssertEqual(alone.shown(for: "c1")?.id, "c1")
+
+        let card = try appSource("Views/Console/InlineLandingCandidateCardView.swift")
+        XCTAssertTrue(card.contains("resp.shown(for: call.candidateId)"))
     }
 
     /// The server clips a tool result to 2,048 characters, which cuts the receipt of a twelve-task landing.
@@ -1079,7 +1106,60 @@ final class LandingPolicyTests: XCTestCase {
     func testConsoleModelWiresAwaitingLandingCandidateForNavCapsuleReminder() throws {
         let console = try appSource("ConsoleModel.swift")
         XCTAssertTrue(console.contains("items.awaitingLandingCandidate"))
-        XCTAssertTrue(console.contains("waitingLandingRowIDs.contains(rowID)"))
+        XCTAssertTrue(console.contains("let ids = waitingLandingRowIDs"))
+        XCTAssertTrue(console.contains("NeedsYouLogic.side(ofRow: rowID, rowIDs: rowIDs,"))
         XCTAssertTrue(console.contains("LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)"))
+    }
+
+    func testQueuedToLandAndFastCarriedFieldsDecodeAndFormat() throws {
+        let queuedJSON = """
+        {
+          "id": "cand-q2",
+          "upstreamRef": "refs/heads/main",
+          "state": "QUEUED_TO_LAND",
+          "queuedToLandAt": "2026-12-22T12:00:00.000Z",
+          "queuePosition": 2,
+          "queueLength": 3,
+          "queuedBy": "OWNER",
+          "candidatePatchDigest": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+          "approvalCarried": true,
+          "fastCarried": true,
+          "fastCarryFromBaseSha": "1111111222222233333333444444445555555566",
+          "baseSha": "aaaaaaabbbbbbbcccccccddddddddeeeeeeeffff",
+          "plan": {
+            "id": "plan-q2",
+            "origin": "FAST_CARRY_ATTESTED",
+            "steps": [
+              {
+                "id": "s1",
+                "kind": "SHELL",
+                "name": "Unit tests",
+                "status": "FAST_CARRIED",
+                "originalReceiptBaseSha": "1111111222222233333333444444445555555566"
+              }
+            ]
+          }
+        }
+        """
+        let c = try JSONDecoder().decode(ProjectLandingCandidate.self, from: Data(queuedJSON.utf8))
+        XCTAssertEqual(c.state, .queuedToLand)
+        XCTAssertEqual(c.queuePosition, 2)
+        XCTAssertEqual(c.queueLength, 3)
+        XCTAssertEqual(c.queuedBy, "OWNER")
+        XCTAssertTrue(c.fastCarried)
+        XCTAssertTrue(c.approvalCarried)
+        XCTAssertEqual(c.plan?.origin, "FAST_CARRY_ATTESTED")
+        XCTAssertEqual(c.plan?.steps.first?.status, .fastCarried)
+        XCTAssertEqual(InlineLandingCopy.stateBadge(c), "Approved · Queued (#2)")
+        XCTAssertEqual(InlineLandingCopy.stages(for: c)[2].label, "Verify 1/1")
+        XCTAssertEqual(InlineLandingCopy.stages(for: c).last?.state, .pending)
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: c), .plain("Approved — waiting for another landing on main to finish."))
+        XCTAssertFalse(OwnerReviewLanding.waitsOnOwner(c))
+
+        let autoQueued = ProjectLandingCandidate(
+            id: "cand-q1", upstreamRef: "refs/heads/main", state: .queuedToLand,
+            catchUpFromId: "cand-parent", catchUpAttempt: 1, queuePosition: 1, queueLength: 2, queuedBy: "AUTOMATIC")
+        XCTAssertEqual(InlineLandingCopy.stateBadge(autoQueued), "Queued to land (#1 · priority)")
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: autoQueued), .plain("Caught up with main — next in line to land."))
     }
 }

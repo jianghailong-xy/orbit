@@ -96,9 +96,7 @@ export async function deliverIntegrationAftermath(
   if (openItemId) {
     void doors.push?.notifyOwnerItem(openItemId);
   }
-  if (after.w7ReentryWakeRunnerId) {
-    doors.realtime?.notifyRunnerWake(after.w7ReentryWakeRunnerId);
-  }
+  for (const runnerId of after.w7ReentryWakeRunnerIds ?? []) doors.realtime?.notifyRunnerWake(runnerId);
   if (after.candidateJobResult) {
     await doors.landingCandidates
       ?.onIntegrationJobSettled(after.candidateJobResult)

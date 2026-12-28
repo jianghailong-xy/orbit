@@ -151,7 +151,7 @@ describe('the sidebar foot', () => {
     const foot = container!.querySelector('.tp-user')!;
     expect([...foot.children].map((child) => child.className.split(' ')[0])).toEqual(['tp-user-trigger', 'tp-guide']);
     expect(guideButton()!.textContent).toBe('✦');
-    expect(guideButton()!.getAttribute('aria-label')).toBe('Guide');
+    expect(guideButton()!.getAttribute('aria-label')).toBe('Assistant');
     expect(guideButton()!.getAttribute('aria-pressed')).toBe('false');
   });
 });
@@ -163,8 +163,8 @@ describe('the guide’s ✦ entrance (board guide-in-ask 04 B)', () => {
     expect(guide()).toBeNull();
     await press(guideButton()!);
     expect(guide()).toBeTruthy();
-    expect(guide()!.getAttribute('aria-label')).toBe('Guide');
-    expect(guide()!.querySelector('.guide-panel-title')!.textContent).toBe('✦Guide');
+    expect(guide()!.getAttribute('aria-label')).toBe('Assistant');
+    expect(guide()!.querySelector('.guide-panel-title')!.textContent).toBe('✦Assistant');
     expect(guideButton()!.getAttribute('aria-pressed')).toBe('true');
     expect(drawer(), 'the guide is not the Help center').toBeNull();
 

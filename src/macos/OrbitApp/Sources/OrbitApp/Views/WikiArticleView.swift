@@ -27,6 +27,7 @@ enum WikiContentsPick: Equatable {
 /// rows (`WikiContentsRows`) over the page it was opened from, which is lit. The web phone's left drawer, as a
 /// sheet — the left edge's swipe already opens the app's drawer.
 struct WikiContentsSheet: View {
+    @Environment(\.l10n) private var l10n
     let groups: [WikiArticleLogic.DirectoryGroup]
     let at: WikiContentsAt
     /// The confirmed plan's categories and documents: when there are any, the sheet lists them instead.
@@ -46,14 +47,14 @@ struct WikiContentsSheet: View {
             }
             .listStyle(.plain)
             .softTopEdgeEffect()
-            .navigationTitle(WikiArticleCopy.contents)
+            .navigationTitle(WikiArticleCopy.contents(l10n))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Close")
+                        .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
                 }
             }
         }
@@ -70,6 +71,7 @@ struct WikiContentsSheet: View {
 /// every category's topics with the entries each one's article was written from. The phone's Contents sheet
 /// lists them, and the iPad's and the Mac's middle column is them (design §12.3, mock 32).
 struct WikiContentsRows: View {
+    @Environment(\.l10n) private var l10n
     let groups: [WikiArticleLogic.DirectoryGroup]
     /// The row of the page on show, lit; nil lights none (Activity, Review, the settings).
     let at: WikiContentsAt?
@@ -104,9 +106,9 @@ struct WikiContentsRows: View {
     private var phoneBody: some View {
         Group {
             Section {
-                row(WikiArticleCopy.home, glyph: "house", lit: at == .home) { pick(.home) }
-                row(WikiArticleCopy.browse, glyph: "square.grid.2x2", lit: at == .browse) { pick(.browse) }
-                row(WikiArticleCopy.azIndex, glyph: "textformat.abc", lit: at == .index) { pick(.index) }
+                row(WikiArticleCopy.home(l10n), glyph: "house", lit: at == .home) { pick(.home) }
+                row(WikiArticleCopy.browse(l10n), glyph: "square.grid.2x2", lit: at == .browse) { pick(.browse) }
+                row(WikiArticleCopy.azIndex(l10n), glyph: "textformat.abc", lit: at == .index) { pick(.index) }
                 planRow
             }
             if !docGroups.isEmpty {
@@ -132,10 +134,10 @@ struct WikiContentsRows: View {
     #if os(macOS)
     private var macBody: some View {
         Group {
-            webRow(WikiArticleCopy.home, glyph: "house", lit: at == .home, count: 0, alarm: nil) { pick(.home) }
-            webRow(WikiArticleCopy.browse, glyph: "square.grid.2x2", lit: at == .browse, count: 0, alarm: nil) { pick(.browse) }
-            webRow(WikiArticleCopy.azIndex, glyph: "textformat.abc", lit: at == .index, count: 0, alarm: nil) { pick(.index) }
-            webRow(WikiDocCopy.plan, glyph: "list.bullet.rectangle", lit: at == .plan, count: planPending, alarm: nil) { pick(.plan) }
+            webRow(WikiArticleCopy.home(l10n), glyph: "house", lit: at == .home, count: 0, alarm: nil) { pick(.home) }
+            webRow(WikiArticleCopy.browse(l10n), glyph: "square.grid.2x2", lit: at == .browse, count: 0, alarm: nil) { pick(.browse) }
+            webRow(WikiArticleCopy.azIndex(l10n), glyph: "textformat.abc", lit: at == .index, count: 0, alarm: nil) { pick(.index) }
+            webRow(WikiDocCopy.plan(l10n), glyph: "list.bullet.rectangle", lit: at == .plan, count: planPending, alarm: nil) { pick(.plan) }
             activityRow
             Rectangle()
                 .fill(OrbitTokens.Palette.borderSubtle)
@@ -185,7 +187,7 @@ struct WikiContentsRows: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if let count = topic.count {
-                    Text(WikiArticleCopy.count(count))
+                    Text(WikiArticleCopy.count(count, l10n: l10n))
                         .font(.orbitLabel.monospacedDigit())
                         .foregroundStyle(open == 0 ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
                 }
@@ -222,7 +224,7 @@ struct WikiContentsRows: View {
     private var planRow: some View {
         #if os(macOS)
         if macColumn {
-            return AnyView(webRow(WikiDocCopy.plan, glyph: "list.bullet.rectangle", lit: at == .plan,
+            return AnyView(webRow(WikiDocCopy.plan(l10n), glyph: "list.bullet.rectangle", lit: at == .plan,
                                   count: planPending, alarm: nil) { pick(.plan) })
         }
         #endif
@@ -235,7 +237,7 @@ struct WikiContentsRows: View {
                 Image(systemName: "list.bullet.rectangle")
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 24)
-                Text(WikiDocCopy.plan)
+                Text(WikiDocCopy.plan(l10n))
                     .font(.orbitProse.weight(at == .plan ? .semibold : .regular))
                     .foregroundStyle(at == .plan ? Color.accentColor : Color.primary)
                 Spacer(minLength: 0)
@@ -268,7 +270,7 @@ struct WikiContentsRows: View {
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 if let count = topic.count {
-                    Text(WikiArticleCopy.count(count))
+                    Text(WikiArticleCopy.count(count, l10n: l10n))
                         .font(.orbitSubtext.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -307,7 +309,7 @@ struct WikiContentsRows: View {
 
     #if os(macOS)
     private var activityRow: some View {
-        webRow(WikiCopy.activity, glyph: "clock.arrow.circlepath", lit: activityLit, count: activityWaiting,
+        webRow(WikiCopy.activity(l10n), glyph: "clock.arrow.circlepath", lit: activityLit, count: activityWaiting,
                alarm: activityAlarm, alarmHelp: activityAlarmHelp, openActivity)
     }
 
@@ -336,7 +338,7 @@ struct WikiContentsRows: View {
                 }
                 if count > 0 {
                     MacWikiCountPill(count: count)
-                        .help(WikiCopy.waitingOnYou(count))
+                        .help(WikiCopy.waitingOnYou(count, l10n: l10n))
                 }
             }
         }
@@ -416,6 +418,7 @@ struct WikiOpenNote: Identifiable, Equatable {
 /// written, the text with a superscript footnote after every sentence, the footnotes, then the
 /// topic's entries by kind — `WikiArticleLogic.Section`'s order, which is the web phone's.
 struct WikiArticlePage: View {
+    @Environment(\.l10n) private var l10n
     let article: WikiArticle
     /// The entries it was written from, as its read carries them; nil while they are on their way.
     let entries: [WikiEntry]?
@@ -456,7 +459,7 @@ struct WikiArticlePage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: actions.openContents) { Image(systemName: "list.bullet") }
-                    .accessibilityLabel(WikiArticleCopy.contents)
+                    .accessibilityLabel(WikiArticleCopy.contents(l10n))
             }
         }
         // A footnote is a link inside the text; its press opens the entry's card rather than a URL.
@@ -493,7 +496,7 @@ struct WikiArticlePage: View {
                 .listRowSeparator(.hidden)
         case .updated:
             Text(WikiArticleCopy.updated(generatedAt: article.generatedAt, ref: article.ref,
-                                         entryCount: article.entryCount ?? 0))
+                                         entryCount: article.entryCount ?? 0, l10n: l10n))
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
                 .listRowSeparator(.hidden)
@@ -513,17 +516,17 @@ struct WikiArticlePage: View {
                 .listRowSeparator(.hidden)
             }
         case .footnotes:
-            header(WikiArticleCopy.footnotes, hint: WikiArticleCopy.entriesCited(article.footnotes.count))
+            header(WikiArticleCopy.footnotes(l10n), hint: WikiArticleCopy.entriesCited(article.footnotes.count, l10n: l10n))
             ForEach(article.footnotes, id: \.n) { footnote in footnoteRow(footnote) }
         case .entries:
             let held = entries ?? []
-            header(WikiArticleCopy.entries, hint: WikiArticleCopy.entriesHint(article.entryIds?.count ?? held.count))
+            header(WikiArticleCopy.entries(l10n), hint: WikiArticleCopy.entriesHint(article.entryIds?.count ?? held.count, l10n: l10n))
             if entries != nil && held.isEmpty {
-                Text(WikiArticleCopy.noTopicEntries)
+                Text(WikiArticleCopy.noTopicEntries(l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
             }
-            ForEach(WikiArticleLogic.entryGroups(held, cited: article.footnotes.map(\.entryId))) { group in
+            ForEach(WikiArticleLogic.entryGroups(held, cited: article.footnotes.map(\.entryId), l10n: l10n)) { group in
                 entryGroup(group)
             }
         }
@@ -531,7 +534,7 @@ struct WikiArticlePage: View {
 
     /// `Wiki · Clients & UI · UI 设计`: the topic's own article is one press away from a subtopic's.
     private var crumb: some View {
-        let parts = [WikiCopy.title, article.topic.categoryTitle, article.topic.title ?? article.topic.slug]
+        let parts = [WikiCopy.title(l10n), article.topic.categoryTitle, article.topic.title ?? article.topic.slug]
             .compactMap { $0 }
         return Button {
             if article.part > 0 { actions.openArticle(article.topic.slug, 0) }
@@ -549,7 +552,7 @@ struct WikiArticlePage: View {
         var out: [WikiTag] = []
         if let category = article.topic.categoryTitle { out.append(WikiTag(text: category, category: true)) }
         out.append(WikiTag(text: article.topic.title ?? article.topic.slug, category: false))
-        for tag in WikiArticleLogic.kindTags((entries ?? []).map(\.kind)) {
+        for tag in WikiArticleLogic.kindTags((entries ?? []).map(\.kind), l10n: l10n) {
             out.append(WikiTag(text: tag, category: false))
         }
         return out
@@ -630,15 +633,15 @@ struct WikiArticlePage: View {
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
                         HStack(spacing: 6) {
-                            Text(WikiCopy.kindLabel(entry.kind ?? .unknown) + " ·")
+                            Text(WikiCopy.kindLabel(entry.kind ?? .unknown, l10n: l10n) + " ·")
                                 .font(.orbitListSubtitle)
                                 .foregroundStyle(.secondary)
                             if let trust = entry.trust, trust != .unknown {
-                                WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                                WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                             }
                         }
                     } else {
-                        Text(WikiArticleCopy.footnoteGone)
+                        Text(WikiArticleCopy.footnoteGone(l10n))
                             .font(.orbitProse)
                             .foregroundStyle(.secondary)
                     }
@@ -680,7 +683,7 @@ struct WikiArticlePage: View {
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if let trust = entry.trust, trust != .unknown, !entry.isEnded {
-                            WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                            WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                         }
                     }
                     if let summary = entry.summary, !summary.isEmpty {
@@ -695,7 +698,7 @@ struct WikiArticlePage: View {
             .buttonStyle(.plain)
         }
         if group.entries.count > Self.shownPerGroup {
-            Button(all ? WikiArticleCopy.showLess : WikiArticleCopy.showMore(group.entries.count - Self.shownPerGroup)) {
+            Button(all ? WikiArticleCopy.showLess(l10n) : WikiArticleCopy.showMore(group.entries.count - Self.shownPerGroup, l10n: l10n)) {
                 if all { expanded.remove(group.title) } else { expanded.insert(group.title) }
             }
             .font(.orbitSubtext)
@@ -708,6 +711,7 @@ struct WikiArticlePage: View {
 /// lines of its summary, what backs it and where its anchor was last checked — read when the card
 /// opens — and Open entry across the bottom.
 struct WikiFootnoteCard: View {
+    @Environment(\.l10n) private var l10n
     let footnote: WikiArticleFootnote
     let detail: WikiEntryDetail?
     let openEntry: (String) -> Void
@@ -722,12 +726,12 @@ struct WikiFootnoteCard: View {
                     Image(systemName: WikiGlyph.kind(entry.kind))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
-                    Text(WikiCopy.kindLabel(entry.kind ?? .unknown))
+                    Text(WikiCopy.kindLabel(entry.kind ?? .unknown, l10n: l10n))
                         .font(.orbitLabel.weight(.semibold))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 8)
                     if let trust = entry.trust, trust != .unknown {
-                        WikiBadge(text: WikiCopy.trustLabel(trust), tone: WikiLogic.trustTone(trust))
+                        WikiBadge(text: WikiCopy.trustLabel(trust, l10n: l10n), tone: WikiLogic.trustTone(trust))
                     }
                 } else {
                     Spacer(minLength: 0)
@@ -745,13 +749,13 @@ struct WikiFootnoteCard: View {
                 }
                 footLine
                 Button { openEntry(entry.id) } label: {
-                    Text(WikiArticleCopy.openEntry)
+                    Text(WikiArticleCopy.openEntry(l10n))
                         .frame(maxWidth: .infinity, minHeight: 34)
                 }
                 .buttonStyle(.borderedProminent)
                 .padding(.top, 8)
             } else {
-                Text(WikiArticleCopy.footnoteGone)
+                Text(WikiArticleCopy.footnoteGone(l10n))
                     .font(.orbitSubtext)
                     .foregroundStyle(.secondary)
             }
@@ -765,8 +769,8 @@ struct WikiFootnoteCard: View {
         if let detail {
             let counts = WikiArticleLogic.sourceCounts(detail.sources)
             HStack(spacing: 6) {
-                Text(WikiArticleCopy.sourcesLine(sources: counts.sources, sessions: counts.sessions))
-                if let mark = WikiLogic.anchorMark(state: detail.entry.anchorState, checkedRef: detail.entry.anchorCheckedRef) {
+                Text(WikiArticleCopy.sourcesLine(sources: counts.sources, sessions: counts.sessions, l10n: l10n))
+                if let mark = WikiLogic.anchorMark(state: detail.entry.anchorState, checkedRef: detail.entry.anchorCheckedRef, l10n: l10n) {
                     Text("·")
                     if mark.tone == .green { Image(systemName: "checkmark") }
                     Text(mark.word)
@@ -851,6 +855,7 @@ struct WikiFlowLayout: Layout {
 /// Every category, its topics and each topic's subtopic articles (mock 16 ①). A topic's name opens
 /// its own article; its chevron opens the subtopic articles under it, one topic at a time.
 struct WikiBrowsePage: View {
+    @Environment(\.l10n) private var l10n
     let categories: [WikiArticleLogic.BrowseCategory]
     var actions = WikiArticleActions()
 
@@ -870,16 +875,16 @@ struct WikiBrowsePage: View {
         return List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(WikiArticleCopy.browse)
+                    Text(WikiArticleCopy.browse(l10n))
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
-                    Text(WikiArticleCopy.browseSummary(articles: totals.articles, topics: totals.topics, entries: totals.entries))
+                    Text(WikiArticleCopy.browseSummary(articles: totals.articles, topics: totals.topics, entries: totals.entries, l10n: l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
                 .listRowSeparator(.hidden)
                 if totals.articles == 0 {
-                    Text(WikiArticleCopy.noArticles)
+                    Text(WikiArticleCopy.noArticles(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
@@ -897,7 +902,7 @@ struct WikiBrowsePage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: actions.openContents) { Image(systemName: "list.bullet") }
-                    .accessibilityLabel(WikiArticleCopy.contents)
+                    .accessibilityLabel(WikiArticleCopy.contents(l10n))
             }
         }
     }
@@ -910,7 +915,7 @@ struct WikiBrowsePage: View {
                 Text(category.title)
                     .font(.orbitSubtext.weight(.bold))
                 Text(WikiArticleCopy.categorySummary(topics: category.topics, articles: category.articles,
-                                                     entries: category.entries))
+                                                     entries: category.entries, l10n: l10n))
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -935,7 +940,7 @@ struct WikiBrowsePage: View {
                 .buttonStyle(.borderless)
                 .disabled(!row.hasArticle)
                 if row.hasArticle {
-                    Text(WikiArticleCopy.browseTopicLine(entries: row.entries, articles: row.articles))
+                    Text(WikiArticleCopy.browseTopicLine(entries: row.entries, articles: row.articles, l10n: l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -973,7 +978,7 @@ struct WikiBrowsePage: View {
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
                         Spacer(minLength: 8)
-                        Text(WikiArticleCopy.count(part.entryCount ?? 0))
+                        Text(WikiArticleCopy.count(part.entryCount ?? 0, l10n: l10n))
                             .font(.orbitLabel.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -983,7 +988,7 @@ struct WikiBrowsePage: View {
                 .buttonStyle(.plain)
             }
             if row.parts.count > parts.count {
-                Button(WikiArticleCopy.moreArticles(row.parts.count - parts.count)) { all.insert(row.slug) }
+                Button(WikiArticleCopy.moreArticles(row.parts.count - parts.count, l10n: l10n)) { all.insert(row.slug) }
                     .font(.orbitSubtext)
                     .padding(.leading, 16)
             }
@@ -996,6 +1001,7 @@ struct WikiBrowsePage: View {
 /// Every article by title under its letter (mock 16 ②): a Chinese title by its first character's
 /// pinyin (`WikiArticleLogic.indexInitial`), with the system's section index down the side.
 struct WikiIndexPage: View {
+    @Environment(\.l10n) private var l10n
     let groups: [WikiArticleLogic.IndexGroup]
     let count: Int
     var actions = WikiArticleActions()
@@ -1012,16 +1018,16 @@ struct WikiIndexPage: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(WikiArticleCopy.azIndex)
+                    Text(WikiArticleCopy.azIndex(l10n))
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
-                    Text(WikiArticleCopy.indexSummary(count))
+                    Text(WikiArticleCopy.indexSummary(count, l10n: l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
                 .listRowSeparator(.hidden)
                 if count == 0 {
-                    Text(WikiArticleCopy.noArticles)
+                    Text(WikiArticleCopy.noArticles(l10n))
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                 }
@@ -1040,7 +1046,7 @@ struct WikiIndexPage: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(action: actions.openContents) { Image(systemName: "list.bullet") }
-                    .accessibilityLabel(WikiArticleCopy.contents)
+                    .accessibilityLabel(WikiArticleCopy.contents(l10n))
             }
         }
     }
@@ -1062,7 +1068,7 @@ struct WikiIndexPage: View {
                             .font(.orbitProse.weight(item.part == 0 ? .semibold : .regular))
                             .foregroundStyle(Color.primary)
                             .lineLimit(1)
-                        Text(WikiArticleLogic.indexMeta(item))
+                        Text(WikiArticleLogic.indexMeta(item, l10n: l10n))
                             .font(.orbitListSubtitle)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)

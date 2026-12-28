@@ -1,5 +1,5 @@
 /**
- * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215, 2223, 2224, 2227, 2261, 2262, 2305 and 2306; docs/sandbox-design.md §10, §16.9, §16.11), over a real PostgreSQL that
+ * The sandbox tables (migrations 2020, 2063, 2071, 2074, 2199, 2200, 2201, 2215, 2223, 2224, 2227, 2261, 2262, 2305, 2306, 2420 and 2421; docs/sandbox-design.md §10, §16.9, §16.11), over a real PostgreSQL that
  * `scripts/run-pg-spec.sh` migrates from empty, so that every migration, this one included, has applied on a fresh
  * database before the first case runs:
  *
@@ -30,7 +30,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 
 const URL = process.env.COORDINATOR_PG_URL;
-const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause', '2224_managed_sandbox_mount', '2227_managed_sandbox_kind', '2261_managed_sandbox_kind_windows', '2262_managed_sandbox_windows_profile', '2305_managed_sandbox_cancelled_state', '2306_managed_sandbox_cancelled_backfill']
+const MIGRATIONS = ['2020_managed_sandbox', '2063_managed_sandbox_lifecycle', '2071_managed_sandbox_sweep', '2074_managed_sandbox_exec_relay', '2199_managed_sandbox_purpose', '2200_managed_sandbox_history_usage', '2201_managed_sandbox_recycled', '2215_managed_sandbox_queue', '2223_managed_sandbox_queue_cause', '2224_managed_sandbox_mount', '2227_managed_sandbox_kind', '2261_managed_sandbox_kind_windows', '2262_managed_sandbox_windows_profile', '2305_managed_sandbox_cancelled_state', '2306_managed_sandbox_cancelled_backfill', '2420_managed_sandbox_kind_macos', '2421_managed_sandbox_macos_profile']
   .map((name) => path.resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'));
 
 test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names them', { skip: !URL, concurrency: 1, timeout: 300_000 }, async (t) => {
@@ -56,7 +56,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
         WHERE table_name IN ('managed_sandbox', 'managed_sandbox_exec', 'managed_sandbox_event', 'managed_sandbox_run', 'managed_sandbox_queue')`)).rows;
     const of = (table: string) => columns.filter((c) => c.table_name === table).map((c) => c.column_name).sort();
     assert.deepEqual(of('managed_sandbox'), [
-      'kind', 'android_profile', 'windows_profile', 'account_id', 'cpu', 'created_at', 'created_by_runner_id', 'created_by_session_id', 'deployment_id', 'disk_gib', 'disk_measured_at',
+      'kind', 'android_profile', 'windows_profile', 'macos_profile', 'mac_host', 'account_id', 'cpu', 'created_at', 'created_by_runner_id', 'created_by_session_id', 'deployment_id', 'disk_gib', 'disk_measured_at',
       'disk_used_bytes', 'failure', 'has_run', 'id', 'image_digest', 'image_env', 'image_ref', 'image_size_bytes', 'image_working_dir', 'last_active_at',
       'last_exec_at', 'memory_mib', 'network_breach_at', 'pod_name', 'purge_at', 'purge_reason', 'purged_at', 'purpose', 'pvc_name', 'reserved_attachments',
       'reserved_cpu', 'reserved_disk_gib',
@@ -87,7 +87,7 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     assert.deepEqual(labels('managed_sandbox_event_kind'), ['CREATED', 'STOPPED', 'WOKEN', 'FAILED', 'PURGED', 'QUEUED', 'QUEUE_ENDED']);
     assert.deepEqual(labels('managed_sandbox_queue_outcome'), ['STARTED', 'TIMED_OUT', 'CANCELLED', 'CANNOT_FIT']);
     assert.deepEqual(labels('managed_sandbox_queue_cause'), ['QUOTA', 'SCHEDULER', 'BEHIND']);
-    assert.deepEqual(labels('managed_sandbox_kind'), ['LINUX', 'ANDROID', 'WINDOWS']);
+    assert.deepEqual(labels('managed_sandbox_kind'), ['LINUX', 'ANDROID', 'WINDOWS', 'MACOS']);
     assert.deepEqual(labels('managed_sandbox_purge_reason'), ['EXPIRED', 'AGENT', 'OWNER', 'ACCOUNT_DELETED', 'RECYCLED']);
     assert.deepEqual(labels('managed_sandbox_state'), [
       'RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'STOPPING', 'STOPPED', 'WAKING', 'FAILED', 'PURGED', 'QUEUED', 'CANCELLED',
@@ -144,6 +144,8 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     await sql.query('ALTER TABLE managed_sandbox DROP COLUMN windows_profile');
     await sql.query(readFileSync(MIGRATIONS.find((m) => m.includes('2227_'))!, 'utf8'));
     await sql.query(readFileSync(MIGRATIONS.find((m) => m.includes('2262_'))!, 'utf8'));
+    // 2262 wrote its own three-branch CHECK back; 2421's is the one a database has now.
+    await sql.query(readFileSync(MIGRATIONS.find((m) => m.includes('2421_'))!, 'utf8'));
     assert.deepEqual(await read(), before);
     const check = (await sql.query<{ def: string; validated: boolean }>(
       `SELECT pg_get_constraintdef(oid) AS def, convalidated AS validated FROM pg_constraint WHERE conname = 'managed_sandbox_kind_shape'`)).rows;
@@ -164,6 +166,23 @@ test('the sandbox tables: ManagedSandbox and ManagedSandboxExec as §10 names th
     }
     // A Linux row cannot carry a Windows profile either.
     await assert.rejects(db.managedSandbox.create({ data: sandboxData(accountId, { windowsProfile: 'win11-dev' }) }), /managed_sandbox_kind_shape/);
+  });
+
+  await t.test('2421: macOS rows are ephemeral, take a curated profile, name their Mac and may be seeded', async () => {
+    const accountId = await makeUser('macos');
+    const data = { ...sandboxData(accountId), kind: 'MACOS' as const, diskGiB: 0, pvcName: null, macosProfile: 'macos26-dev' };
+    const made = await db.managedSandbox.create({ data });
+    assert.deepEqual([made.kind, made.macosProfile, made.macHost, made.windowsProfile, made.androidProfile, made.pvcName], ['MACOS', 'macos26-dev', null, null, null, null]);
+    await db.managedSandbox.create({ data: { ...data, macHost: 'mac-1', seedRequested: true, reservedCpu: 4000, reservedMemoryMiB: 6144, reservedPods: 1 } });
+    for (const invalid of [{ macosProfile: null }, { macosProfile: 'macos15-dev' }, { windowsProfile: 'win11-dev' }, { androidProfile: 'api36-phone' },
+      { pvcName: 'disk' }, { diskGiB: 1 }, { reservedDiskGiB: 1 }, { reservedAttachments: 1 }, { kind: 'LINUX' as const }, { kind: 'ANDROID' as const }, { kind: 'WINDOWS' as const }]) {
+      await assert.rejects(db.managedSandbox.create({ data: { ...data, ...invalid } }), /managed_sandbox_kind_shape/, JSON.stringify(invalid));
+    }
+    // No other kind carries a macOS profile or a Mac.
+    await assert.rejects(db.managedSandbox.create({ data: sandboxData(accountId, { macosProfile: 'macos26-dev' }) }), /managed_sandbox_kind_shape/);
+    await assert.rejects(db.managedSandbox.create({ data: sandboxData(accountId, { macHost: 'mac-1' }) }), /managed_sandbox_kind_shape/);
+    // 2262 runs again in (5), and its CHECK, which 2421 replaces, knows no macOS row.
+    await db.managedSandbox.deleteMany({ where: { accountId } });
   });
 
   await t.test('(3) a deployment\'s PVC name is one row, and a command goes with its sandbox', async () => {

@@ -21,13 +21,13 @@ import { ItemAsCard } from './ProjectProgressStatus';
 import { hoverTooltip } from '../test/tooltipHover';
 
 /**
- * The cards the owner answers by pressing — an exception that became theirs, the pause only they
+ * The cards the owner answers by pressing — a landing whose runner went quiet, the pause only they
  * can lift — on the pinned line.
  *
  * These are drawn among the messages, at the moment each became the owner's, rather than at the
  * foot with the questions. The line pointed at questions only, so an escalation hours up the
  * conversation had nothing pointing at it on the web while the phone's bar pointed at the same card
- * (the account owner's report, 2026-10-02). The fixture is that report's escalation.
+ * (the account owner's report, 2026-10-02).
  *
  * Static renders for what the line says; jsdom, with the real cards under the strip as the page
  * draws them, for where a press goes.
@@ -42,9 +42,9 @@ const MINUTE = 60;
 function item(over: Partial<ProjectOpenItemRow> = {}): ProjectOpenItemRow {
   return {
     itemId: '3mZLAZL3OvQix77hxsBQYH',
-    kind: 'INTEGRATION_CHECK_FAILED',
-    title: 'Checks failed on the combined tree: merging the project branch into main',
-    detailLine: 'npm --prefix src/apiserver test exited 1 after 30m 3s',
+    kind: 'LANDING_LEASE_EXPIRED',
+    title: 'No word from the runner: Merge check for main',
+    detailLine: 'No report from runner workstation-gpu since 2026-10-01 19:36 UTC.',
     assignee: 'OWNER',
     assigneeReason: 'ESCALATED',
     waitingSince: '2026-10-01T19:41:40.338Z',
@@ -55,7 +55,8 @@ function item(over: Partial<ProjectOpenItemRow> = {}): ProjectOpenItemRow {
     promotionId: null,
     fuseEpisodeId: null,
     delivery: { state: 'NOT_REQUIRED', sessionId: null, at: null },
-    actions: ['ASK_COORDINATOR_AGAIN'],
+    actions: ['ABANDON'],
+    integrationJobId: '34ZSilentJob000000001',
     question: null,
     facts: null,
     ...over,
@@ -126,8 +127,8 @@ const caretOf = (html: string): string | undefined =>
 describe('the cards the owner presses, on the line', () => {
   it('uses the short server need and keeps a pause ahead of other exceptions', () => {
     const escalated = {
-      ...pointer({ ...ESCALATED, requiredAction: 'Fix the combined tree.' }, false),
-      need: 'Checks failed',
+      ...pointer({ ...ESCALATED, requiredAction: 'The runner stopped reporting.' }, false),
+      need: 'Runner went quiet',
     } satisfies ExceptionCardPointer;
     const html = renderToStaticMarkup(
       <DecisionStrip
@@ -149,7 +150,7 @@ describe('the cards the owner presses, on the line', () => {
         needsYou={[escalated]}
       />,
     );
-    expect(onlyEscalation).toContain('Escalated to you · Checks failed');
+    expect(onlyEscalation).toContain('Escalated to you · Runner went quiet');
   });
 
   // §10.7 / §7.6 V13 (owner 2026-10-28): work that reached main without the owner's confirmation is
@@ -191,7 +192,7 @@ describe('the cards the owner presses, on the line', () => {
         onToggle={() => {}}
         needsYou={[
           pointer({ ...ESCALATED, kind: 'COORDINATOR_QUESTION' }, false),
-          pointer({ ...ESCALATED, itemId: 'unanchored', kind: 'INTEGRATION_ERROR', escalatedAt: null, waitingSince: null }, false),
+          pointer({ ...ESCALATED, itemId: 'unanchored', escalatedAt: null, waitingSince: null }, false),
           pointer({ ...PAUSED, itemId: 'merge', kind: 'PROMOTION_APPROVAL' }, false),
           pointer(ESCALATED, false),
         ]}

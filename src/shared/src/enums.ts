@@ -466,6 +466,10 @@ export enum RunEventType {
   // libraries above, and only a nudge naming those sessions: streamForUser maps it to
   // ControlEventType.SCHEDULE_CARDS_CHANGED, for a stream that declared `hints=schedule_cards` only.
   SCHEDULE_CARDS_CHANGED = 'schedule_cards_changed',
+  // The owner's account preferences (`PATCH /users/me/preferences` or a SETTINGS_CHANGE approval) changed.
+  // Owner-scoped, and only a nudge carrying the owner's id: clients re-read `GET /users/me` for the new
+  // preferences (including `uiLanguage` and `theme`) across tabs and devices.
+  PREFERENCES_CHANGED = 'preferences_changed',
 }
 
 /** Control-plane-internal lifecycle signals (see RunEventType): published through the realtime
@@ -488,7 +492,8 @@ export function isLifecycleType(t: RunEventType): boolean {
     t === RunEventType.TRANSLATION_STATUS_CHANGED ||
     t === RunEventType.DRIVE_CHANGED ||
     t === RunEventType.DRIVE_SYNC ||
-    t === RunEventType.SCHEDULE_CARDS_CHANGED
+    t === RunEventType.SCHEDULE_CARDS_CHANGED ||
+    t === RunEventType.PREFERENCES_CHANGED
   );
 }
 
@@ -560,6 +565,7 @@ export const PROJECT_LANDING_CANDIDATE_STATES = [
   'VERIFYING',
   'JUDGING',
   'AWAITING_OWNER',
+  'QUEUED_TO_LAND',
   'LANDING',
   'PULL_REQUEST',
   'LANDED',
@@ -614,6 +620,11 @@ export const LANDING_PLAN_STEP_STATUSES = [
   'PREEXISTING',
   /** Replaced by the reviewer's plan amendment: kept as history, never counted. */
   'AMENDED',
+  /**
+   * Held for the candidate this one was fast-carried from, and the platform attested that it still does
+   * (docs/design/parallel-landing-queue.md §3.9). Only the platform writes it. A candidate DTO shows it as REUSED.
+   */
+  'FAST_CARRIED',
 ] as const;
 export type LandingPlanStepStatus = (typeof LANDING_PLAN_STEP_STATUSES)[number];
 

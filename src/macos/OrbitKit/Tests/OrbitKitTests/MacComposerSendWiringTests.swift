@@ -55,7 +55,7 @@ final class MacComposerSendWiringTests: XCTestCase {
 
         let controls = try slice(composer, from: "private var sendControls: some View {", to: "private var queueOffered: Bool {")
         XCTAssertTrue(controls.contains("stopGlyph"), "showsInterrupt must render stopGlyph")
-        XCTAssertTrue(controls.contains(".accessibilityLabel(\"Stop\")"), "macOS stop shape must carry an accessibility label")
+        XCTAssertTrue(controls.contains(".accessibilityLabel(l10n.t(OrbitL10n.Sessions.composerStop))"), "macOS stop shape must carry an accessibility label")
         XCTAssertFalse(controls.contains("sendGlyphFont"),
                        "sendControls must not draw macOS stop/stop-and-send glyphs at sendGlyphFont (.title2)")
         XCTAssertTrue(controls.contains(".overlay(Circle().strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))"),

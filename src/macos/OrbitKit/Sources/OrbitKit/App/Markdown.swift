@@ -185,6 +185,13 @@ public func tableCellBlocks(_ cell: String) -> [MarkdownBlock] {
     return paragraphBlocks(paragraph)
 }
 
+/// Whether a table cell links a file: an upload, a path on the runner's disk or in the checkout, or a drive entry.
+/// Such a cell is drawn by `SelectableText`, whose link handler can open the file; the rest stay plain `Text`.
+public func tableCellLinksFile(_ cell: String) -> Bool {
+    guard cell.contains("](") else { return false }
+    return !MarkdownFileRef.matches(in: cell).isEmpty || !DriveLogic.linkMatches(in: cell).isEmpty
+}
+
 /// Flatten a (possibly nested) list into `.list` blocks, splitting out any embedded images as
 /// standalone `.image` blocks so they render as pictures rather than falling back to alt-text
 /// filenames in `AttributedString(markdown:)`. A list with no images produces one `.list(items:)`.

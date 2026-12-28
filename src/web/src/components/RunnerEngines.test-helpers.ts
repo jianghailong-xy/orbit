@@ -16,10 +16,20 @@ export async function openRunnerMenu(row: ParentNode): Promise<HTMLElement> {
   const trigger = row.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
   if (!trigger) throw new Error('No More actions button on this row');
   // Another account's menu still open closes first, as a click on this row's button would close it.
+  // Wait for the closing menu to finish unmounting before opening this one: on a loaded host its
+  // focus return can otherwise race this menu's focus handoff, so a Rename pick's onFocus never
+  // fires and the editor never opens (renameAccount "keeps Rename on a runner that is offline" flake).
   await act(async () => {
     document.querySelectorAll<HTMLButtonElement>('button[aria-label="More actions"][aria-expanded="true"]').forEach((other) => {
       if (other !== trigger) other.click();
     });
+  });
+  await act(async () => {
+    await vi.waitFor(() => {
+      const stillOpen = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label="More actions"][aria-expanded="true"]')]
+        .filter((other) => other !== trigger);
+      if (stillOpen.length > 0) throw new Error('Previous account menu has not closed');
+    }, { timeout: 20_000, interval: 20 });
   });
   if (trigger.getAttribute('aria-expanded') !== 'true') await act(async () => trigger.click());
   let menu: HTMLElement | null = null;

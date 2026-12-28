@@ -112,6 +112,7 @@ import { planCriterionMove, readCriterionMoveFacts, writeCriterionMove } from '.
 import { readCriterionMoveRecord } from './criterion-move-record';
 import { readLiveRulings } from './project-ruling';
 import { settleTaskSegmentAfterMove } from './landing-session';
+import { endStagingAfterDone } from './settled-project-staging';
 import { lockOwnerTaskGraph, orderedIds } from '../common/lock-order';
 import {
   CRITERIA_DECISION_ALREADY_SETTLED,
@@ -241,6 +242,7 @@ import {
   type BlockerResolver,
 } from './project-blocker-resolution';
 import { ProjectOpenItemService } from './project-open-item.service';
+import { CompletionInputRouter } from './completion-input-router.service';
 import {
   readCriterionIndependence,
   type CriterionIndependenceAnswer,
@@ -555,7 +557,8 @@ const SIDEBAR_PROJECT_SELECT = {
   // The row's pause line and its Pause / Resume action (design §4.2 2b, §4.3).
   pausedAt: true,
   pausedReason: true,
-  coordinatorSession: { select: COORDINATOR_ACTIVITY_SELECT },
+  // Its workspace too: a landing is no session, so the workspace row reads it off the project.
+  coordinatorSession: { select: { ...COORDINATOR_ACTIVITY_SELECT, workspaceId: true } },
 } satisfies Prisma.ProjectSelect;
 
 const ACCEPTANCE_DEFINITIONS_INCLUDE = {
@@ -1127,6 +1130,7 @@ export class ProjectsService {
     private readonly evidenceQueue: CoordinatorEvidenceQueueService =
       undefined as unknown as CoordinatorEvidenceQueueService,
     @Optional() private readonly push?: PushService,
+    @Optional() private readonly completionInputs?: CompletionInputRouter,
   ) {}
 
   /**
@@ -3221,6 +3225,8 @@ export class ProjectsService {
       }),
       attention: attention.get(project.id) ?? emptyProjectListAttention(),
       coordinatorActivity: coordinatorActivityOf(coordinatorSession),
+      // The workspace the project is listed in, which runs while the project is landing.
+      coordinatorWorkspaceId: coordinatorSession?.workspaceId ?? null,
       integration: bindings.get(project.id)?.integration ?? null,
       // The main branch the session list's landing line names; null with no repository bound.
       mainBranch: bindings.get(project.id)?.mainBranch ?? null,
@@ -4184,7 +4190,8 @@ export class ProjectsService {
         // A write that takes the project out of DONE or CANCELLED answers every agent's waiting request to reopen it
         // (PROJECT_REOPEN, docs/project-reopen-request-design.md §4.3), in this transaction: no card stays up for a
         // project that is already open.
-        const reopenRequests = dto.status === SharedProjectStatus.OPEN && locked.status !== SharedProjectStatus.OPEN
+        const reopened = dto.status === SharedProjectStatus.OPEN && locked.status !== SharedProjectStatus.OPEN;
+        const reopenRequests = reopened
           ? await settlePendingProjectReopens(tx, ownerId, id, 'DONE', {
             resolvedByUserId: credential?.kind === 'LOGIN' ? ownerId : null,
             resolutionNote: PROJECT_REOPEN_NOTES.reopenedFromPage,
@@ -4213,7 +4220,7 @@ export class ProjectsService {
           // Publish after commit so list/detail clients refresh the backlink as well as the title.
           changedSessionId = locked.coordinator_session_id;
         }
-        return { project, changedSessionId, held, reopenRequests };
+        return { project, changedSessionId, held, reopenRequests, reopened };
       }, loggedRetry(this.logger, 'projects.update'));
     try {
       let projectResult: {
@@ -4221,6 +4228,7 @@ export class ProjectsService {
         changedSessionId: string | null;
         held: HeldCriteriaEdit | null;
         reopenRequests: SettledProjectReopen[];
+        reopened: boolean;
       } | null = null;
       for (let bindingAttempt = 1; bindingAttempt <= 4; bindingAttempt += 1) {
         try {
@@ -4242,11 +4250,24 @@ export class ProjectsService {
         }
       }
       if (!projectResult) throw new CoordinatorBindingChanged();
-      const { project, changedSessionId, held, reopenRequests } = projectResult;
+      const { project, changedSessionId, held, reopenRequests, reopened } = projectResult;
       if (changedSessionId) this.sessions?.announceProjectSessionChanged?.(changedSessionId);
       // The answered reopen requests' askers read their waiting state again; the delivery worker's poll sends the endings.
       if (reopenRequests.length > 0) {
         this.realtime?.publishOwnerSignalChanged(ownerId, reopenRequests.flatMap((request) => request.askers));
+      }
+      // Post-commit edge: a project written DONE stages nothing more.
+      if (dto.status === SharedProjectStatus.DONE) await endStagingAfterDone(this.prisma, id);
+      // Post-commit edge: reopening a project with uncovered staged work re-wakes its coordinator
+      // under the new reopen episode so it can submit a landing candidate.
+      if (reopened) {
+        await this.completionInputs?.routeLandingWorkReady([id]).catch((error: unknown) => {
+          this.logger.warn(
+            `LANDING_WORK_READY delivery after reopening project ${id} failed: ${
+              (error as { message?: string })?.message ?? String(error)
+            }`,
+          );
+        });
       }
       // A held edit is a new question on the owner's pending criteria decisions. The nudge names
       // the project and nothing else: the proposal, and the key that answers it, stay on the
@@ -5089,6 +5110,11 @@ export class ProjectsService {
         contextTask: { select: { projectId: true } },
       },
     }) : null;
+    const landingPolicyRow = await this.prisma.projectLandingPolicy?.findUnique({
+      where: { projectId: project.id },
+      select: { confirmedAt: true },
+    });
+    const policySealed = landingPolicyRow?.confirmedAt != null;
     const previous = project.coordinatorSession;
     const keptFolderId = previous?.folderId && previous.workspaceId === runIn ? previous.folderId : null;
     let session: { id: string };
@@ -5117,6 +5143,7 @@ export class ProjectsService {
               projectId: origin?.coordinatorForProject?.id ?? origin?.task?.projectId ?? origin?.contextTask?.projectId,
               brief: options?.brief,
             } : null,
+            policySealed,
           ),
         },
         // The opening is the platform's own words, not the owner's (0493, design §3.5).

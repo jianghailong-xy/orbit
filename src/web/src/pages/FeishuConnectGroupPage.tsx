@@ -21,10 +21,14 @@ import { Select } from '../components/ui/Select';
 import { Spinner } from '../components/ui/Spinner';
 import '../components/ui/Card.css';
 import { SettingsHeader } from '../components/settings';
+import { englishTranslator, renderSegments, useLocale, type Translator } from '../lib/locale';
 import { workspacesQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
 import { machineName } from '../lib/machineSetup';
 import { useManagedRunnerId } from '../lib/managedRunner';
+
+type TranslateFn = Translator['t'];
+const pickT = (t?: TranslateFn): TranslateFn => (typeof t === 'function' ? t : englishTranslator.t);
 
 /** `GET /integrations/feishu/chats`, with the ticket the page was opened with (docs/feishu-bot-design.md §8.1). */
 export const feishuChatsQuery = (ticket?: string) =>
@@ -33,21 +37,32 @@ export const feishuChatsQuery = (ticket?: string) =>
     queryFn: () => api<FeishuChatRoutes>(`/integrations/feishu/chats${ticket ? `?ticket=${encodeURIComponent(ticket)}` : ''}`),
   });
 
-/** Each permission mode, as the composer names it, and what it lets a group's sessions do without asking you. */
-export const FEISHU_GROUP_MODES: ReadonlyArray<{ value: PermissionMode; label: string; hint: string }> = [
-  { value: PermissionMode.DEFAULT, label: 'Default', hint: 'Agents ask you before editing files or running commands.' },
-  { value: PermissionMode.PLAN, label: 'Plan', hint: 'Agents only read and plan; they change nothing.' },
-  { value: PermissionMode.ACCEPT_EDITS, label: 'Accept Edits', hint: 'Agents edit files without asking, and ask before running commands.' },
-  { value: PermissionMode.AUTO, label: 'Auto', hint: 'Agents decide for themselves what is safe to run.' },
-  { value: PermissionMode.DONT_ASK, label: "Don't Ask", hint: 'Anything not already allowed is refused without asking you.' },
-  { value: PermissionMode.BYPASS, label: 'Bypass', hint: 'Agents run everything without any check. Only for a workspace with nothing to lose.' },
-];
+const FEISHU_GROUP_MODE_KEYS = [
+  { value: PermissionMode.DEFAULT, labelKey: 'settings.feishuGroupModeDefault', hintKey: 'settings.feishuGroupModeDefaultHint' },
+  { value: PermissionMode.PLAN, labelKey: 'settings.feishuGroupModePlan', hintKey: 'settings.feishuGroupModePlanHint' },
+  { value: PermissionMode.ACCEPT_EDITS, labelKey: 'settings.feishuGroupModeAcceptEdits', hintKey: 'settings.feishuGroupModeAcceptEditsHint' },
+  { value: PermissionMode.AUTO, labelKey: 'settings.feishuGroupModeAuto', hintKey: 'settings.feishuGroupModeAutoHint' },
+  { value: PermissionMode.DONT_ASK, labelKey: 'settings.feishuGroupModeDontAsk', hintKey: 'settings.feishuGroupModeDontAskHint' },
+  { value: PermissionMode.BYPASS, labelKey: 'settings.feishuGroupModeBypass', hintKey: 'settings.feishuGroupModeBypassHint' },
+] as const;
 
-export const modeLabel = (mode: string) => FEISHU_GROUP_MODES.find((m) => m.value === mode)?.label ?? mode;
+export const getFeishuGroupModes = (t?: TranslateFn) => {
+  const tr = pickT(t);
+  return FEISHU_GROUP_MODE_KEYS.map((m) => ({ value: m.value, label: tr(m.labelKey), hint: tr(m.hintKey) }));
+};
+
+/** Each permission mode, as the composer names it, and what it lets a group's sessions do without asking you. */
+export const FEISHU_GROUP_MODES: ReadonlyArray<{ value: PermissionMode; label: string; hint: string }> = getFeishuGroupModes();
+
+export const modeLabel = (mode: string, t?: TranslateFn) => {
+  const tr = pickT(t);
+  const found = FEISHU_GROUP_MODE_KEYS.find((m) => m.value === mode);
+  return found ? tr(found.labelKey) : mode;
+};
 
 /** §8.1: what connecting the group lets people do, in the words the design asks for. */
-export const groupConsequence = (runner: string, mode: string) =>
-  `People in this group can make agents act on ${runner} in ${modeLabel(mode)} mode.`;
+export const groupConsequence = (runner: string, mode: string, t?: TranslateFn) =>
+  pickT(t)('settings.feishuGroupConsequence', { runner, mode: modeLabel(mode, t) });
 
 export interface WorkspaceRow {
   id: string;
@@ -58,10 +73,10 @@ export interface WorkspaceRow {
   runner?: { id?: string; name?: string | null; displayName?: string | null } | null;
 }
 /** Its machine as the app names it (Orbit Cloud for the managed runner, machineName). */
-export const runnerName =(w: WorkspaceRow | undefined, managedRunnerId: string | null) =>
+export const runnerName = (w: WorkspaceRow | undefined, managedRunnerId: string | null, t?: TranslateFn) =>
   (w?.runner
     ? machineName({ ...w.runner, id: w.runner.id ?? w.runnerId ?? undefined, name: w.runner.name ?? undefined }, managedRunnerId)
-    : '') || 'its runner';
+    : '') || pickT(t)('settings.feishuItsRunner');
 
 /**
  * Orbit's confirm page for connecting a Feishu group (docs/feishu-bot-design.md §8.1, §8.3), opened from the bot's
@@ -70,6 +85,7 @@ export const runnerName =(w: WorkspaceRow | undefined, managedRunnerId: string |
  * two limits. Confirming is an owner-channel action: only a login reaches it.
  */
 export function FeishuConnectGroupPage() {
+  const { t } = useLocale();
   const [params] = useSearchParams();
   const ticket = params.get('ticket') ?? '';
   const chats = useQuery({ ...feishuChatsQuery(ticket), enabled: ticket !== '' });
@@ -78,14 +94,14 @@ export function FeishuConnectGroupPage() {
   if (!ticket || chats.isError || (chats.isSuccess && !chats.data.pending)) {
     return (
       <div className="settings-page feishu-page">
-        <SettingsHeader title="Connect a Feishu group" />
+        <SettingsHeader title={t('settings.feishuConnectGroupTitle')} />
         <Alert
           type="warning"
-          title="This link has expired or was already used"
-          description={chats.isError ? chats.error.message : 'Send "@bot connect" in the group again, and open the new card\'s link within 30 minutes.'}
+          title={t('settings.feishuConnectLinkExpiredTitle')}
+          description={chats.isError ? chats.error.message : t('settings.feishuConnectLinkExpiredDesc')}
         />
         <p>
-          <Link to="/settings/integrations/feishu">Back to Feishu settings</Link>
+          <Link to="/settings/integrations/feishu">{t('settings.feishuBackToFeishuSettings')}</Link>
         </p>
       </div>
     );
@@ -104,6 +120,7 @@ export function FeishuConnectGroupPage() {
 function ConnectForm({
   ticket, pending, workspaces,
 }: { ticket: string; pending: NonNullable<FeishuChatRoutes['pending']>; workspaces: WorkspaceRow[] }) {
+  const { t, segments } = useLocale();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const message = useToast();
@@ -118,6 +135,7 @@ function ConnectForm({
   const [perDay, setPerDay] = useState<number | null>(FEISHU_CHAT_DEFAULT_SESSIONS_PER_DAY);
   const ids = { workspace: useId(), mode: useId(), who: useId(), concurrent: useId(), perDay: useId() };
   const members = pending.members;
+  const modes = getFeishuGroupModes(t);
   const choose = (openId: string, on: boolean) =>
     setChosen((was) => {
       const next = new Set(was);
@@ -133,7 +151,13 @@ function ConnectForm({
     mutationFn: (body: FeishuChatConfirm) => api<FeishuChatRoute>('/integrations/feishu/chats/confirm', { method: 'POST', body }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['integrations', 'feishu', 'chats'] });
-      message.success('Group connected', `${pending.chatName ?? 'The group'} can now start sessions in ${workspace?.name ?? 'the workspace'}.`);
+      message.success(
+        t('settings.feishuGroupConnectedToast'),
+        t('settings.feishuGroupConnectedDetail', {
+          group: pending.chatName ?? t('settings.feishuTheGroup'),
+          workspace: workspace?.name ?? t('settings.feishuTheWorkspace'),
+        }),
+      );
       navigate('/settings/integrations/feishu');
     },
   });
@@ -155,39 +179,41 @@ function ConnectForm({
   return (
     <div className="settings-page feishu-page">
       <SettingsHeader
-        title="Connect a Feishu group"
+        title={t('settings.feishuConnectGroupTitle')}
         description={
           <>
-            Connect <strong>{pending.chatName ?? 'this group'}</strong> to Orbit, so that people in it can start sessions by
-            mentioning the bot. Their messages become instructions to agents on your machine, so choose carefully.
-            {pending.connected && ' This group is already connected: confirming replaces its settings.'}
+            {renderSegments(
+              segments('settings.feishuConnectGroupDesc', { group: pending.chatName ?? t('settings.feishuThisGroup') }),
+              [(children) => <strong>{children}</strong>],
+            )}
+            {pending.connected && t('settings.feishuConnectGroupAlreadyConnected')}
           </>
         }
       />
-      <form className="orbit-card feishu-card" onSubmit={submit} aria-label="Connect this group">
+      <form className="orbit-card feishu-card" onSubmit={submit} aria-label={t('settings.feishuConnectThisGroupAria')}>
         <div className="orbit-card-body feishu-fields">
           <div className="admin-signin-field">
             <label className="admin-signin-label" id={ids.workspace}>
-              Workspace
+              {t('settings.feishuWorkspaceLabel')}
             </label>
             <Select
               aria-labelledby={ids.workspace}
               value={workspaceId}
-              placeholder="Choose a workspace"
-              options={workspaces.map((w) => ({ value: w.id, label: `${w.name} · ${runnerName(w, managedRunnerId)}` }))}
+              placeholder={t('settings.feishuChooseWorkspace')}
+              options={workspaces.map((w) => ({ value: w.id, label: `${w.name} · ${runnerName(w, managedRunnerId, t)}` }))}
               onValueChange={setWorkspaceId}
             />
             <div className="admin-signin-hint">
-              Sessions from this group open here. A workspace of its own, with nothing sensitive in its folder, is safest.
+              {t('settings.feishuConnectGroupWorkspaceHint')}
             </div>
           </div>
 
           <div className="admin-signin-field">
             <div className="admin-signin-label" id={ids.mode}>
-              Permission mode
+              {t('settings.feishuPermissionModeLabel')}
             </div>
             <RadioGroup<PermissionMode> aria-labelledby={ids.mode} className="feishu-modes" value={mode} onValueChange={setMode}>
-              {FEISHU_GROUP_MODES.map((m) => (
+              {modes.map((m) => (
                 <Radio key={m.value} value={m.value}>
                   <span className="admin-signin-choice">{m.label}</span>
                   <span className="admin-signin-hint">{m.hint}</span>
@@ -196,67 +222,66 @@ function ConnectForm({
             </RadioGroup>
             <Alert
               type={mode === PermissionMode.BYPASS || mode === PermissionMode.AUTO ? 'warning' : 'info'}
-              title={groupConsequence(runnerName(workspace, managedRunnerId), mode)}
-              description="Approvals and agents' questions come to you in Feishu, never to the group. People in the group can't change the mode."
+              title={groupConsequence(runnerName(workspace, managedRunnerId, t), mode, t)}
+              description={t('settings.feishuConnectGroupConsequenceDesc')}
               className="feishu-consequence"
             />
           </div>
 
           <div className="admin-signin-field">
             <div className="admin-signin-label" id={ids.who}>
-              Who can start sessions
+              {t('settings.feishuWhoCanStartSessions')}
             </div>
             <RadioGroup<'everyone' | 'listed'> aria-labelledby={ids.who} value={who} onValueChange={setWho}>
               <Radio value="everyone">
-                <span className="admin-signin-choice">Everyone in the group</span>
+                <span className="admin-signin-choice">{t('settings.feishuEveryoneInGroup')}</span>
               </Radio>
               <Radio value="listed" disabled={members === null}>
-                <span className="admin-signin-choice">Only these people</span>
+                <span className="admin-signin-choice">{t('settings.feishuOnlyThesePeople')}</span>
               </Radio>
             </RadioGroup>
             {who === 'listed' && members && members.length > 0 && (
-              <div className="feishu-members" role="group" aria-label="Allowed senders">
+              <div className="feishu-members" role="group" aria-label={t('settings.feishuAllowedSendersAria')}>
                 {members.map((m) => (
                   <Checkbox key={m.openId} checked={chosen.has(m.openId)} onCheckedChange={(on) => choose(m.openId, on)}>
-                    {m.name ?? 'A member whose name Feishu did not give'}
+                    {m.name ?? t('settings.feishuUnnamedMember')}
                   </Checkbox>
                 ))}
               </div>
             )}
             {who === 'listed' && members && members.length === 0 && (
-              <div className="admin-signin-hint">Nobody else is in this group yet.</div>
+              <div className="admin-signin-hint">{t('settings.feishuNobodyElseInGroup')}</div>
             )}
             {members === null && (
               <div className="admin-signin-warning" role="alert">
-                Orbit couldn&apos;t read who is in this group from Feishu, so you can only allow everyone in it for now. Check
-                that the app has the im:chat:readonly permission and is still in the group, then open the link again.
+                {t('settings.feishuMembersUnreadableWarning')}
               </div>
             )}
-            <div className="admin-signin-hint">You can always start sessions yourself.</div>
+            <div className="admin-signin-hint">{t('settings.feishuAlwaysStartYourself')}</div>
           </div>
 
           <div className="feishu-limits">
             <div className="admin-signin-field">
               <label className="admin-signin-label" htmlFor={ids.concurrent}>
-                Sessions at the same time
+                {t('settings.feishuSessionsAtSameTime')}
               </label>
               <NumberInput id={ids.concurrent} value={maxConcurrent} min={1} max={FEISHU_CHAT_MAX_CONCURRENT_LIMIT} step={1} precision={0} onValueChange={setMaxConcurrent} />
             </div>
             <div className="admin-signin-field">
               <label className="admin-signin-label" htmlFor={ids.perDay}>
-                New sessions per day
+                {t('settings.feishuNewSessionsPerDay')}
               </label>
               <NumberInput id={ids.perDay} value={perDay} min={1} max={FEISHU_CHAT_SESSIONS_PER_DAY_LIMIT} step={1} precision={0} onValueChange={setPerDay} />
             </div>
           </div>
 
-          {confirm.isError && <Alert type="error" title="Couldn't connect the group" description={confirm.error.message} />}
+          {confirm.isError && <Alert type="error" title={t('settings.feishuConnectGroupFailed')} description={confirm.error.message} />}
           <div className="feishu-actions">
             <Button onClick={() => navigate('/settings/integrations/feishu')} disabled={confirm.isPending}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="primary" type="submit" disabled={!ready} loading={confirm.isPending}>
-              Connect group
+              {t('settings.feishuConnectGroupAction')}
             </Button>
           </div>
         </div>

@@ -49,6 +49,63 @@ func TestCleanDrainDuringBlockedSweep(t *testing.T) {
 	}
 }
 
+// An optional walk yields at an entry boundary when a dirty refresh needs the view.
+func TestDirtyDrainDuringHeldWalkStep(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "seed", "old")
+	d := daemon(t, Config{Root: root})
+	d.ask(OpTree, RequestBody{}, OK)
+	d.ping()
+	d.events = nil
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	var entered atomic.Bool
+	d.s.testWalkEntry = func() {
+		if !entered.CompareAndSwap(false, true) {
+			return
+		}
+		close(started)
+		for d.s.refreshWaiting.Load() == 0 {
+			select {
+			case <-release:
+				return
+			default:
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}
+	d.s.startScan(false)
+	d.s.kick()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("walk step did not start")
+	}
+	time.Sleep(2 * time.Second)
+
+	d.s.mu.Lock()
+	d.s.dirty["seed"] = evSeen
+	d.s.mu.Unlock()
+	before := d.s.Stats().PongCount
+	d.send(&Message{Type: MsgTypePing, Body: &PingBody{Clock: 43}})
+	deadline := time.Now().Add(750 * time.Millisecond)
+	for d.s.Stats().PongCount == before {
+		if time.Now().After(deadline) {
+			t.Fatal("PONG waited for the held walk step instead of refreshing the dirty key")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if d.until(MsgTypePong).Body.(*PingBody).Clock != 43 {
+		t.Fatal("unexpected PONG")
+	}
+	change, ok := changes(d.events)["seed"]
+	if !ok || change.Kind != EntryServed {
+		t.Fatalf("PONG did not follow the dirty key's refresh: %v", d.events)
+	}
+}
+
 func TestWriteReplyUnderChangedView(t *testing.T) {
 	for _, bulk := range []bool{false, true} {
 		t.Run(fmt.Sprintf("bulk=%v", bulk), func(t *testing.T) {

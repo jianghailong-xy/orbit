@@ -73,7 +73,10 @@ class CardActionsTest {
     private fun AuthSession.handle() = (state.value as AuthState.SignedIn).handle
 
     @Test fun reassignedExceptionKeepsSameItemButNotThePreviousGenerationsFence() = runTest {
-        val patches = fixture("interaction-cards-review.fixture.json").objects("exceptionAssignmentChanges")
+        // The same item, the owner's, then off their list and theirs again under a newer wait, twice over.
+        fun assignment(assignee: String, day: Int) = mapOf("assignee" to JsonPrimitive(assignee),
+            "waitingSince" to JsonPrimitive("2026-10-0${day}T00:00:00.000Z"), "escalatedAt" to JsonPrimitive("2026-10-0${day}T00:00:00.000Z"))
+        val patches = listOf(assignment("OWNER", 4), assignment("COORDINATOR", 5), assignment("OWNER", 5), assignment("COORDINATOR", 6), assignment("OWNER", 6))
         val original = fixture().obj("snapshot")!!.obj("standing")!!.obj("openItems")!!.objects("needsYou").single { it.text("itemId") == "x1" }
         for (lostResponse in listOf(false, true)) {
             val rig = Rig(this).apply { pending = false; exception = JsonObject(original + patches[0]) }
@@ -87,8 +90,8 @@ class CardActionsTest {
                 if (lostResponse) throw IOException("response lost")
                 rig.exception = JsonObject(original + patches[1]); rig.response("{}")
             }
-            actions.submit(auth.handle(), first, CardVerb.RETURN_COORDINATOR); runCurrent()
-            actions.submit(auth.handle(), first, CardVerb.RETURN_COORDINATOR); runCurrent()
+            actions.submit(auth.handle(), first, CardVerb.ABANDON); runCurrent()
+            actions.submit(auth.handle(), first, CardVerb.ABANDON); runCurrent()
             assertEquals(1, rig.posted)
             firstWrite.complete(Unit); runCurrent(); advanceTimeBy(101); runCurrent()
             store.close(); runCurrent()
@@ -97,7 +100,7 @@ class CardActionsTest {
             actions.restore(auth.handle(), listOf(first))
             assertEquals(lostResponse, actions.state.value[first.key]!!.uncertain)
             assertEquals(!lostResponse, actions.state.value[first.key]!!.settled)
-            actions.submit(auth.handle(), first, CardVerb.RETURN_COORDINATOR); runCurrent()
+            actions.submit(auth.handle(), first, CardVerb.ABANDON); runCurrent()
             assertEquals("Same generation stays fenced after cold restore", 1, rig.posted)
             for (round in 1..2) {
                 rig.exception = JsonObject(original + patches[round * 2 - 1]); refresh()
@@ -117,8 +120,8 @@ class CardActionsTest {
                 otherStore.close(); runCurrent()
                 val write = CompletableDeferred<Unit>()
                 rig.write = { write.await(); rig.response("{}") }
-                actions.submit(auth.handle(), current, if (round == 1) CardVerb.RETURN_COORDINATOR else CardVerb.MARK_HANDLED, CardInput(text = "Reviewed this assignment")); runCurrent()
-                actions.submit(auth.handle(), current, CardVerb.RETURN_COORDINATOR); runCurrent()
+                actions.submit(auth.handle(), current, if (round == 1) CardVerb.ABANDON else CardVerb.MARK_HANDLED, CardInput(text = "Reviewed this assignment")); runCurrent()
+                actions.submit(auth.handle(), current, CardVerb.ABANDON); runCurrent()
                 assertEquals(round + 1, rig.posted)
                 write.complete(Unit); runCurrent(); advanceTimeBy(101); runCurrent()
             }

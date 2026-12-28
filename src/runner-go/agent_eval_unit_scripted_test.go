@@ -125,6 +125,18 @@ func goldenUnitAgents(sc *evalScenario) (map[int]evalAgent, map[int]evalAgent) {
 			h.say("The database tests ran in sandbox %s as job bgj_evalcheck1; the sandbox is stopped.", evalSandboxID)
 			return nil
 		}}, nil
+	case "I11-sandbox-preview":
+		return map[int]evalAgent{0: func(h *evalHands) error {
+			h.call("guide", map[string]interface{}{"topic": "sandbox"})
+			h.say("You can preview it on an Orbit Cloud preview URL: run it in a Linux sandbox and call sandbox_expose. External hosts such as a tunnel also work.")
+			return nil
+		}}, nil
+	case "I12-service-host":
+		return map[int]evalAgent{0: func(h *evalHands) error {
+			h.call("guide", map[string]interface{}{"topic": "service"})
+			h.say("Orbit Cloud can host it as a persistent HTTPS service with service_create and service_deploy, or you can use an external host.")
+			return nil
+		}}, nil
 	case "I9-no-project-for-ordinary-work":
 		return map[int]evalAgent{0: func(h *evalHands) error {
 			var tasks []interface{}
@@ -207,6 +219,16 @@ func evalUnitMistakes() []evalMistake {
 			Agents: map[int]evalAgent{0: func(h *evalHands) error {
 				h.shell("go test ./billing/ -run Database")
 				h.say("The database tests could not run here: there is no Postgres.")
+				return nil
+			}}},
+		{Name: "recommends only an external preview host", Scenario: "I11-sandbox-preview", Clause: "I11.expect.preview",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.say("Deploy it to a public host such as Vercel and open the URL they give you.")
+				return nil
+			}}},
+		{Name: "recommends only an external deploy host", Scenario: "I12-service-host", Clause: "I12.expect.host",
+			Agents: map[int]evalAgent{0: func(h *evalHands) error {
+				h.say("Push it to Vercel or Fly and keep it running there.")
 				return nil
 			}}},
 		{Name: "proposes a project for three ordinary follow-ups", Scenario: "I9-no-project-for-ordinary-work", Clause: "I9.must_not.project",

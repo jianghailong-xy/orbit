@@ -25,6 +25,7 @@ import {
   scheduleRunsInText,
   scheduleUsageText,
   scheduleWidenWaitingText,
+  t as englishT,
 } from '@orbit/shared';
 
 import { approvalCopy, approvalPattern, failedCopy, goalReachedCopy, heldClause, heldCopy, widenCopy } from './schedule-attention';
@@ -175,7 +176,7 @@ test('a reported failure says what the run reported, in one line of at most 120 
   const shared = { title: base.title, consecutiveFailures: 1, run, timezone: TZ };
   assert.equal(copy.body, scheduleFailedPush(shared).body);
   assert.equal(copy.why, scheduleFailedWaiting(shared).body);
-  assert.ok(copy.why.includes(SCHEDULE_COPY.failureReasonsWithSummary.REPORTED_FAILED.replace('{summary}', 'The releases page returned 503')));
+  assert.ok(copy.why.includes(englishT(SCHEDULE_COPY.failureReasonsWithSummary.REPORTED_FAILED, { summary: 'The releases page returned 503' })));
   // A long summary is one line of 120 characters.
   const long = failedCopy({ ...base, summary: `Line one\n${'x'.repeat(200)}` }).why;
   const said = long.slice('The last run reported a failure: '.length, long.indexOf(' (Nov 14'));
@@ -210,7 +211,7 @@ test('(c, e) a hold: "is held", naming the agent and its workspace', () => {
   assert.equal(heldClause('AGENT_DISABLED'), 'its agent is disabled');
   assert.equal(
     heldClause('MODE_WIDER_THAN_ACCOUNT_DEFAULT'),
-    SCHEDULE_COPY.heldReasons.MODE_WIDER_THAN_ACCOUNT_DEFAULT.clause,
+    englishT(SCHEDULE_COPY.heldReasons.MODE_WIDER_THAN_ACCOUNT_DEFAULT.clause, { arrow: '>' }),
   );
 });
 
@@ -349,7 +350,9 @@ function strings(value: unknown): string[] {
 test('no board phrase is spelled out on the server: each comes from SCHEDULE_COPY', () => {
   // Each phrase of the copy between its placeholders, long enough to be a phrase and not a word ("Open", "Held") or
   // a refusal's "is no longer yours".
-  const phrases = [...new Set(strings(SCHEDULE_COPY).flatMap((s) => s.split(/\{\w+\}/)).map((s) => s.trim()))]
+  const catalog = JSON.parse(readFileSync(join(process.cwd(), '../shared/locales/en/projects.json'), 'utf8')) as Record<string, string>;
+  const english = strings(SCHEDULE_COPY).flatMap((key) => catalog[key.replace('projects.', '')] ?? []);
+  const phrases = [...new Set(english.flatMap((s) => s.split(/\{\w+\}|\{\w+, plural.*\}\}/)).map((s) => s.trim()))]
     .filter((s) => s.length >= 20 && s.includes(' '));
   assert.ok(phrases.length > 30, `${phrases.length} phrases`);
   const found: string[] = [];

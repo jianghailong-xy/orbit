@@ -69,7 +69,7 @@ import { parseMaxPayload, truncatePayload } from './truncate-payload';
 import { coalesceDeltas, isStreamingDelta } from './coalesce-deltas';
 import { parseTailLines } from './background-job-tail';
 import { translationEventOf } from './reply-translation';
-import { TOOL_USE_ID_RE } from './transcript-around';
+import { AROUND_VALUE_RE } from './transcript-around';
 import {
   KEEPALIVE_MS,
   replayThenLive,
@@ -393,12 +393,10 @@ export class SessionsController {
     const limit = Math.min(parsed, SessionsController.LISTING_MAX_PAGE);
     const cursor = after ? decodeListingCursor(after) : null;
     const confinedTo = workspaceConfinement(user);
+    let state: Awaited<ReturnType<SessionsService['sessionListingState']>> | undefined;
     if (res) {
-      const [version, folders] = await Promise.all([
-        this.sessions.openListVersion(user.userId),
-        this.sessions.sessionListingFolderMark(user.userId, workspaceId, confinedTo),
-      ]);
-      const etag = openListEtag(version, {
+      state = await this.sessions.sessionListingState(user.userId, workspaceId, confinedTo);
+      const etag = openListEtag(state.version, {
         read: 'listing',
         workspaceId,
         view: lifecycle,
@@ -406,7 +404,7 @@ export class SessionsController {
         limit,
         after,
         confinedTo: confinedTo?.join(','),
-        folders,
+        folders: state.folderMark,
       });
       res.setHeader('ETag', etag);
       if (ifNoneMatchHits(ifNoneMatch, etag)) {
@@ -416,7 +414,7 @@ export class SessionsController {
     }
     return this.sessions.sessionListing(user.userId, {
       workspaceId, view: lifecycle, folderId: folderId || null, limit, after: cursor, confinedTo,
-    });
+    }, state);
   }
 
   /** A page of the listing when the read names none, and the most one may ask for. */
@@ -1054,7 +1052,7 @@ export class SessionsController {
     @Query('status') status?: string,
     @Query('toolName') toolName?: string,
   ) {
-    return this.sessions.listApprovals(user.userId, id, status, toolName);
+    return this.sessions.listApprovals(user.userId, id, status, toolName, user.credential);
   }
 
   /** Allow or deny a pending tool-permission approval. */
@@ -1122,6 +1120,8 @@ export class SessionsController {
   /**
    * The newest lines of one bg_run job's output (`?lines=N`, at most and by default 40; at most 8 KB in all), without
    * terminal colour codes, read just now from the job's file by the runner hosting the session, over the runner link.
+   * Lines in a row that differ only in their numbers (a progress count) take one of the N where there is not room for
+   * them all: `lineCounts` then says how many lines each of `lines` stands for.
    * A running job answers what it has written so far; one that ended answers from its file while its runner still
    * holds it, else 404 BACKGROUND_JOB_OUTPUT_GONE, and the client shows the end of the output the job's wake carried.
    * 404 BACKGROUND_JOB_NOT_FOUND for a job the session never ran; 409 RUNNER_CANNOT_READ_JOB_OUTPUT for a runner
@@ -1188,8 +1188,8 @@ export class SessionsController {
     @Query('limit') limit?: string,
     @Query('maxPayload') maxPayload?: string,
     @Query('after') after?: string,
-    // A turn or an event in either id spelling, or a call by its tool_use id, handed through as it is.
-    @Query('around', PublicIdPipe.orMatching(TOOL_USE_ID_RE)) around?: string,
+    // A turn or an event in either id spelling, a tool_use id, a TimelineMarker id, or an ISO timestamp.
+    @Query('around', PublicIdPipe.orMatching(AROUND_VALUE_RE)) around?: string,
   ) {
     const num = (s?: string): number | undefined => {
       const n = Number(s);

@@ -2,6 +2,7 @@ import { DeleteOutlined, FileOutlined, PaperClipOutlined } from '@ant-design/ico
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { deleteAttachment, fetchAttachmentObjectUrl, uploadAttachment } from '../api';
+import { useLocale } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import { Button } from './ui/Button';
 import { ImagePreview } from './ui/ImagePreview';
@@ -29,8 +30,9 @@ const humanSize = (bytes: number): string =>
  * full-screen preview.
  */
 function InputThumbnail({ input, url }: { input: TaskInput; url: string | null }) {
+  const { t } = useLocale();
   return url
-    ? <img className="tdp-input-thumb" src={url} alt={input.fileName ?? 'attachment'} />
+    ? <img className="tdp-input-thumb" src={url} alt={input.fileName ?? t('projects.taskInputAttachment')} />
     : <div className="tdp-input-thumb tdp-input-thumb-empty" />;
 }
 
@@ -43,6 +45,7 @@ function InputThumbnail({ input, url }: { input: TaskInput; url: string | null }
  * runs are given and never reaches into a run that has started.
  */
 export function TaskInputs({ taskId, inputs }: { taskId: string; inputs: TaskInput[] }) {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const toast = useToast();
   const invalidate = () => qc.invalidateQueries({ queryKey: ['task', taskId] });
@@ -50,12 +53,12 @@ export function TaskInputs({ taskId, inputs }: { taskId: string; inputs: TaskInp
   const upload = useMutation({
     mutationFn: (file: File) => uploadAttachment(file, undefined, taskId),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error("Couldn't upload the file", e.message),
+    onError: (e: Error) => toast.error(t('projects.taskInputUploadFailed'), e.message),
   });
   const remove = useMutation({
     mutationFn: (id: string) => deleteAttachment(id),
     onSuccess: invalidate,
-    onError: (e: Error) => toast.error("Couldn't remove the input", e.message),
+    onError: (e: Error) => toast.error(t('projects.taskInputRemoveFailed'), e.message),
   });
   // Each file picked or dropped on the button is its own upload, so each failure is its own toast.
   const picker = useRef<HTMLInputElement>(null);
@@ -118,9 +121,9 @@ export function TaskInputs({ taskId, inputs }: { taskId: string; inputs: TaskInp
 
   return (
     <section className="tdp-section">
-      <div className="tdp-section-title">Inputs ({inputs.length})</div>
+      <div className="tdp-section-title">{t('projects.taskInputsTitle', { count: String(inputs.length) })}</div>
       <div className="tdp-muted tdp-input-hint">
-        Files every run of this task is given — design mocks, specs. Each run gets its own copy.
+        {t('projects.taskInputsHint')}
       </div>
       {inputs.length > 0 && (
         <div className="tdp-input-list">
@@ -156,11 +159,11 @@ export function TaskInputs({ taskId, inputs }: { taskId: string; inputs: TaskInp
                 </>
               )}
               <Popconfirm
-                title="Remove this input?"
-                description="Runs already started keep their copy."
-                confirmText="Remove"
+                title={t('projects.taskInputRemoveTitle')}
+                description={t('projects.taskInputRemoveDetail')}
+                confirmText={t('projects.taskRemove')}
                 onConfirm={() => remove.mutate(input.id)}
-                trigger={<Button variant="text" size="small" icon={<DeleteOutlined />} aria-label="Remove input" />}
+                trigger={<Button variant="text" size="small" icon={<DeleteOutlined />} aria-label={t('projects.taskInputRemove')} />}
               />
             </div>
           ))}
@@ -202,7 +205,7 @@ export function TaskInputs({ taskId, inputs }: { taskId: string; inputs: TaskInp
           }}
         />
         <Button size="small" icon={<PaperClipOutlined />} loading={upload.isPending} onClick={() => picker.current?.click()}>
-          Add file
+          {t('projects.taskInputAdd')}
         </Button>
       </span>
     </section>

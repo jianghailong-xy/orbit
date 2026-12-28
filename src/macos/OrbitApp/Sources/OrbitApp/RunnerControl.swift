@@ -43,6 +43,8 @@ final class RunnerControl {
 
     /// Fired after connect, install, or disconnect so the main app's machine list stays fresh.
     var onRunnerChanged: (() -> Void)?
+    /// The reader's language, which the app sets: what this says of its own work is written as it happens.
+    @ObservationIgnored var l10n: @MainActor () -> OrbitL10n = { OrbitL10n(.en) }
 
     let defaultRunnerName: String
     let hostName: String
@@ -282,7 +284,7 @@ final class RunnerControl {
     // bootout and kickstart wait for the service to leave, and with work in flight it first finishes
     // what it can: up to a minute (`LaunchdPlist.exitTimeOut`).
     func stop() async {
-        message = "Stopping. Active sessions can take up to a minute to finish."
+        message = l10n().t(OrbitL10n.Projects.runnerLocalStopping)
         let targetDomain = await Self.readDomain(paths: paths, uid: uid)
         _ = await Self.launchctl(Launchctl.bootout(domain: targetDomain, plistPath: paths.plistFile.path))
         message = nil
@@ -290,7 +292,7 @@ final class RunnerControl {
     }
 
     func restart() async {
-        message = "Restarting. Active sessions can take up to a minute to finish."
+        message = l10n().t(OrbitL10n.Projects.runnerLocalRestarting)
         let targetDomain = await Self.readDomain(paths: paths, uid: uid)
         _ = await Self.launchctl(Launchctl.kickstartRestart(domain: targetDomain))
         message = nil
@@ -302,7 +304,7 @@ final class RunnerControl {
     func unregister() async {
         guard let cfg = config, !unregistering else { return }
         unregistering = true
-        message = "Disconnecting this Mac…"
+        message = l10n().t(OrbitL10n.Projects.runnerLocalDisconnecting)
         defer { unregistering = false }
 
         let targetDomain = await Self.readDomain(paths: paths, uid: uid)
@@ -338,10 +340,10 @@ final class RunnerControl {
     /// and restart `com.orbit.runner` if loaded so the local runner stays online.
     func rotateLocalToken(using runners: RunnersModel, runnerID: String) async -> LocalTokenRotationOutcome {
         guard let cfg = config, matchesLocalRunner(runnerID) else {
-            return .failed("This Mac is not connected to this server.")
+            return .failed(l10n().t(OrbitL10n.Projects.runnerLocalNotThisServer))
         }
         guard !isBusy else {
-            return .failed("Wait for the current runner action to finish.")
+            return .failed(l10n().t(OrbitL10n.Projects.runnerLocalActionBusy))
         }
         rotatingToken = true
         defer { rotatingToken = false }
@@ -349,7 +351,7 @@ final class RunnerControl {
         do {
             try RunnerEnvironment.checkConfigStorageWritable(at: paths)
         } catch {
-            return .failed("Can't write ~/.orbit/config.json — \(error.localizedDescription)")
+            return .failed(l10n().t(OrbitL10n.Projects.runnerLocalConfigUnwritable, ["reason": .text(error.localizedDescription)]))
         }
 
         switch await runners.rotateToken(runnerID) {
@@ -381,7 +383,7 @@ final class RunnerControl {
     @discardableResult
     func saveProxy(_ proxy: RunnerProxyConfig) async -> Bool {
         guard !isBusy else { return false }
-        if let validation = proxy.validationError() {
+        if let validation = proxy.validationError(l10n: l10n()) {
             proxyError = validation
             return false
         }
@@ -397,20 +399,20 @@ final class RunnerControl {
         guard installed else {
             proxyConfig = proxy
             message = proxy.isEnabled
-                ? "Proxy settings saved. They will apply when the service starts."
-                : "Proxy disabled."
+                ? l10n().t(OrbitL10n.Projects.runnerLocalProxySavedWhenStarts)
+                : l10n().t(OrbitL10n.Projects.runnerLocalProxyDisabled)
             return true
         }
 
         do {
             let installed = try String(contentsOf: paths.plistFile, encoding: .utf8)
             guard let updated = LaunchdPlist.updatingProxy(in: installed, proxy: proxy, serverURL: serverURL) else {
-                proxyError = "Couldn't read the installed LaunchAgent plist."
+                proxyError = l10n().t(OrbitL10n.Projects.runnerLocalPlistUnreadable)
                 return false
             }
             try Data(updated.utf8).write(to: paths.plistFile, options: .atomic)
         } catch {
-            proxyError = "Couldn't save proxy settings — \(error.localizedDescription)"
+            proxyError = l10n().t(OrbitL10n.Projects.runnerLocalProxySaveFailed, ["reason": .text(error.localizedDescription)])
             return false
         }
 
@@ -419,12 +421,12 @@ final class RunnerControl {
         guard currentStatus.loaded else {
             status = currentStatus
             message = proxy.isEnabled
-                ? "Proxy settings saved. They will apply on next start."
-                : "Proxy cleared."
+                ? l10n().t(OrbitL10n.Projects.runnerLocalProxySavedNextStart)
+                : l10n().t(OrbitL10n.Projects.runnerLocalProxyCleared)
             return true
         }
 
-        message = "Applying proxy settings. Active sessions can take up to a minute to finish."
+        message = l10n().t(OrbitL10n.Projects.runnerLocalProxyApplyingWait)
         let targetDomain = await Self.readDomain(paths: paths, uid: uid)
         let bootedByLabel = await Self.launchctl(Launchctl.bootoutService(domain: targetDomain)).status == 0
         let bootedByPath = bootedByLabel
@@ -443,15 +445,15 @@ final class RunnerControl {
         }
         await refresh()
         if status.running {
-            message = proxy.isEnabled ? "Proxy settings applied and runner restarted." : "Proxy cleared and runner restarted."
+            message = proxy.isEnabled ? l10n().t(OrbitL10n.Projects.runnerLocalProxyApplied) : l10n().t(OrbitL10n.Projects.runnerLocalProxyClearedRestarted)
             await refreshUntilOnline()
             onRunnerChanged?()
             return true
         } else {
             let detail = lastBootstrap.output.trimmingCharacters(in: .whitespacesAndNewlines)
             proxyError = detail.isEmpty
-                ? "Proxy saved, but the service didn't restart."
-                : "Proxy saved, but launchctl failed: \(detail)"
+                ? l10n().t(OrbitL10n.Projects.runnerLocalProxyNotRestarted)
+                : l10n().t(OrbitL10n.Projects.runnerLocalProxyLaunchctlFailed, ["detail": .text(detail)])
             message = nil
             return false
         }
@@ -468,7 +470,7 @@ final class RunnerControl {
         installing = true
         installError = nil
         message = nil
-        enrollStage = "Setting up background service…"
+        enrollStage = l10n().t(OrbitL10n.Projects.runnerLocalSettingUp)
         defer {
             installing = false
             if !enrolling { enrollStage = nil }
@@ -493,7 +495,7 @@ final class RunnerControl {
             let binFile = paths.binFile
             try await Task.detached { try RunnerDownload.unpack(gzip, to: binFile) }.value
 
-            enrollStage = "Starting background service…"
+            enrollStage = l10n().t(OrbitL10n.Projects.runnerLocalStartingService)
             let path = LoginPath.assemble(loginPath: await Self.loginShellPath(), home: NSHomeDirectory())
             let plist = LaunchdPlist.make(label: RunnerPaths.launchdLabel, programPath: paths.binFile.path,
                                           orbitHome: paths.home.path, home: NSHomeDirectory(),
@@ -505,10 +507,10 @@ final class RunnerControl {
             if !serviceInstalled { serviceInstalled = true }
             proxyConfig = effectiveProxy
         } catch let error as RunnerDownloadError {
-            installError = error.errorDescription
+            installError = error.description(l10n())
             return
         } catch {
-            installError = "Setup failed — \(error.localizedDescription)"
+            installError = l10n().t(OrbitL10n.Projects.runnerLocalSetupFailed, ["reason": .text(error.localizedDescription)])
             return
         }
         // bootout any stale instance first so a reinstall replaces it cleanly; enable clears any
@@ -531,12 +533,12 @@ final class RunnerControl {
         }
         await refresh()
         if status.running {
-            message = "Connected and running."
+            message = l10n().t(OrbitL10n.Projects.runnerLocalConnectedRunning)
         } else {
             let detail = lastBootstrap.output.trimmingCharacters(in: .whitespacesAndNewlines)
-            message = detail.isEmpty ? "Background service installed." : "Service installed; launchctl: \(detail)"
+            message = detail.isEmpty ? l10n().t(OrbitL10n.Projects.runnerLocalServiceInstalled) : l10n().t(OrbitL10n.Projects.runnerLocalServiceInstalledDetail, ["detail": .text(detail)])
         }
-        enrollStage = "Waiting for connection…"
+        enrollStage = l10n().t(OrbitL10n.Projects.runnerLocalWaitingConnection)
         await refreshUntilOnline()
         onRunnerChanged?()
     }
@@ -620,15 +622,15 @@ final class RunnerControl {
         guard !enrolling, !installing else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            message = "Name can't be empty."
+            message = l10n().t(OrbitL10n.Projects.runnerLocalNameEmpty)
             return
         }
         if let proxy {
             if !proxy.isEnabled {
-                proxyError = "Enter a proxy URL (for example http://127.0.0.1:7890)."
+                proxyError = l10n().t(OrbitL10n.Projects.runnerLocalEnterProxy)
                 return
             }
-            if let validation = proxy.validationError() {
+            if let validation = proxy.validationError(l10n: l10n()) {
                 proxyError = validation
                 return
             }
@@ -638,7 +640,7 @@ final class RunnerControl {
         message = nil
         proxyError = nil
         installError = nil
-        enrollStage = "Checking local storage…"
+        enrollStage = l10n().t(OrbitL10n.Projects.runnerLocalCheckingStorage)
         defer {
             enrolling = false
             enrollStage = nil
@@ -646,7 +648,7 @@ final class RunnerControl {
 
         do {
             try RunnerEnvironment.checkConfigStorageWritable(at: paths)
-            enrollStage = "Connecting this Mac…"
+            enrollStage = l10n().t(OrbitL10n.Projects.runnerLocalConnectingMac)
             var knownNames = (try? await api.runners().map(\.name)) ?? []
 
             for _ in 0..<5 {
@@ -674,9 +676,9 @@ final class RunnerControl {
                 return
             }
 
-            message = "Couldn't pick an unused name — try renaming this Mac."
+            message = l10n().t(OrbitL10n.Projects.runnerLocalNoUnusedName)
         } catch {
-            message = "Couldn't connect — \(APIClient.failureReason(error))"
+            message = l10n().t(OrbitL10n.Projects.runnerLocalConnectFailed, ["reason": .text(APIClient.failureReason(error))])
         }
     }
 
@@ -712,16 +714,16 @@ final class RunnerControl {
                 await installService(proxy: proxy)   // download + verify the binary, write + load the LaunchAgent
                 return
             case .denied:
-                message = "Connection was denied."
+                message = l10n().t(OrbitL10n.Projects.runnerLocalConnectDenied)
                 return
             case .expired:
-                message = "Connection timed out — try again."
+                message = l10n().t(OrbitL10n.Projects.runnerLocalConnectExpired)
                 return
             case .pending, .none:
                 continue
             }
         }
-        message = "Connection timed out."
+        message = l10n().t(OrbitL10n.Projects.runnerLocalConnectTimedOut)
     }
 
     /// The user's login-shell PATH (`$SHELL -lc 'printf %s "$PATH"'`), so the launchd service can

@@ -35,7 +35,13 @@ import io.orbitd.android.composer.ManagedRunner
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.directory.DirectoryWorkspace
 import io.orbitd.android.directory.WorkspaceMachine
-import io.orbitd.android.directory.WorkspaceMachinesCopy as Copy
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.ui.OrbitDropdownMenu
 import kotlinx.coroutines.CancellationException
@@ -44,8 +50,54 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import kotlin.math.roundToInt
 
+/** The Machines panel's words in the reader's language (web `WorkspaceMachinesPanel`); English is [WorkspaceMachinesCopy]'s. */
+internal class MachinePanelWords(val l10n: OrbitL10n) {
+    val CLONE_FAILED get() = l10n.t(Sessions.pickerMachineCloneFailed)
+    fun cloning(progress: Int) = l10n.t(Projects.machinePanelCloningPercent, mapOf("progress" to progress))
+    val CLONING_NOW get() = l10n.t(Projects.machinePanelCloning)
+    val WAITING_TO_CLONE get() = l10n.t(Settings.machineSetupCloneWaiting)
+    val ONLINE get() = l10n.t(Settings.runnerOnline)
+    val OFFLINE get() = l10n.t(Settings.runnerOffline)
+    val READY get() = l10n.t(Projects.landingPageReady)
+    val MACHINES get() = l10n.t(Settings.groupMachines)
+    val LOCAL_ONE_MACHINE get() = l10n.t(Projects.machinePanelLocalOne)
+    val LAST_MACHINE get() = l10n.t(Projects.machinePanelLastMachine)
+    val MACHINES_LEAD get() = l10n.t(Projects.machinePanelManageHint)
+    val NO_MACHINES get() = l10n.t(Sessions.consoleMachinesNone)
+    val MACHINES_REORDER get() = l10n.t(Projects.machinePanelDragHint)
+    val ADD_MACHINE_BUTTON get() = l10n.t(Projects.machinePanelAdd)
+    val MOVE_UP get() = l10n.t(Projects.machineMoveUp)
+    val MOVE_DOWN get() = l10n.t(Projects.machineMoveDown)
+    fun reorder(machine: String) = l10n.t(Common.reorderItem, mapOf("name" to machine))
+    fun cloneFailure(error: String?) =
+        if (error.isNullOrEmpty()) l10n.t(Projects.machinePanelCloneFailed) else l10n.t(Projects.machinePanelCloneFailedWhy, mapOf("error" to error))
+    val RETRY get() = l10n.t(Common.retry)
+    fun priority(rank: Int) = l10n.t(Projects.machinePanelPriority, mapOf("rank" to rank))
+    val MANUAL_RANK get() = l10n.t(Projects.machinePanelManualNever)
+    fun routing(machine: String) = l10n.t(Projects.machinePanelRouting, mapOf("name" to machine))
+    val MANUAL_ONLY get() = l10n.t(Sessions.pickerMachineManual)
+    val AUTO get() = l10n.t(Sessions.pickerModeAuto)
+    val AUTO_TIP get() = l10n.t(Projects.machinePanelAutoHint)
+    val MANUAL_TIP get() = l10n.t(Projects.machinePanelManualHint)
+    fun more(machine: String) = l10n.t(Settings.storageFilesMoreFor, mapOf("name" to machine))
+    val REMOVE get() = l10n.t(Projects.machinePanelRemove)
+    val ADD_MACHINE_TITLE get() = l10n.t(Settings.addMachine)
+    fun attachTo(workspace: String) = l10n.t(Projects.machinePanelAttachTo, mapOf("workspace" to workspace))
+    val MACHINE get() = l10n.t(Settings.secretsColMachine)
+    val NO_UNATTACHED get() = l10n.t(Projects.machinePanelNoneLeft)
+    val CLONE_AUTOMATICALLY get() = l10n.t(Projects.machinePanelCloneAuto)
+    val USE_EXISTING_FOLDER get() = l10n.t(Projects.machinePanelUseFolder)
+    val FOLDER get() = l10n.t(Settings.machineSetupFolder)
+    val FOLDER_ROOTS get() = l10n.t(Projects.machinePanelFolderHint)
+    fun clonesOnto(machine: String) = l10n.t(Projects.machinePanelClonesOnto, mapOf("machine" to machine))
+    val CANCEL get() = l10n.t(Common.cancel)
+    val ADD get() = l10n.t(Sessions.composerAdd)
+}
+
 /** What the Machines panel works out before it draws (docs/workspace-machines-design.md §9.3, web `WorkspaceMachinesPanel`). */
 internal object WorkspaceMachinesLogic {
+    private val EN_WORDS = MachinePanelWords(OrbitL10n(UiLanguage.EN))
+
     /** The workspace as `GET /workspaces/:id` answers it, or null for a body this build cannot read. */
     fun workspace(body: JsonObject): DirectoryWorkspace? =
         runCatching { Wire.json.decodeFromJsonElement(DirectoryWorkspace.serializer(), body) }.getOrNull()
@@ -82,12 +134,13 @@ internal object WorkspaceMachinesLogic {
 
     /** One status: the presence when the machine is not up, the clone while it is not done (only where the workspace clones, from
      *  GitHub), else Ready. [presence] is what the machine reads as elsewhere (Online, Offline, or a managed runner's own word). */
-    fun status(online: Boolean, presence: String, cloneState: String?, clones: Boolean, progress: Int? = null): Status = when {
+    fun status(online: Boolean, presence: String, cloneState: String?, clones: Boolean, progress: Int? = null,
+        words: MachinePanelWords = EN_WORDS): Status = when {
         !online -> Status(presence, Tone.OFF)
-        clones && cloneState == "FAILED" -> Status(Copy.CLONE_FAILED, Tone.ERROR)
-        clones && cloneState == "CLONING" -> Status(progress?.let(Copy::cloning) ?: Copy.CLONING_NOW, Tone.BUSY)
-        clones && cloneState == "PENDING" -> Status(Copy.WAITING_TO_CLONE, Tone.BUSY)
-        else -> Status(if (presence == Copy.ONLINE) Copy.READY else presence, Tone.READY)
+        clones && cloneState == "FAILED" -> Status(words.CLONE_FAILED, Tone.ERROR)
+        clones && cloneState == "CLONING" -> Status(progress?.let(words::cloning) ?: words.CLONING_NOW, Tone.BUSY)
+        clones && cloneState == "PENDING" -> Status(words.WAITING_TO_CLONE, Tone.BUSY)
+        else -> Status(if (presence == words.ONLINE) words.READY else presence, Tone.READY)
     }
 
     /** The machine ids in their new order once [from] moves to [to], or null when nothing moves (web `reorderedWorkspaceIds`). */
@@ -109,15 +162,15 @@ internal object WorkspaceMachinesLogic {
 
     /** A machine in Add a machine's list, before it is attached (web `MachineChoice`): a managed runner's own word and tone, else Online
      *  or Offline. Ready waits for the clone, which only attaching starts. */
-    fun choiceStatus(offline: Boolean, managed: ManagedRunner.Row?): Status = when {
+    fun choiceStatus(offline: Boolean, managed: ManagedRunner.Row?, words: MachinePanelWords = EN_WORDS): Status = when {
         managed != null -> Status(managed.label, when (managed.tone) {
             ManagedRunner.Tone.READY -> Tone.READY
             ManagedRunner.Tone.PROGRESS -> Tone.BUSY
             ManagedRunner.Tone.IDLE -> Tone.OFF
             ManagedRunner.Tone.ATTENTION -> Tone.ERROR
         })
-        offline -> Status(Copy.OFFLINE, Tone.OFF)
-        else -> Status(Copy.ONLINE, Tone.READY)
+        offline -> Status(words.OFFLINE, Tone.OFF)
+        else -> Status(words.ONLINE, Tone.READY)
     }
 
     fun anyCloning(machines: List<WorkspaceMachine>) = machines.any { it.cloneState == "PENDING" || it.cloneState == "CLONING" }
@@ -132,6 +185,8 @@ internal object WorkspaceMachinesLogic {
  */
 @Composable
 internal fun WorkspaceMachinesPanel(api: ManagementApi, id: String, name: String, revision: Long, openAdd: Boolean, changed: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val words = MachinePanelWords(l10n)
     var workspace by remember(id) { mutableStateOf<DirectoryWorkspace?>(null) }
     var runners by remember(id) { mutableStateOf<List<JsonObject>>(emptyList()) }
     var reads by remember(id) { mutableIntStateOf(0) }
@@ -174,10 +229,10 @@ internal fun WorkspaceMachinesPanel(api: ManagementApi, id: String, name: String
     }
     val managed = LocalManagedRunnerStatus.current
     // A Column, not a Box: FormSection draws its header and its card one under the other.
-    Column(Modifier.bringIntoViewRequester(requester)) { FormSection(Copy.MACHINES, footer = when {
+    Column(Modifier.bringIntoViewRequester(requester)) { FormSection(words.MACHINES, footer = when {
         adding -> null
-        !editable -> Copy.LOCAL_ONE_MACHINE
-        machines.size == 1 -> Copy.LAST_MACHINE
+        !editable -> words.LOCAL_ONE_MACHINE
+        machines.size == 1 -> words.LAST_MACHINE
         else -> null
     }) {
         // Board frames `add` / `add-existing`: Add a machine is a step of the Machines section (Workspace settings / Machines), not a
@@ -189,13 +244,13 @@ internal fun WorkspaceMachinesPanel(api: ManagementApi, id: String, name: String
             // Board docs/mocks/workspace-settings-redesign: the lead and + Add machine head the card, one row a machine under them.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(when {
-                    !editable -> Copy.MACHINES_LEAD
-                    machines.isEmpty() -> Copy.NO_MACHINES
-                    machines.size > 1 -> Copy.MACHINES_REORDER
-                    else -> Copy.MACHINES_LEAD
+                    !editable -> words.MACHINES_LEAD
+                    machines.isEmpty() -> words.NO_MACHINES
+                    machines.size > 1 -> words.MACHINES_REORDER
+                    else -> words.MACHINES_LEAD
                 }, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 if (editable) TextButton(onClick = { failure = null; adding = true }, enabled = !busy,
-                    modifier = Modifier.testTag("machines-add")) { Text(Copy.ADD_MACHINE_BUTTON) }
+                    modifier = Modifier.testTag("machines-add")) { Text(words.ADD_MACHINE_BUTTON) }
             }
             ReorderableMachines(machines, editable, busy, managed, onMove = { ids -> change("POST", "/reorder", buildJsonObject {
                 putJsonArray("machineIds") { ids.forEach { add(it) } } }) }, onChange = ::change)
@@ -208,6 +263,8 @@ internal fun WorkspaceMachinesPanel(api: ManagementApi, id: String, name: String
 @Composable
 private fun ReorderableMachines(machines: List<WorkspaceMachine>, editable: Boolean, busy: Boolean, managed: ManagedRunner.Status?,
                                 onMove: (List<String>) -> Unit, onChange: (String, String, JsonObject, () -> Unit) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val words = MachinePanelWords(l10n)
     val ids = machines.map { it.id }
     val ranks = WorkspaceMachinesLogic.ranks(machines)
     var dragging by remember(ids) { mutableStateOf<Int?>(null) }
@@ -237,8 +294,8 @@ private fun ReorderableMachines(machines: List<WorkspaceMachine>, editable: Bool
                 }
                 .semantics {
                     customActions = listOfNotNull(
-                        CustomAccessibilityAction(Copy.MOVE_UP) { move(index, index - 1); true }.takeIf { index > 0 },
-                        CustomAccessibilityAction(Copy.MOVE_DOWN) { move(index, index + 1); true }.takeIf { index < ids.lastIndex },
+                        CustomAccessibilityAction(words.MOVE_UP) { move(index, index - 1); true }.takeIf { index > 0 },
+                        CustomAccessibilityAction(words.MOVE_DOWN) { move(index, index + 1); true }.takeIf { index < ids.lastIndex },
                     )
                 },
             moveUp = if (canMove && index > 0) ({ move(index, index - 1) }) else null,
@@ -254,10 +311,12 @@ private fun ReorderableMachines(machines: List<WorkspaceMachine>, editable: Bool
 private fun MachineRow(machine: WorkspaceMachine, editable: Boolean, rank: Int?, last: Boolean, busy: Boolean, managed: ManagedRunner.Status?,
                        modifier: Modifier, lifted: Boolean, handle: Modifier?, moveUp: (() -> Unit)?, moveDown: (() -> Unit)?,
                        onChange: (String, String, JsonObject, () -> Unit) -> Unit) {
-    val name = RunnerPage.nameOf(machine.runnerId, machine.runner?.name, machine.runner?.displayName)
+    val l10n = LocalOrbitL10n.current
+    val words = MachinePanelWords(l10n)
+    val name = RunnerPage.nameOf(machine.runnerId, machine.runner?.name, machine.runner?.displayName, l10n = l10n)
     val online = machine.runner?.online == true
-    val presence = ManagedRunner.row(machine.runnerId, managed)?.label ?: if (online) Copy.ONLINE else Copy.OFFLINE
-    val status = WorkspaceMachinesLogic.status(online, presence, machine.cloneState, clones = editable)
+    val presence = ManagedRunner.row(machine.runnerId, managed, words.l10n)?.label ?: if (online) words.ONLINE else words.OFFLINE
+    val status = WorkspaceMachinesLogic.status(online, presence, machine.cloneState, clones = editable, words = words)
     val failed = editable && machine.cloneState == "FAILED"
     val providers = WorkspaceMachinesLogic.providers(machine)
     Row(
@@ -266,7 +325,7 @@ private fun MachineRow(machine: WorkspaceMachine, editable: Boolean, rank: Int?,
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (handle != null) Text("⠿", handle.padding(horizontal = 2.dp)
-            .semantics { contentDescription = Copy.reorder(name) }.testTag("machine-handle:${machine.id}"),
+            .semantics { contentDescription = words.reorder(name) }.testTag("machine-handle:${machine.id}"),
             color = Ink.muted, style = MaterialTheme.typography.titleMedium)
         if (editable) Rank(rank)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -279,9 +338,9 @@ private fun MachineRow(machine: WorkspaceMachine, editable: Boolean, rank: Int?,
                 StatusLabel(status, Modifier.testTag("machine-status:${machine.id}"))
             }
             if (failed) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Copy.cloneFailure(machine.cloneError), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.red)
+                Text(words.cloneFailure(machine.cloneError), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.red)
                 TextButton(onClick = { onChange("POST", "/${machine.id}/clone/retry", JsonObject(emptyMap())) {} },
-                    enabled = !busy, modifier = Modifier.testTag("machine-retry:${machine.id}")) { Text(Copy.RETRY) }
+                    enabled = !busy, modifier = Modifier.testTag("machine-retry:${machine.id}")) { Text(words.RETRY) }
             } else {
                 machine.workDir?.takeIf { it.isNotEmpty() }?.let {
                     Text(MachineSetup.homeShortPath(it), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = Ink.muted,
@@ -303,9 +362,11 @@ private fun MachineRow(machine: WorkspaceMachine, editable: Boolean, rank: Int?,
 /** The web's `.wm-rank`: the machine's place among the Auto ones, or "–" for a Manual only one. */
 @Composable
 private fun Rank(rank: Int?) {
+    val l10n = LocalOrbitL10n.current
+    val words = MachinePanelWords(l10n)
     val tone = if (rank == null) Ink.muted else MaterialTheme.colorScheme.primary
     Box(Modifier.padding(top = 1.dp).size(22.dp).background(tone.copy(alpha = 0.14f), CircleShape)
-        .semantics { contentDescription = rank?.let(Copy::priority) ?: Copy.MANUAL_RANK }, contentAlignment = Alignment.Center) {
+        .semantics { contentDescription = rank?.let(words::priority) ?: words.MANUAL_RANK }, contentAlignment = Alignment.Center) {
         Text(rank?.toString() ?: "–", color = tone, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -335,16 +396,18 @@ private fun StatusLabel(status: WorkspaceMachinesLogic.Status, modifier: Modifie
 /** Auto or Manual only (§2.1), each with what it means: Manual-only machines run sessions only when a person picks them. */
 @Composable
 private fun RoutingMenu(machine: String, manual: Boolean, enabled: Boolean, onPick: (Boolean) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val words = MachinePanelWords(l10n)
     var open by remember { mutableStateOf(false) }
     Box {
         // A text menu, as iOS draws it: the row keeps its height for the machine's own lines.
         TextButton(onClick = { open = true }, enabled = enabled, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-            modifier = Modifier.heightIn(min = 32.dp).semantics { contentDescription = Copy.routing(machine) }) {
-            Text(if (manual) Copy.MANUAL_ONLY else Copy.AUTO)
+            modifier = Modifier.heightIn(min = 32.dp).semantics { contentDescription = words.routing(machine) }) {
+            Text(if (manual) words.MANUAL_ONLY else words.AUTO)
             Text(" ▾")
         }
         OrbitDropdownMenu(open, { open = false }) {
-            listOf(Triple(false, Copy.AUTO, Copy.AUTO_TIP), Triple(true, Copy.MANUAL_ONLY, Copy.MANUAL_TIP)).forEach { (value, label, tip) ->
+            listOf(Triple(false, words.AUTO, words.AUTO_TIP), Triple(true, words.MANUAL_ONLY, words.MANUAL_TIP)).forEach { (value, label, tip) ->
                 DropdownMenuItem(text = {
                     Column(Modifier.widthIn(max = 260.dp)) {
                         Text(label)
@@ -361,26 +424,28 @@ private fun RoutingMenu(machine: String, manual: Boolean, enabled: Boolean, onPi
 @Composable
 private fun MoreMenu(id: String, machine: String, last: Boolean, busy: Boolean, moveUp: (() -> Unit)?, moveDown: (() -> Unit)?,
                      remove: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val words = MachinePanelWords(l10n)
     var open by remember { mutableStateOf(false) }
     Box {
         // iOS's ellipsis.circle: the ⋯ in a ring, in the accent, so the row's actions read as one.
         val tint = if (busy) Ink.muted else MaterialTheme.colorScheme.primary
         Box(Modifier.size(40.dp).clip(CircleShape).clickable(enabled = !busy, role = Role.Button) { open = true }
-            .semantics { contentDescription = Copy.more(machine) }.testTag("machine-more:$id"), contentAlignment = Alignment.Center) {
+            .semantics { contentDescription = words.more(machine) }.testTag("machine-more:$id"), contentAlignment = Alignment.Center) {
             Box(Modifier.size(22.dp).border(1.5.dp, tint, CircleShape), contentAlignment = Alignment.Center) {
                 Text("⋯", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = tint)
             }
         }
         OrbitDropdownMenu(open, { open = false }) {
             if (moveUp != null || moveDown != null) {
-                DropdownMenuItem(text = { Text(Copy.MOVE_UP) }, enabled = moveUp != null, onClick = { open = false; moveUp?.invoke() })
-                DropdownMenuItem(text = { Text(Copy.MOVE_DOWN) }, enabled = moveDown != null, onClick = { open = false; moveDown?.invoke() })
+                DropdownMenuItem(text = { Text(words.MOVE_UP) }, enabled = moveUp != null, onClick = { open = false; moveUp?.invoke() })
+                DropdownMenuItem(text = { Text(words.MOVE_DOWN) }, enabled = moveDown != null, onClick = { open = false; moveDown?.invoke() })
                 HorizontalDivider()
             }
             DropdownMenuItem(text = {
                 Column {
-                    Text(Copy.REMOVE, color = if (last) Ink.muted else Ink.red)
-                    if (last) Text(Copy.LAST_MACHINE, Modifier.widthIn(max = 260.dp), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                    Text(words.REMOVE, color = if (last) Ink.muted else Ink.red)
+                    if (last) Text(words.LAST_MACHINE, Modifier.widthIn(max = 260.dp), style = MaterialTheme.typography.bodySmall, color = Ink.muted)
                 }
             }, enabled = !last, onClick = { open = false; remove() }, modifier = Modifier.testTag("machine-remove:$id"))
         }
@@ -391,13 +456,15 @@ private fun MoreMenu(id: String, machine: String, last: Boolean, busy: Boolean, 
  *  `MachineChoice`): name and OS, its providers under them in the open list, and its status dot and word at the end. */
 @Composable
 private fun MachineChoice(runner: JsonObject, managed: ManagedRunner.Status?, nowMs: Long, open: Boolean, modifier: Modifier) {
+    val l10n = LocalOrbitL10n.current
+    val words = MachinePanelWords(l10n)
     val capabilities = runner.strings("capabilities")
     val providers = WorkspaceMachinesLogic.providers(capabilities)
-    val status = WorkspaceMachinesLogic.choiceStatus(RunnerPage.isOffline(runner, nowMs), ManagedRunner.row(runner.text("id"), managed))
+    val status = WorkspaceMachinesLogic.choiceStatus(RunnerPage.isOffline(runner, nowMs), ManagedRunner.row(runner.text("id"), managed, l10n), words)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(RunnerPage.displayName(runner), Modifier.weight(1f, fill = false), fontWeight = if (open) FontWeight.SemiBold else null,
+                Text(RunnerPage.displayName(runner, l10n = l10n), Modifier.weight(1f, fill = false), fontWeight = if (open) FontWeight.SemiBold else null,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 WorkspaceMachinesLogic.os(capabilities)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, maxLines = 1) }
             }
@@ -412,20 +479,22 @@ private fun MachineChoice(runner: JsonObject, managed: ManagedRunner.Status?, no
 @Composable
 private fun AddMachineForm(workspace: String, available: List<JsonObject>, busy: Boolean, failure: String?, managed: ManagedRunner.Status?,
                              dismiss: () -> Unit, add: (String, String?) -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val words = MachinePanelWords(l10n)
     var picked by remember { mutableStateOf<String?>(null) }
     var existing by remember { mutableStateOf(false) }
     var folder by remember { mutableStateOf("") }
     val target = available.firstOrNull { ObjectId.same(it.text("id"), picked) } ?: available.firstOrNull()
     val nowMs = System.currentTimeMillis()
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("add-machine-form"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(Copy.ADD_MACHINE_TITLE, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-        Text(Copy.attachTo(workspace), color = Ink.muted, style = MaterialTheme.typography.bodySmall)
-        Text(Copy.MACHINE, fontWeight = FontWeight.SemiBold)
+        Text(words.ADD_MACHINE_TITLE, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+        Text(words.attachTo(workspace), color = Ink.muted, style = MaterialTheme.typography.bodySmall)
+        Text(words.MACHINE, fontWeight = FontWeight.SemiBold)
         var open by remember { mutableStateOf(false) }
         Box {
             OutlinedButton(onClick = { open = true }, enabled = !busy && target != null, modifier = Modifier.fillMaxWidth().testTag("add-machine-picker")) {
                 if (target != null) MachineChoice(target, managed, nowMs, open = false, Modifier.weight(1f))
-                else Text(Copy.NO_UNATTACHED, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else Text(words.NO_UNATTACHED, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(" ▾", color = Ink.muted)
             }
             OrbitDropdownMenu(open, { open = false }) {
@@ -438,7 +507,7 @@ private fun AddMachineForm(workspace: String, available: List<JsonObject>, busy:
                 }
             }
         }
-        listOf(false to Copy.CLONE_AUTOMATICALLY, true to Copy.USE_EXISTING_FOLDER).forEach { (value, label) ->
+        listOf(false to words.CLONE_AUTOMATICALLY, true to words.USE_EXISTING_FOLDER).forEach { (value, label) ->
             Row(Modifier.fillMaxWidth().selectable(existing == value, enabled = !busy, role = Role.RadioButton) { existing = value }
                 .testTag(if (value) "add-machine-existing" else "add-machine-clone"),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -448,15 +517,15 @@ private fun AddMachineForm(workspace: String, available: List<JsonObject>, busy:
             }
         }
         if (existing) {
-            OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth().testTag("add-machine-folder"), label = { Text(Copy.FOLDER) },
+            OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth().testTag("add-machine-folder"), label = { Text(words.FOLDER) },
                 singleLine = true, enabled = !busy, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
-            Text(Copy.FOLDER_ROOTS, color = Ink.muted, style = MaterialTheme.typography.bodySmall)
-        } else target?.let { Text(Copy.clonesOnto(RunnerPage.displayName(it)), color = Ink.muted, style = MaterialTheme.typography.bodySmall) }
+            Text(words.FOLDER_ROOTS, color = Ink.muted, style = MaterialTheme.typography.bodySmall)
+        } else target?.let { Text(words.clonesOnto(RunnerPage.displayName(it, l10n = l10n)), color = Ink.muted, style = MaterialTheme.typography.bodySmall) }
         failure?.let { Text(it, color = Ink.red, style = MaterialTheme.typography.labelMedium) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            OutlinedButton(onClick = dismiss, enabled = !busy) { Text(Copy.CANCEL) }
+            OutlinedButton(onClick = dismiss, enabled = !busy) { Text(words.CANCEL) }
             Button(onClick = { target?.text("id")?.let { add(it, folder.takeIf { existing }) } },
-                enabled = !busy && target != null && (!existing || folder.isNotBlank()), modifier = Modifier.testTag("add-machine-confirm")) { Text(Copy.ADD) }
+                enabled = !busy && target != null && (!existing || folder.isNotBlank()), modifier = Modifier.testTag("add-machine-confirm")) { Text(words.ADD) }
         }
     }
 }

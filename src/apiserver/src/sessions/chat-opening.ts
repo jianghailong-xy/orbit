@@ -12,7 +12,7 @@ export function chatFiledItsOpening(session: { wikiChatSpaceId: string | null; o
 
 /**
  * Which chat door opened a session, for the origin tag its header and its list row draw (@orbit/shared
- * SESSION_ORIGIN_TAGS: From Wiki, From Drive, From Scheduled); null for every other session. The Scheduled page's chat
+ * SESSION_ORIGIN_TAGS: From Wiki, From Drive, From Scheduled, Feishu, DingTalk); null for every other session. The Scheduled page's chat
  * is marked by `schedule_chat_at` (migration 2246) and has no run source of its own.
  */
 export function sessionChatOrigin(session: {
@@ -23,5 +23,6 @@ export function sessionChatOrigin(session: {
   if (session.wikiChatSpaceId) return 'WIKI_CHAT';
   if (session.openedBy === 'DRIVE_CHAT') return 'DRIVE_CHAT';
   if (session.scheduleChatAt) return 'SCHEDULE_CHAT';
+  if (session.openedBy === 'FEISHU' || session.openedBy === 'DINGTALK') return session.openedBy;
   return null;
 }

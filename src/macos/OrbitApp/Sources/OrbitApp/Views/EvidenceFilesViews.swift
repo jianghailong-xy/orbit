@@ -76,6 +76,7 @@ private func pixelSize(_ image: PlatformImage) -> (width: Int, height: Int) {
 /// What fills a tile, on the card and on the page: the picture from its top, where a page keeps what it
 /// is about; the dashed grey that takes its place once it has expired; or the file's kind.
 private struct EvidenceFileTile: View {
+    @Environment(\.l10n) private var l10n
     let file: EvidenceFile
     let store: AttachmentImageStore
 
@@ -116,7 +117,7 @@ private struct EvidenceFileTile: View {
     private var kind: some View {
         Self.shape.fill(.quaternary)
             .overlay {
-                Text(EvidenceFiles.kind(file))
+                Text(EvidenceFiles.kind(file, l10n: l10n))
                     .font(.orbitMeta.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
@@ -132,6 +133,7 @@ private struct EvidenceFileTile: View {
 /// grey with a dashed outline, the board's. No date when the row went and took it along, or a server does
 /// not say.
 struct ExpiredAttachmentFace: View {
+    @Environment(\.l10n) private var l10n
     let at: String?
 
     private static let shape = RoundedRectangle(cornerRadius: 8)
@@ -143,8 +145,8 @@ struct ExpiredAttachmentFace: View {
             }
             .overlay {
                 VStack(spacing: 0) {
-                    Text(EvidenceFiles.fileExpired)
-                    if let at { Text(EvidenceFiles.expiryDate(at)) }
+                    Text(EvidenceFiles.Words(l10n).fileExpired)
+                    if let at { Text(EvidenceFiles.expiryDate(at, l10n: l10n)) }
                 }
                 .font(.orbitMeta)
                 .foregroundStyle(.secondary)
@@ -191,6 +193,7 @@ private struct EvidenceReportMark: View {
 
 /// The report's line on the card, with the failed cases it can name. The page has the rest.
 private struct EvidenceReportLine: View {
+    @Environment(\.l10n) private var l10n
     let report: EvidenceTestReport
     let quiet: Bool
 
@@ -199,14 +202,14 @@ private struct EvidenceReportLine: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 EvidenceReportMark(report: report, quiet: quiet)
-                Text("\(Text(EvidenceFiles.reportFormat(report)).fontWeight(.semibold).foregroundColor(.primary)) · \(EvidenceFiles.reportCounts(report))")
+                Text("\(Text(EvidenceFiles.reportFormat(report)).fontWeight(.semibold).foregroundColor(.primary)) · \(EvidenceFiles.reportCounts(report, l10n: l10n))")
                     .foregroundStyle(.secondary)
             }
             ForEach(Array(failed.names.enumerated()), id: \.offset) { _, name in
                 Text(name).lineLimit(1).truncationMode(.middle).padding(.leading, 18)
             }
             if failed.rest > 0 {
-                Text(EvidenceFiles.reportNamesMore(failed.rest))
+                Text(EvidenceFiles.reportNamesMore(failed.rest, l10n: l10n))
                     .foregroundStyle(.secondary).padding(.leading, 18)
             }
         }
@@ -217,11 +220,12 @@ private struct EvidenceReportLine: View {
 
 /// One report at the top of the page, opening into the cases it failed and skipped.
 private struct EvidenceReportBlock: View {
+    @Environment(\.l10n) private var l10n
     let report: EvidenceTestReport
     let quiet: Bool
     @State private var open = false
 
-    private var lists: [EvidenceFiles.ReportList] { EvidenceFiles.reportLists(report) }
+    private var lists: [EvidenceFiles.ReportList] { EvidenceFiles.reportLists(report, l10n: l10n) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -247,7 +251,7 @@ private struct EvidenceReportBlock: View {
                         }
                         // The server keeps twenty names of each: the count is the whole of it.
                         if list.count > list.names.count {
-                            Text(EvidenceFiles.reportNamesMore(list.count - list.names.count))
+                            Text(EvidenceFiles.reportNamesMore(list.count - list.names.count, l10n: l10n))
                                 .font(.orbitLabel).foregroundStyle(.secondary)
                         }
                     }
@@ -265,8 +269,8 @@ private struct EvidenceReportBlock: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             EvidenceReportMark(report: report, quiet: quiet).font(.orbitProse)
             VStack(alignment: .leading, spacing: 2) {
-                Text(EvidenceFiles.reportTitle(report)).font(.orbitProse.weight(.semibold))
-                Text(EvidenceFiles.reportFacts(report)).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(EvidenceFiles.reportTitle(report, l10n: l10n)).font(.orbitProse.weight(.semibold))
+                Text(EvidenceFiles.reportFacts(report, l10n: l10n)).font(.orbitLabel).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
             if !lists.isEmpty {
@@ -284,6 +288,7 @@ private struct EvidenceReportBlock: View {
 /// because what it does is one thing: a thumbnail opens the viewer on the page, where the whole set can
 /// be paged.
 struct EvidenceFilesArea: View {
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     let taskID: String
     let revision: String
@@ -305,12 +310,12 @@ struct EvidenceFilesArea: View {
             openFiles(EvidenceFilesTarget(taskID: taskID, revision: revision, citations: citations))
         } label: {
             VStack(alignment: .leading, spacing: 6) {
-                Text(read.list.map { EvidenceFiles.headline($0) } ?? EvidenceFiles.heading)
+                Text(read.list.map { EvidenceFiles.headline($0, l10n: l10n) } ?? EvidenceFiles.Words(l10n).heading)
                     .font(.orbitLabel.bold()).foregroundStyle(.secondary)
                 if let list = read.list {
                     tiles(list)
                 } else {
-                    Text(read.unread ? EvidenceFiles.unread : EvidenceFiles.loading)
+                    Text(read.unread ? EvidenceFiles.Words(l10n).unread : EvidenceFiles.Words(l10n).loading)
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
                 ForEach(Array(EvidenceFiles.testReports(citations).enumerated()), id: \.offset) { _, report in
@@ -437,6 +442,7 @@ private struct EvidenceViewerTarget: Identifiable {
 /// was uploaded in. Presented by whoever hosts `openEvidenceFiles`.
 struct EvidenceFilesPage: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     let target: EvidenceFilesTarget
     @State private var viewing: EvidenceViewerTarget?
@@ -458,18 +464,18 @@ struct EvidenceFilesPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
             }
-            .navigationTitle(EvidenceFiles.title)
+            .navigationTitle(EvidenceFiles.Words(l10n).title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar { ApprovalReviewCloseButton { dismiss() } }
         }
         .task { await console.readEvidenceFiles(taskID: target.taskID, revision: target.revision) }
-        .alert(EvidenceFiles.downloadFailed, isPresented: $saveFailed) {
-            Button("OK") { saveFailed = false }
+        .alert(EvidenceFiles.Words(l10n).downloadFailed, isPresented: $saveFailed) {
+            Button(l10n.t(OrbitL10n.Common.ok)) { saveFailed = false }
         }
         .alert(pinFailed ?? "", isPresented: Binding(get: { pinFailed != nil }, set: { if !$0 { pinFailed = nil } })) {
-            Button("OK") { pinFailed = nil }
+            Button(l10n.t(OrbitL10n.Common.ok)) { pinFailed = nil }
         }
         #if os(iOS)
         .presentationDetents([.large])
@@ -496,12 +502,12 @@ struct EvidenceFilesPage: View {
                 EvidenceReportBlock(report: report, quiet: quiet)
             }
             if let list = read.list {
-                ForEach(EvidenceFiles.groups(list.files)) { group in
+                ForEach(EvidenceFiles.groups(list.files, l10n: l10n)) { group in
                     groupView(group, in: list)
                 }
                 if list.nextOffset != nil { showMore(list, read) }
             } else {
-                Text(read.unread ? EvidenceFiles.unread : EvidenceFiles.loading)
+                Text(read.unread ? EvidenceFiles.Words(l10n).unread : EvidenceFiles.Words(l10n).loading)
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
         }
@@ -509,10 +515,10 @@ struct EvidenceFilesPage: View {
 
     private func versionLine(_ list: EvidenceFileList?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
-            let revision = EvidenceFiles.revisionLine(target.revision)
-            Text(list.map { "\(revision) · \(EvidenceDecisions.receiptTime($0.submittedAt))" } ?? revision)
+            let revision = EvidenceFiles.revisionLine(target.revision, l10n: l10n)
+            Text(list.map { "\(revision) · \(EvidenceDecisions.receiptTime($0.submittedAt, l10n: l10n))" } ?? revision)
             Spacer(minLength: 0)
-            if let list { Text(EvidenceFiles.count(list)) }
+            if let list { Text(EvidenceFiles.count(list, l10n: l10n)) }
         }
         .font(.orbitLabel).foregroundStyle(.secondary)
     }
@@ -536,10 +542,10 @@ struct EvidenceFilesPage: View {
     private func showMore(_ list: EvidenceFileList, _ read: EvidenceFileRead) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(EvidenceFiles.showing(list.files.count, of: list.fileCount))
+                Text(EvidenceFiles.showing(list.files.count, of: list.fileCount, l10n: l10n))
                     .font(.orbitLabel).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                Button(EvidenceFiles.showMore) {
+                Button(EvidenceFiles.Words(l10n).showMore) {
                     Task {
                         await console.readMoreEvidenceFiles(taskID: target.taskID, revision: target.revision)
                     }
@@ -548,7 +554,7 @@ struct EvidenceFilesPage: View {
                 .disabled(read.reading)
             }
             if read.unread {
-                Text(EvidenceFiles.unread).font(.orbitLabel).foregroundStyle(.secondary)
+                Text(EvidenceFiles.Words(l10n).unread).font(.orbitLabel).foregroundStyle(.secondary)
             }
         }
     }
@@ -573,7 +579,7 @@ struct EvidenceFilesPage: View {
         PlatformHaptics.tap()
         Task {
             if await !console.pressEvidenceFilePin(taskID: target.taskID, file: file) {
-                pinFailed = EvidenceFiles.isPinned(file) ? EvidenceFiles.unpinFailed : EvidenceFiles.pinFailed
+                pinFailed = EvidenceFiles.isPinned(file) ? EvidenceFiles.Words(l10n).unpinFailed : EvidenceFiles.Words(l10n).pinFailed
             }
         }
     }
@@ -585,6 +591,7 @@ struct EvidenceFilesPage: View {
 /// A picture is pinned from the viewer, so here it only says that it is. Everything else has no viewer: its
 /// pin is on the tile, as long as the server offers one.
 private struct EvidencePageTile: View {
+    @Environment(\.l10n) private var l10n
     let file: EvidenceFile
     let store: AttachmentImageStore
     let pinning: Bool
@@ -595,7 +602,7 @@ private struct EvidencePageTile: View {
     @ViewBuilder private func corner(picture: Bool) -> some View {
         if picture {
             if EvidenceFiles.isPinned(file) {
-                EvidencePinMark(pinned: true).accessibilityLabel(EvidenceFiles.pinned)
+                EvidencePinMark(pinned: true).accessibilityLabel(EvidenceFiles.Words(l10n).pinned)
             }
         } else if EvidenceFiles.canPin(file) {
             let pinned = EvidenceFiles.isPinned(file)
@@ -606,8 +613,8 @@ private struct EvidencePageTile: View {
             }
             .buttonStyle(.plain)
             .disabled(pinning)
-            .accessibilityLabel(pinned ? EvidenceFiles.unpin : EvidenceFiles.pin)
-            .help(pinned ? EvidenceFiles.unpin : EvidenceFiles.pin)
+            .accessibilityLabel(pinned ? EvidenceFiles.Words(l10n).unpin : EvidenceFiles.Words(l10n).pin)
+            .help(pinned ? EvidenceFiles.Words(l10n).unpin : EvidenceFiles.Words(l10n).pin)
         }
     }
 
@@ -625,8 +632,8 @@ private struct EvidencePageTile: View {
                         EvidenceFileTile(file: file, store: store).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(picture ? name : EvidenceFiles.downloadName(name))
-                    .help(picture ? name : EvidenceFiles.downloadName(name))
+                    .accessibilityLabel(picture ? name : EvidenceFiles.downloadName(name, l10n: l10n))
+                    .help(picture ? name : EvidenceFiles.downloadName(name, l10n: l10n))
                 }
             }
             .overlay(alignment: .topTrailing) { corner(picture: picture) }
@@ -634,7 +641,7 @@ private struct EvidencePageTile: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(EvidenceFiles.saveName(file)).lineLimit(1).truncationMode(.middle)
                     Text(EvidenceFiles.facts(file)).foregroundStyle(.secondary)
-                    if let keep = EvidenceFiles.keep(file) { Text(keep).foregroundStyle(.secondary) }
+                    if let keep = EvidenceFiles.keep(file, l10n: l10n) { Text(keep).foregroundStyle(.secondary) }
                 }
                 .font(.orbitMeta)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -653,6 +660,7 @@ private struct EvidencePageTile: View {
 /// it pages by the arrows, on screen or on the keyboard.
 private struct EvidenceFileViewer: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.l10n) private var l10n
     let pictures: [EvidenceFile]
     let store: AttachmentImageStore
     let console: ConsoleModel
@@ -697,11 +705,11 @@ private struct EvidenceFileViewer: View {
         }
         .background(Color.black.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
-        .alert(EvidenceFiles.downloadFailed, isPresented: $saveFailed) {
-            Button("OK") { saveFailed = false }
+        .alert(EvidenceFiles.Words(l10n).downloadFailed, isPresented: $saveFailed) {
+            Button(l10n.t(OrbitL10n.Common.ok)) { saveFailed = false }
         }
         .alert(pinFailed ?? "", isPresented: Binding(get: { pinFailed != nil }, set: { if !$0 { pinFailed = nil } })) {
-            Button("OK") { pinFailed = nil }
+            Button(l10n.t(OrbitL10n.Common.ok)) { pinFailed = nil }
         }
         #if os(iOS)
         // What the status bar goes by, which the environment above does not reach: dark on black it
@@ -714,11 +722,11 @@ private struct EvidenceFileViewer: View {
 
     private var bar: some View {
         ZStack {
-            Text(EvidenceFiles.position(index + 1, of: pictures.count))
+            Text(EvidenceFiles.position(index + 1, of: pictures.count, l10n: l10n))
                 .font(.orbitProse.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(.white)
             HStack {
-                Button("Done") { dismiss() }
+                Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                     .buttonStyle(.plain)
                     .font(.orbitProse)
                     .foregroundStyle(Color.accentColor)
@@ -803,7 +811,7 @@ private struct EvidenceFileViewer: View {
                     .font(.orbitMono).foregroundStyle(.white)
                     .lineLimit(2).truncationMode(.middle)
                 Text(facts).font(.orbitLabel).foregroundStyle(.white.opacity(0.6))
-                if let line = EvidenceFiles.keep(live) {
+                if let line = EvidenceFiles.keep(live, l10n: l10n) {
                     Text(line).font(.orbitLabel).foregroundStyle(.white.opacity(0.6))
                 }
             }
@@ -822,7 +830,7 @@ private struct EvidenceFileViewer: View {
             PlatformHaptics.tap()
             Task {
                 if await !console.pressEvidenceFilePin(taskID: target.taskID, file: shown) {
-                    pinFailed = pinned ? EvidenceFiles.unpinFailed : EvidenceFiles.pinFailed
+                    pinFailed = pinned ? EvidenceFiles.Words(l10n).unpinFailed : EvidenceFiles.Words(l10n).pinFailed
                 }
             }
         } label: {
@@ -839,15 +847,15 @@ private struct EvidenceFileViewer: View {
         }
         .buttonStyle(.plain)
         .disabled(pinning)
-        .accessibilityLabel(pinned ? EvidenceFiles.unpin : EvidenceFiles.pin)
-        .help(pinned ? EvidenceFiles.unpin : EvidenceFiles.pin)
+        .accessibilityLabel(pinned ? EvidenceFiles.Words(l10n).unpin : EvidenceFiles.Words(l10n).pin)
+        .help(pinned ? EvidenceFiles.Words(l10n).unpin : EvidenceFiles.Words(l10n).pin)
     }
 
     @ViewBuilder private var keep: some View {
         #if os(iOS)
-        keepButton("Share…", symbol: "square.and.arrow.up")
+        keepButton(l10n.t(OrbitL10n.Sessions.listShareEllipsis), symbol: "square.and.arrow.up")
         #else
-        keepButton(EvidenceFiles.download, symbol: "square.and.arrow.down")
+        keepButton(EvidenceFiles.Words(l10n).download, symbol: "square.and.arrow.down")
         let shown = file
         let store = self.store
         SwiftUI.ShareLink(item: EvidenceSharedFile(name: EvidenceFiles.saveName(shown),
@@ -856,7 +864,7 @@ private struct EvidenceFileViewer: View {
             Image(systemName: "square.and.arrow.up").font(.orbitControlGlyph).foregroundStyle(.white)
         }
         .buttonStyle(.plain)
-        .help("Share…")
+        .help(l10n.t(OrbitL10n.Sessions.listShareEllipsis))
         #endif
     }
 

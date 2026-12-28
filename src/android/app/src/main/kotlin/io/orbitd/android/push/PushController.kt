@@ -1,5 +1,6 @@
 package io.orbitd.android.push
 
+import io.orbitd.android.core.i18n.generated.Notifications
 import android.app.Activity
 import android.app.Application
 import android.os.Build
@@ -38,7 +39,7 @@ class PushController(
     private val storage = PushStorage(File(app.noBackupFilesDir, "push"))
     val registration = PushRegistration(session, storage, app.packageName, {
         notifications.clear()
-    })
+    }, locale = { io.orbitd.android.i18n.OrbitL10nStore.of(app).language.value })
     val configured: Boolean get() = tokenSource.available
     val signedIn = session.state.map { it is AuthState.SignedIn }.distinctUntilChanged()
 
@@ -162,7 +163,7 @@ class PushController(
 
     /** An owner request put off with Later is due: its notification comes back, as an alert, while the request still waits on the owner
      * and its binding is this device's. */
-    suspend fun repost(data: Map<String, String>) {
+    suspend fun repost(data: Map<String, String>, l10n: io.orbitd.android.core.i18n.OrbitL10n = io.orbitd.android.i18n.OrbitL10nStore.of(app).l10n) {
         if (!configured) return
         session.restore()
         registration.onAuthStateChanged()
@@ -170,8 +171,13 @@ class PushController(
             val message = PushMessage.parse(data)?.takeIf { it.payload.isOwnerRequest } ?: return
             if (!registration.accepts(message.registrationKey)) return
             val handle = (session.state.value as? AuthState.SignedIn)?.handle ?: return
-            if (PushAuthority(session, handle).check(message) == PushCheck.ACTIVE && registration.accepts(message.registrationKey))
-                notifications.show(message, data)
+            if (PushAuthority(session, handle).check(message) == PushCheck.ACTIVE && registration.accepts(message.registrationKey)) {
+                val payload = message.payload.copy(
+                    title = l10n.t(Notifications.reminderTitle, mapOf("title" to (message.payload.body ?: ""))),
+                    body = l10n.t(Notifications.reminded),
+                )
+                notifications.show(message.copy(payload = payload), data)
+            }
         }
     }
 

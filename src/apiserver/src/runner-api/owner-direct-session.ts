@@ -9,7 +9,7 @@ const MAX_ANCESTRY_DEPTH = 12;
  * Verify that `sessionId` (and every session in its ancestry: `rootSessionId`, `parentSessionId` chain,
  * and `ConversationTurn.senderSessionId` senders) belongs exclusively to direct owner interaction — never
  * a non-owner Feishu user, a Feishu group topic (even after its route is deleted, or started by the owner,
- * since `feishu_outbox` replies back into the group), or an invited `ORBIT_GUEST` session (docs/design/feishu-agent-setup.md §4.3).
+ * since `feishu_outbox` replies back into the group), a DingTalk group's session likewise, or an invited `ORBIT_GUEST` session (docs/design/feishu-agent-setup.md §4.3).
  */
 export async function assertOwnerDirectSession(
   prisma: PrismaService,
@@ -19,7 +19,7 @@ export async function assertOwnerDirectSession(
   const ancestry = await collectSessionAncestry(prisma, ownerId, sessionId);
   if (ancestry.length === 0) return;
 
-  const [externalTurn, activeGuest, threads] = await Promise.all([
+  const [externalTurn, activeGuest, threads, dingtalkGroup] = await Promise.all([
     prisma.conversationTurn.findFirst({
       where: { sessionId: { in: ancestry }, externalSenderSource: { not: null } },
       select: { id: true },
@@ -32,9 +32,13 @@ export async function assertOwnerDirectSession(
       where: { ownerId, sessionId: { in: ancestry } },
       select: { appId: true, chatId: true, rootMessageId: true, sessionId: true, openAccessOpenId: true },
     }),
+    prisma.dingTalkThread.findFirst({
+      where: { app: { ownerId }, sessionId: { in: ancestry }, isGroup: true },
+      select: { sessionId: true },
+    }),
   ]);
 
-  if (externalTurn || activeGuest) {
+  if (externalTurn || activeGuest || dingtalkGroup) {
     throw ownerSessionRequired();
   }
 

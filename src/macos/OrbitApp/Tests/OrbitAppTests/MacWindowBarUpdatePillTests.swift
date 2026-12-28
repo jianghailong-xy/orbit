@@ -5,11 +5,12 @@ import XCTest
 import OrbitKit
 @testable import OrbitApp
 
-/// The real `MainView` in a titled window, its update state driven through none → downloading → ready the way
-/// Sparkle's delegate callbacks drive it (`UpdaterModel`'s `ChannelDelegate`): no pill, then "Downloading update",
-/// then "Restart to update", which a click on the bar hands to Sparkle's install-and-relaunch block. The pill sits on
-/// the grey bar, centred on y = 30, left of the right-hand panel toggle. Light and dark PNGs of the downloading and
-/// ready bars land in `$ORBIT_SHOTS_DIR` (default `src/macos/build/evidence/update-pill/`, gitignored).
+/// The real `MainView` in a titled window, its update state driven through none → available → downloading → ready the
+/// way Sparkle's delegate callbacks drive it (`UpdaterModel`'s `ChannelDelegate`): no pill, then "Update Available",
+/// whose click opens Sparkle's window, then "Downloading update", then "Restart to Update", whose click runs Sparkle's
+/// install-and-relaunch block. The pill sits on the grey bar, centred on y = 30, left of the right-hand panel toggle.
+/// Light and dark PNGs of the three bars land in `$ORBIT_SHOTS_DIR` (default `src/macos/build/evidence/update-pill/`,
+/// gitignored).
 @MainActor
 final class MacWindowBarUpdatePillTests: XCTestCase {
     private var outDir: URL {
@@ -73,30 +74,44 @@ final class MacWindowBarUpdatePillTests: XCTestCase {
         XCTAssertEqual(status.phase, .none)
         XCTAssertNil(status.phase.title)
 
+        var shown = 0
+        status.showUpdate = { shown += 1 }
+        status.pillClicked()
+        XCTAssertEqual(shown, 0, "no update, nothing to show")
+        status.updateFound()
+        XCTAssertEqual(status.phase, .available)
+        XCTAssertEqual(status.phase.title, "Update Available")
+        status.pillClicked()
+        XCTAssertEqual(shown, 1, "the available action opens Sparkle's window")
+        status.updateStopped()
+        XCTAssertEqual(status.phase, .none, "a skipped or postponed version leaves no pill")
+
+        status.updateFound()
         status.downloadStarted()
         XCTAssertEqual(status.phase, .downloading)
         XCTAssertEqual(status.phase.title, "Downloading update")
-        status.downloadStopped()
+        status.updateStopped()
         XCTAssertEqual(status.phase, .none, "a failed or cancelled download leaves no pill")
 
         var installs = 0
         status.downloadStarted()
         status.readyToInstall { installs += 1 }
         XCTAssertEqual(status.phase, .ready)
-        XCTAssertEqual(status.phase.title, "Restart to update")
-        status.downloadStopped()
+        XCTAssertEqual(status.phase.title, "Restart to Update")
+        status.updateFound()
+        status.updateStopped()
         XCTAssertEqual(status.phase, .ready, "the update cycle ending keeps a ready update")
         status.downloadStarted()
         XCTAssertEqual(status.phase, .ready)
-        status.installAndRelaunch()
+        status.pillClicked()
         XCTAssertEqual(installs, 1, "the ready action runs Sparkle's install-and-relaunch block")
         status.installing()
         XCTAssertEqual(status.phase, .none)
-        status.installAndRelaunch()
+        status.pillClicked()
         XCTAssertEqual(installs, 1, "nothing to install once Sparkle is installing")
     }
 
-    func testUpdatePillOnTheWindowBarThroughNoneDownloadingAndReady() async throws {
+    func testUpdatePillOnTheWindowBarThroughEveryPhase() async throws {
         for dark in [false, true] {
             try await drive(dark: dark)
         }
@@ -121,6 +136,8 @@ final class MacWindowBarUpdatePillTests: XCTestCase {
 
         let status = AppUpdateStatus()
         var installs = 0
+        var shown = 0
+        status.showUpdate = { shown += 1 }
         let controller = NSHostingController(rootView: MainView().environment(app).environment(status)
             .frame(minWidth: 820, minHeight: 520))
         controller.sceneBridgingOptions = [.toolbars, .title]
@@ -147,15 +164,17 @@ final class MacWindowBarUpdatePillTests: XCTestCase {
         let toggle = try XCTUnwrap(frame(of: toggleID, in: window), "\(mode): the right-panel toggle is on the bar")
         report.append("\(mode) none: pill=nil toggle=\(toggle)")
 
-        for (phase, copy) in [(AppUpdateStatus.Phase.downloading, "Downloading update"),
-                              (.ready, "Restart to update")] {
+        for (phase, copy) in [(AppUpdateStatus.Phase.available, "Update Available"),
+                              (.downloading, "Downloading update"),
+                              (.ready, "Restart to Update")] {
             switch phase {
+            case .available: status.updateFound()
             case .downloading: status.downloadStarted()
             default: status.readyToInstall { installs += 1 }
             }
             try await pump(0.9)
             window.contentView?.layoutSubtreeIfNeeded()
-            let name = "\(phase == .ready ? "ready" : "downloading")-\(mode)"
+            let name = "\(phase)-\(mode)"
             XCTAssertEqual(status.phase, phase)
             XCTAssertEqual(status.phase.title, copy, "\(name): the pill's copy")
 
@@ -180,7 +199,11 @@ final class MacWindowBarUpdatePillTests: XCTestCase {
             try XCTUnwrap(rep.representation(using: .png, properties: [:]))
                 .write(to: outDir.appendingPathComponent("\(name).png"))
 
-            if phase == .downloading {
+            if phase == .available {
+                click(at: centre, in: window)
+                try await pump(0.5)
+                XCTAssertEqual(shown, 1, "\(name): a click on the available pill opens Sparkle's window")
+            } else if phase == .downloading {
                 click(at: centre, in: window)
                 try await pump(0.3)
                 XCTAssertEqual(installs, 0, "\(name): the downloading pill installs nothing")

@@ -27,6 +27,7 @@ import {
   type FeishuSetupStartResponse,
 } from '@orbit/shared';
 import { generateToken, generateUserCode, sha256 } from '../common/crypto.util';
+import { windowThrottle } from '../common/window-throttle';
 import { ControlPlaneLeader } from '../realtime/control-plane-leader';
 import { PrismaService } from '../prisma/prisma.service';
 import { FeishuAppService } from './feishu-app.service';
@@ -81,6 +82,7 @@ export class FeishuSetupSessionsService implements OnApplicationBootstrap, OnMod
   private readonly startBuckets = new Map<string, number[]>();
   private readonly lookupBuckets = new Map<string, number[]>();
   private readonly pollBuckets = new Map<string, number[]>();
+  private readonly throttle = windowThrottle;
   private purgeTimer?: ReturnType<typeof setInterval>;
 
   constructor(
@@ -345,24 +347,6 @@ export class FeishuSetupSessionsService implements OnApplicationBootstrap, OnMod
       }
     }
     throw new ConflictException('Could not allocate a unique setup code; try again.');
-  }
-
-  private throttle(buckets: Map<string, number[]>, key: string, windowMs: number, max: number, message: string): void {
-    const now = Date.now();
-    const cutoff = now - windowMs;
-    const recent = (buckets.get(key) ?? []).filter((t) => t > cutoff);
-    if (recent.length >= max) {
-      buckets.set(key, recent);
-      throw new HttpException(message, HttpStatus.TOO_MANY_REQUESTS);
-    }
-    recent.push(now);
-    buckets.set(key, recent);
-    // Keep in-memory maps bounded.
-    if (buckets.size > 5000) {
-      for (const [k, times] of buckets) {
-        if (times.every((t) => t <= cutoff)) buckets.delete(k);
-      }
-    }
   }
 }
 

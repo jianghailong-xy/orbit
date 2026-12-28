@@ -3,6 +3,7 @@ package io.orbitd.android.management
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -213,6 +214,34 @@ class MachinesAndModelsPageTest {
         compose.runOnIdle { assertEquals(listOf(OrbitRoute(Destination.SETTINGS, "providers"), OrbitRoute(Destination.RUNNER, fixture.RUNNER)), opened) }
         assertEquals(SETTINGS_PROVIDERS, settingsTitle("providers"))
         assertEquals(MachinesAndModels.MACHINES, settingsTitle("machines"))
+    }
+
+    /** Orbit Cloud is part of the account and the server refuses to remove it: its row has no menu, an added machine's keeps its own. */
+    @Test fun theManagedRowOffersNoRemove() {
+        fixture.capabilities = ManagementFixture.MANAGED_ON
+        fixture.managedStatus = ManagementFixture.managed("READY", runnerId = ManagementFixture.CLOUD_RUNNER, usable = true)
+        fixture.secondRunner = true
+        fixture.runnerOrder = listOf(ManagementFixture.CLOUD_RUNNER, ManagementFixture.RUNNER)
+        val api = api()
+        compose.setContent { MachinesAndModelsPage(api, revision, { opened += it }, part = MachinesAndModelsPart.MACHINES) }
+        await("Orbit Cloud")
+        compose.onAllNodesWithContentDescription("More for Old alias").assertCountEquals(1)
+        compose.onAllNodesWithContentDescription("More for Orbit Cloud").assertCountEquals(0)
+    }
+
+    /** Nor does its page offer Rotate Token or Remove, both refused for it; another machine's page keeps both. */
+    @Test fun theManagedRunnersPageOffersNeitherRotateNorRemove() {
+        fixture.secondRunner = true
+        fixture.runnerOrder = listOf(ManagementFixture.CLOUD_RUNNER, ManagementFixture.RUNNER)
+        val api = api()
+        var id by mutableStateOf(ManagementFixture.RUNNER)
+        compose.setContent { key(id) { RunnerScreen(api, id, null, revision, {}, {}, {}) } }
+        await(RunnerCopy.ABOUT_LAST_CHECK_IN)
+        listOf(RunnerCopy.ROTATE_TOKEN, RunnerCopy.REMOVE).forEach { compose.onAllNodesWithText(it).assertCountEquals(1) }
+        id = ManagementFixture.CLOUD_RUNNER
+        await("Orbit Cloud")
+        await(RunnerCopy.ABOUT_LAST_CHECK_IN)
+        listOf(RunnerCopy.ROTATE_TOKEN, RunnerCopy.REMOVE).forEach { compose.onAllNodesWithText(it).assertCountEquals(0) }
     }
 
     /** Add machine opens the Add Runner dialog the Machines & models page's button opens. */

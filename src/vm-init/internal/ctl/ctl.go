@@ -7,11 +7,13 @@ package ctl
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"sync"
 	"sync/atomic"
+	"syscall"
 
 	"orbit/vm-init/internal/wire"
 )
@@ -233,7 +235,11 @@ func (cl Client) session(c net.Conn, in io.Reader, fw *frameWriter, say func(str
 	started := make(chan struct{})
 	go func() {
 		<-started // nothing goes to the command before it exists
-		if msg := relayRecords(c, in); msg != "" {
+		msg, ended := relayRecords(c, in)
+		if ended {
+			return // the client is still there, and the exit record may be too: the reader below goes on to it
+		}
+		if msg != "" {
 			refused.Store(true)
 			_ = fw.control(wire.Control{Error: msg})
 		}
@@ -243,7 +249,7 @@ func (cl Client) session(c net.Conn, in io.Reader, fw *frameWriter, say func(str
 	buf := make([]byte, MaxPacket+1)
 	isStarted := false
 	for {
-		p, err := ReadPacket(c, buf)
+		p, err := readAnswer(c, buf)
 		if err != nil {
 			switch {
 			case refused.Load():
@@ -276,35 +282,45 @@ func (cl Client) session(c net.Conn, in io.Reader, fw *frameWriter, say func(str
 	}
 }
 
-// relayRecords passes the client's stdin records and resizes to PID 1 until the client's stream ends. A second run
-// request is refused, with its message returned.
-func relayRecords(c net.Conn, in io.Reader) string {
+// readAnswer reads the server's next packet. A server that closed with stdin of ours unread gives ECONNRESET once,
+// and on a SEQPACKET socket before the packets it had sent, the exit record among them: those come from the next read.
+func readAnswer(c net.Conn, buf []byte) ([]byte, error) {
+	p, err := ReadPacket(c, buf)
+	if errors.Is(err, syscall.ECONNRESET) {
+		return ReadPacket(c, buf)
+	}
+	return p, err
+}
+
+// relayRecords passes the client's stdin records and resizes to PID 1 until the client's stream ends, or until PID 1
+// takes no more because the call has ended. A second run request is refused, with its message returned.
+func relayRecords(c net.Conn, in io.Reader) (msg string, ended bool) {
 	for {
 		kind, p, err := wire.ReadRecord(in, wire.MaxClientFrame)
 		if err != nil {
-			return ""
+			return "", false
 		}
 		switch kind {
 		case wire.KindStdin:
 			if len(p) == 0 {
 				if WritePacket(c, wire.KindStdin, nil) != nil {
-					return ""
+					return "", true
 				}
 			}
 			for len(p) > 0 {
 				n := min(len(p), stdinChunk)
 				if WritePacket(c, wire.KindStdin, p[:n]) != nil {
-					return ""
+					return "", true
 				}
 				p = p[n:]
 			}
 		case wire.KindControl:
 			var keys map[string]json.RawMessage
 			if json.Unmarshal(p, &keys) == nil && keys["argv"] != nil {
-				return "A run takes one request record."
+				return "A run takes one request record.", false
 			}
 			if len(p) <= wire.MaxControlPayload && WritePacket(c, wire.KindControl, p) != nil {
-				return ""
+				return "", true
 			}
 		}
 	}
@@ -352,7 +368,7 @@ func (cl Client) answer(c net.Conn, op string, out, errw io.Writer, say func(str
 	buf := make([]byte, MaxPacket+1)
 	var wrote int64
 	for {
-		p, err := ReadPacket(c, buf)
+		p, err := readAnswer(c, buf)
 		if err != nil {
 			say("no answer from " + cl.Server)
 			return ExitLost

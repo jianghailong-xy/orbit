@@ -40,6 +40,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.core.auth.SessionHandle
@@ -77,12 +82,12 @@ internal class NeedsYouNotices(
     private var seen: Set<String>? = null
 
     /** A look at the Open rows, [focused] the conversation on screen. */
-    fun look(open: List<JsonObject>, focused: String?) {
+    fun look(open: List<JsonObject>, focused: String?, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)) {
         val waiting = open.filter(NeedsYouLogic::needsYou)
         val keys = waiting.map(NeedsYouLogic::waitKey).toSet()
         val before = seen
         seen = keys
-        val fresh = if (before != null) NeedsYouLogic.newlyWaiting(waiting, before, focused, announced.toSet()) else emptyList()
+        val fresh = if (before != null) NeedsYouLogic.newlyWaiting(waiting, before, focused, announced.toSet(), l10n) else emptyList()
         fresh.forEach { notice ->
             if (toasts.size < NeedsYouLogic.toastLimit) toasts += notice else more++
         }
@@ -111,6 +116,7 @@ internal class NeedsYouNotices(
  */
 @Composable
 internal fun NeedsYouToasts(app: OrbitApplication, handle: SessionHandle, open: (OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val notices = remember(handle) {
         val preferences = app.getSharedPreferences(NeedsYouLogic.announcedPreferences, Context.MODE_PRIVATE)
         NeedsYouNotices(preferences.getString(NeedsYouLogic.announcedKey, null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()) {
@@ -129,7 +135,7 @@ internal fun NeedsYouToasts(app: OrbitApplication, handle: SessionHandle, open: 
     val trashing by app.trashing.ids.collectAsState()
     LaunchedEffect(notices, look, trashing) {
         val (rows, focused) = look ?: return@LaunchedEffect
-        notices.look(TrashingSessions.without(rows, trashing) { it.text("id") }, focused)
+        notices.look(TrashingSessions.without(rows, trashing) { it.text("id") }, focused, l10n)
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, notices) {
@@ -182,6 +188,7 @@ private fun openNeedsYou(target: JsonObject, item: OwnerItem?, requests: OwnerRe
  * ordinary toast weighs (the owner, 2026-12-03, docs/mocks/needs-you-capsule/14-softer, B). */
 @Composable
 internal fun NeedsYouToastCard(notice: NeedsYouToast, dismiss: () -> Unit, press: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val haptics = LocalHapticFeedback.current
     val amber = LocalOrbitColors.current.needsYou
     val colors = MaterialTheme.colorScheme
@@ -196,12 +203,12 @@ internal fun NeedsYouToastCard(notice: NeedsYouToast, dismiss: () -> Unit, press
         }
         .surface(CardShape, colors.surface, colors.onSurface)
         .clickable(onClickLabel = when {
-            notice.ownerItem == null -> NeedsYouLogic.sessionHint
-            else -> NeedsYouLogic.itemHint
+            notice.ownerItem == null -> l10n.t(Sessions.ownerRequestOpensWaitingSession)
+            else -> l10n.t(Sessions.ownerRequestOpensWaitingCard)
         }, role = Role.Button) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); press()
         }
-        .semantics { customActions = listOf(CustomAccessibilityAction(NeedsYouLogic.dismissLabel) { dismiss(); true }) }
+        .semantics { customActions = listOf(CustomAccessibilityAction(l10n.t(Common.dismiss)) { dismiss(); true }) }
         .padding(horizontal = 14.dp, vertical = 12.dp).testTag("needs-you-toast"),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(38.dp).background(amber.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
@@ -220,7 +227,7 @@ internal fun NeedsYouToastCard(notice: NeedsYouToast, dismiss: () -> Unit, press
 @Composable
 private fun NeedsYouToastMore(count: Int) {
     val colors = MaterialTheme.colorScheme
-    Text("and $count more", Modifier.surface(RoundedCornerShape(percent = 50), colors.surface, colors.onSurface)
+    Text(LocalOrbitL10n.current.t(Sessions.ownerRequestAndMore, mapOf("count" to count)), Modifier.surface(RoundedCornerShape(percent = 50), colors.surface, colors.onSurface)
         .padding(horizontal = 12.dp, vertical = 5.dp).testTag("needs-you-toast-more"),
         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant)
 }

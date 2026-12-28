@@ -285,7 +285,7 @@ base backups and archived WAL to `./data/pg-archive`.
   protects them. See [Attachment files](postgres-backup-restore.md#attachment-files).
 - The sidecar reads the target before mirroring, and refuses one holding another cluster's archive, with the reason in
   its log, rather than replace it: [The off-host mirror](postgres-backup-restore.md#the-off-host-mirror).
-- Files agents keep with `file_upload` expire, which is what stops `./data/files` growing without end:
+- Files do not expire, so `./data/files` grows with use until sessions or files are deleted:
   [File retention and quota](#file-retention-and-quota).
 - Uploads pass through `./data/files/tmp`, with either store. A process killed during one leaves its file there. Each
   apiserver start removes regular files there that have not been written for a day, so that file stays on disk until the
@@ -301,27 +301,21 @@ base backups and archived WAL to `./data/pg-archive`.
 
 ### File retention and quota
 
-Orbit deletes the bytes of files agents upload with `file_upload`, on these dates. Reply images, your own uploads and task
-attachments are not touched: they stay as long as their session or task.
+Files do not expire. What agents upload with `file_upload` stays, like reply images, your own uploads and task attachments,
+until its session is deleted for good or someone deletes the file under Settings → Storage. So `./data/files`, or the bucket,
+grows with use: watch its disk.
 
-| A file agents uploaded | Expires |
-| --- | --- |
-| No evidence cites it | 14 days after the upload |
-| Cited by evidence still waiting for a decision | Does not expire |
-| Cited by a version that was sent back or replaced | 30 days after that |
-| Cited by a confirmed version | When the task is deleted, or 14 days after the upload if that is later |
-| Pinned (`file_pin`, `PUT /api/attachments/:id/pin`) | Does not expire |
+Deleting a file in Settings writes a tombstone and keeps its name, size, sha256 and test summary, so evidence stays complete
+and its cards show a placeholder. A file evidence holds cannot be deleted there until that evidence is sent back or replaced.
+The bytes go a grace period later, once no row holds them: max(7 days, `ORBIT_BASE_BACKUP_INTERVAL` ×
+(`ORBIT_BASE_BACKUP_KEEP` + 1)). The apiserver reads those two values for this, so set them where the sidecar reads them, in
+`.env`, and recreate both services when they change. The sweep that deletes them runs on one apiserver about once an hour, and
+says what it did in the apiserver's log.
 
-Where several apply, the latest wins. Expiring writes a tombstone and keeps the file's name, size, sha256 and test summary, so
-evidence stays complete and its cards show an expired placeholder. The bytes go a grace period later, once no row holds them:
-max(7 days, `ORBIT_BASE_BACKUP_INTERVAL` × (`ORBIT_BASE_BACKUP_KEEP` + 1)). The apiserver reads those two values for this, so
-set them where the sidecar reads them, in `.env`, and recreate both services when they change. Pinning a file in its grace
-period brings it back. The sweep runs on one apiserver about once an hour, and says what it did in the apiserver's log.
-
-A session in Trash stays there past its 30 days while one of its files is pinned, or is cited by evidence and has not expired,
-even with a date ahead of it. Everything else in the session stays with it, including its transcript. Its other files still
-expire on their own dates, and a pin still holds the file after its task is deleted. Once nothing holds it, the hourly purge
-takes the session and its rows, an expired file's included, though that file's bytes still have their grace period.
+A session in Trash stays there past its 30 days while one of its files is pinned (`file_pin`,
+`PUT /api/attachments/:id/pin`) or held by evidence: a version still waiting for a decision, a confirmed one, or one sent back
+or replaced less than 30 days ago. Everything else in the session stays with it, including its transcript. Once nothing holds
+it, the hourly purge takes the session and its rows, and the bytes follow after their grace period.
 
 Deleting a session from Trash by hand takes its files with it, pinned or cited. Whichever way a row goes, evidence that cited it
 keeps only the sha256 it recorded, and its card shows an expired placeholder: the name and test summary went with the row.
@@ -375,7 +369,7 @@ docker compose up -d --wait prometheus node-exporter postgres-exporter nginx-exp
 | `nats-exporter` | The runner link's NATS, read from its monitoring port. Without the [runner link](#runner-link) it runs with nothing to read, and Prometheus does not scrape it. | 64 MB |
 | `grafana` | The dashboards, on `127.0.0.1` only ([below](#grafana)). | 384 MB |
 | `pg-monitor-role` | Runs once each time the profile comes up and exits: it makes `orbit_monitor` and sets its password. | 64 MB |
-| `loki` | Keeps the log lines Alloy sends, in the `loki-data` volume ([Logs](#logs)). | 512 MB |
+| `loki` | Keeps the log lines Alloy sends, in the `loki-data` volume ([Logs](#logs)). | 1 GB |
 | `alloy` | Reads this project's container logs from `/var/lib/docker/containers`, mounted read-only, and sends them to Loki. | 256 MB |
 
 **What it costs.** Measured on a test stack (postgres and one apiserver idle, no runners, no traffic) with the whole profile
@@ -389,7 +383,7 @@ up for about 15 minutes. Memory is `docker stats` in MiB; disk is `du -sb` of th
 | `nginx-exporter` | 12.7 | 64 | None |
 | `nats-exporter` | 15.6 | 64 | None |
 | `grafana` | 24.9 | 384 | 50 MiB, fixed (`grafana-data`) |
-| `loki` | 20.9 | 512 | Follows the logs: about 7 MiB a day in, so about 48 MiB for 7 days if Loki compressed nothing, and about 5 MiB at the 10x gzip measured on these logs (estimate; see below). Under 1 MiB on an idle stack |
+| `loki` | 20.9 | 1024 | Follows the logs: about 7 MiB a day in, so about 48 MiB for 7 days if Loki compressed nothing, and about 5 MiB at the 10x gzip measured on these logs (estimate; see below). Under 1 MiB on an idle stack |
 | `alloy` | 21.6 | 256 | Under 1 MiB (`alloy-data`) |
 | `pg-monitor-role` | 0 (exited after it runs) | 64 | None |
 | **Total** | **149.0** | | |
@@ -877,7 +871,7 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Database proxy backend down | HAProxy's `postgres` backend has no healthy server. | 2 min |
 | Gateway, NATS or database proxy metrics unreachable | The `nginx`, `nats` or `db-proxy` target does not answer, or nginx-exporter cannot read the gateway. | 5 min |
 | Internal gateway certificate expires within 14 days | The certificate of the web gateway's [internal TLS listener](../gateway/internal-listener/README.md) ends within 14 days, so its renewal has failed for two weeks. Quiet where the deployment has no such listener. | 1 h |
-| High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes and provider key checks, which can hold for minutes on request, are left out. | 10 min |
+| High p95 latency | The p95 of the last 5 minutes is over 2.5 s. The merge routes, the provider key checks and the runners' Drive change feed, which hold a request open on purpose, are left out. | 10 min |
 | Work queued with no runner online | Sessions are queued, no runner is `online`, and the gauges could be read. | 10 min |
 | Disk over 85% | A filesystem on any monitored machine (tmpfs, overlay and the like left out) is over 85% full and has less than 50 GiB free, so a very large disk with room to spare does not alert. Each machine and mount point alerts on its own. | 5 min |
 | Base backup older than its interval | The newest base backup is older than `ORBIT_BASE_BACKUP_INTERVAL` plus an hour. | 10 min |
@@ -905,11 +899,9 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Pod stuck Pending | A Pod has not left `Pending`: it cannot be scheduled, pull its image or attach its volume. | 10 min |
 | Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
 | Volume claim over 85% | A mounted PersistentVolumeClaim is over 85% full and has less than 10 GiB free. | 5 min |
-| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. | 15 min |
+| ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. The volume claims of `sandbox-budget` are left out: when they run out, Orbit deletes the oldest stopped sandboxes to make room. | 15 min |
 | Sandbox storage quota over 80% | The volumes of Orbit Cloud sandboxes request more than 80% of `requests.storage` in the ResourceQuota `sandbox-budget` (namespace `orbit-cloud-sandboxes`). At 100% every new sandbox queues for room. The volumes are thin Ceph RBD images, so a quota can promise more than Ceph holds: read it beside "Ceph pool over 80%" before raising it. | 15 min |
 | Sandbox storage quota over 95% | The same, over 95%. Critical. | 5 min |
-| Sandbox volume claim quota over 80% | More than 80% of `persistentvolumeclaims` in `sandbox-budget` is used. | 15 min |
-| Sandbox volume claim quota over 95% | The same, over 95%. Critical. | 5 min |
 | Sandboxes queued for room over 10 minutes | `orbit_sandbox_queue_oldest_wait_seconds` is over 600: a sandbox create or wake has waited for room for more than 10 minutes. The capacity dashboard's queue panels say how many wait and why. Critical. | 1 min |
 | Kubernetes node not ready or under pressure | A node is not `Ready`, or reports `MemoryPressure` or `DiskPressure`. | 5 min |
 | Kubernetes metrics unreachable | A configured kube-state-metrics or kubelet target does not answer. | 5 min |
@@ -928,7 +920,7 @@ The standby, Ceph, registry and capacity rules treat no data as OK, so a deploym
 standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
 rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; the sandbox quota rules read the
 ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota they stay quiet. The sandbox
-storage and volume claim rules overlap "ResourceQuota over 90%", which covers every quota; they add the early warning
+storage rules overlap "ResourceQuota over 90%", which covers every quota but the sandboxes' volume claims; they add the early warning
 and the page.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
@@ -2069,6 +2061,8 @@ window, one turn's tool approvals ring the owner's phone once, and an agent's `n
 - **The wiki's sweeps**: one, every minute, expires the pending wiki operations whose time is up, and one deletes the
   wikis in Trash that are due.
 - **The Feishu purges**: of the inbox's and the outbox's rows settled 7 days ago, and of the expired setup sessions.
+- **DingTalk's connections**: every connected DingTalk app's one Stream connection, and the purge of the inbox's and the outbox's rows
+  settled 7 days ago. The next leader opens the connections again when this one stops.
 
 - **Which one.** The one that holds a PostgreSQL advisory lock, on a connection of its own. Its log says
   `now runs the reaper, the task sweep and the auto-retry sweep`, and it runs every job above. The others ask for the

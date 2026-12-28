@@ -3,13 +3,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { LANDING_POLICY_CHANGE_STALE } from '@orbit/shared';
 import { api } from '../api';
 import {
-  LANDING_POLICY_CHANGE_COPY as COPY,
-  LANDING_POLICY_SETTINGS_COPY,
+  LANDING_POLICY_CHANGE_COPY,
+  landingPolicyChangeCopy,
   landingPolicyChangePayloadOf,
   landingPolicyReasonFolds,
+  landingPolicySettingsCopy,
   landingPolicyTextFolds,
 } from '../lib/landingPolicy';
 import { landingPolicyDiff } from '../lib/landingPolicyDiff';
+import { useLocale } from '../lib/locale';
 import type { OwnerRequest } from '../lib/ownerRequests';
 import { CardActionButton, CardActions } from './CardAction';
 import { ENTER_HINT, useDecisionCardKeys } from './CardHotkey';
@@ -31,6 +33,9 @@ export function LandingPolicyChangeCard({
   request: OwnerRequest;
   onChat?: (request: OwnerRequest) => void;
 }): JSX.Element {
+  const { t } = useLocale();
+  const copy = landingPolicyChangeCopy(t);
+  const settings = landingPolicySettingsCopy(t);
   const qc = useQueryClient();
   const anchor = useRef<HTMLDivElement>(null);
   const payload = landingPolicyChangePayloadOf(request.payload);
@@ -78,15 +83,16 @@ export function LandingPolicyChangeCard({
         id={`owner-request-${request.id}`}
         data-kind="LANDING_POLICY_CHANGE"
       >
-        <span>{COPY.STALE}</span>
+        <span>{copy.STALE}</span>
         <span className="settings-change-sep" aria-hidden="true">·</span>
         <button
           type="button"
           className="owner-request-link"
           disabled={decline.isPending}
-          onClick={() => decline.mutate(COPY.STALE)}
+          // The recorded reason stays English: the coordinator reads it.
+          onClick={() => decline.mutate(LANDING_POLICY_CHANGE_COPY.STALE)}
         >
-          {COPY.DECLINE}
+          {copy.DECLINE}
         </button>
       </div>
     );
@@ -109,38 +115,38 @@ export function LandingPolicyChangeCard({
             <PolicyTextChange previous={payload.previousPolicyText} proposed={payload.proposedPolicyText} />
             {payload.proposedAuthority ? (
               <div className="settings-change-row">
-                <span className="settings-change-title">{COPY.PROPOSED_AUTHORITY}</span>
+                <span className="settings-change-title">{copy.PROPOSED_AUTHORITY}</span>
                 <strong className="settings-change-to">
                   {payload.proposedAuthority === 'AUTOMATIC'
-                    ? LANDING_POLICY_SETTINGS_COPY.AUTHORITY_AUTOMATIC
-                    : LANDING_POLICY_SETTINGS_COPY.AUTHORITY_ASK_OWNER}
+                    ? settings.AUTHORITY_AUTOMATIC
+                    : settings.AUTHORITY_ASK_OWNER}
                 </strong>
               </div>
             ) : null}
             {payload.proposedHardGuardrails ? (
               <div className="settings-change-row">
-                <span className="settings-change-title">{COPY.PROPOSED_GUARDRAILS}</span>
+                <span className="settings-change-title">{copy.PROPOSED_GUARDRAILS}</span>
                 <strong className="settings-change-to">
                   {payload.proposedHardGuardrails.length === 0
-                    ? LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS_NONE
-                    : LANDING_POLICY_SETTINGS_COPY.HARD_GUARDRAILS_COUNT(payload.proposedHardGuardrails.length)}
+                    ? settings.HARD_GUARDRAILS_NONE
+                    : settings.HARD_GUARDRAILS_COUNT(payload.proposedHardGuardrails.length)}
                 </strong>
               </div>
             ) : null}
           </div>
         ) : null}
         {whyText ? <PolicyReason text={whyText} /> : null}
-        <p className="settings-change-foot">{COPY.FOOT}</p>
+        <p className="settings-change-foot">{copy.FOOT}</p>
       </div>
-      {failure ? <Alert type="error" title="That was not recorded" description={failure.message} /> : null}
+      {failure ? <Alert type="error" title={t('projects.landingChangeNotRecorded')} description={failure.message} /> : null}
       {declining ? (
         <div className="settings-change-decline">
           <Textarea
             value={reason}
             maxLength={2000}
             autoSize={{ minRows: 2, maxRows: 6 }}
-            placeholder={COPY.DECLINE_PLACEHOLDER}
-            aria-label="Reason for declining"
+            placeholder={copy.DECLINE_PLACEHOLDER}
+            aria-label={t('projects.landingChangeReasonLabel')}
             onChange={(event) => setReason(event.target.value)}
           />
           <CardActions className="approval-actions">
@@ -149,24 +155,24 @@ export function LandingPolicyChangeCard({
               disabled={!reason.trim() || decline.isPending}
               onClick={() => decline.mutate(reason.trim())}
             >
-              {COPY.DECLINE}
+              {copy.DECLINE}
             </CardActionButton>
-            <CardActionButton onClick={() => setDeclining(false)}>{COPY.KEEP}</CardActionButton>
+            <CardActionButton onClick={() => setDeclining(false)}>{copy.KEEP}</CardActionButton>
           </CardActions>
         </div>
       ) : (
         <CardActions className="approval-actions">
           <CardActionButton tone="primary" disabled={!answerable} onClick={() => apply.mutate()}>
-            {COPY.PRIMARY}
+            {copy.PRIMARY}
             {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
           </CardActionButton>
           {onChat ? (
             <CardActionButton disabled={!answerable} onClick={() => onChat(request)}>
-              {COPY.CHAT}
+              {copy.CHAT}
             </CardActionButton>
           ) : null}
           <CardActionButton disabled={!answerable} onClick={() => setDeclining(true)}>
-            {COPY.DECLINE}
+            {copy.DECLINE}
           </CardActionButton>
         </CardActions>
       )}
@@ -181,16 +187,18 @@ type PolicyView = 'changes' | 'proposed' | 'previous';
  * and only the clauses that change, marked, with the exact proposed and previous texts one switch away.
  */
 function PolicyTextChange({ previous, proposed }: { previous: string; proposed: string }): JSX.Element {
-  const diff = useMemo(() => landingPolicyDiff(previous, proposed), [previous, proposed]);
+  const { t } = useLocale();
+  const copy = landingPolicyChangeCopy(t);
+  const diff = useMemo(() => landingPolicyDiff(previous, proposed, t), [previous, proposed, t]);
   const [view, setView] = useState<PolicyView>('changes');
   const [open, setOpen] = useState(false);
   if (diff.state !== 'changed') {
     return (
       <div className="landing-policy-change-section is-proposed">
         <div className="landing-policy-change-label">
-          {diff.state === 'first' ? COPY.PROPOSED_POLICY : COPY.TEXT_UNCHANGED}
+          {diff.state === 'first' ? copy.PROPOSED_POLICY : copy.TEXT_UNCHANGED}
         </div>
-        {diff.state === 'first' ? <p className="landing-policy-change-note">{COPY.NO_PREVIOUS_POLICY}</p> : null}
+        {diff.state === 'first' ? <p className="landing-policy-change-note">{copy.NO_PREVIOUS_POLICY}</p> : null}
         <FoldedText text={proposed} open={open} />
         <FoldToggle text={proposed} open={open} onToggle={setOpen} />
       </div>
@@ -202,13 +210,13 @@ function PolicyTextChange({ previous, proposed }: { previous: string; proposed: 
         <span className="landing-policy-change-summary">{diff.summary}</span>
         <Segmented<PolicyView>
           size="small"
-          aria-label={COPY.PROPOSED_POLICY}
+          aria-label={copy.PROPOSED_POLICY}
           value={view}
           onValueChange={setView}
           options={[
-            { value: 'changes', label: COPY.VIEW_CHANGES },
-            { value: 'proposed', label: COPY.VIEW_PROPOSED },
-            { value: 'previous', label: COPY.VIEW_PREVIOUS },
+            { value: 'changes', label: copy.VIEW_CHANGES },
+            { value: 'proposed', label: copy.VIEW_PROPOSED },
+            { value: 'previous', label: copy.VIEW_PREVIOUS },
           ]}
         />
       </div>
@@ -245,26 +253,30 @@ function FoldToggle({ text, open, onToggle }: {
   open: boolean;
   onToggle: (open: boolean) => void;
 }): JSX.Element | null {
+  const { t } = useLocale();
+  const copy = landingPolicyChangeCopy(t);
   if (!landingPolicyTextFolds(text)) return null;
   return (
     <button type="button" className="owner-request-link landing-policy-change-fold" onClick={() => onToggle(!open)}>
-      {open ? COPY.SHOW_LESS : COPY.SHOW_MORE}
+      {open ? copy.SHOW_LESS : copy.SHOW_MORE}
     </button>
   );
 }
 
 /** The coordinator's reason, after the change: four lines and Show more while it is long. */
 function PolicyReason({ text }: { text: string }): JSX.Element {
+  const { t } = useLocale();
+  const copy = landingPolicyChangeCopy(t);
   const [open, setOpen] = useState(false);
   const folds = landingPolicyReasonFolds(text);
   return (
     <>
       <p className={`settings-change-why${folds && !open ? ' landing-policy-change-reason-folded' : ''}`}>
-        {`${COPY.REASON_LEAD}: “${text}”`}
+        {t('projects.landingChangeReason', { text })}
       </p>
       {folds ? (
         <button type="button" className="owner-request-link landing-policy-change-fold" onClick={() => setOpen(!open)}>
-          {open ? COPY.SHOW_LESS : COPY.SHOW_MORE}
+          {open ? copy.SHOW_LESS : copy.SHOW_MORE}
         </button>
       ) : null}
     </>
@@ -273,6 +285,8 @@ function PolicyReason({ text }: { text: string }): JSX.Element {
 
 /** Folded one-line summary for a settled `LANDING_POLICY_CHANGE` owner request. */
 export function LandingPolicyChangeFolded({ request }: { request: OwnerRequest }): JSX.Element {
+  const { t } = useLocale();
+  const copy = landingPolicyChangeCopy(t);
   if (request.state === 'DECLINED') {
     return (
       <div
@@ -280,7 +294,7 @@ export function LandingPolicyChangeFolded({ request }: { request: OwnerRequest }
         id={`owner-request-${request.id}`}
         data-kind="LANDING_POLICY_CHANGE"
       >
-        <span>{COPY.DECLINED}</span>
+        <span>{copy.DECLINED}</span>
       </div>
     );
   }
@@ -290,7 +304,7 @@ export function LandingPolicyChangeFolded({ request }: { request: OwnerRequest }
       id={`owner-request-${request.id}`}
       data-kind="LANDING_POLICY_CHANGE"
     >
-      <span>{`✓ ${COPY.APPLIED}`}</span>
+      <span>{`✓ ${copy.APPLIED}`}</span>
     </div>
   );
 }

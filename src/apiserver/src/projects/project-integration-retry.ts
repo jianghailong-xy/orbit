@@ -23,14 +23,12 @@ import { isInFlightJobState } from './in-flight-job-states';
 
 /** Only the conversation the project is coordinated from may rerun one of its landings. 403. */
 export const INTEGRATION_RETRY_COORDINATOR_ONLY = 'INTEGRATION_RETRY_COORDINATOR_ONLY';
-/** The user door may only answer an integration item assigned to the account owner. 403. */
+/** The user door only ends an attempt whose runner stopped reporting; a failure is the coordinator's. 403. */
 export const INTEGRATION_RETRY_OWNER_ONLY = 'INTEGRATION_RETRY_OWNER_ONLY';
 /** A rerun nobody explained is the silent retry J5 refuses. 400. */
 export const INTEGRATION_RETRY_REASON_REQUIRED = 'INTEGRATION_RETRY_REASON_REQUIRED';
 /** The task is not filed under the project the call names. 403. */
 export const INTEGRATION_RETRY_NOT_THIS_PROJECT = 'INTEGRATION_RETRY_NOT_THIS_PROJECT';
-/** An open item about this landing is the account owner's — escalated, or theirs from birth. 409. */
-export const INTEGRATION_RETRY_OWNER_ITEM = 'INTEGRATION_RETRY_OWNER_ITEM';
 /** The account owner has an open blocker about this task waiting on their decision. 409. */
 export const INTEGRATION_RETRY_OWNER_BLOCKER = 'INTEGRATION_RETRY_OWNER_BLOCKER';
 /** A landing of this task is already queued or running. 409. */
@@ -182,10 +180,8 @@ export function decideIntegrationRetry(facts: IntegrationRetryFacts): Integratio
 
   const requester = facts.requester ?? 'COORDINATOR';
   if (requester === 'OWNER') {
-    const mine = facts.openItems.filter((item) => item.assignee === 'OWNER');
-    // A timed-out landing has no item to be anybody's yet, and it is the owner's project: their press
-    // is the decision.
-    if (mine.length === 0 && !timedOut) return ownerOnlyRefusal('failed landing');
+    // A timed-out landing has no item yet, and it is the owner's project: their press is the decision.
+    if (!timedOut) return ownerOnlyRefusal('failed landing');
     if (facts.ownerBlockers.length > 0) {
       return refuse(409, INTEGRATION_RETRY_OWNER_BLOCKER,
         'the account owner has an open blocker about this task waiting on their decision. Running the '
@@ -196,13 +192,11 @@ export function decideIntegrationRetry(facts: IntegrationRetryFacts): Integratio
       ok: true,
       retryOfJobId: newest.id,
       failureClass,
-      handle: mine.map((item) => item.id),
+      handle: [],
       ...message,
-      ...(timedOut ? { endsTimedOutJob: true } : {}),
+      endsTimedOutJob: true,
     };
   }
-  const owned = ownerItemRefusal(facts.openItems, 'failed landing');
-  if (owned) return owned;
   if (facts.ownerBlockers.length > 0) {
     return refuse(409, INTEGRATION_RETRY_OWNER_BLOCKER,
       'the account owner has an open blocker about this task waiting on their decision '
@@ -300,20 +294,17 @@ export function decidePromotionRetry(facts: PromotionRetryFacts): IntegrationRet
   }
   const requester = facts.requester ?? 'COORDINATOR';
   if (requester === 'OWNER') {
-    const mine = facts.openItems.filter((item) => item.assignee === 'OWNER');
-    // A timed-out check has no item to be anybody's yet, and it is the owner's project: their press
-    // is the decision — the same exception J-T1b makes for a timed-out landing.
-    if (mine.length === 0 && !timedOut) return ownerOnlyRefusal('blocked merge into main');
+    // A timed-out check has no item yet, and it is the owner's project: their press is the decision —
+    // the same exception J-T1b makes for a timed-out landing.
+    if (!timedOut) return ownerOnlyRefusal('blocked merge into main');
     return {
       ok: true,
       retryOfJobId: newest.id,
       failureClass,
-      handle: mine.map((item) => item.id),
-      ...(timedOut ? { endsTimedOutJob: true } : {}),
+      handle: [],
+      endsTimedOutJob: true,
     };
   }
-  const owned = ownerItemRefusal(facts.openItems, 'blocked merge into main');
-  if (owned) return owned;
   const mine = facts.openItems.filter((item) => item.assignee === 'COORDINATOR');
   return {
     ok: true,
@@ -357,30 +348,11 @@ function candidateNotBlocked(state: string): string {
   }
 }
 
-/**
- * An open item about this failure that is the account owner's makes running it again their decision —
- * escalated because nobody acted in time, or theirs from birth in a project with no coordinator
- * conversation.
- */
-function ownerItemRefusal(
-  openItems: IntegrationRetryFacts['openItems'],
-  failure: string,
-): IntegrationRetryRefusal | null {
-  const owners = openItems.filter((item) => item.assignee !== 'COORDINATOR');
-  if (owners.length === 0) return null;
-  const reasons = [...new Set(owners.map((item) => item.assigneeReason))];
-  return refuse(409, INTEGRATION_RETRY_OWNER_ITEM,
-    `this ${failure} is the account owner's: an open item about it is assigned to them `
-    + `(${reasons.join(', ')}) — ${ownerItemWhy(reasons)} Running it again is their decision; they `
-    + 'can hand the item back to you with "Ask the coordinator again", and then it is yours.',
-    { itemIds: owners.map((item) => item.id), assigneeReasons: reasons });
-}
-
-/** The user door is scoped to the exception card in front of the account owner. */
+/** The owner's door only ends an attempt whose runner stopped reporting. */
 function ownerOnlyRefusal(failure: string): IntegrationRetryRefusal {
   return refuse(403, INTEGRATION_RETRY_OWNER_ONLY,
-    `this ${failure} is not assigned to the account owner. The owner retry door only answers an `
-    + 'open owner item; use the project coordinator\'s integration_retry door for a coordinator item.');
+    `this ${failure} is with the project's coordinator, which handles it with integration_retry. The `
+    + 'owner retry door only runs again an attempt whose runner stopped reporting.');
 }
 
 /** Why a landing that ended this way is not run again, and what answers it instead. */
@@ -416,16 +388,3 @@ function notRetryable(state: string, failureClass: LandingFailureClass | null, p
   }
 }
 
-/** What each way an item reaches the owner means, for the one sentence a refusal gives it. */
-function ownerItemWhy(reasons: readonly string[]): string {
-  if (reasons.includes('HANDED_OVER')) {
-    return 'the coordinator handed it over because it could not settle it itself.';
-  }
-  if (reasons.includes('ESCALATED')) {
-    return 'it escalated to them because it waited longer than the project\'s escalation window.';
-  }
-  if (reasons.includes('NO_COORDINATOR')) {
-    return 'the project had no coordinator conversation, so it was theirs from the moment it was opened.';
-  }
-  return 'it reached them because there was nobody else to hand it to.';
-}

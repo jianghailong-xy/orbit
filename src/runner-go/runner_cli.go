@@ -20,6 +20,7 @@ Usage:
   orbit runner list [--json]
   orbit runner install --runner-id ID --engine ENGINE [--update] [--wait] [--json]
   orbit runner install-status --runner-id ID [--json]
+  orbit runner worktree-reclaim --runner-id ID [--include-idle] [--wait] [--json]
   orbit runner delete --runner-id ID [--json]
 
 A runner is a machine that runs Orbit sessions. Its id is what --runner-id takes here and in
@@ -91,6 +92,26 @@ Options:
   --runner-id ID                 Runner to read (required); 'orbit runner list' shows the ids
   --json                         Emit compact JSON
 `,
+	"worktree-reclaim": `orbit runner worktree-reclaim — safely reclaim checkouts inside a live runner
+
+Usage:
+  orbit runner worktree-reclaim --runner-id ID [--include-idle] [--wait] [--json]
+
+Asks the owning runner to reclaim every eligible ended checkout. With --include-idle it also
+reclaims clean, fully pushed, idle resumable checkouts. Active, dirty, unpushed, occupied, or
+otherwise unsafe checkouts are kept and named with the reason.
+
+The operation runs inside the runner's fenced worktree sweep: each checkout is renamed aside
+atomically before asynchronous deletion. Prints reclaimed ids, every skip reason, free bytes
+before and after, and the bytes queued for asynchronous deletion. --json prints the same result
+as structured JSON; --wait polls until it is available.
+
+Options:
+  --runner-id ID    Runner to reclaim on (required); 'orbit runner list' shows the ids
+  --include-idle   Also reclaim clean, fully pushed idle resumable checkouts
+  --wait           Wait until the runner reports the outcome
+  --json           Emit compact JSON
+`,
 	"delete": `orbit runner delete — delete one of this account's runners, and the workspaces bound to it
 
 Usage:
@@ -154,6 +175,8 @@ func cmdRunnerCLI(args []string, out io.Writer) error {
 		return cliRunnerInstall(args[1:], out, ctx)
 	case "install-status":
 		return cliRunnerInstallStatus(args[1:], out, ctx)
+	case "worktree-reclaim":
+		return cliRunnerWorktreeReclaim(args[1:], out, ctx)
 	case "delete":
 		return cliRunnerDelete(args[1:], out, ctx)
 	default:

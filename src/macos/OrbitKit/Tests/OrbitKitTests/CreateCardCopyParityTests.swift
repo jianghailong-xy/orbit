@@ -11,13 +11,8 @@ import XCTest
 /// and on the web in the same minute, and with no compiler between a SwiftUI view and a browser
 /// bundle the only thing that can compare them is a test that reads the browser's source.
 ///
-/// Compared by declaration wherever the web half declares one (`CREATE_DONE_WHEN`), and by the
-/// template's own shape where it builds the line (`createFoldLabel`) — never by a bare phrase, which
-/// a comment could satisfy. Two things are deliberately NOT compared, and both for the same reason:
-/// the fold's noun. `the description (… characters)` and `the goal (…)` are the web card's own
-/// choice of noun per kind, and the Swift end takes the noun as an argument (`Approvals.createFold`)
-/// — so what is pinned is the sentence around it, on both ends, and the nouns are pinned by
-/// `OrbitAskPreviewTests` on this end and by `ApprovalPanel.test.tsx` on the other.
+/// Compared by the catalog key both ends draw the words from. The fold's noun picks the key: a project's goal is never
+/// called a description, on either end.
 final class CreateCardCopyParityTests: XCTestCase {
 
     private static let webCard = "src/web/src/components/ApprovalPanel.tsx"
@@ -74,57 +69,40 @@ final class CreateCardCopyParityTests: XCTestCase {
                       file: file, line: line)
     }
 
-    /// This end's rendered line with its values put back as the web template's interpolations, so
-    /// the whole sentence is compared and not only the words around a number.
-    private func template(_ rendered: String, _ values: [(String, String)]) -> String {
-        values.reduce(rendered) { line, pair in
-            line.replacingOccurrences(of: pair.0, with: pair.1)
-        }
+    private func create(project: Bool) throws -> CreateApprovalPreview {
+        try XCTUnwrap(Approvals.createPreview(toolName: project ? "orbit_project_create" : "orbit_task_create",
+                                              from: .object(["title": .string("Backfill")])))
     }
 
     // MARK: the words on the card
 
-    func testTheHeaderIsTheSameCountSentenceWebDraws() throws {
-        let web = try flat(Self.webCard)
-
-        // The web half composes it into its own `Confirm: create 1 task?` line, so the casing
-        // differs by where in the sentence the words sit. What must not differ is the sentence.
-        assertContains(web.lowercased(), Approvals.createHeading.lowercased(),
-                       "the single create card's header")
+    func testTheCardReadsTheWebCardsKeys() throws {
+        try ApprovalCopyParity.assertShared([
+            "approvalCreateDoneWhen", "approvalCreateCriteriaConfirmedAtStart", "approvalCreateIt",
+            "approvalCreateFoldGoal", "approvalCreateFoldDescription", "approvalCreateHideGoal", "approvalCreateHideDescription",
+            "approvalBatchInto", "approvalShowAll", "approvalImpactStarting", "approvalImpactWaiting", "approvalImpactManual",
+            "approvalImpactCannotRun",
+        ])
+        // The noun is what the two ends agree to call the field.
+        assertContains(try flat(Self.webCard), "? 'goal' : 'description'", "the noun the fold names")
+        assertContains(try flat(Self.webCard), "create-criteria-note\">{t('sessions.approvalCreateCriteriaConfirmedAtStart')}</p>",
+                       "the note that the criteria are confirmed when the project starts, drawn")
     }
 
-    func testTheFoldOverTheLongFieldMatchesTheWebCard() throws {
-        let web = try flat(Self.webCard)
-
-        // Rendered by this end and read back as the browser's template, the way the owner card's
-        // parity test compares `REPORT_CLAMP`: a label built from a number on both ends is a label
-        // that can come to disagree about the number.
-        assertContains(web,
-                       "`\(template(Approvals.createFold("${noun}", 0), [("0", "${chars}")]))`",
-                       "the fold over the description")
-        assertContains(web, "`\(template(Approvals.createFoldHide("${noun}"), []))`",
-                       "what that fold says once it is open")
-        // The noun is what the two ends agree to call the field, and it is the same disagreement
-        // whether it is written in a template or in a Swift switch.
-        assertContains(web, "? 'goal' : 'description'", "the noun the fold names")
-    }
-
-    func testTheCaptionOverTheCriteriaMatchesTheWebCard() throws {
-        let web = try flat(Self.webCard)
-
-        assertContains(web, "export const CREATE_DONE_WHEN = '\(Approvals.createDoneWhen)';",
-                       "the caption over the acceptance criteria")
-    }
-
-    /// Under a new project's criteria: approving the create is not confirming them — the project's
-    /// start card asks that. Drawn under the criteria of a project create, and of nothing else.
-    func testTheNoteUnderANewProjectsCriteriaMatchesTheWebCard() throws {
-        let web = try flat(Self.webCard)
-
-        assertContains(web, "export const CREATE_CRITERIA_CONFIRMED_AT_START = "
-                           + "'\(Approvals.createCriteriaConfirmedAtStart)';",
-                       "the note that the criteria are confirmed when the project starts")
-        assertContains(web, "{CREATE_CRITERIA_CONFIRMED_AT_START}", "the note, drawn")
+    func testTheEnglishIsWhatItWasAndChineseHasItsOwn() throws {
+        let task = try create(project: false), project = try create(project: true)
+        ApprovalCopyParity.assertTranslated(Approvals.createHeading) { $0.heading(task) }
+        ApprovalCopyParity.assertTranslated("Create project “Backfill”?") { $0.heading(project) }
+        ApprovalCopyParity.assertTranslated("new task") { $0.badge(task) }
+        ApprovalCopyParity.assertTranslated("new project") { $0.badge(project) }
+        ApprovalCopyParity.assertTranslated(Approvals.createFold("description", 12)) { $0.foldLabel(task, open: false, chars: 12) }
+        ApprovalCopyParity.assertTranslated(Approvals.createFoldHide("description")) { $0.foldLabel(task, open: true, chars: 12) }
+        ApprovalCopyParity.assertTranslated(Approvals.createFold("goal", 12)) { $0.foldLabel(project, open: false, chars: 12) }
+        ApprovalCopyParity.assertTranslated(Approvals.createFoldHide("goal")) { $0.foldLabel(project, open: true, chars: 12) }
+        for (english, key) in [(Approvals.createDoneWhen, OrbitL10n.Sessions.approvalCreateDoneWhen),
+                               (Approvals.createCriteriaConfirmedAtStart, OrbitL10n.Sessions.approvalCreateCriteriaConfirmedAtStart)] {
+            ApprovalCopyParity.assertTranslated(english) { $0.l10n.t(key) }
+        }
     }
 
     func testBothEndsFoldTheCriteriaAtTheOwnerCardsCeiling() throws {

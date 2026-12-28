@@ -105,7 +105,11 @@ fun interface HttpTransport {
 }
 
 /** No disk HTTP cache, cookies, logging interceptor, redirects, or implicit credential replay. */
-class OkHttpTransport : HttpTransport {
+class OkHttpTransport(
+    private val locale: () -> io.orbitd.android.core.i18n.UiLanguage = {
+        io.orbitd.android.core.i18n.matchUiLanguage(listOf(java.util.Locale.getDefault().toLanguageTag()))
+    },
+) : HttpTransport {
     private val client = OkHttpClient.Builder()
         .followRedirects(false)
         .followSslRedirects(false)
@@ -151,6 +155,7 @@ class OkHttpTransport : HttpTransport {
             .url(request.server.endpoint(api.path, api.query))
             .header("X-Orbit-Client", "android/${request.clientVersion}")
             .header("Accept", "application/json")
+            .header("X-Orbit-Locale", locale().tag)
             .apply { request.accessToken?.let { header("Authorization", "Bearer $it") } }
             .apply { api.headers.forEach { (name, value) -> header(name, value) } }
             .method(api.method.name, body)

@@ -283,6 +283,8 @@ type Stream struct {
 	id      uint32
 	Request wire.Request
 
+	order sync.Mutex // held while a control message goes out, so that no credit follows the final one
+
 	mu         sync.Mutex
 	wake       chan struct{} // closed and replaced when queue, credit or state change
 	queue      []Event
@@ -401,16 +403,10 @@ func empty(m wire.Control) bool {
 // Recv returns the next event. Data returned by the previous call counts as consumed, and its credit goes back to
 // the sender now.
 func (s *Stream) Recv(ctx context.Context) (Event, error) {
-	s.mu.Lock()
-	if g := s.ungranted; g > 0 && !s.finished && s.err == nil {
-		s.ungranted = 0
-		s.recvWindow += g
-		s.mu.Unlock()
-		if err := s.sendControl(wire.Control{Credit: g}); err != nil {
-			return Event{}, err
-		}
-		s.mu.Lock()
+	if err := s.grant(); err != nil {
+		return Event{}, err
 	}
+	s.mu.Lock()
 	for {
 		if len(s.queue) > 0 {
 			ev := s.queue[0]
@@ -437,6 +433,23 @@ func (s *Stream) Recv(ctx context.Context) (Event, error) {
 		}
 		s.mu.Lock()
 	}
+}
+
+// grant gives the sender back the credit of the data the reader has consumed. The final message can go out on another
+// goroutine meanwhile, and the opener takes any frame after it as a violation.
+func (s *Stream) grant() error {
+	s.order.Lock()
+	defer s.order.Unlock()
+	s.mu.Lock()
+	g := s.ungranted
+	if g == 0 || s.finished || s.err != nil {
+		s.mu.Unlock()
+		return nil
+	}
+	s.ungranted = 0
+	s.recvWindow += g
+	s.mu.Unlock()
+	return s.sendControl(wire.Control{Credit: g})
 }
 
 // Write sends p as data of kind, in frames that fit the peer's credit, waiting for more credit when it runs out.
@@ -525,6 +538,8 @@ func (s *Stream) sendControl(m wire.Control) error {
 
 // Send sends a control message. A final one (exit, error, kill, status, closed) ends the stream on this side.
 func (s *Stream) Send(m wire.Control) error {
+	s.order.Lock()
+	defer s.order.Unlock()
 	s.mu.Lock()
 	if s.finished {
 		s.mu.Unlock()

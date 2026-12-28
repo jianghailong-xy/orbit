@@ -322,22 +322,40 @@ func runTests(names []string, built map[string]bool) error {
 	return report(names, results)
 }
 
-// retryFileLockFailures runs once more, alone, each test that failed because git could not write into its
-// repository ("unable to write file ... Permission denied"): Windows refuses that while another process,
-// such as the virus scanner, holds the new file, which happens under the parallel load of this run and not
-// when the test runs alone. A test that fails again, or fails for any other reason, stays failed.
+// retryFileLockFailures runs once more, alone, each test that failed only because Windows held one of its files
+// (failedOnAHeldFile), which happens under the parallel load of this run and not when the test runs alone. A test
+// that fails again, or fails for any other reason, stays failed.
 func retryFileLockFailures(binary string, results map[string]*result) {
 	for name, r := range results {
-		if r.outcome != "fail" || !strings.Contains(strings.Join(r.output, ""), "unable to write file") ||
-			!strings.Contains(strings.Join(r.output, ""), "Permission denied") {
+		if r.outcome != "fail" || !failedOnAHeldFile(strings.Join(r.output, "")) {
 			continue
 		}
 		again, _ := runChunk(binary, []string{name})
 		if len(again) == 1 && again[0].outcome == "pass" {
-			fmt.Printf("%s failed on a file git could not write and passed alone\n", name)
+			fmt.Printf("%s failed on a file Windows held and passed alone\n", name)
 			results[name] = again[0]
 		}
 	}
+}
+
+var (
+	// testLogLine is a line t.Log, t.Error or t.Fatal wrote.
+	testLogLine = regexp.MustCompile(`(?m)^\s+\S+\.go:\d+: .*$`)
+	// tempDirNotEmpty is t.TempDir failing to remove its directory because a file deleted from it is still there.
+	tempDirNotEmpty = regexp.MustCompile(`^\s+testing\.go:\d+: TempDir RemoveAll cleanup: .*The directory is not empty\.\s*$`)
+)
+
+// failedOnAHeldFile reports whether a failed test's output says another process, such as the virus scanner, held a
+// file of its: git could not write into its repository ("unable to write file ... Permission denied"), or every
+// check passed and only the removal of its temporary directory failed. A test that logged anything else beside the
+// removal is not taken for the second, since what it logged may be a failed check.
+func failedOnAHeldFile(output string) bool {
+	if strings.Contains(output, "unable to write file") && strings.Contains(output, "Permission denied") {
+		return true
+	}
+	lines := testLogLine.FindAllString(output, -1)
+	return len(lines) > 0 && !strings.Contains(output, "panic:") &&
+		!slices.ContainsFunc(lines, func(line string) bool { return !tempDirNotEmpty.MatchString(line) })
 }
 
 func runChunk(binary string, chunk []string) ([]*result, []string) {

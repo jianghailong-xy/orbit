@@ -46,24 +46,43 @@ final class DeepSeekBalanceCopyParityTests: XCTestCase {
     }
 
     func testTheSectionSaysWhatTheEditPageSays() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.component)
-        assertSays(page, ">DeepSeek account balance</span>", in: Self.component)
-        XCTAssertEqual(DeepSeekBalance.title, "DeepSeek account balance")
-        for words in [DeepSeekBalance.topUp, DeepSeekBalance.failedTitle, DeepSeekBalance.lowTitle, DeepSeekBalance.lowDetail,
-                      DeepSeekBalance.multiCurrency, DeepSeekBalance.checking] {
-            assertSays(page, words, in: Self.component)
+        let keys: [(String, String)] = [
+            (OrbitL10n.Settings.deepseekBalanceTitle, DeepSeekBalance.title),
+            (OrbitL10n.Settings.deepseekTopUp, DeepSeekBalance.topUp),
+            (OrbitL10n.Settings.deepseekFailedTitle, DeepSeekBalance.failedTitle),
+            (OrbitL10n.Settings.deepseekLowTitle, DeepSeekBalance.lowTitle),
+            (OrbitL10n.Settings.deepseekMultiCurrency, DeepSeekBalance.multiCurrency),
+            (OrbitL10n.Settings.deepseekChecking, DeepSeekBalance.checking),
+            (OrbitL10n.Settings.deepseekTotal, DeepSeekBalance.total),
+            (OrbitL10n.Settings.deepseekGranted, DeepSeekBalance.granted),
+            (OrbitL10n.Settings.deepseekToppedUp, DeepSeekBalance.toppedUp),
+            (OrbitL10n.Settings.deepseekRefresh, DeepSeekBalance.refresh),
+            (OrbitL10n.Common.retry, DeepSeekBalance.retry),
+        ]
+        for (key, value) in keys {
+            assertSays(page, "t('\(key)')", in: Self.component)
+            XCTAssertEqual(en.t(key), value)
+            XCTAssertFalse(zh.t(key).isEmpty)
         }
-        assertSays(page, "<div className=\"dsb-cap\">\(DeepSeekBalance.total)</div>", in: Self.component)
-        assertSays(page, "\(DeepSeekBalance.granted)<b>", in: Self.component)
-        assertSays(page, "\(DeepSeekBalance.toppedUp)<b>", in: Self.component)
-        assertSays(page, "label=\"\(DeepSeekBalance.refresh)\"", in: Self.component)
-        assertSays(page, "label=\"\(DeepSeekBalance.retry)\"", in: Self.component)
-        assertSays(page, "Same DeepSeek account as", in: Self.component)
-        assertSays(page, "'both' : 'all'} show this balance.", in: Self.component)
+        assertSays(page, "t('settings.deepseekLowDetailWeb')", in: Self.component)
+        XCTAssertTrue(en.t(OrbitL10n.Settings.deepseekLowDetailWeb).contains(DeepSeekBalance.lowDetail))
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.deepseekLowDetail).isEmpty)
+        assertSays(page, "'settings.deepseekSameAccountOne'", in: Self.component)
+        assertSays(page, "'settings.deepseekSameAccountMany'", in: Self.component)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.deepseekSameAccountLead).isEmpty)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.deepseekSameAccountTailOne).isEmpty)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.deepseekSameAccountTailMany).isEmpty)
     }
 
     func testAKeyThatWentSaysWhatTheEditPageSays() throws {
-        assertSays(try web(Self.editPage), ">\(ProvidersOverview.keyGone)</div>", in: Self.editPage)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        assertSays(try web(Self.editPage), "t('settings.providersKeyGone')", in: Self.editPage)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.providersKeyGone), ProvidersOverview.keyGone)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.providersKeyGone).isEmpty)
     }
 
     func testTheTopUpGoesWhereTheWebSendsIt() throws {
@@ -73,6 +92,8 @@ final class DeepSeekBalanceCopyParityTests: XCTestCase {
     /// A key's line is every engine it runs on, as the server lists them (`engines`, default first): a
     /// key made from the retired DeepSeek Harness preset runs on Claude Code and OpenCode too.
     func testAHarnessKeysLineIsWhereItRunsAsTheWebSaysIt() throws {
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
         // Machines & models' API keys: each engine by its CLI's name, a dot between (web's `KeyEngines`).
         let keys = try web(Self.keys)
         assertSays(keys, "{row.engines.map((engine, index) => (", in: Self.keys)
@@ -86,8 +107,9 @@ final class DeepSeekBalanceCopyParityTests: XCTestCase {
         // A Claude subscription token: Anthropic's protocol on Claude Code alone, and said to be one.
         assertSays(keys, "keyDialect(row.runtime) === 'anthropic' && row.engines.length === 1 && row.engines[0] === AgentProvider.CLAUDE",
                    in: Self.keys)
-        assertSays(keys, "<span className=\"prov-engine-sep\">·</span> \(ProvidersOverview.subscriptionToken), Claude Code only",
-                   in: Self.keys)
+        assertSays(keys, "t('settings.providersSubscriptionTokenOnly')", in: Self.keys)
+        XCTAssertTrue(en.t(OrbitL10n.Settings.providersSubscriptionTokenOnly).hasPrefix(ProvidersOverview.subscriptionToken))
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.providersSubscriptionToken).isEmpty)
         XCTAssertEqual(ProvidersOverview.keyLine(ConfiguredProvider(slug: "max", label: "Claude Max", runtime: "claude",
                                                                     engines: ["claude"])),
                        "Claude Code · subscription token")
@@ -95,7 +117,9 @@ final class DeepSeekBalanceCopyParityTests: XCTestCase {
         XCTAssertEqual(DeepSeekBalance.engine(of: ConfiguredProvider(slug: "h", label: "H", runtime: "dsh")), "DeepSeek Harness")
         // The key's page lists the same engines under Works with, a row each (web's `WorksWith`).
         let page = try web(Self.editPage)
-        assertSays(page, "<div className=\"provider-works-head\"> \(DeepSeekBalance.worksWith) <small>", in: Self.editPage)
+        assertSays(page, "<div className=\"provider-works-head\"> {t('settings.providersWorksWith')} <small>", in: Self.editPage)
+        XCTAssertEqual(en.t(OrbitL10n.Settings.providersWorksWith), DeepSeekBalance.worksWith)
+        XCTAssertFalse(zh.t(OrbitL10n.Settings.providersWorksWith).isEmpty)
         assertSays(page, "<EngineTile engine={engine} size={18} /> {ENGINE_CLI_NAMES[engine]}", in: Self.editPage)
         XCTAssertEqual(DeepSeekBalance.engines(of: ConfiguredProvider(slug: "d", label: "D", runtime: "claude",
                                                                       engines: ["claude", "opencode", "dsh"])),

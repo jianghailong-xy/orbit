@@ -34,6 +34,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.Segment
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -54,13 +60,14 @@ private fun statusColor(status: String): Color {
 @Composable
 private fun FileLine(file: MainCheckout.File, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null) {
     val semantic = LocalOrbitColors.current
+    val l10n = LocalOrbitL10n.current
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         leading?.invoke()
         Text(file.status.take(1).uppercase(), Modifier.width(12.dp), color = statusColor(file.status), fontFamily = FontFamily.Monospace,
             style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
         Text(file.path, Modifier.weight(1f), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
             maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-        if (file.binary) Text("binary", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (file.binary) Text(l10n.t(Projects.checkoutBinary), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         else Text(buildAnnotatedString {
             if ((file.additions ?: 0) > 0 || (file.deletions ?: 0) == 0) withStyle(SpanStyle(color = semantic.success)) { append("+${file.additions ?: 0}") }
             if ((file.deletions ?: 0) > 0) withStyle(SpanStyle(color = MaterialTheme.colorScheme.error)) { append(" −${file.deletions}") }
@@ -75,6 +82,7 @@ private fun FileLine(file: MainCheckout.File, modifier: Modifier = Modifier, lea
 @Composable
 internal fun MainCheckoutCard(notice: MainCheckout.ChangedNotice, key: String, seq: Long? = null, writtenAt: String? = null) {
     val model = LocalMainCheckout.current
+    val l10n = LocalOrbitL10n.current
     val console = LocalSessionConsole.current
     val detail = console?.detail
     val mc = model?.state?.collectAsState()?.value
@@ -98,64 +106,64 @@ internal fun MainCheckoutCard(notice: MainCheckout.ChangedNotice, key: String, s
             Text("!", Modifier.size(20.dp).clip(CircleShape).background(amber.copy(alpha = 0.14f)).border(1.dp, amber.copy(alpha = 0.5f), CircleShape)
                 .wrapContentSize(Alignment.Center), color = amber, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(MainCheckout.cardTitle(notice.fileCount, notice.truncated), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(buildAnnotatedString {
-                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(notice.root) }
-                    if (notice.branch != null) { append(" on "); withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(notice.branch) } }
-                    append(MainCheckout.cardSubtitle(notice.root, notice.branch).removePrefix(if (notice.branch != null) "${notice.root} on ${notice.branch}" else notice.root))
-                }, color = secondary, style = MaterialTheme.typography.bodySmall)
+                Text(MainCheckout.cardTitle(notice.fileCount, notice.truncated, l10n), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(monospaceTags(MainCheckout.cardSubtitleSegments(notice.root, notice.branch, l10n)), color = secondary,
+                    style = MaterialTheme.typography.bodySmall)
             }
         }
         Column(Modifier.padding(top = 10.dp).fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.03f))
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             notice.files.take(MainCheckout.CARD_VISIBLE_FILES).forEach { f ->
-                FileLine(f, Modifier.clickable(enabled = actions && handled == null, onClickLabel = MainCheckout.COPY_REVIEW_MAIN_CHECKOUT) {
+                FileLine(f, Modifier.clickable(enabled = actions && handled == null, onClickLabel = l10n.t(Projects.checkoutReviewMainCheckout)) {
                     model?.open(MainCheckoutState.Sheet.REVIEW)
                 }.padding(start = 30.dp))
             }
             val hidden = notice.fileCount - minOf(notice.files.size, MainCheckout.CARD_VISIBLE_FILES)
-            if (hidden > 0) Text(MainCheckout.moreFiles(hidden), Modifier.padding(start = 30.dp), color = secondary, style = MaterialTheme.typography.bodySmall)
-            if (notice.truncated) Text(MainCheckout.truncatedNote(), Modifier.padding(start = 30.dp), color = secondary, style = MaterialTheme.typography.bodySmall)
+            if (hidden > 0) Text(MainCheckout.moreFiles(hidden, l10n), Modifier.padding(start = 30.dp), color = secondary, style = MaterialTheme.typography.bodySmall)
+            if (notice.truncated) Text(MainCheckout.truncatedNote(l10n = l10n), Modifier.padding(start = 30.dp), color = secondary, style = MaterialTheme.typography.bodySmall)
         }
         if (actions && !left) Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
                 itemVerticalAlignment = Alignment.CenterVertically) {
                 if (isolated && model?.sessionId != null) Button(enabled = !busy, onClick = {
                     model.request({ MainCheckout.move(notice.root, notice.fingerprint, notice.files.map { it.path }, model.sessionId, it, model.sessionId) })
-                }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(MainCheckout.COPY_MOVE_TO_THIS_WORKTREE) }
+                }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(l10n.t(Projects.checkoutMoveToThisWorktree)) }
                 OutlinedButton(enabled = handled == null, onClick = { model?.open(MainCheckoutState.Sheet.REVIEW) }, contentPadding = PaddingValues(horizontal = 14.dp)) {
-                    Text(MainCheckout.reviewAndCommit(branch), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(MainCheckout.reviewAndCommit(branch, l10n), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box {
-                    TextButton(enabled = handled == null, onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = "More actions" }) { Text("⋯", fontWeight = FontWeight.Bold) }
+                    TextButton(enabled = handled == null, onClick = { menu = true }, modifier = Modifier.semantics { contentDescription = l10n.t(Projects.checkoutMoreActions) }) { Text("⋯", fontWeight = FontWeight.Bold) }
                     OrbitDropdownMenu(menu, { menu = false }) {
-                        HintedItem(MainCheckout.COPY_SAVE_AND_CLEAN, MainCheckout.COPY_SAVE_AND_CLEAN_HINT, enabled = !busy) {
+                        HintedItem(l10n.t(Projects.checkoutSaveAndClean), l10n.t(Projects.checkoutSaveAndCleanHint), enabled = !busy) {
                             menu = false
                             model?.request({ MainCheckout.rescue(notice.root, notice.fingerprint, it, model.sessionId) })
                         }
-                        HintedItem(MainCheckout.COPY_ASK_AGENT, MainCheckout.COPY_ASK_AGENT_HINT) {
+                        HintedItem(l10n.t(Projects.checkoutAskAgent), l10n.t(Projects.checkoutAskAgentHint)) {
                             menu = false
                             model?.prefill?.invoke(MainCheckout.askAboutPrompt(notice.root, notice.branch, notice.files.map { it.path }, isolated))
                         }
-                        DropdownMenuItem(text = { Text(MainCheckout.COPY_LEAVE_AS_IS) }, onClick = { menu = false; left = true })
+                        DropdownMenuItem(text = { Text(l10n.t(Projects.checkoutLeaveAsIs)) }, onClick = { menu = false; left = true })
                     }
                 }
             }
             if (handled != null) HandledLine(handled)
-            else if (isolated && sessionBranch != null) Text(buildAnnotatedString {
-                val hint = MainCheckout.moveHint(sessionBranch)
-                append(hint.substringBefore(sessionBranch))
-                withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(sessionBranch) }
-                append(hint.substringAfter(sessionBranch))
-            }, color = secondary, style = MaterialTheme.typography.bodySmall)
+            else if (isolated && sessionBranch != null) Text(monospaceTags(MainCheckout.moveHintSegments(sessionBranch, l10n)),
+                color = secondary, style = MaterialTheme.typography.bodySmall)
         } else if (handled != null) Box(Modifier.padding(12.dp)) { HandledLine(handled) }
         else Spacer(Modifier.height(10.dp))
     }
 }
 
+/** A catalog sentence with its tagged names (a root, a branch) set in monospace. */
+private fun monospaceTags(segments: List<Segment>) = buildAnnotatedString {
+    segments.forEach { part ->
+        if (part is Segment.Tag) withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(part.plainText()) } else append(part.plainText())
+    }
+}
+
 @Composable
 private fun HandledLine(handled: MainCheckout.Handled) {
-    Text(handled.line, Modifier.testTag("main-checkout-card-handled"), color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Text(handled.line(LocalOrbitL10n.current), Modifier.testTag("main-checkout-card-handled"), color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall)
 }
 
@@ -177,7 +185,8 @@ internal fun MainCheckoutResultRow(result: MainCheckout.Result, retry: MainCheck
     val detail = console?.detail
     val targets = model?.state?.collectAsState()?.value?.targets.orEmpty()
     val isolated = detail.isolated()
-    val line = MainCheckout.resultLine(result, model?.sessionId, targets.firstOrNull { it.id == result.targetSessionId }?.title, isolated)
+    val l10n = LocalOrbitL10n.current
+    val line = MainCheckout.resultLine(result, model?.sessionId, targets.firstOrNull { it.id == result.targetSessionId }?.title, isolated, l10n)
     val semantic = LocalOrbitColors.current
     val tint = if (line.tone == MainCheckout.Tone.OK) semantic.success else semantic.needsYou
     val primary = MaterialTheme.colorScheme.primary
@@ -226,17 +235,18 @@ internal fun MainCheckoutIdentityForm(model: MainCheckoutModel, result: MainChec
     var saving by remember { mutableStateOf(false) }
     var refusal by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val nameError = if (tried) MainCheckout.identityFieldError("name", name) else null
-    val emailError = if (tried) MainCheckout.identityFieldError("email", email) else null
+    val l10n = LocalOrbitL10n.current
+    val nameError = if (tried) MainCheckout.identityFieldError("name", name, l10n) else null
+    val emailError = if (tried) MainCheckout.identityFieldError("email", email, l10n) else null
     val errorColor = MaterialTheme.colorScheme.error
     Column(Modifier.fillMaxWidth().padding(start = 22.dp).testTag("main-checkout-identity"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("main-checkout-identity-name"),
-            label = { Text(MainCheckout.COPY_IDENTITY_NAME) }, singleLine = true, enabled = !saving, isError = nameError != null,
+            label = { Text(l10n.t(Projects.checkoutIdentityName)) }, singleLine = true, enabled = !saving, isError = nameError != null,
             supportingText = nameError?.let { { Text(it) } })
         OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth().testTag("main-checkout-identity-email"),
-            label = { Text(MainCheckout.COPY_IDENTITY_EMAIL) }, singleLine = true, enabled = !saving, isError = emailError != null,
+            label = { Text(l10n.t(Projects.checkoutIdentityEmail)) }, singleLine = true, enabled = !saving, isError = emailError != null,
             supportingText = emailError?.let { { Text(it) } })
-        Text(MainCheckout.identityNote(result.root), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(MainCheckout.identityNote(result.root, l10n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("main-checkout-identity-note"))
         refusal?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = errorColor) }
         Button(onClick = {
@@ -246,11 +256,11 @@ internal fun MainCheckoutIdentityForm(model: MainCheckoutModel, result: MainChec
             refusal = null
             scope.launch {
                 val answer = model.setIdentity(name, email, retry)
-                if (answer != null && answer.status != "done") refusal = MainCheckout.resultLine(answer).text
+                if (answer != null && answer.status != "done") refusal = MainCheckout.resultLine(answer, l10n = l10n).text
                 saving = false
             }
         }, enabled = !saving, modifier = Modifier.testTag("main-checkout-identity-submit")) {
-            Text(if (saving) MainCheckout.COPY_IDENTITY_SAVING else MainCheckout.COPY_IDENTITY_SUBMIT)
+            Text(l10n.t(if (saving) Projects.checkoutIdentitySaving else Projects.checkoutIdentitySubmit))
         }
     }
 }
@@ -262,9 +272,11 @@ internal fun MainCheckoutIdentityForm(model: MainCheckoutModel, result: MainChec
 @Composable
 internal fun MainCheckoutBar(model: MainCheckoutModel, workspaceId: String, isolated: Boolean) {
     val state by model.state.collectAsState()
+    val l10n = LocalOrbitL10n.current
+    SideEffect { model.l10n = l10n }
     LaunchedEffect(model, workspaceId) { model.bind(workspaceId); model.poll() }
     // Reading the workspace through `state` is what recomposes the bar when the heartbeat counts arrive.
-    val bar = MainCheckout.bar(state.workspace?.get("repoHealth") as? JsonObject, model.actionsSupported) ?: return
+    val bar = MainCheckout.bar(state.workspace?.get("repoHealth") as? JsonObject, model.actionsSupported, l10n) ?: return
     val amber = LocalOrbitColors.current.needsYou
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val shape = RoundedCornerShape(8.dp)
@@ -272,11 +284,11 @@ internal fun MainCheckoutBar(model: MainCheckoutModel, workspaceId: String, isol
     val opens = bar.ahead > 0 && model.actionsSupported
     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(shape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f))
         .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), shape)
-        .clickable(enabled = opens, onClickLabel = MainCheckout.notPushedHeading(bar.ahead), role = Role.Button) { model.open(MainCheckoutState.Sheet.REVIEW) }
+        .clickable(enabled = opens, onClickLabel = MainCheckout.notPushedHeading(bar.ahead, l10n), role = Role.Button) { model.open(MainCheckoutState.Sheet.REVIEW) }
         .padding(horizontal = 10.dp, vertical = 5.dp).testTag("main-checkout-bar"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(if (bar.fileCount > 0) amber else secondary.copy(alpha = 0.5f)))
         // Clean with commits ahead: the short "N not pushed" takes the label's room, so the count survives a phone's width (board 02⑥).
-        if (bar.fileCount > 0 || bar.ahead <= 0) Text(MainCheckout.COPY_LABEL, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        if (bar.fileCount > 0 || bar.ahead <= 0) Text(l10n.t(Projects.checkoutLabel), style = MaterialTheme.typography.labelLarge, maxLines = 1)
         bar.branch?.let {
             Text(it, Modifier.clip(RoundedCornerShape(6.dp)).border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
                 .padding(horizontal = 6.dp, vertical = 1.dp).widthIn(max = 120.dp), fontFamily = FontFamily.Monospace,
@@ -289,8 +301,8 @@ internal fun MainCheckoutBar(model: MainCheckoutModel, workspaceId: String, isol
             if (opens) Text("›", color = secondary, style = MaterialTheme.typography.bodySmall)
         }
         when (bar.button) {
-            MainCheckout.Button.REVIEW -> PillButton(MainCheckout.reviewLabel(isolated), enabled = !state.busy) { model.open(MainCheckoutState.Sheet.REVIEW) }
-            MainCheckout.Button.PUSH -> PillButton(MainCheckout.pushLabel(bar.upstream ?: "origin/${bar.branch ?: "HEAD"}"), enabled = !state.busy) { model.push() }
+            MainCheckout.Button.REVIEW -> PillButton(MainCheckout.reviewLabel(isolated, l10n), enabled = !state.busy) { model.open(MainCheckoutState.Sheet.REVIEW) }
+            MainCheckout.Button.PUSH -> PillButton(MainCheckout.pushLabel(bar.upstream ?: "origin/${bar.branch ?: "HEAD"}", l10n), enabled = !state.busy) { model.push() }
             null -> Unit
         }
     }
@@ -303,10 +315,14 @@ internal fun MainCheckoutSheets(model: MainCheckoutModel, isolated: Boolean, ses
     if (state.sheet == MainCheckoutState.Sheet.REVIEW) MainCheckoutReviewSheet(model, isolated, sessionBranch, sessionTitle) { model.open(null) }
 }
 
-private fun checkedAgo(checkedAt: String?, now: Long): String? {
+internal fun checkedAgo(checkedAt: String?, now: Long, l10n: OrbitL10n): String? {
     val at = runCatching { Instant.parse(checkedAt) }.getOrNull() ?: return null
     val s = Duration.between(at, Instant.ofEpochMilli(now)).seconds.coerceAtLeast(0)
-    return "Checked " + when { s < 60 -> "${s}s ago"; s < 3600 -> "${s / 60} min ago"; else -> "${s / 3600} h ago" }
+    return when {
+        s < 60 -> l10n.t(Projects.checkoutCheckedSeconds, mapOf("count" to s))
+        s < 3600 -> l10n.t(Projects.checkoutCheckedMinutes, mapOf("count" to s / 60))
+        else -> l10n.t(Projects.checkoutCheckedHours, mapOf("count" to s / 3600))
+    }
 }
 
 /**
@@ -318,6 +334,8 @@ private fun checkedAgo(checkedAt: String?, now: Long): String? {
 @Composable
 internal fun MainCheckoutReviewSheet(model: MainCheckoutModel, isolated: Boolean, sessionBranch: String?, sessionTitle: String?, close: () -> Unit) {
     val state by model.state.collectAsState()
+    val l10n = LocalOrbitL10n.current
+    SideEffect { model.l10n = l10n }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = close, sheetState = sheetState, modifier = Modifier.testTag("main-checkout-sheet")) {
         MainCheckoutReview(model, state, isolated, sessionBranch, sessionTitle, close)
@@ -331,6 +349,7 @@ internal fun MainCheckoutReview(model: MainCheckoutModel, state: MainCheckoutSta
     val snapshot = view?.snapshot
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val amber = LocalOrbitColors.current.needsYou
+    val l10n = LocalOrbitL10n.current
     var unchosen by remember(snapshot?.fingerprint) { mutableStateOf(emptySet<String>()) }
     var opened by remember(snapshot?.fingerprint) { mutableStateOf<String?>(null) }
     var moveMenu by remember { mutableStateOf(false) }
@@ -343,48 +362,50 @@ internal fun MainCheckoutReview(model: MainCheckoutModel, state: MainCheckoutSta
         // The header: what this is, where, on which commit, how much, and how fresh.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
             itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(MainCheckout.COPY_LABEL, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(l10n.t(Projects.checkoutLabel), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             if (snapshot != null) {
                 Chip(snapshot.root, mono = true)
                 Chip(listOfNotNull(snapshot.branch, MainCheckout.shortSha(snapshot.head).ifEmpty { null }).joinToString(" · "), mono = false)
-                if (snapshot.fileCount > 0) Chip(MainCheckout.uncommitted(snapshot.fileCount), tint = amber)
-                checkedAgo(snapshot.checkedAt, now)?.let { Text(it, color = secondary, style = MaterialTheme.typography.bodySmall) }
+                if (snapshot.fileCount > 0) Chip(MainCheckout.uncommitted(snapshot.fileCount, l10n), tint = amber)
+                checkedAgo(snapshot.checkedAt, now, l10n)?.let { Text(it, color = secondary, style = MaterialTheme.typography.bodySmall) }
             }
         }
         when {
-            snapshot == null && state.viewLoading -> Text("Reading the main checkout…", color = secondary)
+            snapshot == null && state.viewLoading -> Text(l10n.t(Projects.checkoutReading), color = secondary)
             snapshot == null -> Column {
-                Text(state.viewError ?: "Couldn't read the main checkout.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { model.open(MainCheckoutState.Sheet.REVIEW) }) { Text("Try again") }
+                Text(state.viewError ?: l10n.t(Projects.checkoutCouldntReadSentence), color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { model.open(MainCheckoutState.Sheet.REVIEW) }) { Text(l10n.t(Projects.checkoutTryAgain)) }
             }
         }
         snapshot ?: return@Column
         val actions = view!!.actionsSupported
         val chosen = snapshot.files.map { it.path }.filter { it !in unchosen }
         val branch = snapshot.branch ?: "HEAD"
-        view.managedBranch?.let { Text(MainCheckout.managedBranchWarning(it.projectTitle), color = amber, style = MaterialTheme.typography.bodySmall,
+        view.managedBranch?.let { Text(MainCheckout.managedBranchWarning(it.projectTitle, l10n), color = amber, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.testTag("main-checkout-managed")) }
-        if (snapshot.files.isNotEmpty()) Text(if (actions) MainCheckout.chooseFiles(chosen.size, snapshot.files.size) else MainCheckout.filesCount(snapshot.fileCount),
+        if (snapshot.files.isNotEmpty()) Text(if (actions) MainCheckout.chooseFiles(chosen.size, snapshot.files.size, l10n)
+            else MainCheckout.filesCount(snapshot.fileCount, l10n),
             color = secondary, style = MaterialTheme.typography.labelMedium)
         LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 420.dp)) {
             items(snapshot.files, key = { it.path }) { f ->
                 Column {
-                    FileLine(f, Modifier.clickable(onClickLabel = "Show diff") {
+                    FileLine(f, Modifier.clickable(onClickLabel = l10n.t(Projects.checkoutShowDiff)) {
                         opened = if (opened == f.path) null else f.path
                         if (opened == f.path) model.loadDiff(f.path)
                     }.padding(vertical = 2.dp)) {
                         if (actions) Checkbox(f.path !in unchosen, { on -> unchosen = if (on) unchosen - f.path else unchosen + f.path },
-                            Modifier.size(32.dp).semantics { contentDescription = "Commit ${f.path}" })
+                            Modifier.size(32.dp).semantics { contentDescription = l10n.t(Sessions.consoleDiffCommitFile, mapOf("path" to f.path)) })
                     }
                     if (opened == f.path) MainCheckoutDiff(state.diffs[f.path], f.path in state.diffLoading)
                 }
             }
         }
-        if (snapshot.truncated) Text(MainCheckout.truncatedNote(), color = secondary, style = MaterialTheme.typography.bodySmall)
-        val notPushed = MainCheckout.notPushed(snapshot, allCommits)
+        if (snapshot.truncated) Text(MainCheckout.truncatedNote(l10n = l10n), color = secondary, style = MaterialTheme.typography.bodySmall)
+        val notPushed = MainCheckout.notPushed(snapshot, allCommits, l10n)
         // Clean with commits not pushed: the group stands alone, with no file chooser, nothing to commit and no ignore note.
         val onlyCommits = notPushed != null && snapshot.files.isEmpty()
-        if (!onlyCommits) Text(MainCheckout.COPY_NOT_SHOWN, color = secondary, style = MaterialTheme.typography.bodySmall)
+        if (!onlyCommits) Text(l10n.t(Projects.checkoutNotShown), color = secondary, style = MaterialTheme.typography.bodySmall)
         if (notPushed != null) NotPushedGroup(notPushed, onMore = { allCommits = true }) { commitSha = it }
         if (!actions || onlyCommits) return@Column
         // The ways out, right under the files they act on. Board main-checkout-more-menu: Commit full width, then Discard
@@ -393,10 +414,10 @@ internal fun MainCheckoutReview(model: MainCheckoutModel, state: MainCheckoutSta
             Button(enabled = !state.busy && chosen.isNotEmpty() && snapshot.branch != null, modifier = Modifier.weight(1f), onClick = {
                 val text = MainCheckout.defaultCommitMessage(snapshot.files.filter { it.path !in unchosen })
                 model.request({ MainCheckout.commit(snapshot.root, snapshot.fingerprint, chosen, text, it, model.sessionId) }) { close() }
-            }) { Text(MainCheckout.commitButton(chosen.size, branch)) }
+            }) { Text(MainCheckout.commitButton(chosen.size, branch, l10n)) }
         }
         val targets = state.targets.ifEmpty {
-            if (isolated && model.sessionId != null && sessionBranch != null) listOf(MoveTarget(model.sessionId, sessionTitle ?: "This session", sessionBranch, false))
+            if (isolated && model.sessionId != null && sessionBranch != null) listOf(MoveTarget(model.sessionId, sessionTitle ?: l10n.t(Projects.mergeRecoveryOriginSession), sessionBranch, false))
             else emptyList()
         }
         // What acts on the chosen files first, then, under a divider, what acts on the whole checkout. Move is left out when
@@ -404,22 +425,22 @@ internal fun MainCheckoutReview(model: MainCheckoutModel, state: MainCheckoutSta
         val moreButton: @Composable () -> Unit = {
             Box {
                 OutlinedButton(enabled = !state.busy, onClick = { more = true }, contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.width(48.dp).testTag("main-checkout-more").semantics { contentDescription = MainCheckout.COPY_MORE_ACTIONS }) {
+                    modifier = Modifier.width(48.dp).testTag("main-checkout-more").semantics { contentDescription = l10n.t(Projects.checkoutMoreActions) }) {
                     Text("⋯", fontWeight = FontWeight.Bold, color = secondary)
                 }
                 OrbitDropdownMenu(more, { more = false }) {
                     if (targets.isNotEmpty()) {
-                        val moveLabel = MainCheckout.moveFiles(chosen.size)
-                        if (chosen.isEmpty()) HintedItem(moveLabel, MainCheckout.COPY_CHOOSE_FILES_FIRST, enabled = false) {}
+                        val moveLabel = MainCheckout.moveFiles(chosen.size, l10n)
+                        if (chosen.isEmpty()) HintedItem(moveLabel, l10n.t(Projects.checkoutChooseFilesFirst), enabled = false) {}
                         else DropdownMenuItem(text = { Text(moveLabel) }, trailingIcon = { Text("▸", color = secondary) },
                             onClick = { more = false; moveMenu = true })
                         OrbitMenuDivider()
                     }
-                    HintedItem(MainCheckout.saveAllAndClean(snapshot.fileCount, snapshot.truncated), MainCheckout.COPY_SAVE_AND_CLEAN_HINT) {
+                    HintedItem(MainCheckout.saveAllAndClean(snapshot.fileCount, snapshot.truncated, l10n), l10n.t(Projects.checkoutSaveAndCleanHint)) {
                         more = false
                         model.request({ MainCheckout.rescue(snapshot.root, snapshot.fingerprint, it, model.sessionId) }) { close() }
                     }
-                    if (model.sessionId != null) HintedItem(MainCheckout.COPY_ASK_AGENT, MainCheckout.COPY_ASK_AGENT_HINT) {
+                    if (model.sessionId != null) HintedItem(l10n.t(Projects.checkoutAskAgent), l10n.t(Projects.checkoutAskAgentHint)) {
                         more = false
                         model.prefill(MainCheckout.askAboutPrompt(snapshot.root, snapshot.branch, snapshot.files.map { it.path }, isolated))
                         close()
@@ -437,8 +458,8 @@ internal fun MainCheckoutReview(model: MainCheckoutModel, state: MainCheckoutSta
                                     withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = secondary)) { append(t.branch) }
                                 }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 when {
-                                    t.busy -> Text(MainCheckout.COPY_TARGET_BUSY, color = secondary, style = MaterialTheme.typography.bodySmall)
-                                    t.id == model.sessionId -> Text(MainCheckout.COPY_TARGET_OPENED_FROM, color = secondary, style = MaterialTheme.typography.bodySmall)
+                                    t.busy -> Text(l10n.t(Projects.checkoutTargetBusy), color = secondary, style = MaterialTheme.typography.bodySmall)
+                                    t.id == model.sessionId -> Text(l10n.t(Projects.checkoutTargetOpenedFrom), color = secondary, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         })
@@ -453,7 +474,7 @@ internal fun MainCheckoutReview(model: MainCheckoutModel, state: MainCheckoutSta
                 OutlinedButton(enabled = !state.busy && chosen.isNotEmpty() && snapshot.head != null,
                     onClick = { discarding = chosen }, modifier = Modifier.weight(1f).testTag("main-checkout-discard"),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                    Text(MainCheckout.discardButton(chosen.size))
+                    Text(MainCheckout.discardButton(chosen.size, l10n))
                 }
                 moreButton()
             }
@@ -467,15 +488,15 @@ internal fun MainCheckoutReview(model: MainCheckoutModel, state: MainCheckoutSta
     discarding?.let { files ->
         val snap = snapshot ?: return@let
         AlertDialog(onDismissRequest = { discarding = null }, modifier = Modifier.testTag("main-checkout-discard-dialog"),
-            title = { Text(MainCheckout.discardTitle(files.size)) },
-            text = { Text(MainCheckout.discardBody(files.size, snap.branch ?: "HEAD")) },
+            title = { Text(MainCheckout.discardTitle(files.size, l10n)) },
+            text = { Text(MainCheckout.discardBody(files.size, snap.branch ?: "HEAD", l10n)) },
             confirmButton = {
                 TextButton(onClick = {
                     discarding = null
                     model.request({ MainCheckout.discard(snap.root, snap.fingerprint, files, it, model.sessionId) }) { close() }
-                }) { Text(MainCheckout.COPY_DISCARD, color = MaterialTheme.colorScheme.error) }
+                }) { Text(l10n.t(Projects.checkoutDiscard), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { discarding = null }) { Text("Cancel") } })
+            dismissButton = { TextButton(onClick = { discarding = null }) { Text(l10n.t(Common.cancel)) } })
     }
 }
 
@@ -483,20 +504,21 @@ internal fun MainCheckoutReview(model: MainCheckoutModel, state: MainCheckoutSta
 @Composable
 private fun NotPushedGroup(group: MainCheckout.NotPushed, onMore: () -> Unit, open: (String) -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
     val now = remember { Instant.now() }
     Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).testTag("main-checkout-not-pushed")) {
         Text(group.heading, Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
         group.shown.forEach { c ->
             ListItem(modifier = Modifier.clickable(role = Role.Button) { open(c.sha) }.testTag("main-checkout-commit"),
-                headlineContent = { Text(c.subject.ifEmpty { "(no message)" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingContent = { Text("${CommitsLogic.shortSha(c.sha)} · ${CommitsLogic.age(c.committedAt, now)} · " +
-                    CommitsLogic.filesLabel(c.files.size, c.filesTruncated), style = MaterialTheme.typography.bodySmall) },
+                headlineContent = { Text(c.subject.ifEmpty { l10n.t(Projects.branchNoMessage) }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = { Text("${CommitsLogic.shortSha(c.sha)} · ${CommitsLogic.age(c.committedAt, now, l10n)} · " +
+                    CommitsLogic.filesLabel(c.files.size, c.filesTruncated, l10n), style = MaterialTheme.typography.bodySmall) },
                 leadingContent = { Box(Modifier.size(8.dp).background(secondary, CircleShape)) },
                 trailingContent = { Text("›", color = secondary) })
         }
         if (group.hidden > 0) ListItem(modifier = Modifier.clickable(role = Role.Button, onClick = onMore).testTag("main-checkout-more-commits"),
-            headlineContent = { Text(MainCheckout.moreCommits(group.hidden), color = secondary) }, trailingContent = { Text("›", color = secondary) })
-        if (group.notListed > 0) Text(MainCheckout.notListed(group.notListed), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            headlineContent = { Text(MainCheckout.moreCommits(group.hidden, l10n), color = secondary) }, trailingContent = { Text("›", color = secondary) })
+        if (group.notListed > 0) Text(MainCheckout.notListed(group.notListed, l10n), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             color = secondary, style = MaterialTheme.typography.bodySmall)
         Text(group.footer, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = secondary, style = MaterialTheme.typography.bodySmall)
     }
@@ -513,6 +535,7 @@ private fun Chip(text: String, mono: Boolean = false, tint: Color? = null) {
 @Composable
 private fun MainCheckoutDiff(diff: JsonObject?, loading: Boolean) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val l10n = LocalOrbitL10n.current
     val patch = diff?.string("patch")
     val box = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(6.dp))
         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.04f)).padding(8.dp)
@@ -530,12 +553,12 @@ private fun MainCheckoutDiff(diff: JsonObject?, loading: Boolean) {
                     }
                 }, Modifier.horizontalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                     softWrap = false)
-                if (trimmed || diff.string("patchTruncated") == "true") Text("(diff truncated)", color = secondary, style = MaterialTheme.typography.bodySmall)
+                if (trimmed || diff.string("patchTruncated") == "true") Text(l10n.t(Projects.worktreeDiffTruncated), color = secondary, style = MaterialTheme.typography.bodySmall)
             }
         }
-        loading -> Text("Loading diff…", box, color = secondary, style = MaterialTheme.typography.bodySmall)
-        diff?.string("binary") == "true" -> Text("Binary file", box, color = secondary, style = MaterialTheme.typography.bodySmall)
-        diff != null -> Text("No diff to preview", box, color = secondary, style = MaterialTheme.typography.bodySmall)
+        loading -> Text(l10n.t(Sessions.consoleDiffLoading), box, color = secondary, style = MaterialTheme.typography.bodySmall)
+        diff?.string("binary") == "true" -> Text(l10n.t(Projects.worktreeBinaryFile), box, color = secondary, style = MaterialTheme.typography.bodySmall)
+        diff != null -> Text(l10n.t(Sessions.consoleDiffNone), box, color = secondary, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -544,24 +567,25 @@ private fun MainCheckoutDiff(diff: JsonObject?, loading: Boolean) {
 internal fun WorktreeIsolationDialog(dialog: MainCheckout.IsolationDialog, review: (() -> Unit)?, cleanUp: (() -> Unit)?, confirm: () -> Unit,
     cancel: () -> Unit) {
     val off = dialog is MainCheckout.IsolationDialog.Off
+    val l10n = LocalOrbitL10n.current
     AlertDialog(onDismissRequest = cancel, modifier = Modifier.testTag("worktree-isolation-dialog"),
-        title = { Text(if (off) MainCheckout.ISO_TURN_OFF_TITLE else MainCheckout.ISO_TURN_ON_TITLE) },
+        title = { Text(l10n.t(if (off) Projects.worktreeIsolationOffTitle else Projects.worktreeIsolationOnTitle)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (dialog) {
-                    is MainCheckout.IsolationDialog.Dirty -> { Text(dialog.body); Text(MainCheckout.ISO_UNCHANGED) }
-                    is MainCheckout.IsolationDialog.Stuck -> { Text(dialog.body); Text(MainCheckout.ISO_UNCHANGED) }
-                    MainCheckout.IsolationDialog.Unseen -> { Text(MainCheckout.ISO_UNSEEN); Text(MainCheckout.ISO_UNCHANGED) }
+                    is MainCheckout.IsolationDialog.Dirty -> { Text(dialog.body); Text(l10n.t(Projects.worktreeIsolationUnchanged)) }
+                    is MainCheckout.IsolationDialog.Stuck -> { Text(dialog.body); Text(l10n.t(Projects.worktreeIsolationUnchanged)) }
+                    MainCheckout.IsolationDialog.Unseen -> { Text(l10n.t(Projects.worktreeIsolationUnseen)); Text(l10n.t(Projects.worktreeIsolationUnchanged)) }
                     is MainCheckout.IsolationDialog.Off -> Text(dialog.body)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = confirm) { Text(if (off) MainCheckout.ISO_TURN_OFF else MainCheckout.ISO_TURN_ON) } },
+        confirmButton = { TextButton(onClick = confirm) { Text(l10n.t(if (off) Projects.worktreeIsolationTurnOff else Projects.worktreeIsolationTurnOn)) } },
         dismissButton = {
             Row {
-                if (dialog is MainCheckout.IsolationDialog.Dirty && review != null) TextButton(onClick = review) { Text(MainCheckout.ISO_REVIEW_FILES) }
-                if (dialog is MainCheckout.IsolationDialog.Stuck && cleanUp != null) TextButton(onClick = cleanUp) { Text(MainCheckout.ISO_CLEAN_UP_CHECKOUT) }
-                TextButton(onClick = cancel) { Text(MainCheckout.ISO_CANCEL) }
+                if (dialog is MainCheckout.IsolationDialog.Dirty && review != null) TextButton(onClick = review) { Text(l10n.t(Projects.worktreeIsolationReviewFiles)) }
+                if (dialog is MainCheckout.IsolationDialog.Stuck && cleanUp != null) TextButton(onClick = cleanUp) { Text(l10n.t(Projects.checkoutCleanUp)) }
+                TextButton(onClick = cancel) { Text(l10n.t(Common.cancel)) }
             }
         })
 }

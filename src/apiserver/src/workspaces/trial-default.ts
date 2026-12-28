@@ -3,7 +3,7 @@ import { AgentProvider, OPENCODE_FREE_DEFAULT_MODEL, type LoginEngine } from '@o
 
 import { ownerModels, signedInEngines, trialOnRunner, type OwnerModels } from '../free-model-trial/free-model-trial';
 import { LOGIN_ENGINES } from '../common/runner-engines';
-import { accountPoolRuntime, usableProviderScope } from '../providers/custom-provider';
+import { accountPoolRuntime, keyHasNoModelFor, usableProviderScope } from '../providers/custom-provider';
 import { resolvedCredentialEngines } from '../providers/engine-provider';
 import { LANDING_PROVIDER_SLUG } from '../providers/provider-slug';
 import { bringsOwnEnvCredential } from '../sessions/engine-signin-preflight';
@@ -143,7 +143,7 @@ function envEngine(env: unknown): LoginEngine | undefined {
   return LOGIN_ENGINES.find((engine) => bringsOwnEnvCredential(engine, env));
 }
 
-/** An earlier session's credential is still a real one here: signed in or in the environment, an enabled key, a pool. */
+/** An earlier session's credential is still a real one here: signed in or in the environment, an enabled key with a model, a pool. */
 async function stillReal(
   db: Prisma.TransactionClient,
   workspace: ConsentedWorkspace,
@@ -156,14 +156,14 @@ async function stillReal(
   }
   const key = await db.modelProvider.findFirst({
     where: { AND: [await usableProviderScope(db, workspace.ownerId), { slug: seed.provider, enabled: true }] },
-    select: { id: true },
   });
+  if (key && keyHasNoModelFor(seed.engine ?? AgentProvider.CLAUDE, key)) return false;
   return !!key || !!(await accountPoolRuntime(db, workspace.ownerId, seed.provider));
 }
 
 /**
  * A new session's start on the owner's real credential: the workspace environment's, else a sign-in on its runner,
- * else an enabled key (their own before a shared one, then in the order /providers lists them), else an account
+ * else an enabled key with a model (their own before a shared one, then in the order /providers lists them), else an account
  * pool, else an engine signed in on another of their runners.
  */
 async function realCredentialSeed(
@@ -184,7 +184,7 @@ async function realCredentialSeed(
   });
   for (const row of [...keys.filter((k) => k.ownerId === ownerId), ...keys.filter((k) => k.ownerId !== ownerId)]) {
     const engine = resolvedCredentialEngines({ kind: 'key', row, slug: row.slug, alias: null })[0];
-    if (engine) return { engine, provider: row.slug, providerBuiltin: false, model: null };
+    if (engine && !keyHasNoModelFor(engine, row)) return { engine, provider: row.slug, providerBuiltin: false, model: null };
   }
 
   const pools = await db.providerPool.findMany({

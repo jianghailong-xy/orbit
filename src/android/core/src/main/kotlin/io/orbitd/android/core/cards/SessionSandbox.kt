@@ -1,13 +1,12 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Sessions
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -43,36 +42,28 @@ data class SessionSandbox(
     val queuedAt: String? = null,
     val kind: String? = null,
     val failure: String? = null,
-    /** An Android or Windows machine's profile (`api36-phone`, `win11-dev`); null for Linux. */
+    /** An Android, Windows or macOS machine's profile (`api36-phone`, `win11-dev`, `macos26-dev`); null for Linux. */
     val profile: String? = null,
     /** When its latest run started; null until it has run, or from an older apiserver. */
     val runStartedAt: String? = null,
 ) {
     val deleted: Boolean get() = state == "PURGED"
 
-    /** Android and Windows machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
-    val isEphemeral: Boolean get() = kind == "ANDROID" || kind == "WINDOWS"
+    /** Android, Windows and macOS machines are discarded on stop: no disk is kept, and they cannot be woken (web `isEphemeral`). */
+    val isEphemeral: Boolean get() = kind == "ANDROID" || kind == "WINDOWS" || kind == "MACOS"
 
-    /** "Windows · win11-dev", "Android · api36-phone": what an Android or Windows machine is called in place of its image
-     *  (web `machineLabel`). Null for Linux, and for a payload from before kinds, which is Linux. */
-    val machineLabel: String?
-        get() {
-            val name = when (kind) {
-                "WINDOWS" -> "Windows"
-                "ANDROID" -> "Android"
-                else -> return null
-            }
-            return profile?.takeIf { it.isNotEmpty() }?.let { "$name · $it" } ?: name
-        }
+    /** What it runs, after its system's name: an Android, Windows or macOS machine's profile, else its image. */
+    val machineDetail: String? get() = if (isEphemeral) profile?.takeIf { it.isNotEmpty() } else image
 
-    /** The machine said once: its label for Android and Windows, else the image with its digest. */
-    val machineLine: String get() = machineLabel ?: imageLine
+    /** "Linux · orbit-sandbox", "Windows · win11-dev", "Android · api36-phone", "macOS · macos26-dev" (web `machineLabel`). */
+    val machineLabel: String get() = SandboxOs.label(kind, machineDetail)
 
-    /** What Stop's question says for an Android or Windows machine (web `ephemeralStopCopy`); null for Linux, whose words
+    /** What Stop's question says for an Android, Windows or macOS machine (web `ephemeralStopCopy`); null for Linux, whose words
      *  are the panel's own. */
     val stopMessage: String?
         get() = when (kind) {
             "WINDOWS" -> AccountSandboxes.WINDOWS_STOP_COPY
+            "MACOS" -> AccountSandboxes.MACOS_STOP_COPY
             "ANDROID" -> AccountSandboxes.ANDROID_STOP_COPY
             else -> null
         }
@@ -88,25 +79,10 @@ data class SessionSandbox(
     val purposeLine: String? get() = purpose?.trim()?.takeIf { it.isNotEmpty() }
 
     /** The image's short name: the reference's last path component with its tag, without the registry or a pin it carries. */
-    val image: String
-        get() {
-            val named = imageRef.substringBefore('@')
-            val short = named.substringAfterLast('/')
-            return short.ifEmpty { imageRef }
-        }
-
-    /** The start of its digest ("sha256:" left off), twelve digits; null before the registry has answered. */
-    private val digest: String?
-        get() {
-            val full = imageDigest ?: imageRef.substringAfter('@', "").takeIf { imageRef.contains('@') }
-            return full?.removePrefix("sha256:")?.take(12)?.takeIf { it.isNotEmpty() }
-        }
-
-    /** The image said once: "orbit-sandbox @5653ad480628", just the short name while there is no digest. */
-    val imageLine: String get() = digest?.let { "$image @$it" } ?: image
+    val image: String get() = AccountSandboxes.imageName(imageRef)
 
     /** "1.2 GB of 10 GB", or just the size until the supervisor has measured it; its size alone once it is deleted. Null
-     *  for an Android or Windows machine, which keeps no disk (web `accountDiskLine`). */
+     *  for an Android, Windows or macOS machine, which keeps no disk (web `accountDiskLine`). */
     val diskLine: String?
         get() {
             if (isEphemeral) return null
@@ -120,59 +96,33 @@ data class SessionSandbox(
             return "$size of $diskGiB GB"
         }
 
-    /** "started 12:40 · 1h 50m left" for a running one ("1h 50m left" from an apiserver that sends no start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8, S35);
-     *  "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
-    fun timeLine(now: Instant): String? {
-        if (state == "QUEUED") {
-            return listOfNotNull(
-                "Waiting for room",
-                queuePosition?.let { "position $it" },
-                queuedAt?.let(::parse)?.let { "since " + CLOCK.format(it.atZone(ZoneId.systemDefault())) },
-            ).joinToString(" · ")
-        }
-        if (state == "RUNNING" && stopsAt != null) {
-            val at = parse(stopsAt) ?: return null
-            val started = runStartedAt?.let(::parse)?.let { "started " + CLOCK.format(it.atZone(ZoneId.systemDefault())) }
-            val minutes = ceil((at.toEpochMilli() - now.toEpochMilli()) / 60_000.0).toInt()
-            val h = minutes / 60
-            val left = if (minutes < 1) (if (started == null) "Stops now" else "stops now")
-                else (if (h > 0) "${h}h " else "") + "${minutes % 60}m left"
-            return listOfNotNull(started, left).joinToString(" · ")
-        }
-        if (!isEphemeral && state == "STOPPED" && purgeAt != null) {
-            val at = parse(purgeAt) ?: return null
-            return "Disk kept until " + DAY.format(at.atZone(ZoneId.systemDefault()))
-        }
-        return null
-    }
+    fun timeLine(now: Instant, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? =
+        AccountSandboxes.timeLine(accountSnapshot(), now, l10n = l10n)
+
+    /** Why a macOS sandbox failed, for its row's second line: a person may have to put it right (its Mac is locked). Null
+     *  for every other kind and state (web `SandboxRow`; docs/mocks/macos-sandbox, Q2). */
+    val failureLine: String?
+        get() = if (kind == "MACOS" && state == "FAILED") AccountSandboxes.failureReason(failure, kind) else null
 
     /** The state beside the head: "Running", "Stopped: idle for 15 minutes", "Deleted 1m ago". */
-    fun stateLine(now: Instant): String {
-        if (deleted && isEphemeral) {
-            // A discarded Android or Windows machine keeps why it stopped (web `stateLine`), then when.
-            val gone = if (kind == "WINDOWS") "Files deleted" else "Device discarded"
-            val what = stopReason?.let { "Stopped: ${STOP_WORDS[it] ?: it} · $gone" }
-                ?: if (kind == "WINDOWS") "Stopped · Files deleted" else gone
-            val at = purgedAt?.let(::parse) ?: return what
-            val seconds = (now.toEpochMilli() - at.toEpochMilli()) / 1_000.0
-            return if (seconds < 10) "$what just now" else "$what ${span(seconds)} ago"
-        }
-        // A reset of an Android or Windows machine is a stop with no reason, back to RUNNING with its time kept
-        // (docs/windows-sandbox-design.md §D2).
-        if (isEphemeral && state == "STOPPING" && stopReason == null) return "Resetting"
+    fun stateLine(now: Instant, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+        val base = AccountSandboxes.stateLine(accountSnapshot(), l10n)
         if (deleted) {
-            val at = purgedAt?.let(::parse)
-            if (at != null) {
-                val seconds = (now.toEpochMilli() - at.toEpochMilli()) / 1_000.0
-                return if (seconds < 10) "Deleted just now" else "Deleted ${span(seconds)} ago"
-            }
-            return STATE_WORDS.getValue("PURGED")
+            val at = purgedAt?.let(::parse) ?: return base
+            val seconds = (now.toEpochMilli() - at.toEpochMilli()) / 1_000.0
+            val whenText = if (seconds < 10) l10n.t(Sessions.ownerRequestJustNow)
+            else SpanWords.ago("${span(seconds)} ago", l10n)
+            return "$base $whenText"
         }
-        if ((state == "STOPPED" || state == "CANCELLED") && stopReason != null) {
-            return "${STATE_WORDS[state] ?: state}: ${STOP_WORDS[stopReason] ?: stopReason}"
-        }
-        return STATE_WORDS[state] ?: state
+        return base
     }
+
+    private fun accountSnapshot() = AccountSandbox(
+        id = id, state = state, createdAt = createdAt, imageRef = imageRef, diskGiB = diskGiB,
+        diskUsedBytes = diskUsedBytes, stopReason = stopReason, stopsAt = stopsAt, purgeAt = purgeAt,
+        purgedAt = purgedAt, queuePosition = queuePosition, queuedAt = queuedAt, runStartedAt = runStartedAt,
+        kind = kind,
+    )
 
     companion object {
         /** One row of the server's list. */
@@ -214,7 +164,7 @@ data class SessionSandbox(
             val inputs = rows.map { row ->
                 BackgroundRow.Input(
                     shellId = row.id,
-                    command = row.machineLabel ?: row.image,
+                    command = row.machineLabel,
                     description = row.purposeLine,
                     startedSeq = parse(row.createdAt)?.toEpochMilli() ?: 0L,
                     status = if (row.rank == 0) "running" else if (row.state == "FAILED") "failed" else "killed",
@@ -264,42 +214,8 @@ data class SessionSandbox(
 
         private const val GIB = 1_073_741_824.0
         private const val MIB = 1_048_576.0
-        private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
-        private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
 
-        /** The states a sandbox is in before and between runs, in words; RUNNING and STOPPED read from their own facts. */
-        private val STATE_WORDS = mapOf(
-            "RESOLVING" to "Starting",
-            "PROVISIONING" to "Starting",
-            "UNPACKING" to "Starting",
-            "STARTING" to "Starting",
-            "SEEDING" to "Copying checkout",
-            "RUNNING" to "Running",
-            "STOPPING" to "Stopping",
-            "STOPPED" to "Stopped",
-            "CANCELLED" to "Cancelled",
-            "WAKING" to "Waking",
-            "FAILED" to "Failed",
-            "PURGED" to "Deleted",
-            "QUEUED" to "Queued",
-        )
-
-        fun stopReasonWord(reason: String): String = STOP_WORDS[reason] ?: reason
-
-        private val STOP_WORDS = mapOf(
-            "AGENT" to "stopped by an agent",
-            "OWNER" to "stopped by you",
-            "ADMIN" to "stopped by an administrator",
-            "SESSION_ENDED" to "its session ended",
-            "TTL" to "its time ran out",
-            "IDLE" to "idle for 15 minutes",
-            "ACCOUNT_DISABLED" to "the account is disabled",
-            "SWITCHED_OFF" to "sandboxes were switched off",
-            "LOST" to "its Pod was lost",
-            "OUT_OF_MEMORY" to "it ran out of memory",
-            "NETWORK_UNCONFINED" to "its network was not confined",
-            "NO_CAPACITY" to "no room to wake it right now",
-            "TURNED_OFF_IN_SETTINGS" to "turned off in Settings",
-        )
+        fun stopReasonWord(reason: String, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String =
+            AccountSandboxes.stopWord(reason, l10n)
     }
 }

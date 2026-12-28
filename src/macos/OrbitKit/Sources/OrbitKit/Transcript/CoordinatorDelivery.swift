@@ -222,30 +222,49 @@ public enum CoordinatorDeliveryCard {
     /// renders it: the revision, then the count, then the title, each replacing its first placeholder,
     /// so a title is the owner's words and never a pattern.
     public static func sentence(_ card: CoordinatorDelivery) -> String {
-        var count = ""
-        if let words = countWords(for: card.kind), let n = card.count {
-            count = replacingFirst("{n}", in: n == 1 ? words.one : words.many, with: String(n))
+        sentence(card, l10n: OrbitL10n(.en))
+    }
+
+    public static func sentence(_ card: CoordinatorDelivery, l10n: OrbitL10n) -> String {
+        let task = OrbitL10n.Argument.text(card.task?.title ?? "")
+        let revision = OrbitL10n.Argument.number(card.revision ?? 0)
+        let count = OrbitL10n.Argument.number(card.count ?? 0)
+        switch card.kind {
+        case .evidenceSubmitted: return l10n.t(OrbitL10n.Sessions.deliveryLineEvidenceSubmitted, ["revision": revision, "task": task])
+        case .evidenceMovedIn: return l10n.t(OrbitL10n.Sessions.deliveryLineEvidenceMovedIn, ["revision": revision, "task": task])
+        case .dependentReady: return l10n.t(OrbitL10n.Sessions.deliveryLineDependentReady, ["task": task])
+        case .taskDispatchRefused: return l10n.t(OrbitL10n.Sessions.deliveryLineDispatchRefused, ["task": task])
+        case .projectBlockerRaised: return l10n.t(OrbitL10n.Sessions.deliveryLineBlockerRaised, ["task": task])
+        case .taskRunStopped: return l10n.t(OrbitL10n.Sessions.deliveryLineRunStopped, ["task": task])
+        case .criterionUnlanded: return l10n.t(OrbitL10n.Sessions.deliveryLineCriterionUnlanded, ["count": count])
+        case .acceptanceLanded: return l10n.t(OrbitL10n.Sessions.deliveryLineLanded, ["count": count])
+        case .acceptanceLandedHeld: return l10n.t(OrbitL10n.Sessions.deliveryLineLandedHeld, ["count": count])
+        case .acceptanceLandedDone: return l10n.t(OrbitL10n.Sessions.deliveryLineLandedDone, ["count": count])
+        case .looksFinished: return l10n.t(OrbitL10n.Sessions.deliveryLineLooksFinished)
+        case .settledUnmerged: return l10n.t(OrbitL10n.Sessions.deliveryLineSettledUnmerged, ["count": count])
+        case .mergedIntoMain: return l10n.t(OrbitL10n.Sessions.deliveryLineMerged, ["count": count])
+        case .landingWorkReady: return l10n.t(OrbitL10n.Sessions.deliveryLineLandingWorkReady, ["count": count])
+        case .landingCandidateDeclined: return l10n.t(OrbitL10n.Sessions.deliveryLineLandingCandidateDeclined)
+        case .criteriaApproved: return l10n.t(OrbitL10n.Sessions.deliveryLineCriteriaApproved)
+        case .criteriaRejected: return l10n.t(OrbitL10n.Sessions.deliveryLineCriteriaRejected)
+        case .nobodyHasThis: return l10n.t(OrbitL10n.Sessions.deliveryLineNobodyHasThis, ["task": task])
+        case .evidenceUndecided: return l10n.t(OrbitL10n.Sessions.deliveryLineEvidenceUndecided, ["task": task])
         }
-        var line = sentence(for: card.kind)
-        line = replacingFirst("{revision}", in: line, with: card.revision.map(String.init) ?? "")
-        line = replacingFirst("{count}", in: line, with: count)
-        line = replacingFirst("{task}", in: line, with: card.task?.title ?? "")
-        return line
     }
 
     /// "Sent to the coordinator · 07:30 PM": what a version handed to its coordinator says, in the same
     /// words and on the same clock (`EvidenceDecisions.sentLine`) — or "Sent to this session · 07:30 PM"
     /// where this conversation is not the project's coordinator. Never truncated on the line.
-    public static func sent(_ card: CoordinatorDelivery, now: Date = Date()) -> String {
-        card.toCoordinator
-            ? EvidenceDecisions.sentLine(card.deliveredAt, now: now)
-            : "\(sentToThisSession) · \(EvidenceDecisions.receiptTime(card.deliveredAt, now: now))"
+    public static func sent(_ card: CoordinatorDelivery, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let time = EvidenceDecisions.receiptTime(card.deliveredAt, now: now, l10n: l10n)
+        return l10n.t(card.toCoordinator ? OrbitL10n.Sessions.ownerAnswerSent : OrbitL10n.Sessions.deliveryLineSentToSession,
+                      ["time": .text(time)])
     }
 
     /// The heading over the words, once the line is opened: what the coordinator was told, or — where this
     /// conversation is not the project's coordinator — what this session was told.
-    public static func heading(_ card: CoordinatorDelivery) -> String {
-        card.toCoordinator ? told : toldThisSession
+    public static func heading(_ card: CoordinatorDelivery, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(card.toCoordinator ? OrbitL10n.Sessions.ownerAnswerTold : OrbitL10n.Sessions.deliveryLineSessionTold)
     }
 
     /// What pressing the line does, as the accessibility hint says it: "Opens what the coordinator was told",
@@ -256,8 +275,8 @@ public enum CoordinatorDeliveryCard {
 
     /// The whole line as one sentence, where it is read rather than laid out: the sheet's head, the
     /// accessibility label.
-    public static func line(_ card: CoordinatorDelivery, now: Date = Date()) -> String {
-        "\(sentence(card)) · \(sent(card, now: now))"
+    public static func line(_ card: CoordinatorDelivery, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        "\(sentence(card, l10n: l10n)) · \(sent(card, now: now, l10n: l10n))"
     }
 
     /// The task the fact names, as the app's own `orbit-task:` door — nil when it names none, or when

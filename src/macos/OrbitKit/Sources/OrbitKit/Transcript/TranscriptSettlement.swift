@@ -26,7 +26,7 @@ public struct TranscriptSettlement: Equatable, Sendable {
         }
         for item in items {
             switch item {
-            case .authError(let id, _):
+            case .authError(let id, _, _):
                 if let open = openAuth, auth[open] == nil { auth[open] = .superseded }
                 openAuth = id
             case .user:
@@ -36,7 +36,7 @@ public struct TranscriptSettlement: Equatable, Sendable {
                 if let open = openAuth { auth[open] = .resolved }
                 openAuth = nil
                 settleSwitches()
-            case .notice(let id, _, let accountSwitch):
+            case .notice(let id, _, let accountSwitch, _):
                 if accountSwitch { openSwitches.append(id) }
             default:
                 break

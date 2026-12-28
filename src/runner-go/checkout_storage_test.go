@@ -324,23 +324,30 @@ func TestCheckoutBytesSizesACheckoutAsDockerSizesAVolume(t *testing.T) {
 	}
 }
 
-// The sweep's reading, as the run loop takes it: with no budget the machine's statfs and floor as before, and
-// nothing measured when a checkout goes; with one, the budget's reading, and the reading taken again counts the
-// checkout the sweep just removed.
+// The sweep's reading, as the run loop takes it: with no budget and no floor nothing is measured when a
+// checkout goes; with no budget and a statfs floor (minFreeDiskMb > 0), storage tracks only in-flight
+// async-drain removals (never appending completed removals to storage.removed); with a storage budget,
+// the reading taken again counts completed removals since the budget's last measurement.
 func TestTheSweepsReadingCountsWhatItRemovesOnlyUnderABudget(t *testing.T) {
 	t.Run("no budget", func(t *testing.T) {
 		f := newGCFixture(t)
 		path := f.checkout(t, "sess-completed")
 		var storage checkoutStorage
-		// A floor no disk is above: 1 PiB.
+		// With no floor configured and no budget, storage is not attached.
+		if noFloor := measureWorktreePressure(0, &storage); noFloor.budget != nil || noFloor.storage != nil {
+			t.Fatalf("without a budget or floor, storage must remain nil: %+v", noFloor)
+		}
+		// A statfs floor no disk is above (1 PiB): storage is attached to project in-flight async-drain bytes,
+		// while completed removals are not accumulated in storage.removed.
 		pressure := measureWorktreePressure(1<<30, &storage)
-		if !pressure.measured || !pressure.belowFloor() || pressure.budget != nil || pressure.storage != nil {
-			t.Fatalf("without a budget the reading is statfs against the machine's floor: %+v", pressure)
+		if !pressure.measured || !pressure.belowFloor() || pressure.budget != nil || pressure.storage != &storage {
+			t.Fatalf("without a budget the reading is statfs against the machine's floor with storage attached for async-drain projection: %+v", pressure)
 		}
 		gcWorktrees(f.transport, poolSupervising(), pressure)
 		requireCheckoutReclaimed(t, path, "under the machine's own floor, as before")
-		if len(storage.removed) != 0 {
-			t.Fatalf("without a budget nothing is measured or counted: %+v", storage.removed)
+		waitForAsyncWorktreeDeletes()
+		if len(storage.removed) != 0 || storage.pendingBytes() != 0 {
+			t.Fatalf("without a budget completed removals must not accumulate in removed (or linger in pending): removed=%+v pending=%d", storage.removed, storage.pendingBytes())
 		}
 	})
 	t.Run("a budget", func(t *testing.T) {

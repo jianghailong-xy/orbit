@@ -1635,3 +1635,71 @@ test('K7: all criteria satisfied with only CRITERION_UNLANDED creates a candidat
   assert.equal((await promotionOf(stack.db, w.projectId)).state, 'MERGED');
   assert.equal(await stack.db.projectPromotionRequest.count({ where: { projectId: w.projectId } }), 0);
 });
+
+test('requestPromotion refuses sealed-policy projects with 409 and leaves unsealed projects unchanged', { skip }, async (t) => {
+  const stack = await connect(); t.after(() => stack.db.$disconnect());
+  const controller = new RunnerProjectsController(
+    {} as never, {} as never, {} as never, {} as never, {} as never,
+    undefined, undefined, stack.promotions,
+  );
+
+  // 1. Sealed ProjectLandingPolicy: 409 INTEGRATION_REQUEST_PROMOTION_SEALED_POLICY, 0 rows written.
+  const sealedWorld = await world(stack, 'sealed-policy-refusal', { line: 'PROJECT_BRANCH', requestPromotions: false });
+  await stack.db.projectLandingPolicy.create({
+    data: {
+      projectId: sealedWorld.projectId,
+      ownerId: sealedWorld.ownerId,
+      authority: 'AUTOMATIC',
+      policyText: 'Land through landing_submit_candidate.',
+      hardGuardrails: [],
+      policyRevision: 1,
+      confirmedAt: new Date(),
+      confirmedByUserId: sealedWorld.ownerId,
+    },
+  });
+  await assert.rejects(
+    controller.requestPromotion(
+      { ownerId: sealedWorld.ownerId } as never,
+      sealedWorld.coordinatorSessionId,
+      sealedWorld.projectId,
+      { reason: 'Ship via legacy promotion' },
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof HttpException);
+      assert.equal(error.getStatus(), 409);
+      const body = error.getResponse() as { code?: string; message?: string };
+      assert.equal(body.code, 'INTEGRATION_REQUEST_PROMOTION_SEALED_POLICY');
+      assert.match(body.message ?? '', /landing_submit_candidate/);
+      return true;
+    },
+  );
+  assert.equal(
+    await stack.db.projectPromotionRequest.count({ where: { projectId: sealedWorld.projectId } }),
+    0,
+  );
+
+  // 2. Unsealed ProjectLandingPolicy (confirmedAt: null): behaves unchanged.
+  const unsealedWorld = await world(stack, 'unsealed-policy-allowed', { line: 'PROJECT_BRANCH', requestPromotions: false });
+  await stack.db.projectLandingPolicy.create({
+    data: {
+      projectId: unsealedWorld.projectId,
+      ownerId: unsealedWorld.ownerId,
+      authority: 'ASK_OWNER',
+      policyText: '',
+      hardGuardrails: [],
+      confirmedAt: null,
+    },
+  });
+  const unsealedRes = await controller.requestPromotion(
+    { ownerId: unsealedWorld.ownerId } as never,
+    unsealedWorld.coordinatorSessionId,
+    unsealedWorld.projectId,
+    { reason: 'Unsealed project still accepts requestPromotion' },
+  );
+  assert.ok(unsealedRes.promotionRequestId);
+  assert.equal(unsealedRes.promotionId, null);
+  assert.equal(
+    await stack.db.projectPromotionRequest.count({ where: { projectId: unsealedWorld.projectId } }),
+    1,
+  );
+});

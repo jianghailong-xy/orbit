@@ -205,12 +205,11 @@ final class SessionLineOrbitTests: XCTestCase {
         let web = try web()
         XCTAssertTrue(web.contains("export const SENT_BY_ORBIT = '\(SessionLine.orbit)';"),
                       "the web no longer calls Orbit \(SessionLine.orbit.debugDescription)")
-        // The sentence as this end builds it, spelled back with the web's own interpolations.
+        // The sentence as this end builds it, from the key the web's draws.
         let built = try XCTUnwrap(SessionLine.orbitLine("SAID", OrbitMessageFrom())).text
         XCTAssertEqual(built, "\(SessionLine.orbit): SAID")
-        let template = built.replacingOccurrences(of: SessionLine.orbit, with: "${SENT_BY_ORBIT}")
-            .replacingOccurrences(of: "SAID", with: "${said}")
-        XCTAssertTrue(web.contains("return { text: `\(template)`, tone: 'preview' };"),
+        XCTAssertEqual(OrbitL10n(.en).t(OrbitL10n.Sessions.lineSaid, ["sender": .text(SessionLine.orbit), "text": .text("SAID")]), built)
+        XCTAssertTrue(web.contains("return { text: t('sessions.lineSaid', { sender: SENT_BY_ORBIT, text: said }), tone: 'preview' };"),
                       "the web's Orbit line drifted from \(built.debugDescription)")
         XCTAssertTrue(web.contains("const orbit = s.lastUserFromOrbit;"), "the web no longer reads the row's lastUserFromOrbit")
         XCTAssertTrue(web.contains("if (!orbit || typeof orbit !== 'object') return null;"),
@@ -222,7 +221,7 @@ final class SessionLineOrbitTests: XCTestCase {
         XCTAssertTrue(web.contains(": plainPreview(String(s.lastUserText).split('\\n').find((line) => line.trim() !== '') ?? '');"),
                       "the web no longer says the first line that is not blank")
         XCTAssertNil(SessionLine.orbitLine("SAID", nil))
-        XCTAssertEqual(web.components(separatedBy: "return orbitLine(s) ?? sentLine(s.lastUserText, sentBy(s));").count - 1, 2,
+        XCTAssertEqual(web.components(separatedBy: "return orbitLine(s, t) ?? sentLine(s.lastUserText, sentBy(s, t), t);").count - 1, 2,
                        "a web line that shows a pending message does not ask whether Orbit wrote it")
     }
 }

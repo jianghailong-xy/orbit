@@ -96,6 +96,7 @@ extension View {
 /// now, pressed through the owner's door (`POST /schedules/:id/run`), so it counts toward no budget; then Started ·
 /// open run. Nothing is drawn for a schedule the list does not hold or one that has ended.
 struct ScheduledRunNowOffer: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     let card: ScheduledChatLogic.RunNowCard
     private var scheduleID: String { card.scheduleID }
@@ -115,7 +116,7 @@ struct ScheduledRunNowOffer: View {
                         .lineLimit(1)
                     Spacer(minLength: 8)
                     Button(action: press) {
-                        Label(ScheduledChatCopy.runNow, systemImage: "play.fill")
+                        Label(l10n.t(ScheduledChatCopy.runNow), systemImage: "play.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
@@ -125,8 +126,8 @@ struct ScheduledRunNowOffer: View {
                 if done {
                     HStack(spacing: 4) {
                         Image(systemName: "checkmark").foregroundStyle(.green)
-                        Text("\(ScheduledChatCopy.started) · ")
-                        Button(ScheduledChatCopy.openRun, action: openRun)
+                        Text("\(l10n.t(ScheduledChatCopy.started)) · ")
+                        Button(l10n.t(ScheduledChatCopy.openRun), action: openRun)
                             .buttonStyle(.plain)
                             .foregroundStyle(Color.accentColor)
                     }
@@ -172,6 +173,7 @@ struct ScheduledRunNowOffer: View {
 
 /// Scheduled's Chat toggle, backed by the shared `PageChatButton` with orthogonal working + waiting counts.
 struct ScheduledChatButton: View {
+    @Environment(\.l10n) private var l10n
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
@@ -195,8 +197,8 @@ struct ScheduledChatButton: View {
                 needsYouCount: counts.needsYou,
                 compact: glyphOnly,
                 pillChrome: pillChrome,
-                label: ScheduledChatCopy.button,
-                countAccessibilityLabel: ScheduledChatCopy.waiting(counts.needsYou),
+                label: l10n.t(ScheduledChatCopy.button),
+                countAccessibilityLabel: ScheduledChatCopy.waiting(counts.needsYou, l10n: l10n),
                 identifier: "scheduled-chat-button"
             ) {
                 chat.toggleScheduled()

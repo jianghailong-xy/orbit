@@ -1,20 +1,19 @@
 package io.orbitd.android.auth
 
-import android.app.Application
-import io.orbitd.android.R
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Auth
+import io.orbitd.android.core.i18n.generated.Common
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
 import java.io.File
 
-/** The login page says main's iOS words, read from OrbitKit's `LoginFailure.swift` and OrbitApp's `LoginView.swift`, so a change
- * on either side fails here. A missing counterpart is a failure, never a skip (the *CopyParityTest rule). */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29], application = Application::class)
+/**
+ * The login page and auth error copy share the `auth` / `common` catalog keys with OrbitKit's
+ * `LoginFailure.swift` and OrbitApp's `LoginView.swift`, so a change to any key or message fails
+ * parity across clients in both `en` and `zh-Hans`.
+ */
 class LoginCopyParityTest {
     private val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
         .first { File(it, "src/macos/OrbitKit/Sources/OrbitKit").isDirectory }
@@ -22,55 +21,76 @@ class LoginCopyParityTest {
     private val view = File(root, "src/macos/OrbitApp/Sources/OrbitApp/Views/LoginView.swift").readText()
     private val model = File(root, "src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift").readText()
 
-    private fun text(id: Int) = RuntimeEnvironment.getApplication().getString(id)
+    private fun swiftKey(prop: String): String =
+        Regex("""public static var $prop: String \{ en\.t\(OrbitL10n\.Auth\.(\w+)\) \}""").find(failure)?.groupValues?.get(1)
+            ?: throw AssertionError("LoginFailure.swift no longer maps $prop to OrbitL10n.Auth.*")
 
-    /** LoginFailure's `static let name = "…"`. */
-    private fun swift(name: String) = Regex("""static let $name = "((?:[^"\\]|\\.)*)"""").find(failure)?.groupValues?.get(1)
-        ?: throw AssertionError("LoginFailure.swift no longer declares $name")
-
-    @Test fun aFailedPasswordSignInSaysWhatIosSays() {
-        assertEquals(swift("rejected"), text(R.string.auth_credentials_error))
-        assertEquals(swift("tooManyAttempts"), text(R.string.auth_too_many_attempts))
-        assertEquals(swift("unreachable"), text(R.string.auth_network_error))
-        assertEquals(swift("serverError"), text(R.string.auth_server_error))
-        assertEquals(swift("unexpected"), text(R.string.auth_unexpected_error))
+    @Test fun aFailedPasswordSignInUsesTheSameCatalogKeysAsIos() {
+        assertEquals("auth.${swiftKey("rejected")}", AuthMessage.INVALID_CREDENTIALS.catalogKey())
+        assertEquals("auth.${swiftKey("tooManyAttempts")}", AuthMessage.TOO_MANY_ATTEMPTS.catalogKey())
+        assertEquals("auth.${swiftKey("unreachable")}", AuthMessage.NETWORK.catalogKey())
+        assertEquals("auth.${swiftKey("serverError")}", AuthMessage.SERVER.catalogKey())
+        assertEquals("auth.${swiftKey("unexpected")}", AuthMessage.UNEXPECTED.catalogKey())
     }
 
-    /** fdeb033ad: every word of the page and of the Server sheet is a literal in LoginView.swift; orbitd.io is AppModel's default. */
-    @Test fun theLoginPageSaysWhatIosLoginViewSays() {
+    @Test fun theLoginPageUsesTheSameCatalogKeysAsIosLoginView() {
         assertTrue(model.contains("static let defaultInstance = \"$DEFAULT_INSTANCE\""))
-        listOf(R.string.orbit_logo, R.string.change_server, R.string.welcome_back, R.string.sign_in_subtitle, R.string.email,
-            R.string.password, R.string.password_placeholder, R.string.show_password, R.string.hide_password, R.string.sign_in_button,
-            R.string.signing_in, R.string.or, R.string.continue_with_google, R.string.google_signup_hint, R.string.server_title,
-            R.string.server_address, R.string.server_invalid, R.string.cancel, R.string.save,
-        ).map(::text).forEach { words -> assertTrue("LoginView.swift no longer says \"$words\"", view.contains("\"$words\"")) }
-        // Verbatim there, so the address isn't drawn as a link.
-        assertTrue(view.contains("prompt: Text(verbatim: \"${text(R.string.email_placeholder)}\")"))
-        // The sentences that name the default server: Android's %1${'$'}s is Swift's interpolation of it.
-        for (id in listOf(R.string.server_hint, R.string.server_reset)) {
-            val sentence = text(id).replace("%1${'$'}s", "\\(AppModel.defaultInstance)")
-            assertTrue("LoginView.swift no longer says \"$sentence\"", view.contains("\"$sentence\""))
+        val sharedAuthKeys = listOf(
+            "changeServer" to Auth.changeServer,
+            "welcomeBack" to Auth.welcomeBack,
+            "signInSubtitle" to Auth.signInSubtitle,
+            "email" to Auth.email,
+            "emailPlaceholder" to Auth.emailPlaceholder,
+            "password" to Auth.password,
+            "passwordPlaceholder" to Auth.passwordPlaceholder,
+            "showPassword" to Auth.showPassword,
+            "hidePassword" to Auth.hidePassword,
+            "signInButton" to Auth.signInButton,
+            "signingIn" to Auth.signingIn,
+            "or" to Auth.or,
+            "continueWithGoogle" to Auth.continueWithGoogle,
+            "signupGoogleOnly" to Auth.signupGoogleOnly,
+            "serverTitle" to Auth.serverTitle,
+            "serverAddress" to Auth.serverAddress,
+            "serverInvalid" to Auth.serverInvalid,
+            "serverHint" to Auth.serverHint,
+            "serverReset" to Auth.serverReset,
+        )
+        for ((swiftName, key) in sharedAuthKeys) {
+            assertTrue("LoginView.swift no longer references OrbitL10n.Auth.$swiftName", view.contains("OrbitL10n.Auth.$swiftName"))
+            for (language in UiLanguage.entries) {
+                val params = if (key == Auth.serverHint || key == Auth.serverReset) mapOf("server" to DEFAULT_INSTANCE) else emptyMap()
+                assertTrue(OrbitL10n(language).t(key, params).isNotBlank())
+            }
+        }
+        assertTrue(view.contains("OrbitL10n.Common.cancel"))
+        assertTrue(view.contains("OrbitL10n.Common.save"))
+        for (language in UiLanguage.entries) {
+            assertTrue(OrbitL10n(language).t(Common.cancel).isNotBlank())
+            assertTrue(OrbitL10n(language).t(Common.save).isNotBlank())
         }
     }
 
-    /** LoginFailure.refusals: each code the server names, with iOS's sentence (a literal, or one of the static lets). */
-    private fun refusals(): Map<String, String> {
-        val block = failure.substringAfter("public static let refusals: [String: String] = [").substringBefore("\n    ]")
-        return Regex("""^\s*"([A-Z_]+)": (?:"((?:[^"\\]|\\.)*)"|(\w+)),$""", RegexOption.MULTILINE).findAll(block)
-            .associate { it.groupValues[1] to it.groupValues[2].ifEmpty { swift(it.groupValues[3]) } }
+    /** LoginFailure.refusalKeys: each code the server names, with its `auth.*` catalog key. */
+    private fun swiftRefusalKeys(): Map<String, String> {
+        val block = failure.substringAfter("public static let refusalKeys: [String: String] = [").substringBefore("\n    ]")
+        return Regex("""^\s*"([A-Z_]+)": OrbitL10n\.Auth\.(\w+),$""", RegexOption.MULTILINE).findAll(block)
+            .associate { it.groupValues[1] to "auth.${it.groupValues[2]}" }
     }
 
-    /** 56a2c8024: /start's GOOGLE_SIGN_IN_BUSY and GOOGLE_BAD_REQUEST say what to do, as every other refusal already did. */
-    @Test fun everyCodeTheServerNamesSaysWhatIosSays() {
-        val refusals = refusals()
-        assertTrue("LoginFailure.swift's refusals could not be read", refusals.keys.containsAll(listOf("GOOGLE_SIGN_IN_BUSY", "GOOGLE_BAD_REQUEST")))
-        for ((code, sentence) in refusals) {
-            val message = refusalMessage(code) ?: throw AssertionError("Android has no sentence for $code")
-            assertEquals(code, sentence, text(message.sentence()))
+    @Test fun everyCodeTheServerNamesUsesTheSameCatalogKeyAsIos() {
+        val refusals = swiftRefusalKeys()
+        assertTrue("LoginFailure.swift's refusalKeys could not be read", refusals.keys.containsAll(listOf("GOOGLE_SIGN_IN_BUSY", "GOOGLE_BAD_REQUEST")))
+        for ((code, swiftKey) in refusals) {
+            val message = refusalMessage(code) ?: throw AssertionError("Android has no message for $code")
+            assertEquals(code, swiftKey, message.catalogKey())
+            for (language in UiLanguage.entries) {
+                assertTrue("$code empty in $language", OrbitL10n(language).t(message.catalogKey()).isNotBlank())
+            }
         }
-        assertEquals(swift("googleFailed"), text(R.string.auth_google_failed))
-        assertEquals(swift("googleCancelled"), text(R.string.auth_google_cancelled))
-        assertEquals(swift("googleStateMismatch"), text(R.string.auth_google_state_mismatch))
-        assertEquals(swift("googleTooMany"), text(R.string.auth_google_rate_limited))
+        assertEquals("auth.${swiftKey("googleFailed")}", AuthMessage.GOOGLE_FAILED.catalogKey())
+        assertEquals("auth.${swiftKey("googleCancelled")}", AuthMessage.GOOGLE_CANCELLED.catalogKey())
+        assertEquals("auth.${swiftKey("googleStateMismatch")}", AuthMessage.GOOGLE_STATE_MISMATCH.catalogKey())
+        assertEquals("auth.${swiftKey("googleTooMany")}", AuthMessage.GOOGLE_RATE_LIMITED.catalogKey())
     }
 }

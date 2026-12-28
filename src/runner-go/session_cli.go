@@ -170,7 +170,8 @@ Usage:
 Reports status, numTurns and lastTurnAt, so a headless poller can tell whether a
 long-lived session has finished the turn it was given. When the server sends them it also reports
 phase (PENDING, RUNNING, IDLE), released (true: the session is over), lastTurnOutcome and waitingOn
-(PERSON, HOLD, WAKE or null); status and its values are unchanged.
+(PERSON, HOLD, WAKE or null); status and its values are unchanged. failureReason says why the last turn
+failed: its class (who acts next), code, the provider's words (said) and canRetry.
 
 --summary prints what the session_get tool answers by default: a record over 20,000 characters is
 shortened to fit, the prompt first, then changedFiles, lastToolUse, lastUserText and error;

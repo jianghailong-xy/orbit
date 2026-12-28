@@ -24,6 +24,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.R
 import io.orbitd.android.chat.*
@@ -62,10 +67,10 @@ import kotlinx.serialization.json.JsonObject
 // card whose press goes through the owner's door. Every word is ScheduledChatCopy's, every rule ScheduledChatLogic's (core).
 
 /** The words a Scheduled chat's sheet draws; a new chat's examples are the opening Orbit's server wrote for the account. */
-internal fun scheduledChatOrigin(opening: SchedulePageChatOpening?) = ChatOrigin(
-    newChat = DriveChatCopy.NEW_CHAT, history = ScheduledChatCopy.HISTORY, noHistory = ScheduledChatCopy.NO_HISTORY,
-    placeholder = ScheduledChatCopy.PLACEHOLDER, examples = opening?.examples.orEmpty(),
-    openSession = ScheduledChatCopy.OPEN_SESSION, close = DriveChatCopy.CLOSE)
+internal fun scheduledChatOrigin(opening: SchedulePageChatOpening?, l10n: OrbitL10n) = ChatOrigin(
+    newChat = DriveChatCopy.NEW_CHAT, history = l10n.t(ScheduledChatCopy.HISTORY), noHistory = l10n.t(ScheduledChatCopy.NO_HISTORY),
+    placeholder = l10n.t(ScheduledChatCopy.PLACEHOLDER), examples = opening?.examples.orEmpty(),
+    openSession = l10n.t(ScheduledChatCopy.OPEN_SESSION_KEY), close = DriveChatCopy.CLOSE)
 
 /**
  * The Scheduled chat of one signed-in account, kept for the process: Orbit's opening and the open chat (`GET /schedules/chat`), whether
@@ -148,11 +153,11 @@ class ScheduledChats internal constructor(private val app: OrbitApplication, val
         }
 
         /** The account's Scheduled chats as the history and the button read them, newest spoken in first. */
-        fun rows(sessions: Collection<List<DirectorySession>>): List<ScheduledChatRow> = sessions.flatten()
+        fun rows(sessions: Collection<List<DirectorySession>>, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): List<ScheduledChatRow> = sessions.flatten()
             .filter { ScheduledChatLogic.isScheduledChat(it.chatOrigin) }.distinctBy { ObjectId.canonical(it.id) ?: it.id }.map { s ->
                 val completed = s.completedAt != null || s.lifecycleState.equals("COMPLETED", ignoreCase = true)
                 val at = s.lastTurnAt ?: s.createdAt.orEmpty()
-                ScheduledChatRow(s.id, s.title?.trim().orEmpty().ifEmpty { ScheduledChatCopy.TITLE }, open = !completed && s.deletedAt == null,
+                ScheduledChatRow(s.id, s.title?.trim().orEmpty().ifEmpty { l10n.t(ScheduledChatCopy.TITLE) }, open = !completed && s.deletedAt == null,
                     completed = completed, working = s.isRunning(), needsYou = s.pendingApprovals, lastActiveAt = at)
             }.sortedByDescending { it.lastActiveAt }
     }
@@ -162,7 +167,9 @@ class ScheduledChats internal constructor(private val app: OrbitApplication, val
 @Composable
 fun ScheduledChatButton(chats: ScheduledChats, rows: List<ScheduledChatRow>) {
     val count = chats.needsYou
-    val label = if (count > 0) "${ScheduledChatCopy.BUTTON}, ${ScheduledChatCopy.waiting(count)}" else ScheduledChatCopy.BUTTON
+    val l10n = LocalOrbitL10n.current
+    val button = l10n.t(ScheduledChatCopy.BUTTON)
+    val label = if (count > 0) "$button, ${ScheduledChatCopy.waiting(count, l10n)}" else button
     io.orbitd.android.chat.PageChatButton(
         open = chats.shown,
         working = chats.working,
@@ -178,7 +185,8 @@ fun ScheduledChatButton(chats: ScheduledChats, rows: List<ScheduledChatRow>) {
 /** The chat's sheet over the Scheduled page, while it is up; non-modal, so the list behind it still scrolls. */
 @Composable
 fun ScheduledChatLayer(chats: ScheduledChats, api: DirectoryApi, data: DirectoryData, open: (OrbitRoute) -> Unit) {
-    val rows = remember(data.sessions) { ScheduledChats.rows(data.sessions.values) }
+    val l10n = LocalOrbitL10n.current
+    val rows = remember(data.sessions, l10n) { ScheduledChats.rows(data.sessions.values, l10n) }
     LaunchedEffect(chats, rows) {
         while (true) {
             chats.refresh(rows)
@@ -196,11 +204,13 @@ private fun ColumnScope.ScheduledChatBody(chats: ScheduledChats, rows: List<Sche
     open: (OrbitRoute) -> Unit) {
     val app = LocalContext.current.applicationContext as OrbitApplication
     val handle = chats.handle
-    val origin = scheduledChatOrigin(chats.read?.opening)
+    val l10n = LocalOrbitL10n.current
+    val opening = chats.read?.opening?.let { SchedulePageChatCopy.opening(it, java.time.Instant.now(), chats.store.timezone, l10n) }
+    val origin = scheduledChatOrigin(opening, l10n)
     val current = chats.current
     val row = current?.let { id -> rows.firstOrNull { ObjectId.same(it.sessionId, id) } }
-    ChatSheetHeader(origin, title = if (current == null) DriveChatCopy.NEW_CHAT else row?.title ?: ScheduledChatCopy.TITLE,
-        history = rows.map { ChatHistoryRow(it.sessionId, it.title, chatDetail(it)) }, current = current, newChat = chats::newChat,
+    ChatSheetHeader(origin, title = if (current == null) DriveChatCopy.NEW_CHAT else row?.title ?: l10n.t(ScheduledChatCopy.TITLE),
+        history = rows.map { ChatHistoryRow(it.sessionId, it.title, chatDetail(it, l10n)) }, current = current, newChat = chats::newChat,
         pick = { chats.current = it },
         openSession = current?.let { id -> { chats.close(); open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK)) } }, close = chats::close)
     val filter = chats.store.state.collectAsState().value.workspaceFilter
@@ -209,7 +219,7 @@ private fun ColumnScope.ScheduledChatBody(chats: ScheduledChats, rows: List<Sche
             turnExtra = { ScheduledChatLogic.turnContext(ScheduledChatLogic.context(filter, null)) })
     }
     Box(Modifier.weight(1f).fillMaxWidth()) {
-        if (current == null) ScheduledNewChat(chats, app, data, origin, door)
+        if (current == null) ScheduledNewChat(chats, app, data, origin, opening, door)
         else {
             val composer = remember(app, handle, current) { app.composer(handle, current) }
             DisposableEffect(composer) { composer.door = door; onDispose { if (composer.door === door) composer.door = null } }
@@ -228,32 +238,34 @@ private fun ColumnScope.ScheduledChatBody(chats: ScheduledChats, rows: List<Sche
                     SessionReader(app, handle, OrbitRoute(Destination.SESSION, current, origin = Origin.LINK), api, data, open = { next ->
                         // A schedule named in a change line: the chat folds away and the schedule's own sheet opens (board 4 ③).
                         if (next.destination == Destination.SCHEDULED && next.id != null) chats.openSchedule(next.id!!) else open(next)
-                    }, chat = ReaderChat(ScheduledChatCopy.PLACEHOLDER, {}, emptyList()))
+                    }, chat = ReaderChat(l10n.t(ScheduledChatCopy.PLACEHOLDER), {}, emptyList()))
                 }
             }
         }
     }
 }
 
-private fun chatDetail(row: ScheduledChatRow): String? = when {
+private fun chatDetail(row: ScheduledChatRow, l10n: OrbitL10n): String? = when {
     row.needsYou > 0 -> DriveChatCopy.fabNeedsYou(row.needsYou)
-    row.working -> ScheduledChatCopy.FAB_WORKING
-    row.completed -> "Completed"
-    !row.open -> "Ended"
+    row.working -> l10n.t(ScheduledChatCopy.FAB_WORKING)
+    row.completed -> l10n.t(Common.statusCompleted)
+    !row.open -> l10n.t(Sessions.displayEnded)
     else -> null
 }
 
 /** A new chat: Runs in, Orbit's opening with its examples, and the composer whose first message opens the chat through `POST /schedules/chat`. */
 @Composable
-private fun ScheduledNewChat(chats: ScheduledChats, app: OrbitApplication, data: DirectoryData, origin: ChatOrigin, door: ChatDoor) {
+private fun ScheduledNewChat(chats: ScheduledChats, app: OrbitApplication, data: DirectoryData, origin: ChatOrigin,
+    opening: SchedulePageChatOpening?, door: ChatDoor) {
     val handle = chats.handle
+    val l10n = LocalOrbitL10n.current
     val filter = chats.store.state.collectAsState().value.workspaceFilter
     val choices = data.workspaces.filter { w -> w.runnerId != null }
     val workspace = chats.pickedWorkspace?.let { id -> choices.firstOrNull { ObjectId.same(it.id, id) } }
         ?: ScheduledChatLogic.defaultWorkspace(filter, choices, { it.id }, ObjectId::same)
     if (workspace == null) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (!data.ready) "Loading…" else ScheduledChatCopy.NO_WORKSPACE, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (!data.ready) l10n.t(Common.loading) else l10n.t(ScheduledChatCopy.NO_WORKSPACE), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
@@ -287,7 +299,7 @@ private fun ScheduledNewChat(chats: ScheduledChats, app: OrbitApplication, data:
                 if (runner?.online == false) Text(DriveChatCopy.offline(runner.displayName ?: runner.name ?: workspace.name),
                     color = LocalOrbitColors.current.needsYou, fontSize = 13.sp, modifier = Modifier.testTag("scheduled-chat-offline"))
                 Spacer(Modifier.height(4.dp))
-                ScheduledOpening(chats.read?.opening)
+                ScheduledOpening(opening)
                 if (state.draft.text.isEmpty()) origin.examples.forEach { example ->
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text(example, Modifier.clip(RoundedCornerShape(20.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
@@ -300,7 +312,7 @@ private fun ScheduledNewChat(chats: ScheduledChats, app: OrbitApplication, data:
         val fresh = detail?.let { it["enabled"]?.toString() != "false" } == true
         val session = detail?.let { SessionState(target.key, snapshot = SessionSnapshot(it, emptyList(), emptyList(), emptyList(), emptyMap()), fresh = fresh) }
         Box(Modifier.heightIn(max = 320.dp)) {
-            SessionComposer(app, handle, target.key, session, target, placeholder = ScheduledChatCopy.PLACEHOLDER)
+            SessionComposer(app, handle, target.key, session, target, placeholder = l10n.t(ScheduledChatCopy.PLACEHOLDER))
         }
     }
 }
@@ -319,7 +331,7 @@ private fun ScheduledOpening(opening: SchedulePageChatOpening?) {
 private fun ScheduledRunsIn(name: String, choices: List<Pair<String, String>>, selected: String, pick: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(ScheduledChatCopy.RUNS_IN, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+        Text(LocalOrbitL10n.current.t(ScheduledChatCopy.RUNS_IN), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
         Box {
             TextButton(onClick = { menu = true }, Modifier.testTag("scheduled-chat-runs-in"), contentPadding = PaddingValues(horizontal = 4.dp)) {
                 Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp)
@@ -346,6 +358,8 @@ fun ScheduledRunNowCard(card: RunNowCard, store: ScheduledStore, open: (String) 
     var done by remember { mutableStateOf(false) }
     var run by remember { mutableStateOf<String?>(null) }
     var said by remember { mutableStateOf<String?>(null) }
+    val l10n = LocalOrbitL10n.current
+    SideEffect { store.l10n = l10n }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
         .padding(horizontal = 12.dp, vertical = 10.dp).testTag("scheduled-run-now"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -361,13 +375,13 @@ fun ScheduledRunNowCard(card: RunNowCard, store: ScheduledStore, open: (String) 
             }, enabled = !busy && !done, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("scheduled-run-now-button")) {
                 Icon(painterResource(R.drawable.ic_play), null, Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(ScheduledChatCopy.RUN_NOW)
+                Text(l10n.t(ScheduledChatCopy.RUN_NOW))
             }
         }
         if (done) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("scheduled-run-now-started")) {
             Icon(painterResource(R.drawable.ic_check), null, Modifier.size(14.dp), tint = LocalOrbitColors.current.success)
-            Text(" ${ScheduledChatCopy.STARTED} · ", style = MaterialTheme.typography.bodySmall)
-            Text(ScheduledChatCopy.OPEN_RUN, Modifier.clickable(role = Role.Button) { run?.let(open) }.testTag("scheduled-run-now-open"),
+            Text(" ${l10n.t(ScheduledChatCopy.STARTED)} · ", style = MaterialTheme.typography.bodySmall)
+            Text(l10n.t(ScheduledChatCopy.OPEN_RUN), Modifier.clickable(role = Role.Button) { run?.let(open) }.testTag("scheduled-run-now-open"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
         said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheduleRed()) }

@@ -839,6 +839,10 @@ const RELAYED_EVENT_TYPES = new Set<string>([
   RunEventType.ERROR,
 ]);
 
+/** The one system event relayed: the runner's notice that a checkout's `.agents` configuration refused the child
+ *  (runner-go antigravity_refusal_notice.go). */
+const SUBAGENT_REFUSED_NOTICE_KIND = 'antigravity-subagent-refused';
+
 /** A child's tool id as the parent's session knows it: prefixed with the run id (runner-go subagent.go subagentToolID). */
 export function subagentToolId(runId: string, id: string): string {
   return id ? `${runId}:${id}` : '';
@@ -847,7 +851,8 @@ export function subagentToolId(runId: string, id: string): string {
 /**
  * A child event as the parent's stream carries it, or null for one it must not (runner-go subagent.go
  * rewriteSubagentEvent, done here for a remote run so the target runner cannot place an event elsewhere): nested
- * under the delegate call, every child tool id prefixed with the run id, marked with the run.
+ * under the delegate call, every child tool id prefixed with the run id, marked with the run. The refusal notice is a
+ * line of the parent's own, so it is not nested.
  */
 export function rewriteRemoteSubagentEvent(
   runId: string,
@@ -855,6 +860,9 @@ export function rewriteRemoteSubagentEvent(
   type: string,
   payload: Record<string, unknown>,
 ): Record<string, unknown> | null {
+  if (type === RunEventType.SYSTEM && payload.noticeKind === SUBAGENT_REFUSED_NOTICE_KIND && typeof payload.notice === 'string') {
+    return { noticeKind: SUBAGENT_REFUSED_NOTICE_KIND, notice: payload.notice, subagentRunId: runId };
+  }
   if (!RELAYED_EVENT_TYPES.has(type)) return null;
   const text = (value: unknown) => (typeof value === 'string' ? value : '');
   const out: Record<string, unknown> = { ...payload };

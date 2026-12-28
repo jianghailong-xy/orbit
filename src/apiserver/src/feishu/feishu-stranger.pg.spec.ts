@@ -88,7 +88,7 @@ test('Feishu: only the owner is served — a stranger\'s direct message and a fo
 
   const ownerId = randomUUID();
   await db.user.create({
-    data: { id: ownerId, email: `feishu-stranger-${RUN}@feishu-stranger.invalid`, name: 'Feishu stranger', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER' },
+    data: { id: ownerId, email: `feishu-stranger-${RUN}@feishu-stranger.invalid`, name: 'Feishu stranger', passwordHash: hashPassword(`password-${RUN}`), role: 'MEMBER', preferences: { uiLanguage: 'en' } },
   });
   await db.feishuApp.create({ data: { ownerId, platform: X.platform, appId: X.appId, appSecretEnc: encryptSecret(X.appSecret) } });
 

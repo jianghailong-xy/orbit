@@ -2,7 +2,11 @@ import { ExportOutlined, GithubOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import type { GithubIntegration, GithubWorkspace } from '@orbit/shared';
+import {
+  formatUiDate,
+  type GithubIntegration,
+  type GithubWorkspace,
+} from '@orbit/shared';
 import { api } from '../api';
 import { Alert } from '../components/ui/Alert';
 import { SettingsHeader } from '../components/settings';
@@ -12,36 +16,40 @@ import { Popconfirm } from '../components/ui/Popconfirm';
 import { Spinner } from '../components/ui/Spinner';
 import '../components/ui/Card.css';
 import {
-  GITHUB_NOT_SET_UP,
-  GITHUB_ROW_HINT,
   connectGithub,
   githubErrorText,
   githubIntegrationQuery,
   installationSettingsUrl,
   installationText,
 } from '../lib/githubIntegration';
+import { englishTranslator, useLocale, type Translator } from '../lib/locale';
 import { useToast } from '../lib/toast';
 
 const PAGE = '/settings/integrations/github';
+type TranslateFn = Translator['t'];
+const pickT = (t?: TranslateFn): TranslateFn => (typeof t === 'function' ? t : englishTranslator.t);
 
 /** "2 workspaces keep their folders. …" — said before Disconnect when any workspace came from GitHub (board 02, note 3). */
-export function disconnectWarning(workspaceCount: number): string {
-  const lead = workspaceCount === 1 ? '1 workspace keeps its folder.' : `${workspaceCount} workspaces keep their folders.`;
-  return `${lead} Clones and landings that need GitHub will stop until you connect again.`;
+export function disconnectWarning(workspaceCount: number, t?: TranslateFn): string {
+  return pickT(t)('settings.githubDisconnectWarning', { count: workspaceCount });
 }
 
 /** Which credential a workspace from GitHub uses, as its clone reported it (board 02, note 3). */
-export function githubWorkspaceCredentialText(workspace: Pick<GithubWorkspace, 'credential' | 'cloneState'>): string {
-  if (workspace.credential === 'github-app') return 'Uses Orbit’s GitHub app';
-  if (workspace.credential === 'machine') return 'Uses this machine’s Git credential';
+export function githubWorkspaceCredentialText(
+  workspace: Pick<GithubWorkspace, 'credential' | 'cloneState'>,
+  t?: TranslateFn,
+): string {
+  const tr = pickT(t);
+  if (workspace.credential === 'github-app') return tr('settings.githubCredentialApp');
+  if (workspace.credential === 'machine') return tr('settings.githubCredentialMachine');
   switch (workspace.cloneState) {
     case 'PENDING':
     case 'CLONING':
-      return 'Cloning';
+      return tr('settings.githubCredentialCloning');
     case 'FAILED':
-      return 'The clone failed';
+      return tr('settings.githubCredentialFailed');
     default:
-      return 'Credential not reported';
+      return tr('settings.githubCredentialNotReported');
   }
 }
 
@@ -51,6 +59,7 @@ export function githubWorkspaceCredentialText(workspace: Pick<GithubWorkspace, '
  * this page lists the installations and links there.
  */
 export function GithubIntegrationPage() {
+  const { t, resolved } = useLocale();
   const message = useToast();
   const qc = useQueryClient();
   const integration = useQuery(githubIntegrationQuery());
@@ -61,7 +70,7 @@ export function GithubIntegrationPage() {
 
   // The callback's answer, said once; the address loses it so a reload does not say it again.
   useEffect(() => {
-    if (returned === 'connected') message.success('GitHub connected');
+    if (returned === 'connected') message.success(t('settings.githubConnectedToast'));
     if (returned !== null || failed !== null) {
       if (returned === 'installed') void qc.invalidateQueries({ queryKey: githubIntegrationQuery().queryKey });
       setParams((p) => {
@@ -78,9 +87,9 @@ export function GithubIntegrationPage() {
     mutationFn: () => api<GithubIntegration>('/integrations/github', { method: 'DELETE' }),
     onSuccess: (view) => {
       qc.setQueryData(githubIntegrationQuery().queryKey, view);
-      message.success('GitHub disconnected');
+      message.success(t('settings.githubDisconnectedToast'));
     },
-    onError: (e: Error) => message.error("Couldn't disconnect GitHub", e.message),
+    onError: (e: Error) => message.error(t('settings.githubDisconnectFailed'), e.message),
   });
 
   const connect = async () => {
@@ -89,7 +98,7 @@ export function GithubIntegrationPage() {
       await connectGithub(PAGE);
     } catch (e) {
       setConnecting(false);
-      message.error("Couldn't start connecting GitHub", (e as Error).message);
+      message.error(t('settings.githubConnectFailed'), (e as Error).message);
     }
   };
 
@@ -103,29 +112,32 @@ export function GithubIntegrationPage() {
   if (integration.isError) {
     return (
       <div className="settings-page github-page">
-        <SettingsHeader title="GitHub" />
+        <SettingsHeader title={t('settings.pageGithub')} />
         <Alert
           type="error"
-          title="Couldn't load your GitHub connection"
+          title={t('settings.githubLoadFailed')}
           description={integration.error.message}
-          action={<Button size="small" onClick={() => void integration.refetch()}>Retry</Button>}
+          action={<Button size="small" onClick={() => void integration.refetch()}>{t('common.retry')}</Button>}
         />
       </div>
     );
   }
 
   const view = integration.data;
+  const connectedDate = formatUiDate(new Date(view.connectedAt ?? Date.now()), resolved, { month: 'short', day: 'numeric' });
   return (
     <div className="settings-page github-page">
-      <SettingsHeader title="GitHub" description={GITHUB_ROW_HINT} />
-      {error && <Alert type="error" title={githubErrorText(error)} className="github-alert" />}
-      {!view.available && <Alert type="warning" title={GITHUB_NOT_SET_UP} className="github-alert" />}
+      <SettingsHeader title={t('settings.pageGithub')} description={t('settings.githubRowHint')} />
+      {error && <Alert type="error" title={githubErrorText(error, t)} className="github-alert" />}
+      {!view.available && <Alert type="warning" title={t('settings.githubNotSetUp')} className="github-alert" />}
 
-      <section className="orbit-card github-card" aria-label="Your GitHub account">
+      <section className="orbit-card github-card" aria-label={t('settings.githubAccount')}>
         <div className="orbit-card-head">
-          <h2 className="orbit-card-title">Your GitHub account</h2>
+          <h2 className="orbit-card-title">{t('settings.githubAccount')}</h2>
           {view.connected && (
-            <Badge tone={view.needsReconnect ? 'warning' : 'success'}>{view.needsReconnect ? 'Sign in again' : 'Connected'}</Badge>
+            <Badge tone={view.needsReconnect ? 'warning' : 'success'}>
+              {view.needsReconnect ? t('settings.githubBadgeSignInAgain') : t('settings.githubBadgeConnected')}
+            </Badge>
           )}
         </div>
         <div className="orbit-card-body">
@@ -138,24 +150,24 @@ export function GithubIntegrationPage() {
                 <div className="github-login">@{view.login}</div>
                 <div className={view.needsReconnect ? 'github-hint github-warn' : 'github-hint'}>
                   {view.needsReconnect
-                    ? `@${view.login} needs to sign in again`
-                    : `Connected ${new Date(view.connectedAt ?? Date.now()).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · Orbit sees only the repositories you install its app on.`}
+                    ? t('settings.githubNeedsSignInAgain', { login: view.login ?? '' })
+                    : t('settings.githubConnectedSince', { date: connectedDate })}
                 </div>
               </div>
               {view.needsReconnect && view.available && (
                 <Button variant="primary" icon={<GithubOutlined />} loading={connecting} onClick={() => void connect()}>
-                  Reconnect
+                  {t('settings.githubReconnect')}
                 </Button>
               )}
               <Popconfirm
-                title="Disconnect GitHub?"
-                description={view.workspaceCount > 0 ? disconnectWarning(view.workspaceCount) : 'Orbit forgets your GitHub sign-in. You can connect again any time.'}
-                confirmText="Disconnect"
+                title={t('settings.githubDisconnectTitle')}
+                description={view.workspaceCount > 0 ? disconnectWarning(view.workspaceCount, t) : t('settings.githubDisconnectNoWorkspaces')}
+                confirmText={t('settings.githubDisconnect')}
                 danger
                 onConfirm={() => disconnect.mutateAsync()}
                 trigger={
                   <Button danger loading={disconnect.isPending}>
-                    Disconnect
+                    {t('settings.githubDisconnect')}
                   </Button>
                 }
               />
@@ -163,11 +175,11 @@ export function GithubIntegrationPage() {
           ) : (
             <div className="github-account">
               <div className="github-account-text">
-                <div className="github-hint">Connect GitHub to clone your repositories into workspaces. Orbit sees only the repositories you install its app on.</div>
+                <div className="github-hint">{t('settings.githubConnectLead')}</div>
               </div>
               {view.available && (
                 <Button variant="primary" icon={<GithubOutlined />} loading={connecting} onClick={() => void connect()}>
-                  Connect
+                  {t('settings.githubConnect')}
                 </Button>
               )}
             </div>
@@ -176,29 +188,29 @@ export function GithubIntegrationPage() {
       </section>
 
       {view.connected && !view.needsReconnect && (
-        <section className="orbit-card github-card" aria-label="Where Orbit's app is installed">
+        <section className="orbit-card github-card" aria-label={t('settings.githubInstalledWhere')}>
           <div className="orbit-card-head">
-            <h2 className="orbit-card-title">Where Orbit’s app is installed</h2>
+            <h2 className="orbit-card-title">{t('settings.githubInstalledWhere')}</h2>
           </div>
           <div className="orbit-card-body">
             {view.installations === null ? (
-              <div className="github-hint">GitHub didn’t answer. Try again in a moment.</div>
+              <div className="github-hint">{t('settings.githubNoAnswer')}</div>
             ) : (
               <ul className="github-installations">
                 {view.installations.map((installation) => (
                   <li key={installation.id} className="github-installation">
                     <span className="github-installation-name">{installation.account}</span>
                     <a href={installationSettingsUrl(installation)} target="_blank" rel="noreferrer">
-                      Configure on GitHub <ExportOutlined />
+                      {t('settings.githubConfigureOnGithub')} <ExportOutlined />
                     </a>
-                    <span className="github-hint">{installationText(installation)}</span>
+                    <span className="github-hint">{installationText(installation, t)}</span>
                   </li>
                 ))}
                 {view.installUrl && (
                   <li className="github-installation">
                     <span />
                     <a href={view.installUrl} target="_blank" rel="noreferrer">
-                      {view.installations.length === 0 ? 'Install on GitHub' : 'Install on another account'} <ExportOutlined />
+                      {view.installations.length === 0 ? t('settings.githubInstallOnGithub') : t('settings.githubInstallOnAnother')} <ExportOutlined />
                     </a>
                   </li>
                 )}
@@ -209,9 +221,9 @@ export function GithubIntegrationPage() {
       )}
 
       {(view.workspaces?.length ?? 0) > 0 && (
-        <section className="orbit-card github-card" aria-label="Workspaces from GitHub">
+        <section className="orbit-card github-card" aria-label={t('settings.githubWorkspacesFromGithub')}>
           <div className="orbit-card-head">
-            <h2 className="orbit-card-title">Workspaces from GitHub</h2>
+            <h2 className="orbit-card-title">{t('settings.githubWorkspacesFromGithub')}</h2>
           </div>
           <div className="orbit-card-body">
             <ul className="github-installations">
@@ -219,10 +231,10 @@ export function GithubIntegrationPage() {
                 <li key={workspace.id} className="github-installation github-workspace">
                   <span>
                     <b>{workspace.name}</b>
-                    {workspace.machine && <> on {workspace.machine}</>}
+                    {workspace.machine && <> {t('settings.githubOnMachine', { machine: workspace.machine })}</>}
                   </span>
                   <span className="github-hint">{workspace.repository}</span>
-                  <span className="github-hint">{githubWorkspaceCredentialText(workspace)}</span>
+                  <span className="github-hint">{githubWorkspaceCredentialText(workspace, t)}</span>
                 </li>
               ))}
             </ul>

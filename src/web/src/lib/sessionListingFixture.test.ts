@@ -109,9 +109,10 @@ describe('session listing fixture (contracts/session-listing.fixtures.json)', ()
           line: (s) => ({ text: '', tone: (s.pendingApprovals ?? 0) > 0 ? 'approval' : 'preview' }),
         });
         // The server keeps `running` and `jobs` apart; the web draws both as running (a row with a job in flight spins).
-        // `waitingCount` and `preview` are the Apple clients' (the web draws its own), so they are not compared here.
-        const merged = <E extends { running?: boolean; jobs?: boolean; waitingCount?: number; preview?: unknown }>(
-          { jobs, waitingCount: _waitingCount, preview: _preview, ...rest }: E,
+        // `waitingCount` and `preview` are the Apple clients' (the web draws its own) and `projectIds` is read, not drawn,
+        // so they are not compared here.
+        const merged = <E extends { running?: boolean; jobs?: boolean; waitingCount?: number; projectIds?: string[]; preview?: unknown }>(
+          { jobs, waitingCount: _waitingCount, projectIds: _projectIds, preview: _preview, ...rest }: E,
         ) => 'running' in rest ? { ...rest, running: !!rest.running || !!jobs } : rest;
         expect(listing.folders.map((f) => ({
           folderId: f.folder.id, rowCount: f.sessionCount, needsYou: f.needsYou, running: f.running, waiting: f.waiting, queued: f.queued,

@@ -7,6 +7,8 @@
  * (docs/mocks/sandboxes-page-rethink board 03). Days and months are the reader's own: the calendar of the IANA time
  * zone the client sends (`?tz=`), UTC's when it sends none.
  */
+import { ManagedSandboxKind } from '@prisma/client';
+
 import { instantOfLocal, offsetAt } from '../schedules/schedule-time';
 
 /** One run as its row has it: the millicores it asked for and its interval. */
@@ -15,6 +17,13 @@ export interface SandboxRunInterval {
   cpu: number;
   startedAt: Date;
   endedAt: Date | null;
+}
+
+export type ServiceRunInterval = Omit<SandboxRunInterval, 'sandboxId'> & { serviceId: string };
+
+interface ServiceCoreHours {
+  serviceId: string;
+  coreHours: number;
 }
 
 export interface SandboxCoreHours {
@@ -26,14 +35,16 @@ export interface SandboxDayUsage {
   day: string;
   coreHours: number;
   sandboxes: number;
+  services?: number;
 }
 
 export interface SandboxUsage {
   asOf: string;
   /** The current month first, always there; then each earlier month with any usage, newest first. */
-  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; days: SandboxDayUsage[] }>;
+  months: Array<{ month: string; coreHours: number; sandboxes: SandboxCoreHours[]; services?: ServiceCoreHours[]; days: SandboxDayUsage[] }>;
   /** Each sandbox's total over all its runs, the largest first. */
   sandboxes: SandboxCoreHours[];
+  services?: ServiceCoreHours[];
   /** This month's days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
 }
@@ -63,7 +74,11 @@ function calendar(timeZone: string) {
 }
 
 /** `timeZone` is an IANA zone the runtime knows (`isTimeZone`). */
-export function sandboxUsage(runs: readonly SandboxRunInterval[], now: Date, timeZone = 'UTC'): SandboxUsage {
+export function sandboxUsage(
+  runs: readonly SandboxRunInterval[], now: Date, timeZone = 'UTC', serviceRuns: readonly ServiceRunInterval[] = [],
+): SandboxUsage {
+  const servicePrefix = 'service/';
+  const intervals = [...runs, ...serviceRuns.map(({ serviceId, ...run }) => ({ ...run, sandboxId: servicePrefix + serviceId }))];
   const { monthOf, dayOf, nextDay, nextMonth } = calendar(timeZone);
   const currentMonth = monthOf(now);
   /** Millicore-milliseconds: month → sandbox → sum. Whole numbers, so nothing is lost before the last division. */
@@ -71,7 +86,7 @@ export function sandboxUsage(runs: readonly SandboxRunInterval[], now: Date, tim
   const bySandbox = new Map<string, number>();
   /** Millicore-milliseconds by month → day, and the sandboxes that ran in each. */
   const byMonthDays = new Map<string, Map<string, { used: number; sandboxes: Set<string> }>>([[currentMonth, new Map()]]);
-  for (const run of runs) {
+  for (const run of intervals) {
     const end = run.endedAt ?? now;
     for (let from = run.startedAt; from < end; ) {
       const to = new Date(Math.min(end.getTime(), nextDay(from).getTime()));
@@ -100,7 +115,19 @@ export function sandboxUsage(runs: readonly SandboxRunInterval[], now: Date, tim
   const listedDays = (daysMap: Map<string, { used: number; sandboxes: Set<string> }> | undefined): SandboxDayUsage[] =>
     [...(daysMap ?? [])]
       .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([day, { used, sandboxes }]) => ({ day, coreHours: coreHours(used), sandboxes: sandboxes.size }));
+      .map(([day, { used, sandboxes }]) => {
+        const services = [...sandboxes].filter((id) => id.startsWith(servicePrefix)).length;
+        return { day, coreHours: coreHours(used), sandboxes: sandboxes.size - services, ...(services ? { services } : {}) };
+      });
+  const shares = (sums: Map<string, number>) => {
+    const sorted = listed(sums);
+    const services = sorted.filter(({ sandboxId }) => sandboxId.startsWith(servicePrefix))
+      .map(({ sandboxId, coreHours }) => ({ serviceId: sandboxId.slice(servicePrefix.length), coreHours }));
+    return {
+      sandboxes: sorted.filter(({ sandboxId }) => !sandboxId.startsWith(servicePrefix)),
+      ...(services.length ? { services } : {}),
+    };
+  };
   return {
     asOf: now.toISOString(),
     months: [...byMonth]
@@ -108,12 +135,30 @@ export function sandboxUsage(runs: readonly SandboxRunInterval[], now: Date, tim
       .map(([month, sums]) => ({
         month,
         coreHours: coreHours([...sums.values()].reduce((a, b) => a + b, 0)),
-        sandboxes: listed(sums),
+        ...shares(sums),
         days: listedDays(byMonthDays.get(month)),
       })),
-    sandboxes: listed(bySandbox),
+    ...shares(bySandbox),
     days: listedDays(byMonthDays.get(currentMonth)),
   };
+}
+
+/** One type of sandbox's core-hours in a month, with that month's days. */
+export type SandboxKindMonth = Pick<SandboxUsage['months'][number], 'month' | 'coreHours' | 'days'>;
+
+export type SandboxUsageByKind = Record<ManagedSandboxKind, SandboxKindMonth[]>;
+
+/**
+ * The same core-hours told apart by the sandboxes' type, for the filter of Settings → Sandboxes (docs/sandbox-design.md
+ * S39): every type, on here or not, its months as `sandboxUsage` lists them. The types add up to what the account's
+ * sandboxes used. A hosted service is no sandbox and has no type: its core-hours are in the account's figure alone.
+ */
+export function sandboxUsageByKind(
+  runs: readonly (SandboxRunInterval & { kind: ManagedSandboxKind })[], now: Date, timeZone = 'UTC',
+): SandboxUsageByKind {
+  const monthsOf = (kind: ManagedSandboxKind) =>
+    sandboxUsage(runs.filter((run) => run.kind === kind), now, timeZone).months.map(({ month, coreHours, days }) => ({ month, coreHours, days }));
+  return Object.fromEntries(Object.values(ManagedSandboxKind).map((kind) => [kind, monthsOf(kind)])) as SandboxUsageByKind;
 }
 
 /** One account's core-hours in the current UTC month. */
@@ -127,7 +172,7 @@ export interface SandboxAccountCoreHours {
  * with a run in the month are listed; every other account used none this month.
  */
 export function sandboxMonthUsageByAccount(
-  runs: readonly (SandboxRunInterval & { accountId: string })[],
+  runs: readonly (Omit<SandboxRunInterval, 'sandboxId'> & { accountId: string; sandboxId?: string; serviceId?: string })[],
   now: Date,
 ): { asOf: string; month: string; accounts: SandboxAccountCoreHours[] } {
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));

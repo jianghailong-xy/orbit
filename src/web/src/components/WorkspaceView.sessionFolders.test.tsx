@@ -8,6 +8,7 @@ import type { SessionMoveTargets } from '@orbit/shared';
 import type { Runner } from './TasksSidePanel';
 import { ToastViewport } from './ToastViewport';
 import { clearToasts } from '../lib/toastStore';
+import { setConversationProjectPage } from '../lib/conversationProjectPage';
 import * as listingRules from '../../../apiserver/src/sessions/session-listing';
 import { answerListing } from '../test/sessionListingAnswer';
 
@@ -31,6 +32,7 @@ vi.mock('../api', async (importOriginal) => {
     deleteSessionFolder: vi.fn(),
     moveSession: vi.fn(),
     completeSession: vi.fn(),
+    completeProjectSessions: vi.fn(),
     getSessionMoveTargets: vi.fn(),
     endSession: vi.fn(),
     createInteractiveSession: vi.fn(),
@@ -50,6 +52,7 @@ const { TasksSidePanel } = await import('./TasksSidePanel');
 const { ThemeProvider } = await import('../lib/theme');
 const { rememberListFolder } = await import('../lib/workspaceListFolder');
 const { encodeId } = await import('../lib/idCodec');
+const { MOBILE_QUERY } = await import('../lib/useMediaQuery');
 
 const uuid = (n: number) => `0195c0de-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const pid = (n: number) => encodeId(uuid(n));
@@ -117,6 +120,7 @@ let rows: Array<ReturnType<typeof row>> = [];
 let listCalls: string[] = [];
 let listingCalls: string[] = [];
 let ended = false;
+let phone = false;
 let location = '';
 
 function LocationProbe() {
@@ -337,6 +341,12 @@ beforeEach(() => {
     rows = rows.filter((r) => r.id !== id);
     return { id, lifecycleState: 'COMPLETED' };
   });
+  vi.mocked(apiModule.completeProjectSessions).mockReset();
+  vi.mocked(apiModule.completeProjectSessions).mockImplementation(async (projectId) => {
+    const before = rows.length;
+    rows = rows.filter((r) => (r as { projectMembership?: { projectId: string } }).projectMembership?.projectId !== projectId);
+    return { completed: before - rows.length } as never;
+  });
   vi.mocked(apiModule.getSessionMoveTargets).mockReset();
   vi.mocked(apiModule.getSessionMoveTargets).mockResolvedValue(TARGETS);
   vi.mocked(apiModule.endSession).mockReset();
@@ -371,6 +381,7 @@ beforeEach(() => {
       if (path.includes('/created-tasks')) return reply({ total: 0, running: 0, failed: 0, done: 0, items: [], projects: [] });
       return reply([]);
     }
+    if (path.endsWith('/criteria-decisions/pending')) return reply({ pending: [], settled: [] });
     if (path.startsWith('/tasks/evidence-decisions/pending')) {
       return reply({ decidingSessionId: null, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [] });
     }
@@ -379,7 +390,7 @@ beforeEach(() => {
     return reply([]);
   }) as unknown as typeof apiModule.api);
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query === '(hover: hover)',
+    matches: phone ? query === MOBILE_QUERY : query === '(hover: hover)',
     media: query,
     onchange: null,
     addListener: () => {},
@@ -401,7 +412,7 @@ afterEach(async () => {
   client = null;
   container = null;
   try {
-    await act(async () => clearToasts());
+    await act(async () => { clearToasts(); setConversationProjectPage(null); });
     if (mountedRoot) await act(async () => mountedRoot.unmount());
   } finally {
     if (mountedClient) {
@@ -417,7 +428,76 @@ afterEach(async () => {
   }
 });
 
+describe('the session list on a phone (docs/mocks/mobile-web-session-list)', { timeout: 60_000 }, () => {
+  beforeEach(() => { phone = true; });
+  afterEach(() => { phone = false; });
+  const bar = () => mounted().querySelector<HTMLElement>('.session-phone-bar')!;
+  const inBar = (label: string) => bar().querySelector<HTMLElement>(`[aria-label="${label}"]`);
+  const list = `/workspaces/${WORKSPACE_ID}`;
+
+  it('has one bar with search, filter and New session, and neither the button nor the field under it', async () => {
+    await mount(list, () => expect(folderNames()).toEqual(['Release', 'Wiki']));
+    expect(bar().textContent).toBe('orbit');
+    expect(inBar('Search sessions')).not.toBeNull();
+    expect(inBar('Session scope, Open')).not.toBeNull();
+    expect(mounted().querySelector('.session-new, .session-search')).toBeNull();
+    await click(inBar('New session'), 'New session');
+    await until(() => expect(location).toBe(`${list}/new`));
+  });
+
+  it('names a view other than Open under the workspace', async () => {
+    await mount(list, () => expect(folderNames()).toEqual(['Release', 'Wiki']));
+    await click(inBar('Session scope, Open'), 'the filter');
+    await until(() => expect(menuItem('Completed')).toBeTruthy());
+    await click(menuItem('Completed'), 'Completed');
+    await until(() => expect(inBar('Session scope, Completed')).not.toBeNull());
+    expect(bar().querySelector('.session-folder-workspace')?.textContent).toBe('Completed');
+  });
+
+  it('says what is in a folder on a second line, and opens its page from the whole row', async () => {
+    // Open in place on this device from a wide window: a phone still draws it closed.
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => (key === `orbit.sessionFolders.open.${WORKSPACE_ID}` ? JSON.stringify([RELEASE.id]) : null),
+      setItem: () => {}, removeItem: () => {},
+    });
+    await mount(list, () => expect(folderNames()).toEqual(['Release', 'Wiki']));
+    expect(folderRow('Release').querySelector('.session-folder-toggle')).toBeNull();
+    expect(mounted().querySelector('.session-folder-preview')).toBeNull();
+    expect(folderRow('Release').querySelector('.session-folder-line-needs')?.textContent).toBe('Needs you');
+    expect(folderRow('Release').querySelector('.session-folder-line-title')?.textContent).toBe('Release notes');
+    expect(folderRow('Wiki').querySelector('.session-folder-line-title')?.textContent).toBe('Wiki cursor');
+    expect(folderRow('Wiki').querySelector('.session-folder-line-time')).not.toBeNull();
+
+    await click(folderRow('Release'), 'the Release folder row');
+    await until(() => expect(bar().querySelector('.session-folder-title')?.textContent).toBe('Release'));
+    expect(inBar('Search in Release')).not.toBeNull();
+    // The folder's own actions are in the filter menu.
+    await click(inBar('Session scope, Open'), 'the filter');
+    await until(() => expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent?.trim()))
+      .toEqual(expect.arrayContaining(['Completed', 'Rename…', 'Delete Folder…'])));
+  });
+
+  it('says an empty folder has no sessions', async () => {
+    rows = [LOOSE];
+    await mount(list, () => expect(folderNames()).toEqual(['Release', 'Wiki']));
+    expect(folderRow('Wiki').querySelector('.session-folder-line')?.textContent).toBe('No sessions');
+  });
+
+  it('leads a session row with its title, its state beside the time', async () => {
+    await mount(list, () => expect(sessionTitles()).toEqual(['Loose one']));
+    const loose = listRow('Loose one')!;
+    expect(loose.querySelector('.session-icon')).toBeNull();
+    expect(loose.querySelector('.session-title-row .session-live')).not.toBeNull();
+  });
+});
+
 describe('folders in the session list', { timeout: 60_000 }, () => {
+  it('pairs New session with the workspace and the view menu with search on desktop', async () => {
+    await mountOnLoose();
+    expect(mounted().querySelector('.session-col-head button.session-new')?.textContent).toContain('New session');
+    expect(mounted().querySelector('.session-search')?.parentElement?.querySelector('.session-scope-menu')?.textContent).toBe('Open');
+  });
+
   it('draws the workspace’s folders above the list, reporting for the sessions filed in them', async () => {
     await mountOnLoose();
 
@@ -702,6 +782,102 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     expect(location).toBe(`/sessions/${LOOSE.id}`);
   });
 
+  it.each(['selected coordinator', 'open menu'] as const)('completes a DONE project inside an expanded folder with ⌘D from its %s', async (from) => {
+    const PROJECT_ID = pid(970);
+    const membership = { projectId: PROJECT_ID, projectTitle: 'Ship it', projectStatus: 'DONE' };
+    const coordinator = row(971, 'Ship it', {
+      folderId: RELEASE.id,
+      lastTurnAt: '2026-10-03T07:30:00Z',
+      projectId: PROJECT_ID,
+      projectTitle: 'Ship it',
+      projectMembership: { ...membership, role: 'COORDINATOR' },
+    });
+    const member = row(972, 'Ship it task', {
+      folderId: RELEASE.id,
+      lastTurnAt: '2026-10-03T07:20:00Z',
+      projectMembership: { ...membership, role: 'TASK' },
+    });
+    rows = [LOOSE, coordinator, member, BUILD, CURSOR];
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['Tag the build', 'Ship it']));
+
+    const projectRow = mounted().querySelectorAll<HTMLElement>('.session-folder-preview .session-row')[1];
+    if (from === 'open menu') {
+      await click(projectRow.querySelector('button[aria-label="Project actions"]'), 'the project row menu button');
+      await until(() => expect(menuItem('Complete')).toBeTruthy());
+    } else {
+      await click(projectRow, 'the project row');
+      await until(() => expect(location).toContain(`/sessions/${coordinator.id}`));
+    }
+    await pressCmdD();
+    await until(() => expect(apiModule.completeProjectSessions).toHaveBeenCalledWith(PROJECT_ID));
+    expect(apiModule.completeSession).not.toHaveBeenCalled();
+    await until(() => expect(childTitles()).toEqual(['Tag the build']));
+    await until(() => expect(location).toBe(`/sessions/${from === 'open menu' ? LOOSE.id : BUILD.id}`));
+  });
+
+  it('marks a project in an expanded folder whose member waits on you, as the folder’s page does', async () => {
+    const membership = (role: string) => ({
+      projectId: pid(970), projectTitle: 'DingTalk bot integration', projectStatus: 'OPEN', role,
+    });
+    const coordinator = row(971, 'DingTalk bot integration', {
+      folderId: RELEASE.id, projectId: pid(970), projectMembership: membership('COORDINATOR'),
+    });
+    const member = row(972, 'S3', {
+      projectId: pid(970), pendingApprovals: 1, projectMembership: membership('WORKER'),
+    });
+    rows = [LOOSE, coordinator, member, CURSOR];
+    // As the server: a project is placed only when the read names it.
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (!path.startsWith('/sessions/project-placement?')) return (base as (...args: unknown[]) => unknown)(path, ...rest);
+      const asked = new URLSearchParams(path.split('?')[1]).get('projectIds')!.split(',');
+      return Promise.resolve({ projects: asked.includes(pid(970))
+        ? [{ projectId: pid(970), coordinator, waiting: [member], sessionCount: 2 }] : [] });
+    }) as unknown as typeof apiModule.api);
+
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['DingTalk bot integration']));
+    await until(() => expect(
+      mounted().querySelector('.session-folder-preview .session-row .session-project-status.needs-you'),
+    ).toBeTruthy());
+  });
+
+  it('says what a project’s coordinator watches for in an expanded folder, as the folder’s page does', async () => {
+    const coordinator = row(981, 'Release train', {
+      folderId: RELEASE.id,
+      lastAssistantText: 'Coordinator’s last reply',
+      projectId: pid(980),
+      projectMembership: { projectId: pid(980), projectTitle: 'Release train', projectStatus: 'OPEN', role: 'COORDINATOR' },
+    });
+    rows = [LOOSE, coordinator, CURSOR];
+    const base = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation(((path: string, ...rest: unknown[]) => {
+      if (!path.startsWith('/watches')) return (base as (...args: unknown[]) => unknown)(path, ...rest);
+      const now = new Date().toISOString();
+      const later = new Date(Date.now() + 3_600_000).toISOString();
+      return Promise.resolve([{
+        id: pid(982), observerType: 'SESSION', observerSessionId: coordinator.id, predicateVersion: 1,
+        predicate: { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'TASK_TERMINAL' }, mode: 'ONE_SHOT', action: 'RESUME_SESSION',
+        state: 'ACTIVE', generation: 0, expiresAt: later, nextEvaluateAt: later, lastEvaluatedAt: now, idempotencyKey: null,
+        createdAt: now, updatedAt: now, matches: [], expiryDeliveries: [],
+        targets: [{ targetKind: 'TASK', targetResourceId: pid(983), state: 'OBSERVED', targetEpoch: 0, lastEvaluatedAt: now }],
+      }]);
+    }) as unknown as typeof apiModule.api);
+    const line = () => [...mounted().querySelectorAll('.session-row')]
+      .find((el) => el.querySelector('.session-title')?.textContent === 'Release train')?.querySelector('.session-preview')?.textContent;
+
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(line()).toMatch(/^Watching/));
+    const inPlace = line();
+    await click(folderRow('Release'), 'the Release folder row');
+    await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
+    await until(() => expect(line()).toBe(inPlace));
+  });
+
   it('keeps project row order and needs-you indicator stable while switching to another session in an expanded folder', async () => {
     const DEPLOY_PROJECT_ID = pid(960);
     const VM_PROJECT_ID = pid(961);
@@ -769,19 +945,25 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
 });
 
 describe('scoping a folder’s page', { timeout: 60_000 }, () => {
-  it('keeps the scope menu at the page’s head, without New Folder…', async () => {
+  it('lays its head out as the workspace’s list does, and scopes without New Folder…', async () => {
     await mountOnLoose();
     await click(folderRow('Release'), 'the Release folder row');
     await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
 
     const head = mounted().querySelector('.session-folder-head')!;
-    expect(head.querySelector('.session-scope-menu')?.textContent).toBe('Open');
-    expect(head.querySelector('.session-folder-head-more'), 'Rename… and Delete Folder… stay in ⋯').not.toBeNull();
+    const searchRow = mounted().querySelector('.session-search-row')!;
+    expect(head.querySelector('button.session-new')?.textContent).toContain('New session');
+    expect(mounted().querySelectorAll('.session-new')).toHaveLength(1);
+    expect(searchRow.querySelector('.session-scope-menu')?.textContent).toBe('Open');
+    expect(head.querySelector('.session-kebab'), 'the head has no ⋯, as the workspace’s has none').toBeNull();
     expect(mounted().querySelector('.session-search')?.textContent).toContain('Search in Release');
 
-    await click(head.querySelector('.session-scope-menu'), 'the scope menu');
+    await click(searchRow.querySelector('.session-scope-menu'), 'the scope menu');
     await until(() => expect(menuItem('Completed')).toBeTruthy());
     expect(menuItem('New Folder…'), 'no folder is made inside a folder').toBeUndefined();
+    expect(menuItem('Delete Folder…'), 'the folder’s own actions are in this menu').toBeTruthy();
+    await click(menuItem('Rename…'), 'Rename…');
+    await until(() => expect(head.querySelector<HTMLInputElement>('.folder-name-input')?.value).toBe('Release'));
   });
 
   it('narrows the folder by a tag, and Back gives the list its folders again without it', async () => {
@@ -1324,6 +1506,36 @@ describe('a folder across a workspace switch', { timeout: 60_000 }, () => {
     await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
     expect(folderTitle()).toBeNull();
     expect(folderNames()).toEqual(['Release', 'Wiki']);
+  });
+
+  /** Opens Wiki cursor from under its folder on orbit's list, then goes to the other workspace. */
+  const leaveFromInsideWiki = async (): Promise<void> => {
+    await mount(`/sessions/${LOOSE.id}`, () => expect(folderNames()).toEqual(['Release', 'Wiki']), true);
+    await click(folderRow('Wiki').querySelector('.session-folder-toggle'), 'the Wiki triangle');
+    await until(() => expect(sessionTitles()).toContain('Wiki cursor'));
+    await click(listRow('Wiki cursor'), 'the Wiki cursor row');
+    await until(() => expect(location).toBe(`/sessions/${CURSOR.id}`));
+    await click(workspaceRow('wikova-develop'), 'the wikova-develop row');
+    await until(() => expect(folderNames()).toEqual(['Elsewhere']));
+  };
+
+  it('comes back to the session it had open inside a folder on the list, with the list as it was', async () => {
+    await leaveFromInsideWiki();
+    await click(workspaceRow('orbit'), 'the orbit row');
+    await until(() => expect(location).toBe(`/sessions/${CURSOR.id}`));
+    await settle();
+    // On the workspace's list, not taken to the folder's page. (This suite's storage keeps no open folder.)
+    expect(folderTitle()).toBeNull();
+    expect(folderNames()).toEqual(['Release', 'Wiki']);
+  });
+
+  it('opens the list’s first session when the one inside a folder was completed while away', async () => {
+    await leaveFromInsideWiki();
+    rows = rows.map((r) => (r.id === CURSOR.id ? { ...r, lifecycleState: 'COMPLETED' } : r));
+    await act(async () => client!.invalidateQueries());
+    await settle();
+    await click(workspaceRow('orbit'), 'the orbit row');
+    await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
   });
 
   it('comes back to the list when the folder was deleted while away', async () => {

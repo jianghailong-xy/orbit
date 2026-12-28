@@ -25,6 +25,7 @@ import UIKit.UIGestureRecognizerSubclass
 /// `TOAST_TOP`). Attach once at a root shell; it floats over pushed pages too.
 private struct ToastHost: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -144,7 +145,7 @@ private struct ToastHost: ViewModifier {
                 Button {
                     allPinned.toggle()
                 } label: {
-                    Text(allPinned ? "Show less" : "+\(feed.pinned.count - 1) more")
+                    Text(allPinned ? l10n.t(OrbitL10n.Common.showLess) : l10n.t(OrbitL10n.Common.moreCount, ["count": .number(feed.pinned.count - 1)]))
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
@@ -161,7 +162,7 @@ private struct ToastHost: ViewModifier {
                         ToastPill(toast: front, behind: feed.behindFront, opens: true)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Shows the whole message")
+                    .accessibilityHint(l10n.t(OrbitL10n.Common.showsWholeMessage))
                 }
             }
             .offset(y: drag.id == front.id ? drag.y : 0)
@@ -184,7 +185,7 @@ private struct ToastHost: ViewModifier {
                 if toast.opens {
                     Button { model.openToastSession(toast.id) } label: { ToastCopy(toast: toast, showsDetail: false) }
                         .buttonStyle(.plain)
-                        .accessibilityHint("Opens the session")
+                        .accessibilityHint(l10n.t(OrbitL10n.Common.opensSession))
                 } else {
                     ToastCopy(toast: toast, showsDetail: false)
                 }
@@ -196,7 +197,7 @@ private struct ToastHost: ViewModifier {
                         .background(Color.primary.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Dismiss")
+                .accessibilityLabel(l10n.t(OrbitL10n.Common.dismiss))
             }
             if let detail = toast.detail {
                 // The server's own words, in full and selectable: a failure is usually the thing you
@@ -215,11 +216,11 @@ private struct ToastHost: ViewModifier {
             if toast.mergeConflict != nil || toast.detail != nil {
                 HStack(spacing: 8) {
                     if toast.mergeConflict != nil {
-                        Button("Resolve in session") { model.resolveToastConflict(toast.id) }
+                        Button(l10n.t(OrbitL10n.Common.resolveInSession)) { model.resolveToastConflict(toast.id) }
                             .buttonStyle(.borderedProminent)
                     }
                     if let detail = toast.detail {
-                        Button("Copy error") { PlatformPasteboard.copyString(detail) }
+                        Button(l10n.t(OrbitL10n.Common.copyError)) { PlatformPasteboard.copyString(detail) }
                             .buttonStyle(.bordered)
                     }
                 }
@@ -243,7 +244,7 @@ private struct ToastHost: ViewModifier {
                 // A confirmation that names a session is the way into it: the pill takes the tap.
                 Button { model.openToastSession(toast.id) } label: { ToastPill(toast: toast, opens: true) }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Opens the session")
+                    .accessibilityHint(l10n.t(OrbitL10n.Common.opensSession))
             } else {
                 ToastPill(toast: toast, opens: false)
             }
@@ -274,12 +275,12 @@ private struct ToastHost: ViewModifier {
             if toast.opens {
                 Button { model.openToastSession(toast.id) } label: { ToastCopy(toast: toast, showsDetail: true) }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Opens the session")
+                    .accessibilityHint(l10n.t(OrbitL10n.Common.opensSession))
             } else {
                 ToastCopy(toast: toast, showsDetail: true)
             }
             if toast.canUndo {
-                Button("Undo") { model.undoToast(toast.id) }
+                Button(l10n.t(OrbitL10n.Common.undo)) { model.undoToast(toast.id) }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)

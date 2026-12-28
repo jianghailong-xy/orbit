@@ -89,11 +89,13 @@ final class WikiRepoCardParityTests: XCTestCase {
         XCTAssertEqual(copy["probeFailed"], WikiRepoCardCopy.probeFailed)
     }
 
-    /// Each word is declared in the web's lib under the name its comment gives.
+    /// Each word is declared in the web's lib under the shared catalog key and matches in en and zh-Hans.
     func testEveryWordIsTheWebsDeclaration() throws {
         let web = try String(contentsOf: find(Self.lib), encoding: .utf8)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-        let words: [(String, String)] = [
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let words: [(String, (OrbitL10n) -> String)] = [
             ("WIKI_CHECK_AND_RUN", WikiRepoCardCopy.checkAndRun),
             ("WIKI_RUN_NOW", WikiRepoCardCopy.runNow),
             ("WIKI_CHANGE_WORKSPACE", WikiRepoCardCopy.changeWorkspace),
@@ -107,11 +109,19 @@ final class WikiRepoCardParityTests: XCTestCase {
             ("WIKI_PROBE_CHECKING", WikiRepoCardCopy.probeChecking),
             ("WIKI_PROBE_FAILED", WikiRepoCardCopy.probeFailed),
             ("WIKI_FOLDER_READING", WikiRepoCardCopy.folderReading),
+            ("WIKI_RUN_REFUSED", WikiRepoCardCopy.runRefused),
         ]
-        for (name, word) in words {
-            XCTAssertTrue(web.contains("export const \(name) = '\(word)'"), "\(name) is not '\(word)' in \(Self.lib)")
+        let re = try NSRegularExpression(pattern: #"export const (\w+) = enT\('([a-zA-Z0-9_.]+)'\);"#)
+        var webKeys: [String: String] = [:]
+        for m in re.matches(in: web, range: NSRange(web.startIndex..., in: web)) {
+            webKeys[String(web[Range(m.range(at: 1), in: web)!])] = String(web[Range(m.range(at: 2), in: web)!])
         }
-        XCTAssertTrue(web.contains("export const WIKI_RUN_REFUSED = \"\(WikiRepoCardCopy.runRefused)\""))
+        for (name, fn) in words {
+            let key = try XCTUnwrap(webKeys[name], "\(name) is not declared via enT(...) in \(Self.lib)")
+            XCTAssertEqual(fn(en), en.t(key), "\(name) en mismatch for \(key)")
+            XCTAssertEqual(fn(zh), zh.t(key), "\(name) zh-Hans mismatch for \(key)")
+            XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans translation for \(key)")
+        }
     }
 
     /// The probe's answer decodes as the server writes it (`wikiRepoProbeAnswer`).

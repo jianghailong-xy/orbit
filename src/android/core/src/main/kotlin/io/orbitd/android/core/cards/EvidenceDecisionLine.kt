@@ -1,5 +1,8 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -13,9 +16,9 @@ import kotlinx.serialization.json.JsonObject
  */
 object EvidenceDecisionLine {
     fun revisionLine(row: JsonObject, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
-        locale: Locale = Locale.getDefault()): String {
-        val revision = "Evidence revision ${row.text("evidenceRevision") ?: ""}"
+        locale: Locale = Locale.getDefault(), l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String {
+        val revision = l10n.t(Projects.evidenceRevisionLine, mapOf("revision" to (row.text("evidenceRevision") ?: "")))
         val time = row.text("submittedAt")?.let { OwnerReview.receiptTime(it, now, zone, locale) } ?: return revision
-        return "$revision · submitted $time"
+        return "$revision · ${l10n.t(Projects.evidenceSubmitted, mapOf("time" to time))}"
     }
 }

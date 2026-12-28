@@ -182,7 +182,15 @@ test('reorderRunners handles workspaceless runners, filters invalid ids, and app
       maxConcurrent: true,
       version: true,
       lastHeartbeatAt: true,
-      presence: { select: { lastBeatAt: true, lastHeardAt: true, backgroundJobSessionIds: true, subagentSlots: true } },
+      presence: {
+        select: {
+          lastBeatAt: true,
+          lastHeardAt: true,
+          backgroundJobSessionIds: true,
+          subagentSlots: true,
+          queuedSubagentRunIds: true,
+        },
+      },
       enrolledAt: true,
       position: true,
       runsAsRoot: true,

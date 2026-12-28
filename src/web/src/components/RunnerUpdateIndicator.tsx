@@ -13,6 +13,7 @@ import { RunnerUpdateLaterMenu } from './RunnerUpdateLater';
 import { RunnerUpdateNowPress, useRunnerUpdateNow } from './RunnerUpdateNow';
 import type { Runner } from './TasksSidePanel';
 import { Popover } from './ui/Popover';
+import { useLocale } from '../lib/locale';
 
 /**
  * docs/mocks/runner-update-indicator ②–④: while this runner drains for its update with something of the reader's
@@ -21,14 +22,15 @@ import { Popover } from './ui/Popover';
  * It goes away by itself when the drain ends; nothing is pushed for it.
  */
 export function RunnerUpdateIndicator({ runner, machine }: { runner: Runner; machine: string }) {
+  const { t } = useLocale();
   const [open, setOpen] = useState(false);
   const pill = useRef<HTMLButtonElement>(null);
   const updateNow = useRunnerUpdateNow(runner, machine);
-  const indicator = runnerUpdateIndicator(runner, machine);
+  const indicator = runnerUpdateIndicator(runner, machine, t);
   if (!indicator) return null;
   // Read at render; the runners query refetches, so `running 47 min` stays near enough.
   // A runner restarting runs none of them any more: Update Now interrupted them.
-  const turns = indicator.restarting ? [] : runnerUpdateNowTurns(runner, Date.now());
+  const turns = indicator.restarting ? [] : runnerUpdateNowTurns(runner, Date.now(), t);
   const shown = turns.slice(0, RUNNER_UPDATE_INDICATOR_TURNS_SHOWN);
   const more = turns.length - shown.length;
   return (
@@ -57,7 +59,7 @@ export function RunnerUpdateIndicator({ runner, machine }: { runner: Runner; mac
                 {turn.running && <span>{turn.running}</span>}
               </li>
             ))}
-            {more > 0 && <li className="runner-update-popover-more">{runnerUpdateIndicatorMore(more)}</li>}
+            {more > 0 && <li className="runner-update-popover-more">{runnerUpdateIndicatorMore(more, t)}</li>}
           </ul>
         )}
         <p className="runner-update-popover-waits">{indicator.waits}</p>
@@ -69,7 +71,7 @@ export function RunnerUpdateIndicator({ runner, machine }: { runner: Runner; mac
             <RunnerUpdateNowPress pending={updateNow.pending} onClick={() => { setOpen(false); updateNow.open(pill); }} />
           )}
           <Link className="runner-update-popover-open" to={`/settings/machines/${encodeId(runner.id)}`}>
-            {runnerUpdateIndicatorOpen(machine)}
+            {runnerUpdateIndicatorOpen(machine, t)}
           </Link>
         </div>
       </Popover>

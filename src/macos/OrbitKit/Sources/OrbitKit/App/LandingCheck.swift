@@ -2,26 +2,52 @@ import Foundation
 
 /// Approved landing-check baseline/hold & legacy confirmation copy, mirrored by the native clients.
 public enum LandingCheckCopy {
-    public static let label = "Landing check"
-    public static let confirmTitle = "Change project integration settings?"
-    public static let confirmAction = "Confirm"
-    public static let applies = "Applies to the next claimed landing job."
-    public static let waiting = "Waiting for baseline fix"
-    public static let resumes = "Landings resume automatically when this open item is resolved."
-    public static let baselineBody = "The project branch with the latest main fails its checks without this task."
-    public static let held = "Landings on hold"
-    public static let upstream = "Upstream"
-    public static let tip = "Project tip"
-    public static let baseline = "Combined baseline"
-    public static let viewHeld = "View held tasks"
+    /// The words in one UI language, read from the shared catalog; the static members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+        private func w(_ key: String) -> String { l10n.t(key) }
 
-    public static func attribution(_ passed: Bool) -> String {
-        "Checked the project branch with main, without this task · " + (passed ? "passes" : "also fails")
+        public var label: String { w(OrbitL10n.Projects.landingCheckLabel) }
+        public var confirmTitle: String { w(OrbitL10n.Projects.landingCheckConfirmTitle) }
+        public var confirmAction: String { w(OrbitL10n.Common.confirm) }
+        public var applies: String { w(OrbitL10n.Projects.landingCheckApplies) }
+        public var waiting: String { w(OrbitL10n.Projects.landingCheckWaiting) }
+        public var resumes: String { w(OrbitL10n.Projects.landingCheckResumes) }
+        public var baselineBody: String { w(OrbitL10n.Projects.landingCheckBaselineBody) }
+        public var held: String { w(OrbitL10n.Projects.landingCheckHeld) }
+        public var upstream: String { w(OrbitL10n.Projects.landingCheckUpstream) }
+        public var tip: String { w(OrbitL10n.Projects.landingCheckTip) }
+        public var baseline: String { w(OrbitL10n.Projects.landingCheckBaseline) }
+        public var viewHeld: String { w(OrbitL10n.Projects.landingCheckViewHeld) }
+        public func attribution(_ passed: Bool) -> String {
+            w(passed ? OrbitL10n.Projects.landingBaselinePasses : OrbitL10n.Projects.landingBaselineAlsoFails)
+        }
+        public func title(_ branch: String) -> String {
+            l10n.t(OrbitL10n.Projects.landingBaselineTitle, ["branch": .text(branch)])
+        }
     }
 
-    public static func timelineText(_ entry: IntegrationTimelineEntry) -> String {
+    static let en = Words(OrbitL10n(.en))
+
+    public static var label: String { en.label }
+    public static var confirmTitle: String { en.confirmTitle }
+    public static var confirmAction: String { en.confirmAction }
+    public static var applies: String { en.applies }
+    public static var waiting: String { en.waiting }
+    public static var resumes: String { en.resumes }
+    public static var baselineBody: String { en.baselineBody }
+    public static var held: String { en.held }
+    public static var upstream: String { en.upstream }
+    public static var tip: String { en.tip }
+    public static var baseline: String { en.baseline }
+    public static var viewHeld: String { en.viewHeld }
+
+    public static func attribution(_ passed: Bool) -> String { en.attribution(passed) }
+
+    public static func timelineText(_ entry: IntegrationTimelineEntry, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         entry.kind == "CHECK_FINISHED" && entry.data?["scope"]?.stringValue == "BASELINE"
-            ? attribution(entry.checkPassed) : entry.text
+            ? Words(l10n).attribution(entry.checkPassed) : entry.text
     }
 
     /// Older result events omit scope; only the newest claim/round has matching recorded results.
@@ -42,5 +68,5 @@ public enum LandingCheckCopy {
         }
     }
 
-    public static func title(_ branch: String) -> String { "Baseline checks failing on \(branch)" }
+    public static func title(_ branch: String) -> String { en.title(branch) }
 }

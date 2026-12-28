@@ -2434,40 +2434,6 @@ test('delivering an item spends nothing of the coordinator\'s fuse budget', { sk
 });
 
 /**
- * §4.7's one owner door onto an item: sending an escalated one back.
- *
- * The item is produced the way it really becomes the owner's — a failure opens it with the
- * coordinator, and the project's own clock hands it over — rather than by writing `assignee` here,
- * so what the door is measured against is the state a reader of the card would be looking at.
- */
-/** Deliberate coordinator hand-over so owner-side doors can be exercised on an OWNER item. */
-async function escalate(stack: Stack, w: World, a: Attempt): Promise<ItemRow> {
-  const opened = await onlyItemFor(stack.db, w, a.taskId, 'the failure opened one item');
-  assert.equal(opened.assignee, 'COORDINATOR');
-  await stack.openItems.deliverForTasks([a.taskId]);
-  await receiveOpenItem(stack.db, opened.id);
-  await stack.openItems.handOver(w.ownerId, w.projectId, opened.id, {
-    note: 'Handed over to owner in exception-todos spec',
-  }, { kind: 'SESSION', sessionId: w.coordinatorSessionId! });
-  const item = (await items(stack.db, w.projectId)).find((row) => row.id === opened.id)!;
-  assert.equal(item.assignee, 'OWNER');
-  assert.equal(item.assigneeReason, 'HANDED_OVER');
-  return item;
-}
-
-async function refusalOf(run: () => Promise<unknown>): Promise<string | undefined> {
-  try {
-    await run();
-  } catch (error) {
-    if (error instanceof ConflictException) {
-      return (error.getResponse() as { code?: string }).code;
-    }
-    throw error;
-  }
-  return undefined;
-}
-
-/**
  * §4.7's second terminal door onto an item: its assignee closes it, saying why.
  *
  * Read through an optional shape, for the reason the file's header gives: on a tree without the door
@@ -2609,20 +2575,6 @@ test('nobody but the assignee closes an item: a stranger session and the owner\'
       assert.equal(after.resolutionNote, null, 'and writes no reason on a row nobody ended');
       assert.equal((await itemTurns(stack.db, w.coordinatorSessionId!)).length, 1, 'and queues no turn');
 
-      // The clock can move an item out from under the conversation that was carrying it (§4.6
-      // X-E1): once it is the owner's, the coordinator's press is the wrong one — the assignee the
-      // door follows is the assignment the row has NOW.
-      const escalated = await world(stack, 'not-assignee-escalated', 'PARKED');
-      const started = await attempt(stack, escalated, 'not-assignee-escalated', { taskStatus: TaskStatus.IN_PROGRESS });
-      await failTurn(stack, escalated, started);
-      const ownerItem = await escalate(stack, escalated, started);
-      const refused = await denied(() => door(stack)(escalated, ownerItem.id, {
-        kind: 'SESSION',
-        sessionId: escalated.coordinatorSessionId!,
-      }, 'I am not the one holding this'));
-      assert.equal(refused.status, 409);
-      assert.equal(refused.code, 'OPEN_ITEM_NOT_COORDINATOR_ITEM');
-      assert.equal((await itemNow(stack, escalated, ownerItem.id)).state, 'OPEN');
     } finally {
       await stack.db.$disconnect();
     }
@@ -2735,25 +2687,10 @@ test('the reason is required: a press with no note writes nothing', { skip, time
   }
 });
 
-test('the owner closes what is theirs, and the two kinds that have a press of their own are not closed by hand',
+test('a merge card has a press of its own and is not closed by hand',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
-      // The owner's press on an item the clock handed them (§4.6 X-E1): resolved_by USER, and the
-      // row keeps both the reason and that it was a person rather than a conversation.
-      const escalated = await world(stack, 'owner-closes', 'PARKED');
-      const started = await attempt(stack, escalated, 'owner-closes', { taskStatus: TaskStatus.IN_PROGRESS });
-      await failTurn(stack, escalated, started);
-      const owned = await escalate(stack, escalated, started);
-      const closed = await door(stack)(escalated, owned.id, { kind: 'OWNER' }, '看过了：这条失败是环境问题，重跑一次即可');
-      assert.equal(closed.state, 'RESOLVED');
-      assert.equal(closed.resolution, 'HANDLED');
-      const after = await itemNow(stack, escalated, owned.id);
-      assert.equal(after.resolvedBy, 'USER');
-      assert.equal(after.resolvedByUserId, escalated.ownerId);
-      assert.equal(after.resolvedBySessionId, null);
-      assert.equal(after.resolutionNote, '看过了：这条失败是环境问题，重跑一次即可');
-
       // A promotion's card is the owner's to CONFIRM or DECLINE, and a pause is theirs to resume.
       // Closing either by hand would leave what it is about undecided with no card in front of
       // anybody, so the door refuses and names the press that does it (§4.2's per-kind endings).
@@ -2799,12 +2736,10 @@ test('the owner closes what is theirs, and the two kinds that have a press of th
   });
 
 /**
- * An exception that became the owner's is one of the things a project is not recorded done over
- * (`project_request_done`, `project-done-request.ts`): the coordinator's request names it among its
- * refusals and files nothing. While the coordinator still carries it, it is the coordinator's work
- * and not an owner item; once the owner has closed it, it holds nothing back.
+ * An exception is the coordinator's work: `project_request_done` never names it among what waits on
+ * the owner.
  */
-test('an exception that escalated to the owner holds the coordinator\'s request to record the project done',
+test('an exception is never named as an item waiting on the owner when the coordinator asks to record the project done',
   { skip, timeout: 180_000 }, async () => {
     const stack = await connect();
     try {
@@ -2833,147 +2768,6 @@ test('an exception that escalated to the owner holds the coordinator\'s request 
       assert.equal(opened.assignee, 'COORDINATOR');
       assert.deepEqual(await ownerItems(), []);
 
-      // The clock hands it to the owner, and the request names it.
-      const owned = await escalate(stack, w, a);
-      assert.deepEqual(await ownerItems(), [{ itemId: owned.id, kind: 'TASK_FAILED', title: owned.title }]);
-
-      // The owner closes it: it waits on nobody, and holds nothing back.
-      await door(stack)(w, owned.id, { kind: 'OWNER' }, '看过了：环境问题，这条不再需要处理');
-      assert.deepEqual(await ownerItems(), []);
-      const filed = await stack.db.projectOpenItem.count({
-        where: { projectId: w.projectId, kind: 'DONE_REQUEST' },
-      });
-      assert.equal(filed, 0, 'and none of the refused requests was filed');
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('hands it back with the window restarted, and queues it on the coordinator afresh',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'return-back', 'PARKED');
-      const a = await attempt(stack, w, 'return-back', { taskStatus: TaskStatus.IN_PROGRESS });
-      await failTurn(stack, w, a);
-      const before = await escalate(stack, w, a);
-
-      const returned = await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, before.id);
-      assert.equal(returned.assignee, 'COORDINATOR');
-
-      const after = (await items(stack.db, w.projectId)).find((row) => row.id === before.id)!;
-      assert.equal(after.state, 'OPEN', 'nothing about it ended — the coordinator has it again');
-      assert.equal(after.assignee, 'COORDINATOR');
-      assert.equal(after.assigneeReason, 'DEFAULT', 'it is not anybody\'s exception now');
-      assert.equal(after.escalatedAt, null);
-      assert.ok(after.waitingSince.getTime() >= before.waitingSince.getTime());
-      assert.ok(
-        after.assignedAt.getTime() > before.assignedAt.getTime(),
-        'the assignment moved, which is what makes the delivery a new turn',
-      );
-      // A fresh assignment waits for pickup before starting a new window.
-      assert.equal(after.escalateAt, null);
-      assert.equal(returned.escalateAt, null);
-
-      const turns = await itemTurns(stack.db, w.coordinatorSessionId!);
-      const fresh = turns.filter(
-        (turn) => turn.clientTurnId === `open-item:v1:${before.id}:${after.assignedAt.getTime()}`,
-      );
-      assert.equal(fresh.length, 1, 'the item was not queued on the coordinator again');
-      assert.equal(fresh[0]!.status, 'PENDING');
-      assert.match(fresh[0]!.content ?? '', new RegExp(`Task failed: ${a.title}`));
-      const sent = (await deliveries(stack.db, w.projectId)).filter((row) => row.itemId === before.id);
-      assert.equal(sent.length, 1, 'one item, one delivery row — re-armed, not duplicated');
-      assert.equal(sent[0]!.clientTurnId, fresh[0]!.clientTurnId);
-      assert.equal(sent[0]!.returnedAt, null);
-      assert.equal(
-        wordOf((await stack.db.session.findUniqueOrThrow({ where: { id: w.coordinatorSessionId! } }))),
-        RunStatus.PENDING,
-        'a parked coordinator is woken for it',
-      );
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('refuses a second press: the item is the coordinator\'s again',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'return-twice', 'PARKED');
-      const a = await attempt(stack, w, 'return-twice', { taskStatus: TaskStatus.IN_PROGRESS });
-      await failTurn(stack, w, a);
-      const item = await escalate(stack, w, a);
-
-      await stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item.id);
-      // What the hand-back itself left, before anything is pressed twice.
-      const returned = (await items(stack.db, w.projectId)).find((row) => row.id === item.id)!;
-      // Told afresh, under the assignment the hand-back just made (X-D2) — so the conversation
-      // holds the delivery the item was opened with and this one. That count is what the refusal
-      // below is measured against.
-      const queued = await itemTurns(stack.db, w.coordinatorSessionId!);
-      assert.equal(queued.length, 2);
-
-      assert.equal(
-        await refusalOf(() => stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item.id)),
-        'OPEN_ITEM_ALREADY_COORDINATORS',
-      );
-
-      const after = (await items(stack.db, w.projectId)).find((row) => row.id === item.id)!;
-      assert.equal(after.assignee, 'COORDINATOR');
-      assert.equal(
-        after.assignedAt.getTime(),
-        returned.assignedAt.getTime(),
-        'the refusal moved nothing',
-      );
-      // The refusal answered a state that had already moved, and queued nothing behind it.
-      assert.equal((await itemTurns(stack.db, w.coordinatorSessionId!)).length, queued.length);
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('refuses when there is no coordinator conversation to hand it to',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'return-none', 'PARKED');
-      const a = await attempt(stack, w, 'return-none', { taskStatus: TaskStatus.IN_PROGRESS });
-      await failTurn(stack, w, a);
-      const item = await escalate(stack, w, a);
-      await stack.db.project.update({ where: { id: w.projectId }, data: { coordinatorSessionId: null } });
-
-      assert.equal(
-        await refusalOf(() => stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item.id)),
-        'OPEN_ITEM_NO_COORDINATOR',
-      );
-
-      const after = (await items(stack.db, w.projectId)).find((row) => row.id === item.id)!;
-      assert.equal(after.assignee, 'OWNER', 'nothing moved, so nothing was promised');
-      assert.equal(after.waitingSince.getTime(), item.waitingSince.getTime());
-    } finally {
-      await stack.db.$disconnect();
-    }
-  });
-
-test('refuses when the coordinator conversation has ended',
-  { skip, timeout: 180_000 }, async () => {
-    const stack = await connect();
-    try {
-      const w = await world(stack, 'return-ended', 'PARKED');
-      const a = await attempt(stack, w, 'return-ended', { taskStatus: TaskStatus.IN_PROGRESS });
-      await failTurn(stack, w, a);
-      const item = await escalate(stack, w, a);
-      await stack.sessions.complete(w.ownerId, w.coordinatorSessionId!);
-
-      assert.equal(
-        await refusalOf(() => stack.openItems.returnToCoordinator(w.ownerId, w.projectId, item.id)),
-        'OPEN_ITEM_NO_COORDINATOR',
-      );
-      assert.equal(
-        (await items(stack.db, w.projectId)).find((row) => row.id === item.id)!.assignee,
-        'OWNER',
-      );
     } finally {
       await stack.db.$disconnect();
     }

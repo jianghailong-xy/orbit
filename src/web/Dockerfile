@@ -103,6 +103,10 @@ RUN if [ -n "$GA_MEASUREMENT_ID" ]; then \
         /etc/nginx/conf.d/default.conf; \
     fi
 COPY --from=build /app/src/web/dist /usr/share/nginx/html
+# The public homepage is off unless the container's ORBIT_HOMEPAGE is true: homepage.sh, which the image's entrypoint
+# runs before nginx, puts the prerendered page and its robots.txt back in the web root then.
+COPY src/web/homepage.sh /docker-entrypoint.d/40-homepage.sh
+RUN mkdir -p /usr/share/orbit && mv /usr/share/nginx/html/home.html /usr/share/nginx/html/home-cny.html /usr/share/nginx/html/robots.txt /usr/share/orbit/
 # The App Link and Associated Domains files (nginx.conf `/.well-known/`), copied as they are.
 COPY src/web/well-known /usr/share/nginx/html/.well-known
 COPY --from=binbuild /app/dist-bin /usr/share/nginx/html/dl
@@ -115,9 +119,9 @@ RUN --mount=type=bind,from=previous-release,target=/previous-release \
 # install.sh and install.ps1 are static assets (Vite copies them verbatim, no substitution), so
 # rewrite their baked-in default BASE_URL to this deployment's origin — then `curl .../install.sh | bash`
 # and `irm .../install.ps1 | iex` pull the runner from here with no ORBIT_BASE_URL override.
-# runner-setup.md and feishu-setup.md, the runbooks setup prompts send agents to, name the same origin and
+# runner-setup.md, feishu-setup.md and dingtalk-setup.md, the runbooks setup prompts send agents to, name the same origin and
 # are rewritten with it.
 RUN if [ -n "$PUBLIC_ORIGIN" ]; then \
-      sed -i "s|https://orbitd.io|$PUBLIC_ORIGIN|g" /usr/share/nginx/html/install.sh /usr/share/nginx/html/install.ps1 /usr/share/nginx/html/runner-setup.md /usr/share/nginx/html/feishu-setup.md; \
+      sed -i "s|https://orbitd.io|$PUBLIC_ORIGIN|g" /usr/share/nginx/html/install.sh /usr/share/nginx/html/install.ps1 /usr/share/nginx/html/runner-setup.md /usr/share/nginx/html/feishu-setup.md /usr/share/nginx/html/dingtalk-setup.md; \
     fi
 EXPOSE 80

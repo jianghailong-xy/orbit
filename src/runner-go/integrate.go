@@ -181,9 +181,10 @@ type integrationResult struct {
 	// tell them apart — see J-S4 below.
 	SourceFullyApplied *bool
 	FilesChanged       *int
-	ChangedPaths       []string
-	DiffStat           string
-	DiffExcerpt        string
+	ChangedPaths         []string
+	DiffStat             string
+	DiffExcerpt          string
+	CandidatePatchDigest string
 	// RetiredCandidateRefsDeleted is a PREPARE_CANDIDATE's answer about its RetiredCandidateRefs.
 	RetiredCandidateRefsDeleted []string
 	Checks             []IntegrationCheckResult
@@ -305,8 +306,9 @@ func runIntegrationJobUntilWithProgress(stop context.Context, cmd IntegrationJob
 	}
 	// Every other job that creates commits (LAND_TASK, STAGE_TASK onto a project branch,
 	// CHECK_PROMOTION, LAND_PROMOTION, PREPARE_CANDIDATE) commits as the user: with no identity
-	// for git, it is refused before a scratch worktree is staged. LANDING_STEP_SHELL,
-	// LAND_CANDIDATE, and STAGE_TASK pushing directly to a task holding ref never author commits.
+	// for git, it is refused before a scratch worktree is staged. LANDING_STEP_SHELL and
+	// STAGE_TASK pushing directly to a task holding ref never author commits, and a LAND_CANDIDATE
+	// only does when it carries its candidate, which asks for itself (fastCarryCandidate).
 	needsGitIdentity := cmd.Kind != "LANDING_STEP_SHELL" && cmd.Kind != "LAND_CANDIDATE" &&
 		!(cmd.Kind == "STAGE_TASK" && isTaskHoldingRef(cmd.TargetRef))
 	if needsGitIdentity {
@@ -1533,9 +1535,10 @@ func integrationMerge(scratch, what, message string) (string, []string, error) {
 	if err := requireGitIdentity(scratch); err != nil {
 		return "", nil, err
 	}
-	if _, err := git(scratch, "merge", "--no-ff", "-m", message, what); err != nil {
-		conflicts := conflictPaths(scratch)
-		_, _ = git(scratch, "merge", "--abort")
+	if conflicts, err := retryGitRefusal(scratch, "merge", func() error {
+		_, err := git(scratch, "merge", "--no-ff", "-m", message, what)
+		return err
+	}); err != nil {
 		return "", conflicts, err
 	}
 	head, err := git(scratch, "rev-parse", "HEAD")
@@ -1553,13 +1556,47 @@ func integrationRebase(scratch, base, onto, source string) (string, []string, er
 	if _, err := git(scratch, "checkout", "--detach", source); err != nil {
 		return "", nil, err
 	}
-	if _, err := git(scratch, "rebase", "--onto", base, onto); err != nil {
-		conflicts := conflictPaths(scratch)
-		_, _ = git(scratch, "rebase", "--abort")
+	if conflicts, err := retryGitRefusal(scratch, "rebase", func() error {
+		_, err := git(scratch, "rebase", "--onto", base, onto)
+		return err
+	}); err != nil {
 		return "", conflicts, err
 	}
 	head, err := git(scratch, "rev-parse", "HEAD")
 	return head, nil, err
+}
+
+// gitRefusalRetryDelays is how long a merge or replay git refused with no path in conflict waits before each new try.
+var gitRefusalRetryDelays = []time.Duration{250 * time.Millisecond, time.Second}
+
+// retryGitRefusal runs op, a git merge or rebase (command) in the scratch worktree, and aborts what git refuses. A
+// refusal that names a path in conflict is the answer. One that names none is not about the code: on Windows, git
+// stops so when another process, such as a virus scanner, holds a file it has to write. That one is logged with git's
+// own words, and op runs again from the HEAD it started at.
+func retryGitRefusal(scratch, command string, op func() error) ([]string, error) {
+	start, err := git(scratch, "rev-parse", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	for attempt := 0; ; attempt++ {
+		err := op()
+		if err == nil {
+			return nil, nil
+		}
+		conflicts := conflictPaths(scratch)
+		_, _ = git(scratch, command, "--abort")
+		if len(conflicts) > 0 {
+			return conflicts, err
+		}
+		logln("integration: git refused the", command, "with no path in conflict:", errText(err))
+		if attempt == len(gitRefusalRetryDelays) {
+			return nil, err
+		}
+		time.Sleep(gitRefusalRetryDelays[attempt])
+		// A checkout that stopped halfway leaves files the next one would refuse to overwrite.
+		_, _ = git(scratch, "reset", "--hard", start)
+		_, _ = git(scratch, "clean", "-fdq")
+	}
 }
 
 // conflictPaths is what git refused on, in the spelling a person reads in an exception item.
@@ -3104,6 +3141,13 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 	if job.Kind == "LANDING_STEP_SHELL" {
 		job.stepSandbox = transportLandingStepSandbox{t: t, job: job}
 	}
+	if job.FastCarry != nil {
+		job.attestFastCarry = func(ctx context.Context, req IntegrationFastCarryAttestRequest) error {
+			req.ClaimGeneration = job.ClaimGeneration
+			req.LeaseOwner = job.LeaseOwner
+			return t.integrationJobFastCarryAttest(ctx, job.JobID, req)
+		}
+	}
 	result := runIntegrationJobUntilWithProgress(stop, job, func(phase string, moved *IntegrationUpstreamMoved) {
 		// Best effort: the lease renewal matters, the phase is for a reader, and the work carries
 		// on either way. The one report that is more than a phase is `upstreamMoved` — the control
@@ -3148,6 +3192,7 @@ func runIntegrationJobAndReport(stop, handBack context.Context, t *Transport, jo
 		ChangedPaths:         result.ChangedPaths,
 		DiffStat:             result.DiffStat,
 		DiffExcerpt:          result.DiffExcerpt,
+		CandidatePatchDigest: result.CandidatePatchDigest,
 		RetiredCandidateRefsDeleted: result.RetiredCandidateRefsDeleted,
 		Checks:               result.Checks,
 		BaselineRed:          result.BaselineRed,

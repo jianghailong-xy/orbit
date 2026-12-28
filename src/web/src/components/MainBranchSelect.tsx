@@ -1,13 +1,7 @@
 import { useState, type JSX } from 'react';
 import type { ProjectBranchCandidates } from '@orbit/shared';
-import {
-  RUN_LAST_CHOSEN,
-  RUN_MAIN_BRANCH,
-  RUN_MAIN_BRANCH_HINT,
-  RUN_TYPE_A_BRANCH,
-  runBranchesIn,
-  runUseBranch,
-} from '../lib/projectStart';
+import { useLocale } from '../lib/locale';
+import { runBranchesIn, runUseBranch } from '../lib/projectStart';
 import { Combobox } from './ui/Combobox';
 
 /** Near enough to git's rule for a branch name to refuse a typo before the door does (which takes
@@ -38,6 +32,7 @@ export function MainBranchSelect({
   className?: string;
   onChange: (name: string) => void;
 }): JSX.Element {
+  const { t } = useLocale();
   const [search, setSearch] = useState('');
   const names = [...new Set([...(branches?.names ?? []), ...(remembered ? [remembered] : []), value])];
   const typed = search.trim();
@@ -46,13 +41,13 @@ export function MainBranchSelect({
   const options = [
     ...names.map((name) => ({ value: name, label: name })),
     ...(typed && !names.includes(typed) && BRANCH_NAME.test(typed)
-      ? [{ value: typed, label: runUseBranch(typed) }]
+      ? [{ value: typed, label: runUseBranch(typed, t) }]
       : []),
   ];
   return (
     <Combobox
       className={['main-branch-select', className].filter(Boolean).join(' ')}
-      aria-label={RUN_MAIN_BRANCH}
+      aria-label={t('projects.startRunMainBranch')}
       value={value}
       disabled={disabled}
       matchTriggerWidth={false}
@@ -66,17 +61,17 @@ export function MainBranchSelect({
       renderOption={(option) => (option.label === option.value ? (
         <span className="main-branch-choice">
           <span className="main-branch-option">{option.value}</span>
-          {option.value === remembered ? <span className="main-branch-tag">{RUN_LAST_CHOSEN}</span> : null}
+          {option.value === remembered ? <span className="main-branch-tag">{t('projects.startRunLastChosen')}</span> : null}
         </span>
       ) : (
         <span className="main-branch-option is-typed">{option.label}</span>
       ))}
       header={
         <div className="main-branch-menu-head">
-          {branches ? runBranchesIn(branches.workspaceName) : RUN_TYPE_A_BRANCH}
+          {branches ? runBranchesIn(branches.workspaceName, t) : t('projects.startRunTypeABranch')}
         </div>
       }
-      footer={<div className="main-branch-menu-foot">{RUN_MAIN_BRANCH_HINT}</div>}
+      footer={<div className="main-branch-menu-foot">{t('projects.startRunMainBranchHint')}</div>}
     />
   );
 }

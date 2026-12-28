@@ -25,6 +25,8 @@ import io.orbitd.android.composer.GithubIntegration
 import io.orbitd.android.composer.GithubSource
 import io.orbitd.android.composer.githubWhy
 import io.orbitd.android.composer.rememberResumes
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
 import kotlinx.coroutines.CancellationException
@@ -38,6 +40,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
+    val l10n = LocalOrbitL10n.current
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     var view by remember(github) { mutableStateOf<GithubIntegration?>(null) }
@@ -56,12 +59,12 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
             error = null
             // Back from GitHub's sign-in, connected now: what the web's page says when the callback lands on it.
             if (wasConnecting && next.connected && !next.needsReconnect && before?.usable != true) {
-                OrbitToasts.show(GithubCopy.CONNECTED_TOAST, tone = ToastTone.SUCCESS)
+                OrbitToasts.show(GithubCopy.connectedToast(l10n), tone = ToastTone.SUCCESS)
             }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
-            if (view == null) error = githubWhy(e)
+            if (view == null) error = githubWhy(e, l10n)
         } finally {
             if (resumes > 0 || wasConnecting) connecting = false
         }
@@ -75,7 +78,7 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
                 throw cancel
             } catch (e: Exception) {
                 connecting = false
-                OrbitToasts.show(GithubCopy.CONNECT_FAILED, detail = githubWhy(e), tone = ToastTone.ERROR)
+                OrbitToasts.show(GithubCopy.connectFailed(l10n), detail = githubWhy(e, l10n), tone = ToastTone.ERROR)
             }
         }
     }
@@ -84,11 +87,11 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
         scope.launch {
             try {
                 view = github.disconnect()
-                OrbitToasts.show(GithubCopy.DISCONNECTED_TOAST, tone = ToastTone.SUCCESS)
+                OrbitToasts.show(GithubCopy.disconnectedToast(l10n), tone = ToastTone.SUCCESS)
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
-                OrbitToasts.show(GithubCopy.DISCONNECT_FAILED, detail = githubWhy(e), tone = ToastTone.ERROR)
+                OrbitToasts.show(GithubCopy.disconnectFailed(l10n), detail = githubWhy(e, l10n), tone = ToastTone.ERROR)
             } finally {
                 disconnecting = false
             }
@@ -103,16 +106,16 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
         if (current == null) {
             val failed = error
             if (failed == null) Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else Notice(GithubCopy.LOAD_FAILED, failed, MaterialTheme.colorScheme.error) {
-                Button(onClick = { error = null; attempt++ }, modifier = Modifier.testTag("github-retry")) { Text(GithubCopy.RETRY) }
+            else Notice(GithubCopy.loadFailed(l10n), failed, MaterialTheme.colorScheme.error) {
+                Button(onClick = { error = null; attempt++ }, modifier = Modifier.testTag("github-retry")) { Text(GithubCopy.retry(l10n)) }
             }
             return@Column
         }
-        Text(GithubCopy.GITHUB_ROW_HINT, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!current.available) Notice(GithubCopy.GITHUB_NOT_SET_UP, null, Ink.amber)
+        Text(GithubCopy.rowHint(l10n), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!current.available) Notice(GithubCopy.notSetUp(l10n), null, Ink.amber)
 
-        GithubCard(GithubCopy.ACCOUNT, badge = if (!current.connected) null else {
-            if (current.needsReconnect) GithubCopy.BADGE_SIGN_IN_AGAIN to Ink.amber else GithubCopy.BADGE_CONNECTED to Ink.green
+        GithubCard(GithubCopy.account(l10n), badge = if (!current.connected) null else {
+            if (current.needsReconnect) GithubCopy.badgeSignInAgain(l10n) to Ink.amber else GithubCopy.badgeConnected(l10n) to Ink.green
         }) {
             if (current.connected) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -125,8 +128,8 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("@${current.login.orEmpty()}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (current.needsReconnect) GithubCopy.needsSignInAgain(current.login.orEmpty())
-                            else GithubCopy.connectedSince(current.connectedAt),
+                            if (current.needsReconnect) GithubCopy.needsSignInAgain(current.login.orEmpty(), l10n)
+                            else GithubCopy.connectedSince(current.connectedAt, l10n = l10n),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (current.needsReconnect) Ink.amber else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -137,7 +140,7 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
                         Button(onClick = ::connect, enabled = !connecting, modifier = Modifier.testTag("github-reconnect")) {
                             Icon(painterResource(R.drawable.ic_github), null, Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(GithubCopy.RECONNECT)
+                            Text(GithubCopy.reconnect(l10n))
                         }
                     }
                     OutlinedButton(
@@ -145,40 +148,40 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
                         enabled = !disconnecting,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.testTag("github-disconnect"),
-                    ) { Text(GithubCopy.DISCONNECT) }
+                    ) { Text(GithubCopy.disconnect(l10n)) }
                 }
             } else {
-                Text(GithubCopy.CONNECT_LEAD, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(GithubCopy.connectLead(l10n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (current.available) {
                     Button(onClick = ::connect, enabled = !connecting, modifier = Modifier.padding(top = 10.dp).testTag("github-connect")) {
                         Icon(painterResource(R.drawable.ic_github), null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(GithubCopy.CONNECT)
+                        Text(GithubCopy.connect(l10n))
                     }
                 }
             }
         }
 
         if (current.usable) {
-            GithubCard(GithubCopy.INSTALLED_WHERE) {
+            GithubCard(GithubCopy.installedWhere(l10n)) {
                 val installations = current.installations
                 if (installations == null) {
-                    Text(GithubCopy.NO_ANSWER, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(GithubCopy.noAnswer(l10n), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     installations.forEachIndexed { index, installation ->
                         if (index > 0) HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         Row(Modifier.fillMaxWidth().testTag("github-installation"), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(installation.account, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                Text(GithubCopy.installationText(installation), style = MaterialTheme.typography.bodySmall,
+                                Text(GithubCopy.installationText(installation, l10n), style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            ExternalLink(GithubCopy.CONFIGURE_ON_GITHUB) { uri.openUri(GithubCopy.installationSettingsUrl(installation)) }
+                            ExternalLink(GithubCopy.configureOnGithub(l10n)) { uri.openUri(GithubCopy.installationSettingsUrl(installation)) }
                         }
                     }
                     current.installUrl?.let { installUrl ->
                         if (installations.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                        ExternalLink(if (installations.isEmpty()) GithubCopy.INSTALL_ON_GITHUB else GithubCopy.INSTALL_ON_ANOTHER) {
+                        ExternalLink(if (installations.isEmpty()) GithubCopy.installOnGithub(l10n) else GithubCopy.installOnAnother(l10n)) {
                             uri.openUri(installUrl)
                         }
                     }
@@ -188,18 +191,18 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
 
         val workspaces = current.workspaces.orEmpty()
         if (workspaces.isNotEmpty()) {
-            GithubCard(GithubCopy.WORKSPACES_FROM_GITHUB) {
+            GithubCard(GithubCopy.workspacesFromGithub(l10n)) {
                 workspaces.forEachIndexed { index, workspace ->
                     if (index > 0) HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     Column(Modifier.fillMaxWidth().testTag("github-workspace"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(workspace.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            workspace.machine?.let { Text(GithubCopy.onMachine(it), style = MaterialTheme.typography.bodyMedium) }
+                            workspace.machine?.let { Text(GithubCopy.onMachine(it, l10n), style = MaterialTheme.typography.bodyMedium) }
                         }
                         workspace.repository?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text(GithubCopy.credentialText(workspace.credential, workspace.cloneState), style = MaterialTheme.typography.bodySmall,
+                        Text(GithubCopy.credentialText(workspace.credential, workspace.cloneState, l10n), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -210,16 +213,16 @@ internal fun GithubSettingsPage(github: GithubSource, revision: Long = 0L) {
     val shown = view
     if (confirming && shown != null) AlertDialog(
         onDismissRequest = { confirming = false },
-        title = { Text(GithubCopy.DISCONNECT_TITLE) },
+        title = { Text(GithubCopy.disconnectTitle(l10n)) },
         text = {
-            Text(if (shown.workspaceCount > 0) GithubCopy.disconnectWarning(shown.workspaceCount) else GithubCopy.DISCONNECT_NO_WORKSPACES)
+            Text(if (shown.workspaceCount > 0) GithubCopy.disconnectWarning(shown.workspaceCount, l10n) else GithubCopy.disconnectNoWorkspaces(l10n))
         },
         confirmButton = {
             TextButton(onClick = { confirming = false; disconnect() }, modifier = Modifier.testTag("github-disconnect-confirm")) {
-                Text(GithubCopy.DISCONNECT, color = MaterialTheme.colorScheme.error)
+                Text(GithubCopy.disconnect(l10n), color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = { confirming = false }) { Text(l10n.t(Common.cancel)) } },
     )
 }
 

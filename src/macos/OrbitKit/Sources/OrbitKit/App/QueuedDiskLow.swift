@@ -6,16 +6,21 @@ import Foundation
 /// (`DiskLowCardView`). Every word is web `runnerSlots.ts`'s (`DISK_LOW_TITLE`, `DISK_LOW_WAIT`).
 public enum QueuedDiskLow {
     public static let reason = "disk_below_floor"
-    public static let title = "Low disk space"
-    public static let wait = "This runner has less free disk space than its Keep Free setting. This session starts once space is freed."
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerDiskLow) }
+    public static let title = title(OrbitL10n(.en))
+    public static func wait(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerDiskLowWait) }
+    public static let wait = wait(OrbitL10n(.en))
     /// Under the title in the bubble a tap on a workspace folder's amber badge opens on iOS, where no
     /// hover shows the web's tooltip: the same reason, said of the workspace rather than one session.
-    public static let workspaceWait = "This runner has less free disk space than its Keep Free setting. A session waits until space is freed."
+    public static func workspaceWait(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerDiskLowWorkspaceWait) }
+    public static let workspaceWait = workspaceWait(OrbitL10n(.en))
     /// The warning card's press (web `DISK_LOW_START_ANYWAY`): start this session below the floor regardless,
     /// `POST /sessions/:id/start-anyway`.
-    public static let startAnyway = "Start anyway"
+    public static func startAnyway(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerStartAnyway) }
+    public static let startAnyway = startAnyway(OrbitL10n(.en))
     /// What a refused press says (web `DISK_LOW_START_ANYWAY_FAILED`), above the server's reason.
-    public static let startAnywayFailed = "Couldn't start it"
+    public static func startAnywayFailed(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Projects.runnerStartAnywayFailed) }
+    public static let startAnywayFailed = startAnywayFailed(OrbitL10n(.en))
 
     /// Whether Keep Free holds this session: queued, and the server named that gate.
     public static func holds(_ s: Session) -> Bool {

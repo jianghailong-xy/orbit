@@ -2,6 +2,9 @@ package io.orbitd.android.core.drive
 
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Drive
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.ApiResponse
 import io.orbitd.android.core.net.HttpMethod
@@ -189,101 +192,158 @@ internal data class DriveChatQuestions(val questions: List<DriveChatQuestion> = 
 /** The folder and selection a Drive-chat message carries ([DriveChatLogic.context]): ids, never text. */
 data class DriveChatContext(val folderId: String?, val entryIds: List<String> = emptyList())
 
-/** The words of the Drive chat, as the web says them (lib/driveChat.ts, lib/driveChanges.ts). */
+/** The words of the Drive chat, backed by the shared `drive` i18n catalog (`Drive.*`), matching web & Apple. */
 object DriveChatCopy {
-    const val PLACEHOLDER = "Ask about your files"
+    private val en = OrbitL10n(UiLanguage.EN)
+
+    fun placeholder(l10n: OrbitL10n = en): String = l10n.t(Drive.chatPlaceholder)
+    val PLACEHOLDER: String get() = placeholder(en)
+
     /** A new chat's rows over the box while it is empty; a press fills the box and sends nothing. */
-    val EXAMPLES = listOf(
-        "Sort these receipts into Receipts 2026 by month",
-        "What’s taking up the most space?",
-        "Find the lease and tell me when the notice period ends",
+    fun examples(l10n: OrbitL10n = en): List<String> = listOf(
+        l10n.t(Drive.chatExample1),
+        l10n.t(Drive.chatExample2),
+        l10n.t(Drive.chatExample3),
     )
-    const val HISTORY = "Drive chats"
-    const val NO_HISTORY = "No Drive chats yet"
+    val EXAMPLES: List<String> get() = examples(en)
+
+    fun history(l10n: OrbitL10n = en): String = l10n.t(Drive.chatHistory)
+    val HISTORY: String get() = history(en)
+    fun noHistory(l10n: OrbitL10n = en): String = l10n.t(Drive.chatNoHistory)
+    val NO_HISTORY: String get() = noHistory(en)
     // Board docs/mocks/drive-chat/02-runs-on-cloud.html, the copy table (owner ruling 2026-12-01: c1 has no "(about 10 s)").
-    const val CLOUD_ASLEEP = "Orbit Cloud is asleep. Sending wakes it."
-    const val CLOUD_WAKING = "Waking Orbit Cloud…"
-    const val CLOUD_WAKING_NOTE = "Your message runs once it is up."
-    const val CLOUD_OFF = "Drive chat is not available on this server"
-    const val CLOUD_UNAVAILABLE = "Drive chat needs Orbit Cloud, which is not available for this account"
-    const val CLOUD_UPDATING = "Orbit Cloud is updating; try again in a few minutes"
-    const val CLOUD_FAILED = "Orbit Cloud failed"
-    const val CLOUD_FENCING = "Orbit Cloud is waiting for an operator"
-    const val CLOUD_DELETING = "Orbit Cloud is being removed"
-    const val OPEN_CLOUD = "Open Orbit Cloud"
-    const val NO_MODEL = "Orbit Cloud needs a model"
-    const val NO_MODEL_NOTE = "Sign in to an engine or add a model key to chat about your files."
-    const val ADD_MODEL = "Add a model"
-    const val NOT_PROVISIONED = "Drive chat runs on Orbit Cloud"
-    const val NOT_PROVISIONED_NOTE = "Orbit runs a runner for you on this server."
-    const val SET_UP = "Set up Orbit Cloud"
-    const val NEW_CHAT = "New chat"
-    const val CLOSE = "Close chat"
-    const val SEND_FAILED = "The message couldn’t be sent. Check the connection, then try again."
-    fun offline(machine: String): String = "$machine is offline. The chat waits for it to come back."
-    const val ORBIT_ATTACHED = "Orbit attached"
+    fun cloudAsleep(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudAsleep)
+    val CLOUD_ASLEEP: String get() = cloudAsleep(en)
+    fun cloudWaking(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudWaking)
+    val CLOUD_WAKING: String get() = cloudWaking(en)
+    fun cloudWakingNote(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudWakingNote)
+    val CLOUD_WAKING_NOTE: String get() = cloudWakingNote(en)
+    fun cloudOff(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudOff)
+    val CLOUD_OFF: String get() = cloudOff(en)
+    fun cloudUnavailable(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudUnavailable)
+    val CLOUD_UNAVAILABLE: String get() = cloudUnavailable(en)
+    fun cloudUpdating(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudUpdating)
+    val CLOUD_UPDATING: String get() = cloudUpdating(en)
+    fun cloudFailed(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudFailed)
+    val CLOUD_FAILED: String get() = cloudFailed(en)
+    fun cloudFencing(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudFencing)
+    val CLOUD_FENCING: String get() = cloudFencing(en)
+    fun cloudDeleting(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudDeleting)
+    val CLOUD_DELETING: String get() = cloudDeleting(en)
+    fun openCloud(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudOpen)
+    val OPEN_CLOUD: String get() = openCloud(en)
+    fun noModel(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudNoModelTitle)
+    val NO_MODEL: String get() = noModel(en)
+    fun noModelNote(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudNoModelBody)
+    val NO_MODEL_NOTE: String get() = noModelNote(en)
+    fun addModel(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudAddModel)
+    val ADD_MODEL: String get() = addModel(en)
+    fun notProvisioned(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudNotProvisionedTitle)
+    val NOT_PROVISIONED: String get() = notProvisioned(en)
+    fun notProvisionedNote(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudNotProvisionedBody)
+    val NOT_PROVISIONED_NOTE: String get() = notProvisionedNote(en)
+    fun setUp(l10n: OrbitL10n = en): String = l10n.t(Drive.chatCloudSetUp)
+    val SET_UP: String get() = setUp(en)
+    fun newChat(l10n: OrbitL10n = en): String = l10n.t(Drive.chatNew)
+    val NEW_CHAT: String get() = newChat(en)
+    fun close(l10n: OrbitL10n = en): String = l10n.t(Drive.chatClose)
+    val CLOSE: String get() = close(en)
+    fun sendFailed(l10n: OrbitL10n = en): String = l10n.t(Drive.chatSendFailed)
+    val SEND_FAILED: String get() = sendFailed(en)
+    fun offline(machine: String, l10n: OrbitL10n = en): String = l10n.t(Drive.chatOffline, mapOf("machine" to machine))
+    fun orbitAttached(l10n: OrbitL10n = en): String = l10n.t(Drive.chatOrbitAttached)
+    val ORBIT_ATTACHED: String get() = orbitAttached(en)
 
     // The round button: its look is its icon, these are its accessibility label.
-    const val FAB_IDLE = "Chat"
-    const val FAB_WORKING = "Working…"
-    const val FAB_UPDATED = "Drive updated"
-    fun fabNeedsYou(n: Int): String = if (n == 1) "1 needs you" else "$n need you"
+    fun fabIdle(l10n: OrbitL10n = en): String = l10n.t(Drive.chatFabIdle)
+    val FAB_IDLE: String get() = fabIdle(en)
+    fun fabWorking(l10n: OrbitL10n = en): String = l10n.t(Drive.chatFabWorking)
+    val FAB_WORKING: String get() = fabWorking(en)
+    fun fabUpdated(l10n: OrbitL10n = en): String = l10n.t(Drive.chatUpdated)
+    val FAB_UPDATED: String get() = fabUpdated(en)
+    fun fabNeedsYou(n: Int, l10n: OrbitL10n = en): String = l10n.t(Drive.chatFabNeedsYou, mapOf("count" to n))
 
-    fun folder(name: String): String = "Folder · $name"
+    fun folder(name: String, l10n: OrbitL10n = en): String = l10n.t(Drive.chatFolderLabel, mapOf("name" to name))
 
     /**
      * The grey line under the box (web `driveChatScope`, board drive-chat 03 ② ④): what a message carries — the folder open and the
      * files selected — as `In Scans`, `In Scans · 3 files selected`; the top level names no folder. Null when there is nothing to say.
      */
-    fun scope(folderName: String?, topLevel: Boolean, selected: Int): String? {
-        val files = if (selected <= 0) null else "$selected ${if (selected == 1) "file" else "files"} selected"
-        val where = if (topLevel) return files else folderName?.let { "In $it" } ?: return files
+    fun scope(folderName: String?, topLevel: Boolean, selected: Int, l10n: OrbitL10n = en): String? {
+        val files = if (selected <= 0) null else l10n.t(Drive.chatScopeFilesSelected, mapOf("count" to selected))
+        val where = if (topLevel) return files else folderName?.let { l10n.t(Drive.chatScopeInFolder, mapOf("folder" to it)) } ?: return files
         return if (files != null) "$where · $files" else where
     }
 
     // The cards.
-    const val CHANGES_TITLE = "Drive changes"
-    const val NEEDS_YOU = "Needs you"
-    const val UNDONE = "Undone"
-    const val APPLYING = "Applying…"
-    const val UNDOING = "Undoing…"
-    const val SHOW_ALL = "Show all"
-    const val SHOW_LESS = "Show less"
-    const val UNDO = "Undo"
-    const val APPLY = "Apply"
-    const val REPLACE_TITLE = "Replace a file?"
-    const val KEEP_BOTH = "Keep both"
-    const val REPLACE = "Replace"
-    const val ALREADY_THERE = "Already there"
-    const val INCOMING = "Incoming"
-    const val REPLACED = "Replaced. The old file is in its versions."
-    const val NO_LONGER_OPEN = "This question is no longer open."
-    fun keptBoth(savedAs: String?): String = "Kept both${savedAs?.let { " · saved as $it" } ?: ""}."
+    fun changesTitle(l10n: OrbitL10n = en): String = l10n.t(Drive.changesTitle)
+    val CHANGES_TITLE: String get() = changesTitle(en)
+    fun needsYou(l10n: OrbitL10n = en): String = l10n.t(Drive.changesNeedsYou)
+    val NEEDS_YOU: String get() = needsYou(en)
+    fun undone(l10n: OrbitL10n = en): String = l10n.t(Drive.changesUndone)
+    val UNDONE: String get() = undone(en)
+    fun applying(l10n: OrbitL10n = en): String = l10n.t(Drive.changesApplying)
+    val APPLYING: String get() = applying(en)
+    fun undoing(l10n: OrbitL10n = en): String = l10n.t(Drive.changesUndoing)
+    val UNDOING: String get() = undoing(en)
+    fun showAll(l10n: OrbitL10n = en): String = l10n.t(Drive.changesShowAll)
+    val SHOW_ALL: String get() = showAll(en)
+    fun showLess(l10n: OrbitL10n = en): String = l10n.t(Drive.changesShowLess)
+    val SHOW_LESS: String get() = showLess(en)
+    fun undo(l10n: OrbitL10n = en): String = l10n.t(Drive.changesUndo)
+    val UNDO: String get() = undo(en)
+    fun apply(l10n: OrbitL10n = en): String = l10n.t(Drive.changesApply)
+    val APPLY: String get() = apply(en)
+    fun replaceTitle(l10n: OrbitL10n = en): String = l10n.t(Drive.replaceTitle)
+    val REPLACE_TITLE: String get() = replaceTitle(en)
+    fun keepBoth(l10n: OrbitL10n = en): String = l10n.t(Drive.replaceKeepBoth)
+    val KEEP_BOTH: String get() = keepBoth(en)
+    fun replace(l10n: OrbitL10n = en): String = l10n.t(Drive.replaceReplace)
+    val REPLACE: String get() = replace(en)
+    fun alreadyThere(l10n: OrbitL10n = en): String = l10n.t(Drive.replaceAlreadyThere)
+    val ALREADY_THERE: String get() = alreadyThere(en)
+    fun incoming(l10n: OrbitL10n = en): String = l10n.t(Drive.replaceIncoming)
+    val INCOMING: String get() = incoming(en)
+    fun replaced(l10n: OrbitL10n = en): String = l10n.t(Drive.replaceReplaced)
+    val REPLACED: String get() = replaced(en)
+    fun noLongerOpen(l10n: OrbitL10n = en): String = l10n.t(Drive.replaceStale)
+    val NO_LONGER_OPEN: String get() = noLongerOpen(en)
+    fun keptBoth(savedAs: String?, l10n: OrbitL10n = en): String =
+        if (savedAs != null) l10n.t(Drive.replaceKeptBothSavedAs, mapOf("name" to savedAs))
+        else l10n.t(Drive.replaceKeptBoth)
 
-    private fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
-    fun done(n: Int): String = "Done · ${plural(n, "change", "changes")}"
-    fun pending(n: Int): String = "${plural(n, "change", "changes")} waiting for Apply"
-    fun more(n: Int): String = "and $n more"
-    fun skipped(n: Int): String = "$n left as ${if (n == 1) "it is" else "they are"}"
+    fun done(n: Int, l10n: OrbitL10n = en): String = l10n.t(Drive.changesDone, mapOf("count" to n))
+    fun pending(n: Int, l10n: OrbitL10n = en): String = l10n.t(Drive.changesPending, mapOf("count" to n))
+    fun more(n: Int, l10n: OrbitL10n = en): String = l10n.t(Drive.changesMore, mapOf("count" to n))
+    fun skipped(n: Int, l10n: OrbitL10n = en): String = l10n.t(Drive.changesSkipped, mapOf("count" to n))
 }
 
 /** The round button's four looks (board frame 4): idle, a turn running, something waiting on the owner, work finished while closed. */
 enum class ChatFabState { IDLE, WORKING, NEEDS_YOU, UPDATED }
 
 /** A list row's mark, left by a Drive chat's change until the row is opened. */
-enum class DriveMark(val label: String) { NEW("New"), MOVED("Moved"), RENAMED("Renamed") }
+enum class DriveMark(val label: String, val key: String) {
+    NEW("New", Drive.markNew),
+    MOVED("Moved", Drive.markMoved),
+    RENAMED("Renamed", Drive.markRenamed);
+
+    fun label(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = l10n.t(key)
+}
 
 /** One line of a change card: `Moved` and what it was done to. */
 data class DriveChangeLine(val id: String, val kind: String, val detail: String)
 
 /** The one button a blocked frame may carry, and where it goes. */
-enum class DriveChatAction(val label: String) {
+enum class DriveChatAction(val key: String) {
     /** The Orbit Cloud machine page, where Retry is. */
-    OPEN_CLOUD(DriveChatCopy.OPEN_CLOUD),
+    OPEN_CLOUD(Drive.chatCloudOpen),
     /** Machines & models, to sign in an engine or add a model key. */
-    ADD_MODEL(DriveChatCopy.ADD_MODEL),
+    ADD_MODEL(Drive.chatCloudAddModel),
     /** Machines & models' managed runner setup. */
-    SET_UP(DriveChatCopy.SET_UP),
+    SET_UP(Drive.chatCloudSetUp);
+
+    val label: String get() = label(OrbitL10n(UiLanguage.EN))
+    fun label(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String = l10n.t(key)
 }
 
 /**
@@ -301,23 +361,25 @@ object DriveChatLogic {
     /** The engines a Drive chat runs on (@orbit/shared DRIVE_CHAT_ENGINES): only those that ignore the drive's own project config. */
     val ENGINES = listOf("claude")
 
+    private val en = OrbitL10n(UiLanguage.EN)
+
     /** The frame of a new chat for what the server says of Orbit Cloud. */
-    fun frame(cloud: DriveChatCloud): DriveChatFrame = when (cloud.state) {
+    fun frame(cloud: DriveChatCloud, l10n: OrbitL10n = en): DriveChatFrame = when (cloud.state) {
         "READY" -> DriveChatFrame.Open(asleep = false)
         "ASLEEP" -> DriveChatFrame.Open(asleep = true)
-        "UPDATING" -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_UPDATING)
-        "NO_MODEL" -> DriveChatFrame.Blocked(DriveChatCopy.NO_MODEL, DriveChatCopy.NO_MODEL_NOTE, DriveChatAction.ADD_MODEL)
-        "NOT_PROVISIONED" -> DriveChatFrame.Blocked(DriveChatCopy.NOT_PROVISIONED, DriveChatCopy.NOT_PROVISIONED_NOTE, DriveChatAction.SET_UP)
-        "FAILED" -> failed(cloud.reason?.message)
-        "UNAVAILABLE" -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_UNAVAILABLE)
-        else -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_OFF)
+        "UPDATING" -> DriveChatFrame.Blocked(DriveChatCopy.cloudUpdating(l10n))
+        "NO_MODEL" -> DriveChatFrame.Blocked(DriveChatCopy.noModel(l10n), DriveChatCopy.noModelNote(l10n), DriveChatAction.ADD_MODEL)
+        "NOT_PROVISIONED" -> DriveChatFrame.Blocked(DriveChatCopy.notProvisioned(l10n), DriveChatCopy.notProvisionedNote(l10n), DriveChatAction.SET_UP)
+        "FAILED" -> failed(cloud.reason?.message, l10n)
+        "UNAVAILABLE" -> DriveChatFrame.Blocked(DriveChatCopy.cloudUnavailable(l10n))
+        else -> DriveChatFrame.Blocked(DriveChatCopy.cloudOff(l10n))
     }
 
     /** FAILED says its state in the title and the server's reason under it (owner ruling 2026-12-01): fencing keeps the link, deleting has none. */
-    private fun failed(reason: String?): DriveChatFrame.Blocked = when {
-        reason?.contains("is FENCING") == true -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_FENCING, reason, DriveChatAction.OPEN_CLOUD)
-        reason?.contains("is DELETING") == true || reason?.contains("is DELETED") == true -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_DELETING, reason)
-        else -> DriveChatFrame.Blocked(DriveChatCopy.CLOUD_FAILED, reason, DriveChatAction.OPEN_CLOUD)
+    private fun failed(reason: String?, l10n: OrbitL10n): DriveChatFrame.Blocked = when {
+        reason?.contains("is FENCING") == true -> DriveChatFrame.Blocked(DriveChatCopy.cloudFencing(l10n), reason, DriveChatAction.OPEN_CLOUD)
+        reason?.contains("is DELETING") == true || reason?.contains("is DELETED") == true -> DriveChatFrame.Blocked(DriveChatCopy.cloudDeleting(l10n), reason)
+        else -> DriveChatFrame.Blocked(DriveChatCopy.cloudFailed(l10n), reason, DriveChatAction.OPEN_CLOUD)
     }
 
     /**
@@ -344,11 +406,11 @@ object DriveChatLogic {
     const val SELECTION_MAX = 200
 
     /** The round button's look and its label: needs-you first, then working, then updated. */
-    fun fab(needsYou: Int, working: Boolean, updated: Boolean): Pair<ChatFabState, String> = when {
-        needsYou > 0 -> ChatFabState.NEEDS_YOU to DriveChatCopy.fabNeedsYou(needsYou)
-        working -> ChatFabState.WORKING to DriveChatCopy.FAB_WORKING
-        updated -> ChatFabState.UPDATED to DriveChatCopy.FAB_UPDATED
-        else -> ChatFabState.IDLE to DriveChatCopy.FAB_IDLE
+    fun fab(needsYou: Int, working: Boolean, updated: Boolean, l10n: OrbitL10n = en): Pair<ChatFabState, String> = when {
+        needsYou > 0 -> ChatFabState.NEEDS_YOU to DriveChatCopy.fabNeedsYou(needsYou, l10n)
+        working -> ChatFabState.WORKING to DriveChatCopy.fabWorking(l10n)
+        updated -> ChatFabState.UPDATED to DriveChatCopy.fabUpdated(l10n)
+        else -> ChatFabState.IDLE to DriveChatCopy.fabIdle(l10n)
     }
 
     /** Which chat the sheet opens on: the one that needs the owner, else the most recent open one, else null (a new chat). */
@@ -357,37 +419,45 @@ object DriveChatLogic {
         return (rows.firstOrNull { it.needsYou > 0 } ?: rows.firstOrNull())?.sessionId
     }
 
-    private val kindLabel = mapOf("NEW_FOLDER" to "New folder", "NEW_FILE" to "New file", "MOVE" to "Moved", "RENAME" to "Renamed",
-        "TRASH" to "To Trash", "EDIT" to "Edited")
+    private val kindLabelKey = mapOf(
+        "NEW_FOLDER" to Drive.kindNewFolder,
+        "NEW_FILE" to Drive.kindNewFile,
+        "MOVE" to Drive.kindMoved,
+        "RENAME" to Drive.kindRenamed,
+        "TRASH" to Drive.kindToTrash,
+        "EDIT" to Drive.kindEdited,
+    )
 
-    private fun itemLine(item: DriveChatChangeItem): DriveChangeLine {
-        val kind = kindLabel[item.kind] ?: item.kind
+    private fun kindLabel(kind: String, l10n: OrbitL10n): String = kindLabelKey[kind]?.let { l10n.t(it) } ?: kind
+
+    private fun itemLine(item: DriveChatChangeItem, l10n: OrbitL10n): DriveChangeLine {
+        val kind = kindLabel(item.kind, l10n)
         val detail = when (item.kind) {
             "RENAME" -> "${item.before.name.orEmpty()} → ${item.after.name.orEmpty()}"
-            "MOVE" -> "${item.after.name.orEmpty()} → ${item.after.parentPath ?: "Drive"}"
+            "MOVE" -> "${item.after.name.orEmpty()} → ${item.after.parentPath ?: l10n.t(Drive.title)}"
             "TRASH" -> item.before.name.orEmpty()
             else -> item.after.name.orEmpty()
         }
         return DriveChangeLine(item.id, kind, detail)
     }
 
-    private fun heldLine(item: DriveChatHeldItem): DriveChangeLine {
-        val kind = kindLabel[item.kind] ?: item.kind
+    private fun heldLine(item: DriveChatHeldItem, l10n: OrbitL10n): DriveChangeLine {
+        val kind = kindLabel(item.kind, l10n)
         val detail = if (item.kind == "MOVE" || item.kind == "RENAME") "${item.fromPath ?: item.name} → ${item.toPath.orEmpty()}" else item.name
         return DriveChangeLine(item.id, kind, detail)
     }
 
     /** What a group's card lists: what was made, or for a group held for Apply what is held. */
-    fun lines(group: DriveChatChangeGroup): List<DriveChangeLine> =
-        if (group.status == "PENDING") group.heldItems.map(::heldLine) else group.items.map(::itemLine)
+    fun lines(group: DriveChatChangeGroup, l10n: OrbitL10n = en): List<DriveChangeLine> =
+        if (group.status == "PENDING") group.heldItems.map { heldLine(it, l10n) } else group.items.map { itemLine(it, l10n) }
 
     /** The card's state word on its head: Done · N changes, Needs you, Applying…, Undoing…, Undone. */
-    fun state(group: DriveChatChangeGroup): String = when (group.status) {
-        "UNDONE" -> DriveChatCopy.UNDONE
-        "PENDING" -> DriveChatCopy.NEEDS_YOU
-        "APPLYING" -> DriveChatCopy.APPLYING
-        "UNDOING" -> DriveChatCopy.UNDOING
-        else -> DriveChatCopy.done(group.total)
+    fun state(group: DriveChatChangeGroup, l10n: OrbitL10n = en): String = when (group.status) {
+        "UNDONE" -> DriveChatCopy.undone(l10n)
+        "PENDING" -> DriveChatCopy.needsYou(l10n)
+        "APPLYING" -> DriveChatCopy.applying(l10n)
+        "UNDOING" -> DriveChatCopy.undoing(l10n)
+        else -> DriveChatCopy.done(group.total, l10n)
     }
 
     fun groupNeedsYou(group: DriveChatChangeGroup): Boolean = group.status == "PENDING"
@@ -398,20 +468,20 @@ object DriveChatLogic {
         groups.count(::groupNeedsYou) + questions.count(::questionNeedsYou)
 
     /** What an answered or stale question says in place of its buttons; null while it is open. */
-    fun answered(question: DriveChatQuestion): String? = when (question.status) {
-        "ANSWERED" -> if (question.choice == "REPLACE") DriveChatCopy.REPLACED else DriveChatCopy.keptBoth(question.outcome?.name)
-        "STALE" -> question.reason ?: DriveChatCopy.NO_LONGER_OPEN
+    fun answered(question: DriveChatQuestion, l10n: OrbitL10n = en): String? = when (question.status) {
+        "ANSWERED" -> if (question.choice == "REPLACE") DriveChatCopy.replaced(l10n) else DriveChatCopy.keptBoth(question.outcome?.name, l10n)
+        "STALE" -> question.reason ?: DriveChatCopy.noLongerOpen(l10n)
         else -> null
     }
 
     /** One side of an overwrite card: who last wrote it, as the list says it. */
-    fun writer(file: DriveChatQuestionFile): String {
+    fun writer(file: DriveChatQuestionFile, l10n: OrbitL10n = en): String {
         val w = file.lastWriter
         return when {
-            w.kind == "OWNER" -> "You"
-            w.sessionTitle != null -> "Agent in ${w.sessionTitle}"
-            w.kind == "AGENT" -> "An agent"
-            else -> "Another machine"
+            w.kind == "OWNER" -> l10n.t(Drive.you)
+            w.sessionTitle != null -> l10n.t(Drive.agentInSession, mapOf("title" to w.sessionTitle))
+            w.kind == "AGENT" -> l10n.t(Drive.anAgent)
+            else -> l10n.t(Drive.anotherMachine)
         }
     }
 
@@ -471,15 +541,18 @@ object DriveChatLogic {
      * `Folder · Scans · 12 files`, `Folder · Drive` at the top level. Null when the note names neither (the chat's standing guidance
      * alone is not something the owner attached).
      */
-    fun noteLabel(note: String?): String? {
+    fun noteLabel(note: String?, l10n: OrbitL10n = en): String? {
         if (note == null) return null
         val head = Regex("<${NOTE_TAG}((?:\\s+[\\w-]+=\"[^\"]*\")*)\\s*>").find(note) ?: return null
         val attributes = Regex("([\\w-]+)=\"([^\"]*)\"").findAll(head.groupValues[1]).associate { m ->
             m.groupValues[1] to m.groupValues[2].replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
         }
-        val folder = attributes["folder"]?.let { path -> path.trimEnd('/').substringAfterLast('/').ifEmpty { DriveLogic.TITLE } }
+        val folder = attributes["folder"]?.let { path -> path.trimEnd('/').substringAfterLast('/').ifEmpty { l10n.t(Drive.title) } }
         val selected = attributes["selected"]?.toIntOrNull()?.takeIf { it > 0 }
-        val parts = listOfNotNull(folder?.let(DriveChatCopy::folder), selected?.let { if (it == 1) "1 file" else "$it files" })
+        val parts = listOfNotNull(
+            folder?.let { DriveChatCopy.folder(it, l10n) },
+            selected?.let { DriveLogic.files(it, l10n) },
+        )
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 

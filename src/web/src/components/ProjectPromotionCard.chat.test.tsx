@@ -108,20 +108,21 @@ function item(over: Partial<ProjectOpenItemRow> = {}, chat?: Partial<OpenItemCha
   };
 }
 
-/** The same item once the clock handed it to the owner: "It is yours · waiting". */
+/** The owner's item: the candidate's job whose runner stopped reporting — "It is yours · waiting". */
 function escalated(chat?: Partial<OpenItemChat>): ProjectOpenItemRow {
   return item(
     {
+      kind: 'LANDING_LEASE_EXPIRED',
+      title: 'No word from the runner: Merge check for main',
+      detailLine: 'No report from runner workstation-gpu since 2026-09-13 09:55 UTC.',
       assignee: 'OWNER',
       assigneeReason: 'ESCALATED',
       escalateAt: null,
-      escalatedAt: at(HOUR),
+      escalatedAt: at(2 * HOUR),
       // An owner's item is delivered to nobody: the card cannot lean on a delivery to find the
       // coordinator, which is exactly how it came to have no way in at all.
       delivery: { state: 'NOT_REQUIRED', sessionId: null, at: null },
-      // The server's presses for it while there is a coordinator to ask (§4.7): the way back to it,
-      // drawn on the item's own card, and the merge card.
-      actions: ['ASK_COORDINATOR_AGAIN', 'REVIEW'],
+      actions: ['ABANDON'],
     },
     { stage: 'WITH_OWNER', ...chat },
   );
@@ -397,7 +398,7 @@ describe('what the coordinator is told', () => {
       projectTitle: 'Wikids',
       projectId: PROJECT_ID,
       promotion: blocked(),
-      item: escalated(),
+      item: item(),
       now: NOW,
     });
     expect(context).toContain('About the merge of project/bg-jobs into main in “Wikids”');
@@ -407,7 +408,7 @@ describe('what the coordinator is told', () => {
     expect(context).toContain(
       'Exception: Merge conflict — project/bg-jobs cannot absorb main — 2 files conflict with main · nothing landed',
     );
-    expect(context).toContain('Where it stands: the owner’s now — no one acted on it for 1h');
+    expect(context).toContain('Where it stands: waiting on the coordinator for 2h');
     expect(context).toContain(`project ${PROJECT_ID}`);
     expect(context).toContain(`promotion ${PROMOTION_ID}`);
     expect(context).toContain(`open item ${ITEM_ID}`);

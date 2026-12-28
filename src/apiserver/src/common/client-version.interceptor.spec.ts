@@ -5,7 +5,7 @@ import { ClientVersionInterceptor } from './client-version.interceptor';
 
 const USER = '019fe1dd-3f39-7610-8e5d-507e36a4ea9b';
 
-type Upsert = { where: unknown; create: { kind: string; version: string }; update: unknown };
+type Upsert = { where: unknown; create: { userId?: string; kind: string; version: string; locale?: string }; update: { version?: string; locale?: string } };
 
 /** A PrismaService stub that records upserts, and can be told to fail them. */
 function harness(opts: { fail?: boolean } = {}) {
@@ -21,8 +21,14 @@ function harness(opts: { fail?: boolean } = {}) {
   const interceptor = new ClientVersionInterceptor(prisma as never);
   // `null`, not `undefined`, is how a caller says "unauthenticated" — a default parameter treats
   // an explicit `undefined` as absent and would hand the test the signed-in user anyway.
-  const hit = (header?: string, userId: string | null = USER) => {
-    const req = { headers: header ? { 'x-orbit-client': header } : {}, user: userId ? { userId } : undefined };
+  const hit = (header?: string, userId: string | null = USER, extra?: { locale?: string; credentialKind?: string }) => {
+    const headers: Record<string, string> = {};
+    if (header) headers['x-orbit-client'] = header;
+    if (extra?.locale !== undefined) headers['x-orbit-locale'] = extra.locale;
+    const req = {
+      headers,
+      user: userId ? { userId, ...(extra?.credentialKind ? { credential: { kind: extra.credentialKind } } : {}) } : undefined,
+    };
     const ctx = { switchToHttp: () => ({ getRequest: () => req }) };
     return interceptor.intercept(ctx as never, { handle: () => of('body') } as never);
   };
@@ -147,4 +153,40 @@ test('a failed write is retried on the next request instead of being throttled o
   hit('web/0.1.114');
   await settle();
   assert.equal(calls.length, 2);
+});
+
+test('records X-Orbit-Locale, rewrites immediately when locale changes, ignores invalid locales, and skips IMPERSONATION', async () => {
+  const { calls, hit } = harness();
+  // IMPERSONATION requests must never record version or locale.
+  hit('web/0.1.114', USER, { locale: 'zh-Hans', credentialKind: 'IMPERSONATION' });
+  await settle();
+  assert.equal(calls.length, 0);
+
+  // First request with valid locale persists both version and locale; same tuple is throttled.
+  hit('web/0.1.114', USER, { locale: 'en' });
+  hit('web/0.1.114', USER, { locale: 'en' });
+  // Changing locale bypasses throttle immediately because throttle key includes locale.
+  hit('web/0.1.114', USER, { locale: 'zh-Hans' });
+  hit('web/0.1.114', USER, { locale: 'zh-Hans' });
+  // Unsupported locale header is ignored without clobbering stored locale.
+  hit('web/0.1.115', USER, { locale: 'zh-TW' });
+  await settle();
+
+  assert.deepEqual(calls, [
+    {
+      where: { userId_kind: { userId: USER, kind: 'web' } },
+      create: { userId: USER, kind: 'web', version: '0.1.114', locale: 'en' },
+      update: { version: '0.1.114', locale: 'en' },
+    },
+    {
+      where: { userId_kind: { userId: USER, kind: 'web' } },
+      create: { userId: USER, kind: 'web', version: '0.1.114', locale: 'zh-Hans' },
+      update: { version: '0.1.114', locale: 'zh-Hans' },
+    },
+    {
+      where: { userId_kind: { userId: USER, kind: 'web' } },
+      create: { userId: USER, kind: 'web', version: '0.1.115' },
+      update: { version: '0.1.115' },
+    },
+  ]);
 });

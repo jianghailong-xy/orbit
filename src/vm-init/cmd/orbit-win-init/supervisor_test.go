@@ -546,6 +546,77 @@ func (b *blockingAfter) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// A call whose command, or copy, ends while its client still sends stdin gives its own exit code and exit record. The
+// client's 4 MiB are far more than the sockets and the credit on the way hold.
+func TestEndWhileTheClientStillSends(t *testing.T) {
+	h := start(t, fakeConfig{}, nil)
+	h.ready()
+	const calls = 50
+	var chunk bytes.Buffer
+	_ = wire.WriteRecord(&chunk, wire.KindStdin, make([]byte, 32<<10))
+	flood := bytes.Repeat(chunk.Bytes(), 128)
+	// It ends once the first of its input has come.
+	begin := runRecord(t, wire.RunRequest{Argv: []string{"sh", "-c", "head -c 1 >/dev/null; echo out; exit 7"}})
+	check := func(t *testing.T, call func() (int, string)) {
+		lost := 0
+		for i := 0; i < calls; i++ {
+			code, out := call()
+			recs := records(t, out)
+			var end *wire.Ended
+			if len(recs) > 0 {
+				end = recs[len(recs)-1].ctl.Exit
+			}
+			if code != 7 || end == nil || end.Code == nil || *end.Code != 7 {
+				lost++
+				if lost == 1 {
+					t.Logf("the first one lost: %d %+v", code, recs)
+				}
+			}
+		}
+		if lost > 0 {
+			t.Errorf("%d of %d calls lost the command's end", lost, calls)
+		}
+		t.Logf("%d of %d calls gave the command's end", calls-lost, calls)
+	}
+	t.Run("run", func(t *testing.T) {
+		check(t, func() (int, string) {
+			code, out, _ := h.ctl(io.MultiReader(bytes.NewReader(begin), bytes.NewReader(flood)), "run", "--frames")
+			return code, out
+		})
+	})
+	t.Run("attach", func(t *testing.T) {
+		check(t, func() (int, string) {
+			var first bytes.Buffer // of a client that goes once the command has started
+			ctl.Windows(h.p.control()).Main([]string{"run", "--frames"}, bytes.NewReader(begin), &first, io.Discard)
+			recs := records(t, first.String())
+			if len(recs) == 0 || recs[0].ctl.Started == nil {
+				t.Fatalf("the command did not start: %+v", recs)
+			}
+			code, out, _ := h.ctl(bytes.NewReader(flood), "attach", "--frames", recs[0].ctl.Started.ID, "0")
+			return code, out
+		})
+	})
+	t.Run("a refused tar-in", func(t *testing.T) {
+		var evil bytes.Buffer
+		tw := tar.NewWriter(&evil)
+		_ = tw.WriteHeader(&tar.Header{Name: "../escape.txt", Mode: 0o644, Size: 4 << 20, Typeflag: tar.TypeReg})
+		_, _ = tw.Write(make([]byte, 4<<20))
+		_ = tw.Close()
+		lost := 0
+		for i := 0; i < calls; i++ {
+			if code, _, errs := h.ctl(bytes.NewReader(evil.Bytes()), "tar-in", `C:\work\in`); code != 1 || !strings.Contains(errs, "is refused") {
+				lost++
+				if lost == 1 {
+					t.Logf("the first one lost: %d %q", code, errs)
+				}
+			}
+		}
+		if lost > 0 {
+			t.Errorf("%d of %d copies lost their end", lost, calls)
+		}
+	})
+}
+
 func TestFailureReasons(t *testing.T) {
 	t.Run("QEMU_EXIT", func(t *testing.T) {
 		h := start(t, fakeConfig{}, nil)

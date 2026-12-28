@@ -17,8 +17,8 @@ import { CRITERIA_WEAKENING_EFFECT_CLASS } from './criteria-weakening-intent';
 import { stillUnanswered } from './criteria-pending-decisions';
 import { awaitingOwnerCandidateTitle } from './landing-candidate';
 import { branchName, mainBranchOf } from './project-criterion-landing';
-import { openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
-import { deadMansSwitchOf } from './coordinator-health';
+import { openItemsBeingRedone, openItemsNoLongerOwed, ownerItemKind, ownerItemNeed } from './project-open-item';
+import { ownerDecisionSessionIncluded, ownerDecisionSessionScope } from './owner-decision-scope';
 import { projectsToRecordAsDone } from './project-looks-finished';
 import { projectsReadyToClose } from './project-done-request';
 import { FILED_BY_A_SESSION, filedBySession } from '../owner-requests/owner-request-origin';
@@ -225,17 +225,19 @@ async function readProjectDecisionSignals(
   ownerId: string,
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
-  const coordinated = await tx.project.findMany({
+  const scope = ownerDecisionSessionScope(sessionIds);
+  const coordinated = (await tx.project.findMany({
     where: {
       ownerId,
-      coordinatorSessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
+      coordinatorSessionId: scope.sqlIds ? { in: [...scope.sqlIds] } : { not: null },
       // The Open scope, spelled the way `workspaceSessionCounts` spells it, because that is the
       // scope both counting reads live in. `archivedAt` is the legacy mirror of `completedAt` and
       // is named beside it for the same reason it is named there.
       coordinatorSession: { completedAt: null, archivedAt: null, deletedAt: null },
     },
     select: { id: true, coordinatorSessionId: true, coordinatorSession: { select: { taskId: true } } },
-  });
+  })).filter((project) => project.coordinatorSessionId != null
+    && ownerDecisionSessionIncluded(scope, project.coordinatorSessionId));
   if (coordinated.length === 0) return [];
 
   const filed = await tx.projectRatifiedActionIntent.findMany({
@@ -336,6 +338,7 @@ async function readCrossingRequestSignals(
   ownerId: string,
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
+  const scope = ownerDecisionSessionScope(sessionIds);
   const open = { completedAt: null, archivedAt: null, deletedAt: null };
   const pending = await tx.projectHandoffApproval.findMany({
     where: {
@@ -354,7 +357,7 @@ async function readCrossingRequestSignals(
   const bySession = new Map<string, { projectId: string; count: number }>();
   for (const row of pending) {
     const sessionId = row.toProject?.coordinatorSessionId;
-    if (!sessionId || (sessionIds && !sessionIds.includes(sessionId))) continue;
+    if (!sessionId || !ownerDecisionSessionIncluded(scope, sessionId)) continue;
     const projectId = row.toProjectId ?? row.fromProjectId;
     const entry = bySession.get(sessionId);
     if (entry) entry.count += 1;
@@ -378,8 +381,9 @@ async function readDispatchedEvidenceSignals(
   ownerId: string,
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
+  const scope = ownerDecisionSessionScope(sessionIds);
   const counts = await countEvidenceCardsOutsideProjects(tx, ownerId, new Date(), sessionIds);
-  const wanted = [...counts.keys()].filter((id) => !sessionIds || sessionIds.includes(id));
+  const wanted = [...counts.keys()].filter((id) => ownerDecisionSessionIncluded(scope, id));
   if (wanted.length === 0) return [];
   const open = await tx.session.findMany({
     where: { ownerId, id: { in: wanted }, completedAt: null, archivedAt: null, deletedAt: null },
@@ -424,13 +428,14 @@ async function readOwnerItemSignals(
   ownerId: string,
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
-  const rows = await tx.projectOpenItem.findMany({
+  const scope = ownerDecisionSessionScope(sessionIds);
+  const rows = (await tx.projectOpenItem.findMany({
     where: {
       ownerId,
       state: 'OPEN',
       assignee: 'OWNER',
       project: {
-        coordinatorSessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
+        coordinatorSessionId: scope.sqlIds ? { in: [...scope.sqlIds] } : { not: null },
         coordinatorSession: { completedAt: null, archivedAt: null, deletedAt: null },
       },
     },
@@ -454,8 +459,10 @@ async function readOwnerItemSignals(
         },
       },
     },
-  });
+  })).filter((row) => row.project.coordinatorSessionId != null
+    && ownerDecisionSessionIncluded(scope, row.project.coordinatorSessionId));
   const settled = await openItemsNoLongerOwed(tx, rows.map((row) => row.id));
+  for (const id of (await openItemsBeingRedone(tx, rows.map((row) => row.id))).keys()) settled.add(id);
 
   // Agent-First Landing §7.2, §12 Phase 1: landing candidates in `AWAITING_OWNER` surface in
   // `Needs you` (and `PushService.needsYouSessions`) on the project's open coordinator session,
@@ -494,7 +501,6 @@ async function readOwnerItemSignals(
       kind: 'OWNER_ITEM' as const,
       items: [],
     };
-    const dms = deadMansSwitchOf(row.payload);
     signal.count += 1;
     signal.items?.push({
       itemId: row.id,
@@ -505,25 +511,22 @@ async function readOwnerItemSignals(
       // the short reason beside an escalated item in the session list.
       need: ownerItemNeed(row.kind),
       mainBranch: mainBranchOf(row.project.codebases[0]),
-      ...(dms ? {
-        coordinatorHealthReason: dms.reason,
-        coordinatorHealthDetail: dms.detail,
-      } : {}),
     });
     bySession.set(sessionId, signal);
   }
 
   if (awaitingCandidates.length > 0) {
     const candidateProjectIds = [...new Set(awaitingCandidates.map((c) => c.projectId))];
-    const candidateProjects = await tx.project.findMany({
+    const candidateProjects = (await tx.project.findMany({
       where: {
         id: { in: candidateProjectIds },
         ownerId,
-        coordinatorSessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
+        coordinatorSessionId: scope.sqlIds ? { in: [...scope.sqlIds] } : { not: null },
         coordinatorSession: { completedAt: null, archivedAt: null, deletedAt: null },
       },
       select: { id: true, title: true, coordinatorSessionId: true },
-    });
+    })).filter((project) => project.coordinatorSessionId != null
+      && ownerDecisionSessionIncluded(scope, project.coordinatorSessionId));
     const projectById = new Map(candidateProjects.map((p) => [p.id, p]));
     for (const candidate of awaitingCandidates) {
       const project = projectById.get(candidate.projectId);
@@ -594,7 +597,8 @@ async function openSessionsAmong(
   candidates: Iterable<string>,
   sessionIds: readonly string[] | undefined,
 ): Promise<Set<string>> {
-  const wanted = [...new Set(candidates)].filter((id) => !sessionIds || sessionIds.includes(id));
+  const scope = ownerDecisionSessionScope(sessionIds);
+  const wanted = [...new Set(candidates)].filter((id) => ownerDecisionSessionIncluded(scope, id));
   if (wanted.length === 0) return new Set();
   const open = await tx.session.findMany({
     where: { ownerId, id: { in: wanted }, completedAt: null, archivedAt: null, deletedAt: null },
@@ -614,6 +618,7 @@ async function readOwnerRequestSignals(
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
   const now = new Date();
+  const scope = ownerDecisionSessionScope(sessionIds);
   const rows = (await tx.ownerRequest.findMany({
     where: {
       ownerId,
@@ -624,11 +629,11 @@ async function readOwnerRequestSignals(
       // item (SCHEDULE_APPROVAL, schedules/schedule-attention.ts) points at that same card and adds nothing.
       kind: { not: 'SCHEDULE_APPROVAL' },
       OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-      ...(sessionIds ? { askedBySessionId: { in: [...sessionIds] } } : {}),
+      ...(scope.sqlIds ? { askedBySessionId: { in: [...scope.sqlIds] } } : {}),
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { id: true, kind: true, title: true, createdAt: true, askedBySessionId: true, projectId: true },
-  })).filter(filedBySession);
+  })).filter(filedBySession).filter((row) => ownerDecisionSessionIncluded(scope, row.askedBySessionId));
   if (rows.length === 0) return [];
   const open = await openSessionsAmong(tx, ownerId, rows.map((row) => row.askedBySessionId), sessionIds);
 
@@ -666,15 +671,17 @@ async function readScheduleCardSignals(
   ownerId: string,
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
-  const rows = await tx.scheduleChangeRequest.findMany({
+  const scope = ownerDecisionSessionScope(sessionIds);
+  const rows = (await tx.scheduleChangeRequest.findMany({
     where: {
       ownerId,
       state: 'PENDING',
       askedBy: { not: 'RUN' },
-      askedBySessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
+      askedBySessionId: scope.sqlIds ? { in: [...scope.sqlIds] } : { not: null },
     },
     select: { askedBySessionId: true },
-  });
+  })).filter((row) => row.askedBySessionId != null
+    && ownerDecisionSessionIncluded(scope, row.askedBySessionId));
   if (rows.length === 0) return [];
   const open = await openSessionsAmong(tx, ownerId, rows.map((row) => row.askedBySessionId!), sessionIds);
   const bySession = new Map<string, number>();
@@ -778,8 +785,17 @@ export async function readOwnerDecisionsBySession(
   ownerId: string,
   scope?: { sessionIds?: readonly string[] },
 ): Promise<Map<string, OwnerDecisionsOnSession>> {
+  return ownerDecisionsBySession(await readOwnerDecisionSignals(tx, ownerId, scope));
+}
+
+/**
+ * That fold, over signals already read. A signal is about its own conversation alone, so one read of every
+ * conversation answers for any of them: looked up by session it says what a read scoped to that session would
+ * (`sessions/session-listing-shared.pg.spec.ts`).
+ */
+export function ownerDecisionsBySession(signals: readonly OwnerDecisionSignal[]): Map<string, OwnerDecisionsOnSession> {
   const folded = new Map<string, OwnerDecisionsOnSession & { kinds: Set<OwnerDecisionKind> }>();
-  for (const signal of await readOwnerDecisionSignals(tx, ownerId, scope)) {
+  for (const signal of signals) {
     const entry = folded.get(signal.sessionId)
       ?? { count: 0, kinds: new Set<OwnerDecisionKind>(), ownerItems: [], ownerRequests: [], taskMoves: [] };
     entry.count += signal.count;
@@ -915,15 +931,17 @@ async function readRecordAsDoneSignals(
   ownerId: string,
   sessionIds: readonly string[] | undefined,
 ): Promise<OwnerDecisionSignal[]> {
-  const coordinated = await tx.project.findMany({
+  const scope = ownerDecisionSessionScope(sessionIds);
+  const coordinated = (await tx.project.findMany({
     where: {
       ownerId,
       status: 'OPEN',
-      coordinatorSessionId: sessionIds ? { in: [...sessionIds] } : { not: null },
+      coordinatorSessionId: scope.sqlIds ? { in: [...scope.sqlIds] } : { not: null },
       coordinatorSession: { completedAt: null, archivedAt: null, deletedAt: null },
     },
     select: { id: true, coordinatorSessionId: true },
-  });
+  })).filter((project) => project.coordinatorSessionId != null
+    && ownerDecisionSessionIncluded(scope, project.coordinatorSessionId));
   if (coordinated.length === 0) return [];
   const due = await projectsToRecordAsDone(
     tx,

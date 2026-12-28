@@ -2,6 +2,10 @@
 
 package io.orbitd.android.wiki
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+import io.orbitd.android.core.i18n.generated.Wiki
+import io.orbitd.android.core.i18n.generated.Common
+
 import io.orbitd.android.directory.DirectoryData
 
 import androidx.compose.foundation.layout.Box
@@ -28,6 +32,7 @@ import kotlinx.coroutines.launch
  * route.id = topic slug, route.wikiPart = part (0 = the topic article). */
 @Composable
 internal fun WikiArticleScreen(store: WikiStore, route: OrbitRoute, data: DirectoryData, nav: WikiNav) {
+    val l10n = LocalOrbitL10n.current
     val address = WikiArticleAddress(requireNotNull(route.id), route.wikiPart)
     val state by store.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -57,9 +62,9 @@ internal fun WikiArticleScreen(store: WikiStore, route: OrbitRoute, data: Direct
             address in state.missingArticles ->
                 WikiTopicEntriesPage(topicTitle(state, address.topic), state.topicEntries[address.topic].orEmpty(), actions)
             address in state.failedArticles -> WikiReadingPlaceholder("wiki-article-failed") {
-                StatusMessage("The article couldn't be loaded", "Check the connection, then try again.") { scope.launch { store.loadArticle(address) } }
+                StatusMessage(l10n.t(Wiki.articleLoadFailed), l10n.t(Wiki.checkConnection)) { scope.launch { store.loadArticle(address) } }
             }
-            else -> WikiReadingPlaceholder("wiki-article-loading") { LoadingMessage("Loading…") }
+            else -> WikiReadingPlaceholder("wiki-article-loading") { LoadingMessage(l10n.t(Common.loading)) }
         }
     }
     if (contentsShown) WikiContentsSheet(store, WikiContentsAt.Article(address.topic, address.part), runnerOnline = wikiMaintenanceRunnerOnline(state.currentSpace, data),
@@ -131,8 +136,9 @@ internal fun WikiIndexScreen(store: WikiStore, route: OrbitRoute, data: Director
  * while the page, not a placeholder, is up — its one toolbar button, Contents. */
 @Composable
 internal fun WikiReadingBar(route: OrbitRoute, page: Boolean, openContents: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     PageBar.Bind(route, title = "", actions = if (!page) null else ({
-        BarIcon(R.drawable.ic_contents, WikiArticleCopy.contents, "wiki-bar-contents", onClick = openContents)
+        BarIcon(R.drawable.ic_contents, WikiArticleCopy.contents(l10n), "wiki-bar-contents", onClick = openContents)
     }))
 }
 

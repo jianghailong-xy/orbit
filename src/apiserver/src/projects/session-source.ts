@@ -607,10 +607,10 @@ export interface SourcePinOutcome extends SourcePinResponse {
  * 2026-09-23 (project 34TsjwkAMVVkeEUwi2IAJ) it kept a session idle for 5.5 hours until somebody
  * happened to look at it. So the winner also reports WHAT to record on the task (`refused` on the
  * outcome), and its caller — `runnerApi.pinSessionSource`, in this same transaction — writes it
- * there through `recordDispatchRefusal`, and opens the project's `SOURCE_UNRESOLVED` exception item
- * for the ref (SR50). The transaction is what makes each pair atomic: a failure between them would
- * leave the session refused and the task or the project silent, which is the state this closes, and
- * a retry cannot win the race a second time to repair it.
+ * there through `recordDispatchRefusal`; once committed, the project's coordinator is told (SR50).
+ * The transaction is what makes the pair atomic: a failure between them would leave the session
+ * refused and the task silent, which is the state this closes, and a retry cannot win the race a
+ * second time to repair it.
  *
  * The refusal also ENDS the run, in this transaction (2026-10-07): `REFUSED` is terminal (SR34), so
  * the run that could not start is closed as FAILED rather than left RUNNING with its claim held —
@@ -737,6 +737,9 @@ export async function freezeSessionSourcePin(
           // The run never started (design §4.2).
           // The failure is the turn's that the dispatch was for, recorded below (design §12.1 W4), and copied here.
           lastTurnOutcome: 'FAILED',
+          // And the code it failed with (migration 2324): the refusal's own, which sessionFailureReason classes as
+          // SETUP or, for a project rule, POLICY_GATE.
+          failureCode: refusal.code,
           // The claim's own markers. `run_claimed_at` is what a waiting notice counts from and the
           // owner of the inbox lease is a process that is not coming back for this run.
           runClaimedAt: null,
@@ -748,7 +751,7 @@ export async function freezeSessionSourcePin(
       // session is terminal, and this is the statement that made it one.
       if (closed.count > 0) {
         await retireSessionInboxGeneration(tx, actor.sessionId);
-        droppedWakeups = await failAndDrainRefusedRunTurns(tx, actor.sessionId, error);
+        droppedWakeups = await failAndDrainRefusedRunTurns(tx, actor.sessionId, error, refusal.code as SourceRefusalCode);
       }
     }
     // What the caller records on the task, for the winner only: a loser changed nothing, and the
@@ -798,9 +801,10 @@ async function failAndDrainRefusedRunTurns(
   tx: Prisma.TransactionClient,
   sessionId: string,
   error: string,
+  code: SourceRefusalCode,
 ): Promise<DrainedWakeupDrop[]> {
   const carrying = await carryingTurnOf(tx, sessionId, { orLatest: false });
-  if (carrying) await recordCarryingTurnOutcome(tx, carrying, 'FAILED', error);
+  if (carrying) await recordCarryingTurnOutcome(tx, carrying, 'FAILED', error, code);
   await terminalizePendingCurrentWorkSteers(tx, sessionId, {
     includeInFlight: true,
     code: CURRENT_WORK_SESSION_FINALIZED,

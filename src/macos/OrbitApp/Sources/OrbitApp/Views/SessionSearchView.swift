@@ -20,26 +20,26 @@ import OrbitKit
 let sessionSearchDebounce = Duration.milliseconds(200)
 
 /// What the hit matched on, when it isn't the title (which the row already shows).
-private func matchLabel(_ field: SessionSearchMatchField) -> String? {
+private func matchLabel(_ field: SessionSearchMatchField, _ l10n: OrbitL10n) -> String? {
     switch field {
-    case .id:     return "ID"
+    case .id:     return l10n.t(OrbitL10n.Sessions.listSearchInId)
     case .title, .recent: return nil
-    case .prompt:  return "first message"
-    case .reply:   return "last reply"
-    case .message: return "message"
-    case .branch:  return "branch"
-    case .agent:   return "agent"
-    case .task:    return "task"
+    case .prompt:  return l10n.t(OrbitL10n.Sessions.listSearchInPrompt)
+    case .reply:   return l10n.t(OrbitL10n.Sessions.listSearchInReply)
+    case .message: return l10n.t(OrbitL10n.Sessions.listSearchInMessage)
+    case .branch:  return l10n.t(OrbitL10n.Sessions.listSearchInBranch)
+    case .agent:   return l10n.t(OrbitL10n.Sessions.listSheetInAgent)
+    case .task:    return l10n.t(OrbitL10n.Sessions.listSearchInTask)
     }
 }
 
 /// Where a hit lives, when that isn't the normal Open list — so a result the user can't find in
 /// their session list explains itself instead of looking like a ghost.
-private func scopeBadge(_ hit: SessionSearchHit) -> String? {
+private func scopeBadge(_ hit: SessionSearchHit, _ l10n: OrbitL10n) -> String? {
     switch hit.effectiveLifecycleState {
     case .open, .unknown: return nil
-    case .completed: return "Completed"
-    case .trash: return "Trash"
+    case .completed: return l10n.t(OrbitL10n.Common.statusCompleted)
+    case .trash: return l10n.t(OrbitL10n.Common.statusTrash)
     }
 }
 
@@ -55,6 +55,7 @@ private func highlightedSnippet(_ snippet: String, query: String) -> Text {
 
 struct SessionSearchView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.l10n) private var l10n
     @Environment(\.dismiss) private var dismiss
 
     @State private var query = ""
@@ -142,7 +143,7 @@ struct SessionSearchView: View {
                 .font(.orbitSidebarIcon)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField("Search sessions", text: $query)
+            TextField(l10n.t(OrbitL10n.Common.searchSessions), text: $query)
                 .textFieldStyle(.plain)
                 .font(.orbitComposer)
                 .foregroundStyle(.primary)
@@ -161,8 +162,8 @@ struct SessionSearchView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
-                .help("Clear search")
-                .accessibilityLabel("Clear search")
+                .help(l10n.t(OrbitL10n.Sessions.transcriptFindClear))
+                .accessibilityLabel(l10n.t(OrbitL10n.Sessions.transcriptFindClear))
             }
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
@@ -177,8 +178,8 @@ struct SessionSearchView: View {
             .buttonStyle(.plain)
             .onHover { hoveringClose = $0 }
             .keyboardShortcut(.cancelAction)
-            .help("Close (Esc)")
-            .accessibilityLabel("Close")
+            .help(l10n.t(OrbitL10n.Sessions.listSheetCloseHint))
+            .accessibilityLabel(l10n.t(OrbitL10n.Common.close))
         }
         .padding(.leading, 20)
         .padding(.trailing, 14)
@@ -189,7 +190,7 @@ struct SessionSearchView: View {
     @ViewBuilder
     private var macSectionHeader: some View {
         if !contentSearched && !shownQuery.isEmpty {
-            Label("Matching names only — type more to search message text.",
+            Label(l10n.t(OrbitL10n.Sessions.listNamesOnly),
                   systemImage: "exclamationmark.triangle")
                 .font(.orbitLabel)
                 .foregroundStyle(OrbitTokens.Palette.warningSolid)
@@ -207,9 +208,9 @@ struct SessionSearchView: View {
     }
 
     private var macSectionTitle: String {
-        if shownQuery.isEmpty { return "Recent" }
-        if total > hits.count { return "Top \(hits.count) of \(total) matching sessions" }
-        return hits.count == 1 ? "1 result" : "\(hits.count) results"
+        if shownQuery.isEmpty { return l10n.t(OrbitL10n.Common.shareRecent) }
+        if total > hits.count { return topOfTotal }
+        return l10n.t(OrbitL10n.Sessions.listSheetResults, ["count": .number(hits.count)])
     }
 
     private func stepSelection(_ delta: Int) -> KeyPress.Result {
@@ -244,14 +245,14 @@ struct SessionSearchView: View {
                 .overlay { emptyState }
                 footer
             }
-            .searchable(text: $query, prompt: "Search sessions")
-            .navigationTitle("Search Sessions")
+            .searchable(text: $query, prompt: l10n.t(OrbitL10n.Common.searchSessions))
+            .navigationTitle(l10n.t(OrbitL10n.Sessions.listSheetTitle))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     // `.cancelAction` is what binds Esc — the placement above only decides where the
                     // button sits. Without it a sheet swallows Esc, and on hardware keyboards the
                     // search field would eat the key to clear itself instead of closing the palette.
-                    Button("Done") { dismiss() }
+                    Button(l10n.t(OrbitL10n.Common.done)) { dismiss() }
                         .keyboardShortcut(.cancelAction)
                 }
             }
@@ -261,15 +262,15 @@ struct SessionSearchView: View {
     private var footer: some View {
         HStack {
             if !contentSearched && !shownQuery.isEmpty {
-                Label("Matching names only — type more to search message text.",
+                Label(l10n.t(OrbitL10n.Sessions.listNamesOnly),
                       systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
             } else if !shownQuery.isEmpty && total > hits.count {
-                Text("Top \(hits.count) of \(total) matching sessions")
+                Text(topOfTotal)
                     .foregroundStyle(.secondary)
             } else {
-                Text(shownQuery.isEmpty ? "Recent sessions"
-                                        : "IDs, titles, messages, agents and tasks")
+                Text(l10n.t(shownQuery.isEmpty ? OrbitL10n.Sessions.listRecentSessions
+                                               : OrbitL10n.Sessions.listSheetScope))
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -281,15 +282,20 @@ struct SessionSearchView: View {
     }
     #endif
 
+    /// "Top 30 of 41 matching sessions", when the page was capped.
+    private var topOfTotal: String {
+        l10n.t(OrbitL10n.Sessions.listSearchTop, ["shown": .number(hits.count), "total": .number(total)])
+    }
+
     @ViewBuilder
     private var emptyState: some View {
         if hits.isEmpty && !loading {
             ContentUnavailableView(
-                shownQuery.isEmpty ? "No sessions yet" : "No matches",
+                l10n.t(shownQuery.isEmpty ? OrbitL10n.Sessions.listNoneYet : OrbitL10n.Sessions.listNoMatches),
                 systemImage: "magnifyingglass",
                 description: Text(shownQuery.isEmpty
-                                  ? "Recent sessions will appear here."
-                                  : "Nothing matches \u{201C}\(shownQuery)\u{201D}."))
+                                  ? l10n.t(OrbitL10n.Sessions.listRecentAppearHere)
+                                  : l10n.t(OrbitL10n.Sessions.listNothingMatches, ["query": .text(shownQuery)])))
         }
     }
 
@@ -333,17 +339,18 @@ struct SessionSearchView: View {
 /// quiet trailing workspace + relative timestamp, and an optional second line only when a search
 /// query matched content or a non-title field.
 private struct MacSessionSearchRow: View {
+    @Environment(\.l10n) private var l10n
     let hit: SessionSearchHit
     let query: String
     let highlighted: Bool
 
     var body: some View {
-        let glyph = SessionDisplay.state(hit.displayFacts)?.glyph ?? SessionStatusGlyph.make(runState: hit.effectiveRunState)
+        let glyph = SessionDisplay.state(hit.displayFacts)?.localizedGlyph(l10n) ?? SessionStatusGlyph.make(runState: hit.effectiveRunState)
         let marks = SessionDisplay.marks(hit.displayFacts) ?? []
         let workspace: String? = hit.agent?.name.flatMap { $0.isEmpty ? nil : $0 }
-        let time = hit.activityTimestamp.flatMap { RelativeTime.format($0) }
+        let time = hit.activityTimestamp.flatMap { RelativeTime.format($0) }.map(l10n.agoWords)
         let hasSnippet = hit.snippet != nil && hit.matchField != .title && hit.matchField != .recent
-        let match = matchLabel(hit.matchField)
+        let match = matchLabel(hit.matchField, l10n)
 
         HStack(alignment: .top, spacing: 12) {
             StatusGlyphView(glyph: glyph)
@@ -355,7 +362,7 @@ private struct MacSessionSearchRow: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if let badge = scopeBadge(hit) {
+                    if let badge = scopeBadge(hit, l10n) {
                         Text(badge)
                             .font(.orbitBadge)
                             .foregroundStyle(.secondary)
@@ -393,7 +400,7 @@ private struct MacSessionSearchRow: View {
                 if let snippet = hit.snippet, hasSnippet {
                     HStack(spacing: 4) {
                         if let match {
-                            Text("in \(match):")
+                            Text("\(match):")
                                 .foregroundStyle(.tertiary)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
@@ -402,7 +409,7 @@ private struct MacSessionSearchRow: View {
                     .font(.orbitMeta)
                     .lineLimit(1)
                 } else if let match {
-                    Text("in \(match)")
+                    Text(match)
                         .font(.orbitMeta)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
@@ -426,19 +433,20 @@ private struct MacSessionSearchRow: View {
 /// One result row: status glyph, title (+ scope badge), agent · status · what matched, and the
 /// snippet with the query marked. Mirrors the web palette's row (used on iOS and inline search).
 struct SessionSearchRow: View {
+    @Environment(\.l10n) private var l10n
     let hit: SessionSearchHit
     let query: String
 
     var body: some View {
         // The state from `phase` (`SessionDisplay`), else, from an older server, the run state's glyph.
-        let glyph = SessionDisplay.state(hit.displayFacts)?.glyph ?? SessionStatusGlyph.make(runState: hit.effectiveRunState)
+        let glyph = SessionDisplay.state(hit.displayFacts)?.localizedGlyph(l10n) ?? SessionStatusGlyph.make(runState: hit.effectiveRunState)
         let marks = SessionDisplay.marks(hit.displayFacts) ?? []
         HStack(alignment: .top, spacing: 10) {
             StatusGlyphView(glyph: glyph)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(hit.title).lineLimit(1)
-                    if let badge = scopeBadge(hit) {
+                    if let badge = scopeBadge(hit, l10n) {
                         Text(badge)
                             .font(.orbitLabel)
                             .foregroundStyle(.secondary)
@@ -451,7 +459,7 @@ struct SessionSearchRow: View {
                     if let name = hit.agent?.name { Text(name) }
                     Text(glyph.label)
                     if !marks.isEmpty { SessionMarkPills(marks: marks) }
-                    if let what = matchLabel(hit.matchField) { Text("in \(what)") }
+                    if let what = matchLabel(hit.matchField, l10n) { Text(what) }
                 }
                 .font(.orbitListSubtitle)
                 .foregroundStyle(.secondary)

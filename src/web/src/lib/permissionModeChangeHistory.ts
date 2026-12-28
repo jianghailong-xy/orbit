@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
-import type { SessionPermissionModeChange } from '@orbit/shared';
+import { useEffect, useMemo, useState } from 'react';
+import type { SessionPermissionModeChange, TimelineMarker } from '@orbit/shared';
 import { getSessionPermissionModeChanges } from '../api';
+import { permissionModeChangesFromMarkers } from './decisionReceipt';
 
 /**
  * EVERY MODE CHANGE A TRANSCRIPT HAS LOADED, NOT ONLY THE NEWEST FIFTY
@@ -86,21 +87,34 @@ export function needsOlderModeChanges(held: ModeChangeHistory, oldestEventTs: st
 }
 
 /**
- * The session's mode changes as far back as its transcript is loaded: the detail's newest, and the older pages read as
- * the transcript pages back. Undefined while the detail carries none (an older server, or not read yet).
+ * The session's mode changes as far back as its transcript is loaded.
+ *
+ * When `transcript.markersSupported` is true, every loaded page's `page.markers` already projects
+ * `permission_mode_change` rows for its time slice, so this merges `page.markers` with the live
+ * `detail.permissionModeChanges` (for in-place `ENGINE_REPORT` -> `OWNER_PICK` rewrites) and issues
+ * ZERO `/permission-mode-changes` side-pagination requests.
+ *
+ * The `/permission-mode-changes` side-pagination effect is kept solely as a backward-compatible
+ * fallback for older servers whose `/events/page` omits `markers`.
  */
 export function usePermissionModeChangeHistory(
   sessionId: string | null,
   detail: { permissionModeChanges?: SessionPermissionModeChange[]; permissionModeChangesHasMore?: boolean } | null | undefined,
-  transcript: { oldestEventTs: string | undefined; reachesStart: boolean },
+  transcript: {
+    oldestEventTs: string | undefined;
+    reachesStart: boolean;
+    markers?: readonly TimelineMarker[];
+    markersSupported?: boolean;
+  },
 ): SessionPermissionModeChange[] | undefined {
   const [held, setHeld] = useState<ModeChangeHistory>(NONE);
   const detailChanges = detail?.permissionModeChanges;
+  const markersSupported = transcript.markersSupported === true;
   const adopted = adoptDetailChanges(held, sessionId, detailChanges, detail?.permissionModeChangesHasMore);
   // Taken in during render, as React keeps state derived from props: the render it causes is the one committed.
   if (adopted !== held) setHeld(adopted);
 
-  const need = needsOlderModeChanges(adopted, transcript.oldestEventTs, transcript.reachesStart);
+  const need = !markersSupported && needsOlderModeChanges(adopted, transcript.oldestEventTs, transcript.reachesStart);
   const before = adopted.changes[0]?.seq;
   useEffect(() => {
     if (!need || !sessionId || before === undefined) return;
@@ -119,5 +133,19 @@ export function usePermissionModeChangeHistory(
     return () => controller.abort();
   }, [need, sessionId, before, transcript.oldestEventTs]);
 
+  const fromMarkers = useMemo(
+    () =>
+      markersSupported
+        ? permissionModeChangesFromMarkers(transcript.markers ?? [], adopted.changes)
+        : undefined,
+    [markersSupported, transcript.markers, adopted.changes],
+  );
+
+  if (markersSupported) {
+    if (!detailChanges && (transcript.markers ?? []).every((m) => m.kind !== 'permission_mode_change')) {
+      return undefined;
+    }
+    return fromMarkers;
+  }
   return detailChanges ? adopted.changes : undefined;
 }

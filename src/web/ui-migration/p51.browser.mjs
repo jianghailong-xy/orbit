@@ -380,20 +380,20 @@ test.describe('P5.1 the worktree bar', () => {
     await drawn(menu);
     await settled(page);
     trace.push(await observe(page, [fixtures], 'targets'));
-    await capture('p51-merge-menu', { menu, search: page.getByPlaceholder('Search branches…') });
-    const search = page.getByPlaceholder('Search branches…');
+    await capture('p51-merge-menu', { menu, search: page.getByPlaceholder('Type a branch name') });
+    const search = page.getByPlaceholder('Type a branch name');
     await fill(search, 'rel');
     await expect(item(page, /^release\//)).toHaveCount(3);
     await settled(page);
     trace.push(await observe(page, [fixtures], 'filtered'));
     await capture('p51-merge-menu-filtered', { menu });
     await fill(search, 'zzz');
-    await expect(page.getByText('No matching branches', { exact: true })).toBeVisible();
+    await expect(item(page, 'Use “zzz”')).toBeVisible();
     await settled(page);
     trace.push(await observe(page, [fixtures], 'nothing matches'));
     await capture('p51-merge-menu-empty', { menu });
     await page.keyboard.press('Escape');
-    await expect(page.getByPlaceholder('Search branches…')).toBeHidden();
+    await expect(page.getByPlaceholder('Type a branch name')).toBeHidden();
     trace.push(await observe(page, [fixtures], 'escape'));
 
     // A pick only re-points the button; the merge waits for its press.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { type INestApplication, Module } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
@@ -16,6 +17,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionTagsService } from '../session-tags/session-tags.service';
+import { seedCrossingDeadlines } from '../test-support/passed-deadlines';
 import { AutoRetryService } from './auto-retry.service';
 import { MergeReceiptService } from './merge-receipt.service';
 import { SessionsController } from './sessions.controller';
@@ -203,6 +205,25 @@ test('a session that leaves Open — completed or put in the trash — arrives a
   const answer = delta(await o.since(cursor));
   assert.deepEqual(answer.upserts, []);
   assert.deepEqual(new Set(answer.removedIds), new Set([uuidToBase62(completed), uuidToBase62(trashed)]));
+});
+
+test('a deadline that passes while another is taken back reaches its row', { skip }, async () => {
+  const o = await owner();
+  const [reviewer, asker, dispatcher, run] = [await o.session('reviewer'), await o.session('asker'), await o.session('dispatcher'), await o.session('run')];
+  const crossing = await seedCrossingDeadlines(o.h.db, { ownerId: o.ownerId, reviewer, asker, dispatcher, run, closesInMs: 4_000 });
+  const pendingOf = (rows: Row[]) => (rows as Array<Row & { pendingApprovals: number }>)
+    .find((row) => row.id === uuidToBase62(dispatcher))?.pendingApprovals;
+  const first = await o.since('');
+  assert.equal(first.full && pendingOf(first.sessions), 0);
+  // A delta answered from a whole build reads every row's decisions again, so the cursor is one a delta left.
+  await o.h.db.session.update({ where: { id: asker }, data: { title: 'asker, renamed' } });
+  const held = delta(await o.since(first.cursor));
+  assert.ok(Date.now() < crossing.closesAt, 'the reads before it came too late');
+  // One deadline is taken back and one passes, so as many have passed as before.
+  await crossing.redeliver();
+  await sleep(crossing.closesAt - Date.now() + 200);
+  assert.equal(pendingOf(await o.read('/sessions?view=open') as Row[]), 1, 'the evidence is not the owner\'s yet (the case proves nothing)');
+  assert.equal(pendingOf(delta(await o.since(held.cursor)).upserts), 1, 'the since= read left the row out');
 });
 
 test('a cursor the server does not hold asks for the whole list', { skip }, async () => {

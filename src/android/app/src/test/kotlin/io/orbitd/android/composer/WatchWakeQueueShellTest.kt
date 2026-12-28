@@ -7,6 +7,10 @@ import io.orbitd.android.navigation.ObjectId
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+
+private val EN = OrbitL10n(UiLanguage.EN)
 
 /**
  * A07-14 with A08-14 (iOS 0588fe262, f8fdf50f0 `WatchWakeCardView`) over the controlled server: a watch's wake is one row in two
@@ -42,13 +46,13 @@ class WatchWakeQueueShellTest : ComposerShellTest() {
         before(); listing("queued")
         signIn(); openSession()
         await { has(hasTestTag("watch-wake:queued") and hasAnyAncestor(tail), unmerged = true) }
-        assertTrue(has(hasText(WatchWakeQueue.status) and hasAnyAncestor(tail), unmerged = true))
+        assertTrue(has(hasText(EN.t(WatchWakeQueue.status)) and hasAnyAncestor(tail), unmerged = true))
         assertFalse("queued, it is no head", has(head))
         // Withdrawing asks first; keeping it withdraws nothing.
         compose.onNodeWithTag("watch-wake:withdraw").performClick()
-        await { shows(WatchWakeQueue.confirmTitle) }
+        await { shows(EN.t(WatchWakeQueue.confirmTitle)) }
         compose.onNodeWithTag("watch-wake:keep").performClick()
-        await { !shows(WatchWakeQueue.confirmTitle) }
+        await { !shows(EN.t(WatchWakeQueue.confirmTitle)) }
         assertEquals(0, withdrawals())
 
         // The runner takes it: the listing the next event makes the page read names it accepted.
@@ -59,7 +63,7 @@ class WatchWakeQueueShellTest : ComposerShellTest() {
         assertTrue("the same line", has(hasTestTag("watch-wake:line") and hasAnyAncestor(head), unmerged = true))
         assertFalse("solid", has(hasTestTag("watch-wake:queued"), unmerged = true))
         assertFalse("nothing withdraws it", has(hasTestTag("watch-wake:withdraw"), unmerged = true))
-        assertFalse(shows(WatchWakeQueue.status))
+        assertFalse(shows(EN.t(WatchWakeQueue.status)))
         assertFalse("nothing in the pending tray", has(hasTestTag("pending-tray")))
     }
 
@@ -68,13 +72,13 @@ class WatchWakeQueueShellTest : ComposerShellTest() {
         signIn(); openSession()
         await { has(hasTestTag("watch-wake:withdraw")) }
         compose.onNodeWithTag("watch-wake:withdraw").performClick()
-        await { shows(WatchWakeQueue.confirmTitle) }
-        assertTrue(shows(WatchWakeQueue.consequence))
+        await { shows(EN.t(WatchWakeQueue.confirmTitle)) }
+        assertTrue(shows(EN.t(WatchWakeQueue.consequence)))
         compose.onNodeWithTag("watch-wake:keep").performClick()
-        await { !shows(WatchWakeQueue.confirmTitle) }
+        await { !shows(EN.t(WatchWakeQueue.confirmTitle)) }
         assertEquals("keeping it withdraws nothing", 0, withdrawals())
         compose.onNodeWithTag("watch-wake:withdraw").performClick()
-        await { shows(WatchWakeQueue.confirmTitle) }
+        await { shows(EN.t(WatchWakeQueue.confirmTitle)) }
         compose.onNodeWithTag("watch-wake:confirm-withdraw").performClick()
         await { withdrawals() == 1 }
     }

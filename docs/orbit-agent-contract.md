@@ -129,6 +129,7 @@ auxiliary resources, not part of the five-object work model.
 | R1.13 | "Which agent should run this / change an agent's defaults" | Agent | `agent_list` (read) and `agent_create` / `agent_update` — **the whole family needs orchestration** | `orbit agent …` (orchestration) | Agent writes: a card; agent reads: none |
 | R1.14 | "Tell me / explain / edit this code / answer a question" | none | none | none | — |
 | R1.15 | "Let this runner run more (or fewer) sessions at once" — a runner's Max Concurrent | Owner request | `runner_list` (read), then `request_owner_action` kind `CHANGE` with `change: { runnerId, maxConcurrent }` | `orbit owner-request --kind CHANGE` | The owner applies it on the card; no agent writes a runner's settings, and `settings_propose` does not cover them |
+| R1.16 | "How do I preview / deploy / host this app?" | none | `sandbox_expose`, `service_create`, `service_deploy` | `orbit sandbox expose`, `orbit service create/deploy` | Public preview and service create/delete: an owner card |
 
 **Rule R2 — the smaller object wins.** If R1.3 and R1.1 both fit, file the task. If R1.2 and R1.1
 fit (one item), file one task. A project needs a worked-out plan, not a forecast.
@@ -221,7 +222,7 @@ to call one operation.
   guide `1.1.0`) is the catalogue arranged by what a person asks for; since 1.1.0 (contract 1.8.0) each topic
   also carries `asks`, things a person says that the topic answers, which the person's guide (§2.7) prints too. It is always listed — orchestration,
   Watch and the wiki off included — read-only (`readOnlyHint`), and asks the server nothing. Without a
-  topic it answers the five objects and the question each answers (§1.1), the intent routes R1.1–R1.15
+  topic it answers the five objects and the question each answers (§1.1), the intent routes R1.1–R1.16
   (§1.3: what the person says, the object, the operations, the topic, and whether the route is
   available here and why not) and the routing rules R2–R5. With a topic it answers that topic's
   shortest recipe: each step is a catalogued operation with its MCP tool and absolute CLI argv, whether
@@ -1116,7 +1117,7 @@ exact byte count moves by a few dozen with them; the counts are stable.
 | Document identity | `schemaVersion` 2 (unchanged: the new fields are additive), plus `catalogVersion` and a 64-hex `catalogHash` over the whole operation catalogue |
 | Fields the catalogue now supplies (P0-02) | `risk`, `approval`, `successEvidence`, `nextStep`, `object`, `intent`, `idempotency`, `retry`; graded discovery (`--summary` / `--family` / `--id` / guide) since v1.7.0 (P1-01, §2.5) |
 | Every advertised command | `<argv> --help` prints that command's leaf help, and `<argv>` reaches its own flag parser; `operation_catalog_test.go` executes each one (it found four commands advertised in capabilities with no reachable leaf help, now fixed) |
-| MCP-only tools, orchestration-on context (no CLI capability) | 18 on the current `main` (the v1.0.0 baseline measured 14 before the four `criterion_*` tools landed): `ask_owner`, `bg_kill`, `bg_list`, `bg_output`, `bg_run`, `criterion_check_report`, `criterion_check_start`, `criterion_confirm`, `criterion_confirmation_withdraw`, `integration_abandon`, `integration_observe`, `integration_retry`, `open_item_hand_over`, `open_item_resolve`, `permission_prompt`, `request_owner_action`, `schedule_wakeup`, `withdraw_owner_request`. Each is declared with its reason in the operation catalogue |
+| MCP-only tools, orchestration-on context (no CLI capability) | 17 on the current `main` (the v1.0.0 baseline measured 14 before the four `criterion_*` tools landed): `ask_owner`, `bg_kill`, `bg_list`, `bg_output`, `bg_run`, `criterion_check_report`, `criterion_check_start`, `criterion_confirm`, `criterion_confirmation_withdraw`, `integration_abandon`, `integration_observe`, `integration_retry`, `open_item_resolve`, `permission_prompt`, `request_owner_action`, `schedule_wakeup`, `withdraw_owner_request`. Each is declared with its reason in the operation catalogue |
 | CLI-only capabilities, same context (no MCP tool) | 3 agent-facing (`session_import`, `wiki_import`, `wiki_verify`), plus the person's four HeadlessOnly account commands (`login`, `logout`, `whoami`, `api`); all seven are declared with their reason |
 | Orchestration-gated families | 22 tools: `session_*` (12), `agent_*` (4), `runner_*` (4), `project_send`, `project_ensure_coordinator` |
 

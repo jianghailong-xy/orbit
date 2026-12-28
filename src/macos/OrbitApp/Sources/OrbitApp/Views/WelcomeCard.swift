@@ -10,6 +10,8 @@ import OrbitKit
 /// The card's head: who it greets and what Orbit is, in one sentence.
 struct WelcomeHead: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
+    private var words: WelcomeCopy.Words { WelcomeCopy.Words(l10n) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -19,9 +21,9 @@ struct WelcomeHead: View {
                 .frame(width: 30, height: 30)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
-                Text(WelcomeCopy.welcomeTitle(name: app.user?.name))
+                Text(words.title(name: app.user?.name))
                     .font(.headline)
-                Text(WelcomeCopy.WELCOME_LEAD)
+                Text(words.lead)
                     .font(.orbitListSubtitle)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -62,12 +64,14 @@ private struct WelcomeLater: View {
 struct WelcomeExamplesStep: View {
     let step: Int
     let console: ConsoleModel
+    @Environment(\.l10n) private var l10n
+    private var words: WelcomeCopy.Words { WelcomeCopy.Words(l10n) }
 
     var body: some View {
         SetupStepRow(number: step, done: false) {
-            WelcomeStepHead(title: WelcomeCopy.WELCOME_FIRST, help: WelcomeCopy.WELCOME_FIRST_HELP)
+            WelcomeStepHead(title: words.first, help: words.firstHelp)
             VStack(spacing: 6) {
-                ForEach(WelcomeCopy.WELCOME_EXAMPLES, id: \.self) { example in
+                ForEach(words.examples, id: \.self) { example in
                     let picked = Welcome.picked(console.composerText, example)
                     Button { console.fillFromWelcome(example) } label: {
                         Text(example)
@@ -156,6 +160,8 @@ private struct NoMachineWelcomePage: View {
 /// after it. The machine list is read every 5 s, as the web's guide reads it, until one comes online.
 private struct NoMachineWelcomeCard: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
+    private var words: WelcomeCopy.Words { WelcomeCopy.Words(l10n) }
     @State private var platform = RunnerPageFormat.Platform.linux
     @State private var baseline: Set<String>?
     @State private var addingRunner = false
@@ -165,16 +171,16 @@ private struct NoMachineWelcomeCard: View {
             WelcomeHead()
             Divider().padding(.top, 12)
             SetupStepRow(number: 1, done: false) {
-                WelcomeStepHead(title: WelcomeCopy.WELCOME_COMPUTER, help: WelcomeCopy.WELCOME_COMPUTER_OWN)
+                WelcomeStepHead(title: words.computer, help: words.computerOwn)
                 AgentSetupPromptBox()
                     .padding(.top, 8)
-                Text(WelcomeCopy.WELCOME_RUN_YOURSELF)
+                Text(words.runYourself)
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .padding(.top, 12)
-                Picker(WelcomeCopy.WELCOME_COMPUTER, selection: $platform) {
+                Picker(words.computer, selection: $platform) {
                     ForEach(RunnerPageFormat.Platform.allCases) { platform in
-                        Text(platform.label).tag(platform)
+                        Text(platform.label(l10n)).tag(platform)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -185,7 +191,7 @@ private struct NoMachineWelcomeCard: View {
                     .padding(.top, 8)
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text(WelcomeCopy.WELCOME_WAITING_CONNECT)
+                    Text(words.waitingConnect)
                         .font(.orbitLabel)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -193,8 +199,8 @@ private struct NoMachineWelcomeCard: View {
                 .padding(.top, 8)
                 // Add Runner has the code entry for a machine with no browser, and the way to tell what went wrong.
                 HStack(spacing: 14) {
-                    Button(WelcomeCopy.WELCOME_NO_BROWSER) { addingRunner = true }
-                    Button(WelcomeCopy.WELCOME_HAVING_TROUBLE) { addingRunner = true }
+                    Button(words.noBrowser) { addingRunner = true }
+                    Button(words.havingTrouble) { addingRunner = true }
                 }
                 .buttonStyle(.plain)
                 .font(.orbitLabel)
@@ -203,13 +209,13 @@ private struct NoMachineWelcomeCard: View {
             }
             Divider()
             SetupStepRow(number: 2, done: false) {
-                WelcomeStepHead(title: WelcomeCopy.WELCOME_MODEL, help: WelcomeCopy.WELCOME_MODEL_HELP)
-                WelcomeLater(text: WelcomeCopy.WELCOME_AFTER_STEP_ONE)
+                WelcomeStepHead(title: words.model, help: words.modelHelp)
+                WelcomeLater(text: words.afterStepOne)
             }
             Divider()
             SetupStepRow(number: 3, done: false) {
-                WelcomeStepHead(title: WelcomeCopy.WELCOME_FIRST)
-                WelcomeLater(text: WelcomeCopy.WELCOME_AFTER_STEP_ONE)
+                WelcomeStepHead(title: words.first)
+                WelcomeLater(text: words.afterStepOne)
             }
         }
         .setupCardSurface()

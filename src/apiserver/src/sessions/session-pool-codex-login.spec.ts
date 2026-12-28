@@ -119,6 +119,7 @@ function service(answer: ReturnType<typeof loginRow> | null, over: Record<string
     task: { findMany: async () => [] },
     sessionRequest: noSessionRequests(),
     projectOpenItem: { findMany: async () => [] },
+    dingTalkThread: { findMany: async () => [] },
   } as never;
   return new SessionsService(prisma, {} as never, {} as never);
 }

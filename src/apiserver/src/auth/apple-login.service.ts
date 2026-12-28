@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Prisma, type User } from '@prisma/client';
+import type { UiLanguage } from '@orbit/shared';
 import { timingSafeEqual } from 'node:crypto';
 import { generateToken, sha256 } from '../common/crypto.util';
 import { enqueueWelcome } from '../email/email-outbox';
@@ -119,6 +120,7 @@ export interface AppleSignInInput {
   /** The name Apple gave the app, only at an Apple ID's first sign-in to it; used only to open an account. */
   name?: string;
   visitor: string;
+  locale?: UiLanguage;
 }
 
 /** Two digests in one encoding — sha256 hex, or an S256 challenge — compared in constant time. */
@@ -208,7 +210,7 @@ export class AppleLoginService {
       throw failed();
     }
     const identity = verdict.identity;
-    const user = await this.resolveWithRetry(identity, config.signup, input.name);
+    const user = await this.resolveWithRetry(identity, config.signup, input.name, input.locale);
     if (input.authorizationCode) await this.keepRefreshToken(config, identity, user.id, input.authorizationCode);
     return this.auth.completeLogin(user);
   }
@@ -293,7 +295,7 @@ export class AppleLoginService {
   }
 
   /** Exchange the callback's one-time ticket + PKCE verifier for an Orbit session. */
-  async exchange(input: { ticket: string; codeVerifier: string; visitor: string }) {
+  async exchange(input: { ticket: string; codeVerifier: string; visitor: string; locale?: UiLanguage }) {
     const config = this.apple.config();
     if (!config?.webClientId) throw notConfigured();
     this.exchangeLimiter.take(input.visitor);
@@ -308,24 +310,34 @@ export class AppleLoginService {
     }
     const stored = storedClaimsOf(flow.claims);
     if (!stored) throw flowMismatch();
-    const user = await this.resolveWithRetry(stored.identity, config.signup, stored.name);
+    const user = await this.resolveWithRetry(stored.identity, config.signup, stored.name, input.locale);
     if (stored.authorizationCode) {
       await this.keepRefreshToken(config, stored.identity, user.id, stored.authorizationCode, appleRedirectUri());
     }
     return this.auth.completeLogin(user);
   }
 
-  private resolveWithRetry(identity: VerifiedAppleIdentity, signup: boolean, name: string | undefined): Promise<SignedInUser> {
-    return this.resolve(identity, signup, name).catch((error: unknown) => {
+  private resolveWithRetry(
+    identity: VerifiedAppleIdentity,
+    signup: boolean,
+    name: string | undefined,
+    locale?: UiLanguage,
+  ): Promise<SignedInUser> {
+    return this.resolve(identity, signup, name, locale).catch((error: unknown) => {
       // Two first sign-ins of one Apple ID at once: the unique keys let one link or open the account
       // and fail the other's write, which then reads again and finds it linked.
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
-      return this.resolve(identity, signup, name);
+      return this.resolve(identity, signup, name, locale);
     });
   }
 
   /** §5.2's order, for an Apple ID. */
-  private async resolve(identity: VerifiedAppleIdentity, signup: boolean, name: string | undefined): Promise<SignedInUser> {
+  private async resolve(
+    identity: VerifiedAppleIdentity,
+    signup: boolean,
+    name: string | undefined,
+    locale?: UiLanguage,
+  ): Promise<SignedInUser> {
     const linked = await this.signInLinked(identity);
     if (linked) return linked;
     if ((await this.prisma.user.count()) === 0) throw refused('SETUP_REQUIRED');
@@ -337,10 +349,10 @@ export class AppleLoginService {
       if (match.disabled) throw accountDisabled();
       if (match.linked) throw refused('APPLE_ACCOUNT_MISMATCH');
       if (!appleIsAuthoritative(identity)) throw refused('APPLE_EMAIL_NOT_AUTHORITATIVE');
-      return this.link(identity, identity.email, match, name);
+      return this.link(identity, identity.email, match, name, locale);
     }
     if (!signup) throw refused('APPLE_ACCOUNT_NOT_FOUND');
-    return this.link(identity, identity.email, null, name);
+    return this.link(identity, identity.email, null, name, locale);
   }
 
   private async openFlow(flow: {
@@ -419,7 +431,13 @@ export class AppleLoginService {
    * Link the Apple ID to `user` (AUTO), or to an account opened for it now (SIGNUP) with no password,
    * and record it in Activity — in one transaction, as a Google link is.
    */
-  private link(identity: VerifiedAppleIdentity, email: string, user: SignedInUser | null, name: string | undefined): Promise<SignedInUser> {
+  private link(
+    identity: VerifiedAppleIdentity,
+    email: string,
+    user: SignedInUser | null,
+    name: string | undefined,
+    locale?: UiLanguage,
+  ): Promise<SignedInUser> {
     return this.prisma.$transaction(async (tx) => {
       const account = user ?? await tx.user.create({
         data: { email, name: signupName(name, email), role: 'MEMBER', passwordHash: null },
@@ -435,7 +453,7 @@ export class AppleLoginService {
           credentialKind: 'LOGIN',
         },
       });
-      if (!user) await enqueueWelcome(tx, account, null);
+      if (!user) await enqueueWelcome(tx, account, null, locale);
       return { id: account.id, email: account.email, name: account.name };
     });
   }

@@ -11,7 +11,7 @@ import type {
   ProjectLandingPlanDto,
   ProjectLandingPlanStepDto,
 } from '@orbit/shared';
-import { isQueuedPass, ownerReviewHolderOf, shownCandidateState } from './landing-owner-review';
+import { isQueuedOwnerApproval, isQueuedPass, ownerReviewHolderOf } from './landing-owner-review';
 import type { Prisma } from '@prisma/client';
 
 import type { PrismaService } from '../prisma/prisma.service';
@@ -24,6 +24,7 @@ import {
   ownerActionsFor,
   verificationOf,
 } from './landing-candidate';
+import { landedPicturesOf } from './landing-evidence-pictures';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
 
 export interface LandingCandidateHydrationRow {
@@ -54,8 +55,12 @@ export interface LandingCandidateHydrationRow {
   declineReasonKind?: string | null;
   ownerBrief?: string | null;
   planAmendCount?: number;
-  ownerApprovalQueuedAt?: Date | null;
-  approvalQueuedBy?: string | null;
+  queuedToLandAt?: Date | null;
+  queuedBy?: string | null;
+  fastCarried?: boolean;
+  fastCarryFromBaseSha?: string | null;
+  candidatePatchDigest?: string | null;
+  approvedAt?: Date | null;
   pullRequestId: string | null;
   landedSha: string | null;
   createdAt: Date;
@@ -78,6 +83,7 @@ type HydrationPrisma = Pick<
   | 'session'
   | 'projectIntegrationJob'
   | '$queryRaw'
+  | 'task'
 >;
 
 function pickActiveJobForCandidate<
@@ -143,10 +149,26 @@ async function replacementsOf(
   return new Map(rows.map((row) => [row.declinedId, row.replacementId]));
 }
 
+async function queuePositionsOf(
+  prisma: Pick<PrismaService, '$queryRaw'>,
+  serialKeys: readonly string[],
+): Promise<Map<string, { queuePosition: number; queueLength: number }>> {
+  if (serialKeys.length === 0) return new Map();
+  const rows = await prisma.$queryRaw<Array<{ id: string; queuePosition: number; queueLength: number }>>`
+    SELECT "id",
+           ROW_NUMBER() OVER (PARTITION BY "serial_key" ORDER BY "queued_to_land_at" ASC, "id" ASC)::int AS "queuePosition",
+           COUNT(*) OVER (PARTITION BY "serial_key")::int AS "queueLength"
+      FROM "project_landing_candidate"
+     WHERE "state" = 'QUEUED_TO_LAND'
+       AND "serial_key" = ANY(${[...serialKeys]}::text[])`;
+  return new Map(rows.map((r) => [r.id, { queuePosition: Number(r.queuePosition), queueLength: Number(r.queueLength) }]));
+}
+
 /**
  * Shared read-model hydration for `ProjectLandingCandidateDto[]`: loads plans, steps, landing
- * container session ids, pull requests, policy-gate sessions, and in-flight jobs in bounded batch
- * queries, and computes full-lifecycle step + candidate quiet status without writing to the DB.
+ * container session ids, pull requests, policy-gate sessions, in-flight jobs, and FIFO queue
+ * positions in bounded batch queries, and computes full-lifecycle step + candidate quiet status
+ * without writing to the DB.
  */
 export async function hydrateLandingCandidateDtos(
   prisma: HydrationPrisma,
@@ -155,8 +177,16 @@ export async function hydrateLandingCandidateDtos(
   options: HydrateLandingCandidateDtosOptions = {},
 ): Promise<ProjectLandingCandidateDto[]> {
   if (rows.length === 0) return [];
-  // A PASS queued behind its serial line reads as LANDING throughout, never as the owner's to act on.
-  const candidates = rows.map((row) => ({ ...row, state: shownCandidateState(row), landingQueued: isQueuedPass(row) }));
+  // Expose real stored state (including QUEUED_TO_LAND), while keeping approvalQueued / landingQueued
+  // populated for rolling-deploy compatibility with older installed clients.
+  const candidates = rows.map((row) => ({
+    ...row,
+    approvalQueued: isQueuedOwnerApproval(row),
+    landingQueued: isQueuedPass(row),
+  }));
+  const queuedSerialKeys = [
+    ...new Set(candidates.filter((c) => c.state === 'QUEUED_TO_LAND').map((c) => c.serialKey)),
+  ];
   const now = options.now ?? new Date();
   const candidateIds = candidates.map((c) => c.id);
   const missingLandingIds = candidates
@@ -189,7 +219,11 @@ export async function hydrateLandingCandidateDtos(
     ...new Set(candidates.filter((c) => c.state === 'AWAITING_OWNER').map((c) => c.projectId)),
   ];
 
-  const [plans, steps, landings, prs, policySessions, activeJobs, replacements, policies] = await Promise.all([
+  const landedTaskIds = [
+    ...new Set(candidates.filter((c) => c.state === 'LANDED').flatMap((c) => c.sourceTaskIds)),
+  ];
+
+  const [plans, steps, landings, prs, policySessions, activeJobs, replacements, policies, queuePositions, landedTasks] = await Promise.all([
     prisma.projectLandingPlan.findMany({
       where: { candidateId: { in: candidateIds }, ownerId },
     }),
@@ -248,7 +282,19 @@ export async function hydrateLandingCandidateDtos(
           select: { projectId: true, confirmedAt: true, policyRevision: true, authority: true },
         })
       : Promise.resolve([]),
+    queuedSerialKeys.length > 0
+      ? queuePositionsOf(prisma, queuedSerialKeys)
+      : Promise.resolve(new Map<string, { queuePosition: number; queueLength: number }>()),
+    landedTaskIds.length > 0
+      ? prisma.task.findMany({
+          where: { id: { in: landedTaskIds }, ownerId },
+          select: { id: true, title: true },
+        })
+      : Promise.resolve([]),
   ]);
+  const landed = candidates.filter((c) => c.state === 'LANDED');
+  const pictures = await landedPicturesOf(prisma, ownerId, landed, steps);
+  const taskTitleById = new Map(landedTasks.map((task) => [task.id, task.title]));
 
   const planByCandidate = new Map(plans.map((p) => [p.candidateId, p]));
   const stepsByPlan = new Map<string, typeof steps>();
@@ -302,6 +348,7 @@ export async function hydrateLandingCandidateDtos(
           amendments: Array.isArray(planRow.amendments)
             ? (planRow.amendments as unknown as ProjectLandingPlanAmendmentDto[])
             : [],
+          origin: planRow.origin === 'FAST_CARRY_ATTESTED' ? 'FAST_CARRY_ATTESTED' : 'POLICY_GATE',
           createdAt: planRow.createdAt.toISOString(),
           steps: planStepsRows.map((s): ProjectLandingPlanStepDto => {
             const { quiet, quietSeconds } = computeStepQuiet(
@@ -339,7 +386,8 @@ export async function hydrateLandingCandidateDtos(
               baseline: s.baselineOutcome
                 ? {
                     outcome: s.baselineOutcome as BaselineOutcome,
-                    baseSha7: (c.baseSha ?? '').slice(0, 7),
+                    // A step carried from another candidate was compared on that one's base.
+                    baseSha7: (s.originalReceiptBaseSha ?? c.baseSha ?? '').slice(0, 7),
                     exitCode: s.baselineExitCode,
                     summary: s.baselineSummary,
                   }
@@ -422,6 +470,12 @@ export async function hydrateLandingCandidateDtos(
       policyRevision: c.policyRevision,
       upstreamRef: c.upstreamRef,
       sourceTaskIds: c.sourceTaskIds,
+      ...(c.state === 'LANDED'
+        ? {
+            sourceTaskTitles: c.sourceTaskIds.flatMap((id) => taskTitleById.get(id) ?? []),
+            evidencePictures: pictures.get(c.id) ?? [],
+          }
+        : {}),
       sourceCommits: Array.isArray(c.sourceCommits)
         ? (c.sourceCommits as unknown as ProjectLandingCandidateDto['sourceCommits'])
         : [],
@@ -454,8 +508,18 @@ export async function hydrateLandingCandidateDtos(
       ownerActions,
       ownerBrief: c.ownerBrief ?? null,
       planAmendCount: c.planAmendCount ?? 0,
-      approvalQueued: c.state === 'AWAITING_OWNER' && (c.ownerApprovalQueuedAt ?? null) !== null,
+      approvalQueued: c.approvalQueued,
       ...(c.landingQueued ? { landingQueued: true } : {}),
+      queuedToLandAt: c.queuedToLandAt?.toISOString() ?? null,
+      queuePosition: c.state === 'QUEUED_TO_LAND' ? (queuePositions.get(c.id)?.queuePosition ?? null) : null,
+      queueLength: c.state === 'QUEUED_TO_LAND' ? (queuePositions.get(c.id)?.queueLength ?? null) : null,
+      queuedBy: c.queuedBy === 'OWNER' || c.queuedBy === 'AUTOMATIC' || c.queuedBy === 'INHERITED_OWNER_APPROVAL'
+        ? c.queuedBy
+        : null,
+      fastCarried: Boolean(c.fastCarried),
+      fastCarryFromBaseSha: c.fastCarryFromBaseSha ?? null,
+      candidatePatchDigest: c.candidatePatchDigest ?? null,
+      approvalCarried: c.queuedBy === 'INHERITED_OWNER_APPROVAL' || (Boolean(c.fastCarried) && c.approvedAt != null),
     };
   });
 }

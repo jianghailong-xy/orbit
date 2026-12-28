@@ -1,17 +1,47 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { attachRefusalRecovery } from '../common/refusal-recovery';
 import {
+  CANDIDATE_TRANSITIONS,
   STEP_QUIET_THRESHOLD_SECONDS,
   assertLandTreePreconditions,
   awaitingOwnerCandidateTitle,
+  canInheritOwnerApprovalForCatchUp,
   computeCandidateQuiet,
   computeStepQuiet,
   isActiveCandidateSerialKeyConflict,
   isLandingJ1Conflict,
   isPolicySessionEnded,
+  nextNonCleanCatchUpCount,
   shellStepResultSummary,
 } from './landing-candidate';
+import { LandingCandidateService } from './landing-candidate.service';
+
+test('a candidate reaches LANDING only through the queue, and only what may land enters the queue', () => {
+  const into = (state: string) => Object.entries(CANDIDATE_TRANSITIONS)
+    .filter(([, next]) => (next as readonly string[]).includes(state))
+    .map(([from]) => from);
+  assert.deepEqual(into('LANDING'), ['QUEUED_TO_LAND']);
+  assert.deepEqual(into('QUEUED_TO_LAND'), ['JUDGING', 'AWAITING_OWNER']);
+});
+
+test('nextNonCleanCatchUpCount counts catch-ups in a row that went wrong, and a clean one starts over', () => {
+  const root = {
+    state: 'LANDING', gateVerdict: 'PASS', needsOwnerReason: null, catchUpFromId: null, fastCarried: false, nonCleanCatchUpCount: 0,
+  };
+  const child = { ...root, catchUpFromId: 'parent', nonCleanCatchUpCount: 2 };
+  assert.equal(nextNonCleanCatchUpCount(root), 0);
+  assert.equal(nextNonCleanCatchUpCount(child), 0, 'passed again');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'PULL_REQUEST' }), 0);
+  assert.equal(nextNonCleanCatchUpCount({ ...child, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'OWNER_JUDGMENT' }), 0,
+    'a judgment call the owner approved is clean');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, gateVerdict: 'NEEDS_OWNER', needsOwnerReason: 'PROMPT_INJECTION' }), 3);
+  assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'CONFLICT', gateVerdict: null }), 3);
+  assert.equal(nextNonCleanCatchUpCount({ ...child, state: 'FAILED' }), 3, 'it passed, and failed to land');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, catchUpFromId: null }), 2, 'the author\'s fix is no catch-up: the run goes on');
+  assert.equal(nextNonCleanCatchUpCount({ ...child, fastCarried: true, state: 'FAILED' }), 2, 'and neither is a fast carry');
+});
 
 test('computeStepQuiet uses fallbackAt when RUNNING step has outputMovedAt === null', () => {
   const now = new Date('2026-12-11T12:00:00.000Z');
@@ -148,8 +178,8 @@ test('computeCandidateQuiet covers all lifecycle states and marks missing/ended 
     );
   }
 
-  // AWAITING_OWNER, PULL_REQUEST, and terminal states never report quiet
-  for (const state of ['AWAITING_OWNER', 'PULL_REQUEST', 'LANDED', 'FAILED', 'SUPERSEDED'] as const) {
+  // AWAITING_OWNER, QUEUED_TO_LAND, PULL_REQUEST, and terminal states never report quiet
+  for (const state of ['AWAITING_OWNER', 'QUEUED_TO_LAND', 'PULL_REQUEST', 'LANDED', 'FAILED', 'SUPERSEDED'] as const) {
     assert.deepEqual(
       computeCandidateQuiet(
         {
@@ -295,4 +325,140 @@ test('shellStepResultSummary: the output tail, else the runner\'s reason a sandb
   assert.equal(shellStepResultSummary(undefined, [{ detail: 'x' }]), null);
   assert.equal(shellStepResultSummary(undefined, null), null);
   assert.equal(shellStepResultSummary('x'.repeat(600), null)!.length, 500);
+});
+
+test('submitCandidate refuses DONE and CANCELLED projects with PROJECT_REOPEN_REQUIRED naming project_request_reopen', async () => {
+  for (const status of ['DONE', 'CANCELLED'] as const) {
+    const mockPrisma = {
+      project: {
+        findFirst: async () => ({ id: 'proj-1', status, coordinatorSessionId: null }),
+      },
+    };
+    const svc = new LandingCandidateService(mockPrisma as never, {} as never, {} as never);
+    let caught: any;
+    await assert.rejects(
+      () => svc.submitCandidate({
+        ownerId: 'owner-1',
+        projectId: 'proj-1',
+        caller: { kind: 'OWNER' },
+        taskIds: ['task-1'],
+      }),
+      (err: any) => {
+        caught = err;
+        return true;
+      },
+    );
+    assert.equal(caught.getStatus(), 403, `${status} must return 403`);
+    const body = caught.getResponse() as Record<string, unknown>;
+    assert.equal(body.code, 'PROJECT_REOPEN_REQUIRED');
+    assert.equal(body.rule, 'R8_SETTLED_PROJECT');
+    assert.equal(body.requiredAction, 'REOPEN_PROJECT_FIRST');
+    assert.match(String(body.message), /project_request_reopen/);
+    attachRefusalRecovery(body);
+    assert.equal(body.nextTool, 'project_request_reopen');
+  }
+});
+
+test('submitCandidate refuses projects with no sealed ProjectLandingPolicy with LANDING_POLICY_UNCONFIRMED', async () => {
+  for (const policy of [null, { confirmedAt: null }]) {
+    const mockPrisma = {
+      project: {
+        findFirst: async () => ({ id: 'proj-1', status: 'OPEN', coordinatorSessionId: null }),
+      },
+      projectLandingPolicy: {
+        findUnique: async () => policy,
+      },
+    };
+    const svc = new LandingCandidateService(mockPrisma as never, {} as never, {} as never);
+    let caught: any;
+    await assert.rejects(
+      () => svc.submitCandidate({
+        ownerId: 'owner-1',
+        projectId: 'proj-1',
+        caller: { kind: 'OWNER' },
+        taskIds: ['task-1'],
+      }),
+      (err: any) => {
+        caught = err;
+        return true;
+      },
+    );
+    assert.equal(caught.getStatus(), 409);
+    const body = caught.getResponse() as Record<string, unknown>;
+    assert.equal(body.code, 'LANDING_POLICY_UNCONFIRMED');
+  }
+});
+
+test('canInheritOwnerApprovalForCatchUp binds carry-over to patch digest, policy revision, risk ceiling, notes, and injection status', () => {
+  const digest = 'a'.repeat(64);
+  const otherDigest = 'b'.repeat(64);
+  const policy = { confirmedAt: new Date(), policyRevision: 3, authority: 'ASK_OWNER' };
+  const passAncestor = {
+    policyRevision: 3,
+    approvedPolicyRevision: 3,
+    approvedPatchDigest: digest,
+    riskLevel: 'MEDIUM',
+    approvedRiskLevel: 'MEDIUM',
+    approvedAt: new Date(),
+    approvedByUserId: 'u1',
+    approvedGateVerdict: 'PASS',
+    approvedNeedsOwnerReason: null,
+    needsOwnerReason: null,
+    ownerApproved: true,
+  };
+  const judgmentAncestor = {
+    ...passAncestor,
+    approvedGateVerdict: 'NEEDS_OWNER',
+    approvedNeedsOwnerReason: 'OWNER_JUDGMENT',
+    needsOwnerReason: 'OWNER_JUDGMENT',
+  };
+  const baseInput = {
+    policy,
+    childPolicyRevision: 3,
+    childPatchDigest: digest,
+    childVerdict: 'PASS' as string | null,
+    childNeedsOwnerReason: null as string | null,
+    childPlan: { riskLevel: 'LOW', requiresOwnerNote: null as string | null },
+    approvedAncestors: [passAncestor],
+  };
+
+  assert.equal(canInheritOwnerApprovalForCatchUp(baseInput), true);
+  assert.equal(canInheritOwnerApprovalForCatchUp({ ...baseInput, approvedAncestors: [judgmentAncestor] }), true);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    childVerdict: 'NEEDS_OWNER',
+    childNeedsOwnerReason: 'OWNER_JUDGMENT',
+    approvedAncestors: [judgmentAncestor],
+  }), true);
+  // PASS ancestor cannot authorize NEEDS_OWNER child.
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    childVerdict: 'NEEDS_OWNER',
+    childNeedsOwnerReason: 'OWNER_JUDGMENT',
+    approvedAncestors: [passAncestor],
+  }), false);
+  // Fail-closed checks.
+  assert.equal(canInheritOwnerApprovalForCatchUp({ ...baseInput, childPatchDigest: null }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({ ...baseInput, childPatchDigest: otherDigest }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({ ...baseInput, childPolicyRevision: 2 }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    childPlan: { riskLevel: 'HIGH', requiresOwnerNote: null },
+  }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    childPlan: { riskLevel: 'LOW', requiresOwnerNote: 'Review this.' },
+  }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    childNeedsOwnerReason: 'PROMPT_INJECTION',
+  }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    approvedAncestors: [{ ...judgmentAncestor, approvedNeedsOwnerReason: 'PROMPT_INJECTION' }],
+  }), false);
+  assert.equal(canInheritOwnerApprovalForCatchUp({
+    ...baseInput,
+    approvedAncestors: [{ ...passAncestor, approvedPatchDigest: null }],
+  }), false);
 });

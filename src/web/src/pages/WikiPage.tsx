@@ -29,24 +29,14 @@ import { openWikiSearch } from '../components/SessionSearch';
 import { wikiLinkHost } from '../components/WikiSources';
 import { wikiEntriesQuery, wikiEntryQuery, wikiHealthQuery, wikiSpacesQuery } from '../lib/queries';
 import { routeId } from '../lib/idCodec';
-import { WIKI_NEW } from '../lib/wikiStart';
 import type { WikiSpaceHealth } from '@orbit/shared';
 import { Button } from '../components/ui/Button';
 import { useToast } from '../lib/toast';
-import { WIKI_RUN_NOW, WIKI_RUN_REFUSED, WIKI_RUN_STARTED, wikiPageRunNow } from '../lib/wikiRepoCard';
+import { wikiPageRunNow } from '../lib/wikiRepoCard';
 import { runWikiMaintenanceNow, useWikiWrite } from '../lib/wikiWrites';
 import {
-  WIKI_ACTIVITY,
-  WIKI_DISABLED_NOTE,
-  WIKI_NO_SPACES,
-  WIKI_NO_SUCH_SPACE,
-  WIKI_SEARCH_PLACEHOLDER,
-  WIKI_SPACE_PICKER_HINT,
   WIKI_ENTRY_NOUN,
-  WIKI_MANAGE_SPACES,
   WIKI_PATH,
-  WIKI_TITLE,
-  WIKI_TO_REVIEW,
   wikiActivityPath,
   wikiAnchorsVerified,
   wikiSpacePath,
@@ -56,17 +46,17 @@ import {
 import { wikiArticlePath, wikiCount } from '../lib/wikiArticles';
 import { useWikiDirectoryWidth } from '../lib/wikiDirectoryWidth';
 import { wikiStatusParts, wikiStatusText } from '../lib/wikiHealth';
-import { WIKI_NO_DOCUMENTS, wikiDocPath, wikiDocumentCount } from '../lib/wikiDocs';
+import { wikiDocPath, wikiDocumentCount } from '../lib/wikiDocs';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
 import {
-  WIKI_ALL_WIKIS,
-  WIKI_VIEW_ALL,
   wikiSpaceNames,
   wikiSpaceOption,
   wikiWaitingIn,
   writeWikiLastSpace,
 } from '../lib/wikiSpace';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../components/ui/Tooltip';
+import { useLocale } from '../lib/locale';
+import { currentTranslator } from '../lib/localeState';
 
 /**
  * The Wiki's routes, and the chrome they share.
@@ -88,6 +78,7 @@ export type WikiRoute = 'home' | 'activity' | 'topic' | 'entry' | 'review' | 'ru
 type SpaceRow = WikiSpaceRow;
 
 export function WikiPage({ route }: { route: WikiRoute }) {
+  useLocale();
   const spaces = useQuery(wikiSpacesQuery());
   const params = useParams();
   const asked = params.space ?? null;
@@ -109,7 +100,7 @@ export function WikiPage({ route }: { route: WikiRoute }) {
   if (spaces.data === null) {
     return docPanel(
       <WikiFrame space={null}>
-        <WikiEmpty>{WIKI_DISABLED_NOTE}</WikiEmpty>
+        <WikiEmpty>{currentTranslator().t('wiki.disabledNote')}</WikiEmpty>
       </WikiFrame>,
     );
   }
@@ -125,13 +116,13 @@ export function WikiPage({ route }: { route: WikiRoute }) {
         ),
       );
     }
-    return docPanel(<WikiFrame space={null}>{spaces.isPending ? null : <WikiEmpty>{WIKI_NO_SPACES}</WikiEmpty>}</WikiFrame>);
+    return docPanel(<WikiFrame space={null}>{spaces.isPending ? null : <WikiEmpty>{currentTranslator().t('wiki.noSpaces')}</WikiEmpty>}</WikiFrame>);
   }
   if (spaces.isSuccess && !resolved) {
     return docPanel(
       <WikiFrame space={null}>
-        <WikiCard title={WIKI_TITLE}>
-          <WikiEmpty>{WIKI_NO_SUCH_SPACE}</WikiEmpty>
+        <WikiCard title={currentTranslator().t('wiki.title')}>
+          <WikiEmpty>{currentTranslator().t('wiki.noSuchSpace')}</WikiEmpty>
         </WikiCard>
       </WikiFrame>,
     );
@@ -139,7 +130,7 @@ export function WikiPage({ route }: { route: WikiRoute }) {
   if (!resolved) {
     // Still reading the list (a page opened by its address, before the drawer read it): nothing is known
     // yet, so nothing is said — not that there is no space.
-    return docPanel(<WikiFrame space={null}>{spaces.isPending ? null : <WikiEmpty>{WIKI_NO_SPACES}</WikiEmpty>}</WikiFrame>);
+    return docPanel(<WikiFrame space={null}>{spaces.isPending ? null : <WikiEmpty>{currentTranslator().t('wiki.noSpaces')}</WikiEmpty>}</WikiFrame>);
   }
 
   const space: SpaceRow = resolved;
@@ -154,6 +145,7 @@ export function WikiPage({ route }: { route: WikiRoute }) {
 
 /** A page of one space, under the chat's host: the routes' bodies, each in the frame its view wears. */
 function WikiSpaceRoute({ route, space, spaces }: { route: WikiRoute; space: SpaceRow; spaces: SpaceRow[] }) {
+  useLocale();
   const params = useParams();
   if (route === 'run') return <RunRoute space={space} runParam={params.run ?? ''} />;
   if (route === 'review') {
@@ -245,6 +237,7 @@ function wikiPartParam(raw: string | undefined): number {
  * was on rather than to whichever topic the entry names first.
  */
 function EntryRoute({ space, entryParam }: { space: SpaceRow; entryParam: string }) {
+  useLocale();
   const navigate = useNavigate();
   const location = useLocation();
   const entryId = routeId(entryParam) ?? entryParam;
@@ -278,7 +271,7 @@ function EntryRoute({ space, entryParam }: { space: SpaceRow; entryParam: string
             </WikiFrame>
           )}
         </div>
-        <button type="button" className="wk-scrim" aria-label="Close" onClick={() => navigate(back)} />
+        <button type="button" className="wk-scrim" aria-label={currentTranslator().t('wiki.close')} onClick={() => navigate(back)} />
         <WikiEntryDrawer entryId={entryId} spaceSlug={space.slug} onClose={() => navigate(back)} />
       </div>
     </OrbitLinkCardsProvider>
@@ -290,6 +283,7 @@ function EntryRoute({ space, entryParam }: { space: SpaceRow; entryParam: string
  * stands over the page it was opened from (mock 17 ⑧).
  */
 function RunRoute({ space, runParam }: { space: SpaceRow; runParam: string }) {
+  useLocale();
   const navigate = useNavigate();
   const changesetId = routeId(runParam) ?? runParam;
   const back = wikiSpacePath(space.slug);
@@ -300,7 +294,7 @@ function RunRoute({ space, runParam }: { space: SpaceRow; runParam: string }) {
           <WikiHome space={space} />
         </WikiFrame>
       </div>
-      <button type="button" className="wk-scrim" aria-label="Close" onClick={() => navigate(back)} />
+      <button type="button" className="wk-scrim" aria-label={currentTranslator().t('wiki.close')} onClick={() => navigate(back)} />
       <WikiRunDrawer spaceSlug={space.slug} changesetId={changesetId} onClose={() => navigate(back)} />
     </div>
   );
@@ -336,6 +330,7 @@ function WikiFrame({
   at?: WikiDirectoryAt | null;
   children: React.ReactNode;
 }) {
+  useLocale();
   const spaces = useQuery(wikiSpacesQuery());
   const rows = spaces.data ?? (space ? [space] : []);
   const activity = at?.view === 'activity';
@@ -358,7 +353,7 @@ function WikiFrame({
       {/* Opens the search palette over this wiki: ⌘K itself lists sessions only. */}
       <button type="button" className="wk-search-open" onClick={openSearch}>
         <SearchOutlined className="ic" />
-        <span className="grow">{WIKI_SEARCH_PLACEHOLDER}</span>
+        <span className="grow">{currentTranslator().t('wiki.searchPlaceholder')}</span>
       </button>
     </div>
   );
@@ -374,14 +369,14 @@ function WikiFrame({
           <div className="wk-title-stack">
             <Link className="wk-all-wikis-back" to={WIKI_PATH}>
               <ArrowLeftOutlined className="ic" />
-              <span>{WIKI_ALL_WIKIS}</span>
+              <span>{currentTranslator().t('wiki.allWikis')}</span>
             </Link>
             <h1 className="page-title wk-name-title">
               <WikiHeadSpace space={space} spaces={rows} />
             </h1>
           </div>
         ) : (
-          <h1 className="page-title">{WIKI_TITLE}</h1>
+          <h1 className="page-title">{currentTranslator().t('wiki.title')}</h1>
         )}
         <div className="wk-actions">
           {space && at && <WikiContentsButton />}
@@ -408,7 +403,7 @@ function WikiFrame({
             <div className="wk-rail-top">
               <Link className="wk-all-wikis-back" to={WIKI_PATH}>
                 <ArrowLeftOutlined className="ic" />
-                <span>{WIKI_ALL_WIKIS}</span>
+                <span>{currentTranslator().t('wiki.allWikis')}</span>
               </Link>
               <h1 className="page-title wk-name-title wk-rail-head">
                 <WikiHeadSpace space={space} spaces={rows} />
@@ -426,7 +421,7 @@ function WikiFrame({
               <WikiSettingsButton spaceSlug={space.slug} />
               <WikiShareButton spaceId={space.id} spaceSlug={space.slug} />
             </div>
-            <PanelResizer className="wk-dir-resizer" aria-label="Resize directory" {...column.handleProps} />
+            <PanelResizer className="wk-dir-resizer" aria-label={currentTranslator().t('wiki.resizeDirectory')} {...column.handleProps} />
           </div>
           <div className="wk-main">{children}</div>
         </div>
@@ -438,7 +433,7 @@ function WikiFrame({
         <div className="wk-chat-corner">
           {home && <WikiHomeRunNow spaceId={space.id} />}
           {/* These are a phone's pages without the search line: a reading page, Activity and Review. */}
-          {isMobile && <Button className="wk-corner-search" icon={<SearchOutlined />} aria-label={WIKI_SEARCH_PLACEHOLDER} onClick={openSearch} />}
+          {isMobile && <Button className="wk-corner-search" icon={<SearchOutlined />} aria-label={currentTranslator().t('wiki.searchPlaceholder')} onClick={openSearch} />}
           <WikiChatTrigger />
         </div>
       )}
@@ -464,6 +459,7 @@ function WikiFrame({
  * though the line itself is drawn on Activity alone.
  */
 function WikiActivityRow({ space, waiting, on }: { space: SpaceRow; waiting: number; on: boolean }) {
+  useLocale();
   const health = useQuery(wikiHealthQuery(space.id));
   const parts = health.data?.maintenance ? wikiStatusParts(health.data, Date.now()) : [];
   const dots = parts.filter((part) => part.mark === 'dot' && (part.tone === 'error' || part.tone === 'warn'));
@@ -473,7 +469,7 @@ function WikiActivityRow({ space, waiting, on }: { space: SpaceRow; waiting: num
       <span className="tp-ico">
         <HistoryOutlined />
       </span>
-      <span className="lb">{WIKI_ACTIVITY}</span>
+      <span className="lb">{currentTranslator().t('wiki.activity')}</span>
       {tone && <Tooltip content={wikiStatusText(dots)} align="end" delay={TEXT_TOOLTIP_DELAY_MS}><span className={`wk-toc-alarm wk-toc-alarm--${tone}`} role="img" aria-label={wikiStatusText(dots)} /></Tooltip>}
       {waiting > 0 && (
         <Tooltip content={wikiWaitingOnYou(waiting)} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
@@ -493,6 +489,7 @@ function WikiActivityRow({ space, waiting, on }: { space: SpaceRow; waiting: num
  * wiki form and leaves the head on this space. The name is the repository's (`wikiSpaceNames`), not the slug.
  */
 function WikiHeadSpace({ space, spaces }: { space: SpaceRow; spaces: readonly SpaceRow[] }) {
+  useLocale();
   const navigate = useNavigate();
   const names = useMemo(() => wikiSpaceNames(spaces), [spaces]);
   const [creating, setCreating] = useState(false);
@@ -504,7 +501,7 @@ function WikiHeadSpace({ space, spaces }: { space: SpaceRow; spaces: readonly Sp
     ...spaces.map((row): MenuItem => {
       const rowName = names.get(row.id) ?? row.title;
       const waiting = wikiWaitingIn(row);
-      const line = [row.repoUrlNorm || null, row.docs ? wikiDocumentCount(row.docs.total) : WIKI_NO_DOCUMENTS].filter(Boolean).join(' · ');
+      const line = [row.repoUrlNorm || null, row.docs ? wikiDocumentCount(row.docs.total) : currentTranslator().t('wiki.noDocuments')].filter(Boolean).join(' · ');
       const current = row.id === space.id;
       return {
         key: row.slug,
@@ -531,18 +528,18 @@ function WikiHeadSpace({ space, spaces }: { space: SpaceRow; spaces: readonly Sp
       };
     }),
     { type: 'separator', key: 'rule' },
-    { key: 'new', label: WIKI_NEW, icon: <PlusOutlined />, onSelect: () => setCreating(true) },
-    { key: 'all', label: WIKI_VIEW_ALL, icon: <AppstoreOutlined />, onSelect: () => navigate(WIKI_PATH) },
-    { key: 'manage', label: WIKI_MANAGE_SPACES, icon: <SettingOutlined />, onSelect: () => navigate(wikiSettingsPath(space.slug)) },
+    { key: 'new', label: currentTranslator().t('wiki.newWiki'), icon: <PlusOutlined />, onSelect: () => setCreating(true) },
+    { key: 'all', label: currentTranslator().t('wiki.viewAllWikis'), icon: <AppstoreOutlined />, onSelect: () => navigate(WIKI_PATH) },
+    { key: 'manage', label: currentTranslator().t('wiki.manageSpaces'), icon: <SettingOutlined />, onSelect: () => navigate(wikiSettingsPath(space.slug)) },
   ];
   return (
     <>
       <Menu
         popupClassName="wk-space-menu"
-        tooltip={WIKI_SPACE_PICKER_HINT}
+        tooltip={currentTranslator().t('wiki.spacePickerHint')}
         items={items}
         trigger={
-          <button type="button" className="wk-select" aria-label={`${name}: ${WIKI_SPACE_PICKER_HINT}`}>
+          <button type="button" className="wk-select" aria-label={`${name}: ${currentTranslator().t('wiki.spacePickerHint')}`}>
             <span className="v">{name}</span>
             <DownOutlined className="ic caret" />
           </button>
@@ -555,6 +552,7 @@ function WikiHeadSpace({ space, spaces }: { space: SpaceRow; spaces: readonly Sp
 
 /** Run now at the end of the status row: one maintenance run at once, off with its reason when it cannot be asked for. */
 function WikiStatusRunNow({ spaceId, health }: { spaceId: string; health: WikiSpaceHealth }) {
+  useLocale();
   const toast = useToast();
   const run = useWikiWrite(() => runWikiMaintenanceNow(spaceId));
   const offer = wikiPageRunNow(health);
@@ -562,14 +560,14 @@ function WikiStatusRunNow({ spaceId, health }: { spaceId: string; health: WikiSp
   const start = async () => {
     try {
       await run.mutateAsync(undefined);
-      toast.success(WIKI_RUN_STARTED);
+      toast.success(currentTranslator().t('wiki.runStarted'));
     } catch (error) {
-      toast.error(WIKI_RUN_REFUSED, error instanceof Error ? error.message : undefined);
+      toast.error(currentTranslator().t('wiki.runRefused'), error instanceof Error ? error.message : undefined);
     }
   };
   const button = (
     <Button variant="primary" size="small" className="wk-status-run" disabled={!offer.canRun} loading={run.isPending} onClick={() => void start()}>
-      {WIKI_RUN_NOW}
+      {currentTranslator().t('wiki.runNow')}
     </Button>
   );
   return offer.blocked ? <Tooltip content={offer.blocked}><span className="wk-status-run">{button}</span></Tooltip> : button;
@@ -577,12 +575,14 @@ function WikiStatusRunNow({ spaceId, health }: { spaceId: string; health: WikiSp
 
 /** Run now on the home, read from the space's health as the status row reads it. */
 function WikiHomeRunNow({ spaceId }: { spaceId: string }) {
+  useLocale();
   const health = useQuery(wikiHealthQuery(spaceId));
   return health.data ? <WikiStatusRunNow spaceId={spaceId} health={health.data} /> : null;
 }
 
 /** The status row: what the space holds, how fresh its anchors are, and where maintenance stands. */
 function WikiStatusRow({ space }: { space: SpaceRow | null }) {
+  useLocale();
   const entries = useQuery(wikiEntriesQuery(space?.id ?? null));
   // The status line's health (criterion 5): every active entry of the space — the entry list stops at
   // 200, so its length is the count only until the health read is in — and where maintenance stands.
@@ -601,7 +601,7 @@ function WikiStatusRow({ space }: { space: SpaceRow | null }) {
               <span className="wk-status-review">
                 <span className="wk-sep">·</span>
                 <span className={space.pendingOps > 0 ? 'wk-warn-text' : ''}>
-                  <b>{space.pendingOps}</b> {WIKI_TO_REVIEW}
+                  <b>{space.pendingOps}</b> {currentTranslator().t('wiki.toReview')}
                 </span>
               </span>
               {space.rootCommitSha && (

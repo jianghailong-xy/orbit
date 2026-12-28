@@ -17,6 +17,7 @@ describe('the Personal pages, each at /settings/<slug>', () => {
     ['appearance', '<AppearanceSettingsPage />'],
     // Not found on a server without sandboxes (SettingsLayout.test visits it both ways).
     ['sandboxes', '<SandboxesGate notFound={notFound}><SandboxesSettingsPage /></SandboxesGate>'],
+    ['services', '<ServicesGate notFound={notFound}><ServicesSettingsPage /></ServicesGate>'],
     ['profile', '<ProfilePage />'],
     ['shared-links', '<SharedLinksPage />'],
     ['access-tokens', '<AccessTokensPage />'],
@@ -27,6 +28,8 @@ describe('the Personal pages, each at /settings/<slug>', () => {
     ['providers/tiers', '<KeepQueryRedirect to="/settings/providers/routing" />'],
     ['integrations/feishu', '<FeishuIntegrationPage />'],
     ['integrations/feishu/connect-group', '<FeishuConnectGroupPage />'],
+    ['integrations/dingtalk', '<DingTalkIntegrationPage />'],
+    ['integrations/dingtalk/connect-group', '<DingTalkConnectGroupPage />'],
     ['integrations/github', '<GithubIntegrationPage />'],
   ])('routes %s to %s inside the Settings window', (slug, element) => {
     expect(block).toContain(`<Route path="${slug}" element={${element}} />`);

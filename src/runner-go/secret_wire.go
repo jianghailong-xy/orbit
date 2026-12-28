@@ -40,6 +40,7 @@ func scrubRunFinalize(req RunFinalizeRequest, sessionID string) RunFinalizeReque
 	}
 	req.Result, req.Error, req.Subtype = r.redact(req.Result), r.redact(req.Error), r.redact(req.Subtype)
 	req.CaptureError = r.redact(req.CaptureError)
+	req.MoveSyncError = r.redact(req.MoveSyncError)
 	req.Failure = scrubRunFailure(r, req.Failure)
 	req.ChangedDiff = withoutSecretPatches(req.ChangedDiff, sessionID)
 	return req

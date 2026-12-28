@@ -68,7 +68,6 @@ const DRIVE_USAGE_WRITERS: Record<string, Declared> = {
   [`${FILES}#referenceOf`]: { flaggedBy: [`${FILES}#referenceOf`] },
   [`${FILES}#setPinned`]: { flaggedBy: [`${FILES}#setPinned`] },
   [`${FILES}#deleteEverywhere`]: { flaggedBy: [`${FILES}#deleteEverywhere`] },
-  'files/file-retention-sweep.ts#tombstoneDue': { flaggedBy: ['files/file-retention-sweep.ts#tombstoneDue'] },
   'attachments/attachments.service.ts#removeTaskInput': { flaggedBy: ['attachments/attachments.service.ts#removeTaskInput'] },
   'feishu/feishu-attachments.ts#discard': { flaggedBy: ['feishu/feishu-attachments.ts#discard'] },
   [`${SESSIONS}#assertLinkableAttachments`]: { flaggedBy: [`${SESSIONS}#createTurn`, `${SESSIONS}#interrupt`, `${SESSIONS}#resume`] },

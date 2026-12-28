@@ -155,11 +155,13 @@
 }
 
 .msc-field > .msc-input,
+.ghp-picker > .msc-input,
 .msc-row {
   margin-top: 6px;
 }
 
-.msc-field > .msc-input {
+.msc-field > .msc-input,
+.ghp-picker > .msc-input {
   display: flex;
   max-width: none;
 }
@@ -420,8 +422,21 @@ a.msc-change:hover {
   max-width: 460px;
 }
 
+.ghp-picker {
+  position: relative;
+}
+
+/* Floats over the fields below, which stay where they are as it opens, filters and closes. */
 .ghp-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  width: 100%;
   max-width: 460px;
+  max-height: 320px;
+  overflow-y: auto;
   margin-top: 4px;
   padding: 4px;
   border: 1px solid var(--border);
@@ -509,25 +524,43 @@ a.msc-change:hover {
   border-color: var(--brand);
   background: var(--brand-tint);
 }
-.msc-machine, .msc-run-on {
+.msc-machine-trigger {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
-}
-.msc-run-on { border: 1px solid var(--border); border-radius: 8px; }
-.msc-run-on .msc-meta { flex-basis: 100%; }
-.msc-machine label { flex-basis: 100%; font-weight: 600; }
-.msc-machine select {
-  flex: 1;
+  box-sizing: border-box;
+  width: 100%;
   min-height: 34px;
-  padding-inline: 8px;
+  margin-top: 6px;
+  padding: 0 11px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-raised);
   color: inherit;
   font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
+.msc-machine-trigger:hover:enabled { border-color: var(--orbit-control-primary-hover); }
+.msc-machine-trigger:focus-visible,
+.msc-machine-trigger[data-popup-open] {
+  border-color: var(--orbit-control-primary);
+  box-shadow: var(--orbit-input-focus-shadow);
+  outline: none;
+}
+.msc-machine-trigger:disabled { color: var(--orbit-control-disabled-text); cursor: not-allowed; }
+.msc-machine-trigger .anticon { flex: none; font-size: 12px; color: var(--text-3); }
+.msc-machine-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* As wide as its field. The machines scroll in their own box, so Connect a machine stays in sight under them. */
+.msc-machine-menu { width: var(--orbit-menu-anchor-width, var(--anchor-width)); }
+.msc-machine-menu .orbit-menu-group-label { display: none; }
+.msc-machine-menu .orbit-menu-group-list {
+  max-height: max(38px, min(304px, calc(var(--available-height) - 70px)));
+  margin: 0;
+  overflow-y: auto;
+}
+.msc-machine-row { display: flex; align-items: center; gap: 12px; }
+.msc-machine-row .msc-meta { flex: none; }
 .msc-actions {
   gap: 8px;
   display: flex;
@@ -536,8 +569,11 @@ a.msc-change:hover {
   border-top: 1px solid var(--border-subtle);
 }
 
-.msc-run-on legend { width: auto; font: inherit; font-weight: 600; }
-.msc-run-on label { display: inline-flex; align-items: center; gap: 4px; }
+.msc-run-on { width: 100%; margin-top: 6px; }
+/* The check has its own column, so a row's status stays put as the row is chosen. */
+.msc-run-on-list .orbit-multi-option.orbit-select-option .orbit-select-option-label { padding-right: 26px; }
+.msc-run-on-list .wm-choice-info { grid-template-columns: minmax(0, 1fr); }
+.msc-run-on-list .wm-choice .wm-status { min-width: 78px; }
 .ghp-private { margin-inline-end: 4px; color: var(--text-2); font-weight: 600; }
 
 .ghp-item[aria-selected=true] { background: var(--brand-tint); color: var(--brand); }

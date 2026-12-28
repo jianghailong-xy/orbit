@@ -110,7 +110,7 @@ const S1 = '0195c0de-0000-7000-8000-0000000000b1';
 function renderPage(qc: QueryClient) {
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/projects?tab=all']}>
         <ProjectsPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -185,6 +185,8 @@ const headerKeys = (projectUuid: string) => {
     ['project', id, 'open-items'],
     ['project', id, 'promotion'],
     ['project-landings', id, 'active'],
+    // The landings that reached main: the Latest landing block and the details' Landings list share one read.
+    ['project-landings', id, 'landed'],
     // Crossings: a thing a person answers, with the owner's decisions.
     ['project', id, 'crossings'],
     // The chain strip under the plan's graph, right after the criteria, reads what blocks the chain.
@@ -914,7 +916,7 @@ describe('ProjectsPage — sections', () => {
   });
 
   it('no longer renders the list as one flat run in the server’s order', () => {
-    expect(source).toContain('projectAttentionSections(visibleMatches, now)');
+    expect(source).toContain('projectAttentionSections(visibleMatches, now, t)');
     expect(source).not.toMatch(/note: 'Newest first'/);
     expect(source).not.toMatch(/projects: all\.filter\(\(p\) => p\.status/);
   });
@@ -1572,7 +1574,7 @@ describe('ProjectDetailPage — expanding a task onto its subtasks', () => {
     // The opened spelling is the same name in the other direction; only the source can show it,
     // since a static render cannot flip the row.
     expect(source).toMatch(
-      /aria-label=\{\s*expanded \? `Hide subtasks for \$\{task\.title\}` : `Show subtasks for \$\{task\.title\}`\s*\}/,
+      /aria-label=\{\s*expanded \? t\('projects\.projectHideSubtasksFor', \{ title: task\.title \}\) : t\('projects\.projectShowSubtasksFor', \{ title: task\.title \}\)\s*\}/,
     );
 
     // ...and closed means NOT FETCHED, not merely not shown: the level component is the only
@@ -2594,8 +2596,8 @@ describe('ProjectDetailPage — a project nobody has started', () => {
   };
 
   it('shows owner open items and hides open and settled coordinator items', () => {
-    const owner = { ...startRow, kind: 'INTEGRATION_CHECK_FAILED', title: 'Owner exception', startRequest: null };
-    const coordinator = { ...owner, itemId: 'coordinator-open', assignee: 'COORDINATOR', title: 'Coordinator open exception' };
+    const owner = { ...startRow, kind: 'LANDING_LEASE_EXPIRED', title: 'Owner exception', startRequest: null };
+    const coordinator = { ...owner, itemId: 'coordinator-open', kind: 'INTEGRATION_CHECK_FAILED', assignee: 'COORDINATOR', title: 'Coordinator open exception' };
     const html = page({ startedAt: '2026-09-29T08:26:00.000Z' }, {
       needsYou: [owner],
       withCoordinator: [coordinator],

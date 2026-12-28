@@ -44,6 +44,7 @@ import {
   type TaskDependencyVisualState,
   fitPadding,
 } from '../lib/taskDependencyGraph';
+import { useLocale } from '../lib/locale';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { TaskStatusPill, taskStatusPillText } from './TaskStatusPill';
 import { Dialog } from './ui/Dialog';
@@ -172,8 +173,9 @@ const EDGE_DASH: Partial<Record<TaskDependencyVisualState, string>> = {
 };
 
 export function DependencyNode({ data }: NodeProps<DependencyFlowNode>) {
+  const { t } = useLocale();
   const state = getTaskDependencyVisualState(data.task);
-  const label = taskStatusPillText(data.task);
+  const label = taskStatusPillText(data.task, t);
   return (
     <div
       className={`tdg-node state-${state}${data.isFocus ? ' is-focus' : ''}`}
@@ -183,18 +185,20 @@ export function DependencyNode({ data }: NodeProps<DependencyFlowNode>) {
       {data.hasIncoming && (
         <Handle type="target" position={data.vertical ? Position.Top : Position.Left} isConnectable={false} />
       )}
-      <Tooltip content={`Open task: ${data.task.title}`}>
+      <Tooltip content={t('projects.depOpenTask', { title: data.task.title })}>
         <button
           type="button"
           className="tdg-node-main nodrag nopan"
           onClick={() => data.onOpenTask(data.task.id)}
           onFocus={() => data.onHighlight(data.task.id)}
           onBlur={() => data.onHighlight(null)}
-          aria-label={`${data.task.title}, ${label}${data.isFocus ? ', current task' : ''}`}
+          aria-label={data.isFocus
+            ? t('projects.depNodeCurrent', { title: data.task.title, status: label })
+            : `${data.task.title}, ${label}`}
         >
           <span className="tdg-node-title-row">
             <span className="tdg-node-title">{data.task.title}</span>
-            {data.isFocus && <span className="tdg-current-tag">Current</span>}
+            {data.isFocus && <span className="tdg-current-tag">{t('projects.depListCurrent')}</span>}
           </span>
           <TaskStatusPill
             status={data.task.status}
@@ -207,9 +211,9 @@ export function DependencyNode({ data }: NodeProps<DependencyFlowNode>) {
       </Tooltip>
       {data.isDirect && !data.isFocus && data.onRemoveDependency && (
         <Popconfirm
-          title="Remove prerequisite?"
-          description="This task will no longer wait for this prerequisite."
-          confirmText="Remove"
+          title={t('projects.depRemoveTitle')}
+          description={t('projects.depRemoveDetail')}
+          confirmText={t('projects.taskRemove')}
           danger
           disabled={data.removing}
           onConfirm={() => data.onRemoveDependency?.(data.task.id)}
@@ -218,7 +222,7 @@ export function DependencyNode({ data }: NodeProps<DependencyFlowNode>) {
               type="button"
               className="tdg-node-remove nodrag nopan"
               disabled={data.removing}
-              aria-label={`Remove ${data.task.title} as a prerequisite`}
+              aria-label={t('projects.depRemoveLabel', { title: data.task.title })}
             />
           }
         />
@@ -233,8 +237,9 @@ export function DependencyNode({ data }: NodeProps<DependencyFlowNode>) {
 /** A component rather than a wrapped element, so the confirmation's trigger props reach the button
  *  through the tooltip. */
 function RemovePrerequisiteButton(props: ComponentPropsWithRef<'button'>) {
+  const { t } = useLocale();
   return (
-    <Tooltip content="Remove direct prerequisite">
+    <Tooltip content={t('projects.depRemoveDirect')}>
       <button {...props}>
         <CloseOutlined />
       </button>
@@ -243,17 +248,19 @@ function RemovePrerequisiteButton(props: ComponentPropsWithRef<'button'>) {
 }
 
 function DependencyAggregateNode({ data }: NodeProps<DependencyAggregateFlowNode>) {
+  const { t } = useLocale();
   const { aggregate } = data;
-  const noun = aggregate.direction === 'prerequisites' ? 'prerequisites' : 'dependents';
+  const count = String(aggregate.remainingCount);
+  const next = String(aggregate.nextBatchCount);
   const isPrerequisiteGroup = aggregate.direction === 'prerequisites';
   const atServerLimit = aggregate.remote && aggregate.loadedRemainingCount === 0 && !aggregate.cursor;
   const actionLabel = data.expanding
-    ? 'Loading…'
+    ? t('common.loading')
     : data.busy
-      ? 'Wait for current batch…'
+      ? t('projects.depAggregateWait')
       : atServerLimit
-        ? 'Graph limit reached'
-        : `Show next ${aggregate.nextBatchCount}`;
+        ? t('projects.depAggregateLimit')
+        : t('projects.depAggregateNext', { count: next });
   return (
     <div className="tdg-aggregate-node">
       {!isPrerequisiteGroup && (
@@ -266,11 +273,13 @@ function DependencyAggregateNode({ data }: NodeProps<DependencyAggregateFlowNode
         disabled={data.busy || atServerLimit}
         aria-label={
           atServerLimit
-            ? `${aggregate.remainingCount} hidden ${noun}; graph limit reached`
-            : `Show next ${aggregate.nextBatchCount} of ${aggregate.remainingCount} hidden ${noun}`
+            ? t(isPrerequisiteGroup ? 'projects.depAggregatePrerequisitesLimit' : 'projects.depAggregateDependentsLimit', { count })
+            : t(isPrerequisiteGroup ? 'projects.depAggregatePrerequisitesNext' : 'projects.depAggregateDependentsNext', { next, count })
         }
       >
-        <span className="tdg-aggregate-count">+{aggregate.remainingCount} {noun}</span>
+        <span className="tdg-aggregate-count">
+          {t(isPrerequisiteGroup ? 'projects.depAggregatePrerequisites' : 'projects.depAggregateDependents', { count })}
+        </span>
         <span className="tdg-aggregate-action">{actionLabel}</span>
       </button>
       {isPrerequisiteGroup && (
@@ -510,6 +519,7 @@ function DependencyFlow({
   onRemoveDependency?: (taskId: string) => void;
   removingTaskId: string | null;
 }) {
+  const { t } = useLocale();
   const normalized = useMemo(() => normalizeTaskDependencyGraph(graph), [graph]);
   const projection = useMemo(
     () => projectTaskDependencyGraph(normalized, expandedByBranch, { collapsedGroups: graph.collapsedGroups }),
@@ -676,7 +686,7 @@ function DependencyFlow({
   if (!normalized.focusNode || normalized.hasCycle) {
     return (
       <div className="tdg-error" role="alert">
-        The dependency graph could not be rendered. Switch to list view and try again.
+        {t('projects.depGraphError')}
       </div>
     );
   }
@@ -711,17 +721,19 @@ function DependencyFlow({
       onFocusCapture={ensureFocusedNodeVisible}
       proOptions={{ hideAttribution: true }}
       ariaLabelConfig={{
-        'controls.ariaLabel': 'Dependency graph controls',
-        'controls.zoomIn.ariaLabel': 'Zoom in dependency graph',
-        'controls.zoomOut.ariaLabel': 'Zoom out dependency graph',
-        'controls.fitView.ariaLabel': 'Fit dependency graph to view',
+        'controls.ariaLabel': t('projects.depGraphControls'),
+        'controls.zoomIn.ariaLabel': t('projects.depGraphZoomIn'),
+        'controls.zoomOut.ariaLabel': t('projects.depGraphZoomOut'),
+        'controls.fitView.ariaLabel': t('projects.depGraphFit'),
       }}
     >
       <Background gap={18} size={1} color="var(--border-subtle)" />
       {projection.collapsed && (
         <Panel position="top-left" className="tdg-visible-count">
-          Showing {projection.visibleNodeCount} tasks ·{' '}
-          {projection.aggregates.reduce((sum, aggregate) => sum + aggregate.remainingCount, 0)} connections collapsed
+          {t('projects.depGraphShowing', {
+            tasks: String(projection.visibleNodeCount),
+            connections: String(projection.aggregates.reduce((sum, aggregate) => sum + aggregate.remainingCount, 0)),
+          })}
         </Panel>
       )}
       <Controls
@@ -733,15 +745,15 @@ function DependencyFlow({
       >
         <ControlButton
           onClick={centerCurrentTask}
-          title="Center current task"
-          aria-label="Center current task"
+          title={t('projects.depGraphCenter')}
+          aria-label={t('projects.depGraphCenter')}
         >
           <AimOutlined />
         </ControlButton>
       </Controls>
       {canPan && viewportPlan?.requiresPanning && !panHintDismissed && (
         <Panel position="bottom-center" className="tdg-pan-hint">
-          Drag empty space to move
+          {t('projects.depGraphPanHint')}
         </Panel>
       )}
       {fullScreen && visibleGraph.nodes.length > 20 && (
@@ -749,7 +761,7 @@ function DependencyFlow({
           pannable
           zoomable
           position="bottom-right"
-          ariaLabel="Dependency graph mini map"
+          ariaLabel={t('projects.depGraphMiniMap')}
           nodeColor={(node) => {
             const task = (node.data as DependencyNodeData).task;
             return task ? EDGE_COLORS[getTaskDependencyVisualState(task)] : 'var(--brand-border)';
@@ -777,6 +789,7 @@ export function TaskDependencyGraph({
   expandingBranchKey?: string | null;
   removingTaskId?: string | null;
 }) {
+  const { t } = useLocale();
   const [fullScreen, setFullScreen] = useState(false);
   // The inline graph already turns vertically when its panel is narrow. Keep that space-efficient
   // reading in the phone modal too instead of forcing the desktop left-to-right layout back on.
@@ -825,14 +838,14 @@ export function TaskDependencyGraph({
       <div
         ref={inlineCanvasRef}
         className={`tdg-canvas${inlineVertical ? ' is-vertical' : ''}`}
-        aria-label={`Dependency graph for ${title}`}
+        aria-label={t('projects.depGraphFor', { title })}
       >
-        <Tooltip content="Open full-screen graph">
+        <Tooltip content={t('projects.depGraphOpenFull')}>
           <button
             type="button"
             className="tdg-maximize"
             onClick={() => setFullScreen(true)}
-            aria-label="Open dependency graph full screen"
+            aria-label={t('projects.depGraphOpenFullLabel')}
           >
             <FullscreenOutlined />
           </button>
@@ -852,14 +865,14 @@ export function TaskDependencyGraph({
             />
           </ReactFlowProvider>
         )}
-        <div className="tdg-direction">Prerequisite → dependent</div>
+        <div className="tdg-direction">{t('projects.depGraphDirection')}</div>
       </div>
       <Dialog
         className="tdg-modal"
         open={fullScreen}
         onClose={() => setFullScreen(false)}
         width={phoneGraph ? '100vw' : 'calc(100vw - 48px)'}
-        title={`Dependency graph · ${title}`}
+        title={t('projects.depGraphTitle', { title })}
       >
         <div className="tdg-full-canvas">
           <ReactFlowProvider>

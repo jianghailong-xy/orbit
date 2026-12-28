@@ -43,6 +43,8 @@ func TestMain(m *testing.M) {
 			}
 			main()
 			os.Exit(0)
+		case "service-extract":
+			os.Exit(serviceCopyMain(os.Args[1], os.Args[2:]))
 		case execHelperArg:
 			os.Exit(execHelperMain(os.Args[2:]))
 		case tarInArg, tarOutArg:
@@ -51,6 +53,8 @@ func TestMain(m *testing.M) {
 			os.Exit(tryMountMain(os.Args[2]))
 		case "__seccomp-probe", "__seccomp-probe-x32", "__seccomp-probe-work", "__seccomp-doors":
 			os.Exit(seccompProbeMain(os.Args[1], os.Args[2:]))
+		case "__service-test":
+			os.Exit(serviceTestHelperMain(os.Args[2:]))
 		}
 	}
 	os.Exit(m.Run())
@@ -130,6 +134,12 @@ func testSupervisor(t *testing.T, configure ...func(*supervisor)) (*supervisor, 
 		}
 	}()
 	t.Cleanup(func() {
+		if s.ingress != nil {
+			s.ingress.close()
+		}
+		if s.service != nil {
+			s.service.close()
+		}
 		ln.Close()
 		for _, c := range s.commands {
 			s.kill(c, killedByCtl)

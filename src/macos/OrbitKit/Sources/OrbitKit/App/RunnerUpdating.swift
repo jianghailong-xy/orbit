@@ -39,22 +39,27 @@ public struct QueuedRunnerUpdate: Codable, Equatable, Sendable {
 }
 
 /// A session queued on a runner that is draining for its self-update — the native port of the
-/// `runner_updating` half of web `runnerSlots.ts` (board 5 of docs/mocks/runner-update-drain, first
-/// phone): the list's and header's word, the queued page's explanation and wait, and the foot-row tag
-/// under the message it holds. Every sentence is the web's, and `RunnerUpdatingCopyParityTests` reads
-/// `runnerSlots.ts` back to keep it so. Later and Update Now… come with the tasks that make them work.
+/// `runner_updating` half of web `runnerSlots.ts` backed by shared `OrbitL10n.Settings.runnerUpdating*`
+/// catalog keys across Web, macOS/iOS, and Android (`RunnerUpdatingCopyParityTests`).
 public enum RunnerUpdating {
+    private static let en = OrbitL10n(.en)
+
     public static let reason = "runner_updating"
     /// The list chip, the header word and the queued page's title. Web `RUNNER_UPDATING_TITLE`.
-    public static let RUNNER_UPDATING_TITLE = "Runner updating"
+    public static func updatingTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdatingTitle) }
+    public static var RUNNER_UPDATING_TITLE: String { updatingTitle(en) }
     /// The foot-row tag under a message the drain holds: `Queued · ` then this. Web `RUNNER_UPDATING_TAG`.
-    public static let RUNNER_UPDATING_TAG = "runner updating"
+    public static func updatingTag(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdatingTag) }
+    public static var RUNNER_UPDATING_TAG: String { updatingTag(en) }
     /// The title for a runner that is stopping rather than updating. Web `RUNNER_STOPPING_TITLE`.
-    public static let RUNNER_STOPPING_TITLE = "Runner stopping"
+    public static func stoppingTitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerStoppingTitle) }
+    public static var RUNNER_STOPPING_TITLE: String { stoppingTitle(en) }
     /// RUNNER_UPDATING_TAG's words for a runner that is stopping. Web `RUNNER_STOPPING_TAG`.
-    public static let RUNNER_STOPPING_TAG = "runner stopping"
+    public static func stoppingTag(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerStoppingTag) }
+    public static var RUNNER_STOPPING_TAG: String { stoppingTag(en) }
     /// The word before the tag, the queued message's own.
-    public static let queuedWord = "Queued"
+    public static func queued(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.runnerUpdatingQueued) }
+    public static var queuedWord: String { queued(en) }
 
     /// A run of the explanation: words, or a turn the reader can open.
     public enum Part: Equatable, Sendable {
@@ -67,78 +72,84 @@ public enum RunnerUpdating {
         s.effectiveRunState == .queued && s.queuedReason == reason
     }
 
-    /// Whether the runner holding this session is stopping rather than updating (board runner-stopping ①):
-    /// it has nothing to postpone or install now, so neither Later nor Update Now is offered. Web
-    /// `isRunnerStopping`.
+    /// Whether the runner holding this session is stopping rather than updating. Web `isRunnerStopping`.
     public static func stopping(_ s: Session) -> Bool {
         s.queuedReason == reason && s.queuedRunnerUpdate?.stopping == true
     }
 
     /// `Runner updating`, or `Runner stopping`. Web `runnerUpdatingTitle`.
-    public static func title(_ s: Session) -> String {
-        stopping(s) ? RUNNER_STOPPING_TITLE : RUNNER_UPDATING_TITLE
+    public static func title(_ s: Session, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        stopping(s) ? stoppingTitle(l10n) : updatingTitle(l10n)
     }
 
     /// The foot-row tag's words: `runner updating`, or `runner stopping`. Web `runnerUpdatingTag`.
-    public static func tag(_ s: Session) -> String {
-        stopping(s) ? RUNNER_STOPPING_TAG : RUNNER_UPDATING_TAG
+    public static func tag(_ s: Session, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        stopping(s) ? stoppingTag(l10n) : updatingTag(l10n)
     }
 
-    private static func turnTitle(_ title: String?) -> String {
+    private static func turnTitle(_ title: String?, l10n: OrbitL10n) -> String {
         let t = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return t.isEmpty ? "Untitled session" : t
+        return t.isEmpty ? l10n.t(OrbitL10n.Settings.runnerAccountInUseUntitled) : t
     }
 
     /// "2 turns finish" — the count is every turn in flight on the runner, the reader's or not.
-    private static func turnsFinish(_ count: Int) -> String {
-        count == 1 ? "1 turn finishes" : "\(count) turns finish"
+    private static func turnsFinish(_ count: Int, l10n: OrbitL10n) -> String {
+        l10n.t(OrbitL10n.Settings.runnerUpdatingTurnsFinish, ["count": .number(count)])
     }
 
     private static func turnCount(_ s: Session) -> Int {
         s.queuedActive ?? s.queuedRunnerUpdate?.turns.count ?? 0
     }
 
-    private static func who(_ machine: String?) -> String {
+    private static func who(_ machine: String?, l10n: OrbitL10n) -> String {
         let m = machine?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return m.isEmpty ? "The runner" : m
+        return m.isEmpty ? l10n.t(OrbitL10n.Settings.runnerUpdatingTheRunner) : m
     }
 
     /// The turns, named, joined as a sentence lists them: "A", "A and B", "A, B and C", with
     /// "N more" for the turns that are not the reader's to name.
-    private static func namedTurns(_ s: Session) -> [Part] {
+    private static func namedTurns(_ s: Session, l10n: OrbitL10n) -> [Part] {
         let named = s.queuedRunnerUpdate?.turns ?? []
         let count = s.queuedActive ?? named.count
-        var items: [Part] = named.map { .turn(id: $0.id, title: turnTitle($0.title)) }
-        if count > named.count { items.append(.text("\(count - named.count) more")) }
+        var items: [Part] = named.map { .turn(id: $0.id, title: turnTitle($0.title, l10n: l10n)) }
+        if count > named.count {
+            items.append(.text(l10n.t(OrbitL10n.Settings.runnerUpdatingMoreTurns, ["count": .text("\(count - named.count)")])))
+        }
         var parts: [Part] = []
         for (i, item) in items.enumerated() {
-            if i > 0 { parts.append(.text(i == items.count - 1 ? " and " : ", ")) }
+            if i > 0 {
+                parts.append(.text(l10n.t(i == items.count - 1 ? OrbitL10n.Settings.poolListLastSeparator : OrbitL10n.Settings.poolListSeparator)))
+            }
             parts.append(item)
         }
         return parts
     }
 
-    /// The queued page's explanation: `studio-mac is updating to 0.1.254. It starts no new work until
-    /// 2 turns finish: A and B. This session starts right after.` A runner that is stopping says so, and
-    /// the session starts once it is back: `HPC is stopping. … This session starts once HPC is back.`
-    /// Web `runnerUpdatingDescription`.
-    public static func description(_ s: Session, machine: String?) -> [Part] {
-        let name = who(machine)
+    /// The queued page's explanation. Web `runnerUpdatingDescription`.
+    public static func description(_ s: Session, machine: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> [Part] {
+        let name = who(machine, l10n: l10n)
         let isStopping = stopping(s)
-        var parts: [Part] = [.text(isStopping ? "\(name) is stopping. "
-                                   : s.queuedRunnerUpdate?.targetVersion.map { "\(name) is updating to \($0). " }
-                                   ?? "\(name) is updating. ")]
+        let lead: String
+        if isStopping {
+            lead = l10n.t(OrbitL10n.Settings.runnerUpdatingStoppingLead, ["who": .text(name)])
+        } else if let version = s.queuedRunnerUpdate?.targetVersion {
+            lead = l10n.t(OrbitL10n.Settings.runnerUpdatingToVersionLead, ["who": .text(name), "version": .text(version)])
+        } else {
+            lead = l10n.t(OrbitL10n.Settings.runnerUpdatingBareLead, ["who": .text(name)])
+        }
+        var parts: [Part] = [.text(lead)]
         let count = turnCount(s)
         if count > 0 {
-            parts.append(.text("It starts no new work until \(turnsFinish(count)): "))
-            parts.append(contentsOf: namedTurns(s))
-            parts.append(.text(". "))
+            parts.append(.text(l10n.t(OrbitL10n.Settings.runnerUpdatingStartsNoNewWork, ["turns": .text(turnsFinish(count, l10n: l10n))])))
+            parts.append(contentsOf: namedTurns(s, l10n: l10n))
+            parts.append(.text(l10n.t(OrbitL10n.Settings.runnerUpdatingTurnsEnd)))
         }
         if isStopping {
             let named = machine?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            parts.append(.text("This session starts once \(named.isEmpty ? "it" : named) is back."))
+            let backWho = named.isEmpty ? l10n.t(OrbitL10n.Settings.runnerUpdatingIt) : named
+            parts.append(.text(l10n.t(OrbitL10n.Settings.runnerUpdatingSessionStartsOnceBack, ["who": .text(backWho)])))
         } else {
-            parts.append(.text("This session starts right after."))
+            parts.append(.text(l10n.t(OrbitL10n.Settings.runnerUpdatingSessionStartsRightAfter)))
         }
         return parts
     }
@@ -153,46 +164,53 @@ public enum RunnerUpdating {
         }.joined()
     }
 
-    /// What the foot-row tag opens: `studio-mac starts no new turns until 2 turns finish, then updates
-    /// to 0.1.254. This message is sent right after.` Web `runnerUpdatingMessageText`.
-    public static func messageText(_ s: Session, machine: String?) -> String {
-        let name = who(machine)
-        if stopping(s) {
-            // Board runner-stopping ②: `HPC starts no new turns until 2 turns finish, then stops.`
-            let count = turnCount(s)
-            let first = count > 0 ? "\(name) starts no new turns until \(turnsFinish(count)), then stops." : "\(name) stops now."
-            return "\(first) This message is sent once it is back."
-        }
-        let update = s.queuedRunnerUpdate?.targetVersion.map { "updates to \($0)" } ?? "updates"
+    /// What the foot-row tag opens. Web `runnerUpdatingMessageText`.
+    public static func messageText(_ s: Session, machine: String?, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let name = who(machine, l10n: l10n)
         let count = turnCount(s)
-        let first = count > 0
-            ? "\(name) starts no new turns until \(turnsFinish(count)), then \(update)."
-            : "\(name) \(update) now."
-        return "\(first) This message is sent right after."
+        if stopping(s) {
+            if count > 0 {
+                return l10n.t(OrbitL10n.Settings.runnerUpdatingMessageStopsAfterTurns, [
+                    "who": .text(name),
+                    "turns": .text(turnsFinish(count, l10n: l10n)),
+                ])
+            }
+            return l10n.t(OrbitL10n.Settings.runnerUpdatingMessageStopsNow, ["who": .text(name)])
+        }
+        let version = s.queuedRunnerUpdate?.targetVersion
+        if count > 0 {
+            if let version {
+                return l10n.t(OrbitL10n.Settings.runnerUpdatingMessageUpdatesToAfterTurns, [
+                    "who": .text(name),
+                    "turns": .text(turnsFinish(count, l10n: l10n)),
+                    "version": .text(version),
+                ])
+            }
+            return l10n.t(OrbitL10n.Settings.runnerUpdatingMessageUpdatesAfterTurns, [
+                "who": .text(name),
+                "turns": .text(turnsFinish(count, l10n: l10n)),
+            ])
+        }
+        if let version {
+            return l10n.t(OrbitL10n.Settings.runnerUpdatingMessageUpdatesToNow, [
+                "who": .text(name),
+                "version": .text(version),
+            ])
+        }
+        return l10n.t(OrbitL10n.Settings.runnerUpdatingMessageUpdatesNow, ["who": .text(name)])
     }
 
-    /// A turn on the queued tail the update holds: still waiting for a turn of its own — not a steer,
-    /// nor one whose delivery settled. Its own queued line says `Queued · runner updating`
-    /// (docs/mocks/queued-card-runner-updating ②⑤; web `queuedTurnWaitsItsTurn`).
+    /// A turn on the queued tail the update holds.
     public static func holdsQueued(_ bubble: UserBubble) -> Bool {
         !bubble.isUntaken && !bubble.steer && !bubble.undelivered && !SteerDelivery.settles(bubble.delivery)
     }
 
-    /// Whether a waiting turn is one the update holds — a card on the queued tail, or the reader's own
-    /// message in the tray, each of which says why on its own line (docs/mocks/queued-card-runner-full ②).
-    /// Then neither the last message nor the queued page does (web `tailHeld`).
+    /// Whether a waiting turn is one the update holds.
     public static func tailHolds(_ queued: [UserBubble]) -> Bool {
         queued.contains(where: holdsQueued)
     }
 
-    /// The message whose foot row carries `Queued · runner updating` where the queued tail holds
-    /// nothing (`tailHolds`): the reader's last one in the transcript (web `queuedFoot`). Nil where the
-    /// transcript has none, and then the queued page says it instead — the two are never drawn together.
-    ///
-    /// `accepted` is the accepted head (`TranscriptState.accepted`): a message the server has but no
-    /// runner has echoed yet, drawn after the transcript. It is the last message on screen, so it is
-    /// the one the full runner or the update holds (web draws it as a placeholder `user` event, which
-    /// `lastUserEventSeq` lands on).
+    /// The message whose foot row carries `Queued · runner updating` where the queued tail holds nothing.
     public static func footBubbleID(_ items: [TranscriptItem], accepted: [UserBubble] = []) -> String? {
         if let last = accepted.last { return last.id }
         for item in items.reversed() {
@@ -203,13 +221,20 @@ public enum RunnerUpdating {
 
     /// `Waiting 38 min`, from the gate's clock; nil when the server sent none it can be read from.
     /// Web `runnerUpdatingWaited`.
-    public static func waited(_ s: Session, now: Date) -> String? {
+    public static func waited(_ s: Session, now: Date, l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard let since = s.queuedRunnerUpdate?.since, let at = RelativeTime.parse(since), at <= now
         else { return nil }
         let minutes = Int(now.timeIntervalSince(at) / 60)
-        if minutes < 1 { return "Waiting less than a minute" }
-        if minutes < 60 { return "Waiting \(minutes) min" }
+        if minutes < 1 { return l10n.t(OrbitL10n.Settings.runnerUpdatingWaitingLessThanMinute) }
+        if minutes < 60 { return l10n.t(OrbitL10n.Settings.runnerUpdatingWaitingMinutes, ["minutes": .text("\(minutes)")]) }
+        let hours = minutes / 60
         let rest = minutes % 60
-        return "Waiting \(minutes / 60) h" + (rest > 0 ? " \(rest) min" : "")
+        if rest > 0 {
+            return l10n.t(OrbitL10n.Settings.runnerUpdatingWaitingHoursMinutes, [
+                "hours": .text("\(hours)"),
+                "minutes": .text("\(rest)"),
+            ])
+        }
+        return l10n.t(OrbitL10n.Settings.runnerUpdatingWaitingHours, ["hours": .text("\(hours)")])
     }
 }

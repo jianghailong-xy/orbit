@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -438,11 +439,27 @@ func (g *gitConfig) current() ([][]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	resolvedRoot := g.root
+	if r, err := filepath.EvalSymlinks(g.root); err == nil {
+		resolvedRoot = r
+	}
+	inside := func(abs string) ([]string, bool) {
+		if rel, ok := insideRoot(g.root, abs); ok {
+			return rel, true
+		}
+		if resolvedRoot != g.root {
+			return insideRoot(resolvedRoot, abs)
+		}
+		return nil, false
+	}
 	var computed [][]string
 	add := func(abs string) {
 		watch(abs)
-		if rel, ok := g.inside(abs); ok {
+		var first []string
+		var hasFirst bool
+		if rel, ok := inside(abs); ok {
 			computed = append(computed, rel)
+			first, hasFirst = rel, true
 		}
 		// A configured pathname may traverse a symlink. Protect both the
 		// named location and its target, even when a suffix is still absent.
@@ -450,7 +467,7 @@ func (g *gitConfig) current() ([][]string, error) {
 			if resolved, err := filepath.EvalSymlinks(prefix); err == nil {
 				if resolved != prefix {
 					suffix, _ := filepath.Rel(prefix, abs)
-					if rel, ok := g.inside(filepath.Join(resolved, suffix)); ok {
+					if rel, ok := inside(filepath.Join(resolved, suffix)); ok && (!hasFirst || !slices.Equal(rel, first)) {
 						computed = append(computed, rel)
 					}
 				}
@@ -510,9 +527,9 @@ func (g *gitConfig) abs(p, base string) string {
 	return filepath.Join(base, p)
 }
 
-// inside returns a cleaned absolute path's canonical components below the worktree's root.
-func (g *gitConfig) inside(abs string) ([]string, bool) {
-	rel, err := filepath.Rel(g.root, abs)
+// insideRoot returns a cleaned absolute path's canonical components below root.
+func insideRoot(root, abs string) ([]string, bool) {
+	rel, err := filepath.Rel(root, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, false
 	}

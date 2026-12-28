@@ -2,13 +2,19 @@ import {
   AgentProvider,
   antigravityModelBuckets,
   codexAccountSnapshot,
+  t as englishT,
+  type createTranslator,
   type PlanUsage,
   type PlanUsageExtraUsage,
   type PlanUsageRateLimit,
   type PlanUsageSnapshot,
   type PlanUsageWindow,
+  type UiLanguage,
 } from '@orbit/shared';
+import { currentLanguage } from './localeState';
 import type { ConfiguredProvider } from './workspaceDefaults';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 export interface PlanUsageDisplayRow {
   key: string;
@@ -397,12 +403,12 @@ export function claudeModelLimitRows(usage: PlanUsageSnapshot, now: number = Dat
   });
 }
 
-function formatMinor(minor: number, extra: PlanUsageExtraUsage): string {
+function formatMinor(minor: number, extra: PlanUsageExtraUsage, language: UiLanguage = currentLanguage()): string {
   const exponent = extra.exponent ?? 0;
   const amount = minor / 10 ** exponent;
   if (!extra.currency) return amount.toFixed(exponent);
   try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: extra.currency }).format(amount);
+    return new Intl.NumberFormat(language, { style: 'currency', currency: extra.currency }).format(amount);
   } catch {
     return `${amount.toFixed(exponent)} ${extra.currency}`;
   }
@@ -497,4 +503,14 @@ export function bindingPlanUsageRow(rows: PlanUsageDisplayRow[]): PlanUsageDispl
     (tightest, row) => (!tightest || row.window.utilization > tightest.window.utilization ? row : tightest),
     undefined,
   );
+}
+
+/** A Codex bucket's heading ("codex_other limit"), or another engine's own name for it. */
+export const planUsageGroupName = (label: string, t: TranslateFn): string =>
+  label.endsWith(' limit') ? t('sessions.composerWindowNamed', { name: label.slice(0, -' limit'.length) }) : label;
+
+/** What a row's window reads beside its bar: its share, or what is left of Cursor's included allowance. */
+export function planUsageRowReading(row: PlanUsageDisplayRow, t: TranslateFn = englishT): string {
+  if (row.headline) return t('sessions.pickerCursorCentsLeft', { amount: row.headline.replace(/ left$/, '') });
+  return row.remaining ? t('sessions.planUsageRemaining', { percent: String(row.percent) }) : `${row.percent}%`;
 }

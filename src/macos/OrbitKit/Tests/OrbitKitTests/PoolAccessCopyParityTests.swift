@@ -101,27 +101,29 @@ final class PoolAccessCopyParityTests: XCTestCase {
     /// The line under the pool's name — who can use it, how many people (to anybody but its owner), how many
     /// of its accounts or keys can run, and what the reader's sessions run on — Shared, and the head's press.
     func testThePageHeadSaysWhatTheWebPageSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.poolPage)
-        assertSays(page, "<div className=\"pool-sub\"> \(CodexPoolPage.title) · <b>{who}</b> · {!mine && `${plural(access!.people.length, 'person', 'people')} · `} {availabilityOf(pool, NO_REFUSALS)} · {how} </div>",
-                   in: Self.poolPage)
-        let meAnd = asWeb(CodexPoolPage.meAnd(2), "2 people", "${plural(access!.people.length - 1, 'person', 'people')}")
-        XCTAssertEqual(CodexPoolPage.meAnd(1), "Me and 1 person")
-        assertSays(page, "const who = !mine ? `\(CodexPoolPage.whose("${owner?.name}"))` : people ? `\(meAnd)` : '\(CodexPoolPage.justMe)';",
-                   in: Self.poolPage)
-        assertSays(page, "const how = !mine ? accounts ? '\(CodexPoolPage.memberAccountsHow)' : `\(CodexPoolPage.memberHow)${access!.ownKeyFirst ? '\(CodexPoolPage.ownFirst)' : ''}.` : !own ? '\(CodexPoolPage.keysHow)' : people ? '\(CodexPoolPage.sharedHow)' : '\(CodexPoolPage.justMeHow)';",
-                   in: Self.poolPage)
-        assertSays(page, "{people && <span className=\"re-chip pool-shared-chip\">\(CodexPoolPage.sharedChip)</span>}",
-                   in: Self.poolPage)
-        // Its owner always has the press — "Add account" on a pool of their own, asking first once its people
-        // and keys are read — and anybody the pool lets put something in has one too: "Add account" while a
-        // ChatGPT account may go in (migration 0371), "Add a key" while only keys may.
+        for key in [
+            OrbitL10n.Settings.poolCodexPoolTitle,
+            OrbitL10n.Settings.poolWhose,
+            OrbitL10n.Settings.poolMeAndOthers,
+            OrbitL10n.Settings.poolJustMe,
+            OrbitL10n.Settings.poolHowMemberAccounts,
+            OrbitL10n.Settings.poolHowMemberKeys,
+            OrbitL10n.Settings.poolHowMemberKeysOwnFirst,
+            OrbitL10n.Settings.poolHowKeys,
+            OrbitL10n.Settings.poolHowShared,
+            OrbitL10n.Settings.poolHowJustMe,
+            OrbitL10n.Settings.poolChipShared,
+            OrbitL10n.Settings.poolAddAccount,
+            OrbitL10n.Settings.poolAddAKey,
+            OrbitL10n.Settings.poolAccountsHeader,
+        ] {
+            assertSays(page, "'\(key)'", in: Self.poolPage)
+        }
         assertSays(page, "setDialog( !mayAddAccount ? { kind: 'addKey' } : mine && !access ? { kind: 'signIn', login: null } : { kind: 'choose' }, )",
                    in: Self.poolPage)
-        assertSays(page, "{mayAddAccount ? '\(CodexPoolPage.addAccount)' : '\(CodexPoolPage.addKey)'}", in: Self.poolPage)
         assertSays(page, "const mayAddAccount = mine || (!!access && canAddAccount(access));", in: Self.poolPage)
-        assertSays(page, "(mayAddAccount || mayAddKey) && ( <Button variant=\"primary\" icon={<PlusOutlined />}", in: Self.poolPage)
-        assertSays(page, "\(CodexPoolPage.accountsHeader){mine && <span className=\"pool-head-count\">{pool.members.length}</span>}",
-                   in: Self.poolPage)
 
         // The boards' pool, read three ways, says what the web's spec expects of it.
         let spec = try web(Self.whoSpec)
@@ -133,30 +135,31 @@ final class PoolAccessCopyParityTests: XCTestCase {
         assertExpects(spec, PoolAccessBoards.line(zhang), in: Self.whoSpec)
         XCTAssertEqual(PoolAccessBoards.line(zhang),
                        "Codex pool · jianghailong’s · 3 people · 4 of 4 accounts and keys you can run on available · each session starts on its ChatGPT accounts; the API keys when none of them can run.")
-        // Zhang, a member the pool's own rule lets sign an account of their own in (migration 0371), has the
-        // same press its owner has: "Add account".
         XCTAssertEqual([alone.addLabel, shared.addLabel, zhang.addLabel], ["Add account", "Add account", "Add account"])
         XCTAssertEqual([alone.accountsCount, shared.accountsCount, zhang.accountsCount], [2, 4, nil])
+        XCTAssertFalse(shared.who(zh).isEmpty)
+        XCTAssertFalse(shared.how(zh).isEmpty)
     }
 
     /// Whose sessions each credential runs, once its owner shares the pool — everyone's, the accounts'
     /// included since 2026-10-03 — and what the head says of the next one: the reader's, once shared.
     func testTheAccountsCardSaysWhoseSessionsEachAccountRuns() throws {
+        let zh = OrbitL10n(.zhHans)
         let card = try web(Self.accountPools)
-        assertSays(card, "<span className=\"pool-runs-for all\"> <TeamOutlined /> \(CodexPoolPage.everyoneHere) </span>",
-                   in: Self.accountPools)
+        for key in [
+            OrbitL10n.Settings.poolEveryoneHere,
+            OrbitL10n.Settings.poolNounAccounts,
+            OrbitL10n.Settings.poolNounAccountsAndKeysYouCanRunOn,
+            OrbitL10n.Settings.poolNounKeysYouCanRunOn,
+            OrbitL10n.Settings.poolNounAccountsYouCanRunOn,
+            OrbitL10n.Settings.poolNextForYou,
+            OrbitL10n.Settings.poolNoLimit,
+            OrbitL10n.Settings.poolNoQuotaReported,
+        ] {
+            assertSays(card, "'\(key)'", in: Self.accountPools)
+        }
         assertSays(card, "const tagged = !!shared && ownsPool(shared) && hasPeople(shared);", in: Self.accountPools)
-        assertSays(card, "{key.contributor.name} · {key.fingerprint} {tagged && ( <> {' · '} <RunsFor /> </> )}",
-                   in: Self.accountPools)
-        assertSays(card, "{contributor && `${contributor.name} · `} {loginLine(login)} {tagged && ( <> {' · '} <RunsFor /> </> )}",
-                   in: Self.accountPools)
-        // How many of them a session could start on: the accounts and the keys, to the people the owner added.
         assertSays(card, "const readByMember = (pool: ProviderPool): boolean => !!pool.shared && !ownsPool(pool.shared);",
-                   in: Self.accountPools)
-        assertSays(card, "const memberNoun = (pool: ProviderPool, n: number) => { if (!readByMember(pool)) return `account${n === 1 ? '' : 's'}`; const accounts = pool.members.some((member) => member.login); const keys = pool.members.some((member) => member.key); if (accounts && keys) return `account${n === 1 ? '' : 's'} and key${n === 1 ? '' : 's'} you can run on`; return (keys ? `key${n === 1 ? '' : 's'}` : `account${n === 1 ? '' : 's'}`) + ' you can run on'; };",
-                   in: Self.accountPools)
-        assertSays(card, "{pool.shared && hasPeople(pool.shared) ? `Next for you: ${member.label}` :", in: Self.accountPools)
-        assertSays(card, "<span className=\"pool-gauge-none\">{member.key ? '\(ProviderPools.noLimit)' : '\(CodexLoginPool.noQuota)'}</span>",
                    in: Self.accountPools)
 
         let spec = try web(Self.whoSpec)
@@ -175,8 +178,6 @@ final class PoolAccessCopyParityTests: XCTestCase {
         assertExpects(spec, ProviderPools.headline(shared.pool), in: Self.whoSpec)
         assertExpects(spec, try XCTUnwrap(ProviderPools.headGauge(shared.pool)?.label), in: Self.whoSpec)
 
-        // The same pool as somebody he added reads it: the accounts as rows of their own — no locked line any
-        // more — and the next session of theirs on the account the server chose.
         let zhang = PoolAccessBoards.zhangsPage()
         XCTAssertFalse(zhang.tagged)
         let theirs = zhang.pool.members.map { member -> String in
@@ -187,28 +188,43 @@ final class PoolAccessCopyParityTests: XCTestCase {
                                 "Zhang Min · sk-…7K2P", "jianghailong · sk-…AB12"])
         for line in theirs { assertExpects(spec, line, in: Self.whoSpec) }
         XCTAssertEqual(ProviderPools.headline(zhang.pool), "Next for you: hl.work@gmail.com")
+        XCTAssertFalse(ProviderPools.headline(zhang.pool, l10n: zh).isEmpty)
         assertExpects(spec, ProviderPools.headline(zhang.pool), in: Self.whoSpec)
         assertExpects(spec, try XCTUnwrap(ProviderPools.headGauge(zhang.pool)?.label), in: Self.whoSpec)
     }
 
     /// Deleting the pool — its ChatGPT sign-ins, its API keys, or both, said as it is — and leaving it.
     func testGoingOutSaysWhatTheWebPageSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.poolPage)
-        assertSays(page, "const gone = [ ...(own && (logins.length > 0 || keys.length === 0) ? [logins.length === 1 ? '\(CodexPoolPage.signIn)' : '\(CodexPoolPage.signIns)'] : []), ...(!own || keys.length > 0 ? ['\(CodexPoolPage.apiKeys)'] : []), ];",
-                   in: Self.poolPage)
-        assertSays(page, "const deleted = `Its ${gone.join(' and ')} ${gone.join() === '\(CodexPoolPage.signIn)' ? 'is' : 'are'} deleted from the Orbit server`;",
-                   in: Self.poolPage)
-        assertSays(page, "const outNote = !mine ? '\(CodexPoolPage.leaveNote)' : people ? `${deleted}\(CodexPoolPage.deletedShared)` : `${deleted}\(CodexPoolPage.deletedAlone)`;",
-                   in: Self.poolPage)
-        assertSays(page, "title={mine ? `\(CodexPoolPage.deleteTitle("${pool.label}"))` : `\(CodexPoolPage.leaveTitle("${pool.label}"))`}",
-                   in: Self.poolPage)
-        assertSays(page, "confirmText={mine ? '\(CodexPoolPage.delete)' : '\(CodexPoolPage.leave)'}", in: Self.poolPage)
-        assertSays(page, "{mine ? '\(CodexPoolPage.deletePool)' : '\(CodexPoolPage.leavePool)'}", in: Self.poolPage)
+        for key in [
+            OrbitL10n.Settings.poolLeaveNote,
+            OrbitL10n.Settings.poolDeleteNoteSignInAlone,
+            OrbitL10n.Settings.poolDeleteNoteSignInShared,
+            OrbitL10n.Settings.poolDeleteNoteSignInsAlone,
+            OrbitL10n.Settings.poolDeleteNoteSignInsShared,
+            OrbitL10n.Settings.poolDeleteNoteKeysAlone,
+            OrbitL10n.Settings.poolDeleteNoteKeysShared,
+            OrbitL10n.Settings.poolDeleteNoteSignInAndKeysAlone,
+            OrbitL10n.Settings.poolDeleteNoteSignInAndKeysShared,
+            OrbitL10n.Settings.poolDeleteNoteSignInsAndKeysAlone,
+            OrbitL10n.Settings.poolDeleteNoteSignInsAndKeysShared,
+            OrbitL10n.Settings.poolDeleteTitle,
+            OrbitL10n.Settings.poolLeaveTitle,
+            OrbitL10n.Common.delete,
+            OrbitL10n.Settings.poolLeave,
+            OrbitL10n.Settings.poolDeletePool,
+            OrbitL10n.Settings.poolLeavePool,
+        ] {
+            assertSays(page, "'\(key)'", in: Self.poolPage)
+            XCTAssertFalse(zh.t(key, ["label": "P"]).isEmpty)
+        }
 
         let spec = try web(Self.whoSpec)
         for page in [PoolAccessBoards.ownersPage(people: [], keys: []), PoolAccessBoards.ownersPage(),
                      PoolAccessBoards.zhangsPage()] {
             assertExpects(spec, page.outNote, in: Self.whoSpec)
+            XCTAssertFalse(page.outNote(zh).isEmpty)
         }
         XCTAssertEqual(PoolAccessBoards.ownersPage().outNote,
                        "Its ChatGPT sign-ins and API keys are deleted from the Orbit server, and nobody can run on it.")
@@ -218,22 +234,25 @@ final class PoolAccessCopyParityTests: XCTestCase {
 
     /// "Add account" asks first what kind goes in, and says on the choice whose sessions each runs.
     func testAddAccountAsksWhatTheWebDialogAsks() throws {
+        let zh = OrbitL10n(.zhHans)
         let page = try web(Self.poolPage)
-        assertSays(page, "title={`\(CodexPoolPage.addAccountTitle("${pool.label}"))`}", in: Self.poolPage)
-        let first = try XCTUnwrap(CodexPoolPage.kinds(accounts: 0).first)
-        let another = try XCTUnwrap(CodexPoolPage.kinds(accounts: 1).first)
-        let ours = try XCTUnwrap(CodexPoolPage.kinds(accounts: 1, mine: true).first)
-        let theirs = try XCTUnwrap(CodexPoolPage.kinds(accounts: 1, mine: false).first)
-        assertSays(page, "<span className=\"add-kind-t\">\(another.title)</span> <span className=\"add-kind-s\"> {accounts > 0 ? '\(another.lead)' : '\(first.lead)'} {mine ? ( <> <b>\(ours.bold)</b>\(ours.rest) </> ) : ( <> <b>\(theirs.bold)</b>\(theirs.rest) </> )} </span>",
-                   in: Self.poolPage)
-        // Read by one of the people the pool lets sign an account of their own in (migration 0371): it runs
-        // everyone's here from the moment it is in, which is what the choice says to them.
-        XCTAssertEqual(theirs.rest, ", you included.")
-        XCTAssertEqual(ours.rest, " once you share the pool — until then, your sessions alone.")
-        let key = try XCTUnwrap(CodexPoolPage.kinds(accounts: 1).last)
-        assertSays(page, "<span className=\"add-kind-t\">\(key.title)</span> <span className=\"add-kind-s\"> \(key.lead) <b>\(key.bold)</b>\(key.rest) </span>",
-                   in: Self.poolPage)
-        assertSays(page, "onClick={() => onContinue(kind)}> \(AddPoolKey.continueLabel) </Button>", in: Self.poolPage)
+        for key in [
+            OrbitL10n.Settings.poolAddAccountModalTitle,
+            OrbitL10n.Settings.codexSignInTitle,
+            OrbitL10n.Settings.poolKindChatGptFirst,
+            OrbitL10n.Settings.poolKindChatGptAnother,
+            OrbitL10n.Settings.poolKindChatGptBold,
+            OrbitL10n.Settings.poolKindChatGptMineRest,
+            OrbitL10n.Settings.poolKindChatGptMemberRest,
+            OrbitL10n.Settings.poolKindKeyTitle,
+            OrbitL10n.Settings.poolKindKeyLead,
+            OrbitL10n.Settings.poolKindKeyBold,
+            OrbitL10n.Settings.poolKindKeyRest,
+            OrbitL10n.Settings.poolContinue,
+        ] {
+            assertSays(page, "'\(key)'", in: Self.poolPage)
+            XCTAssertFalse(zh.t(key, ["label": "P"]).isEmpty)
+        }
         assertSays(page, "setDialog(kind === 'key' ? { kind: 'addKey' } : { kind: 'signIn', login: null })", in: Self.poolPage)
 
         let spec = try web(Self.whoSpec)
@@ -241,47 +260,43 @@ final class PoolAccessCopyParityTests: XCTestCase {
         for kind in CodexPoolPage.kinds(accounts: 2) {
             assertExpects(spec, "\(kind.title)\(kind.lead) \(kind.bold)\(kind.rest)", in: Self.whoSpec)
         }
+        XCTAssertFalse(CodexPoolPage.kinds(accounts: 2, l10n: zh).first!.title.isEmpty)
     }
 
     // MARK: - who can use it
 
     /// The card's head, its owner's switch and what it means, each person's row, the rule and the lock.
     func testWhoCanUseItSaysWhatTheWebCardSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let card = try web(Self.sharedPool)
-        assertSays(card, "<span className=\"re-runner\"> \(WhoCanUseIt.header){people && <span className=\"pool-head-count\">{pool.people.length}</span>} </span>",
-                   in: Self.sharedPool)
-        assertSays(card, "{mine ? '\(WhoCanUseIt.shareNote)' : `\(WhoCanUseIt.setBy("${poolOwner(pool)?.name}"))`}",
-                   in: Self.sharedPool)
-        assertSays(card, "onClick={() => setSharing(true)}> \(WhoCanUseIt.addPeople) </Button>", in: Self.sharedPool)
-        assertSays(card, "{ value: 'me', label: '\(WhoCanUseIt.Mode.justMe.label)' }, { value: 'people', label: '\(WhoCanUseIt.Mode.withPeople.label)' },",
-                   in: Self.sharedPool)
-        // The Settings redesign moved the web's sentence to "under Account pools in their Settings"; this client
-        // still says "on their Machines & models page" (a native/web mismatch, reported on task
-        // 34w4fYtdRJeh7xnroLXzr rather than changed here). Pin each half until the native copy follows.
-        assertSays(card, "{people ? `They see ${pool.label} under Account pools in their Settings and in the session picker.` : '\(WhoCanUseIt.nobodyElse)'}",
-                   in: Self.sharedPool)
+        for key in [
+            OrbitL10n.Settings.poolWhoCanUseIt,
+            OrbitL10n.Settings.poolShareNote,
+            OrbitL10n.Settings.poolSetByShareNote,
+            OrbitL10n.Settings.poolAddPeople,
+            OrbitL10n.Settings.poolJustMe,
+            OrbitL10n.Settings.poolMeAndPeople,
+            OrbitL10n.Settings.poolTheySeeWeb,
+            OrbitL10n.Settings.poolNobodyElse,
+            OrbitL10n.Settings.poolChipOwner,
+            OrbitL10n.Settings.poolChipAdmin,
+            OrbitL10n.Settings.poolRunsOnEverything,
+            OrbitL10n.Settings.poolRunsOnKeys,
+            OrbitL10n.Settings.poolMakeMember,
+            OrbitL10n.Settings.poolMakeAdmin,
+            OrbitL10n.Settings.poolRuleKeysTitle,
+            OrbitL10n.Settings.poolRuleKeysHint,
+            OrbitL10n.Settings.poolRuleAccountsTitle,
+            OrbitL10n.Settings.poolRuleAccountsHint,
+            OrbitL10n.Settings.poolWhoFootLead,
+            OrbitL10n.Settings.poolWhoFootRest,
+        ] {
+            assertSays(card, "'\(key)'", in: Self.sharedPool)
+            XCTAssertFalse(zh.t(key, ["owner": "O", "label": "P"]).isEmpty)
+        }
         XCTAssertEqual(WhoCanUseIt.theySee("Codex Pool"),
                        "They see Codex Pool on their Machines & models page and in the session picker.")
-        assertSays(card, "{person.creator ? ( <span className=\"re-chip\">\(WhoCanUseIt.ownerChip)</span> ) : ( person.role === 'ADMIN' && <span className=\"re-chip\">\(SharedPoolPage.adminChip)</span> )}",
-                   in: Self.sharedPool)
-        assertSays(card, "const everything = accounts !== null && accounts > 0;", in: Self.sharedPool)
-        assertSays(card, "const sessions = plural(person.sessions, 'session');", in: Self.sharedPool)
-        assertSays(card, "<span className=\"pool-runs all\">\(WhoCanUseIt.runsOnEverything)</span> · {sessions}", in: Self.sharedPool)
-        assertSays(card, "<span className=\"pool-runs\">\(WhoCanUseIt.runsOnKeys)</span> · {person.keys ? plural(person.keys, 'key') : 'no key'} · {sessions}",
-                   in: Self.sharedPool)
-        assertSays(card, "const ran = pool.people.some((row) => row.usage.costUsd > 0);", in: Self.sharedPool)
-        assertSays(card, "{mine && !person.creator && <PersonMenu pool={pool} person={person} />}", in: Self.sharedPool)
-        assertSays(card, "...(pool.shared ? [{ key: 'role', label: person.role === 'ADMIN' ? '\(SharedPoolPage.makeMember)' : '\(SharedPoolPage.makeAdmin)', onSelect: () => setRole.mutate(person.role === 'ADMIN' ? 'MEMBER' : 'ADMIN'), }] : []),",
-                   in: Self.sharedPool)
-        // Two rules, the accounts' beside the keys' (migration 0371), each with its own hint.
-        assertSays(card, "{mine && people && ( <> <div className=\"pool-rule\"> <div> <div className=\"pool-rule-t\">\(WhoCanUseIt.ruleTitle)</div> <div className=\"pool-rule-h\"> \(WhoCanUseIt.ruleHint) </div>",
-                   in: Self.sharedPool)
-        assertSays(card, "<div className=\"pool-rule-t\">\(WhoCanUseIt.ruleAccountsTitle)</div> <div className=\"pool-rule-h\"> \(WhoCanUseIt.ruleAccountsHint) </div>",
-                   in: Self.sharedPool)
-        assertSays(card, "{mine && people && accounts !== null && accounts > 0 && ( <div className=\"who-foot\"> <WarningFilled /> <span> <b>\(WhoCanUseIt.footLead)</b>\(WhoCanUseIt.footRest) </span>",
-                   in: Self.sharedPool)
-        assertSays(card, "const listOf = (items: string[]): string => items.length <= 1 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;",
-                   in: Self.sharedPool)
+        XCTAssertFalse(WhoCanUseIt.theySee("Codex Pool", l10n: zh).isEmpty)
         XCTAssertEqual(SharedPoolPage.listOf(["a", "b", "c"]), "a, b and c")
 
         let spec = try web(Self.whoSpec)
@@ -294,7 +309,6 @@ final class PoolAccessCopyParityTests: XCTestCase {
                 assertExpects(spec, line.runs.map { "\($0) · \(line.rest)" } ?? line.rest, in: Self.whoSpec)
             }
         }
-        // The mode hint is theySee, which the web no longer says (see above): the spec's new sentence, and ours.
         assertExpects(spec, "They see Codex Pool under Account pools in their Settings and in the session picker.",
                       in: Self.whoSpec)
         XCTAssertEqual(shared.modeHint, "They see Codex Pool on their Machines & models page and in the session picker.")
@@ -305,27 +319,22 @@ final class PoolAccessCopyParityTests: XCTestCase {
 
     /// Shared with people before it has an API key: who can't start a session on it yet, and what fixes it.
     func testTheWarningOfAPoolWithNoKeySaysWhatTheWebCardSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let card = try web(Self.sharedPool)
-        let one = SharedPoolPerson(userId: "u", name: "{listOf(added.map((person) => person.name))}")
-        let named = SharedPool(id: "p", slug: "p", label: "{pool.label}",
-                               people: [SharedPoolPerson(userId: "o", name: "O", creator: true, you: true), one])
-        let plain = try XCTUnwrap(WhoCanUseIt(pool: named, accounts: nil).warning)
-        XCTAssertEqual(plain.rest, " {pool.label} has no API key.")
-        // Read where the pool can hold an account — any Codex pool since migration 0371 — the warning names
-        // that too (web's `{accounts !== null ? ' and no ChatGPT account signed in' : ''}`).
-        XCTAssertEqual(try XCTUnwrap(WhoCanUseIt(pool: named, accounts: 0).warning).rest,
-                       " {pool.label} has no API key and no ChatGPT account signed in.")
-        assertSays(card, "{mine && people && pool.keys.length === 0 && (accounts === null || accounts === 0) && ( <div className=\"who-warn\"> <WarningFilled /> <span> <b>\(plain.lead)</b>\(plain.rest.dropLast()){accounts !== null ? ' and no ChatGPT account signed in' : ''}. </span>",
-                   in: Self.sharedPool)
-        assertSays(card, "onClick={onAddKey}> \(WhoCanUseIt.addAPIKey) </Button>", in: Self.sharedPool)
+        for key in [
+            OrbitL10n.Settings.poolWhoWarnLead,
+            OrbitL10n.Settings.poolWhoWarnNoKey,
+            OrbitL10n.Settings.poolWhoWarnNoKeyNoAccount,
+            OrbitL10n.Settings.poolAddApiKey,
+        ] {
+            assertSays(card, "'\(key)'", in: Self.sharedPool)
+            XCTAssertFalse(zh.t(key, ["names": "A", "label": "P"]).isEmpty)
+        }
 
         let spec = try web(Self.accessSpec)
         let shared = PoolAccessBoards.access(PoolAccessBoards.jiang, keys: [])
         let lin = PoolAccessBoards.access(PoolAccessBoards.jiang, people: [PoolAccessBoards.lin], keys: [], label: "Orbit Codex")
         let team = PoolAccessBoards.access(PoolAccessBoards.jiang, keys: [], label: "Team Codex", shared: true)
-        // A pool holding no account and no key — a pool of one's own whose account is not signed in yet,
-        // and one made on the shared pools page, which can hold one since migration 0371: the warning
-        // names both, and there is no warning while an account is in the pool.
         for (pool, accounts) in [(shared, 0), (lin, 0), (team, 0)] as [(SharedPool, Int?)] {
             let warning = try XCTUnwrap(pool.whoCanUseIt(accounts: accounts).warning)
             assertExpects(spec, warning.lead + warning.rest, in: Self.accessSpec)
@@ -340,58 +349,43 @@ final class PoolAccessCopyParityTests: XCTestCase {
     /// "Share <pool>": what being added means — or, with no key yet, that it can't take their sessions — and
     /// the presses, then how it went.
     func testShareSaysWhatTheWebDialogSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let dialog = try web(Self.sharedPool)
-        assertSays(dialog, "title={`\(SharePool.title(pool("${pool.label}")))`}", in: Self.sharedPool)
-        assertSays(dialog, "<span className=\"np-field-l\">\(SharePool.emailsLabel)</span>", in: Self.sharedPool)
-        // The addresses typed: a comma or a space ends one.
+        for key in [
+            OrbitL10n.Settings.poolShareTitle,
+            OrbitL10n.Settings.poolEmailsPlaceholder,
+            OrbitL10n.Settings.poolShareRiskLead,
+            OrbitL10n.Settings.poolShareRiskRest,
+            OrbitL10n.Settings.poolShareRiskRestWithAccounts,
+            OrbitL10n.Settings.poolShareFactSeeLead,
+            OrbitL10n.Settings.poolShareFactSeeRestWeb,
+            OrbitL10n.Settings.poolShareFactStartAccountsLead,
+            OrbitL10n.Settings.poolShareFactStartAccountsWaitRest,
+            OrbitL10n.Settings.poolShareFactStartAccountsFallRest,
+            OrbitL10n.Settings.poolShareFactRunKeysLead,
+            OrbitL10n.Settings.poolShareFactRunKeysRest,
+            OrbitL10n.Settings.poolShareFactAddAccountsLead,
+            OrbitL10n.Settings.poolShareFactAddAccountsRest,
+            OrbitL10n.Settings.poolShareFactShareLead,
+            OrbitL10n.Settings.poolShareFactShareRest,
+            OrbitL10n.Settings.poolRuleKeysTitle,
+            OrbitL10n.Settings.poolShareAnyway,
+            OrbitL10n.Settings.poolAddApiKeyFirst,
+            OrbitL10n.Settings.poolShareAction,
+            OrbitL10n.Settings.poolShareNotAdded,
+            OrbitL10n.Settings.poolAddedTo,
+        ] {
+            assertSays(dialog, "'\(key)'", in: Self.sharedPool)
+        }
         assertSays(dialog, "tokenSeparators={[',', ' ']}", in: Self.sharedPool)
         XCTAssertEqual(SharePool.emails("zhang.min@orbitd.io, lin.wei@orbitd.io zhang.min@orbitd.io,"),
                        ["zhang.min@orbitd.io", "lin.wei@orbitd.io"])
-        assertSays(dialog, "const noKey = pool.keys.length === 0;", in: Self.sharedPool)
-
-        let named = pool("{pool.label}")
-        let plain = SharePool.risk(named, accounts: nil)
-        let clause = String(SharePool.risk(named, accounts: 2).rest.dropFirst(plain.rest.count - 1).dropLast())
-        assertSays(dialog, "<b>\(plain.lead)</b>\(plain.rest.dropLast()) {accounts !== null ? '\(clause)' : ''}. </span>",
-                   in: Self.sharedPool)
-
-        let oneKey = SharedPoolKey(id: "k", label: "{listOf(pool.keys.map((key) => key.label))}", fingerprint: "f",
-                                   contributor: PoolKeyContributor(userId: "o", name: "O"))
-        let keyed = pool("{pool.label}", keys: [oneKey])
-        let facts = SharePool.facts(keyed, accounts: nil)
-        XCTAssertEqual(facts.count, 4)
-        // The first fact's rest: the web now says "under Account pools in their Settings", this client still
-        // "on their Machines & models page" (a native/web mismatch, reported on task 34w4fYtdRJeh7xnroLXzr
-        // rather than changed here). Pin each half until the native copy follows.
-        assertSays(dialog, "<b>\(facts[0].lead)</b> under Account pools in their Settings and in the session picker, and can start sessions on it. </li>",
-                   in: Self.sharedPool)
-        XCTAssertEqual(facts[0].rest, " on their Machines & models page and in the session picker, and can start sessions on it.")
-        // No account of its owner's: the keys are the whole answer, as they always were.
-        assertSays(dialog, "<b>\(facts[1].lead)</b>\(asWeb(facts[1].rest, ", which is ", ", which {pool.keys.length === 1 ? 'is' : 'are'} "))",
-                   in: Self.sharedPool)
-        // With his accounts in it, their sessions start on them (2026-10-03) — the other arm of the fact.
-        let onAccounts = SharePool.facts(keyed, accounts: 2)[1]
-        assertSays(dialog, "<b>\(onAccounts.lead)</b>\(onAccounts.rest) </>", in: Self.sharedPool)
-        // The accounts' own rule, said where the pool lets a member sign one of their own in (migration
-        // 0371), before the share line.
-        assertSays(dialog, "{pool.membersCanAddAccounts && ( <li> <b>\(facts[2].lead)</b>\(facts[2].rest) </li> )}",
-                   in: Self.sharedPool)
-        assertSays(dialog, "<b>\(facts[3].lead)</b>\(facts[3].rest) </li>", in: Self.sharedPool)
-        assertSays(dialog, "onCheckedChange={setCanAdd}> \(WhoCanUseIt.ruleTitle) </Checkbox>", in: Self.sharedPool)
-        assertSays(dialog, "if (!noKey && canAdd !== pool.membersCanAdd) {", in: Self.sharedPool)
-        assertSays(dialog, "onClick={() => share.mutate()}> \(SharePool.shareAnyway) </Button>", in: Self.sharedPool)
-        assertSays(dialog, "> \(SharePool.addKeyFirst) </Button>", in: Self.sharedPool)
-        assertSays(dialog, "onClick={() => share.mutate()}> \(SharePool.share) </Button>", in: Self.sharedPool)
-        assertSays(dialog, "missed.push(`\(SharePool.missed("${email}", reason: "${e.message}"))`)", in: Self.sharedPool)
-        assertSays(dialog, "message.warning(`\(SharePool.outcome(named, missed: ["${missed.join(', ')}"]))`)", in: Self.sharedPool)
-        assertSays(dialog, "message.success(`\(SharePool.outcome(pool("${pool.label}"), missed: []))`)", in: Self.sharedPool)
 
         let spec = try web(Self.whoSpec)
         let oneKeyPool = PoolAccessBoards.access(PoolAccessBoards.jiang, people: [], keys: ["orbit-org-1"])
         assertExpects(spec, SharePool.title(oneKeyPool), in: Self.whoSpec)
         assertExpects(spec, SharePool.emailsLabel, in: Self.whoSpec)
         let spoken = SharePool.facts(oneKeyPool, accounts: 2)
-        // The first is the mismatch above: the spec's new sentence, and ours.
         assertExpects(spec, "\(spoken[0].lead) under Account pools in their Settings and in the session picker, and can start sessions on it.",
                       in: Self.whoSpec)
         for fact in spoken.dropFirst() {
@@ -403,22 +397,24 @@ final class PoolAccessCopyParityTests: XCTestCase {
         for press in [SharePool.shareAnyway, SharePool.addKeyFirst] {
             assertExpects(spec, press, in: Self.whoSpec)
         }
+        XCTAssertFalse(SharePool.facts(oneKeyPool, accounts: 2, l10n: zh).first!.rest.isEmpty)
     }
 
     /// "Make <pool> just yours?": who loses it, which keys go with them, what stays — and its press.
     func testMakeItJustMineSaysWhatTheWebDialogSays() throws {
+        let zh = OrbitL10n(.zhHans)
         let card = try web(Self.sharedPool)
-        assertSays(card, "title: `\(JustMine.title(pool("${pool.label}")))`,", in: Self.sharedPool)
-        assertSays(card, "confirmText: '\(JustMine.confirm)',", in: Self.sharedPool)
-        assertSays(card, "{listOf(others.map((person) => person.name))} {others.length === 1 ? 'loses' : 'lose'} it at once, and their sessions on it stop.",
-                   in: Self.sharedPool)
-        assertSays(card, "{listOf(keys)} {keys.length === 1 ? 'leaves' : 'leave'} with {person.name}", in: Self.sharedPool)
-        assertSays(card, "{at > 0 && (at === leaving.length - 1 ? ' and ' : ', ')}", in: Self.sharedPool)
-        assertSays(card, "))} , because a key goes with whoever added it. </>", in: Self.sharedPool)
-        assertSays(card, "...(accounts ? [accounts === 1 ? 'Your ChatGPT account' : 'Your ChatGPT accounts'] : []),",
-                   in: Self.sharedPool)
-        assertSays(card, "` ${listOf(staying)} ${staying.length > 1 || (accounts ?? 0) > 1 ? 'stay' : 'stays'}.`",
-                   in: Self.sharedPool)
+        for key in [
+            OrbitL10n.Settings.poolJustMineTitle,
+            OrbitL10n.Settings.poolJustMineConfirm,
+            OrbitL10n.Settings.poolJustMineLose,
+            OrbitL10n.Settings.poolJustMineLeaves,
+            OrbitL10n.Settings.poolJustMineLeavesBecause,
+            OrbitL10n.Settings.poolJustMineYourAccounts,
+            OrbitL10n.Settings.poolJustMineStay,
+        ] {
+            assertSays(card, "'\(key)'", in: Self.sharedPool)
+        }
 
         let spec = try web(Self.whoSpec)
         let access = PoolAccessBoards.access(PoolAccessBoards.jiang)
@@ -428,6 +424,7 @@ final class PoolAccessCopyParityTests: XCTestCase {
         XCTAssertEqual(cost, "Zhang Min and Lin Wei lose it at once, and their sessions on it stop. zm-proj leaves with "
             + "Zhang Min, because a key goes with whoever added it. Your ChatGPT accounts and orbit-org-1 stay.")
         assertExpects(spec, cost, in: Self.whoSpec)
+        XCTAssertFalse(JustMine.cost(access, accounts: 2, l10n: zh).isEmpty)
     }
 
     // MARK: - elsewhere
@@ -438,15 +435,10 @@ final class PoolAccessCopyParityTests: XCTestCase {
         let zhang = PoolAccessBoards.zhangsPage().pool
         let line = ProvidersOverview.codexPoolLine(zhang)
         XCTAssertEqual(line, "jianghailong’s · 4 accounts and keys you can run on")
-        let named = asWeb(asWeb(line, "jianghailong", "{poolOwner(shared!)?.name}"), "4 accounts and keys you can run on",
-                          "{pool.members.length} {memberNoun(pool, pool.members.length)}")
-        assertSays(card, "<span className=\"re-summary\"> \(named) </span>", in: Self.accountPools)
-        assertSays(card, "<span className=\"re-summary\">\(CodexPoolPage.justMe) · {availabilityOf(pool, refusals)}</span>",
-                   in: Self.accountPools)
-        assertSays(card, "{people && <span className=\"re-chip pool-shared-chip\">\(CodexPoolPage.sharedChip)</span>}",
-                   in: Self.accountPools)
-        // The gauge is left to the row for an open pool of one account that can run (settings-buttons, board 02).
-        assertSays(card, "{!member && (collapsed || pool.members.length !== 1 || poolHeadline(pool).kind !== 'next') && <PoolGauge pool={pool} />}",
+        assertSays(card, "'settings.poolWhose'", in: Self.accountPools)
+        assertSays(card, "'settings.poolJustMe'", in: Self.accountPools)
+        assertSays(card, "'settings.poolChipShared'", in: Self.accountPools)
+        assertSays(card, "{!member && (collapsed || pool.members.length !== 1 || poolHeadline(pool, t).kind !== 'next') && <PoolGauge pool={pool} />}",
                    in: Self.accountPools)
 
         let spec = try web(Self.whoSpec)

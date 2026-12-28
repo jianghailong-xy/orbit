@@ -15,8 +15,10 @@ class SubagentFinishedTest {
     companion object {
         private val root = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
             .first { File(it, "src/web/src/lib/subagentFinished.fixtures.ts").isFile }
-        /** Each `export const NAME =\n  "…";` of the web fixtures, its JavaScript string read as the JSON string it also is. */
-        val fixtures: Map<String, String> = Regex("export const (SUBAGENT_\\w+) =\\s*\\n\\s*(\"(?:[^\"\\\\]|\\\\.)*\");")
+        /** Each `export const NAME =\n  "…";` of the web fixtures, its JavaScript string read as the JSON string it also is.
+         *  Unrolled, not `(?:[^"\\]|\\.)*`: that alternation recurses once per character in java.util.regex and can
+         *  overflow the stack on a long fixture. The same strings match. */
+        val fixtures: Map<String, String> = Regex("export const (SUBAGENT_\\w+) =\\s*\\n\\s*(\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\");")
             .findAll(File(root, "src/web/src/lib/subagentFinished.fixtures.ts").readText())
             .associate { it.groupValues[1] to (Json.parseToJsonElement(it.groupValues[2]) as JsonPrimitive).content }
         val DONE get() = fixtures.getValue("SUBAGENT_DONE")

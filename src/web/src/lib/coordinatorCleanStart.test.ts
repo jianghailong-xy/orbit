@@ -5,11 +5,17 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import {
   COORDINATOR_HANDOFF_COPY,
+  timelineMarkerId,
   type ProjectClosedQuestion,
   type ProjectOpenItemRow,
   type ProjectOpenItemsView,
+  type TimelineMarker,
 } from '@orbit/shared';
-import { decisionReceiptAnchor, recordsBeforeConversation } from './decisionReceipt';
+import {
+  createTimelinePlacementSource,
+  placeTimelineMarker,
+  recordsBeforeConversation,
+} from './decisionReceipt';
 import { closedQuestionRows } from '../components/CoordinatorQuestionCard';
 import { exceptionCardRows } from '../components/ProjectProgressStatus';
 import { CoordinatorHandoffReceivedCard } from '../components/CoordinatorHandoff';
@@ -78,13 +84,50 @@ function openQuestion(itemId: string, waitingSince: string): ProjectOpenItemRow 
 describe('a record is drawn only if it is stamped after the conversation was created (shared fixture)', () => {
   for (const c of F.records) {
     it(`record: ${c.name}`, () => {
-      expect(decisionReceiptAnchor(events, c.stamp, F.createdAt)).toBe(placementOf(c.expect));
+      const expected = placementOf(c.expect);
+      // 1. Server-projected `page.markers` omits records filtered by clean-start and supplies `afterSeq` for the rest.
+      const projected: TimelineMarker[] = expected === null
+        ? []
+        : [{
+            id: timelineMarkerId('closed_question', 'rec-1'),
+            kind: 'closed_question',
+            refId: 'rec-1',
+            at: c.stamp,
+            afterSeq: expected,
+            summary: { title: c.name },
+          }];
+      const source = createTimelinePlacementSource({
+        markers: projected,
+        markersSupported: true,
+        conversationCreatedAt: F.createdAt,
+        fallbackEvents: events,
+      });
+      expect(placeTimelineMarker(source, 'closed_question', 'rec-1', {
+        at: c.stamp,
+        historical: true,
+        createdAt: F.createdAt,
+      })).toBe(expected);
+
+      // 2. Older-server fallback (`markersSupported: false`) obeys the same shared fixture.
+      expect(placeTimelineMarker(events, 'closed_question', 'rec-1', {
+        at: c.stamp,
+        historical: true,
+        createdAt: F.createdAt,
+      })).toBe(expected);
     });
   }
 
   it('a conversation whose creation is unknown draws as before', () => {
-    expect(decisionReceiptAnchor(events, '2026-11-15T09:00:00.000Z', null)).toBe('head');
-    expect(decisionReceiptAnchor(events, '2026-11-15T09:00:00.000Z', 'not a stamp')).toBe('head');
+    expect(placeTimelineMarker(events, 'closed_question', 'rec-1', {
+      at: '2026-11-15T09:00:00.000Z',
+      historical: true,
+      createdAt: null,
+    })).toBe('head');
+    expect(placeTimelineMarker(events, 'closed_question', 'rec-1', {
+      at: '2026-11-15T09:00:00.000Z',
+      historical: true,
+      createdAt: 'not a stamp',
+    })).toBe('head');
   });
 
   it("the answered questions: one before createdAt is not placed, one after it but older than the page leads at the head", () => {
@@ -111,10 +154,19 @@ describe('open items are not records: drawn as before (shared fixture)', () => {
   for (const c of F.openItems) {
     it(`open item: ${c.name}`, () => {
       const items = { needsYou: [openQuestion('open-1', c.stamp)], withCoordinator: [] } as unknown as ProjectOpenItemsView;
-      const [row] = exceptionCardRows(items, events);
+      const [row] = exceptionCardRows(items, events, F.createdAt);
       expect(row.anchor).toBe(placementOf(c.expect));
     });
   }
+
+  it('settled exceptions before conversationCreatedAt are hidden while post-creation ones stay placed', () => {
+    const before = { ...openQuestion('settled-old', '2026-11-15T09:00:00.000Z'), outcome: { state: 'RESOLVED', resolution: 'HANDLED', at: '2026-11-15T09:05:00.000Z' } };
+    const after = { ...openQuestion('settled-new', '2026-11-16T15:05:00.000Z'), outcome: { state: 'RESOLVED', resolution: 'HANDLED', at: '2026-11-16T15:06:00.000Z' } };
+    const items = { needsYou: [], withCoordinator: [], settled: [before, after] } as unknown as ProjectOpenItemsView;
+    const rows = exceptionCardRows(items, events, F.createdAt);
+    expect(rows.find(({ row }) => row.itemId === 'settled-old')?.anchor).toBeNull();
+    expect(rows.find(({ row }) => row.itemId === 'settled-new')?.anchor).toBe('head');
+  });
 });
 
 describe("the successor's note card counts what came before it (shared fixture)", () => {

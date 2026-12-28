@@ -210,6 +210,34 @@ func runFakeOpenCode2Serve(args []string, stateDir string) int {
 		})
 	})
 
+	var sessionCount atomic.Int32
+	mux.HandleFunc("/api/session", func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != wantUser || pass != wantPass {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if os.Getenv("FAKE_SESSION_CREATE_MODE") == "hang" {
+			<-r.Context().Done()
+			return
+		}
+		var req struct {
+			Title string `json:"title"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		id := fmt.Sprintf("ses_created_%d_%d", pid, sessionCount.Add(1))
+		if stateDir != "" {
+			raw, _ := json.Marshal(map[string]string{"id": id, "title": req.Title})
+			_ = appendLine(filepath.Join(stateDir, "sessions.jsonl"), string(raw))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"data": map[string]string{"id": id, "title": req.Title}})
+	})
+
 	srv := &http.Server{Handler: mux}
 	go func() {
 		_ = srv.Serve(ln)
@@ -293,6 +321,8 @@ func runFakeOpenCode2Run(args []string, stateDir string) int {
 		case "model_error":
 			fmt.Println(`{"type":"error","sessionID":"ses_auth_err","error":{"name":"ProviderAuthError","data":{"message":"invalid api key"}}}`)
 			return 1
+		case "silent", "stderr_only", "quota_hang":
+			return runFakeOpenCodeHang(os.Getenv("FAKE_ATTACH_MODE"), stateDir, sessionID)
 		}
 		payload, _ := json.Marshal(map[string]string{
 			"prompt": prompt,
@@ -640,8 +670,18 @@ func TestOpenCode2MultiTurnReusesPerSessionLoopbackServer(t *testing.T) {
 			t.Errorf("turn %d attach passwords (%q, %q) did not match server password", i+1, r.Password, r.OpenCodePassword)
 		}
 	}
-	if runs[1].Session == "" || runs[2].Session == "" {
-		t.Errorf("turn 2+ did not pass --session: %#v", runs)
+	// Turn 1's session is created through the private server before `run`, so every turn passes --session.
+	wantSession := fmt.Sprintf("ses_created_%d_1", serverPID)
+	for i, r := range runs {
+		if r.Session != wantSession {
+			t.Errorf("turn %d --session = %q, want %q", i+1, r.Session, wantSession)
+		}
+	}
+	if c1.RuntimeSessionID != wantSession {
+		t.Errorf("turn 1 runtimeSessionId = %q, want %q", c1.RuntimeSessionID, wantSession)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(stateDir, "sessions.jsonl")); !strings.Contains(string(raw), `"title":"Multi-turn test"`) || strings.Count(string(raw), "\n") != 1 {
+		t.Errorf("sessions created = %q, want one titled \"Multi-turn test\"", raw)
 	}
 
 	inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}

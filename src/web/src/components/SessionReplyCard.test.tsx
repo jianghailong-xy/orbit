@@ -4,13 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { uuidToBase62, type SessionReplyCard as Card, type SessionRequestView } from '@orbit/shared';
-import {
-  SESSION_REPLY_NOT_YOU,
-  SESSION_REQUEST_ASKS,
-  SESSION_REQUEST_STATE_LABEL,
-  parseSessionReplies,
-} from '../lib/sessionRequest';
+import { t, uuidToBase62, type SessionReplyCard as Card, type SessionRequestView } from '@orbit/shared';
+import { SESSION_REQUEST_STATE_KEY, parseSessionReplies } from '../lib/sessionRequest';
 import { Transcript, type RunEvent } from './Transcript';
 
 /**
@@ -142,10 +137,10 @@ describe('the recipient’s card says the message is a request, and where it sta
     await until(stateDrawn('OPEN'));
     expect(fetchRequest).toHaveBeenCalledWith(REQUEST_ID);
     const status = container.querySelector('.smc-request')!;
-    expect(status.textContent).toContain(SESSION_REQUEST_ASKS);
+    expect(status.textContent).toContain(t('sessions.messageAskedForReply'));
     expect(status.textContent).toContain('due');
     expect(status.getAttribute('data-state')).toBe('OPEN');
-    expect(status.textContent).toContain(SESSION_REQUEST_STATE_LABEL.OPEN);
+    expect(status.textContent).toContain(t(SESSION_REQUEST_STATE_KEY.OPEN));
     // Read-only: nothing on the card lets the owner answer for the session.
     expect(container.querySelector('.smc input, .smc textarea, .smc-request button')).toBeNull();
     // The block delivery appended only tells the agent what the card shows — the request among it — so
@@ -163,7 +158,7 @@ describe('the recipient’s card says the message is a request, and where it sta
     await until(stateDrawn('REPLIED'));
     const status = container.querySelector('.smc-request')!;
     expect(status.getAttribute('data-state')).toBe('REPLIED');
-    expect(status.textContent).toContain(SESSION_REQUEST_STATE_LABEL.REPLIED);
+    expect(status.textContent).toContain(t(SESSION_REQUEST_STATE_KEY.REPLIED));
     expect(status.textContent).not.toContain('due');
   });
 
@@ -192,7 +187,7 @@ describe('the asker’s turn that handed outcomes back is reply cards, not the o
     expect(first.textContent).toContain('merge now or wait for review?');
     expect(first.textContent).toContain('1. wait for review');
     expect(first.textContent).toContain('the reviewer is back at 3');
-    expect(first.textContent).toContain(SESSION_REPLY_NOT_YOU);
+    expect(first.textContent).toContain(t('sessions.messageHandedBack'));
     const links = [...first.querySelectorAll('a')].map((a) => a.getAttribute('href'));
     expect(links).toContain(`/sessions/${uuidToBase62(RECIPIENT)}`);
     expect(links).toContain(`/sessions/${uuidToBase62(RECIPIENT)}?at=${uuidToBase62(REQUEST_TURN)}`);

@@ -49,6 +49,28 @@ final class LandingPolicyDiffTests: XCTestCase {
         }
     }
 
+    /// The summary is said in the reader's language from the web's `landingDiff*` keys; the clauses are the policy's own text.
+    func testTheSummaryIsSaidInTheReadersLanguage() throws {
+        let item = try XCTUnwrap(try fixtureCases().first {
+            ($0["name"] as? String) == "Changes in the opening and two clauses count separately"
+        })
+        let previous = item["previous"] as? String ?? "", proposed = item["proposed"] as? String ?? ""
+        let zh = OrbitL10n(.zhHans)
+        typealias P = OrbitL10n.Projects
+        guard case .changed(let summary, let clauses) = LandingPolicyDiff.of(previous: previous, proposed: proposed, l10n: zh),
+              case .changed(let english, let englishClauses) = LandingPolicyDiff.of(previous: previous, proposed: proposed) else {
+            return XCTFail("expected a change")
+        }
+        XCTAssertEqual(english, "3 changes in the opening and clauses (2), (3)")
+        let clausesWord = zh.t(P.landingDiffClauses, ["list": .text("(2)" + zh.t(P.landingDiffComma) + "(3)")])
+        XCTAssertEqual(summary, zh.t(P.landingDiffIn, [
+            "what": .text(zh.t(P.landingDiffChanges, ["count": .number(3)])),
+            "where": .text(zh.t(P.landingDiffAnd, ["first": .text(zh.t(P.landingDiffOpening)), "last": .text(clausesWord)])),
+        ]))
+        XCTAssertNotEqual(summary, english)
+        XCTAssertEqual(clauses, englishClauses)
+    }
+
     func testMiddleTooLargeToCompareIsOneReplacement() {
         let size = Int(Double(LandingPolicyDiff.lcsCellLimit).squareRoot().rounded(.up)) + 1
         func words(_ prefix: String) -> String { (0..<size).map { "\(prefix)\($0)" }.joined(separator: " ") }

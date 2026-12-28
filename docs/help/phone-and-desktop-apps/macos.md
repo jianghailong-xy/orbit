@@ -6,7 +6,7 @@ routes: [/download]
 errors: []
 platforms: [macos]
 common: false
-updated: 2026-12-10
+updated: 2026-12-24
 ---
 
 The Mac app is a native window onto your Orbit account: projects, tasks, workspaces and sessions, the wiki, machines and models, and Settings. It is a client: it does not run agents by itself.
@@ -17,7 +17,7 @@ Open [Download Orbit](orbit:/download) to download the latest stable disk image 
 
 ## Update it
 
-The app checks for new versions itself. To check now, open the **Orbit** menu and choose **Check for Updates…**.
+The app checks for new versions itself and downloads them in the background. When one is ready, **Restart to Update** appears at the top right of the window: click it to install the update and reopen Orbit. If a version needs your approval first, **Update Available** appears there instead. To check now, open the **Orbit** menu and choose **Check for Updates…**.
 
 ## Sign in
 

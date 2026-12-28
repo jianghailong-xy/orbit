@@ -17,11 +17,15 @@ public struct SessionDisplayFacts: Equatable, Sendable {
     /// A conversation whose turn runs but whose runner is not answering (`Session.runnerUnreachable`).
     public var runnerUnreachable: Bool?
     public var sandboxQueued: Bool?
+    /// Why the last turn failed, as the server classed it (contracts/session-state failureFields);
+    /// nil when it did not, or from an older control plane.
+    public var failureReason: SessionFailureReason?
 
     public init(phase: SessionPhase?, released: Bool?, lastTurnOutcome: SessionTurnOutcome? = nil,
                 waitingOn: SessionWaitingOn? = nil, endReason: String? = nil, workFinished: Bool? = nil,
                 activity: String? = nil, pendingApprovals: Int? = nil, runningBgCount: Int? = nil,
-                runnerUnreachable: Bool? = nil, holdReason: SessionHoldReason? = nil, sandboxQueued: Bool? = nil) {
+                runnerUnreachable: Bool? = nil, holdReason: SessionHoldReason? = nil, sandboxQueued: Bool? = nil,
+                failureReason: SessionFailureReason? = nil) {
         self.phase = phase
         self.released = released
         self.lastTurnOutcome = lastTurnOutcome
@@ -34,6 +38,7 @@ public struct SessionDisplayFacts: Equatable, Sendable {
         self.sandboxQueued = sandboxQueued
         self.pendingApprovals = pendingApprovals
         self.runningBgCount = runningBgCount
+        self.failureReason = failureReason
     }
 }
 
@@ -61,11 +66,39 @@ public enum SessionDisplayState: String, Equatable, Sendable, CaseIterable {
 }
 
 /// One fact that is not activity, drawn as its own mark after the state word, never in place of the
-/// state icon. Declared in drawing order.
+/// state icon. Declared in drawing order. The eight failure marks (docs/mocks/session-failure-cards)
+/// are a failed session's class said in place of Failed; their words, tones and icons are the shared
+/// copy table's (`SessionFailureCopy.marks`), which the golden file pins.
 public enum SessionMark: String, Equatable, Sendable, CaseIterable {
     case needsYou, failed, retrying, onHold, accountPaused, runnerUnreachable
+    case orbitError = "ORBIT_ERROR"
+    case limitReached = "LIMIT_REACHED"
+    case providerUnavailable = "PROVIDER_UNAVAILABLE"
+    case signInNeeded = "SIGN_IN_NEEDED"
+    case setupNeeded = "SETUP_NEEDED"
+    case messageRefused = "MESSAGE_REFUSED"
+    case checkFailed = "CHECK_FAILED"
+    case waitingForPrerequisite = "WAITING_FOR_PREREQUISITE"
+
+    /// The failure mark a class draws, or nil for the classic marks.
+    var failureMark: SessionFailureCopy.Mark? {
+        let cls: SessionFailureCopy.Class?
+        switch self {
+        case .orbitError: cls = .harness
+        case .limitReached: cls = .providerLimit
+        case .providerUnavailable: cls = .providerUnavailable
+        case .signInNeeded: cls = .auth
+        case .setupNeeded: cls = .setup
+        case .messageRefused: cls = .request
+        case .checkFailed: cls = .taskCheck
+        case .waitingForPrerequisite: cls = .policyGate
+        default: cls = nil
+        }
+        return cls.flatMap { SessionFailureCopy.marks[$0] }
+    }
 
     public var word: String {
+        if let failureMark { return failureMark.word }
         switch self {
         case .needsYou:    return "Needs you"
         case .failed:      return "Failed"
@@ -73,10 +106,18 @@ public enum SessionMark: String, Equatable, Sendable, CaseIterable {
         case .onHold:      return "On hold"
         case .accountPaused: return "Account paused"
         case .runnerUnreachable: return "Runner unreachable"
+        default:           return ""
         }
     }
 
     public var symbol: String {
+        if let failureMark {
+            switch failureMark.icon {
+            case .x:     return SessionMark.failed.symbol
+            case .hand:  return SessionMark.needsYou.symbol
+            case .clock: return "clock"
+            }
+        }
         switch self {
         case .needsYou:    return "hand.raised.fill"
         case .failed:      return "xmark"
@@ -84,12 +125,20 @@ public enum SessionMark: String, Equatable, Sendable, CaseIterable {
         case .onHold:      return "pause"
         case .accountPaused: return "person.crop.circle.badge.clock"
         case .runnerUnreachable: return "wifi.slash"
+        default:           return ""
         }
     }
 
     /// Amber: the person has to act (a paused account only they can switch or resume, too). Red: a failure
-    /// nobody is retrying. Everything else is grey.
+    /// nobody is retrying. Everything else is grey — a wait (a limit, an outage, a prerequisite) included.
     public var tone: SessionStatusGlyph.Tone {
+        if let failureMark {
+            switch failureMark.tone {
+            case .red:   return .error
+            case .amber: return .warning
+            case .grey:  return .neutral
+            }
+        }
         switch self {
         case .needsYou, .accountPaused: return .warning
         case .failed:   return .error
@@ -99,11 +148,12 @@ public enum SessionMark: String, Equatable, Sendable, CaseIterable {
 }
 
 /// A fact a list row draws as an icon at the end of its title line instead of a chip (the owner,
-/// 2026-11-27; web `SessionRowIcon`): a release by a failure (Failed, or Retrying when the server will
-/// retry it) and a held queued turn (On hold), which every other surface still draws as marks; and
-/// background work still running and a wake (a watch, a scheduled wake-up or an armed retry) that
-/// will resume a held session, which no other surface draws. Interrupted, Finished and Ended are not
-/// drawn at all.
+/// 2026-11-27; web `SessionRowIcon`): a held queued turn (On hold), which every other surface still
+/// draws as a mark; and background work still running and a wake (a watch, a scheduled wake-up or an
+/// armed retry) that will resume a held session, which no other surface draws. Failed and Retrying
+/// are a project row's alone: a session row says a failure as a chip at the right end of its second
+/// line, per failure class (docs/mocks/session-failure-cards; web `sessionRowMarks`). Interrupted,
+/// Finished and Ended are not drawn at all.
 public enum SessionRowIcon: String, Equatable, Sendable, CaseIterable {
     case failed, retrying, onHold, background, willResume
 
@@ -131,11 +181,10 @@ public enum SessionRowIcon: String, Equatable, Sendable, CaseIterable {
     /// Red for Failed (a failure nobody is retrying), grey otherwise.
     public var tone: SessionStatusGlyph.Tone { self == .failed ? .error : .neutral }
 
-    /// The mark a list row draws as this icon, if any.
+    /// The mark a session list row draws as this icon, if any: On hold alone. Failed and Retrying
+    /// stay constructable for the project rows that draw them (`SessionProjectGrouping`).
     init?(mark: SessionMark) {
         switch mark {
-        case .failed:   self = .failed
-        case .retrying: self = .retrying
         case .onHold:   self = .onHold
         default:        return nil
         }
@@ -181,25 +230,45 @@ public enum SessionDisplay {
         f.released == true && (f.endReason ?? "").isEmpty && f.lastTurnOutcome == .failed
     }
 
-    /// The marks, in drawing order, each read from its own fact.
+    /// The failure class a mark says in place of Failed, as the shared copy table names it
+    /// (`SessionFailureCopy`); nil keeps the plain red Failed — no class, an unknown one, an older
+    /// server.
+    static func failureMark(_ reason: SessionFailureReason?) -> SessionMark? {
+        switch SessionFailureCopy.knownClass(reason?.class) {
+        case .harness: return .orbitError
+        case .providerLimit: return .limitReached
+        case .providerUnavailable: return .providerUnavailable
+        case .auth: return .signInNeeded
+        case .setup: return .setupNeeded
+        case .request: return .messageRefused
+        case .taskCheck: return .checkFailed
+        case .policyGate: return .waitingForPrerequisite
+        case nil: return nil
+        }
+    }
+
+    /// The marks, in drawing order, each read from its own fact. A released failure is its class's
+    /// mark, red Failed when the server names none this build knows, whatever its error says (no
+    /// client matches error text); one the server will retry (`waitingOn` WAKE) is grey Retrying
+    /// instead.
     public static func marks(_ f: SessionDisplayFacts) -> [SessionMark]? {
         guard hasFacts(f) else { return nil }
         var out: [SessionMark] = []
         if f.waitingOn == .person || (f.pendingApprovals ?? 0) > 0 { out.append(.needsYou) }
-        if releasedByFailure(f) { out.append(f.waitingOn == .wake ? .retrying : .failed) }
+        if releasedByFailure(f) { out.append(f.waitingOn == .wake ? .retrying : (failureMark(f.failureReason) ?? .failed)) }
         if f.waitingOn == .hold { out.append(f.holdReason == .accountPaused ? .accountPaused : .onHold) }
         if f.runnerUnreachable == true { out.append(.runnerUnreachable) }
         return out
     }
 
-    /// The chips a list row draws after its line: the marks less those it draws as title-line icons,
-    /// so Needs you alone (web `sessionRowMarks`). Nil from an older server.
+    /// The chips a list row draws after its line: the marks less On hold, its title-line icon (web
+    /// `sessionRowMarks`). Nil from an older server.
     public static func rowMarks(_ f: SessionDisplayFacts) -> [SessionMark]? {
         marks(f)?.filter { SessionRowIcon(mark: $0) == nil }
     }
 
-    /// The title-line icons of a list row, in drawing order (web `sessionRowIcons`): Failed / Retrying
-    /// and On hold (the marks of those names), then Background and Will resume for a held session.
+    /// The title-line icons of a list row, in drawing order (web `sessionRowIcons`): On hold (the
+    /// mark of that name), then Background and Will resume for a held session.
     public static func rowIcons(_ f: SessionDisplayFacts) -> [SessionRowIcon] {
         var out = (marks(f) ?? []).compactMap(SessionRowIcon.init(mark:))
         guard hasFacts(f), f.released != true else { return out }
@@ -235,7 +304,8 @@ extension Session {
                             waitingOn: waitingOn, endReason: endReason, workFinished: workFinished,
                             activity: activity, pendingApprovals: pendingApprovals,
                             runningBgCount: runningBgCount, runnerUnreachable: runnerUnreachable,
-                            holdReason: holdReason, sandboxQueued: sandboxQueued)
+                            holdReason: holdReason, sandboxQueued: sandboxQueued,
+                            failureReason: failureReason)
     }
 }
 

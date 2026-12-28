@@ -61,10 +61,20 @@ final class WikiDocsCopyParityTests: XCTestCase {
         XCTAssertTrue(text.contains(literal), "\(file) no longer says \(literal)", line: line)
     }
 
-    /// A named constant of the web's, anchored on its declaration.
-    private func assertDeclares(_ text: String, _ name: String, _ value: String, in file: String, line: UInt = #line) {
-        let single = "\(name) = '\(value.replacingOccurrences(of: "'", with: "\\'"))'"
-        XCTAssertTrue(text.contains(single), "\(name) drifted: \(file) no longer declares it as \(value.debugDescription)", line: line)
+    /// A named constant of the web's, anchored on its `enT('wiki.*')` catalog declaration, matched in en and zh-Hans.
+    private func assertDeclares(_ text: String, _ name: String, _ fn: (OrbitL10n) -> String, in file: String, line: UInt = #line) {
+        let pattern = #"(?:export )?const "# + NSRegularExpression.escapedPattern(for: name) + #" = enT\('([a-zA-Z0-9_.]+)'\)"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let range = Range(m.range(at: 1), in: text) else {
+            return XCTFail("\(name) is no longer declared via enT(...) in \(file)", line: line)
+        }
+        let key = String(text[range])
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(fn(en), en.t(key), "\(name) en mismatch for \(key)", line: line)
+        XCTAssertEqual(fn(zh), zh.t(key), "\(name) zh-Hans mismatch for \(key)", line: line)
+        XCTAssertFalse(fn(zh).isEmpty, "\(name) missing zh-Hans for \(key)", line: line)
     }
 
     private func assertOrder(_ text: String, _ literals: [String], _ what: String, line: UInt = #line) {
@@ -383,59 +393,71 @@ final class WikiDocsCopyParityTests: XCTestCase {
         for row in counts.monthDayTime { XCTAssertEqual(WikiDocCopy.monthDayTime(row.iso, timeZone: try zone(shared)), row.says) }
     }
 
-    /// Every constant, as the web source declares it — a sentence reworded at one end would otherwise simply
-    /// never appear at the other.
+    /// Every constant, as the web source declares it via shared catalog keys in both en and zh-Hans.
     func testEveryWordIsDeclaredOnTheWeb() throws {
         let lib = try web(Self.lib)
-        for (name, value) in [("WIKI_DIRECTORY_PLAN", WikiDocCopy.plan), ("WIKI_DOC_QUESTION", WikiDocCopy.question),
-                              ("WIKI_DOC_WRITTEN_FOR", WikiDocCopy.writtenFor), ("WIKI_DOC_COVERS", WikiDocCopy.covers),
-                              ("WIKI_DOC_NOT_COVERED", WikiDocCopy.notCovered), ("WIKI_MARK_NO_SOURCE", WikiDocCopy.noSource),
-                              ("WIKI_MARK_NOT_VERIFIED", WikiDocCopy.notVerified), ("WIKI_MARK_WITHDRAWN", WikiDocCopy.withdrawn),
-                              ("WIKI_REWRITE_PENDING", WikiDocCopy.rewritePending), ("WIKI_DOC_NEEDS_REVIEW", WikiDocCopy.needsReview),
-                              ("WIKI_NEXT_MARKED", WikiDocCopy.nextMarked), ("WIKI_DOC_NOT_WRITTEN", WikiDocCopy.notWritten),
-                              ("WIKI_DOC_SECTION_NOT_WRITTEN", WikiDocCopy.sectionNotWritten),
-                              ("WIKI_DOC_FOOTNOTES", WikiDocCopy.footnotes), ("WIKI_VIA_ENTRY", WikiDocCopy.viaEntry),
-                              ("WIKI_NO_QUOTE_GIVEN", WikiDocCopy.noQuoteGiven), ("WIKI_DOC_ENTRIES", WikiDocCopy.entries),
-                              ("WIKI_OPEN_THE_ENTRY", WikiDocCopy.openTheEntry), ("WIKI_DOC_DIAGRAM", WikiDocCopy.diagram)] {
-            assertDeclares(lib, name, value, in: Self.lib)
+        let en = OrbitL10n(.en)
+        let zh = OrbitL10n(.zhHans)
+        let docPairs: [(String, (OrbitL10n) -> String)] = [
+            ("WIKI_DIRECTORY_PLAN", { WikiDocCopy.plan($0) }),
+            ("WIKI_DOC_QUESTION", { WikiDocCopy.question($0) }),
+            ("WIKI_DOC_WRITTEN_FOR", { WikiDocCopy.writtenFor($0) }),
+            ("WIKI_DOC_COVERS", { WikiDocCopy.covers($0) }),
+            ("WIKI_DOC_NOT_COVERED", { WikiDocCopy.notCovered($0) }),
+            ("WIKI_MARK_NO_SOURCE", { WikiDocCopy.noSource($0) }),
+            ("WIKI_MARK_NOT_VERIFIED", { WikiDocCopy.notVerified($0) }),
+            ("WIKI_MARK_WITHDRAWN", { WikiDocCopy.withdrawn($0) }),
+            ("WIKI_REWRITE_PENDING", { WikiDocCopy.rewritePending($0) }),
+            ("WIKI_DOC_NEEDS_REVIEW", { WikiDocCopy.needsReview($0) }),
+            ("WIKI_NEXT_MARKED", { WikiDocCopy.nextMarked($0) }),
+            ("WIKI_DOC_NOT_WRITTEN", { WikiDocCopy.notWritten($0) }),
+            ("WIKI_DOC_SECTION_NOT_WRITTEN", { WikiDocCopy.sectionNotWritten($0) }),
+            ("WIKI_DOC_FOOTNOTES", { WikiDocCopy.footnotes($0) }),
+            ("WIKI_VIA_ENTRY", { WikiDocCopy.viaEntry($0) }),
+            ("WIKI_NO_QUOTE_GIVEN", { WikiDocCopy.noQuoteGiven($0) }),
+            ("WIKI_DOC_ENTRIES", { WikiDocCopy.entries($0) }),
+            ("WIKI_OPEN_THE_ENTRY", { WikiDocCopy.openTheEntry($0) }),
+            ("WIKI_DOC_DIAGRAM", { WikiDocCopy.diagram($0) }),
+        ]
+        for (name, fn) in docPairs {
+            assertDeclares(lib, name, fn, in: Self.lib)
         }
         assertSays(lib, "WIKI_DOC_SCOPE_FOLDED = `${WIKI_DOC_WRITTEN_FOR} · ${WIKI_DOC_COVERS} · ${WIKI_DOC_NOT_COVERED}`", in: Self.lib)
         assertSays(lib, "WIKI_EXCERPT_LINES_PHONE = \(WikiDocCopy.excerptLinesPhone);", in: Self.lib)
         assertSays(lib, "WIKI_FOOTNOTES_SHOWN = \(WikiDocCopy.footnotesShown);", in: Self.lib)
         assertSays(lib, "WIKI_DOC_GROUP_SHOWN_PHONE = \(WikiDocCopy.groupShownPhone);", in: Self.lib)
         assertSays(lib, "WIKI_BROWSE_SECTIONS_SHOWN_PHONE = \(WikiDocCopy.browseSectionsShownPhone);", in: Self.lib)
-        // The labels' tables, key by key.
+        // The labels' tables, key by key via catalog keys.
         let kinds = try slice(lib, from: "export const WIKI_SECTION_KIND_LABELS", to: "};")
         for kind in WikiPlanSectionKind.allCases where kind != .unknown {
-            assertSays(kinds, "\(kind.rawValue): '\(WikiDocCopy.sectionKind(kind))'", in: Self.lib)
+            XCTAssertTrue(kinds.contains("\(kind.rawValue): enT('"), "\(Self.lib) missing catalog key for section kind \(kind.rawValue)")
+            XCTAssertFalse(WikiDocCopy.sectionKind(kind, l10n: zh).isEmpty)
         }
         let footnotes = try slice(lib, from: "export const WIKI_FOOTNOTE_KIND_LABELS", to: "};")
         for kind in WikiDocFootnoteKind.allCases where kind != .unknown {
-            assertSays(footnotes, "\(kind.rawValue): '\(WikiDocCopy.footnoteKind(kind))'", in: Self.lib)
+            XCTAssertTrue(footnotes.contains("\(kind.rawValue): enT('"), "\(Self.lib) missing catalog key for footnote kind \(kind.rawValue)")
+            XCTAssertFalse(WikiDocCopy.footnoteKind(kind, l10n: zh).isEmpty)
         }
         let card = try slice(lib, from: "export const WIKI_VERDICT_CARD", to: "};")
         let list = try slice(lib, from: "export const WIKI_VERDICT_LIST", to: "};")
         for verdict in WikiDocVerdict.allCases where verdict != .unknown {
-            assertSays(card, "\(verdict.rawValue): '\(WikiDocCopy.verdictCard(verdict))'", in: Self.lib)
-            assertSays(list, "\(verdict.rawValue): '\(WikiDocCopy.verdictList(verdict))'", in: Self.lib)
+            XCTAssertTrue(card.contains("\(verdict.rawValue): enT('"), "\(Self.lib) missing catalog key for verdictCard \(verdict.rawValue)")
+            XCTAssertTrue(list.contains("\(verdict.rawValue): enT('"), "\(Self.lib) missing catalog key for verdictList \(verdict.rawValue)")
+            XCTAssertFalse(WikiDocCopy.verdictCard(verdict, l10n: zh).isEmpty)
+            XCTAssertFalse(WikiDocCopy.verdictList(verdict, l10n: zh).isEmpty)
         }
-        // The sentences built around a value, each the same expression at both ends.
-        assertSays(lib, "wikiMoreLines = (count: number): string => `… ${plural(count, 'more line', 'more lines')}`", in: Self.lib)
-        assertSays(lib, "`the ${wikiCount(count)} this document’s quotes came through, by kind`", in: Self.lib)
-        assertSays(lib, "wikiSeeFootnote = (n: number): string => `See footnote [${n}]`", in: Self.lib)
-        assertSays(lib, "`${wikiSectionList(stale)} rewritten at the next run`", in: Self.lib)
-        assertSays(lib, "`Wiki maintenance writes it on its next run${count}. What it will cover is below.`", in: Self.lib)
-        assertSays(lib, "label: `Open on GitHub at ${shortSha(note.sha)} ↗`", in: Self.lib)
-        for label in ["Open at this turn", "Open at this event", "Open at this tool call", "Open the task", "Open the comment",
-                      "Open the session", "Open the project"] {
-            assertSays(lib, "label: '\(label)'", in: Self.lib)
+        for key in [
+            OrbitL10n.Wiki.moreLines, OrbitL10n.Wiki.docEntriesHint, OrbitL10n.Wiki.seeFootnote,
+            OrbitL10n.Wiki.docRewriteNote, OrbitL10n.Wiki.docNotWrittenNote, OrbitL10n.Wiki.docNotWrittenNoteCount,
+            OrbitL10n.Wiki.openOnGithub, OrbitL10n.Wiki.openAtTurn, OrbitL10n.Wiki.openAtEvent,
+            OrbitL10n.Wiki.openAtToolCall, OrbitL10n.Wiki.openTheTask, OrbitL10n.Wiki.openTheComment,
+            OrbitL10n.Wiki.openTheSession, OrbitL10n.Wiki.openTheProject,
+            OrbitL10n.Wiki.docsWritten, OrbitL10n.Wiki.notWrittenYet, OrbitL10n.Wiki.docsNotWrittenYet,
+        ] {
+            XCTAssertTrue(lib.contains("'\(key)'"), "\(Self.lib) no longer references \(key)")
+            XCTAssertNotNil(OrbitL10n.message(key, language: .zhHans), "zh-Hans missing for \(key)")
         }
-        // The home's (design §12.3.1): what the space holds under the head, the folded rows.
-        assertSays(lib, "wikiDocsWritten = (total: number, written: number): string => "
-                   + "`${plural(total, 'document', 'documents')} · ${wikiCount(written)} written`;", in: Self.lib)
-        assertSays(lib, "wikiNotWrittenYet = (count: number): string => `+${wikiCount(count)} not written yet`;", in: Self.lib)
-        assertSays(lib, "wikiDocsNotWrittenYet = (count: number): string => "
-                   + "`${plural(count, 'document', 'documents')} · ${WIKI_DOC_NOT_WRITTEN_SHORT}`;", in: Self.lib)
+        XCTAssertNotEqual(WikiDocCopy.docsWritten(total: 5, written: 3, l10n: zh), WikiDocCopy.docsWritten(total: 5, written: 3, l10n: en))
     }
 
     // MARK: the readings
@@ -507,7 +529,7 @@ final class WikiDocsCopyParityTests: XCTestCase {
             XCTAssertEqual(note.quote.map(WikiDocLogic.quoted) ?? WikiDocCopy.noQuoteGiven, expected.listQuote, at)
             let entry = note.viaEntryId.flatMap { id in entries.first { $0.id == id } }
             XCTAssertEqual(entry?.title, expected.via, at)
-            XCTAssertEqual(entry.flatMap(WikiDocLogic.viaEntryStatus), expected.viaStatus, at)
+            XCTAssertEqual(entry.flatMap { WikiDocLogic.viaEntryStatus($0) }, expected.viaStatus, at)
 
             let open = WikiDocLogic.footnoteOpen(note, github: github)
             XCTAssertEqual(open?.label, expected.open?.label, at)
@@ -625,7 +647,7 @@ final class WikiDocsCopyParityTests: XCTestCase {
         XCTAssertEqual(categories.map(\.number), [1, 3, 4], "a category with no document is left out")
         XCTAssertEqual(categories.map { $0.written.map { "\($0.number) \($0.title)\($0.fresh ? " •" : "")" } },
                        [["1.1 产品定位与使用场景"], ["3.1 会话运行模型与长连接 •", "3.2 会话状态生命周期 •"], []])
-        XCTAssertEqual(categories.map(WikiDocLogic.notWrittenRow), [nil, "+1 not written yet", "1 document · Not written yet"])
+        XCTAssertEqual(categories.map { WikiDocLogic.notWrittenRow($0) }, [nil, "+1 not written yet", "1 document · Not written yet"])
         XCTAssertEqual(categories.map { $0.notWritten.map(\.number) }, [[], ["3.3"], ["4.1"]])
         XCTAssertEqual(categories[1].written[0].lead, "会话运行模型与长连接 的头两句。")
         // A read from before the lead, or a document whose first section says nothing yet: no line under the title.
@@ -641,9 +663,9 @@ final class WikiDocsCopyParityTests: XCTestCase {
 
         // The web's readings, line for line.
         let lib = try web(Self.lib)
-        assertSays(lib, "if (directory && wikiReadsByDocs(directory)) return wikiDocsWritten(directory.docs.total, directory.docs.written);",
+        assertSays(lib, "if (directory && wikiReadsByDocs(directory)) return wikiDocsWritten(directory.docs.total, directory.docs.written, t, lang);",
                    in: Self.lib)
-        assertSays(lib, "return articles > 0 ? wikiArticleCount(articles) : WIKI_NO_DOCUMENTS;", in: Self.lib)
+        assertSays(lib, "return articles > 0 ? wikiArticleCount(articles, t, lang) : t('wiki.noDocuments');", in: Self.lib)
         assertSays(lib, "fresh: seen <= 0 || (doc.updatedAt !== null && Date.parse(doc.updatedAt) > seen),", in: Self.lib)
         assertSays(lib, "return category.written.length > 0 ? wikiNotWrittenYet(category.notWritten.length) : "
                    + "wikiDocsNotWrittenYet(category.notWritten.length);", in: Self.lib)
@@ -678,20 +700,20 @@ final class WikiDocsCopyParityTests: XCTestCase {
                            "case .footnotes:", "case .entries:"], "the native document's blocks")
         // The same words at both ends: the head, the banner, the scope folded on a phone, the section marks.
         assertSays(webDoc, "wikiDocTags(doc)", in: Self.docPage)
-        assertSays(nativePage, "WikiDocLogic.tags(doc)", in: "WikiDocView.swift")
-        assertSays(page, "{WIKI_DOC_NEEDS_REVIEW}</b> · {wikiDocNeedsReviewText(doc)}", in: Self.docPage)
-        assertSays(nativePage, "Text(WikiDocCopy.needsReview).bold().foregroundColor(.orange) + Text(\" · \") + Text(WikiDocLogic.needsReviewText(doc))",
+        assertSays(nativePage, "WikiDocLogic.tags(doc, l10n: l10n)", in: "WikiDocView.swift")
+        assertSays(page, "{currentTranslator().t('wiki.docNeedsReview')}</b> · {wikiDocNeedsReviewText(doc)}", in: Self.docPage)
+        assertSays(nativePage, "Text(WikiDocCopy.needsReview(l10n)).bold().foregroundColor(.orange) + Text(\" · \") + Text(WikiDocLogic.needsReviewText(doc, l10n: l10n))",
                    in: "WikiDocView.swift")
-        assertSays(page, "<span>{WIKI_DOC_SCOPE_FOLDED}</span>", in: Self.docPage)
-        assertSays(nativePage, "Text(WikiDocCopy.scopeFolded)", in: "WikiDocView.swift")
-        assertSays(page, "{WIKI_REWRITE_PENDING}", in: Self.docPage)
-        assertSays(nativePage, "Label(WikiDocCopy.rewritePending", in: "WikiDocView.swift")
-        assertSays(page, "{WIKI_MARK_LABELS[mark]}", in: Self.docPage)
-        assertSays(nativePage, "AttributedString(\" \\(mark.label) \")", in: "WikiDocView.swift")
+        assertSays(page, "<span>{wikiDocScopeFolded()}</span>", in: Self.docPage)
+        assertSays(nativePage, "Text(WikiDocCopy.scopeFolded(l10n))", in: "WikiDocView.swift")
+        assertSays(page, "{currentTranslator().t('wiki.rewritePending')}", in: Self.docPage)
+        assertSays(nativePage, "Label(WikiDocCopy.rewritePending(l10n)", in: "WikiDocView.swift")
+        assertSays(page, "{wikiMarkLabel(mark)}", in: Self.docPage)
+        assertSays(nativePage, "AttributedString(\" \\(mark.label(l10n)) \")", in: "WikiDocView.swift")
         assertSays(page, "{wikiFootnotesSummary(doc.footnotes)}", in: Self.docPage)
-        assertSays(nativePage, "header(WikiDocCopy.footnotes, hint: WikiDocLogic.footnotesSummary(footnotes))", in: "WikiDocView.swift")
-        assertSays(page, "{WIKI_DOC_ENTRIES} <small>{wikiDocEntriesHint(doc.entries.length)}</small>", in: Self.docPage)
-        assertSays(nativePage, "header(WikiDocCopy.entries, hint: WikiDocCopy.entriesHint(entries.count))", in: "WikiDocView.swift")
+        assertSays(nativePage, "header(WikiDocCopy.footnotes(l10n), hint: WikiDocLogic.footnotesSummary(footnotes, l10n: l10n))", in: "WikiDocView.swift")
+        assertSays(page, "{currentTranslator().t('wiki.entriesLabel')} <small>{wikiDocEntriesHint(doc.entries.length)}</small>", in: Self.docPage)
+        assertSays(nativePage, "header(WikiDocCopy.entries(l10n), hint: WikiDocCopy.entriesHint(entries.count, l10n: l10n))", in: "WikiDocView.swift")
         // A footnote on a phone is a sheet from the bottom, at both ends.
         assertSays(page, "<Drawer placement=\"bottom\"", in: Self.docPage)
         assertSays(nativePage, ".presentationDetents([.medium, .large])", in: "WikiDocView.swift")
@@ -731,8 +753,8 @@ final class WikiDocsCopyParityTests: XCTestCase {
         // The drawing ends in a line comment, so it is handed to WebKit with a line break after it, or it never parses.
         assertSays(nativeDiagram, "view.callAsyncJavaScript(WikiDiagramPage.draw + \"\\n\", arguments:", in: "WikiDiagram.swift")
         assertSays(nativeDiagram, "arguments: [\"source\": drawing.source, \"dark\": drawing.dark, \"room\": Double(drawing.room)]", in: "WikiDiagram.swift")
-        assertSays(webDiagram, "aria-label={WIKI_DOC_DIAGRAM}", in: Self.diagram)
-        assertSays(nativeDiagram, ".accessibilityLabel(WikiDocCopy.diagram)", in: "WikiDiagram.swift")
+        assertSays(webDiagram, "aria-label={currentTranslator().t('wiki.docDiagram')}", in: Self.diagram)
+        assertSays(nativeDiagram, ".accessibilityLabel(WikiDocCopy.diagram(l10n))", in: "WikiDiagram.swift")
         let block = try slice(try native("Views/WikiDocView.swift"), from: "case .diagram:", to: "case .item:")
         assertSays(block, "WikiDiagram(source: block.text ?? \"\")", in: "WikiDocView.swift")
 
@@ -755,15 +777,15 @@ final class WikiDocsCopyParityTests: XCTestCase {
     func testTheFootnoteCardIsTheWebsInItsOrder() throws {
         let page = try web(Self.docPage)
         let card = try slice(page, from: "export function WikiDocFootnoteCard(", to: "function WikiDocFootnoteList(")
-        assertOrder(card, ["<span className=\"num\">[{note.n}]</span>", "{WIKI_FOOTNOTE_KIND_LABELS[note.kind]}", "{WIKI_VERDICT_CARD[note.verdict]}",
-                           "{wikiQuoted(note.quote)}", "<div className=\"xnote\">{problem}</div>", "{wikiFootnotePlace(note)}", "{WIKI_VIA_ENTRY}",
+        assertOrder(card, ["<span className=\"num\">[{note.n}]</span>", "{wikiFootnoteKindLabel(note.kind)}", "{wikiVerdictCard(note.verdict)}",
+                           "{wikiQuoted(note.quote)}", "<div className=\"xnote\">{problem}</div>", "{wikiFootnotePlace(note)}", "{currentTranslator().t('wiki.viaEntry')}",
                            "{open.label}"], "the web's footnote card")
         let view = try native("Views/WikiDocView.swift")
         let sheet = try slice(view, from: "struct WikiDocFootnoteSheet: View {", to: "static func glyph(")
         assertSays(sheet, "ForEach(WikiDocLogic.CardPart.allCases, id: \\.self) { part in", in: "WikiDocView.swift")
-        assertOrder(sheet, ["case .head:", "WikiDocCopy.footnoteKind(footnote.kind)", "WikiDocCopy.verdictCard(footnote.verdict)", "case .quote:",
-                            "WikiDocLogic.quoted(quote)", "case .problem:", "WikiDocLogic.footnoteProblem(footnote)", "case .place:",
-                            "WikiDocLogic.footnotePlace(footnote)", "case .via:", "Text(WikiDocCopy.viaEntry)", "case .open:", "Text(open.label)"],
+        assertOrder(sheet, ["case .head:", "WikiDocCopy.footnoteKind(footnote.kind, l10n: l10n)", "WikiDocCopy.verdictCard(footnote.verdict, l10n: l10n)", "case .quote:",
+                            "WikiDocLogic.quoted(quote)", "case .problem:", "WikiDocLogic.footnoteProblem(footnote, l10n: l10n)", "case .place:",
+                            "WikiDocLogic.footnotePlace(footnote, l10n: l10n)", "case .via:", "Text(WikiDocCopy.viaEntry(l10n))", "case .open:", "Text(open.label)"],
                     "the native footnote sheet")
         // The button opens the original, never the entry: the entry is the Via entry row above it.
         assertSays(sheet, "Button { openSource(open.target) } label: {", in: "WikiDocView.swift")
@@ -776,14 +798,14 @@ final class WikiDocsCopyParityTests: XCTestCase {
     /// categories and documents — the web column and drawer, the native sheet.
     func testTheContentsListThePlanAndItsDocuments() throws {
         let directory = try web(Self.directory)
-        assertOrder(directory, ["{WIKI_DIRECTORY_HOME}", "{WIKI_BROWSE}", "{WIKI_AZ_INDEX}", "{WIKI_DIRECTORY_PLAN}", "<WikiDocGroupRows"],
+        assertOrder(directory, ["{currentTranslator().t('wiki.directoryHome')}", "{currentTranslator().t('wiki.browse')}", "{currentTranslator().t('wiki.azIndex')}", "{currentTranslator().t('wiki.directoryPlan')}", "<WikiDocGroupRows"],
                     "the web directory")
         assertSays(directory, "wikiPlanPending(plan.data, maintenance.runnerOnline)", in: Self.directory)
         let view = try native("Views/WikiArticleView.swift")
         let sheet = try slice(view, from: "struct WikiContentsSheet: View {", to: "struct WikiArticleActions {")
-        assertOrder(sheet, ["row(WikiArticleCopy.home", "row(WikiArticleCopy.browse", "row(WikiArticleCopy.azIndex", "planRow",
+        assertOrder(sheet, ["row(WikiArticleCopy.home(l10n)", "row(WikiArticleCopy.browse(l10n)", "row(WikiArticleCopy.azIndex(l10n)", "planRow",
                             "WikiDocContentsRows(groups: docGroups"], "the native Contents sheet")
-        assertSays(sheet, "Text(WikiDocCopy.plan)", in: "WikiArticleView.swift")
+        assertSays(sheet, "Text(WikiDocCopy.plan(l10n))", in: "WikiArticleView.swift")
         let screens = try native("Views/WikiScreens.swift")
         assertSays(screens, "planPending: wiki.plan.map { WikiPlanLogic.pending($0, runnerOnline: model.wikiMaintenanceRunnerOnline) } ?? 0",
                    in: "WikiScreens.swift")
@@ -795,23 +817,23 @@ final class WikiDocsCopyParityTests: XCTestCase {
     func testBrowseAndTheIndexByDocumentAreTheWebsInTheirOrder() throws {
         let browse = try web(Self.browsePage)
         let webBrowse = try slice(browse, from: "function WikiDocsBrowse(", to: "function BrowseDoc(")
-        assertOrder(webBrowse, ["<div className=\"wk-art-crumbrow\">", "<h1 className=\"t-title\">{WIKI_BROWSE}</h1>",
+        assertOrder(webBrowse, ["<div className=\"wk-art-crumbrow\">", "<h1 className=\"t-title\">{currentTranslator().t('wiki.browse')}</h1>",
                                 "wikiDocsBrowseSummary(directory)", "wikiDocsCategoryLine(category)", "<BrowseDoc"], "the web's Browse")
         let webDoc = try slice(browse, from: "function BrowseDoc(", to: "wikiMoreSections(hidden)")
         assertOrder(webDoc, ["{doc.number}", "{doc.title}", "{line.sections}", "{doc.question}", "wikiSectionKindLabel(section.kind)"],
                     "the web's Browse document")
         let index = try web(Self.indexPage)
         let webIndex = try slice(index, from: "function WikiDocsIndexPage(", to: "wikiDocsIndexMeta(item)")
-        assertOrder(webIndex, ["{WIKI_AZ_INDEX}</h1>", "wikiDocsIndexSummary(items)", "<nav className=\"wk-az-bar\"", "<section className=\"wk-az-g\""],
+        assertOrder(webIndex, ["{currentTranslator().t('wiki.azIndex')}</h1>", "wikiDocsIndexSummary(items)", "<nav className=\"wk-az-bar\"", "<section className=\"wk-az-g\""],
                     "the web's index")
         let view = try native("Views/WikiDocView.swift")
         let nativeBrowse = try slice(view, from: "struct WikiDocsBrowsePage: View {", to: "struct WikiDocsIndexPage: View {")
-        assertOrder(nativeBrowse, ["Text(WikiArticleCopy.browse)", "WikiDocLogic.browseSummary(directory)", "WikiDocLogic.categoryLine(category)",
+        assertOrder(nativeBrowse, ["Text(WikiArticleCopy.browse(l10n))", "WikiDocLogic.browseSummary(directory, l10n: l10n)", "WikiDocLogic.categoryLine(category, l10n: l10n)",
                                    "Text(doc.number ?? \"\")", "Text(doc.title)", "Text(line.sections)", "if let question = doc.question",
                                    "WikiDocCopy.moreSections("], "the native Browse")
         let nativeIndex = try slice(view, from: "struct WikiDocsIndexPage: View {", to: "private struct WikiDocIndexLetter")
-        assertOrder(nativeIndex, ["Text(WikiArticleCopy.azIndex)", "WikiDocLogic.indexSummary(items)", "ForEach(groups) { group in",
-                                  "Text(group.letter)", "WikiDocLogic.indexMeta(item)"], "the native index")
+        assertOrder(nativeIndex, ["Text(WikiArticleCopy.azIndex(l10n))", "WikiDocLogic.indexSummary(items, l10n: l10n)", "ForEach(groups) { group in",
+                                  "Text(group.letter)", "WikiDocLogic.indexMeta(item, l10n: l10n)"], "the native index")
         assertSays(view, "content.sectionIndexLabel(Text(letter))", in: "WikiDocView.swift")
         // A space with a confirmed plan reads by its documents; before one, by its topic articles — at both ends.
         assertSays(browse, "if (docs.data && wikiReadsByDocs(docs.data)) return <WikiDocsBrowse", in: Self.browsePage)

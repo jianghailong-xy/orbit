@@ -1,14 +1,15 @@
+import { t as englishT, type createTranslator } from '@orbit/shared';
+import { useLocale } from '../lib/locale';
 import type { useToast } from '../lib/toast';
 import {
-  OPEN_THE_RUN,
-  TASK_RUN_HANDED_OVER_BODY,
-  TASK_RUN_HANDED_OVER_TITLE,
   type TaskRunConflict,
   type TaskRunConflictAction,
   readTaskRunConflict,
   sessionHref,
 } from '../lib/taskRunHandoff';
 import { AppLink } from './AppLink';
+
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /**
  * What one task's current run looks like when it is not the session you are in.
@@ -77,13 +78,14 @@ export function TaskRunHandedOverNotice({
   sessionId: string;
   onDismiss?: () => void;
 }) {
+  const { t } = useLocale();
   return (
     <div className="run-handoff run-handoff-sent" data-handed-over={sessionId} role="status">
-      <div className="run-handoff-title">{TASK_RUN_HANDED_OVER_TITLE}</div>
-      <div className="run-handoff-body">{TASK_RUN_HANDED_OVER_BODY}</div>
+      <div className="run-handoff-title">{t('projects.taskRunHandedOverTitle')}</div>
+      <div className="run-handoff-body">{t('projects.taskRunHandedOverBody')}</div>
       <div className="run-handoff-actions">
         <AppLink className="run-handoff-open" onClick={onDismiss} to={sessionHref(sessionId)}>
-          {OPEN_THE_RUN}
+          {t('projects.taskRunOpenRun')}
         </AppLink>
       </div>
     </div>
@@ -103,15 +105,15 @@ export type TaskRunConflictToast = Pick<ReturnType<typeof useToast>, 'error' | '
  * than a control invented for it. A conflict this build cannot read falls through to the server's
  * own words, on the line under a headline that says the start failed.
  */
-export function reportTaskRunConflict(toast: TaskRunConflictToast, error: Error): void {
-  const conflict = readTaskRunConflict(error);
+export function reportTaskRunConflict(toast: TaskRunConflictToast, error: Error, t: TranslateFn = englishT): void {
+  const conflict = readTaskRunConflict(error, t);
   if (!conflict || !conflict.sessionId) {
-    toast.error("Couldn't start the task", error.message);
+    toast.error(t('projects.taskRunStartFailed'), error.message);
     return;
   }
   toast.sessionNotice({
     sessionId: conflict.sessionId,
-    sessionTitle: 'The run working on this task',
+    sessionTitle: t('projects.taskRunWorkingSession'),
     event: `task-run-${conflict.kind.toLowerCase()}`,
     headline: conflict.title,
     detail: conflict.body,

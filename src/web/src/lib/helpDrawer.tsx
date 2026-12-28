@@ -1,3 +1,4 @@
+import { useLocale } from './locale';
 import { rightSlot, useRightSlot } from './rightSlot';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -61,6 +62,7 @@ const OVERLAY = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [ro
  * The Help center is docs only (board docs/mocks/guide-in-ask 04): the Ask tab moved out into the guide's own panel.
  */
 export function HelpDrawerProvider({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
+  const { t } = useLocale();
   const [state, setState] = useState<HelpDrawerState>(CLOSED);
   const { top } = useRightSlot();
   const open = enabled && top?.id === 'help';
@@ -69,13 +71,13 @@ export function HelpDrawerProvider({ enabled = true, children }: { enabled?: boo
 
   const openHelp = useCallback((at?: HelpDrawerAt) => {
     if (!enabled) return;
-    rightSlot.open({ id: 'help', backLabel: 'Help center', onEvict: noop }, 'push');
+    rightSlot.open({ id: 'help', backLabel: t('common.navHelpCenter'), onEvict: noop }, 'push');
     setState((prev) => {
       if (at?.slug) return { ...prev, slug: at.slug };
       if (at && 'slug' in at) return { ...prev, slug: null };
       return prev;
     });
-  }, [enabled]);
+  }, [enabled, t]);
 
   useEffect(() => {
     if (!enabled) return;

@@ -2,6 +2,9 @@ package io.orbitd.android.core.schedule
 
 import io.orbitd.android.core.auth.OrbitApi
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.ApiRequest
 import io.orbitd.android.core.net.ApiResponse
@@ -115,21 +118,24 @@ class ScheduleApi(private val api: OrbitApi, private val handle: SessionHandle) 
 
     companion object {
         const val STALE = "SCHEDULE_REQUEST_STALE"
-        const val UNREACHABLE = "Couldn't reach Orbit. Try again."
-        const val UNREADABLE = "Orbit answered, but this version of the app couldn't read the reply. " +
-            "Update the app; the card shows what Orbit did."
-        const val REFUSED = "Orbit couldn't do this (error {status}). Try again."
-        const val SIGNED_OUT = "You're signed out. Sign in and try again."
-        const val WITHDRAWN = "This card was withdrawn."
+        /** The English words, for callers that draw them as they are. */
+        val UNREACHABLE: String get() = ScheduleDisplay.EN.t(Projects.scheduleRefusalUnreachable)
+        val UNREADABLE: String get() = ScheduleDisplay.EN.t(Projects.scheduleRefusalUnreadable)
+        val SIGNED_OUT: String get() = ScheduleDisplay.EN.t(Projects.scheduleRefusalSignedOut)
+        val WITHDRAWN: String get() = withdrawn()
+
+        /** "This card was withdrawn.", in the reader's language. */
+        fun withdrawn(l10n: OrbitL10n = ScheduleDisplay.EN): String = l10n.t(Projects.scheduleRefusalWithdrawn)
 
         /** What a refused press says: the server's own message, else what went wrong, so a reply this build could not
          * read (Orbit was reached and may have done it) never reads as "Couldn't reach Orbit" (OrbitKit's
          * `ScheduleDisplay.pressFailure`). */
-        fun refusal(error: Throwable): String = when (error) {
+        fun refusal(error: Throwable, l10n: OrbitL10n = ScheduleDisplay.EN): String = when (error) {
             is ApiError -> error.messages.firstOrNull()?.takeIf { it.isNotBlank() }
-                ?: if (error.status == 401) SIGNED_OUT else REFUSED.replace("{status}", error.status.toString())
-            is ProtocolException, is SerializationException -> UNREADABLE
-            else -> UNREACHABLE
+                ?: if (error.status == 401) l10n.t(Projects.scheduleRefusalSignedOut)
+                else l10n.t(Sessions.ownerRequestErrorStatus, mapOf("status" to error.status.toString()))
+            is ProtocolException, is SerializationException -> l10n.t(Projects.scheduleRefusalUnreadable)
+            else -> l10n.t(Projects.scheduleRefusalUnreachable)
         }
     }
 }

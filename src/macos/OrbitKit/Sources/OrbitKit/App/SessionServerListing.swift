@@ -16,12 +16,14 @@ public struct SessionListingFolder: Decodable, Equatable, Sendable {
     /// How many of its sessions a full runner holds, 0 while something in it runs. Nil from a server
     /// before the field, which says only `waiting`.
     public let waitingCount: Int?
+    /// The projects whose row its page lists, for their landings. Empty from a server before the field.
+    public let projectIds: [String]
     /// The session its second line previews: nil for an empty folder, or from a server before the field.
     public let preview: SessionFolderPreview?
 
     public init(folderId: String, rowCount: Int, needsYou: Int = 0, running: Bool = false, jobs: Bool = false,
                 waiting: Bool = false, queued: Bool = false, waitingCount: Int? = nil,
-                preview: SessionFolderPreview? = nil) {
+                projectIds: [String] = [], preview: SessionFolderPreview? = nil) {
         self.folderId = folderId
         self.rowCount = rowCount
         self.needsYou = needsYou
@@ -30,11 +32,12 @@ public struct SessionListingFolder: Decodable, Equatable, Sendable {
         self.waiting = waiting
         self.queued = queued
         self.waitingCount = waitingCount
+        self.projectIds = projectIds
         self.preview = preview
     }
 
     private enum CodingKeys: String, CodingKey {
-        case folderId, rowCount, needsYou, running, jobs, waiting, queued, waitingCount, preview
+        case folderId, rowCount, needsYou, running, jobs, waiting, queued, waitingCount, projectIds, preview
     }
 
     public init(from decoder: Decoder) throws {
@@ -47,6 +50,7 @@ public struct SessionListingFolder: Decodable, Equatable, Sendable {
         waiting = try c.decodeIfPresent(Bool.self, forKey: .waiting) ?? false
         queued = try c.decodeIfPresent(Bool.self, forKey: .queued) ?? false
         waitingCount = try c.decodeIfPresent(Int.self, forKey: .waitingCount)
+        projectIds = try c.decodeIfPresent([String].self, forKey: .projectIds) ?? []
         preview = try c.decodeIfPresent(SessionFolderPreview.self, forKey: .preview)
     }
 }

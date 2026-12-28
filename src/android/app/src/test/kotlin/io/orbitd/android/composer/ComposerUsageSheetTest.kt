@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.view.View
 import androidx.compose.ui.test.*
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,10 +80,10 @@ class ComposerUsageSheetTest : ComposerShellTest() {
         assertTrue(has(hasText("18%") and sheet))
         assertTrue(has(hasText("91%") and sheet))
         assertTrue(has(hasText("0%") and sheet))
-        // Past/epoch-0 reset timestamp on 3p-5h must not print "Resets Thu, Jan 1 ...".
-        assertFalse("epoch-0 reset should be dropped by currentUsageRows", has(hasText("Jan 1", substring = true) and sheet))
-        // Future resets still render cleanly with "Resets ...".
-        assertTrue(has(hasText("Resets ", substring = true) and sheet))
+        // The three future resets print "Resets ..."; the past/epoch-0 one on 3p-5h prints none. Counted, not looked for by
+        // its date: a week from late December is "Jan 1" too.
+        assertEquals("epoch-0 reset should be dropped by currentUsageRows", 3,
+            compose.onAllNodes(hasText("Resets ", substring = true) and sheet).fetchSemanticsNodes().size)
         saveSheetShot("antigravity-light")
     }
 
@@ -97,6 +98,9 @@ class ComposerUsageSheetTest : ComposerShellTest() {
         org.junit.Assert.assertEquals(listOf("Gemini", "Third-party (3P)", "gemini-argon-wtu"), agyGroups.map { it.header })
         org.junit.Assert.assertEquals(listOf(listOf("Weekly", "5-hour"), listOf("Weekly", "5-hour"), listOf("Weekly")),
             agyGroups.map { g -> g.rows.map { it.label } })
+        // The engine page's list: the same names, once a group.
+        org.junit.Assert.assertEquals(listOf("Gemini", null, "Third-party (3P)", null, "gemini-argon-wtu"),
+            headedUsageRows(io.orbitd.android.management.usageRows(antigravity), "antigravity").map { it.groupLabel })
 
         val codex = ComposerShell.obj("""{"provider":"codex","rateLimits":[
             {"limitId":"codex","primary":{"utilization":23,"windowDurationMins":300},"secondary":{"utilization":64,"windowDurationMins":10080}},

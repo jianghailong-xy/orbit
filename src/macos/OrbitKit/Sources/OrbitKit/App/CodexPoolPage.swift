@@ -53,54 +53,77 @@ public struct CodexPoolPage: Equatable, Sendable {
 
     // MARK: the head
 
-    public static let title = "Codex pool"
+    public static func title(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolCodexPoolTitle) }
+    public static func sharedChip(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolChipShared) }
+    public static func justMe(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolJustMe) }
+    public static func addAccount(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddAccount) }
+    public static func addKey(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAddAKey) }
+
+    public static let title = title(OrbitL10n(.en))
     /// Worn beside the pool's name once anybody but its owner can use it — the web's quiet chip.
-    public static let sharedChip = "Shared"
-    public static let justMe = "Just me"
-    public static let addAccount = "Add account"
-    public static let addKey = "Add a key"
+    public static let sharedChip = sharedChip(OrbitL10n(.en))
+    public static let justMe = justMe(OrbitL10n(.en))
+    public static let addAccount = addAccount(OrbitL10n(.en))
+    public static let addKey = addKey(OrbitL10n(.en))
 
     /// Who can use it — the first thing said of a pool after what it is, set in bold (web's `who`): to
     /// anybody but its owner, whose it is; to its owner, "Me and 2 people", or "Just me".
-    public var who: String {
-        if !mine { return Self.whose(owner?.name ?? "") }
-        if let access, people { return Self.meAnd(access.people.count - 1) }
-        return Self.justMe
+    public var who: String { who(OrbitL10n(.en)) }
+    public func who(_ l10n: OrbitL10n) -> String {
+        if !mine { return Self.whose(owner?.name ?? "", l10n: l10n) }
+        if let access, people { return Self.meAnd(access.people.count - 1, l10n: l10n) }
+        return Self.justMe(l10n)
     }
 
-    public static func whose(_ owner: String) -> String { "\(owner)’s" }
-    public static func meAnd(_ others: Int) -> String { "Me and \(SharedPoolPage.plural(others, "person", "people"))" }
+    public static func whose(_ owner: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolWhose, ["owner": .text(owner)])
+    }
+    public static func meAnd(_ others: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolMeAndOthers, ["count": .number(others)])
+    }
 
     /// The rest of the line under the pool's name, after `who`: how many people are in it — said to anybody
     /// but its owner — and how many of its accounts or keys a session could start on now.
-    public var subtitleRest: String {
-        let count = mine ? "" : " · " + SharedPoolPage.plural(access?.people.count ?? 0, "person", "people")
-        return "\(count) · \(ProviderPools.availability(pool))"
+    public var subtitleRest: String { subtitleRest(OrbitL10n(.en)) }
+    public func subtitleRest(_ l10n: OrbitL10n) -> String {
+        let count = mine ? "" : " · " + l10n.t(OrbitL10n.Settings.poolCountPeople, ["count": .number(access?.people.count ?? 0)])
+        return "\(count) · \(ProviderPools.availability(pool, l10n: l10n))"
     }
 
     /// What the reader's sessions run on, which ends the web page's line under the pool's name (web's
     /// `how`); on a phone, the Accounts section's footer (`howSentence`).
-    public var how: String {
+    public var how: String { how(OrbitL10n(.en)) }
+    public func how(_ l10n: OrbitL10n) -> String {
         if !mine {
             guard let accounts, accounts > 0 else {
-                return Self.memberHow + (access?.ownKeyFirst == true ? Self.ownFirst : "") + "."
+                return l10n.t(access?.ownKeyFirst == true ? OrbitL10n.Settings.poolHowMemberKeysOwnFirst : OrbitL10n.Settings.poolHowMemberKeys)
             }
-            return Self.memberAccountsHow
+            return l10n.t(OrbitL10n.Settings.poolHowMemberAccounts)
         }
-        if own == nil { return Self.keysHow }
-        return people ? Self.sharedHow : Self.justMeHow
+        if own == nil { return l10n.t(OrbitL10n.Settings.poolHowKeys) }
+        return l10n.t(people ? OrbitL10n.Settings.poolHowShared : OrbitL10n.Settings.poolHowJustMe)
     }
 
     public static let memberHow = "your sessions run on the API keys"
     public static let ownFirst = ", your own first"
-    public static let keysHow = "each session starts on the key with the most room, and stays on it until that one runs out."
+    public static let keysHow = OrbitL10n(.en).t(OrbitL10n.Settings.poolHowKeys)
     /// Read by one of the people the owner added, of a pool whose accounts run their sessions too.
-    public static let memberAccountsHow = "each session starts on its ChatGPT accounts; the API keys when none of them can run."
-    public static let sharedHow = "each session starts on your ChatGPT accounts; the API keys when none of them can run."
-    public static let justMeHow = "each session starts on the account whose quota resets soonest, and stays on it until that one runs out."
+    public static let memberAccountsHow = OrbitL10n(.en).t(OrbitL10n.Settings.poolHowMemberAccounts)
+    public static let sharedHow = OrbitL10n(.en).t(OrbitL10n.Settings.poolHowShared)
+    public static let justMeHow = OrbitL10n(.en).t(OrbitL10n.Settings.poolHowJustMe)
 
     /// `how`, as a sentence of its own.
-    public var howSentence: String { how.prefix(1).uppercased() + how.dropFirst() }
+    public var howSentence: String { howSentence(OrbitL10n(.en)) }
+    public func howSentence(_ l10n: OrbitL10n) -> String {
+        if !mine {
+            guard let accounts, accounts > 0 else {
+                return l10n.t(access?.ownKeyFirst == true ? OrbitL10n.Settings.poolHowMemberKeysOwnFirstSentence : OrbitL10n.Settings.poolHowMemberKeysSentence)
+            }
+            return l10n.t(OrbitL10n.Settings.poolHowMemberAccountsSentence)
+        }
+        if own == nil { return l10n.t(OrbitL10n.Settings.poolHowKeysSentence) }
+        return l10n.t(people ? OrbitL10n.Settings.poolHowSharedSentence : OrbitL10n.Settings.poolHowJustMeSentence)
+    }
 
     /// What the head's press opens.
     public enum Adding: Equatable, Sendable {
@@ -130,11 +153,13 @@ public struct CodexPoolPage: Equatable, Sendable {
 
     /// The press's words: "Add account" wherever an account of the reader's may go in, "Add a key" where
     /// only keys may.
-    public var addLabel: String { mayAddAccount ? Self.addAccount : Self.addKey }
+    public var addLabel: String { addLabel(OrbitL10n(.en)) }
+    public func addLabel(_ l10n: OrbitL10n) -> String { mayAddAccount ? Self.addAccount(l10n) : Self.addKey(l10n) }
 
     // MARK: the Accounts card
 
-    public static let accountsHeader = "Accounts"
+    public static func accountsHeader(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolAccountsHeader) }
+    public static let accountsHeader = accountsHeader(OrbitL10n(.en))
 
     /// How many accounts it holds, beside the card's header — said to its owner.
     public var accountsCount: Int? { mine ? pool.members.count : nil }
@@ -144,42 +169,74 @@ public struct CodexPoolPage: Equatable, Sendable {
     /// (`everyoneHere`). A rule rather than a setting.
     public var tagged: Bool { mine && people }
 
-    public static let everyoneHere = "Everyone here"
+    public static func everyoneHere(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolEveryoneHere) }
+    public static let everyoneHere = everyoneHere(OrbitL10n(.en))
 
     /// What the card says in place of its rows while it has none: no account until one is signed in on a
     /// pool of one's own, no key until one is added on any other — and, to one of the people the owner
     /// added, the sign-in named as the owner's, which is whose it is to make.
-    public var emptyNote: String? {
+    public var emptyNote: String? { emptyNote(OrbitL10n(.en)) }
+    public func emptyNote(_ l10n: OrbitL10n) -> String? {
         guard pool.members.isEmpty else { return nil }
-        guard CodexLoginPool.isLoginPool(pool) else { return SharedPoolPage.noKeys }
+        guard CodexLoginPool.isLoginPool(pool) else { return SharedPoolPage.noKeys(l10n) }
         // "you sign in" wherever the reader may sign one in themselves — its owner, or a member the pool's
         // rule lets (migration 0371) — "its owner signs in" for anybody the pool does not.
-        return mayAddAccount ? CodexLoginPool.noAccount : CodexLoginPool.noAccountOwner
+        return mayAddAccount ? CodexLoginPool.noAccount(l10n) : CodexLoginPool.noAccountOwner(l10n)
     }
 
     // MARK: going out of it
 
-    public static let deletePool = "Delete pool"
-    public static let leavePool = "Leave pool"
-    public static let delete = "Delete"
-    public static let leave = "Leave"
-    public static let leaveNote = "Your keys leave with you."
+    public static func deletePool(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolDeletePool) }
+    public static func leavePool(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolLeavePool) }
+    public static func delete(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.delete) }
+    public static func leave(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolLeave) }
+    public static func leaveNote(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolLeaveNote) }
+
+    public static let deletePool = deletePool(OrbitL10n(.en))
+    public static let leavePool = leavePool(OrbitL10n(.en))
+    public static let delete = delete(OrbitL10n(.en))
+    public static let leave = leave(OrbitL10n(.en))
+    public static let leaveNote = leaveNote(OrbitL10n(.en))
 
     /// Its owner deletes it; anybody else leaves it.
-    public var exitLabel: String { mine ? Self.deletePool : Self.leavePool }
-    public var exitConfirm: String { mine ? Self.delete : Self.leave }
-    public var exitTitle: String { mine ? Self.deleteTitle(pool.label) : Self.leaveTitle(pool.label) }
+    public var exitLabel: String { exitLabel(OrbitL10n(.en)) }
+    public func exitLabel(_ l10n: OrbitL10n) -> String { mine ? Self.deletePool(l10n) : Self.leavePool(l10n) }
+    public var exitConfirm: String { exitConfirm(OrbitL10n(.en)) }
+    public func exitConfirm(_ l10n: OrbitL10n) -> String { mine ? Self.delete(l10n) : Self.leave(l10n) }
+    public var exitTitle: String { exitTitle(OrbitL10n(.en)) }
+    public func exitTitle(_ l10n: OrbitL10n) -> String {
+        mine ? Self.deleteTitle(pool.label, l10n: l10n) : Self.leaveTitle(pool.label, l10n: l10n)
+    }
 
-    public static func deleteTitle(_ label: String) -> String { "Delete \(label)?" }
-    public static func leaveTitle(_ label: String) -> String { "Leave \(label)?" }
+    public static func deleteTitle(_ label: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolDeleteTitle, ["label": .text(label)])
+    }
+    public static func leaveTitle(_ label: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolLeaveTitle, ["label": .text(label)])
+    }
 
     /// What going out of it does, said beside the press and asked before it (web's `outNote`): deleting it
     /// takes its ChatGPT sign-ins and its API keys off the Orbit server — and, once it is shared, everybody's
     /// way to run on it — and leaving it takes the reader's keys with them.
-    public var outNote: String {
-        guard mine else { return Self.leaveNote }
-        let deleted = "Its \(gone.joined(separator: " and ")) \(gone == [Self.signIn] ? "is" : "are") deleted from the Orbit server"
-        return deleted + (people ? Self.deletedShared : Self.deletedAlone)
+    public var outNote: String { outNote(OrbitL10n(.en)) }
+    public func outNote(_ l10n: OrbitL10n) -> String {
+        guard mine else { return Self.leaveNote(l10n) }
+        let keys = access?.keys ?? []
+        let hasSignIns = own != nil && (!logins.isEmpty || keys.isEmpty)
+        let hasApiKeys = own == nil || !keys.isEmpty
+        if hasSignIns && hasApiKeys {
+            if logins.count == 1 {
+                return l10n.t(people ? OrbitL10n.Settings.poolDeleteNoteSignInAndKeysShared : OrbitL10n.Settings.poolDeleteNoteSignInAndKeysAlone)
+            }
+            return l10n.t(people ? OrbitL10n.Settings.poolDeleteNoteSignInsAndKeysShared : OrbitL10n.Settings.poolDeleteNoteSignInsAndKeysAlone)
+        }
+        if hasSignIns {
+            if logins.count == 1 {
+                return l10n.t(people ? OrbitL10n.Settings.poolDeleteNoteSignInShared : OrbitL10n.Settings.poolDeleteNoteSignInAlone)
+            }
+            return l10n.t(people ? OrbitL10n.Settings.poolDeleteNoteSignInsShared : OrbitL10n.Settings.poolDeleteNoteSignInsAlone)
+        }
+        return l10n.t(people ? OrbitL10n.Settings.poolDeleteNoteKeysShared : OrbitL10n.Settings.poolDeleteNoteKeysAlone)
     }
 
     public static let deletedShared = ", and nobody can run on it."
@@ -200,7 +257,9 @@ public struct CodexPoolPage: Equatable, Sendable {
 
     // MARK: "Add account"
 
-    public static func addAccountTitle(_ label: String) -> String { "Add an account to \(label)" }
+    public static func addAccountTitle(_ label: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.poolAddAccountModalTitle, ["label": .text(label)])
+    }
 
     /// One kind of account "Add account" offers: what it is, then whose sessions run on it — the bold run.
     public struct Kind: Equatable, Sendable, Identifiable {
@@ -218,14 +277,16 @@ public struct CodexPoolPage: Equatable, Sendable {
     /// rather than found out after. `accounts` is how many ChatGPT accounts the pool holds already, and
     /// `mine` whether the reader is its owner: a member's own account runs everyone's here from the moment
     /// it is in (migration 0371), where the owner may still share the pool later.
-    public static func kinds(accounts: Int, mine: Bool = true) -> [Kind] {
+    public static func kinds(accounts: Int, mine: Bool = true, l10n: OrbitL10n = OrbitL10n(.en)) -> [Kind] {
         [
-            Kind(id: .chatGPT, title: CodexSignIn.title,
-                 lead: accounts > 0 ? "Another ChatGPT account of yours." : "A ChatGPT account of yours.",
-                 bold: "Everyone in the pool runs on it",
-                 rest: mine ? " once you share the pool — until then, your sessions alone." : ", you included."),
-            Kind(id: .key, title: "Paste an OpenAI API key", lead: "An organization or project key.",
-                 bold: "Everyone who can use this pool runs on it", rest: ", up to a monthly limit you set."),
+            Kind(id: .chatGPT, title: CodexSignIn.title(l10n),
+                 lead: l10n.t(accounts > 0 ? OrbitL10n.Settings.poolKindChatGptAnother : OrbitL10n.Settings.poolKindChatGptFirst),
+                 bold: l10n.t(OrbitL10n.Settings.poolKindChatGptBold),
+                 rest: l10n.t(mine ? OrbitL10n.Settings.poolKindChatGptMineRest : OrbitL10n.Settings.poolKindChatGptMemberRest)),
+            Kind(id: .key, title: l10n.t(OrbitL10n.Settings.poolKindKeyTitle),
+                 lead: l10n.t(OrbitL10n.Settings.poolKindKeyLead),
+                 bold: l10n.t(OrbitL10n.Settings.poolKindKeyBold),
+                 rest: l10n.t(OrbitL10n.Settings.poolKindKeyRest)),
         ]
     }
 }

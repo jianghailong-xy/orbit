@@ -132,8 +132,8 @@ suite('OWNER_CONFIRMED: the reviewer reviews first, the owner still decides', { 
     target: async () => ({ ownerId, alertsInFeishu: true }),
     post: async (_target: unknown, card: unknown) => { feishuCards.push(card); return true; },
   } as never);
-  (raisedPush as any).deliver = async (_tokens: unknown, body: string, _type: string, _priority: string, collapseId: string) => {
-    alerts.push({ payload: JSON.parse(body), collapseId });
+  (raisedPush as any).deliver = async (_tokens: unknown, body: string | ((locale: 'en' | 'zh-Hans') => string), _type: string, _priority: string, collapseId: string) => {
+    alerts.push({ payload: JSON.parse(typeof body === 'function' ? body('en') : body), collapseId });
   };
   const badgePush = new PushService(prisma, { get: () => undefined } as unknown as ConfigService);
   const push = {

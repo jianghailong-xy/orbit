@@ -27,34 +27,33 @@ import io.orbitd.android.R
 import io.orbitd.android.core.cards.BackgroundWakeCard
 import io.orbitd.android.core.cards.CardAuthority
 import io.orbitd.android.core.cards.OwnerReview
+import io.orbitd.android.core.cards.SpanWords
 import io.orbitd.android.core.cards.text
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 
-/** Every word another session's message adds around its words (web `lib/sessionMessage.ts` and `lib/sessionRequest.ts`). */
+/** What another session's message says of its sender and of the reply it asks for (web `lib/sessionMessage.ts` and `lib/sessionRequest.ts`). */
 internal object SessionMessageCopy {
-    const val FROM = "From"
-    const val UNTITLED = "Untitled session"
-    /** No longer shown: the caption already says who sent it. Read out by a screen reader over the bubble. */
-    const val NOT_YOU = "Sent by another Orbit session, not by you"
-    const val OPEN_TASK = "Its task ↗"
-    const val ASKS = "Asked for a reply"
-    const val DUE = "due"
-    val stateLabel = mapOf(
-        "OPEN" to "Waiting for a reply",
-        "REPLIED" to "Replied",
-        "NO_REPLY" to "Closed: went idle without replying",
-        "RECIPIENT_ENDED" to "Closed: this session ended",
-        "EXPIRED" to "Closed: the deadline passed",
-        "UNDELIVERED" to "Closed: never delivered",
-    )
+    /** Where the reply it asks for stands. */
+    fun state(state: String?, l10n: OrbitL10n): String? = when (state) {
+        "OPEN" -> l10n.t(Sessions.messageRequestOpen)
+        "REPLIED" -> l10n.t(Sessions.messageRequestReplied)
+        "NO_REPLY" -> l10n.t(Sessions.messageRequestNoReply)
+        "RECIPIENT_ENDED" -> l10n.t(Sessions.messageRequestEnded)
+        "EXPIRED" -> l10n.t(Sessions.messageRequestExpired)
+        "UNDELIVERED" -> l10n.t(Sessions.messageRequestUndelivered)
+        else -> null
+    }
     /** The states drawn in the warning tone; every other word on the foot stays grey. */
     val problemStates = setOf("NO_REPLY", "RECIPIENT_ENDED", "EXPIRED", "UNDELIVERED")
 
-    fun title(source: JsonObject) = source.text("fromTitle")?.trim()?.ifEmpty { null } ?: UNTITLED
+    fun title(source: JsonObject, l10n: OrbitL10n) = source.text("fromTitle")?.trim()?.ifEmpty { null } ?: l10n.t(Sessions.listUntitled)
 }
 
 /**
@@ -68,14 +67,15 @@ internal fun SessionMessageBubble(source: JsonObject, event: RunEvent?, open: (S
     revealed: Boolean = false) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val quiet = secondary.copy(alpha = 0.75f)
+    val l10n = LocalOrbitL10n.current
     val requestId = source.text("requestId")
     val request = sessionRequest(requestId)
     Column(Modifier.widthIn(max = io.orbitd.android.core.cards.ConversationCardWidth.DP.dp).testTag("session-message"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_sessions), null, Modifier.padding(end = 4.dp).size(14.dp), tint = quiet)
-            Text("${SessionMessageCopy.FROM} ", style = MaterialTheme.typography.labelMedium, color = secondary)
+            Text("${l10n.t(Sessions.messageFrom)} ", style = MaterialTheme.typography.labelMedium, color = secondary)
             val session = source.text("fromSessionId")
-            Text(SessionMessageCopy.title(source), Modifier.weight(1f, fill = false).testTag("session-message:from").then(
+            Text(SessionMessageCopy.title(source, l10n), Modifier.weight(1f, fill = false).testTag("session-message:from").then(
                 if (session != null) Modifier.clickable(role = Role.Button) { open("orbit-session:$session") } else Modifier),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = secondary)
             source.text("fromAgentName")?.takeIf { it.isNotBlank() }?.let {
@@ -84,23 +84,23 @@ internal fun SessionMessageBubble(source: JsonObject, event: RunEvent?, open: (S
         }
         Column(Modifier.testTag("session-message:bubble").clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp).semantics { contentDescription = SessionMessageCopy.NOT_YOU }) {
+            .padding(horizontal = 12.dp, vertical = 8.dp).semantics { contentDescription = l10n.t(Sessions.messageFromSession) }) {
             if (words.isNotBlank()) SessionMessageBody(words, open, revealed)
         }
         // One grey line, its entries joined by " · ", wrapping where the column is narrow.
         val items = buildList<@Composable (String) -> Unit> {
-            event?.ts?.let { BackgroundWakeCard.relative(it) }?.let { at -> add { sep -> FootText(at + sep, quiet) } }
+            event?.ts?.let { BackgroundWakeCard.relative(it) }?.let { at -> add { sep -> FootText(SpanWords.ago(at, l10n) + sep, quiet) } }
             source.text("fromTaskId")?.takeIf { it.isNotBlank() }?.let { task ->
-                add { sep -> FootText(SessionMessageCopy.OPEN_TASK + sep, quiet,
+                add { sep -> FootText(l10n.t(Sessions.messageItsTask) + sep, quiet,
                     Modifier.clickable(role = Role.Button) { open("orbit-task:$task") }.testTag("session-message:task")) }
             }
             if (requestId != null) {
-                add { sep -> FootText(SessionMessageCopy.ASKS + sep, quiet) }
+                add { sep -> FootText(l10n.t(Sessions.messageAskedForReply) + sep, quiet) }
                 val state = request?.text("state")
                 request?.text("replyBy")?.takeIf { state == "OPEN" }?.let { OwnerReview.receiptTime(it) }?.let { due ->
-                    add { sep -> FootText("${SessionMessageCopy.DUE} $due$sep", quiet) }
+                    add { sep -> FootText(l10n.t(Sessions.messageReplyDue, mapOf("time" to due)) + sep, quiet) }
                 }
-                state?.let { SessionMessageCopy.stateLabel[it] }?.let { label ->
+                SessionMessageCopy.state(state, l10n)?.let { label ->
                     val tone = when (state) {
                         in SessionMessageCopy.problemStates -> LocalOrbitColors.current.needsYou
                         "OPEN" -> MaterialTheme.colorScheme.primary

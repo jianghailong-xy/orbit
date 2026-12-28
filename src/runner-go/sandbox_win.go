@@ -15,6 +15,7 @@ const (
 	sandboxKindLinux   = "LINUX"
 	sandboxKindAndroid = "ANDROID"
 	sandboxKindWindows = "WINDOWS"
+	sandboxKindMacos   = "MACOS"
 
 	// windowsProfile is the one Windows profile, and the default (D2; the owner's decision of 2026-12-10).
 	windowsProfile = "win11-dev"
@@ -46,7 +47,11 @@ func sandboxPathFor(kind, p, example string) error {
 		return nil
 	}
 	if !strings.HasPrefix(p, "/") {
-		return fmt.Errorf("%q: a path in the sandbox is absolute, as in %s:/work", p, example)
+		examplePath := example + ":/work"
+		if kind == sandboxKindMacos {
+			examplePath = example + ":/Users/orbit/work"
+		}
+		return fmt.Errorf("%q: a path in the sandbox is absolute, as in %s", p, examplePath)
 	}
 	return nil
 }
@@ -81,6 +86,12 @@ func sandboxKindRefusal(kind, op string) string {
 		return sandboxWindowsMountMessage
 	case kind == sandboxKindWindows && op == "adb":
 		return sandboxWindowsADBMessage
+	case kind == sandboxKindMacos && op == "wake":
+		return sandboxMacosWakeMessage
+	case kind == sandboxKindMacos && op == "mount":
+		return sandboxMacosMountMessage
+	case kind == sandboxKindMacos && op == "adb":
+		return sandboxMacosADBMessage
 	case kind == sandboxKindAndroid && op == "run":
 		return sandboxAndroidRunMessage
 	case kind == sandboxKindAndroid && op == "mount":
@@ -113,7 +124,16 @@ var windowsPwsh = []string{"pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "
 // argv word, read by PowerShell alone: the relay carries it in JSON and the guest agent quotes it by Windows rules.
 func windowsJobScript(command string) string {
 	return "$ProgressPreference = 'SilentlyContinue'; if (Test-Path -LiteralPath 'C:\\work') { Set-Location -LiteralPath 'C:\\work' }\n" +
-		command + "\n" +
+		windowsScriptBody(command)
+}
+
+// windowsCommandScript is windowsJobScript in the directory the command is started in.
+func windowsCommandScript(command string) string {
+	return "$ProgressPreference = 'SilentlyContinue'\n" + windowsScriptBody(command)
+}
+
+func windowsScriptBody(command string) string {
+	return command + "\n" +
 		"$orbitLastOk = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if (-not $orbitLastOk) { exit 1 }; exit 0"
 }
 

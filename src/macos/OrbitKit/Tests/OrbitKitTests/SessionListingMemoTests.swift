@@ -72,6 +72,7 @@ final class SessionListingMemoTests: XCTestCase {
             ("the projects", changed { $0.projects = [] }),
             ("the watches", changed { $0.watches = ["S1": watch] }),
             ("the tag filter", changed { $0.tagFilter = "t1" }),
+            ("the UI language", changed { $0.language = .zhHans }),
             ("the scope", changed { $0.view = .completed }),
             ("Group by Tag", changed { $0.groupByTag = true }),
             ("searching", changed { $0.searching = true }),
@@ -218,6 +219,15 @@ final class SessionListingMemoTests: XCTestCase {
         _ = cache.line(for: b, watching: watch, recaps: false)
         cache.endPass()
         XCTAssertEqual(cache.made, 6, "only the line the switch was not yet told about")
+    }
+
+    func testALineIsMadeAgainWhenTheLanguageChanges() {
+        let cache = SessionLineCache()
+        let a = session("a"), zh = OrbitL10n(.zhHans)
+        _ = cache.line(for: a, watching: nil)
+        XCTAssertEqual(cache.line(for: a, watching: nil, l10n: zh), SessionLine.make(for: a, live: true, l10n: zh))
+        _ = cache.line(for: a, watching: nil, l10n: zh)
+        XCTAssertEqual(cache.made, 2)
     }
 
     /// A session no pass asked for any more is let go of, and made afresh if it comes back.

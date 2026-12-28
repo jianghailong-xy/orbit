@@ -12,66 +12,94 @@ public enum MachinesAndModels {
 
     // MARK: - Words
 
+    public static func subtitle(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machinesSubtitle) }
+    public static func needsYou(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Common.needsYou) }
+    public static func machines(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.groupMachines) }
+    public static func addMachine(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machinesAddMachine) }
+    public static func machinesDetail(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machinesDetail) }
+    public static func details(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.machinesDetails) }
+    public static func manage(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.poolManage) }
+    public static func disabled(_ l10n: OrbitL10n) -> String { l10n.t(OrbitL10n.Settings.providersDisabled) }
+
     /// The page's line under its title on the web; under Settings' Machines & models row on a phone.
-    public static let subtitle = "Where your agents run, and whose model quota they spend."
+    public static let subtitle = subtitle(OrbitL10n(.en))
     /// Over the lines that wait on a person — Settings' "1 needs you" counts them. The web draws them as a
     /// card of their own, with no heading.
-    public static let needsYou = "Needs you"
-    public static let machines = "Machines"
+    public static let needsYou = needsYou(OrbitL10n(.en))
+    public static let machines = machines(OrbitL10n(.en))
     /// The last row of Settings' Machines group on a phone: the Add Runner sheet.
-    public static let addMachine = "Add a machine"
-    public static let machinesDetail = "Subscriptions signed in here are spent only by sessions on that machine."
-    public static let details = "Details"
-    public static let manage = "Manage"
+    public static let addMachine = addMachine(OrbitL10n(.en))
+    public static let machinesDetail = machinesDetail(OrbitL10n(.en))
+    public static let details = details(OrbitL10n(.en))
+    public static let manage = manage(OrbitL10n(.en))
     /// A key that is switched off — listed, and nothing runs on it.
-    public static let disabled = "Disabled"
+    public static let disabled = disabled(OrbitL10n(.en))
 
-    public static func offlineLine(machine: String) -> String { "\(machine) is offline" }
+    public static func offlineLine(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machinesOfflineLine, ["machine": .text(machine)])
+    }
 
     /// "Last seen 1d ago · its subscriptions are unavailable until it’s back".
-    public static func offlineDetail(lastHeartbeatAt: String?, nowMs: Int64) -> String {
-        let seen = lastHeartbeatAt.map { "Last seen \(RunnerAttention.ago($0, nowMs: nowMs))" } ?? "Never checked in"
-        return seen + " · its subscriptions are unavailable until it’s back"
+    public static func offlineDetail(lastHeartbeatAt: String?, nowMs: Int64, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let seen = lastHeartbeatAt.map { l10n.t(OrbitL10n.Settings.machinesLastSeen, ["ago": .text(RunnerAttention.ago($0, nowMs: nowMs, l10n: l10n))]) }
+            ?? l10n.t(OrbitL10n.Settings.machinesNeverCheckedIn)
+        return l10n.t(OrbitL10n.Settings.machinesOfflineDetail, ["seen": .text(seen)])
     }
 
     /// A machine online that nothing can run on: its page's "No coding CLI is signed in", by its name.
-    public static func noCliLine(machine: String) -> String { "\(machine) has no coding CLI signed in" }
+    public static func noCliLine(machine: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machinesNoCliLine, ["machine": .text(machine)])
+    }
 
-    public static func poolLine(pool: String) -> String { "\(pool) is unavailable" }
+    public static func poolLine(pool: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machinesPoolLine, ["pool": .text(pool)])
+    }
 
     /// A machine draining for its update with the reader's work waiting on it (board 5's note, D3):
     /// "studio-mac is updating — 1 session and 1 message waiting".
-    public static func updatingLine(machine: String, waiting: RunnerDrainWaiting) -> String {
-        var parts: [String] = []
-        if waiting.sessions > 0 { parts.append(waiting.sessions == 1 ? "1 session" : "\(waiting.sessions) sessions") }
-        if waiting.messages > 0 { parts.append(waiting.messages == 1 ? "1 message" : "\(waiting.messages) messages") }
-        let doing = waiting.stopping ? "stopping" : "updating"
-        return "\(machine) is \(doing) — \(parts.joined(separator: " and ")) waiting"
+    public static func updatingLine(machine: String, waiting: RunnerDrainWaiting, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let sessions = waiting.sessions > 0 ? l10n.t(OrbitL10n.Settings.machinesWaitingSessions, ["count": .number(waiting.sessions)]) : nil
+        let messages = waiting.messages > 0 ? l10n.t(OrbitL10n.Settings.machinesWaitingMessages, ["count": .number(waiting.messages)]) : nil
+        let joined: String
+        if let sessions, let messages {
+            joined = l10n.t(OrbitL10n.Settings.machinesWaitingBoth, ["sessions": .text(sessions), "messages": .text(messages)])
+        } else {
+            joined = sessions ?? messages ?? ""
+        }
+        return l10n.t(waiting.stopping ? OrbitL10n.Settings.machinesStoppingLine : OrbitL10n.Settings.machinesUpdatingLine,
+                      ["machine": .text(machine), "waiting": .text(joined)])
     }
 
     /// A machine that is stopping rather than updating: "Not taking new work · it stops once 2 turns finish".
-    public static func stoppingDetail(turns: Int) -> String {
-        if turns <= 0 { return "Not taking new work · it stops now" }
-        return "Not taking new work · it stops once " + (turns == 1 ? "1 turn finishes" : "\(turns) turns finish")
+    public static func stoppingDetail(turns: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if turns <= 0 { return l10n.t(OrbitL10n.Settings.machinesStoppingNow) }
+        return l10n.t(OrbitL10n.Settings.machinesStoppingTurns, ["count": .number(turns)])
     }
 
     /// "Updating to 0.1.254 · it starts no new work until 2 turns finish".
-    public static func updatingDetail(targetVersion: String?, turns: Int) -> String {
-        let updating = targetVersion.map { "Updating to \($0)" } ?? "Updating"
-        if turns <= 0 { return updating + " · it restarts once nothing is running" }
-        return updating + " · it starts no new work until " + (turns == 1 ? "1 turn finishes" : "\(turns) turns finish")
+    public static func updatingDetail(targetVersion: String?, turns: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let updating = targetVersion.map { l10n.t(OrbitL10n.Settings.machinesUpdatingTo, ["version": .text($0)]) }
+            ?? l10n.t(OrbitL10n.Settings.machinesUpdating)
+        if turns <= 0 { return l10n.t(OrbitL10n.Settings.machinesUpdatingRestarts, ["updating": .text(updating)]) }
+        return l10n.t(OrbitL10n.Settings.machinesUpdatingTurns, ["updating": .text(updating), "count": .number(turns)])
     }
 
     /// "No account can run · no session can start on it" — the pool's own reason first.
-    public static func poolDetail(reason: String) -> String { "\(reason) · no session can start on it" }
+    public static func poolDetail(reason: String, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machinesPoolDetail, ["reason": .text(reason)])
+    }
 
     /// "3 machines · 7 / 12 slots busy", over the machines: the slots of those online. Nil with none.
-    public static func machinesCount(_ runners: [Runner]) -> String? {
+    public static func machinesCount(_ runners: [Runner], l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard !runners.isEmpty else { return nil }
         let online = runners.filter { $0.online == true }
         let busy = online.reduce(0) { $0 + ($1.activeSessions ?? 0) }
         let all = online.reduce(0) { $0 + ($1.maxConcurrent ?? 0) }
-        return "\(runners.count) machine\(runners.count == 1 ? "" : "s") · \(busy) / \(all) slots busy"
+        return l10n.t(OrbitL10n.Settings.machinesSlotsBusy, [
+            "count": .number(runners.count),
+            "busy": .number(busy),
+            "all": .number(all),
+        ])
     }
 
     // MARK: - Needs you
@@ -121,13 +149,13 @@ public enum MachinesAndModels {
     /// signed in is no line, as the web's machine card draws it nothing: the machine's own page says so, and
     /// signs it in. `workspaces` are the account's, each on every machine it is attached to.
     public static func attention(runners: [Runner], workspaces: [Agent], memberPools: [ProviderPool],
-                                 ownPools: [ProviderPool], now: Date = Date()) -> [Attention] {
+                                 ownPools: [ProviderPool], now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> [Attention] {
         let offline = runners.filter { $0.online != true }.map { runner -> Attention in
             let machine = RunnerPageFormat.displayName(runner)
-            return Attention(kind: .offline(runnerID: runner.id), line: offlineLine(machine: machine),
+            return Attention(kind: .offline(runnerID: runner.id), line: offlineLine(machine: machine, l10n: l10n),
                              names: [machine],
                              detail: offlineDetail(lastHeartbeatAt: runner.lastHeartbeatAt,
-                                                   nowMs: RunnerPageFormat.nowMs(now)))
+                                                   nowMs: RunnerPageFormat.nowMs(now), l10n: l10n))
         }
         let noCli = runners.filter { $0.online == true }.compactMap { runner -> Attention? in
             let key = PublicID.storageKey(runner.id)
@@ -135,8 +163,8 @@ public enum MachinesAndModels {
                 $0.attachedRunnerIDs.contains { PublicID.storageKey($0) == key }
             }) else { return nil }
             let machine = RunnerPageFormat.displayName(runner)
-            return Attention(kind: .noCliSignedIn(runnerID: runner.id), line: noCliLine(machine: machine),
-                             names: [machine], detail: RunnerAttention.noCliSignedInDetail(engines))
+            return Attention(kind: .noCliSignedIn(runnerID: runner.id), line: noCliLine(machine: machine, l10n: l10n),
+                             names: [machine], detail: RunnerAttention.noCliSignedInDetail(engines, l10n: l10n))
         }
         // Draining for its update while something of the reader's waits on it: GET /runners sends
         // drainWaiting only then (D3).
@@ -144,17 +172,17 @@ public enum MachinesAndModels {
             guard let waiting = runner.drainWaiting, waiting.sessions + waiting.messages > 0 else { return nil }
             let machine = RunnerPageFormat.displayName(runner)
             let turns = runner.selfUpdate?.turnsInFlight ?? runner.updateTurns?.count ?? 0
-            return Attention(kind: .updating(runnerID: runner.id), line: updatingLine(machine: machine, waiting: waiting),
+            return Attention(kind: .updating(runnerID: runner.id), line: updatingLine(machine: machine, waiting: waiting, l10n: l10n),
                              names: [machine],
-                             detail: waiting.stopping ? stoppingDetail(turns: turns)
-                                 : updatingDetail(targetVersion: runner.selfUpdate?.targetVersion, turns: turns))
+                             detail: waiting.stopping ? stoppingDetail(turns: turns, l10n: l10n)
+                                 : updatingDetail(targetVersion: runner.selfUpdate?.targetVersion, turns: turns, l10n: l10n))
         }
         let pools = memberPools.map { (pool: $0, own: false) } + ownPools.map { (pool: $0, own: true) }
         let unavailable = pools.compactMap { entry -> Attention? in
             guard let reason = entry.pool.unavailable else { return nil }
             return Attention(kind: .poolUnavailable(poolID: entry.pool.id, own: entry.own),
-                             line: poolLine(pool: entry.pool.label), names: [entry.pool.label],
-                             detail: poolDetail(reason: reason))
+                             line: poolLine(pool: entry.pool.label, l10n: l10n), names: [entry.pool.label],
+                             detail: poolDetail(reason: reason, l10n: l10n))
         }
         return offline + noCli + updating + unavailable
     }
@@ -191,17 +219,19 @@ public enum MachinesAndModels {
     // MARK: - A machine's row
 
     /// "2 / 4 running" — the slots taken on a machine that is online.
-    public static func running(active: Int, max: Int) -> String { "\(active) / \(max) running" }
+    public static func running(active: Int, max: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Settings.machinesRunningSlots, ["active": .number(active), "max": .number(max)])
+    }
 
     /// A machine's line in the list (03-ios.png): how many of its slots are taken while it is online and has
     /// a limit, then where its engines stand — never a count of the ones signed out, which the web's card
     /// leaves to the machine's own page too.
-    public static func machineLine(_ runner: Runner, now: Date = Date()) -> String {
+    public static func machineLine(_ runner: Runner, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         var parts: [String] = []
         if runner.online == true, let max = runner.maxConcurrent, max > 0 {
-            parts.append(running(active: runner.activeSessions ?? 0, max: max))
+            parts.append(running(active: runner.activeSessions ?? 0, max: max, l10n: l10n))
         }
-        parts.append(summary(runner, now: now))
+        parts.append(summary(runner, now: now, l10n: l10n))
         return parts.joined(separator: " · ")
     }
 
@@ -218,11 +248,11 @@ public enum MachinesAndModels {
         public let more: String?
     }
 
-    public static func attentionLine(_ runner: Runner, items: [RunnerAttentionItem]) -> AttentionLine? {
+    public static func attentionLine(_ runner: Runner, items: [RunnerAttentionItem], l10n: OrbitL10n = OrbitL10n(.en)) -> AttentionLine? {
         guard RunnerAttention.listAttentionLine(items) != nil, let first = items.first else { return nil }
         var lead = ""
         if runner.online == true, let max = runner.maxConcurrent, max > 0 {
-            lead = running(active: runner.activeSessions ?? 0, max: max) + " · "
+            lead = running(active: runner.activeSessions ?? 0, max: max, l10n: l10n) + " · "
         }
         return AttentionLine(lead: lead, attention: first.short, more: items.count > 1 ? "+\(items.count - 1)" : nil)
     }
@@ -230,12 +260,14 @@ public enum MachinesAndModels {
     /// A machine's engines in a few words (web's folded card, `summaryOf`): an install or update under way
     /// or failed, the engines not keeping current while it is online, else how many of the engines the page
     /// lists are signed in.
-    public static func summary(_ runner: Runner, now: Date = Date()) -> String {
+    public static func summary(_ runner: Runner, now: Date = Date(), l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let relay = runner.install
         let updating = relay?.mode == "update"
-        if relay?.status == "failed" { return updating ? "Update failed" : "Install failed" }
-        if relay?.status == "pending" || relay?.status == "installing" { return updating ? "Updating…" : "Installing…" }
-        guard let reported = runner.engines else { return "Engines not reported" }
+        if relay?.status == "failed" { return l10n.t(updating ? OrbitL10n.Settings.machinesUpdateFailed : OrbitL10n.Settings.machinesInstallFailed) }
+        if relay?.status == "pending" || relay?.status == "installing" {
+            return l10n.t(updating ? OrbitL10n.Settings.machinesUpdatingEllipsis : OrbitL10n.Settings.machinesInstallingEllipsis)
+        }
+        guard let reported = runner.engines else { return l10n.t(OrbitL10n.Settings.machinesEnginesNotReported) }
         // Cursor CLI wherever its row can get it signed in, installed or not, as every engine here — not on
         // a runner too old for it or a platform it doesn't run on, whose row has nothing to sign in.
         let cursor = CursorRuntime.state(of: runner)
@@ -253,10 +285,12 @@ public enum MachinesAndModels {
                                                 dismissed: runner.engineUpdateDismissals?[$0.engine])?.tone == .warn
         }.count
         if stale > 0 && runner.online == true {
-            return stale == 1 ? "1 engine not updating" : "\(stale) engines not updating"
+            return l10n.t(OrbitL10n.Settings.machinesEnginesNotUpdating, ["count": .number(stale)])
         }
         let ready = shown.filter(signedIn).count
-        return ready == engines.count ? "All signed in" : "\(ready) of \(engines.count) signed in"
+        return ready == engines.count
+            ? l10n.t(OrbitL10n.Settings.machinesAllSignedIn)
+            : l10n.t(OrbitL10n.Settings.machinesSignedInOf, ["ready": .number(ready), "total": .number(engines.count)])
     }
 
     /// Signed in, with every account of it too (web's `signedIn`): Antigravity's Default on the machine's

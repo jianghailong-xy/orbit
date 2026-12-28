@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
+import { resolveRequestLocale } from '../common/server-locale';
 import { visitorAddress } from '../shared/public-surface.guard';
 import { GoogleExchangeDto, GoogleLinkDto } from './dto';
 import { type GoogleCallbackOutcome, type GoogleIntent, GoogleLoginService, isGoogleClientState } from './google-login.service';
@@ -122,7 +123,12 @@ export class GoogleAuthController {
   /** §4.3: `{ticket, codeVerifier}` for the session POST /auth/login answers with, in the same shape. */
   @Post('exchange')
   exchange(@Req() req: Request, @Body() dto: GoogleExchangeDto) {
-    return this.flows.exchange({ ticket: dto.ticket, codeVerifier: dto.codeVerifier, visitor: visitorAddress(req) });
+    return this.flows.exchange({
+      ticket: dto.ticket,
+      codeVerifier: dto.codeVerifier,
+      visitor: visitorAddress(req),
+      locale: resolveRequestLocale(req.headers),
+    });
   }
 
   /**

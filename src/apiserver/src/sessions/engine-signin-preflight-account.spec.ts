@@ -87,7 +87,7 @@ function makeService(f: Fixture) {
     // A configured provider that borrows the Codex runtime and brings its own key.
     modelProvider: {
       findFirst: async ({ where }: { where: { slug: string } }) =>
-        where.slug === 'openai-proxy' ? { runtime: 'codex' } : null,
+        where.slug === 'openai-proxy' ? { runtime: 'codex', defaultModel: 'gpt-6' } : null,
     },
     // The machine row a new session is stamped with (workspace-machine.ts machineIdFor): none here.
     workspaceMachine: { findFirst: async () => null },

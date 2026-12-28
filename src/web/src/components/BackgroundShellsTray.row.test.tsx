@@ -18,9 +18,9 @@ import { BackgroundShellsTray, lastAgentTurnStartedAt, lastUserMessageAt } from 
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
-  return { ...actual, stopBackgroundJob: vi.fn() };
+  return { ...actual, getBackgroundJobTail: vi.fn(), stopBackgroundJob: vi.fn() };
 });
-const { stopBackgroundJob } = await import('../api');
+const { ApiError, getBackgroundJobTail, stopBackgroundJob } = await import('../api');
 
 /**
  * The folded Background row draws what the shared rule says (src/shared backgroundRow.ts). Its
@@ -482,5 +482,145 @@ describe('a bg_run job in the opened list', () => {
     act(() => root.render(<BackgroundShellsTray sessionId="34ySession" events={SINCE} live serverShells={older} />));
     toggle();
     expect(one('.bg-shell-stop')).toBeNull();
+  });
+
+  const tailOf = (jobId: string, status: string, lines: string[], extra = {}) => ({
+    jobId, status, exitCode: null, lines, truncated: false, outputBytes: 1, readAt: '2026-12-25T00:00:00.000Z', ...extra,
+  });
+  const read = vi.mocked(getBackgroundJobTail);
+  const openRow = async (jobId: string, list: BgShell[] = JOBS) => {
+    act(() => root.render(<BackgroundShellsTray sessionId="34ySession" events={SINCE} live serverShells={list} where="orbit-ws01" />));
+    toggle();
+    expect(read, 'nothing is read for a closed row').not.toHaveBeenCalled();
+    await act(async () => rowOf(jobId).querySelector<HTMLElement>('.bg-shell-head')!.click());
+  };
+  const lines = () => all('.job-out-line').map((el) => el.textContent);
+  const foot = () => one('.job-out-foot > span')?.textContent;
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  describe('the output of an opened row', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      read.mockReset();
+    });
+
+    it("is a running job's newest lines, read every 5 s while the row is open, its progress folded to the newest", async () => {
+      const PUSH = ['pushing config...', 'pushing disk... this will take a while...'];
+      read.mockResolvedValue(tailOf('bgj_run', 'running', [...PUSH, '0%', '3%', '4%', '42%']));
+      await openRow('bgj_run');
+      expect(read).toHaveBeenCalledWith('34ySession', 'bgj_run');
+      expect(lines()).toEqual([...PUSH, '42%3 more like this ›']);
+      expect(foot()).toBe('Live · checked every 5 s');
+
+      act(() => one('.job-out-fold')!.click());
+      expect(lines()).toEqual([...PUSH, '0%', '3%', '4%', '42%Fold']);
+
+      // An opened run stays open as it grows.
+      read.mockResolvedValue(tailOf('bgj_run', 'running', [...PUSH, '0%', '3%', '4%', '42%', '43%'], { outputBytes: 2 }));
+      await advance(5_000);
+      expect(lines()).toHaveLength(7);
+      act(() => one('.job-out-fold')!.click());
+      expect(lines()).toEqual([...PUSH, '43%4 more like this ›']);
+
+      await act(async () => rowOf('bgj_run').querySelector<HTMLElement>('.bg-shell-head')!.click());
+      await advance(20_000);
+      expect(read, 'a closed row stops asking').toHaveBeenCalledTimes(2);
+    });
+
+    const PUSHING = ['pushing config...', 'pushing disk... this will take a while...'];
+
+    it('keeps the context above a long progress count, and opens it on the lines the runner sent', async () => {
+      // 100 percentages: the runner sent the last three and counted the 97 before them.
+      read.mockResolvedValue(tailOf('bgj_run', 'running', [...PUSHING, '97%', '98%', '99%'], { lineCounts: [1, 1, 98, 1, 1] }));
+      await openRow('bgj_run');
+      expect(lines()).toEqual([...PUSHING, '99%99 more like this ›']);
+      expect(one('.job-out-note'), 'no earlier line is missing').toBeNull();
+
+      act(() => one('.job-out-fold')!.click());
+      expect(lines()).toEqual([...PUSHING, '97%', '98%', '99%Fold']);
+      expect(all('.job-out-note').map((el) => el.textContent)).toEqual(['97 earlier lines like this are not shown.']);
+    });
+
+    it('offers nothing to press on a run whose other lines were not sent, and says so', async () => {
+      read.mockResolvedValue(tailOf('bgj_run', 'running', [...PUSHING, '99%'], { lineCounts: [1, 1, 100] }));
+      await openRow('bgj_run');
+      expect(lines()).toEqual([...PUSHING, '99%99 more like this, not shown']);
+      expect(one('.job-out-fold')).toBeNull();
+    });
+
+    it("reads an ended job's output once, and says how it ended", async () => {
+      read.mockResolvedValue(tailOf('bgj_bad', 'failed', ['boom'], { exitCode: 1, truncated: true }));
+      await openRow('bgj_bad');
+      expect(lines()).toEqual(['boom']);
+      expect(one('.job-out-note')?.textContent).toBe('Earlier lines are not shown.');
+      expect(foot()).toMatch(/^Ended 16 Nov, \d\d:\d\d · exit 1$/);
+      await advance(60_000);
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it('tells a read that failed from an output that is empty', async () => {
+      read.mockResolvedValue(tailOf('bgj_run', 'running', []));
+      await openRow('bgj_run');
+      expect(one('.job-out-say')?.textContent).toBe('No output yet.');
+      read.mockRejectedValue(new ApiError('offline', 503, 'RUNNER_OFFLINE'));
+      await advance(5_000);
+      expect(one('.job-out-say')?.textContent).toBe("Can't reach orbit-ws01 to read the output. Trying again every 30 s.");
+    });
+
+    it('keeps the lines already read when the runner goes offline', async () => {
+      read.mockResolvedValueOnce(tailOf('bgj_run', 'running', ['one']));
+      read.mockRejectedValue(new ApiError('offline', 503, 'RUNNER_OFFLINE'));
+      await openRow('bgj_run');
+      await advance(5_000);
+      expect(lines()).toEqual(['one']);
+      expect(one('.job-out-foot > .is-warn')?.textContent).toMatch(/^Can't reach orbit-ws01\. Last read \d\d:\d\d\.$/);
+    });
+
+    it('says when a running job has written nothing new for a while', async () => {
+      read.mockResolvedValue(tailOf('bgj_run', 'running', ['one']));
+      await openRow('bgj_run');
+      await advance(4 * 60_000);
+      expect(foot()).toBe('Live · checked every 5 s');
+      await advance(2 * 60_000);
+      expect(one('.job-out-foot > .is-warn')?.textContent).toMatch(/^Live · no new output for [56]m$/);
+    });
+
+    it('shows the lines the job reported when its runner no longer keeps them', async () => {
+      read.mockRejectedValue(new ApiError('gone', 404, 'BACKGROUND_JOB_OUTPUT_GONE'));
+      await openRow('bgj_bad', JOBS.map((j) => ({ ...j, latestOutput: 'last words\n' })));
+      expect(lines()).toEqual(['last words']);
+      expect(one('.job-out-note')?.textContent).toBe(
+        'The runner no longer keeps this output. These are the last lines the job reported.',
+      );
+    });
+
+    it('stops following when scrolled up, and Newest goes back', async () => {
+      read.mockResolvedValue(tailOf('bgj_run', 'running', ['one', 'two']));
+      await openRow('bgj_run');
+      const pre = one('.job-out-lines')!;
+      Object.defineProperty(pre, 'scrollHeight', { configurable: true, value: 400 });
+      Object.defineProperty(pre, 'clientHeight', { configurable: true, value: 140 });
+      const scroll = () => act(() => { pre.dispatchEvent(new Event('scroll')); });
+      pre.scrollTop = 100;
+      scroll();
+      await advance(5_000);
+      expect(pre.scrollTop, 'a new answer leaves the reader where they are').toBe(100);
+      act(() => one('.job-out-newest')!.click());
+      expect(pre.scrollTop).toBe(400);
+      expect(one('.job-out-newest')).toBeNull();
+      await advance(5_000);
+      expect(pre.scrollTop).toBe(400);
+    });
+
+    it('keeps the command to one line, with the whole of it and the id behind a click', async () => {
+      read.mockResolvedValue(tailOf('bgj_run', 'running', ['one']));
+      await openRow('bgj_run', JOBS.map((j) => ({ ...j, outputPath: '/runs/x.output' })));
+      expect(one('.chat-job-meta')).toBeNull();
+      act(() => one('.bg-shell-command')!.click());
+      expect(one('.chat-pre-wrap.cmd')?.textContent).toBe('$ npm test -w @orbit/web');
+      expect(one('.chat-job-meta')?.textContent).toBe('bgj_run · job · on orbit-ws01 · /runs/x.output');
+      act(() => one('.bg-shell-command-less')!.click());
+      expect(one('.bg-shell-command')).not.toBeNull();
+    });
   });
 });

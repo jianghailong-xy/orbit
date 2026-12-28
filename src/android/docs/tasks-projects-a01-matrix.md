@@ -79,7 +79,7 @@ drew its fields over each other — found on the light set's screenshot, fixed r
 
 | A01 entry / field group | Android page | Tests | Result |
 | --- | --- | --- | --- |
-| exception (failed task) | open item → coordinator conversation onto `item:<itemId>` (minimal A08 hook) → A08 card | Fixture `anExceptionIsReviewed…`, `regressionFocus_…`; Stack `s08_anExceptionIsHandledOnItsCardInTheCoordinatorConversation` | S1: a real TASK_FAILED item handled with a note on its card; no longer open on the server. RG2: the card is brought into view |
+| exception | a silent landing: open item → coordinator conversation onto `item:<itemId>` (minimal A08 hook) → A08 card; every other kind is the coordinator's and has no owner card | Fixture `anExceptionIsReviewed…`, `regressionFocus_…`; Stack `s08_anExceptionStaysWithTheCoordinator` | RG2: the card is brought into view |
 | merge to main | open item → conversation onto `promotion:<id>` → A08 card | Stack `s09_theMergeToMainIsReviewedOnItsCard` | S1: READY → Merge → CONFIRMED → MERGED by the stack's runner |
 | coordinator-asked start; coordinator question | start row → `start:<itemId>`; question card | Unit (`CardFocus` matching) | not exercised on the stack: the seed has no coordinator start request, and the question card is A08's (gap) |
 

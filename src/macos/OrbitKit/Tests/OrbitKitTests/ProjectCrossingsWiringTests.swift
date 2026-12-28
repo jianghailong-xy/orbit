@@ -112,9 +112,9 @@ final class ProjectCrossingsWiringTests: XCTestCase {
         XCTAssertTrue(section.contains("crossingAsk = ProjectCrossingAsk(id: row.id, decision: decision)"),
                       "asking on one row closes the question open on another")
         XCTAssertTrue(section.contains("onAnswer: { decision in answerCrossing(row, decision, store: store) })"))
-        XCTAssertTrue(section.contains("sectionHeader(ProjectCrossings.title,\n                              detail: ProjectCrossings.waiting(ProjectCrossings.waitingCount(rows)))"))
+        XCTAssertTrue(section.contains("sectionHeader(ProjectCrossings.Words(l10n).title,\n                              detail: ProjectCrossings.Words(l10n).waiting(ProjectCrossings.waitingCount(rows)))"))
         XCTAssertTrue(section.contains("} else if store.crossingsUnread {"))
-        XCTAssertTrue(section.contains("Label(ProjectCrossings.unreadable, systemImage: \"exclamationmark.triangle\")"))
+        XCTAssertTrue(section.contains("Label(ProjectCrossings.Words(l10n).unreadable, systemImage: \"exclamationmark.triangle\")"))
 
         let answer = try slice(view, from: "private func answerCrossing(", to: "\n    }\n")
         let sent = try XCTUnwrap(answer.range(of: "if let refusal = await store.decideCrossing(row, decision) {"))
@@ -130,10 +130,10 @@ final class ProjectCrossingsWiringTests: XCTestCase {
         let row = code(try appSource("Views/ProjectCrossingRow.swift"))
         let body = try slice(row, from: "var body: some View {", to: "private var moveSubject: some View {")
         let gate = try XCTUnwrap(body.range(of: "if ProjectCrossings.isAnswerable(row.state) {"))
-        let second = try XCTUnwrap(body.range(of: "secondPress(ProjectCrossings.prompt(row, confirming), decision: confirming)"))
+        let second = try XCTUnwrap(body.range(of: "secondPress(ProjectCrossings.prompt(row, confirming, l10n: l10n), decision: confirming)"))
         let first = try XCTUnwrap(body.range(of: "firstPress"))
         XCTAssertTrue(gate.lowerBound < second.lowerBound && gate.lowerBound < first.lowerBound)
-        XCTAssertTrue(body.contains("Text(ProjectCrossings.meaning(row))"), "what the state means, for its kind")
+        XCTAssertTrue(body.contains("Text(ProjectCrossings.meaning(row, l10n: l10n))"), "what the state means, for its kind")
         XCTAssertTrue(body.contains("if row.isMove {\n                moveSubject"), "a move names the task it moves")
 
         let firstPress = try slice(row, from: "private var firstPress: some View {", to: "private func secondPress(")
@@ -141,11 +141,11 @@ final class ProjectCrossingsWiringTests: XCTestCase {
         XCTAssertFalse(firstPress.contains("onAnswer"), "the first press only asks")
 
         let secondPress = try slice(row, from: "private func secondPress(", to: "private func refused(")
-        XCTAssertTrue(secondPress.contains("Text(ProjectCrossings.question(prompt))"))
+        XCTAssertTrue(secondPress.contains("Text(ProjectCrossings.question(prompt, l10n: l10n))"))
         XCTAssertTrue(secondPress.contains("Text(prompt.consequence)"))
         XCTAssertTrue(secondPress.contains("Text(ProjectCrossings.shortKey(row.crossingKey))"))
         XCTAssertTrue(secondPress.contains("onAnswer(decision)"))
-        XCTAssertTrue(secondPress.contains("Text(ProjectCrossings.confirmLabel(prompt))"))
+        XCTAssertTrue(secondPress.contains("Text(ProjectCrossings.confirmLabel(prompt, l10n: l10n))"))
         XCTAssertTrue(secondPress.contains("onCancel()"))
 
         // The Mac's Swift 6.4 compiler crashes on a ternary over labelled tuples, which Linux's 6.1

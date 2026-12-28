@@ -374,6 +374,8 @@ const RUNNER_DRIVERS: Readonly<Record<string, Drive>> = {
       wakeId: 'w', jobId: 'j', trigger: 'exit', kind: 'shell', command: 'make', status: 'completed',
       exitCode: 0, outputPath: '/tmp/x', outputOffset: 0, outputSize: 0, outputExcerpt: '',
     } as never),
+  'POST /runner/sessions/:id/acceptance-preflight': (s, w, id) =>
+    s.api.acceptancePreflight({ id: w.runnerId, ownerId: w.ownerId }, id, { missing: ['make'] }),
   'POST /runner/sessions/:id/notify': (s, w, id) =>
     s.api.sessionNotify({ id: w.runnerId, ownerId: w.ownerId, name: 'x', displayName: null } as never, id, { message: 'x' }),
   'POST /runner/sessions/:id/scheduled-wakeup': (s, w, id) =>

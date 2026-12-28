@@ -63,7 +63,7 @@ final class MacProviderMenuIconWiringTests: XCTestCase {
                       "provider submenu rows must draw the provider brand tile on macOS")
         XCTAssertTrue(providerItems.contains("macProviderRowLabel(choice, title: title, forceMark: true)"),
                       "sessionKeyItem must always draw its provider brand tile on macOS")
-        XCTAssertTrue(providerItems.contains("accountRowLabel(choice.label, detail: choice.labelDetail, selected: selected)"),
+        XCTAssertTrue(providerItems.contains("accountRowLabel(words.name(choice), detail: choice.labelDetail.map(words.word), selected: selected)"),
                       "iOS must keep its icon-free accountRowLabel layout")
     }
 

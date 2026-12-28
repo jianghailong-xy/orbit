@@ -18,6 +18,8 @@ export interface SessionListingFolder {
   queued?: boolean;
   /** How many sessions in it a full runner holds, 0 while one in it runs. Absent from a server before the field. */
   waitingCount?: number;
+  /** The projects whose row its page lists, for their landings. Absent from a server before the field. */
+  projectIds?: string[];
   /** The session its second line names; null for an empty folder. Absent from a server before the field. */
   preview?: { title: string; timestamp: string | null; needsYou: boolean } | null;
 }

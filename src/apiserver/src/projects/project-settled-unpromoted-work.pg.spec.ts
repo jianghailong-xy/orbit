@@ -23,6 +23,7 @@ import { SessionsService } from '../sessions/sessions.service';
 import { TasksService } from '../tasks/tasks.service';
 import { CompletionInputRouter } from './completion-input-router.service';
 import { CoordinatorConvergenceService } from './coordinator-convergence.service';
+import { deliveryRecordOf } from './coordinator-evidence-queue';
 import {
   CoordinatorDeliveryService,
 } from './coordinator-delivery.service';
@@ -44,6 +45,8 @@ import {
 } from './project-done-derived';
 import { configureProjectIntegration } from './project-integration-line';
 import { ProjectOpenItemService } from './project-open-item.service';
+import { readOwnerDecisionSignals } from './owner-decision-signal';
+import { readOwnerCards } from '../push/owner-cards';
 import { ProjectSettledUnmergedProducer } from './project-settled-unmerged.producer';
 import { ProjectTasksSettledProducer } from './project-tasks-settled.producer';
 import { TaskDispatchRefusalProducer } from './task-dispatch-refusal.producer';
@@ -450,6 +453,7 @@ function settledUnmergedWakes(db: PrismaClient, projectId: string) {
       status: true,
       refusalCode: true,
       sessionId: true,
+      delivery: true,
       detail: true,
     },
     orderBy: { id: 'asc' },
@@ -746,6 +750,215 @@ test('(6) landing the leftover one receipt at a time tells the coordinator nothi
         .filter((wake) => wake.id !== told[0]!.id);
       assert.deepEqual(after.map((wake) => [wake.status, commitsOf(wake.detail)]),
         [['DELIVERED', [sha('f')]]]);
+    } finally {
+      await stack.db.$disconnect();
+    }
+  });
+
+// (7) — six-receipt burst on a Done project produces at most one unread PROJECT_SETTLED_UNMERGED wake
+//       (and at most one wake per turn the coordinator takes up), with nothing reaching the owner ──
+test('(7) recording six upstream receipts in a burst produces at most one unread PROJECT_SETTLED_UNMERGED wake',
+  { skip, timeout: 240_000 }, async () => {
+    const stack = await connect();
+    try {
+      const w = await settledProject(stack, 'six-receipt-burst');
+      const lineBranch = w.line.replace('refs/heads/', '');
+
+      // Six finished tasks sitting on the project's integration line, not yet on main.
+      const lineTasks: Array<{ taskId: string; sessionId: string; sha: string }> = [];
+      for (let i = 0; i < 6; i += 1) {
+        const task = await tasksWithWork(
+          stack,
+          { ownerId: w.ownerId, workspaceId: w.workspaceId, projectId: w.projectId },
+          { title: `burst task ${i + 1}` },
+        );
+        await settleExecutable(stack.db, task.taskId);
+        const tip = String(i + 3).repeat(40);
+        // Seed the integration-line receipt directly (as earlier staging left the six commits on the line).
+        await stack.db.sessionMergeReceipt.create({
+          data: {
+            ownerId: w.ownerId,
+            sessionId: task.sessionId,
+            taskId: task.taskId,
+            projectId: w.projectId,
+            sourceBranch: `orbit/burst-${i + 1}`,
+            sourceSha: tip,
+            targetBranch: lineBranch,
+            targetShaBefore: sha('2'),
+            targetShaAfter: tip,
+            result: 'MERGED',
+            recordedBy: 'AGENT',
+            idempotencyKey: `burst-line-${w.projectId}-${i}`,
+          },
+        });
+        lineTasks.push({ ...task, sha: tip });
+      }
+
+      // Coordinator is actively running a turn (the exact state where `sessions.resume` → `createTurn`
+      // would otherwise queue N-1 separate unread turns back-to-back during a burst).
+      await stack.db.session.update({
+        where: { id: w.coordinatorSessionId },
+        data: { turnState: 'IN_FLIGHT' },
+      });
+
+      // Record three upstream receipts in a burst without the coordinator taking up the queued wake:
+      // receipt 1 leaves 5 unmerged -> delivers wake #1 (unread);
+      // receipts 2 & 3 leave 4 and 3 unmerged -> suppressed while wake #1's turn is still unread.
+      for (let i = 0; i < 3; i += 1) {
+        const entry = lineTasks[i]!;
+        await recordMerge(stack, w.ownerId, entry.sessionId, {
+          result: 'MERGED',
+          sourceSha: entry.sha,
+          targetBranch: 'main',
+          targetShaBefore: sha('2'),
+          targetShaAfter: String.fromCharCode('a'.charCodeAt(0) + i).repeat(40),
+        });
+      }
+
+      const wakesAfterFirstBurst = await settledUnmergedWakes(stack.db, w.projectId);
+      assert.equal(
+        wakesAfterFirstBurst.length,
+        1,
+        `burst of receipts while first wake is unread must produce at most one wake, got ${wakesAfterFirstBurst.length}`,
+      );
+      assert.equal(wakesAfterFirstBurst[0]!.status, 'DELIVERED');
+      const firstWakeTurnId = deliveryRecordOf(wakesAfterFirstBurst[0]!.delivery)?.clientTurnId;
+      assert.ok(firstWakeTurnId, 'first PROJECT_SETTLED_UNMERGED wake must record its clientTurnId');
+      const firstWakeTurn = await stack.db.conversationTurn.findUniqueOrThrow({
+        where: {
+          sessionId_clientTurnId: { sessionId: w.coordinatorSessionId, clientTurnId: firstWakeTurnId },
+        },
+      });
+      assert.equal(firstWakeTurn.deliveredAt, null, 'first wake turn is still unread');
+      assert.notEqual(firstWakeTurn.status, 'ANSWERED');
+
+      // Coordinator takes up that turn (`deliveredAt` set).
+      await stack.db.conversationTurn.update({
+        where: { id: firstWakeTurn.id },
+        data: { deliveredAt: new Date() },
+      });
+
+      // New un-told work lands on the integration line so `alreadyTold` does not suppress the
+      // post-read check, then the remaining three upstream receipts land in a burst:
+      // the new line receipt delivers wake #2 (unread);
+      // receipts 4..6 are suppressed while wake #2 is unread (or leave 0 unmerged).
+      const extraTask = await tasksWithWork(
+        stack,
+        { ownerId: w.ownerId, workspaceId: w.workspaceId, projectId: w.projectId },
+        { title: 'burst task extra' },
+      );
+      await settleExecutable(stack.db, extraTask.taskId);
+      await recordMerge(stack, w.ownerId, extraTask.sessionId, {
+        result: 'MERGED',
+        sourceSha: sha('9'),
+        targetBranch: lineBranch,
+        targetShaBefore: sha('8'),
+        targetShaAfter: sha('f'),
+      });
+      for (let i = 3; i < 6; i += 1) {
+        const entry = lineTasks[i]!;
+        await recordMerge(stack, w.ownerId, entry.sessionId, {
+          result: 'MERGED',
+          sourceSha: entry.sha,
+          targetBranch: 'main',
+          targetShaBefore: sha('2'),
+          targetShaAfter: String.fromCharCode('a'.charCodeAt(0) + i).repeat(40),
+        });
+      }
+
+      const wakesAfterSecondBurst = await settledUnmergedWakes(stack.db, w.projectId);
+      assert.equal(
+        wakesAfterSecondBurst.length,
+        2,
+        'taking up the first wake allows at most one more wake for the second burst (not N-1)',
+      );
+      const secondWakeTurnIds = wakesAfterSecondBurst
+        .map((row) => deliveryRecordOf(row.delivery)?.clientTurnId)
+        .filter((id): id is string => Boolean(id));
+      const unreadSettledTurnsAtEnd = await stack.db.conversationTurn.count({
+        where: {
+          sessionId: w.coordinatorSessionId,
+          clientTurnId: { in: secondWakeTurnIds },
+          status: { not: 'ANSWERED' },
+          deliveredAt: null,
+        },
+      });
+      assert.equal(unreadSettledTurnsAtEnd, 1, 'still at most one unread PROJECT_SETTLED_UNMERGED turn after the second burst');
+
+      // Also verify a full six-receipt burst with zero coordinator reads produces at most one wake total.
+      const w2 = await settledProject(stack, 'six-receipt-single-burst');
+      const lineBranch2 = w2.line.replace('refs/heads/', '');
+      const lineTasks2: Array<{ taskId: string; sessionId: string; sha: string }> = [];
+      for (let i = 0; i < 6; i += 1) {
+        const task = await tasksWithWork(
+          stack,
+          { ownerId: w2.ownerId, workspaceId: w2.workspaceId, projectId: w2.projectId },
+          { title: `single-burst task ${i + 1}` },
+        );
+        await settleExecutable(stack.db, task.taskId);
+        const tip = String(i + 3).repeat(40);
+        await stack.db.sessionMergeReceipt.create({
+          data: {
+            ownerId: w2.ownerId,
+            sessionId: task.sessionId,
+            taskId: task.taskId,
+            projectId: w2.projectId,
+            sourceBranch: `orbit/single-burst-${i + 1}`,
+            sourceSha: tip,
+            targetBranch: lineBranch2,
+            targetShaBefore: sha('2'),
+            targetShaAfter: tip,
+            result: 'MERGED',
+            recordedBy: 'AGENT',
+            idempotencyKey: `single-burst-line-${w2.projectId}-${i}`,
+          },
+        });
+        lineTasks2.push({ ...task, sha: tip });
+      }
+      await stack.db.session.update({
+        where: { id: w2.coordinatorSessionId },
+        data: { turnState: 'IN_FLIGHT' },
+      });
+      for (let i = 0; i < 6; i += 1) {
+        const entry = lineTasks2[i]!;
+        await recordMerge(stack, w2.ownerId, entry.sessionId, {
+          result: 'MERGED',
+          sourceSha: entry.sha,
+          targetBranch: 'main',
+          targetShaBefore: sha('2'),
+          targetShaAfter: String.fromCharCode('a'.charCodeAt(0) + i).repeat(40),
+        });
+      }
+      const burstWakes = await settledUnmergedWakes(stack.db, w2.projectId);
+      assert.equal(
+        burstWakes.length,
+        1,
+        'recording all six upstream receipts in one burst produces at most one unread PROJECT_SETTLED_UNMERGED wake',
+      );
+      const burstTurnId = deliveryRecordOf(burstWakes[0]!.delivery)?.clientTurnId;
+      assert.ok(burstTurnId);
+      assert.equal(
+        await stack.db.conversationTurn.count({
+          where: {
+            sessionId: w2.coordinatorSessionId,
+            clientTurnId: burstTurnId,
+            status: { not: 'ANSWERED' },
+            deliveredAt: null,
+          },
+        }),
+        1,
+        'exactly one unread PROJECT_SETTLED_UNMERGED turn across all six receipts',
+      );
+      assert.deepEqual(
+        await readOwnerDecisionSignals(stack.db, w2.ownerId),
+        [],
+        'nothing in this path produces an owner decision signal',
+      );
+      assert.deepEqual(
+        await readOwnerCards(stack.db, w2.ownerId),
+        [],
+        'nothing in this path produces an owner card',
+      );
     } finally {
       await stack.db.$disconnect();
     }

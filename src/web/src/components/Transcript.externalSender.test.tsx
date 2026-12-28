@@ -46,6 +46,23 @@ describe('a message from outside Orbit', () => {
     expect(html).toContain('<div class="chat-user-from">From Feishu</div>');
   });
 
+  // A connected DingTalk group's member (docs/design/dingtalk-bot.md §5.1): the same, by DingTalk's name.
+  it('heads a DingTalk group member’s bubble with From DingTalk · <name>', () => {
+    const dingtalkBlock = block.replace('source="feishu"', 'source="dingtalk"').replace('a Feishu group', 'a DingTalk group');
+    const html = renderToStaticMarkup(<Transcript events={[{
+      seq: 1, type: 'user', turnId: 't1',
+      payload: { text: `please fix the flaky test${dingtalkBlock}`, controlPlaneNote: dingtalkBlock, externalSender: { source: 'DINGTALK', name: 'Lin Mei' } },
+    }]} />);
+    expect(html).toContain('<div class="chat-user-from">From DingTalk · Lin Mei</div>');
+    expect(html).toContain('please fix the flaky test');
+    expect(html).not.toContain('not by the account owner');
+    expect(html).not.toContain('Orbit attached');
+    expect(externalSenderLabel({ source: 'DINGTALK', name: 'Lin Mei' })).toBe('From DingTalk · Lin Mei');
+    expect(externalSenderLabel({ source: 'DINGTALK', name: null })).toBe('From DingTalk');
+    expect(parseExternalSender({ source: 'DINGTALK', name: ' Lin Mei ' })).toEqual({ source: 'DINGTALK', name: 'Lin Mei' });
+    expect(parseExternalSender({ source: 'DINGTALK', name: '  ' })).toEqual({ source: 'DINGTALK', name: null });
+  });
+
   it('draws the owner’s own message, and a source it does not know, as before', () => {
     for (const payload of [{ text: 'ship it' }, { text: 'ship it', externalSender: { source: 'SLACK', name: 'Lin Mei' } }]) {
       const html = renderToStaticMarkup(<Transcript events={[{ seq: 1, type: 'user', turnId: 't1', payload }]} />);

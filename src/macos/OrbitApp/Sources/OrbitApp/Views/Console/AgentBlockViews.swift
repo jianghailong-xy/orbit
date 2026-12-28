@@ -72,6 +72,7 @@ struct AgentIdentityLine: View {
     var showsMeta = true
     /// What ends the line where a row has no room of its own for it: `22s · <$0.01`.
     var trailing: String? = nil
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         FlowLayout(spacing: 5) {
@@ -85,7 +86,7 @@ struct AgentIdentityLine: View {
             if showsMeta, !block.meta.isEmpty {
                 Text(block.meta).font(.orbitLabel).foregroundStyle(.secondary)
             }
-            if block.readonly { AgentFact(symbol: "lock.fill", text: "Read-only") }
+            if block.readonly { AgentFact(symbol: "lock.fill", text: l10n.t(OrbitL10n.Sessions.subagentReadOnly)) }
             if let workspace = block.workspace { AgentFact(symbol: "desktopcomputer", text: workspace) }
             if let synced = block.synced { AgentFact(symbol: "arrow.up.circle", text: synced) }
             if let returned = block.returned { AgentFact(symbol: "arrow.down.circle", text: returned) }
@@ -106,6 +107,7 @@ struct AgentBlockLines: View {
     /// A background run that has ended: the card draws its ending under these lines
     /// (`SubagentFoldedEnd`), so the third line is not drawn and the time ends the second.
     var endsOnCard = false
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         #if os(macOS)
@@ -135,7 +137,7 @@ struct AgentBlockLines: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let elapsed = block.startedAt.map { context.date.timeIntervalSince($0) }
                     outcomeRow(text: live, italic: true,
-                               numbers: SubagentBlock.runningNumbers(elapsed: elapsed, steps: steps))
+                               numbers: SubagentBlock.runningNumbers(elapsed: elapsed, steps: steps, l10n: l10n))
                 }
             } else if block.outcome != nil || block.numbers != nil {
                 outcomeRow(text: block.outcome, italic: false, numbers: block.numbers)
@@ -170,13 +172,14 @@ struct AgentBlockLines: View {
 /// The paths an Agent wrote, in the opened block: still in the working tree, not committed.
 struct AgentChangedFiles: View {
     let paths: [String]
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Changed files").fontWeight(.semibold)
+                Text(l10n.t(OrbitL10n.Sessions.subagentChangedFiles)).fontWeight(.semibold)
                 Spacer()
-                Text("not committed").foregroundStyle(.secondary)
+                Text(l10n.t(OrbitL10n.Sessions.subagentNotCommitted)).foregroundStyle(.secondary)
             }
             .font(.orbitLabel)
             .padding(.horizontal, 10).padding(.vertical, 6)
@@ -203,6 +206,7 @@ struct AgentGroupView: View {
     let cards: [ToolCard]
     var fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil
     @Environment(\.taskActivity) private var taskActivity
+    @Environment(\.l10n) private var l10n
     @State private var openID: String?
 
     var body: some View {
@@ -210,9 +214,10 @@ struct AgentGroupView: View {
         let blocks = zip(cards, runs).map { card, run in
             SubagentBlock.describe(input: card.input, run: run, status: card.status,
                                    parentEngine: taskActivity?.parentEngine,
-                                   result: SubagentResult.text(callResult: card.result, run: run))
+                                   result: SubagentResult.text(callResult: card.result, run: run),
+                                   l10n: l10n)
         }
-        let group = SubagentGroup.describe(blocks, runs: runs, parentEngine: taskActivity?.parentEngine)
+        let group = SubagentGroup.describe(blocks, runs: runs, parentEngine: taskActivity?.parentEngine, l10n: l10n)
         VStack(alignment: .leading, spacing: 0) {
             head(group)
             ForEach(Array(cards.enumerated()), id: \.element.id) { i, card in
@@ -284,13 +289,13 @@ struct AgentGroupView: View {
                     }
                 }
                 .frame(width: 20)
-                Text(card.input["description"]?.stringValue ?? SubagentBlock.label)
+                Text(card.input["description"]?.stringValue ?? l10n.t(OrbitL10n.Sessions.approvalAgent))
                     .font(.orbitLabel.weight(open ? .semibold : .regular))
                     .foregroundStyle(block.queued ? .secondary : .primary)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
                 if let wait = block.slotWait, block.queued {
-                    Text(wait.position.map { "#\($0) in queue" } ?? SubagentBlock.queuedChip)
+                    Text(SubagentBlock.queuePosition(wait, l10n: l10n) ?? l10n.t(OrbitL10n.Sessions.subagentQueued))
                         .font(.orbitMonoFine).foregroundStyle(.secondary)
                         .padding(.horizontal, 5).padding(.vertical, 1)
                         .background(Color.gray.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
@@ -308,7 +313,7 @@ struct AgentGroupView: View {
                     .padding(.leading, 27)
             }
             if open {
-                ToolCardView(card: card, fullPayload: fullPayload, showsHeader: false)
+                ToolCardView(card: card, fullPayload: fullPayload, showsHeader: false, l10n: l10n)
                     .padding(.leading, 27).padding(.top, 4)
             }
         }
@@ -329,6 +334,7 @@ struct AgentGroupView: View {
 /// started one.
 struct AgentsBandRow: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.l10n) private var l10n
     let console: ConsoleModel
     @State private var open = false
 
@@ -341,12 +347,12 @@ struct AgentsBandRow: View {
                     HStack(spacing: 8) {
                         Image(systemName: "sparkle").font(.orbitMeta).foregroundStyle(.purple)
                         // One line, as the Background row's label: never broken into "Ag / ent / s".
-                        Text("Agents").font(.orbitLabel.weight(.semibold)).lineLimit(1).fixedSize()
+                        Text(l10n.t(OrbitL10n.Sessions.subagentAgents)).font(.orbitLabel.weight(.semibold)).lineLimit(1).fixedSize()
                         if summary.running > 0 || summary.queued > 0 {
                             AgentsBandRunning(summary: summary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         } else {
-                            Text(summary.band).font(.orbitMeta).monospacedDigit().foregroundStyle(.secondary)
+                            Text(summary.bandWords(l10n)).font(.orbitMeta).monospacedDigit().foregroundStyle(.secondary)
                                 .fixedSize()
                             if summary.spread { AgentsBandSpread(summary: summary) }
                             Spacer(minLength: 4)
@@ -364,8 +370,8 @@ struct AgentsBandRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(summary.spoken)
-                .accessibilityHint(open ? "Hides the agents" : "Shows the agents")
+                .accessibilityLabel(summary.spokenWords(l10n))
+                .accessibilityHint(l10n.t(open ? OrbitL10n.Sessions.subagentHidesAgents : OrbitL10n.Sessions.subagentShowsAgents))
                 if open {
                     // As the Sandboxes card's list: its own height while it fits, else it scrolls.
                     let list = AgentsList(summary: summary, parentEngine: session?.engine,
@@ -393,9 +399,10 @@ struct AgentsBandRow: View {
 /// the chip, so no gap sits before the failures.
 private struct AgentsBandRunning: View {
     let summary: SubagentSessionSummary
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
-        let title = Text(summary.band).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
+        let title = Text(summary.bandWords(l10n)).font(.orbitMeta).foregroundStyle(.secondary).lineLimit(1)
         // Measured at its stub (idealWidth), laid out over all the room the chip leaves.
         let cut = title.frame(minWidth: 80, idealWidth: 80, maxWidth: .infinity, alignment: .leading)
         ViewThatFits(in: .horizontal) {
@@ -430,6 +437,7 @@ private struct AgentsBandCurrent: View {
 /// words go and the marks keep their counts; the machines stay.
 private struct AgentsBandSpread: View {
     let summary: SubagentSessionSummary
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -447,7 +455,8 @@ private struct AgentsBandSpread: View {
         return HStack(spacing: 5) {
             if summary.elsewhere {
                 AgentFact(symbol: "desktopcomputer",
-                          text: words ? "\(summary.machines.count) machines" : "\(summary.machines.count)")
+                          text: words ? l10n.t(OrbitL10n.Sessions.subagentMachines, ["count": .text("\(summary.machines.count)")])
+                              : "\(summary.machines.count)")
             }
             if models {
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, m in
@@ -504,6 +513,7 @@ struct AgentsList: View {
     /// A run's own transcript, by its call: where the running row's current step comes from.
     var items: (String) -> [TranscriptItem] = { _ in [] }
     let reveal: (String) -> Void
+    @Environment(\.l10n) private var l10n
 
     var body: some View {
         // One list, the running ones first (`summary.rows`' order), with no Running / Done headings:
@@ -518,7 +528,7 @@ struct AgentsList: View {
 
     private func row(_ run: SubagentRunView) -> some View {
         let block = SubagentBlock.describe(input: .object([:]), run: run, status: .ok,
-                                           parentEngine: parentEngine)
+                                           parentEngine: parentEngine, l10n: l10n)
         return Button { reveal(run.toolUseId) } label: {
             HStack(alignment: .top, spacing: 10) {
                 Group {
@@ -542,10 +552,10 @@ struct AgentsList: View {
                     }
                     identity(block, run)
                     if let wait = block.slotWait, block.queued {
-                        Text(SubagentBlock.queuedLine(wait))
+                        Text(SubagentBlock.queuedLine(wait, l10n: l10n))
                             .font(.orbitMeta).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.tail)
-                    } else if block.running, let live = ToolCardView.liveActivity(in: items(run.toolUseId)) {
+                    } else if block.running, let live = ToolCardView.liveActivity(in: items(run.toolUseId), l10n: l10n) {
                         Text(live).font(.orbitMonoFine.italic()).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.tail)
                     }
@@ -563,18 +573,18 @@ struct AgentsList: View {
     private func time(_ block: SubagentBlock, _ run: SubagentRunView) -> some View {
         if let wait = block.slotWait, block.queued {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(SubagentBlock.waitingElapsed(since: wait.since, now: context.date))
+                Text(SubagentBlock.waitingElapsed(since: wait.since, now: context.date, l10n: l10n))
                     .font(.orbitMonoFine).monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
         } else if block.running {
             if let start = block.startedAt {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(WikiRunsLogic.duration(max(0, context.date.timeIntervalSince(start))))
+                    Text(l10n.spanWords(WikiRunsLogic.duration(max(0, context.date.timeIntervalSince(start)))))
                         .font(.orbitMonoFine).monospacedDigit().foregroundStyle(Color.accentColor).fixedSize()
                 }
             }
         } else if let duration = SubagentBlock.duration(run) {
-            Text(duration).font(.orbitMonoFine).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            Text(l10n.spanWords(duration)).font(.orbitMonoFine).monospacedDigit().foregroundStyle(.secondary).fixedSize()
         }
     }
 
@@ -585,7 +595,7 @@ struct AgentsList: View {
         if let model = SubagentSessionSummary.sheetModelLabel(run) { parts.append(model) }
         if let place = run.place { parts.append(place) }
         if block.outcomeIsFiles {
-            parts.append(block.changedFiles.count == 1 ? "1 file" : "\(block.changedFiles.count) files")
+            parts.append(l10n.t(OrbitL10n.Sessions.trayFiles, ["count": .number(block.changedFiles.count)]))
         }
         let ending = SubagentCardEnd.tone(run.status) == .ok || block.running ? nil : block.outcome
         return HStack(spacing: 5) {

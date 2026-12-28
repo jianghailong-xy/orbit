@@ -1,5 +1,7 @@
 package io.orbitd.android.core.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.core.realtime.SessionSnapshot
 import io.orbitd.android.core.translation.Translation
@@ -27,7 +29,7 @@ data class CardQuestion(val question: String, val header: String? = null,
 @Serializable
 data class ApprovalDecision(val behavior: String, val message: String? = null,
     val answers: Map<String, List<String>>? = null, val rememberRules: List<PermissionRule>? = null,
-    val startAfterCreate: Boolean? = null, val sendAsWritten: Boolean? = null)
+    val startAfterCreate: Boolean? = null, val sendAsWritten: Boolean? = null, val useBypass: Boolean? = null)
 @Serializable
 data class EvidenceDecision(val decidingSessionId: String, val evidenceRevision: String, val decision: String, val note: String? = null,
     val sendAsWritten: Boolean? = null)
@@ -48,7 +50,7 @@ data class ProjectStartSettings(val line: String? = null, val maxConcurrentTasks
     val landingPolicy: io.orbitd.android.core.landing.ProjectLandingPolicyInput? = null)
 
 enum class CardFamily {
-    TOOL, QUESTION, PLAN, CREATE, BATCH, DAG, BLOCKER, PROVIDER, DELETE, WORKSPACE_WRITE,
+    TOOL, QUESTION, PLAN, CREATE, BATCH, DAG, BLOCKER, PROVIDER, DELETE, AGY_HOOKS_TRUST, WORKSPACE_WRITE,
     EVIDENCE, OWNER_CONFIRMATION, REVIEW, CRITERIA_CHANGE, ACCEPTANCE, START,
     OWNER_QUESTION, EXCEPTION, PROMOTION, WIKI, SESSION_REQUEST, BACKGROUND,
     /** Evidence handed to the coordinator (`CoordinatorQueue`). */
@@ -59,17 +61,16 @@ enum class CardFamily {
 
 enum class CardVerb(val label: String) {
     ALLOW("Allow"), DENY("Deny"), REMEMBER("Allow & remember"), ANSWER("Submit"),
+    USE_BYPASS(AgyHooksTrust.useBypass),
     APPROVE_PLAN("Approve & run"), KEEP_PLANNING("Keep planning"), CREATE_TASK("Create task"),
     CREATE_PROJECT("Create project"), CREATE_BATCH("Create tasks"), CHANGE_DAG("Apply changes"),
     RESOLVE_BLOCKER("Resolve blocker"), DELETE_IT("Delete it"), SAVE_CHANGES("Save changes"), CREATE_WORKSPACE("Create it"), ADD_PROVIDER("Add it"), CHAT("Chat about this"), CONFIRM_EVIDENCE("Confirm done"),
     SEND_BACK("Send back"), CONFIRM_OWNER("Confirm done"), APPROVE_CRITERIA("Approve changes"),
     REJECT_CRITERIA("Keep current criteria"), CONFIRM_CRITERIA("Confirm criteria"), START("Start project"),
-    OWNER_ANSWER("Send answer"), RETURN_COORDINATOR("Ask the coordinator again"), RESUME("Resume"),
-    MARK_HANDLED("Mark as handled"), RETRY_TASK("Retry task"), CANCEL_TASK("Cancel task"), ABANDON("Abandon"),
-    /** RETRY on an integration item (A08-17): its task's landing queued again, or the merge candidate's check run again. */
-    RETRY_INTEGRATION("Retry"), RERUN_CHECK("Re-run the check"),
-    /** §10.8: the owner accepts work that reached main without their confirmation, or has the project's line looked at again. */
-    ACCEPT("Accept"), OBSERVE("Observe again"),
+    OWNER_ANSWER("Send answer"), RESUME("Resume"),
+    MARK_HANDLED("Mark as handled"), ABANDON("Abandon"),
+    /** §10.8: the owner accepts work that reached main without their confirmation. */
+    ACCEPT("Accept"),
     CONFIRM_MERGE("Merge"), DECLINE_MERGE("Not now"), CANCEL_MERGE("Cancel merge"),
     WIKI_ACCEPT("Accept"), WIKI_EDIT("Save edit"), WIKI_REJECT("Reject"), WIKI_CONFIRM("Confirm entry"),
     WIKI_REVERT("Revert run"), WIKI_REJECT_ENTRY("Reject entry"), PLAN_CONFIRM("Confirm plan"), PLAN_ACCEPT("Accept proposal"), PLAN_REJECT("Reject proposal"),
@@ -80,6 +81,19 @@ enum class CardVerb(val label: String) {
     RESTART_TASK(EvidenceRestart.action),
 }
 
+/** A press's words where a card is drawn: [ApprovalWords.verb]'s, and the ones Orbit's own cards add (evidence, an owner's
+ * confirmation, criteria). The presses only a project's, the Wiki's or a watch's card carries stay as the model has them. */
+fun CardVerb.labelIn(l10n: OrbitL10n): String = when (this) {
+    CardVerb.CONFIRM_EVIDENCE, CardVerb.CONFIRM_OWNER -> l10n.t(Sessions.cardsBusinessConfirmDone)
+    CardVerb.SEND_BACK -> l10n.t(Sessions.cardsBusinessSendBack)
+    CardVerb.APPROVE_CRITERIA -> l10n.t(Sessions.cardsBusinessApproveCriteria)
+    CardVerb.REJECT_CRITERIA -> l10n.t(Sessions.cardsBusinessKeepCriteria)
+    CardVerb.CONFIRM_CRITERIA -> l10n.t(Sessions.cardsBusinessConfirmCriteria)
+    CardVerb.REOPEN_TASK -> l10n.t(Sessions.ownerRequestReopen)
+    CardVerb.RESTART_TASK -> l10n.t(Sessions.cardsBusinessRestartTask)
+    else -> ApprovalWords.verb(this, l10n)
+}
+
 /** The server address and the exact version drawn. No action is inferred from an event's prose. */
 data class InteractionCard(
     val key: String, val family: CardFamily, val title: String, val source: JsonObject,
@@ -87,6 +101,33 @@ data class InteractionCard(
     val binding: String, val actions: List<CardVerb> = emptyList(), val status: String? = null,
     val context: JsonObject = emptyObject,
 )
+
+/** A card's heading where it is drawn: [ApprovalWords.title]'s, and the ones of Orbit's own cards. A title somebody wrote — a project
+ * item's — stays as it is. */
+fun InteractionCard.titleIn(l10n: OrbitL10n): String = when (family) {
+    CardFamily.TOOL -> when (source.text("toolName")) {
+        ApprovalRules.mergeCheckChange -> l10n.t(Sessions.cardsBusinessMergeCheckTitle)
+        SkipMergeCheckCards.tool -> l10n.t(Sessions.approvalSkipTitle)
+        else -> ApprovalWords.title(this, l10n)
+    }
+    CardFamily.EVIDENCE -> if (key.startsWith("receipt:")) title else l10n.t(Sessions.cardsBusinessEvidenceTitle)
+    CardFamily.OWNER_CONFIRMATION -> l10n.t(when (title) {
+        OwnerReview.confirmedHeading -> Sessions.approvalConfirmedDone
+        OwnerReview.sentBackHeading -> Sessions.cardsBusinessAskedForMore
+        else -> Sessions.cardsBusinessConfirmTaskTitle
+    })
+    CardFamily.CRITERIA_CHANGE -> if (key.startsWith("receipt:")) title else l10n.t(Sessions.cardsBusinessCriteriaTitle)
+    CardFamily.ACCEPTANCE -> if (key.startsWith("receipt:")) title else l10n.t(Sessions.cardsBusinessProjectCriteria)
+    else -> ApprovalWords.title(this, l10n)
+}
+
+/** A card's status line where it is drawn. A state the server names stays the server's word. */
+fun InteractionCard.statusIn(l10n: OrbitL10n): String? = when (status) {
+    null -> null
+    "Recorded" -> l10n.t(Sessions.cardsBusinessRecorded)
+    "Expired" -> l10n.t(Sessions.transcriptExpired)
+    else -> ApprovalWords.status(status, l10n)
+}
 
 data class CardInput(val text: String = "", val selections: Map<String, List<String>> = emptyMap(),
     val custom: Map<String, String> = emptyMap(), val ownerAnswers: List<OwnerAnswer> = emptyList(),
@@ -104,6 +145,7 @@ fun approvalFamily(tool: String): CardFamily = when (tool) {
     "orbit_blocker_resolve" -> CardFamily.BLOCKER
     ProviderWriteCards.createTool, ProviderWriteCards.updateTool, ProviderWriteCards.deleteTool -> CardFamily.PROVIDER
     DeleteCards.runnerTool, DeleteCards.workspaceTool -> CardFamily.DELETE
+    AgyHooksTrust.tool -> CardFamily.AGY_HOOKS_TRUST
     WorkspaceWriteCards.createTool, WorkspaceWriteCards.updateTool -> CardFamily.WORKSPACE_WRITE
     else -> CardFamily.TOOL
 }
@@ -139,6 +181,8 @@ object CardCatalog {
                 CardFamily.DAG -> listOf(CardVerb.CHANGE_DAG, CardVerb.CHAT)
                 CardFamily.BLOCKER -> listOf(CardVerb.RESOLVE_BLOCKER, CardVerb.CHAT)
                 CardFamily.DELETE -> listOf(CardVerb.DELETE_IT, CardVerb.CHAT)
+                CardFamily.AGY_HOOKS_TRUST -> listOfNotNull(CardVerb.ALLOW,
+                    CardVerb.USE_BYPASS.takeUnless { AgyHooksTrust.read(approval.input).bypassUnavailable })
                 CardFamily.WORKSPACE_WRITE -> listOf(if (approval.toolName == WorkspaceWriteCards.createTool) CardVerb.CREATE_WORKSPACE else CardVerb.SAVE_CHANGES, CardVerb.CHAT)
                 // The yes says what it does; the no stays a plain Deny, as on iOS, and there is no standing yes.
                 CardFamily.PROVIDER -> listOf(ProviderWriteCards.verb(approval.toolName), CardVerb.DENY)
@@ -164,6 +208,7 @@ object CardCatalog {
                 CardFamily.DAG -> "Change dependencies?"
                 CardFamily.BLOCKER -> "Resolve this blocker?"
                 CardFamily.DELETE -> DeleteCards.title(approval.toolName)
+                CardFamily.AGY_HOOKS_TRUST -> AgyHooksTrust.title
                 CardFamily.WORKSPACE_WRITE -> WorkspaceWriteCards.title(approval.toolName)
                 CardFamily.PROVIDER -> ProviderWriteCards.title(approval.toolName)
                 else -> if (approval.toolName == ApprovalRules.mergeCheckChange) LandingCheckCopy.confirmTitle
@@ -311,28 +356,24 @@ object CardCatalog {
             val itemId = row.text("itemId") ?: return@forEach
             val kind = row.text("kind")
             if (kind in setOf("PROMOTION_APPROVAL", "START_REQUEST")) return@forEach
+            // The coordinator's to handle; only an older server still lists one here.
+            if (kind in ExceptionCards.coordinatorKinds) return@forEach
             if (kind == "COORDINATOR_QUESTION" && itemId in recorded) return@forEach
             val verbs = row.strings("actions")
             val owned = row.text("assignee") == "OWNER"
             val actions = buildList {
                 if (!owned) return@buildList
                 if (kind == "COORDINATOR_QUESTION" && "ANSWER" in verbs && row.obj("question") != null) add(CardVerb.OWNER_ANSWER)
-                if ("ASK_COORDINATOR_AGAIN" in verbs) add(CardVerb.RETURN_COORDINATOR)
                 if ("RESUME" in verbs && row.text("fuseEpisodeId") != null) add(CardVerb.RESUME)
-                // RETRY is three doors under one name, chosen by the item (`ExceptionCards.retryVerb`).
-                if ("RETRY" in verbs) ExceptionCards.retryVerb(row)?.let(::add)
-                if ("CANCEL_TASK" in verbs && row.text("taskId") != null) add(CardVerb.CANCEL_TASK)
                 // §2.9 LS6's reading door opens a session, so it carries no verb; J-T10's Abandon ends the one job the item names.
                 if ("ABANDON" in verbs && !row.text("integrationJobId").isNullOrEmpty()) add(CardVerb.ABANDON)
-                // §10.8: Accept answers the item itself, and Observe again looks at the project's line — neither needs more of the row.
+                // §10.8: Accept answers the item itself, and needs no more of the row.
                 if ("ACCEPT" in verbs) add(CardVerb.ACCEPT)
-                if ("OBSERVE" in verbs) add(CardVerb.OBSERVE)
-                if (kind in setOf("INTEGRATION_CONFLICT", "INTEGRATION_CHECK_FAILED", "INTEGRATION_ERROR", "TASK_FAILED", "DELIVERY_REVIEW",
-                        "LANDING_LEASE_EXPIRED")) add(CardVerb.MARK_HANDLED)
+                if (ExceptionCards.markable(row)) add(CardVerb.MARK_HANDLED)
             }
             add(InteractionCard("item:$itemId", if (kind == "COORDINATOR_QUESTION") CardFamily.OWNER_QUESTION else CardFamily.EXCEPTION,
                 if (kind == "FUSE_PAUSED") "Project paused" else row.text("title") ?: "Project item", row, session, project, itemId,
-                // Returning an OPEN item resets this public timestamp; later escalation reuses its itemId.
+                // An item that comes back under the same itemId has a new one of these timestamps.
                 "${row["question"]}:${row["actions"]}:${row["assignee"]}:${row["taskId"]}:${row["promotionId"]}:${row["fuseEpisodeId"]}:" +
                     "${row["waitingSince"]}:${row["landingSessionId"]}:${row["integrationJobId"]}", actions))
         }
@@ -356,7 +397,8 @@ object CardCatalog {
 
 /** Delivery receipts for evidence held by the coordinator. */
 object CoordinatorQueue {
-    const val sent = "Sent to the coordinator"
-    fun sentLine(time: String?): String = listOfNotNull(sent, time).joinToString(" · ")
+    val sent: String = englishWords.t(Sessions.ownerAnswerSentNoTime)
+    fun sentLine(time: String?, l10n: OrbitL10n = englishWords): String =
+        if (time == null) l10n.t(Sessions.ownerAnswerSentNoTime) else l10n.t(Sessions.ownerAnswerSent, mapOf("time" to time))
     fun isSent(card: InteractionCard) = card.family == CardFamily.COORDINATOR_QUEUE && card.context.text("coordinatorQueue") == "sent"
 }

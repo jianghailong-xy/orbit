@@ -163,7 +163,10 @@ final class ScheduleChangeTests: XCTestCase {
         XCTAssertEqual(ScheduleDisplay.changeOpeningRows(opening).map(\.label),
                        [ScheduleCopy.ChangeConversation.does, ScheduleCopy.ChangeConversation.when,
                         ScheduleCopy.ChangeConversation.runsIn, ScheduleCopy.ChangeConversation.may,
-                        ScheduleCopy.ChangeConversation.costs])
+                        ScheduleCopy.ChangeConversation.costs].map { OrbitL10n(.en).t($0) })
+        XCTAssertEqual(ScheduleDisplay.changeOpeningRows(opening).map(\.label), ["Does", "When", "Runs in", "May", "Costs"])
+        XCTAssertEqual(ScheduleDisplay.changeOpeningRows(opening, l10n: OrbitL10n(.zhHans)).map(\.label),
+                       ["内容", "时间", "运行于", "权限", "用量"])
         XCTAssertEqual(ScheduleDisplay.changeOpeningRows(opening).map(\.text),
                        [opening.does, opening.when, opening.runsIn, opening.may, opening.costs])
         XCTAssertEqual(ScheduleDisplay.changeConversationTitle(opening.title), "Change Codex stable check")

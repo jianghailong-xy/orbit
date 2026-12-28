@@ -1,17 +1,20 @@
 package io.orbitd.android.core.cards
 
-import java.time.Instant
+import io.orbitd.android.core.realtime.TimelineMarker
+import io.orbitd.android.core.realtime.TimelineMarkerIndex
+import io.orbitd.android.core.realtime.TimelineMarkerKind
+import io.orbitd.android.core.realtime.TimelineMarkerPlacement
 
 /**
- * Where each session decision/request card belongs in the conversation, matching iOS `TranscriptRows` (`ReceiptAnchor` + `DeliveryAnchor`):
- * - Historical records and timestamped cards (receipts, closed questions, merge receipts, blocked merges, exceptions, reviewer returns,
- *   sent-to-coordinator lines, recorded project-done receipts) sit at their own moment: after the last loaded row at or before that instant,
- *   or at the head of the window (oldest first, above `loadOlder`) when newer than conversation creation but older than every loaded row.
- * - Live questions and pending approvals sit at the tail after the conversation's recap.
+ * Where each session decision/request card belongs in the conversation, matching Apple `TranscriptRows`
+ * ("pointer-from-page, state-from-door", Tier 2 Option B2):
+ * - Timeline records and mid-stream cards (receipts, closed questions, merge receipts, blocked merges,
+ *   exceptions, reviewer returns, recorded project-done receipts, owner requests, crossings, mode lines,
+ *   schedule cards/records/reports) are placed strictly by server-projected `TimelineMarker.afterSeq`
+ *   (`Long | "head"`) against loaded transcript row sequences — zero client-side timestamp joins.
+ * - Live open standing questions and pending approvals stay at the tail rail.
  */
 object SessionCardPlacement {
-    data class Moment(val stamp: String?, val isRecord: Boolean, val fallbackToTail: Boolean)
-
     data class PlacedCards(
         val head: List<InteractionCard>,
         val after: Map<Int, List<InteractionCard>>,
@@ -33,85 +36,200 @@ object SessionCardPlacement {
         val isEmpty: Boolean get() = head.isEmpty() && after.isEmpty()
     }
 
-    private fun parse(value: String?): Instant? = value?.let { runCatching { Instant.parse(it) }.getOrNull() }
+    /**
+     * Resolve a server-projected [TimelineMarkerPlacement] to a rendered row index:
+     * - `-1` for head (below the older-page spinner / above row 0): emitted for [TimelineMarkerPlacement.Head]
+     *   ONLY when `!hasOlder`, or when [TimelineMarkerPlacement.Seq] belongs to an early non-rendered event
+     *   preceding row 0 on this page.
+     * - `0 until rowFirstSeqs.size` for the row covering or immediately preceding `seq`.
+     * - `null` when a `.head` marker is withheld while `hasOlder == true`.
+     */
+    fun resolveSlot(
+        placement: TimelineMarkerPlacement,
+        rowFirstSeqs: List<Long>,
+        hasOlder: Boolean = false,
+        rowContains: ((Int, Long) -> Boolean)? = null,
+    ): Int? = when (placement) {
+        TimelineMarkerPlacement.Head -> if (!hasOlder) -1 else null
+        is TimelineMarkerPlacement.Seq -> {
+            val target = placement.seq
+            val exact = if (rowContains != null) {
+                rowFirstSeqs.indices.firstOrNull { rowContains(it, target) }
+            } else null
+            if (exact != null) exact
+            else {
+                var anchor = -1
+                for (i in rowFirstSeqs.indices) {
+                    if (rowFirstSeqs[i] > target) break
+                    anchor = i
+                }
+                anchor
+            }
+        }
+    }
 
-    /** The clock instant a card is placed by, or null when the card stays in the tail rail. */
-    fun momentOf(card: InteractionCard): Moment? = when {
+    /** Identify the `(kind, refId)` server marker backing a timeline/mid-stream [InteractionCard], or null for tail questions. */
+    fun markerKeyOf(card: InteractionCard): Pair<String, String>? = when {
         card.key.startsWith("receipt:") && card.family == CardFamily.ACCEPTANCE ->
-            Moment(card.source.text("confirmedAt"), isRecord = true, fallbackToTail = false)
-        card.key.startsWith("receipt:") && card.family in setOf(CardFamily.CRITERIA_CHANGE, CardFamily.EVIDENCE) ->
-            Moment(card.source.text("decidedAt"), isRecord = true, fallbackToTail = false)
+            TimelineMarkerKind.ACCEPTANCE_CONFIRMATION_RECEIPT to (card.source.text("id") ?: card.objectId)
+        card.key.startsWith("receipt:") && card.family == CardFamily.CRITERIA_CHANGE ->
+            TimelineMarkerKind.CRITERIA_DECISION_RECEIPT to card.objectId
+        card.key.startsWith("receipt:") && card.family == CardFamily.EVIDENCE ->
+            TimelineMarkerKind.EVIDENCE_DECISION_RECEIPT to "${card.objectId}@${card.binding}"
         card.family == CardFamily.OWNER_CONFIRMATION && card.context.text("ownerCard") == "receipt" ->
-            Moment(card.source.text("decidedAt"), isRecord = true, fallbackToTail = false)
+            TimelineMarkerKind.OWNER_DECISION_RECEIPT to (card.source.text("id") ?: card.binding.substringBefore(':'))
         card.family == CardFamily.OWNER_CONFIRMATION && card.context.text("ownerCard") == "returned" ->
-            Moment(
-                card.source.obj("review")?.obj("returned")?.text("recordedAt") ?: card.source.text("requestedAt"),
-                isRecord = false,
-                fallbackToTail = true,
-            )
+            TimelineMarkerKind.REVIEWER_RETURN to (card.source.text("requestId") ?: card.binding.substringBefore(':'))
         card.family == CardFamily.QUESTION_RECORD ->
-            Moment(card.source.text("resolvedAt"), isRecord = true, fallbackToTail = false)
+            TimelineMarkerKind.CLOSED_QUESTION to card.objectId
         card.family == CardFamily.PROMOTION && PromotionCards.stage(card.source) == PromotionStage.BLOCKED ->
-            Moment(card.source.text("decidedAt"), isRecord = true, fallbackToTail = true)
+            TimelineMarkerKind.PROMOTION_BLOCKED to card.objectId
         card.family == CardFamily.EXCEPTION ->
-            Moment(card.source.text("escalatedAt") ?: card.source.text("waitingSince"), isRecord = false, fallbackToTail = true)
-        CoordinatorQueue.isSent(card) ->
-            Moment(card.source.text("deliveredAt"), isRecord = false, fallbackToTail = true)
+            TimelineMarkerKind.OPEN_ITEM to card.objectId
         else -> null
     }
 
-    /** Place [cards] against [rowTimes] and [createdAt], keeping head and per-row groups oldest-first. */
-    fun place(createdAt: String?, rowTimes: List<String?>, cards: List<InteractionCard>): PlacedCards {
-        val head = mutableListOf<Pair<Instant, InteractionCard>>()
-        val after = linkedMapOf<Int, MutableList<Pair<Instant, InteractionCard>>>()
+    /** Canonical `?around=<markerId>` query value for a marker-backed [InteractionCard], or null for tail questions. */
+    fun markerIdOf(card: InteractionCard): String? {
+        val (kind, refId) = markerKeyOf(card) ?: return null
+        val publicRef = when (kind) {
+            TimelineMarkerKind.EVIDENCE_DECISION_RECEIPT -> {
+                val sep = refId.indexOf('@')
+                if (sep > 0) "${TimelineMarker.toPublicId(refId.substring(0, sep))}@${refId.substring(sep + 1)}" else refId
+            }
+            else -> TimelineMarker.toPublicId(refId)
+        }
+        return TimelineMarker.id(kind, publicRef)
+    }
+
+    private fun lookupMarker(index: TimelineMarkerIndex, card: InteractionCard): TimelineMarker? {
+        val (kind, refId) = markerKeyOf(card) ?: return null
+        if (kind == TimelineMarkerKind.ACCEPTANCE_CONFIRMATION_RECEIPT) {
+            return index.acceptanceMarker
+        }
+        return index.find(kind, refId)
+    }
+
+    /**
+     * Place [cards] strictly by server-projected [markers] (`afterSeq`) against [rowFirstSeqs].
+     * Live open questions stay in `tail`. Marker-backed cards absent from [markers] are omitted
+     * (off-window) unless present in [liveTailKeys] while at the live tail (`liveTailSeq != null`).
+     */
+    fun place(
+        rowFirstSeqs: List<Long>,
+        markers: List<TimelineMarker>,
+        cards: List<InteractionCard>,
+        hasOlder: Boolean = false,
+        rowContains: ((Int, Long) -> Boolean)? = null,
+        liveTailSeq: Long? = null,
+        liveTailKeys: Set<String> = emptySet(),
+    ): PlacedCards {
+        val index = TimelineMarkerIndex(markers)
+        val head = mutableListOf<Pair<TimelineMarker?, InteractionCard>>()
+        val after = linkedMapOf<Int, MutableList<Pair<TimelineMarker?, InteractionCard>>>()
         val tail = mutableListOf<InteractionCard>()
         cards.forEach { card ->
-            val moment = momentOf(card)
-            if (moment == null) {
+            if (markerKeyOf(card) == null) {
                 tail += card
                 return@forEach
             }
-            val stamp = moment.stamp
-            val instant = parse(stamp)
-            if (stamp == null || instant == null) {
-                if (moment.fallbackToTail) tail += card
+            val marker = lookupMarker(index, card)
+            if (marker == null && !hasOlder && liveTailSeq != null &&
+                card.family == CardFamily.EXCEPTION && card.actions.isNotEmpty()
+            ) {
+                tail += card
                 return@forEach
             }
-            when (val placed = CoordinatorCleanStart.place(if (moment.isRecord) createdAt else null, rowTimes, stamp)) {
-                CoordinatorCleanStart.Placement.Hidden -> Unit
-                CoordinatorCleanStart.Placement.Head -> head += instant to card
-                is CoordinatorCleanStart.Placement.After -> after.getOrPut(placed.index) { mutableListOf() } += instant to card
-            }
+            val placement = marker?.afterSeq ?: if (card.key in liveTailKeys && liveTailSeq != null) {
+                if (liveTailSeq > 0L) TimelineMarkerPlacement.Seq(liveTailSeq) else TimelineMarkerPlacement.Head
+            } else null
+            val slot = placement?.let { resolveSlot(it, rowFirstSeqs, hasOlder, rowContains) } ?: return@forEach
+            if (slot < 0) head += marker to card
+            else after.getOrPut(slot) { mutableListOf() } += marker to card
         }
+        fun sortBucket(list: List<Pair<TimelineMarker?, InteractionCard>>): List<InteractionCard> =
+            list.sortedWith { a, b ->
+                val ma = a.first
+                val mb = b.first
+                when {
+                    ma != null && mb != null -> TimelineMarker.compare(ma, mb)
+                    ma != null -> -1
+                    mb != null -> 1
+                    else -> 0
+                }
+            }.map { it.second }
         return PlacedCards(
-            head = head.sortedBy { it.first }.map { it.second },
-            after = after.mapValues { (_, list) -> list.sortedBy { it.first }.map { it.second } },
+            head = sortBucket(head),
+            after = after.mapValues { (_, list) -> sortBucket(list) },
             tail = tail,
         )
     }
 
-    /** Place merged promotion receipts at their merge instants, matching iOS `adoptPromotionReceipts`. */
-    fun placeMerges(createdAt: String?, rowTimes: List<String?>, receipts: List<PromotionReceipt>): PlacedMerges {
-        val head = mutableListOf<Pair<Instant, PromotionReceipt>>()
-        val after = linkedMapOf<Int, MutableList<Pair<Instant, PromotionReceipt>>>()
+    /** The marker ids of [cards] and [receipts] that [index] does not hold: what no loaded page has given a place. */
+    fun unmarked(index: TimelineMarkerIndex, cards: List<InteractionCard>, receipts: List<PromotionReceipt>): Set<String> = buildSet {
+        cards.forEach { card -> if (lookupMarker(index, card) == null) markerIdOf(card)?.let(::add) }
         receipts.forEach { receipt ->
-            val instant = parse(receipt.moment) ?: return@forEach
-            when (val placed = CoordinatorCleanStart.place(createdAt, rowTimes, receipt.moment)) {
-                CoordinatorCleanStart.Placement.Hidden -> Unit
-                CoordinatorCleanStart.Placement.Head -> head += instant to receipt
-                is CoordinatorCleanStart.Placement.After -> after.getOrPut(placed.index) { mutableListOf() } += instant to receipt
-            }
+            val id = receipt.promotion.text("promotionId") ?: return@forEach
+            if (index.find(TimelineMarkerKind.PROMOTION_RECEIPT, id) == null) add(TimelineMarker.id(TimelineMarkerKind.PROMOTION_RECEIPT, id))
         }
+    }
+
+    /** Place merged promotion receipts strictly by server `promotion_receipt` markers (`afterSeq`). */
+    fun placeMerges(
+        rowFirstSeqs: List<Long>,
+        markers: List<TimelineMarker>,
+        receipts: List<PromotionReceipt>,
+        hasOlder: Boolean = false,
+        rowContains: ((Int, Long) -> Boolean)? = null,
+        liveTailSeq: Long? = null,
+        liveTailIds: Set<String> = emptySet(),
+    ): PlacedMerges {
+        val index = TimelineMarkerIndex(markers)
+        val head = mutableListOf<Pair<TimelineMarker?, PromotionReceipt>>()
+        val after = linkedMapOf<Int, MutableList<Pair<TimelineMarker?, PromotionReceipt>>>()
+        receipts.forEach { receipt ->
+            val promotionId = receipt.promotion.text("promotionId") ?: return@forEach
+            val marker = index.find(TimelineMarkerKind.PROMOTION_RECEIPT, promotionId)
+            val placement = marker?.afterSeq ?: if (receipt.id in liveTailIds && liveTailSeq != null) {
+                if (liveTailSeq > 0L) TimelineMarkerPlacement.Seq(liveTailSeq) else TimelineMarkerPlacement.Head
+            } else null
+            val slot = placement?.let { resolveSlot(it, rowFirstSeqs, hasOlder, rowContains) } ?: return@forEach
+            if (slot < 0) head += marker to receipt
+            else after.getOrPut(slot) { mutableListOf() } += marker to receipt
+        }
+        fun sortBucket(list: List<Pair<TimelineMarker?, PromotionReceipt>>): List<PromotionReceipt> =
+            list.sortedWith { a, b ->
+                val ma = a.first; val mb = b.first
+                when {
+                    ma != null && mb != null -> TimelineMarker.compare(ma, mb)
+                    ma != null -> -1
+                    mb != null -> 1
+                    else -> 0
+                }
+            }.map { it.second }
         return PlacedMerges(
-            head = head.sortedBy { it.first }.map { it.second },
-            after = after.mapValues { (_, list) -> list.sortedBy { it.first }.map { it.second } },
+            head = sortBucket(head),
+            after = after.mapValues { (_, list) -> sortBucket(list) },
         )
     }
 
-    /** Where a recorded project-done receipt belongs (iOS `ConsoleModel.donePlacement`), or null if unparseable (stays in tail). */
-    fun placeDoneReceipt(createdAt: String?, rowTimes: List<String?>, doneAt: String?): CoordinatorCleanStart.Placement? {
-        if (doneAt == null || parse(doneAt) == null) return null
-        return CoordinatorCleanStart.place(createdAt, rowTimes, doneAt)
+    /**
+     * Where a recorded project-done receipt belongs from server `project_done_receipt` marker (`afterSeq`):
+     * returns `-1` for head, `>= 0` for after that row index, or `null` when not in this page window.
+     */
+    fun placeDoneReceipt(
+        rowFirstSeqs: List<Long>,
+        markers: List<TimelineMarker>,
+        hasOlder: Boolean = false,
+        rowContains: ((Int, Long) -> Boolean)? = null,
+        liveTailSeq: Long? = null,
+        recordedHere: Boolean = false,
+    ): Int? {
+        val marker = TimelineMarkerIndex(markers).projectDoneMarker
+        val placement = marker?.afterSeq ?: if (recordedHere && liveTailSeq != null) {
+            if (liveTailSeq > 0L) TimelineMarkerPlacement.Seq(liveTailSeq) else TimelineMarkerPlacement.Head
+        } else null
+        return placement?.let { resolveSlot(it, rowFirstSeqs, hasOlder, rowContains) }
     }
 
     /**

@@ -8,7 +8,7 @@ import { REPLACEMENTS_PER_HOUR, replacementComment, replacementOf, replacementRo
 import { TASK_RUN_TRIGGER, isAutomaticTaskRunToken } from './task-run-identity';
 
 const refused = (over: Partial<RefusedRun> = {}): RefusedRun => ({
-  status: 'FAILED', taskId: 't1', startsTaskWork: true, runSource: 'MANUAL', failureKind: 'ACCOUNT_ACTION_REQUIRED',
+  status: 'FAILED', taskId: 't1', startsTaskWork: true, runSource: 'MANUAL', failureKind: 'ACCOUNT_ACTION_REQUIRED', failureCode: null,
   error: 'Cursor said: "Add a payment method to continue."', accountHealthEffect: 'BLOCKED', admissionFailure: true,
   retryAt: null, ...over,
 });

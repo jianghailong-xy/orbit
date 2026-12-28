@@ -63,6 +63,7 @@ final class MacSettingsSandboxesShotsTests: XCTestCase {
             createdAt: "2026-12-18T09:10:00Z",
             stopsAt: "2026-12-18T15:45:00Z",
             diskUsedBytes: String(Int64(1.2 * gib)),
+            runStartedAt: "2026-12-18T09:10:00Z",
             coreHours: 14.8
         )
         let runningWeb = AccountSandbox(
@@ -80,6 +81,7 @@ final class MacSettingsSandboxesShotsTests: XCTestCase {
             createdAt: "2026-12-18T11:20:00Z",
             stopsAt: "2026-12-18T14:35:00Z",
             diskUsedBytes: String(Int64(18.4 * gib)),
+            runStartedAt: "2026-12-16T22:40:00Z",
             coreHours: 8.65
         )
         let runningAndroid = AccountSandbox(
@@ -294,7 +296,7 @@ final class MacSettingsSandboxesShotsTests: XCTestCase {
         )
         try capture(
             "macos-settings-sandboxes-history-light",
-            size: NSSize(width: 1200, height: 1220),
+            size: NSSize(width: 1200, height: 1520),
             scheme: .light,
             shellFrame(app: app, historyOpen: true, now: now)
         )

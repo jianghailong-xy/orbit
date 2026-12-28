@@ -7,6 +7,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -23,19 +29,30 @@ internal object RunnerUpdateLater {
     enum class Choice { HOUR, TONIGHT, TOMORROW }
 
     // The words, as OrbitKit's RunnerPageCopy (the web's runnerCopy.ts) and RunnerUpdateLater say them.
-    const val LATER = "Later"
-    const val CHANGE = "Change"
-    const val UPDATE_NOW = "Update Now…"
-    fun updateNowConfirmTitle(version: String) = "Update to $version now?"
-    const val UPDATE_NOW_CONFIRM_BODY =
-        "The postponement ends. It installs as soon as no turn is running; if turns keep running for an hour, it stops taking new work so they can finish."
-    const val UPDATE_NOW_CONFIRM = "Update Now"
-    const val POSTPONE_FAILED = "Couldn’t postpone the update"
-    const val SHEET_HOUR = "In 1 Hour"
-    fun sheetTonight(clock: String) = "Tonight at $clock"
-    fun sheetTomorrow(clock: String) = "Tomorrow at $clock"
-    fun sheetMessage(version: String?, machine: String?): String =
-        "Postpone ${version?.let { "the $it update" } ?: "the update"}${machine?.let { " on $it" } ?: ""}. It takes work again right away."
+    private val en = OrbitL10n(UiLanguage.EN)
+    fun later(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateLater)
+    fun change(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateChange)
+    fun updateNow(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateNow)
+    fun updateNowConfirmTitle(version: String, l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateNowConfirmTitle, mapOf("version" to version))
+    fun updateNowConfirmBody(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateNowConfirmBody)
+    fun updateNowConfirm(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdateNowConfirm)
+    fun postponeFailed(l10n: OrbitL10n = en) = l10n.t(Settings.runnerUpdatePostponeFailed)
+    fun sheetHour(l10n: OrbitL10n = en) = l10n.t(Projects.runnerUpdateSheetHour)
+    val LATER get() = later()
+    val CHANGE get() = change()
+    val UPDATE_NOW get() = updateNow()
+    val UPDATE_NOW_CONFIRM_BODY get() = updateNowConfirmBody()
+    val UPDATE_NOW_CONFIRM get() = updateNowConfirm()
+    val POSTPONE_FAILED get() = postponeFailed()
+    val SHEET_HOUR get() = sheetHour()
+    fun sheetTonight(clock: String, l10n: OrbitL10n = en) = l10n.t(Projects.runnerUpdateSheetTonight, mapOf("clock" to clock))
+    fun sheetTomorrow(clock: String, l10n: OrbitL10n = en) = l10n.t(Projects.runnerUpdateSheetTomorrow, mapOf("clock" to clock))
+    fun sheetMessage(version: String?, machine: String?, l10n: OrbitL10n = en): String = when {
+        version != null && machine != null -> l10n.t(Projects.runnerUpdateSheetMessage, mapOf("version" to version, "machine" to machine))
+        version != null -> l10n.t(Projects.runnerUpdateSheetMessageVersion, mapOf("version" to version))
+        machine != null -> l10n.t(Projects.runnerUpdateSheetMessageMachine, mapOf("machine" to machine))
+        else -> l10n.t(Projects.runnerUpdateSheetMessagePlain)
+    }
 
     /** An hour from now; the next 02:00; 09:00 on the next calendar day — in [zone]. */
     fun until(choice: Choice, now: Instant, zone: ZoneId = ZoneId.systemDefault()): Instant {
@@ -52,12 +69,12 @@ internal object RunnerUpdateLater {
     data class Row(val choice: Choice, val label: String, val until: Instant)
 
     /** Board 5's sheet: `In 1 Hour`, `Tonight at 02:00`, `Tomorrow at 09:00`. */
-    fun sheetRows(now: Instant, zone: ZoneId = ZoneId.systemDefault()): List<Row> = Choice.values().map { choice ->
+    fun sheetRows(now: Instant, zone: ZoneId = ZoneId.systemDefault(), l10n: OrbitL10n = en): List<Row> = Choice.values().map { choice ->
         val at = until(choice, now, zone)
         Row(choice, when (choice) {
-            Choice.HOUR -> SHEET_HOUR
-            Choice.TONIGHT -> sheetTonight(clock(at, zone))
-            Choice.TOMORROW -> sheetTomorrow(clock(at, zone))
+            Choice.HOUR -> sheetHour(l10n)
+            Choice.TONIGHT -> sheetTonight(clock(at, zone), l10n)
+            Choice.TOMORROW -> sheetTomorrow(clock(at, zone), l10n)
         }, at)
     }
 
@@ -78,6 +95,7 @@ internal object RunnerUpdateLater {
 @Composable
 internal fun RunnerUpdateLaterButton(version: String?, machine: String?, postpone: suspend (Instant) -> String?,
     modifier: Modifier = Modifier, change: Boolean = false, now: () -> Instant = Instant::now) {
+    val l10n = LocalOrbitL10n.current
     var open by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -90,23 +108,23 @@ internal fun RunnerUpdateLaterButton(version: String?, machine: String?, postpon
         picked = null
     }
     OutlinedButton({ open = true }, modifier.testTag("runner-update-later"), enabled = !busy) {
-        Text((if (change) RunnerUpdateLater.CHANGE else RunnerUpdateLater.LATER) + "…")
+        Text((if (change) RunnerUpdateLater.change(l10n) else RunnerUpdateLater.later(l10n)) + "…")
     }
     if (open) ModalBottomSheet({ open = false }, Modifier.testTag("runner-update-later-sheet")) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(RunnerUpdateLater.sheetMessage(version, machine), Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("runner-update-later-sheet:message"),
+            Text(RunnerUpdateLater.sheetMessage(version, machine, l10n), Modifier.fillMaxWidth().padding(bottom = 8.dp).testTag("runner-update-later-sheet:message"),
                 textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            RunnerUpdateLater.sheetRows(now()).forEach { row ->
+            RunnerUpdateLater.sheetRows(now(), l10n = l10n).forEach { row ->
                 TextButton({ open = false; picked = row.until }, Modifier.fillMaxWidth().testTag("runner-update-later:${row.choice.name.lowercase()}")) {
                     Text(row.label)
                 }
             }
             HorizontalDivider()
-            TextButton({ open = false }, Modifier.fillMaxWidth()) { Text("Cancel") }
+            TextButton({ open = false }, Modifier.fillMaxWidth()) { Text(l10n.t(Common.cancel)) }
         }
     }
     failure?.let { why ->
-        AlertDialog({ failure = null }, confirmButton = { TextButton({ failure = null }) { Text("OK") } },
-            title = { Text(RunnerUpdateLater.POSTPONE_FAILED) }, text = { Text(why) })
+        AlertDialog({ failure = null }, confirmButton = { TextButton({ failure = null }) { Text(l10n.t(Common.ok)) } },
+            title = { Text(RunnerUpdateLater.postponeFailed(l10n)) }, text = { Text(why) })
     }
 }

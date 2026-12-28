@@ -446,6 +446,13 @@ test('one session’s message to another is signed, delivered as such, and bound
     const standing = await prisma.session.findUniqueOrThrow({ where: { id: parked.coordinatorSessionId } });
     assert.equal(wordOf(standing), RunStatus.PENDING, 'the coordinator was not revived by the message');
     assert.equal(await senderOf(parked.coordinatorSessionId, 'project-revive'), worker, 'the revive dropped the sender');
+
+    // The same call again, its first answer lost: the turn that revived the coordinator, and no second one.
+    const again = await projectSend(worker, parked.projectId, 'the landing needs a decision', 'project-revive');
+    assert.equal(again.sessionId, parked.coordinatorSessionId);
+    assert.equal((await turnsOf(parked.coordinatorSessionId)).filter((row) => row.clientTurnId === 'project-revive').length, 1);
+    // Its key still belongs to that message alone.
+    await assert.rejects(() => projectSend(worker, parked.projectId, 'something else', 'project-revive'));
   });
 
   // ── 2. what the engine reads, and what the clients are told ───────────────────────────────────

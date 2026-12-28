@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.ui.LocalOrbitColors
@@ -61,6 +62,7 @@ internal fun WatchWakeLine(wake: JsonObject, ts: String?, open: (String) -> Unit
     onWithdraw: (() -> Unit)? = null) {
     var expanded by rememberSaveable(wake.toString()) { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
+    val l10n = LocalOrbitL10n.current
     val names = LocalWatchTargetNames.current
     val watchId = wake.text("watchId").orEmpty()
     val name = { target: JsonObject -> names(watchId, target) }
@@ -69,23 +71,23 @@ internal fun WatchWakeLine(wake: JsonObject, ts: String?, open: (String) -> Unit
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val label = MaterialTheme.typography.bodySmall
     val only = WatchWakeCard.targets(wake).singleOrNull()
-    val lineName = WatchWakeCard.lineName(wake, only?.let(name))
+    val lineName = WatchWakeCard.lineName(wake, only?.let(name), l10n)
     val mark = @Composable {
         if (failed) Icon(painterResource(R.drawable.ic_x_circle), null, Modifier.size(14.dp).testTag("watch-wake:failed"), tint = red)
         else Icon(painterResource(R.drawable.ic_eye), null, Modifier.size(14.dp).testTag("watch-wake:eye"), tint = secondary)
     }
-    val title = @Composable { Text(WatchWakeCard.title(wake.text("state")), style = label, color = if (failed) red else secondary, maxLines = 1) }
+    val title = @Composable { Text(WatchWakeCard.title(wake.text("state"), l10n), style = label, color = if (failed) red else secondary, maxLines = 1) }
     val nameText = @Composable { modifier: Modifier ->
         lineName?.let { Text(it, modifier.testTag("watch-wake:name"), style = label, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
             maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
     val closing = @Composable {
-        WatchWakeCard.lineStatus(wake)?.let {
+        WatchWakeCard.lineStatus(wake, l10n)?.let {
             Text(it, Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp)
                 .testTag("watch-wake:status"), style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = secondary, maxLines = 1)
         }
         ts?.let { BackgroundWakeCard.relative(it) }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1) }
-        Text(WatchWakeCard.details, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
+        Text(l10n.t(WatchWakeCard.detailsKey), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
         Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(12.dp).rotate(if (expanded) 90f else 0f), tint = secondary.copy(alpha = 0.6f))
     }
     Column(Modifier.fillMaxWidth().testTag("watch-wake"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -107,25 +109,25 @@ internal fun WatchWakeLine(wake: JsonObject, ts: String?, open: (String) -> Unit
         val (failures, more) = WatchWakeCard.failures(wake)
         if (!expanded && failures.isNotEmpty()) Column(Modifier.padding(start = 20.dp).testTag("watch-wake:failures"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             failures.forEach { ChangedTarget(it, name(it), open) }
-            if (more > 0) Text(WatchWakeCard.moreTargets(more), style = MaterialTheme.typography.labelSmall, color = secondary)
+            if (more > 0) Text(WatchWakeCard.moreTargets(more, l10n), style = MaterialTheme.typography.labelSmall, color = secondary)
         }
-        if (undelivered) Text(WatchWakeCard.undelivered, Modifier.padding(start = 20.dp), style = MaterialTheme.typography.labelSmall,
+        if (undelivered) Text(l10n.t(WatchWakeCard.undeliveredKey), Modifier.padding(start = 20.dp), style = MaterialTheme.typography.labelSmall,
             color = LocalOrbitColors.current.needsYou)
         onWithdraw?.let {
             Row(Modifier.padding(start = 20.dp).testTag("watch-wake:queue"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                QueuedWord(WatchWakeQueue.status, secondary)
+                QueuedWord(l10n.t(WatchWakeQueue.status), secondary)
                 TextButton(onClick = { confirming = true }, Modifier.testTag("watch-wake:withdraw")) {
-                    Text(WatchWakeQueue.withdraw, style = MaterialTheme.typography.labelSmall)
+                    Text(l10n.t(WatchWakeQueue.withdraw), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
     }
     if (confirming && onWithdraw != null) AlertDialog(onDismissRequest = { confirming = false },
-        title = { Text(WatchWakeQueue.confirmTitle) }, text = { Text(WatchWakeQueue.consequence) },
+        title = { Text(l10n.t(WatchWakeQueue.confirmTitle)) }, text = { Text(l10n.t(WatchWakeQueue.consequence)) },
         confirmButton = { TextButton(modifier = Modifier.testTag("watch-wake:confirm-withdraw"), onClick = { confirming = false; onWithdraw() }) {
-            Text(WatchWakeQueue.withdraw, color = MaterialTheme.colorScheme.error)
+            Text(l10n.t(WatchWakeQueue.withdraw), color = MaterialTheme.colorScheme.error)
         } },
-        dismissButton = { TextButton(modifier = Modifier.testTag("watch-wake:keep"), onClick = { confirming = false }) { Text(WatchWakeQueue.keep) } })
+        dismissButton = { TextButton(modifier = Modifier.testTag("watch-wake:keep"), onClick = { confirming = false }) { Text(l10n.t(WatchWakeQueue.keep)) } })
 }
 
 /** What the line carried, opened: why it fired, each target that moved, who queued the turn, the way to the watch and what the agent
@@ -133,19 +135,20 @@ internal fun WatchWakeLine(wake: JsonObject, ts: String?, open: (String) -> Unit
 @Composable
 private fun WatchWakeFold(wake: JsonObject, name: (JsonObject) -> String?, open: (String) -> Unit) {
     var raw by rememberSaveable(wake.toString()) { mutableStateOf(false) }
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.padding(start = 20.dp).height(IntrinsicSize.Min)) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(secondary.copy(alpha = 0.25f)))
         Column(Modifier.padding(start = 10.dp).testTag("watch-wake:fold"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(WatchWakeCard.why(wake), Modifier.testTag("watch-wake:why"), style = MaterialTheme.typography.bodySmall,
+            Text(WatchWakeCard.why(wake, l10n), Modifier.testTag("watch-wake:why"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
             val (shown, more) = WatchWakeCard.changes(wake)
             if (shown.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 shown.forEach { ChangedTarget(it, name(it), open) }
-                if (more > 0) Text(WatchWakeCard.moreTargets(more), style = MaterialTheme.typography.labelSmall, color = secondary)
+                if (more > 0) Text(WatchWakeCard.moreTargets(more, l10n), style = MaterialTheme.typography.labelSmall, color = secondary)
             }
-            Text(WatchWakeCard.meta(wake), Modifier.testTag("watch-wake:meta"), style = MaterialTheme.typography.labelSmall, color = secondary)
-            Disclosure(WatchWakeCard.rawSummary, raw, "watch-wake:raw") { raw = !raw }
+            Text(WatchWakeCard.meta(wake, l10n), Modifier.testTag("watch-wake:meta"), style = MaterialTheme.typography.labelSmall, color = secondary)
+            Disclosure(l10n.t(WatchWakeCard.rawSummaryKey), raw, "watch-wake:raw") { raw = !raw }
             if (raw) SelectionContainer {
                 Text(wake.text("text").orEmpty(), Modifier.testTag("watch-wake:received"), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                     color = secondary)
@@ -158,7 +161,7 @@ private fun WatchWakeFold(wake: JsonObject, name: (JsonObject) -> String?, open:
 @Composable
 private fun ChangedTarget(target: JsonObject, name: String?, open: (String) -> Unit) {
     val id = target.text("id").orEmpty()
-    val line = WatchWakeCard.changedLine(target, name)
+    val line = WatchWakeCard.changedLine(target, name, LocalOrbitL10n.current)
     val destination = when (target.text("kind")) { "SESSION" -> "orbit-session:$id"; "TASK" -> "orbit-task:$id"; else -> null }
     val tone = if (WatchWakeCard.targetFailed(target)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     if (destination != null) Text(line, Modifier.clickable(role = Role.Button) { open(destination) }.testTag("watch-wake:target:$id"),

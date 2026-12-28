@@ -270,10 +270,14 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"timeoutSeconds": landingStepTimeoutSchema,
 			"sandbox": map[string]interface{}{
 				"type": "object",
-				"description": "SHELL only: run the command in a fresh Linux Orbit Sandbox instead of on the runner host, " +
-					"holding only the candidate commit's tree (nothing installed; the command installs what it needs). " +
-					"{} for the default image and size, the tree copied to /work. A custom image puts the plan before the owner. Hard guardrails always run on the host.",
+				"description": "SHELL only: run the command in a fresh Orbit Sandbox instead of on the runner host, " +
+					"holding only the candidate commit's tree (the project's dependencies are not installed; the command installs what it needs). " +
+					"{} for Linux at the default image and size, the tree copied to /work. A custom image puts the plan before the owner. Hard guardrails always run on the host.",
 				"properties": map[string]interface{}{
+					"kind": map[string]interface{}{
+						"type": "string", "enum": []string{"linux", "macos", "windows"},
+						"description": "Optional system, linux when omitted. macos: the command runs in bash, the tree at /Users/orbit/work. windows: a PowerShell 7 script, the tree at C:\\work. Those two have a fixed image and size and take no image, cpu or mount.",
+					},
 					"image": str("Optional Linux image reference; omitted, the server's default sandbox image."),
 					"cpu": map[string]interface{}{
 						"type": "number", "minimum": 0.5, "maximum": 4,
@@ -359,7 +363,7 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		{
 			"name": landingSubmitCandidateTool,
 			"description": "Submit a set of completed tasks or commits as a Landing Candidate for upstream verification " +
-				"and landing as the project's coordinator session. Runs prepare_candidate -> POLICY_GATE (PLANNING) -> " +
+				"and landing as the project's coordinator session. This is the only route to main on a project with a sealed Landing Policy. Runs prepare_candidate -> POLICY_GATE (PLANNING) -> " +
 				"execute_plan -> POLICY_GATE (JUDGING) -> land_tree (or AWAITING_OWNER).",
 			"inputSchema": obj(map[string]interface{}{
 				"projectId": str("The project to submit the landing candidate for."),
@@ -461,6 +465,12 @@ func landingToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 						"reason": str("Why owner review is required before landing."),
 					},
 					"required": []string{"reason"},
+				},
+				"scopeWidenedToAll": map[string]interface{}{
+					"type": "boolean",
+					"description": "true when any change to the target could change what this plan proves, beyond what " +
+						"the base's .orbit/landing-scopes.json says: a target that moves then always sends the candidate " +
+						"through its checks again. It can only add checks.",
 				},
 			}, "projectId", "candidateId", "riskLevel", "rationale", "stages"),
 		},
@@ -635,7 +645,8 @@ func (s *mcpServer) runLandingTool(name string, args map[string]interface{}) (ma
 			"riskLevel": riskLevel,
 			"rationale": rationale,
 		}
-		copyIfPresent(body, args, "staticDiffFindings", "wikiSourcesUsed", "stages", "explicitlySkipped", "requiresOwnerReview")
+		copyIfPresent(body, args, "staticDiffFindings", "wikiSourcesUsed", "stages", "explicitlySkipped",
+			"requiresOwnerReview", "scopeWidenedToAll")
 		raw, err := s.t.policyGateSubmitPlan(s.sessionID, projectID, candidateID, body)
 		if err != nil {
 			return toolResult("policy_gate_submit_plan failed: "+err.Error(), true), true

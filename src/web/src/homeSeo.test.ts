@@ -30,6 +30,11 @@ describe('homepage SEO and GEO metadata', () => {
     expect(app.downloadUrl).toBe('https://orbitd.io/download');
     expect(app.url).toBe('https://orbitd.io/');
 
+    expect((app.featureList as string[]).join('\n')).toMatch(/preview URLs.*hosted apps/);
+    expect(HELP_FAQ.find((item) => item.question.startsWith('What is Orbit Cloud'))?.answer).toMatch(
+      /preview URL.*hosted app/,
+    );
+
     const faq = buildHelpFaqJsonLd();
     expect(faq['@context']).toBe('https://schema.org');
     expect(faq['@type']).toBe('FAQPage');
@@ -77,6 +82,10 @@ describe('homepage SEO and GEO metadata', () => {
     for (let i = 1; i < headings.length; i += 1) {
       expect(headings[i] - headings[i - 1]).toBeLessThanOrEqual(1);
     }
+
+    const deploys = doc.querySelector('#deploys');
+    expect(deploys?.querySelector('h2')?.textContent).toContain('Live URLs, straight from your agents.');
+    expect(deploys?.textContent).toContain('Make preview public?');
 
     const text = doc.body.textContent ?? '';
     for (const engineName of Object.values(ENGINE_CLI_NAMES)) {

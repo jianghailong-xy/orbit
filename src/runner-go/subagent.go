@@ -67,6 +67,9 @@ const (
 	subagentStopHandedOver = "session_moved"
 	// The owner pressed Stop on this SubAgent in the app: STOPPED, and a background parent is owed a wake.
 	subagentStopOwner = "owner_stopped"
+	// The person pressed Stop on the session (bgTailer.stopBackgroundWork), which goes on: STOPPED, and no wake is
+	// owed, which would restart what they just stopped.
+	subagentStopSessionStopped = "session_stopped"
 )
 
 // subagentStopGrace is how long a SubAgent asked to stop has to exit before it is killed (§5.2: 10 s), and
@@ -478,10 +481,20 @@ func subagentToolID(runID, id string) string {
 //
 // Dropped: live deltas (they carry no parent and would animate the parent's own text), system frames (an init or
 // a resume of the child would read as the parent's engine restarting), and the child's background lifecycle and
-// progress events, whose ids would clear or add the parent's own running work.
+// progress events, whose ids would clear or add the parent's own running work. The exception is the notice that a
+// checkout's .agents configuration refused an Antigravity child, which is the owner's to act on.
 func rewriteSubagentEvent(runID, parentToolUseID, eventType string, payload map[string]interface{}) (map[string]interface{}, bool) {
 	switch eventType {
 	case evAssistant, evThinking, evToolUse, evToolResult, evToolOutput, evError:
+	case evSystem:
+		if payload["noticeKind"] != agySubagentRefusedNoticeKind {
+			return nil, false
+		}
+		// The one notice for the parent's owner (antigravity_refusal_notice.go): a line of the parent's own, so it
+		// is not folded away inside the delegate call.
+		return map[string]interface{}{
+			"noticeKind": agySubagentRefusedNoticeKind, "notice": payload["notice"], "subagentRunId": runID,
+		}, true
 	default:
 		return nil, false
 	}
@@ -891,7 +904,7 @@ func (s *bgJobService) startSubagent(args map[string]interface{}) (subagentRepor
 		if created.Remote.TargetWorkspaceMachineID != "" || created.Remote.SyncRef != "" {
 			if err := s.prepareParentSync(run, created); err != nil {
 				cancel()
-				s.requestRemoteStop(run.id)
+				s.requestRemoteStop(run.id, true)
 				return subagentReport{}, err
 			}
 		}
@@ -1086,6 +1099,11 @@ func (s *bgJobService) runSubagent(ctx context.Context, run *subagentRun, target
 				result = "The SubAgent was stopped by the owner."
 			}
 		}
+	case stopReason == subagentStopSessionStopped:
+		status = subagentStatusStopped
+		if result == "" {
+			result = "The SubAgent was stopped because its session was stopped."
+		}
 	case stopReason != "" || ctx.Err() != nil:
 		status = subagentStatusStopped
 		if result == "" {
@@ -1249,7 +1267,7 @@ func (s *bgJobService) stopSubagents(reason string) {
 		running = append(running, r)
 		if r.workspace != "" {
 			// Another runner hosts its child: the server tells it to stop, with the same grace.
-			go s.requestRemoteStop(r.id)
+			go s.requestRemoteStop(r.id, reason != subagentStopSessionStopped)
 		} else if r.cmd != nil {
 			_ = interruptSessionProcessGroup(r.cmd)
 		} else {
@@ -1277,6 +1295,9 @@ func (s *bgJobService) stopSubagents(reason string) {
 		return
 	}
 	for _, r := range running {
+		if r.workspace != "" && reason == subagentStopSessionStopped {
+			continue // The session goes on, so it follows the run to the end its target reports.
+		}
 		r.cancel()
 	}
 	if !waitAll(subagentStopReportWait) {
@@ -1423,7 +1444,7 @@ func (s *bgJobService) runSubagentChild(ctx context.Context, run *subagentRun, e
 		s.subagents.mu.Unlock()
 	}
 	res, conversation, err := runChild(withSubagentApprovals(ctx, run.id), subagentChild{
-		t: s.t, parent: s.currentJob(), exec: exec, def: def, runID: run.id, engineSession: engineSession, resume: resume,
+		t: s.t, parent: s.currentJob(), exec: exec, def: def, runID: run.id, description: run.description, engineSession: engineSession, resume: resume,
 		cwd: s.execDir, scratch: scratch, stateDir: stateDir, prompt: prompt, emit: emit, spawned: spawned, stderr: stderr,
 		onSteer: setSteer,
 	})
@@ -1452,17 +1473,9 @@ func (s *bgJobService) patchSubagent(runID string, report subagentReport, usage 
 	if usage != nil {
 		body["usage"] = usage
 	}
-	for attempt := 1; attempt <= 5; attempt++ {
-		err := s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/subagents/"+runID, body, nil, 15*time.Second)
-		if err == nil {
-			return
-		}
-		if !isRetryableTransportError(err) || attempt == 5 {
-			logln("could not report the end of SubAgent", runID+":", err)
-			return
-		}
-		time.Sleep(time.Duration(attempt) * time.Second)
-	}
+	_ = reportRunEnd("SubAgent "+runID, func() error {
+		return s.t.do(nil, "PATCH", "/runner/sessions/"+s.sessionID+"/subagents/"+runID, body, nil, 15*time.Second)
+	})
 }
 
 // subagentBackground is the call's background, or the definition's is_background when the call leaves it out.
@@ -1743,6 +1756,8 @@ type subagentChild struct {
 	exec   AgentExecConfig
 	def    subagentDefinition
 	runID  string
+	// description is the delegate call's own, which a notice about the run names it by.
+	description string
 	// engineSession is the conversation to continue (resume) or, for Claude Code, the id to open one under; ""
 	// lets the engine name the one it opens.
 	engineSession string

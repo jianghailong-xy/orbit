@@ -1,3 +1,4 @@
+import { requestUiLanguage } from './lib/uiLanguage';
 import type {
   GuestQueuedMessage,
   ApprovalInfo as SharedApprovalInfo,
@@ -26,13 +27,19 @@ import type {
   SubagentRoutingReport,
   SubagentRunUpdateResponse,
   SubagentRunView,
+  TimelineMarker,
+  TimelineMarkerPlacement,
   WorkflowRunView,
 } from '@orbit/shared';
 import type {
   AccountSandboxPage,
   AccountSandboxView,
+  AdminPublicPreviewView,
+  AdminPublicServiceRouteView,
   BackgroundJobStopResponse,
   SandboxEventView,
+  SandboxPreviewView,
+  SandboxKind,
   SandboxUsageView,
   SandboxView,
   BackgroundJobTailResponse,
@@ -61,6 +68,7 @@ import type {
   SessionMessageCard,
   SessionMessageFrom,
   ExternalMessageFrom,
+  SessionChatPlace,
   OrbitMessageFrom,
   SessionReplyCard,
   SessionMoveTargets,
@@ -81,7 +89,7 @@ import type {
 import type { ProjectPanoramaBuckets, ProjectPanoramaShape } from './components/ProjectPanoramaHeader';
 import type { ProjectDependencyGraphResponse } from './lib/projectDependencyGraph';
 import type { CodexLogin } from './lib/codexLogin';
-import { ExpiredAttachmentError, type EvidenceFilePinAnswer } from './lib/evidenceFiles';
+import { ExpiredAttachmentError } from './lib/evidenceFiles';
 import type { TrashHold } from './lib/trashNote';
 import type { SkippedMachine } from './lib/machinePlacement';
 import { userFileUrl } from './lib/userFile';
@@ -162,7 +170,7 @@ async function doRefresh(): Promise<boolean> {
   try {
     const res = await fetch('/api/auth/refresh', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'X-Orbit-Locale': requestUiLanguage() },
       body: JSON.stringify({ refreshToken }),
     });
     if (!res.ok) return false; // expired/revoked/reused → caller falls through to logout
@@ -296,6 +304,7 @@ export async function authedFetch(input: string, init: RequestInit = {}): Promis
     headers: {
       ...init.headers,
       'x-orbit-client': `web/${__APP_VERSION__}`,
+      'X-Orbit-Locale': requestUiLanguage(),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
   });
@@ -330,7 +339,7 @@ export async function logoutSession(): Promise<void> {
   try {
     await fetch('/api/auth/logout', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'X-Orbit-Locale': requestUiLanguage() },
       body: JSON.stringify({ refreshToken }),
     });
   } catch {
@@ -429,10 +438,14 @@ export interface EventPageEvent {
 }
 
 /** A page of a session's persisted events, chronological (seq asc). `hasMore` = older
- *  events remain before this page. */
+ *  events remain before this page. `markers` carries server-projected timeline markers
+ *  for this page's time slice ("pointer-from-page, state-from-door"). */
 export interface EventPage {
   events: EventPageEvent[];
+  markers?: TimelineMarker[];
   hasMore: boolean;
+  before?: number | null;
+  after?: number | null;
 }
 
 /** Fetch a page of a session's history for tail-first lazy loading: `tail` gets the newest N
@@ -461,10 +474,18 @@ export interface TranscriptWindowPage extends EventPage {
   after: number | null;
 }
 
-/** The page around one record, and where the record resolved to: an event is itself, a turn the
- *  `user` event its message entered the transcript as, a tool call its `tool_use`. */
+/** The record or timeline target a page was read around, and where it resolved to in the transcript. */
+export interface TranscriptAroundAnchor {
+  kind: 'turn' | 'event' | 'tool_call' | 'marker' | 'timestamp';
+  id: string;
+  seq: number | null;
+  afterSeq?: TimelineMarkerPlacement;
+  at?: string;
+}
+
+/** The page around one record or timeline marker/timestamp, and where it resolved to. */
 export interface TranscriptAroundPage extends TranscriptWindowPage {
-  anchor: { kind: 'turn' | 'event' | 'tool_call'; id: string; seq: number };
+  anchor: TranscriptAroundAnchor;
 }
 
 /** The page of a session's history around one record — a turn, an event or a tool call, named by
@@ -543,23 +564,213 @@ export const stopSandbox = (id: string): Promise<SandboxView> =>
 export const deleteSandbox = (id: string): Promise<SandboxView> =>
   api<SandboxView>(`/sandboxes/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
+/** Exposes a port on a sandbox, or changes its visibility (`owner` / `public`). */
+export const exposeSandbox = (
+  id: string,
+  body: { port: number; visibility?: 'owner' | 'public'; publicMinutes?: number },
+): Promise<{ preview: SandboxPreviewView }> =>
+  api<{ preview: SandboxPreviewView }>(`/sandboxes/${encodeURIComponent(id)}/expose`, { method: 'POST', body });
+
+/** Removes a preview route from a sandbox. */
+export const unexposeSandbox = (
+  id: string,
+  body: { port: number },
+): Promise<{ sandboxId: string; port: number; unexposed: true }> =>
+  api<{ sandboxId: string; port: number; unexposed: true }>(`/sandboxes/${encodeURIComponent(id)}/unexpose`, {
+    method: 'POST',
+    body,
+  });
+
+/** Mints a short-lived owner-interactive authorization URL (`https://<host>/.orbit/auth?code=...`) for a preview. */
+export const grantPreview = (host: string, rt = '/'): Promise<{ authorizationUrl: string }> =>
+  api<{ authorizationUrl: string }>('/previews/grant', { method: 'POST', body: { host, rt } });
+
+/** Lists active public preview routes across all accounts (Admin → Sandboxes). */
+export const listAdminPublicPreviews = (): Promise<{ previews: AdminPublicPreviewView[] }> =>
+  api<{ previews: AdminPublicPreviewView[] }>('/admin/sandboxes/previews');
+
+/** Revokes an active public preview route (Admin → Sandboxes). */
+export const revokeAdminPreview = (id: string): Promise<{ id: string; revoked: true }> =>
+  api<{ id: string; revoked: true }>(`/admin/sandboxes/previews/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    body: {},
+  });
+
+export type ServiceState =
+  | 'AWAITING_SECRETS'
+  | 'PROVISIONING'
+  | 'DEPLOYING'
+  | 'RUNNING'
+  | 'STOPPING'
+  | 'STOPPED'
+  | 'CRASH_LOOP'
+  | 'QUEUED'
+  | 'FAILED'
+  | 'DELETED';
+
+export interface ServiceSecretStatus {
+  /** The component that gets it, and no other. */
+  component: string;
+  name: string;
+  set: boolean;
+}
+
+export interface ServiceSecretMetadata {
+  id: string;
+  component: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceView {
+  id: string;
+  name: string;
+  purpose: string | null;
+  state: ServiceState;
+  /** The app's programs. The fields below describe the one with the URL. */
+  components: { name: string; hasUrl: boolean }[];
+  url: string | null;
+  port: number;
+  visibility: 'owner' | 'public';
+  publicUntil: string | null;
+  pendingPublicApproval: boolean;
+  sourceKind: 'SANDBOX' | 'IMAGE';
+  sourceSandboxId: string | null;
+  imageRef: string | null;
+  imageDigest: string | null;
+  command: string;
+  healthPath: string | null;
+  cpuMillis: number;
+  memoryMiB: number;
+  diskGiB: number;
+  requiredSecrets: string[];
+  secrets: ServiceSecretStatus[];
+  currentReleaseId: string | null;
+  /** What a deploy keeps. One not mounted was left out of a later deploy: its data stays on the disk. */
+  folders: { name: string; path: string; mounted: boolean }[];
+  /** The version a person can return to: its code, over the data as it is now. */
+  previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null } | null;
+  /** Set when the last deploy failed and the app went back to the release before it. */
+  lastDeployFailure: { sequence: number; failure: string | null; at: string | null } | null;
+  crashCount: number;
+  /** Whether the app answers its health check; null while it is not meant to be up. */
+  health: 'HEALTHY' | 'UNHEALTHY' | null;
+  healthDetail: string | null;
+  unhealthySince: string | null;
+  /** When Orbit next tries by itself to start an app that keeps failing. */
+  nextRetryAt: string | null;
+  stopReason: string | null;
+  failure: string | null;
+  createdBySessionId: string | null;
+  runStartedAt: string | null;
+  lastHealthyAt: string | null;
+  stoppedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceLogsResult {
+  startOffset: number;
+  nextOffset: number;
+  oldestOffset: number;
+  endOffset: number;
+  truncated: boolean;
+  hasMore: boolean;
+  data: string;
+}
+
+export const listServices = (): Promise<ServiceView[]> => api<ServiceView[]>('/services');
+
+export const getService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}`);
+
+export const getServiceLogs = (
+  id: string,
+  params?: { offset?: number; tail?: number; tailBytes?: number; limit?: number },
+): Promise<ServiceLogsResult> => {
+  const query = new URLSearchParams();
+  if (params?.offset !== undefined) query.set('offset', String(params.offset));
+  if (params?.tail !== undefined) query.set('tail', String(params.tail));
+  if (params?.tailBytes !== undefined) query.set('tailBytes', String(params.tailBytes));
+  if (params?.limit !== undefined) query.set('limit', String(params.limit));
+  const qs = query.toString();
+  return api<ServiceLogsResult>(`/services/${encodeURIComponent(id)}/logs${qs ? `?${qs}` : ''}`);
+};
+
+export const startService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/start`, { method: 'POST', body: {} });
+
+export const stopService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/stop`, { method: 'POST', body: {} });
+
+export const restartService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/restart`, { method: 'POST', body: {} });
+
+export const rollbackService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/rollback`, { method: 'POST', body: {} });
+
+export const deleteService = (id: string): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+export const setServiceVisibility = (
+  id: string,
+  visibility: 'owner' | 'public',
+  publicMinutes?: number,
+): Promise<ServiceView> =>
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/visibility`, {
+    method: 'POST',
+    body: publicMinutes === undefined ? { visibility } : { visibility, publicMinutes },
+  });
+
+export const listServiceSecrets = (id: string): Promise<ServiceSecretMetadata[]> =>
+  api<ServiceSecretMetadata[]>(`/services/${encodeURIComponent(id)}/secrets`);
+
+export const putServiceSecret = (id: string, component: string, name: string, value: string): Promise<ServiceSecretMetadata> =>
+  api<ServiceSecretMetadata>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}?component=${encodeURIComponent(component)}`, {
+    method: 'PUT',
+    body: { value },
+  });
+
+export const deleteServiceSecret = (id: string, component: string, name: string): Promise<{ deleted: boolean }> =>
+  api<{ deleted: boolean }>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}?component=${encodeURIComponent(component)}`, {
+    method: 'DELETE',
+  });
+
+export const serviceUsage = (): Promise<SandboxUsageView> =>
+  api<SandboxUsageView>(`/services/usage?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
+
+export const listAdminServiceRoutes = (): Promise<{ routes: AdminPublicServiceRouteView[] }> =>
+  api<{ routes: AdminPublicServiceRouteView[] }>('/admin/services/routes');
+
+export const revokeAdminServiceRoute = (id: string): Promise<{ id: string; revoked: true }> =>
+  api<{ id: string; revoked: true }>(`/admin/services/routes/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    body: {},
+  });
+
 /** Every sandbox the account has had, newest first, a deleted one included (Settings → Sandboxes, §9). */
 export const listAccountSandboxes = (): Promise<AccountSandboxView[]> => api<AccountSandboxView[]>('/sandboxes/account');
 
 /** One page of the account's sandboxes (or `?scope=active` / `?month=YYYY-MM`), with total count and per-row core-hours (§9). */
-export const listAccountSandboxesPage = (params?: {
+export const listAccountSandboxesPage = async (params?: {
   cursor?: string | null;
   limit?: number;
   scope?: 'all' | 'active';
   month?: string;
+  kind?: SandboxKind;
 }): Promise<AccountSandboxPage> => {
   const query = new URLSearchParams();
   if (params?.cursor) query.set('cursor', params.cursor);
   if (params?.limit !== undefined) query.set('limit', String(params.limit));
   if (params?.scope) query.set('scope', params.scope);
   if (params?.month) query.set('month', params.month);
+  if (params?.kind) query.set('kind', params.kind);
   const qs = query.toString();
-  return api<AccountSandboxPage>(`/sandboxes/account/page${qs ? `?${qs}` : ''}`);
+  const page = await api<AccountSandboxPage>(`/sandboxes/account/page${qs ? `?${qs}` : ''}`);
+  // An older apiserver ignores `kind` and answers every type: never those rows, or their count, as one type's.
+  if (params?.kind && page.kind !== params.kind) throw new Error('This server cannot list one type of sandbox.');
+  return page;
 };
 
 /** One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (§9). */
@@ -576,7 +787,7 @@ export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
 
 /** Stop a queued or running SubAgent run of this session. */
 export const stopSubagentRun = (id: string, runId: string): Promise<SubagentRunUpdateResponse> =>
-  api<SubagentRunUpdateResponse>(`/sessions/${id}/subagents/${runId}/stop`, { method: 'POST', body: '{}' });
+  api<SubagentRunUpdateResponse>(`/sessions/${id}/subagents/${runId}/stop`, { method: 'POST', body: {} });
 
 /** The session's Orbit workflows, oldest first: what each `mcp__orbit__workflow` block shows beside its call. */
 export const getSessionWorkflows = (id: string): Promise<WorkflowRunView[]> =>
@@ -919,10 +1130,6 @@ export interface AttachmentFolder {
 export const fetchAttachmentFolder = async (id: string): Promise<AttachmentFolder | null> =>
   (await api<{ folder: AttachmentFolder | null }>(`/attachments/${encodeURIComponent(id)}/folder`)).folder;
 
-/** Pin a file, or take its pin away. A pin brings back a file with a tombstone whose bytes remain; once they have gone, 410. */
-export const setAttachmentPinned = (id: string, pinned: boolean): Promise<EvidenceFilePinAnswer> =>
-  api<EvidenceFilePinAnswer>(`/attachments/${encodeURIComponent(id)}/pin`, { method: pinned ? 'PUT' : 'DELETE' });
-
 /** Delete a file everywhere this account keeps it, from Settings → Storage. 409 while evidence or a session holds it. */
 export const deleteAttachmentEverywhere = (id: string): Promise<void> =>
   api<void>(`/attachments/${encodeURIComponent(id)}/everywhere`, { method: 'DELETE' });
@@ -1043,6 +1250,8 @@ export interface TurnCards {
   /** The outcomes of this session's own requests a reply turn hands back (`SessionReplyCard`), as
    *  the runner's echo will carry them. Absent on every other turn. */
   sessionReplies?: SessionReplyCard[];
+  /** The start of the message a Feishu reply was made to: quoted over the words, which stay the sender's bubble. */
+  repliedTo?: string;
 }
 
 export interface ActiveSessionTurn extends TurnCards {
@@ -1152,7 +1361,7 @@ export const resumeSession = (
     signal,
   });
 
-export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject'> {
+export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject' | 'childSession'> {
   id: string;
   sessionId: string;
   toolName: string;
@@ -1221,6 +1430,8 @@ export const decideApproval = (
   rememberRules?: PermissionRule[],
   startAfterCreate?: boolean,
   sendAsWritten?: boolean,
+  /** The hooks trust card's Use Bypass for this session: a deny that also moves the session to Bypass. */
+  useBypass?: boolean,
 ) =>
   api<ApprovalInfo>(`/sessions/${sessionId}/approvals/${approvalId}/decision`, {
     method: 'POST',
@@ -1231,6 +1442,7 @@ export const decideApproval = (
       rememberRules,
       ...(startAfterCreate ? { startAfterCreate: true } : {}),
       ...(sendAsWritten ? { sendAsWritten: true } : {}),
+      ...(useBypass ? { useBypass: true } : {}),
     },
   });
 
@@ -1419,6 +1631,13 @@ export const moveSession = (sessionId: string, body: { folderId: string | null; 
     body: { folderId: body.folderId, ...(body.workspaceId ? { workspaceId: body.workspaceId } : {}) },
   });
 
+/** Switch machines within the session's workspace, keeping its folder. */
+export const moveSessionMachine = (sessionId: string, machineId: string) =>
+  api<{ id: string; workspaceId: string | null; folderId: string | null }>(`/sessions/${sessionId}/move`, {
+    method: 'POST',
+    body: { machineId },
+  });
+
 /** What the Move dialog's Move to Another Workspace group and its confirmation need. */
 export const getSessionMoveTargets = (sessionId: string) =>
   api<SessionMoveTargets>(`/sessions/${sessionId}/move-targets`);
@@ -1454,6 +1673,10 @@ export interface SessionRetryMessage {
   turnId?: string | null;
   attachments?: SessionRetryAttachment[];
   sessionMessage?: SessionMessageCard;
+  /** The message these words answer, when they are a Feishu reply: only the server's re-send keeps it. */
+  repliedTo?: string;
+  /** Who outside Orbit wrote these words: only the server's re-send keeps them that person's. */
+  externalSender?: ExternalMessageFrom;
   nothingToResend?: boolean;
 }
 
@@ -1502,8 +1725,11 @@ export const armAutoRetry = (sessionId: string, retryAt: Date) =>
 // SessionDetail.shareToken.
 
 export type ShareRootKind = 'SESSION' | 'TASK' | 'PROJECT' | 'WIKI';
+export type ShareLinkKind = ShareRootKind | 'PREVIEW' | 'SERVICE';
 /** Every kind of root this client draws — what it asks Settings → Shared links for by name. */
 export const SHARE_ROOT_KINDS: readonly ShareRootKind[] = ['SESSION', 'TASK', 'PROJECT', 'WIKI'];
+/** Every kind Settings → Shared links queries, including public sandbox previews and hosted services. */
+export const SHARE_LIST_KINDS: readonly ShareLinkKind[] = [...SHARE_ROOT_KINDS, 'PREVIEW', 'SERVICE'];
 /** The layers a link can turn on or off; which of them a link has depends on its root. Overview is
  *  not one of them: it is always included. */
 export type ShareLayer = 'taskPages' | 'commentsAndFiles' | 'conversations' | 'toolOutput' | 'footnotes';
@@ -1514,7 +1740,7 @@ export type ShareLinkState = 'ACTIVE' | 'PAUSED' | 'ENDED';
 
 export interface ShareLink {
   id: string;
-  kind: ShareRootKind;
+  kind: ShareLinkKind;
   token: string;
   include: ShareInclude;
   expiresAt: string | null;
@@ -1526,7 +1752,8 @@ export interface ShareLink {
   state: ShareLinkState;
   stateReason: 'TURNED_OFF' | 'EXPIRED' | 'IN_TRASH' | null;
   /** The root, named and placed: a session root also says where it is filed and when it completed.
-   *  A wiki space has no status; its `slug` is the owner's address for it (`/wiki/<slug>`). */
+   *  A wiki space has no status; its `slug` is the owner's address for it (`/wiki/<slug>`).
+   *  A public preview carries its `port` and HTTPS `url`. */
   root: {
     id: string;
     title: string;
@@ -1534,6 +1761,8 @@ export interface ShareLink {
     lifecycleState?: string;
     completedAt?: string | null;
     slug?: string;
+    port?: number;
+    url?: string;
   };
 }
 
@@ -1595,7 +1824,7 @@ export const turnOffShareLink = (kind: ShareRootKind, id: string) =>
 /** Every link this account has made, ended ones included, newest first (Settings → Shared links) —
  *  of every kind this client draws. A server lists only the kinds a client names, so an app that
  *  predates a kind is never handed one it cannot decode. */
-export const listShareLinks = () => api<{ links: ShareLink[] }>(`/share-links?kind=${SHARE_ROOT_KINDS.join(',')}`);
+export const listShareLinks = () => api<{ links: ShareLink[] }>(`/share-links?kind=${SHARE_LIST_KINDS.join(',')}`);
 
 /** Turn off these links in one request; `count` is how many were still open. */
 export const turnOffShareLinks = (shareLinkIds: string[]) =>
@@ -1769,6 +1998,8 @@ export interface SharedSession {
   createdAt: string;
   /** The transcript's newest page, not all of it. */
   events: SharedEvent[];
+  /** Sanitized, read-only timeline marker summaries for this page (never commitTokens or owner controls). */
+  markers?: TimelineMarker[];
   /** Older events remain before `events` (getSharedEventPage). Absent from a server that still
    *  sends the whole transcript at once. */
   hasMore?: boolean;
@@ -2038,7 +2269,7 @@ export const getSharedWikiDoc = (token: string, slug: string): Promise<SharedWik
 export const getSharedEventPage = (
   token: string,
   opts: { before?: number; limit: number; sessionId?: string },
-): Promise<{ events: SharedEvent[]; hasMore: boolean }> => {
+): Promise<{ events: SharedEvent[]; markers?: TimelineMarker[]; hasMore: boolean }> => {
   const qs = new URLSearchParams();
   if (opts.before != null) qs.set('before', String(opts.before));
   qs.set('limit', String(opts.limit));
@@ -2104,7 +2335,7 @@ const guestPath = (id: string) => `/guest-sessions/${encodeURIComponent(id)}`;
 export const getGuestSession = (id: string, limit: number) =>
   api<GuestSession>(`${guestPath(id)}?limit=${limit}&maxPayload=${MAX_EVENT_PAYLOAD}`);
 export const getGuestEventPage = (id: string, opts: { before: number; limit: number }) =>
-  api<{ events: SharedEvent[]; hasMore: boolean }>(
+  api<{ events: SharedEvent[]; markers?: TimelineMarker[]; hasMore: boolean }>(
     `${guestPath(id)}/events?before=${opts.before}&limit=${opts.limit}&maxPayload=${MAX_EVENT_PAYLOAD}`,
   );
 export const getGuestEventsAfter = (id: string, opts: { after: number; limit: number }) =>
@@ -2270,6 +2501,8 @@ export type ModelHintLevel = 'S' | 'M' | 'L' | 'XL';
  *  no tier table or no runner has reported its models. */
 export interface ModelHintOption {
   level: ModelHintLevel;
+  /** The engine the model runs on. Absent from older servers. */
+  engine?: string | null;
   provider: string | null;
   model: string | null;
   label: string | null;
@@ -2346,6 +2579,12 @@ export interface SessionDetail {
   lastUserFrom?: SessionMessageFrom | null;
   /** That Orbit wrote it, as the list row carries it (`SessionListItem.lastUserFromOrbit`). */
   lastUserFromOrbit?: OrbitMessageFrom | null;
+  /** Which chat door opened it (`SessionChatOrigin`); null, or absent from an older server, for any other session. */
+  chatOrigin?: string | null;
+  /** Where a session opened from Feishu or DingTalk was started, and who else is sent the next answer. Null, or absent from
+   *  an older server, when only the owner reads there. */
+  chatPlace?: SessionChatPlace | null;
+  answersTo?: SessionChatPlace | null;
   /** And when somebody outside Orbit sent it (`SessionListItem.lastUserFromExternal`). */
   lastUserFromExternal?: ExternalMessageFrom | null;
   startedAt?: string | null;

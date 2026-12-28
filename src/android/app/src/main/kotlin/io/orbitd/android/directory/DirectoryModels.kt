@@ -3,6 +3,11 @@ package io.orbitd.android.directory
 import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.core.cards.CoordinatorDelivery
 import io.orbitd.android.core.cards.CoordinatorDeliveryLine
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.protocol.SessionCapabilities
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.wiki.WikiDate
@@ -35,18 +40,18 @@ data class DirectoryWorkspace(val id: String, val name: String, val runnerId: St
     val isOpenable get() = runnerId != null || source == "GITHUB"
     /** The quiet sidebar badge of a GitHub workspace (§9.2, web `machineBadge`): how many machines it has, and the warning when none can
      * take an Auto session — none attached, or every Auto machine failed or offline, a [wakeableRunnerId] (Orbit Cloud asleep) aside. */
-    fun machineBadge(wakeableRunnerId: String? = null): MachineBadge? {
+    fun machineBadge(wakeableRunnerId: String? = null, l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): MachineBadge? {
         val attached = machines?.takeIf { source == "GITHUB" } ?: return null
         val viable = attached.any { m -> !m.manual && m.cloneState != "FAILED" &&
             (m.runner?.online != false || ObjectId.same(m.runnerId, wakeableRunnerId)) }
         val warning = when {
-            attached.isEmpty() -> WorkspaceMachinesCopy.NO_MACHINES_ATTACHED
-            !viable -> WorkspaceMachinesCopy.NO_AUTO_MACHINE
+            attached.isEmpty() -> l10n.t(Projects.listNoMachines)
+            !viable -> l10n.t(Projects.listNoAutoMachine)
             else -> null
         }
         // Only a warning is drawn in the row: one machine is said by its name, several by a long press listing them (web: a tooltip).
         if (warning == null) return null
-        return MachineBadge(WorkspaceMachinesCopy.machineCount(attached.size), warning)
+        return MachineBadge(l10n.t(Projects.listMachineCount, mapOf("count" to attached.size)), warning)
     }
 }
 data class MachineBadge(val label: String, val warning: String?)
@@ -100,7 +105,7 @@ data class DirectorySession(
     /** When the turn now running began, which a working row counts from; null with none running and from an older server. */
     val currentTurnStartedAt: String? = null,
     val pendingApprovals: Int = 0, val runningBgJobCount: Int = 0,
-    /** What opened it when a page's chat did: `SCHEDULE_CHAT` for the Scheduled page's. Null for any other session and from an older server. */
+    /** What opened it when a page's chat did: `SCHEDULE_CHAT` for the Scheduled page's; or the chat app it came from, `FEISHU` or `DINGTALK`. Null for any other session and from an older server. */
     val chatOrigin: String? = null,
     val confirmationUnderReview: JsonObject? = null,
     val lastAssistantText: String? = null, val lastUserText: String? = null,
@@ -128,6 +133,9 @@ data class DirectorySession(
     val tags: List<Tag> = emptyList(), val capabilities: SessionCapabilities? = null,
     // What SessionLine reads beyond the above (OrbitKit `Session`): null from a server that does not send it.
     val runStatus: String? = null, val endReason: String? = null, val error: String? = null, val retryAt: String? = null,
+    /** The server's read of why a failed session failed (`{class, code, said, canRetry}`, contracts/session-state.contract.json);
+     * absent from an older server, whose failures the row reads as before. Kept as the JSON it came as. */
+    val failureReason: JsonObject? = null,
     val numTurns: Int? = null,
     val completedAt: String? = null, val deletedAt: String? = null, val lastToolUse: String? = null,
     val runningBgCount: Int? = null, val runningSubagentCount: Int? = null, val engineTurnActive: Boolean? = null,
@@ -231,10 +239,31 @@ data class MoveFolder(val id: String, val name: String, val sessionCount: Int = 
 data class MoveTarget(val workspaceId: String, val name: String, val reason: String? = null,
     val conversation: String? = null, val runnerOnline: Boolean = true, val folders: List<MoveFolder> = emptyList())
 @Serializable
+data class SessionMoveMachine(
+    val machineId: String, val runnerName: String, val runnerOnline: Boolean? = null,
+    val current: Boolean = false, val available: Boolean = false, val reason: String? = null, val workDir: String? = null,
+) {
+    /** "Online", "Offline · this session" (OrbitKit `SessionSettingsPanel.machineStatus`). */
+    fun status(l10n: OrbitL10n = OrbitL10n(UiLanguage.EN)): String? = runnerOnline?.let {
+        (if (it) l10n.t(Settings.runnerOnline) else l10n.t(Settings.runnerOffline)) +
+            (if (current) " · " + l10n.t(Sessions.consoleSettingsMachineThisSession) else "")
+    }
+}
+
+@Serializable
 data class MoveTargets(val workspaceId: String? = null, val folderId: String? = null,
     val folders: List<MoveFolder> = emptyList(), val reason: String? = null,
     val needsEnd: Boolean = false, val branch: String? = null, val changedFiles: Int = 0,
-    val unmergedFiles: Int = 0, val mergeTarget: String? = null, val targets: List<MoveTarget> = emptyList())
+    val unmergedFiles: Int = 0, val mergeTarget: String? = null, val targets: List<MoveTarget> = emptyList(),
+    val machineReason: String? = null, val machines: List<SessionMoveMachine> = emptyList(),
+) {
+    val currentMachine: SessionMoveMachine? get() = machines.firstOrNull { it.current }
+    val offersMachinePicker: Boolean get() = machines.size > 1
+
+    fun canMoveTo(machine: SessionMoveMachine): Boolean =
+        offersMachinePicker && machineReason == null &&
+            machines.any { it.machineId == machine.machineId && !it.current && it.available }
+}
 
 /** iOS's order (AgentListLogic.ordered): the server's — placed workspaces by position, then never-placed ones
  * (position null) oldest first — with the workspaces that have no runner moved to the bottom; a GitHub workspace waiting for a machine

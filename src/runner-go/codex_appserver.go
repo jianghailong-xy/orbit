@@ -105,8 +105,7 @@ type codexAppServer struct {
 	contextRefreshEpoch uint64
 	contextNeedsRefresh bool
 
-	// Set from the stderr reader when Codex died bringing up its SQLite state, which is the
-	// one start failure worth another attempt. Read only after close() has joined that reader.
+	// Set from stderr when Codex died bringing up its SQLite state. Read after close() joins the reader.
 	stateInitFailed atomic.Bool
 
 	// engineVersion is the Codex version its initialize answer names (codexVersionFromUserAgent), for the
@@ -124,6 +123,10 @@ type codexAppServer struct {
 	// a version guess, so once it is set no later steer spends a round trip finding out again
 	// (docs/codex-turn-steer-contract.md §5.2).
 	steerUnsupported atomic.Bool
+
+	// handoff leads the first turn/start of a thread started for a claim that seeds from Orbit's record
+	// (session_handoff.go); nil for any other claim.
+	handoff *sessionHandoff
 }
 
 type codexAppActiveTurn struct {
@@ -328,20 +331,13 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			return stFailed, true, false
 		}
 	}
-	// Shared state has already crossed the expensive backfill gate, and an isolated
-	// home has no history to backfill. Legacy state may still need that work, so keep
-	// the same bounded long window instead of reintroducing the old two-minute
-	// interruption.
-	initTimeout := codexConnectionInitTimeout
-	if state.Layout == codexStateLayoutLegacy {
-		initTimeout = codexStateInitTimeout
-	}
 	if state.Layout == codexStateLayoutIsolated {
 		// A home of the session's own shares the runner's Windows sandbox SIDs (codex_windows_sandbox.go).
 		seedCodexSandboxSIDs(state.CodexHome)
 		defer keepCodexSandboxSIDs(state.CodexHome)
 	}
-	app, err := startReadyCodexAppServer(ctx, state, initTimeout, func() (*codexAppServer, error) {
+	startupCtx, cancelStartup := contextUntilEither(ctx, shutdownCtx)
+	app, startup, err := startReadyCodexAppServer(startupCtx, job.SessionID, state, func() (*codexAppServer, error) {
 		return startCodexAppServer(ctx, job, execDir, state.Dir, processEnv, emit,
 			func(approvalCtx context.Context, request codexApprovalRequest, params map[string]interface{}) bool {
 				autoContext := codexAutoApprovalContextFor(execDir, upDir)
@@ -351,8 +347,17 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 				return bridgeCodexApprovalWithContext(approvalCtx, t, job, request, params, autoContext)
 			})
 	})
+	cancelStartup()
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": err.Error()})
+		if ctx.Err() != nil || shutdownCtx.Err() != nil {
+			return stCancelled, true, false
+		}
+		failure := map[string]interface{}{"message": err.Error(), "detail": err.Error()}
+		// The handshake ran out of time (codexConnectionInitTimeout, retried once): the engine did not come up.
+		if errors.Is(err, context.DeadlineExceeded) {
+			failure[failureCodeKey] = failureCodeEngineStartTimeout
+		}
+		emit(evError, failure)
 		return stFailed, true, false
 	}
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
@@ -386,7 +391,10 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	// instruction mode, which needs the engine to cross 0.125 mid-session; the
 	// inject_items band is itself a narrow compatibility window, so prefer the
 	// bounded transcript over a per-generation copy.
-	resumedThread := job.RuntimeSessionID != ""
+	// A claim that seeds from Orbit's record starts a new thread whatever thread it names, and its first turn carries
+	// the handoff (session_handoff.go).
+	app.handoff = newSessionHandoff(workerCtx, t, job, emit)
+	resumedThread := job.RuntimeSessionID != "" && app.handoff == nil
 	requestedThread := job.RuntimeSessionID
 	threadID, replaced, err := app.startOrResumeThread(ctx, job, execDir, upDir)
 	if err != nil {
@@ -408,7 +416,12 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	}
 	job.RuntimeSessionID = threadID
 	writeSessionMetaWithCodexState(scratchDir, job, execDir, state.Layout, state.Partition, state.CodexHome)
-	emit(evSystem, app.windowsSandbox.record(map[string]interface{}{"subtype": "init", "sessionId": threadID, "provider": providerCodex, "runtime": "app-server"}))
+	emit(evSystem, app.windowsSandbox.record(map[string]interface{}{
+		"subtype": "init", "sessionId": threadID, "provider": providerCodex, "runtime": "app-server",
+		"lockWaitMs":  startup.lockWait.Milliseconds(),
+		"handshakeMs": startup.handshake.Milliseconds(),
+		"attempts":    startup.attempts,
+	}))
 	agentTools.carrier(app.currentInstructionMode())
 
 	var activeMu sync.Mutex
@@ -725,6 +738,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			if workerCtx.Err() != nil {
 				return
 			}
+			emitAttachmentFailureNotice(emit, prepared.FailedAttachments)
 			activeMu.Lock()
 			if active != nil && active.orbitTurnID == respCopy.TurnID {
 				active.prepared = &prepared
@@ -1346,44 +1360,72 @@ func bridgeCodexApprovalWithContext(ctx context.Context, t *Transport, job *Clai
 // in seconds instead of minutes.
 const codexStateHandshakeRetries = 2
 
-func shouldRetryCodexHandshake(attempt int, stateInitFailed bool, ctxErr error) bool {
-	return stateInitFailed && ctxErr == nil && attempt < codexStateHandshakeRetries
+func shouldRetryCodexHandshake(retriesLeft int, stateInitFailed bool, handshakeErr, sessionErr error) bool {
+	return retriesLeft > 0 && sessionErr == nil && (stateInitFailed || errors.Is(handshakeErr, context.DeadlineExceeded))
 }
 
-// startReadyCodexAppServer returns an app-server that has completed its initialize handshake,
-// holding the partition's handshake lock across the pair and retrying a start Codex lost to a
-// concurrent one. Its errors carry the phase they failed in, because that is what the session
-// transcript reports.
-//
-// spawn keeps the caller's context: the process outlives this call, so only the handshake runs
-// on the bounded one. Every attempt shares that single budget rather than getting its own.
-func startReadyCodexAppServer(ctx context.Context, state codexStateSelection, initTimeout time.Duration, spawn func() (*codexAppServer, error)) (*codexAppServer, error) {
-	initCtx, cancelInit := context.WithTimeout(ctx, initTimeout)
-	defer cancelInit()
-	for attempt := 0; ; attempt++ {
-		unlock := lockCodexStateHandshake(initCtx, state)
-		app, err := spawn()
-		if err != nil {
+type codexStartupTiming struct {
+	lockWait, handshake time.Duration // totals across attempts, excluding cleanup and retry delays
+	attempts            int
+}
+
+// spawn uses the session context so a ready process survives its handshake deadline.
+func startReadyCodexAppServer(ctx context.Context, sessionID string, state codexStateSelection, spawn func() (*codexAppServer, error)) (*codexAppServer, codexStartupTiming, error) {
+	var timing codexStartupTiming
+	defer func() {
+		logln("session", sessionID, "codex app-server startup", fmt.Sprintf("lockWaitMs=%d handshakeMs=%d attempts=%d",
+			timing.lockWait.Milliseconds(), timing.handshake.Milliseconds(), timing.attempts))
+	}()
+	for retriesLeft := codexStateHandshakeRetries; ; retriesLeft-- {
+		unlock := func() {}
+		if state.Shared {
+			waitStarted := time.Now()
+			codexSessionStartsWaiting.Add(1)
+			unlock = lockCodexStateHandshake(ctx, state)
+			codexSessionStartsWaiting.Add(-1)
+			timing.lockWait += time.Since(waitStarted)
+		}
+		if err := ctx.Err(); err != nil {
 			unlock()
-			return nil, fmt.Errorf("failed to spawn codex app-server: %w", err)
+			return nil, timing, fmt.Errorf("failed to initialize codex app-server: %w", err)
 		}
-		err = app.initialize(initCtx)
+
+		timing.attempts++
+		started := time.Now()
+		initCtx, cancelInit := context.WithTimeout(ctx, codexConnectionInitTimeout)
+		app, spawnErr := spawn()
+		var err error
+		if spawnErr == nil {
+			err = app.initialize(initCtx)
+		}
+		cancelInit()
+		timing.handshake += time.Since(started)
+		if err != nil {
+			// Stop the failed process before another starter opens this partition. close also
+			// joins the stderr reader, so the SQLite diagnosis is complete before we retry.
+			app.close()
+		}
 		unlock()
+		if spawnErr != nil {
+			return nil, timing, fmt.Errorf("failed to spawn codex app-server: %w", spawnErr)
+		}
 		if err == nil {
-			return app, nil
+			return app, timing, nil
 		}
-		// close() joins the stderr reader, so Codex's own account of the failure is complete
-		// by the time the retry decision reads it.
-		app.close()
-		if !shouldRetryCodexHandshake(attempt, app.stateInitFailed.Load(), initCtx.Err()) {
-			return nil, fmt.Errorf("failed to initialize codex app-server: %w", err)
+		if !shouldRetryCodexHandshake(retriesLeft, app.stateInitFailed.Load(), err, ctx.Err()) {
+			return nil, timing, fmt.Errorf("failed to initialize codex app-server: %w", err)
 		}
-		logln("codex app-server lost its shared state handshake, retrying:", err)
+		logln("session", sessionID, "codex app-server handshake retrying:", err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			// A timeout gets one final attempt, even if it then reports a SQLite collision.
+			retriesLeft = 1
+			continue
+		}
 		timer := time.NewTimer(codexStateRetryDelay)
 		select {
-		case <-initCtx.Done():
+		case <-ctx.Done():
 			timer.Stop()
-			return nil, fmt.Errorf("failed to initialize codex app-server: %w", err)
+			return nil, timing, fmt.Errorf("failed to initialize codex app-server: %w", ctx.Err())
 		case <-timer.C:
 		}
 	}
@@ -1526,10 +1568,13 @@ func (a *codexAppServer) initialize(ctx context.Context) error {
 // startOrResumeThread starts the session's thread, or resumes the one it ran on. replaced reports that the thread asked
 // for was one codex will not reopen under this session's provider (codexThreadProviderGone) or reopened on another one
 // (codexThreadOnOtherProvider), and a new one was started in its place: the caller says so in the transcript and gives the new thread the agent's context.
+// A claim that seeds from Orbit's record (SeedFromRecord) starts a new thread whatever thread it names: the one it names
+// is not here to resume, or the handoff never reached it.
 func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSession, execDir, upDir string) (threadID string, replaced bool, err error) {
 	params := codexThreadParams(job, execDir, upDir)
 	method := "thread/start"
-	if job.RuntimeSessionID != "" {
+	seeded := job.SeedFromRecord != nil
+	if job.RuntimeSessionID != "" && !seeded {
 		method = "thread/resume"
 		params["threadId"] = job.RuntimeSessionID
 	}
@@ -1553,8 +1598,9 @@ func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSe
 	}
 	// A SubAgent resume (`delegate` with resume) starts a fresh app-server to continue its thread as a
 	// normal follow-up turn, not a crash-recovery or compaction reset (matching Claude and Grok). Arm the
-	// context-reset note only for a non-SubAgent resume, or when the thread had to be replaced.
-	if (method == "thread/resume" && agentDelegates(job.Agent)) || replaced {
+	// context-reset note only for a non-SubAgent resume, when the thread had to be replaced, or when a new
+	// thread is seeded from Orbit's record.
+	if (method == "thread/resume" && agentDelegates(job.Agent)) || replaced || seeded {
 		a.resetNotePending.Store(true)
 	}
 	if id := threadIDFromResult(result); id != "" {
@@ -1606,7 +1652,9 @@ func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *Cl
 	mode, generation := a.prepareInstructionContext(func() error {
 		return a.injectAgentContext(ctx, threadID, job.instructionAgent(), job.sessionShape(a.orbitExecutable))
 	})
-	prompt = a.turnPrompt(prompt, job.insideRecordedWork())
+	// The handoff leads what the engine reads, ahead of the reset note and the person's words; the `user` event the
+	// clients show was emitted from the words alone.
+	prompt, claimed := a.handoff.lead(a.turnPrompt(prompt, job.insideRecordedWork()))
 	result, err := a.request(ctx, "turn/start", codexTurnParams(
 		threadID, job, execDir, upDir, orbitTurnID, prompt, imagePaths,
 		codexTurnContextOptions{
@@ -1617,7 +1665,13 @@ func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *Cl
 		},
 	))
 	if err != nil {
+		if claimed {
+			a.handoff.release()
+		}
 		return "", err
+	}
+	if claimed {
+		a.handoff.delivered(threadID)
 	}
 	return turnIDFromResult(result), nil
 }

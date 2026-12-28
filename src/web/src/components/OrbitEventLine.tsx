@@ -1,21 +1,23 @@
 import { useState, type ReactNode } from 'react';
 import { CheckOutlined, CloudServerOutlined, CopyOutlined, WarningOutlined } from '@ant-design/icons';
+import { t as englishT, type createTranslator } from '@orbit/shared';
 import { copyText } from '../lib/clipboard';
 import { describeNote } from '../lib/deliveredMessage';
+import { useLocale } from '../lib/locale';
+import { dateLocales } from '../lib/timeWords';
 import type { OrbitEventFact, OrbitEventKind, OrbitEventTone } from '../lib/orbitWrittenNotice';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { Tooltip } from './ui/Tooltip';
 
-/** The title of the line a turn carrying only Orbit's blocks draws (OrbitEventLine). */
-export const ORBIT_EVENT_TITLE = 'From Orbit';
+type TranslateFn = ReturnType<typeof createTranslator>['t'];
 
 /** The mark it opens on: neutral, Orbit's own `⊕`, neither a success nor a failure. */
 export const ORBIT_EVENT_MARK = '⊕';
 
 /** What the line names after its title: the blocks as describeNote names them, `context` when it
  *  names none. */
-export function orbitEventName(note: string): string {
-  return describeNote(note) || 'context';
+export function orbitEventName(note: string, t: TranslateFn = englishT): string {
+  return describeNote(note) || t('sessions.transcriptEventContext');
 }
 
 /**
@@ -23,14 +25,14 @@ export function orbitEventName(note: string): string {
  * less the frame Orbit's words open with — `[…]`, `From Orbit · `, `[Orbit] ` — so the line says what
  * happened, and the rest is under Details.
  */
-export function orbitWrittenName(text: string): string {
+export function orbitWrittenName(text: string, t: TranslateFn = englishT): string {
   const first = text.trim().split('\n', 1)[0]!.trim();
   const name = first
     .replace(/^\[Orbit\]\s*/, '')
     .replace(/^From Orbit · /, '')
     .replace(/^\[(?:Orbit:\s*)?(.*?)\]?$/, '$1')
     .trim();
-  return name || 'context';
+  return name || t('sessions.transcriptEventContext');
 }
 
 function eventMark(kind: OrbitEventKind): ReactNode {
@@ -41,14 +43,16 @@ function eventMark(kind: OrbitEventKind): ReactNode {
 
 /** A sandbox's id in a fact: a button that copies it, and the way to it in the session's Sandboxes when it is there. */
 function SandboxIdActions({ id, onOpen }: { id: string; onOpen?: () => void }) {
+  const { t, resolved } = useLocale();
   const [copied, setCopied] = useState(false);
+  const copyLabel = copied ? t('sessions.transcriptCopied') : t('sessions.transcriptCopySandboxId');
   return (
     <>
       <button
         type="button"
         className="orbitwake-copy"
-        aria-label={copied ? 'Copied' : 'Copy sandbox ID'}
-        title={copied ? 'Copied' : 'Copy sandbox ID'}
+        aria-label={copyLabel}
+        title={copyLabel}
         onClick={async () => {
           if (!(await copyText(id))) return;
           setCopied(true);
@@ -59,7 +63,7 @@ function SandboxIdActions({ id, onOpen }: { id: string; onOpen?: () => void }) {
       </button>
       {onOpen && (
         <button type="button" className="orbitwake-open" onClick={onOpen}>
-          Open in Sandboxes ›
+          {t('sessions.transcriptOpenInSandboxes')}
         </button>
       )}
     </>
@@ -116,8 +120,9 @@ export function OrbitEventLine({
   /** How far a turn written into the running turn has got (`steerDeliveryState(...).label`). */
   steer?: string;
 }) {
-  const displayTitle = title ?? ORBIT_EVENT_TITLE;
-  const displayName = name ?? orbitEventName(note);
+  const { t, resolved } = useLocale();
+  const displayTitle = title ?? t('sessions.transcriptFromOrbit');
+  const displayName = name ?? orbitEventName(note, t);
   const hasFacts = Boolean(facts && facts.length > 0);
   const toneClass = tone === 'error' ? 'is-failed is-tone-error' : `is-ok is-tone-${tone}`;
 
@@ -137,8 +142,8 @@ export function OrbitEventLine({
             {displayName && <span className="bgwake-name">{displayName}</span>}
             {badge && <span className="bgwake-status orbitwake-badge">{badge}</span>}
             <span className="orbitwake-trail">
-              {ts && <span className="bgwake-time">{decisionReceiptTime(ts)}</span>}
-              <span className="sr-only">Details</span>
+              {ts && <span className="bgwake-time">{decisionReceiptTime(ts, undefined, dateLocales(resolved))}</span>}
+              <span className="sr-only">{t('sessions.transcriptDetails')}</span>
               <span className="orbitwake-chev" aria-hidden="true">›</span>
             </span>
           </summary>
@@ -164,12 +169,12 @@ export function OrbitEventLine({
             </dl>
           )}
           <details className="bgwake-raw" open={hasFacts ? undefined : true}>
-            <summary>What the agent read</summary>
+            <summary>{t('sessions.transcriptWhatAgentRead')}</summary>
             <pre>{note}</pre>
           </details>
         </div>
       </details>
-      {undelivered && <div className="bgwake-undelivered">The session has not confirmed it received this.</div>}
+      {undelivered && <div className="bgwake-undelivered">{t('sessions.messageUndelivered')}</div>}
       {steer && <div className="bgwake-steer">{steer}</div>}
       {queued && <div className="bgwake-queued">{queued}</div>}
     </div>

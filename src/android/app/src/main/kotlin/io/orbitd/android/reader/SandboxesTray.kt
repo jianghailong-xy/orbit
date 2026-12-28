@@ -34,36 +34,33 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.BackgroundRow
 import io.orbitd.android.core.cards.SessionSandbox
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.realtime.SandboxDoor
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.toast.OrbitToasts
 import io.orbitd.android.toast.ToastTone
+import io.orbitd.android.ui.sandboxMachine
+import io.orbitd.android.ui.sandboxOsIcon
 import io.orbitd.android.watch.WatchIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 
-/** The Sandboxes row's own copy (web SessionSandboxesStrip.tsx, OrbitKit SessionSandboxesBand); the row's other words
- *  are the shared [SessionSandbox] port's, identical with the web and the Apple clients. */
-internal object SandboxesCopy {
-    const val STOP = "Stop"
-    const val STOP_WAITING = "Stop waiting"
-    const val CANCEL = "Cancel"
-    const val STOP_TITLE = "Stop this sandbox?"
-    const val STOP_BODY = "Its processes end. Its disk is kept for 30 days, and it can be woken with everything as it was."
-    const val HIDE = "Hide sandboxes"
-    /** What a refused Stop says in a toast when the server's own words do not say it. */
-    const val ACTION_FAILED = "The sandbox action failed."
-    fun refusal(error: Exception): String =
-        (error as? ApiError)?.messages?.joinToString("\n")?.ifEmpty { null } ?: ACTION_FAILED
-}
+/** What a refused Stop says in a toast: the server's own words, or that it failed where it said none. */
+private fun refusal(error: Exception, l10n: OrbitL10n): String =
+    (error as? ApiError)?.messages?.joinToString("\n")?.ifEmpty { null } ?: l10n.t(Sessions.transcriptSandboxActionFailed)
 
 /**
  * The Sandboxes row of the session panel (docs/sandbox-design.md §9; web `SessionSandboxesStrip`, OrbitKit
@@ -107,7 +104,8 @@ internal fun SandboxesTray(
         }
     }
     if (off) return
-    val row = remember(rows) { SessionSandbox.fold(rows) } ?: return
+    val l10n = LocalOrbitL10n.current
+    val row = remember(rows, l10n) { SessionSandbox.fold(rows)?.let { SandboxWords.row(it, l10n) } } ?: return
     var open by rememberSaveable { mutableStateOf(false) }
     var marked by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(reveal) {
@@ -145,7 +143,7 @@ internal fun SandboxesTray(
                 door.stop(sandbox.id)
                 tick++
             } catch (cancel: CancellationException) { throw cancel }
-            catch (error: Exception) { OrbitToasts.show(SandboxesCopy.refusal(error), tone = ToastTone.ERROR) }
+            catch (error: Exception) { OrbitToasts.show(refusal(error, l10n), tone = ToastTone.ERROR) }
         }
     }
     stopping?.let { sandbox -> StopQuestion(sandbox, door, refresh = { tick++ }) { stopping = null } }
@@ -175,54 +173,67 @@ internal fun SandboxesTray(
 
 @Composable
 private fun SandboxesHeader(count: String?, close: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = SandboxesCopy.HIDE, onClick = close)
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = l10n.t(Sessions.transcriptHideSandboxes), onClick = close)
         .heightIn(min = 30.dp).padding(horizontal = 10.dp, vertical = 3.dp).testTag("sandboxes-tray:header"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(painterResource(R.drawable.ic_cloud), null, Modifier.size(14.dp), tint = secondary)
-        Text(SessionSandbox.LABEL, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+        Text(l10n.t(Sessions.transcriptSandboxes), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
         if (count != null) Text(count, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
         else androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         Icon(WatchIcons.chevronDown, null, Modifier.size(14.dp), tint = secondary)
     }
 }
 
-/** One sandbox: purpose (or its image line) headed, its state beside it, Stop on a running one, Stop waiting on a
+/** One sandbox: its system's logo, purpose (or its system and image) headed, its state beside it, Stop on a running one, Stop waiting on a
  * queued one and nothing else
- * (owner ruling 2026-12-04: no Delete here); under the head the image's short name and digest (when the purpose heads
- * it), its disk and the time left or how long it is kept. A discarded Windows sandbox or Android device says why and
+ * (owner ruling 2026-12-04: no Delete here); under the head its system and image (when the purpose heads
+ * it), its disk and the time left or how long it is kept. A discarded Windows or macOS sandbox or Android device says why and
  * when it stopped on that second line instead of beside the head: "Stopped: stopped by you · Files deleted 45m ago" left
  * the head a few letters (owner, W10 board Q4). */
 @Composable
 private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, stopWaiting: () -> Unit, marked: Boolean = false) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val stateBelow = sandbox.deleted && sandbox.isEphemeral
-    val facts = listOfNotNull(
-        if (sandbox.purposeLine != null) sandbox.machineLine else null,
-        sandbox.diskLine,
-        sandbox.timeLine(now),
-        if (stateBelow) sandbox.stateLine(now) else null,
+    val l10n = LocalOrbitL10n.current
+    val machine = sandboxMachine(sandbox.kind, sandbox.machineDetail,
+        if (sandbox.deleted) secondary else MaterialTheme.colorScheme.onSurface, l10n)
+    val said = listOfNotNull(
+        SandboxWords.disk(sandbox, l10n),
+        SandboxWords.time(sandbox, now, l10n),
+        sandbox.failureLine,
+        if (stateBelow) SandboxWords.state(sandbox, now, l10n) else null,
     ).joinToString(" · ")
+    val facts = buildAnnotatedString {
+        if (sandbox.purposeLine != null) {
+            append(machine)
+            if (said.isNotEmpty()) append(" · ")
+        }
+        append(said)
+    }
     Column(Modifier.fillMaxWidth()
         .background(if (marked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else androidx.compose.ui.graphics.Color.Transparent)
         .padding(horizontal = 12.dp, vertical = 5.dp).testTag("sandbox-row:${sandbox.id}")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(sandbox.purposeLine ?: sandbox.machineLine, Modifier.weight(1f),
+            Icon(painterResource(sandboxOsIcon(sandbox.kind)), null, Modifier.size(15.dp), tint = secondary)
+            Text(sandbox.purposeLine ?: sandbox.machineLabel, Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = if (sandbox.deleted) secondary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!stateBelow) Text(sandbox.stateLine(now), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
+            if (!stateBelow) Text(SandboxWords.state(sandbox, now, l10n), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
             if (sandbox.state == "RUNNING") TextButton(onClick = stop,
                 Modifier.testTag("sandbox-row:${sandbox.id}:stop")) {
-                Text(SandboxesCopy.STOP, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(l10n.t(Settings.sandboxesStop), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             if (sandbox.state == "QUEUED") TextButton(onClick = stopWaiting,
                 Modifier.testTag("sandbox-row:${sandbox.id}:stop-waiting")) {
-                Text(SandboxesCopy.STOP_WAITING, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text(l10n.t(Settings.sandboxesStopWaiting), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
         }
         // A queued one's place and time are the point of its line, and a discarded one's reason: it may take a second one.
+        // Why a macOS one failed is said whole.
         Text(facts, style = MaterialTheme.typography.labelSmall, color = secondary,
-            maxLines = if (sandbox.state == "QUEUED" || stateBelow) 2 else 1, overflow = TextOverflow.Ellipsis)
+            maxLines = if (sandbox.failureLine != null) Int.MAX_VALUE else if (sandbox.state == "QUEUED" || stateBelow) 2 else 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -230,10 +241,11 @@ private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, 
 @Composable
 private fun StopQuestion(sandbox: SessionSandbox, door: SandboxDoor, refresh: () -> Unit, done: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val l10n = LocalOrbitL10n.current
     var pending by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = { if (!pending) done() }, modifier = Modifier.testTag("sandbox-stop-dialog"),
-        title = { Text(SandboxesCopy.STOP_TITLE) },
-        text = { Text(sandbox.stopMessage ?: SandboxesCopy.STOP_BODY) },
+        title = { Text(l10n.t(Settings.sandboxesStopTitle)) },
+        text = { Text(SandboxWords.stopQuestion(sandbox, l10n)) },
         confirmButton = { TextButton(enabled = !pending, modifier = Modifier.testTag("sandbox-stop-confirm"), onClick = {
             pending = true
             scope.launch {
@@ -242,10 +254,10 @@ private fun StopQuestion(sandbox: SessionSandbox, door: SandboxDoor, refresh: ()
                     refresh()
                     done()
                 } catch (cancel: CancellationException) { throw cancel }
-                catch (error: Exception) { OrbitToasts.show(SandboxesCopy.refusal(error), tone = ToastTone.ERROR) }
+                catch (error: Exception) { OrbitToasts.show(refusal(error, l10n), tone = ToastTone.ERROR) }
                 finally { pending = false }
             }
-        }) { Text(SandboxesCopy.STOP, color = MaterialTheme.colorScheme.error) } },
+        }) { Text(l10n.t(Settings.sandboxesStop), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(enabled = !pending, modifier = Modifier.testTag("sandbox-stop-cancel"), onClick = done) {
-            Text(SandboxesCopy.CANCEL) } })
+            Text(l10n.t(Common.cancel)) } })
 }

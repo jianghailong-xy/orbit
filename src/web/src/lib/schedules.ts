@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import {
   scheduleNeedsCount,
   scheduleRunning,
@@ -9,6 +9,7 @@ import {
   type ScheduleDetailResponse,
   type ScheduleDraftsResponse,
   type ScheduleListResponse,
+  type SchedulePastRunsResponse,
   type ScheduleRunView,
   type ScheduleUpdateAnswer,
   type SessionScheduleCardsResponse,
@@ -59,6 +60,23 @@ export const schedulesQuery = (workspaceId?: string | null, state?: 'all') =>
       return api<ScheduleListResponse>(`/schedules${query ? `?${query}` : ''}`);
     },
     refetchInterval: streamPoll(30_000),
+  });
+
+/**
+ * `GET /api/schedules/runs`: the days above Today, a page of runs at a time, back from `before` (today's midnight).
+ * Read when the earlier days are opened; what ended before today does not move, so it has no poll of its own.
+ */
+export const schedulePastRunsQuery = (workspaceId: string | null, before: string) =>
+  infiniteQueryOptions({
+    queryKey: ['schedules', 'past', workspaceId ?? 'any', before] as const,
+    meta: { entities: ['workspace', 'scheduleCard'] },
+    initialPageParam: before,
+    queryFn: ({ pageParam }) => {
+      const params = new URLSearchParams({ before: pageParam });
+      if (workspaceId) params.set('workspaceId', workspaceId);
+      return api<SchedulePastRunsResponse>(`/schedules/runs?${params}`);
+    },
+    getNextPageParam: (page) => page.nextBefore,
   });
 
 export const scheduleDetailQuery = (id: string) =>

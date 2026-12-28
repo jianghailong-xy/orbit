@@ -30,8 +30,10 @@ data class ModeCapsule(val label: String, val gap: Gap? = null, val head: Head? 
 /**
  * One mode change as the transcript says it (board B1): [before], the mode in bold, [after] — what the mode became and who or what
  * made it. [gap]: the change set the mode the session runs in now, and that is not the one asked for; it is drawn amber.
+ * [refusalSeq]: the event of the refusal that is this line or that answers it, which is where both go.
  */
-data class ModeLine(val key: String, val at: String, val before: String, val mode: String, val after: String, val gap: Boolean) {
+data class ModeLine(val key: String, val at: String, val before: String, val mode: String, val after: String, val gap: Boolean,
+    val refusalSeq: Long? = null) {
     val text: String get() = before + mode + after
 }
 
@@ -148,7 +150,7 @@ object PermissionModeDisplay {
         val standing = refusals.lastOrNull()?.takeIf { gapOpen && refusalStands(it, changes.lastOrNull(), actual) }
         // The report a refusal answers is placed with it: the server stamps a change when it took the runner's batch, after the
         // runner's own stamp on the refusal, so by time alone the report would land below its answer.
-        val answeredAt = refusals.mapNotNull { r -> answered(changes, r)?.let { it to r.at } }.toMap()
+        val answeredBy = refusals.mapNotNull { r -> answered(changes, r)?.let { it to r } }.toMap()
         val changed = changes.mapIndexedNotNull { i, change ->
             val next = changes.getOrNull(i + 1)
             if (change.cause in ENGINE_CAUSES && next?.cause == "RUNNER_CORRECTION" && next.fromMode == change.toMode) return@mapIndexedNotNull null
@@ -157,13 +159,13 @@ object PermissionModeDisplay {
             if (change.cause == "CLAIM" && change.fromMode == null && change.reason == null && !gap &&
                 !(scheduledOnClaude && change.toMode == AUTO)) return@mapIndexedNotNull null
             val shown = line(change, changes.getOrNull(i - 1), intent?.takeIf { gap }, noAutoModel, runsAsRoot, scheduledOnClaude)
-            answeredAt[i]?.let { shown.copy(at = it) } ?: shown
+            answeredBy[i]?.let { shown.copy(at = it.at, refusalSeq = it.seq) } ?: shown
         }
         return changed + refusals.map { refusal ->
             val asked = PermissionModes.label(refusal.requested)
             ModeLine(refusal.key, refusal.at, "Claude stays in ", PermissionModes.label(refusal.mode),
                 " — the runner couldn’t switch it to $asked" + (refusal.reason.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""),
-                refusal == standing)
+                refusal == standing, refusal.seq)
         }
     }
 
@@ -207,14 +209,55 @@ object PermissionModeDisplay {
         else -> ""
     }
 
-    /** Where each line goes among the transcript's rows (as OwnerRequests.place): after the last row stamped at or before it, by the
-     * row's index, or -1 ahead of every row. A line with no readable time is left out. */
-    fun place(rowTimes: List<String?>, lines: List<ModeLine>): Map<Int, List<ModeLine>> {
-        val times = rowTimes.map(::parse)
-        return lines.mapNotNull { line ->
-            val at = parse(line.at) ?: return@mapNotNull null
-            times.indexOfLast { it != null && !it.isAfter(at) } to line
-        }.groupBy({ it.first }, { it.second })
+    /**
+     * Place permission mode change and refusal lines strictly by server-projected
+     * `permission_mode_change` / `permission_mode_refusal` markers (`afterSeq`), with exact
+     * event seq fallback for live stream refusals and optional live-tail placement.
+     */
+    fun place(
+        rowFirstSeqs: List<Long>,
+        markers: List<io.orbitd.android.core.realtime.TimelineMarker>,
+        lines: List<ModeLine>,
+        hasOlder: Boolean = false,
+        rowContains: ((Int, Long) -> Boolean)? = null,
+        liveTailSeq: Long? = null,
+        liveTailKeys: Set<String> = emptySet(),
+    ): Map<Int, List<ModeLine>> {
+        val index = io.orbitd.android.core.realtime.TimelineMarkerIndex(markers)
+        val grouped = linkedMapOf<Int, MutableList<Pair<io.orbitd.android.core.realtime.TimelineMarker?, ModeLine>>>()
+        lines.forEach { line ->
+            val marker = when {
+                line.refusalSeq != null ->
+                    index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_REFUSAL, line.refusalSeq.toString())
+                line.key.startsWith("permission-mode:seq-") ->
+                    index.find(io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_CHANGE,
+                        line.key.removePrefix("permission-mode:seq-"))
+                else -> null
+            }
+            val placement = marker?.afterSeq
+                ?: line.refusalSeq?.takeIf { it > 0L }
+                    ?.let { io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(it) }
+                ?: if (line.key in liveTailKeys && liveTailSeq != null) {
+                    if (liveTailSeq > 0L) io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(liveTailSeq)
+                    else io.orbitd.android.core.realtime.TimelineMarkerPlacement.Head
+                } else null
+            val slot = placement?.let { SessionCardPlacement.resolveSlot(it, rowFirstSeqs, hasOlder, rowContains) }
+                ?: return@forEach
+            grouped.getOrPut(slot) { mutableListOf() } += marker to line
+        }
+        return grouped.mapValues { (_, list) ->
+            list.sortedWith { a, b ->
+                val ma = a.first; val mb = b.first
+                when {
+                    // One batch shares a moment: its lines stay in the order they were recorded, not their ids' ("100" before "99").
+                    ma != null && mb != null && ma.afterSeq == mb.afterSeq && ma.at == mb.at -> 0
+                    ma != null && mb != null -> io.orbitd.android.core.realtime.TimelineMarker.compare(ma, mb)
+                    ma != null -> -1
+                    mb != null -> 1
+                    else -> 0
+                }
+            }.map { it.second }
+        }
     }
 
     private fun correctingAt(at: String, now: Instant): Boolean = correctionEnds(at)?.isAfter(now) == true

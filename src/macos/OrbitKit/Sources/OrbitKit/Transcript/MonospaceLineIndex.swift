@@ -187,21 +187,24 @@ public struct MonospaceLineIndex: Equatable, Sendable {
     public static func headerLabel(
         lineCount: Int,
         activeLine: Int?,
-        isScrolledOrScrubbing: Bool
+        isScrolledOrScrubbing: Bool,
+        l10n: OrbitL10n = OrbitL10n(.en)
     ) -> String {
         let total = max(0, lineCount)
         if isScrolledOrScrubbing, total > 0, let line = activeLine {
             let clampedLine = max(1, min(line, total))
-            return "Line \(clampedLine.formatted()) of \(total.formatted())"
+            return l10n.t(OrbitL10n.Sessions.transcriptLineOf,
+                          ["line": .text(clampedLine.formatted()), "total": .text(total.formatted())])
         }
-        return "\(total.formatted()) \(total == 1 ? "line" : "lines")"
+        return l10n.t(OrbitL10n.Sessions.transcriptLineCount, ["count": .number(total), "total": .text(total.formatted())])
     }
 
     /// Compact floating HUD copy while dragging the scrub rail: `"Line 248 / 678"`.
-    public static func scrubHUDLabel(line: Int, lineCount: Int) -> String {
+    public static func scrubHUDLabel(line: Int, lineCount: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let total = max(1, lineCount)
         let clampedLine = max(1, min(line, total))
-        return "Line \(clampedLine.formatted()) / \(total.formatted())"
+        return l10n.t(OrbitL10n.Sessions.transcriptLineHud,
+                      ["line": .text(clampedLine.formatted()), "total": .text(total.formatted())])
     }
 
     private static func clamped(_ value: Double) -> Double {

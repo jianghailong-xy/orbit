@@ -48,7 +48,7 @@ describe('TasksSidePanel nav', () => {
     const topBlock =
       source.match(/const TOP(?:\s*:\s*TopNavItem\[\])?\s*=\s*\[([\s\S]*?)\n\];/)?.[1] ?? '';
     expect(topBlock).toMatch(
-      /\{\s*key:\s*'projects',\s*icon:\s*<SidebarNavIcon name="projects"\s*\/>,\s*label:\s*'Projects',\s*shortcut:\s*projectsShortcutLabel\(\)\s*,?\s*\}/,
+      /\{\s*key:\s*'projects',\s*icon:\s*<SidebarNavIcon name="projects"\s*\/>,\s*labelKey:\s*'common\.navProjects',\s*shortcut:\s*projectsShortcutLabel\(\)\s*,?\s*\}/,
     );
   });
 
@@ -56,7 +56,7 @@ describe('TasksSidePanel nav', () => {
     const topBlock =
       source.match(/const TOP(?:\s*:\s*TopNavItem\[\])?\s*=\s*\[([\s\S]*?)\n\];/)?.[1] ?? '';
     expect(topBlock).toMatch(
-      /\{\s*key:\s*'tasks',\s*icon:\s*<SidebarNavIcon name="tasks"\s*\/>,\s*label:\s*'Tasks'\s*,?\s*\}/,
+      /\{\s*key:\s*'tasks',\s*icon:\s*<SidebarNavIcon name="tasks"\s*\/>,\s*labelKey:\s*'common\.navTasks'\s*,?\s*\}/,
     );
   });
 
@@ -100,7 +100,7 @@ describe('TasksSidePanel nav', () => {
     expect(projectsShortcutLabel(true)).toBe('⌘P');
     expect(projectsShortcutLabel(false)).toBe('Ctrl P');
     expect(source).toContain('className="tp-count tp-nav-shortcut"');
-    expect(source).toContain("<Tooltip key={t.key} content={`${t.label}${t.shortcut ? `  ${t.shortcut}` : ''}`}");
+    expect(source).toContain("<Tooltip key={item.key} content={`${itemLabel}${item.shortcut ? `  ${item.shortcut}` : ''}`}");
     expect(styles).toMatch(
       /\.tp-workspace-shortcut,\s*\.tp-nav-shortcut\s*\{[\s\S]*?display:\s*none;/,
     );
@@ -139,7 +139,7 @@ describe('TasksSidePanel nav', () => {
     expect(source).toContain(
       "const topItems = TOP.filter((t) => (t.key !== 'wiki' || wikiShown(wikiSpaces)) && (t.key !== 'drive' || drive.enabled));",
     );
-    expect(source.match(/\{topItems\.map\(\(t\) => \(/g)).toHaveLength(2);
+    expect(source.match(/\{topItems\.map\(\(item\) => \{/g)).toHaveLength(2);
   });
 
   it('makes both fixed-nav surfaces keyboard-operable links with a current-page state', () => {
@@ -156,12 +156,12 @@ describe('TasksSidePanel nav', () => {
     expect(source.match(/role="link"/g)).toHaveLength(2);
     expect(source.match(/tabIndex=\{0\}/g)).toHaveLength(2);
     expect(source.match(/role="button"\s+tabIndex=\{0\}/g)).toBeNull();
-    expect(source.match(/aria-current=\{sel === t\.key \? 'page' : undefined\}/g)).toHaveLength(2);
+    expect(source.match(/aria-current=\{sel === item\.key \? 'page' : undefined\}/g)).toHaveLength(2);
   });
 
-  it('highlights the matching TOP item by sel === t.key, on the rail too', () => {
-    expect(source).toContain("`tp-rail-item ${sel === t.key ? 'active' : ''}`");
-    expect(source).toContain("`tp-item ${sel === t.key ? 'active' : ''}`");
+  it('highlights the matching TOP item by sel === item.key, on the rail too', () => {
+    expect(source).toContain("`tp-rail-item ${sel === item.key ? 'active' : ''}`");
+    expect(source).toContain("`tp-item ${sel === item.key ? 'active' : ''}`");
   });
 
   it('still falls back to pathname.slice(1) for sel — /projects resolves via this untouched branch', () => {
@@ -690,7 +690,7 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(emptyHead).toContain('anticon-caret-down');
     expect(emptyHead).not.toContain('tp-group-action');
     expect(emptyHead).not.toContain('tp-group-add');
-    expect(source).toContain('<span className="tp-group-name">Projects</span>');
+    expect(source).toContain("<span className=\"tp-group-name\">{t('common.navProjects')}</span>");
 
     const withMachine = renderToStaticMarkup(
       <WorkspacesHead
@@ -734,7 +734,7 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(source).not.toContain('editingWorkspaces');
     expect(source).toContain('return workspaceIsOpenable(a) ? (');
     expect(source).toContain("api<Workspace[]>('/workspaces/reorder', { method: 'POST', body: { ids } })");
-    expect(source).toContain(`message.error("Couldn't reorder the workspaces", e.message)`);
+    expect(source).toContain(`message.error(t('projects.listReorderFailed'), e.message)`);
   });
 });
 

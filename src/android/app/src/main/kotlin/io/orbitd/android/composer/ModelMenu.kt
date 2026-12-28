@@ -18,9 +18,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.management.EngineAccounts
 import io.orbitd.android.management.RunnerPage
-import io.orbitd.android.tasks.TaskDetailCopy
 import io.orbitd.android.ui.LocalOrbitColors
 import io.orbitd.android.ui.OrbitDropdownMenu
 import io.orbitd.android.ui.OrbitMenuDivider
@@ -57,6 +61,8 @@ internal fun ModelMenu(
     openOnProvider: Boolean = false,
     addModel: ((JsonObject) -> Unit)? = null,
 ) {
+    val l10n = LocalOrbitL10n.current
+    val words = composerWords()
     var submenu by remember(expanded) { mutableStateOf<ModelSubmenu?>(if (expanded && openOnProvider) ModelSubmenu.Provider else null) }
     val catalog = state.catalog
     val provider = detail.text("provider") ?: ""
@@ -85,7 +91,8 @@ internal fun ModelMenu(
     val unlistedCurrent = options.none { it.id == provider } && provider.isNotEmpty()
     val showProvider = catalog != null && !isDriveDraft && (options.size > 1 || hasAccountRows || gone != null || unlistedCurrent)
     val providerValue = if (catalog != null && currentProvider != null) {
-        gone ?: catalog.providerValue(currentProvider, engine, detail, state.draft.resumeConfig, draft)
+        gone?.let(words::word) ?: catalog.providerValue(currentProvider, engine, detail, state.draft.resumeConfig, draft)
+            .let { if (currentProvider.kind == CredentialKind.POOL || currentProvider.kind == CredentialKind.KEY) it else words.word(it) }
     } else ""
 
     val cursorPick = if (engine == CursorRuntime.ENGINE) CursorRuntime.pick(chosen, catalog, provider) else null
@@ -128,7 +135,7 @@ internal fun ModelMenu(
                 // Provider submenu trigger, shown only when there is another credential/account or a gone key.
                 if (showProvider) {
                     ModelSubmenuTrigger(
-                        title = EngineCopy.PROVIDER,
+                        title = l10n.t(Sessions.pickerProvider),
                         value = providerValue,
                         valueColor = if (gone != null) amber else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("composer-provider"),
@@ -149,7 +156,7 @@ internal fun ModelMenu(
                 state.catalogError?.let { errorText ->
                     ModelMenuNote(errorText)
                     ModelMenuChoiceRow(
-                        label = "Retry model catalog",
+                        label = l10n.t(Sessions.pickerRetryCatalog),
                         selected = false,
                         enabled = true,
                         onClick = model::loadCatalog,
@@ -159,9 +166,9 @@ internal fun ModelMenu(
                 val rows = catalog?.models(engine, provider).orEmpty()
                 val noModelsKey = KeyNoModels.shown(engine, provider, catalog)
                 if (noModelsKey != null) {
-                    ModelMenuNote(KeyNoModels.MENU_NOTE, Modifier.testTag("composer-no-models-menu-note"))
+                    ModelMenuNote(KeyNoModels.menuNote(l10n), Modifier.testTag("composer-no-models-menu-note"))
                     if (addModel != null) ModelMenuChoiceRow(
-                        label = KeyNoModels.MENU_ADD_MODEL,
+                        label = KeyNoModels.menuAddModel(l10n),
                         selected = false,
                         enabled = true,
                         modifier = Modifier.testTag("composer-add-model-menu"),
@@ -175,7 +182,7 @@ internal fun ModelMenu(
                             val isSelected = id == chosenName
                             ModelMenuChoiceRow(
                                 label = label,
-                                subtitle = if (isSelected) "Current" else null,
+                                subtitle = if (isSelected) l10n.t(Sessions.pickerCurrent) else null,
                                 selected = isSelected,
                                 enabled = enabled,
                                 onClick = {
@@ -194,7 +201,7 @@ internal fun ModelMenu(
                             )
                         }
                         if (rows.isEmpty()) {
-                            ModelMenuNote("This provider has not reported available models.")
+                            ModelMenuNote(l10n.t(Sessions.pickerNoReportedModels))
                         }
                     }
                 }
@@ -203,12 +210,12 @@ internal fun ModelMenu(
                 if (hasSettings) {
                     OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
                     if (cursorAuto) {
-                        ModelMenuNote(CursorRuntime.AUTO_NOTE, Modifier.testTag("composer-cursor-auto-note"))
+                        ModelMenuNote(CursorRuntime.autoNote(l10n), Modifier.testTag("composer-cursor-auto-note"))
                     } else {
                         if (levels.isNotEmpty()) {
                             ModelSubmenuTrigger(
-                                title = "Effort",
-                                value = effortLabel(detail.text("effort")),
+                                title = l10n.t(Sessions.pickerEffort),
+                                value = words.effort(detail.text("effort")),
                                 enabled = enabled,
                                 modifier = Modifier.testTag("composer-effort"),
                                 onClick = { submenu = ModelSubmenu.Effort },
@@ -216,8 +223,8 @@ internal fun ModelMenu(
                         }
                         cursorSettings.forEach { setting ->
                             ModelSubmenuTrigger(
-                                title = setting.title,
-                                value = setting.label,
+                                title = words.word(setting.title),
+                                value = words.word(setting.label),
                                 enabled = enabled,
                                 modifier = Modifier.testTag("composer-cursor-${setting.title.lowercase()}"),
                                 onClick = { submenu = ModelSubmenu.CursorSetting(setting.id) },
@@ -226,8 +233,8 @@ internal fun ModelMenu(
                     }
                     if (showsFast) {
                         ModelSubmenuTrigger(
-                            title = "Speed",
-                            value = if (detail.flag("fastMode") == true) "Fast" else "Standard",
+                            title = l10n.t(Sessions.pickerSpeed),
+                            value = l10n.t(if (detail.flag("fastMode") == true) Sessions.pickerFast else Sessions.pickerStandard),
                             enabled = enabled,
                             modifier = Modifier.testTag("composer-speed"),
                             onClick = { submenu = ModelSubmenu.Speed },
@@ -238,7 +245,7 @@ internal fun ModelMenu(
                 if (smart != null && taskId != null && openTask != null) {
                     OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
                     ModelMenuChoiceRow(
-                        label = TaskDetailCopy.openTask,
+                        label = l10n.t(Sessions.pickerOpenTask),
                         selected = false,
                         enabled = true,
                         modifier = Modifier.testTag("composer-open-task"),
@@ -249,7 +256,7 @@ internal fun ModelMenu(
 
             ModelSubmenu.Provider -> {
                 ModelSubmenuHeader(
-                    title = EngineCopy.PROVIDER,
+                    title = l10n.t(Sessions.pickerProvider),
                     value = providerValue,
                     valueColor = if (gone != null) amber else MaterialTheme.colorScheme.onSurfaceVariant,
                     valueModifier = Modifier.testTag("composer-provider-value"),
@@ -283,15 +290,15 @@ internal fun ModelMenu(
             ModelSubmenu.Effort -> {
                 val currentEffort = detail.text("effort").orEmpty()
                 ModelSubmenuHeader(
-                    title = "Effort",
-                    value = effortLabel(currentEffort),
+                    title = l10n.t(Sessions.pickerEffort),
+                    value = words.effort(currentEffort),
                     onBack = { submenu = null },
                 )
                 (listOf("") + levels).forEach { effort ->
                     val isSelected = effort == currentEffort
                     ModelMenuChoiceRow(
-                        label = effortLabel(effort),
-                        subtitle = if (isSelected) "Current" else null,
+                        label = words.effort(effort),
+                        subtitle = if (isSelected) l10n.t(Sessions.pickerCurrent) else null,
                         selected = isSelected,
                         enabled = enabled,
                         modifier = Modifier.testTag("composer-effort:${effort.ifBlank { "default" }}"),
@@ -303,15 +310,15 @@ internal fun ModelMenu(
             ModelSubmenu.Speed -> {
                 val currentFast = detail.flag("fastMode") == true
                 ModelSubmenuHeader(
-                    title = "Speed",
-                    value = if (currentFast) "Fast" else "Standard",
+                    title = l10n.t(Sessions.pickerSpeed),
+                    value = l10n.t(if (currentFast) Sessions.pickerFast else Sessions.pickerStandard),
                     onBack = { submenu = null },
                 )
-                listOf(false to "Standard", true to "Fast").forEach { (fast, label) ->
+                listOf(false to l10n.t(Sessions.pickerStandard), true to l10n.t(Sessions.pickerFast)).forEach { (fast, label) ->
                     val isSelected = fast == currentFast
                     ModelMenuChoiceRow(
                         label = label,
-                        subtitle = if (isSelected) "Current" else null,
+                        subtitle = if (isSelected) l10n.t(Sessions.pickerCurrent) else null,
                         selected = isSelected,
                         enabled = enabled,
                         modifier = Modifier.testTag("composer-speed:${if (fast) "fast" else "standard"}"),
@@ -329,15 +336,15 @@ internal fun ModelMenu(
                     LaunchedEffect(active.id) { submenu = null }
                 } else {
                     ModelSubmenuHeader(
-                        title = setting.title,
-                        value = setting.label,
+                        title = words.word(setting.title),
+                        value = words.word(setting.label),
                         onBack = { submenu = null },
                     )
                     setting.values.forEach { (value, label) ->
                         val isSelected = value == setting.value
                         ModelMenuChoiceRow(
-                            label = label,
-                            subtitle = if (isSelected) "Current" else null,
+                            label = words.word(label),
+                            subtitle = if (isSelected) l10n.t(Sessions.pickerCurrent) else null,
                             selected = isSelected,
                             enabled = enabled,
                             modifier = Modifier.testTag("composer-cursor-${setting.title.lowercase()}:$value"),
@@ -369,6 +376,8 @@ private fun ProviderSubmenuContent(
     fix: ((engine: String) -> Unit)?,
     close: () -> Unit,
 ) {
+    val l10n = LocalOrbitL10n.current
+    val words = composerWords()
     val runnerName = RunnerPage.displayName(catalog.runner)
     val amber = LocalOrbitColors.current.needsYou
     val draft = model.target != null
@@ -392,14 +401,14 @@ private fun ProviderSubmenuContent(
         val repair = option.fixEngine?.takeIf { blocked && fix != null }
         val rowEnabled = enabled && (!blocked || repair != null) && !(moveBlocked && !here)
         val label = if (blocked) {
-            "${option.label} — ${option.unavailable}" +
-                (option.fixEngine?.takeUnless { option.regionBlocked }?.let { ProviderChoices.fixSuffix(it, option.unavailable) } ?: "")
+            val fixSuffix = option.fixEngine?.takeUnless { option.regionBlocked }?.let { ProviderChoices.fixSuffix(it, option.unavailable) }
+            l10n.t(Sessions.pickerUnavailable, mapOf("name" to words.name(option), "reason" to words.reason(option.unavailable.orEmpty(), fixSuffix.orEmpty())))
         } else {
-            option.label
+            words.name(option)
         }
         // A key with no models configured says so where a sign-in says its account (board provider-key-no-models ②).
         val noModels = !blocked && option.noModels
-        val subtitle = if (blocked) null else accountSubtitle(if (noModels) "⚠ ${KeyNoModels.CONFIGURED}" else option.detail, selected = here)
+        val subtitle = if (blocked) null else accountSubtitle(if (noModels) "⚠ ${KeyNoModels.configured(l10n)}" else option.detail?.let(words::word), selected = here, l10n)
         ModelMenuChoiceRow(
             label = label,
             subtitle = subtitle,
@@ -414,22 +423,22 @@ private fun ProviderSubmenuContent(
                 else close()
             },
         )
-        option.notice?.let { ModelMenuNote(it) }
+        option.notice?.let { ModelMenuNote(words.word(it)) }
     }
 
     if (options.none { it.id == provider } && provider.isNotEmpty()) {
-        if (current.kind == CredentialKind.KEY) ModelSubmenuSectionHeader(EngineCopy.THIS_SESSIONS_KEY)
-        val statusText = gone?.let { if (it == EngineCopy.KEY_DELETED) "Deleted" else it } ?: current.detail
+        if (current.kind == CredentialKind.KEY) ModelSubmenuSectionHeader(l10n.t(Sessions.pickerSessionKey))
+        val statusText = gone?.let { if (it == EngineCopy.KEY_DELETED) l10n.t(Sessions.pickerDeleted) else words.word(it) } ?: current.detail?.let(words::word)
         Column(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 9.dp)
                 .testTag("composer-provider-current"),
         ) {
-            Text(current.label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(words.name(current), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             statusText?.let {
                 Text(
-                    text = if (gone != null) it else accountSubtitle(it, selected = true).orEmpty(),
+                    text = if (gone != null) it else accountSubtitle(it, selected = true, l10n).orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (gone != null) amber else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -442,7 +451,8 @@ private fun ProviderSubmenuContent(
     if (own.isNotEmpty()) {
         if (hasGroupAbove) OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
         ModelSubmenuSectionHeader(
-            if (own.any { it.kind == CredentialKind.LOGIN && it.unavailable == null }) EngineCopy.signedInOn(runnerName) else EngineCopy.on(runnerName),
+            l10n.t(if (own.any { it.kind == CredentialKind.LOGIN && it.unavailable == null }) Sessions.pickerSignedInOn else Sessions.pickerOnRunner,
+                mapOf("runner" to runnerName)),
         )
         own.forEach { option ->
             val here = option.id == provider
@@ -464,12 +474,12 @@ private fun ProviderSubmenuContent(
                     pick(option, account)
                 }
             }
-            val spokenAuto = "Automatic: starts on the ${ProviderEngines.cliName(engine)} account whose quota resets soonest" +
-                if (engine == CursorRuntime.ENGINE) "" else ", and switches when it hits its limit"
+            val spokenAuto = l10n.t(if (engine == CursorRuntime.ENGINE) Sessions.pickerAutomaticStarts else Sessions.pickerAutomaticMoves,
+                mapOf("engine" to ProviderEngines.cliName(engine)))
             ModelMenuChoiceRow(
-                label = EngineCopy.AUTOMATIC,
+                label = l10n.t(Sessions.pickerAutomatic),
                 // Matches iOS `accountItems`: once Automatic is active, "Current" says it; unselected explains what it does.
-                subtitle = if (automaticSelected) "Current" else EngineCopy.AUTOMATIC_DETAIL,
+                subtitle = l10n.t(if (automaticSelected) Sessions.pickerCurrent else Sessions.pickerSoonestReset),
                 selected = automaticSelected,
                 enabled = enabled && !moveBlocked,
                 modifier = Modifier.testTag("composer-account:automatic"),
@@ -478,10 +488,10 @@ private fun ProviderSubmenuContent(
             )
             accounts.forEach { account ->
                 val isSelected = on != null && !on.automatic && on.account == account.id
-                val detailText = account.unavailable?.let { "$it, sign in →" } ?: account.quota
+                val detailText = account.unavailable?.let { words.reason(it, ", sign in →") } ?: account.quota?.let(words::quota)
                 ModelMenuChoiceRow(
-                    label = account.label,
-                    subtitle = accountSubtitle(detailText, selected = isSelected),
+                    label = words.word(account.label),
+                    subtitle = accountSubtitle(detailText, selected = isSelected, l10n),
                     subtitleColor = if (account.nearLimit && account.unavailable == null) amber else MaterialTheme.colorScheme.onSurfaceVariant,
                     selected = isSelected,
                     enabled = enabled && !moveBlocked && (account.unavailable == null || fix != null),
@@ -496,21 +506,21 @@ private fun ProviderSubmenuContent(
 
     options.filter { it.kind == CredentialKind.POOL }.takeIf { it.isNotEmpty() }?.let { pools ->
         if (hasGroupAbove) OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
-        ModelSubmenuSectionHeader(EngineCopy.ACCOUNT_POOLS)
+        ModelSubmenuSectionHeader(l10n.t(Settings.providersAccountPools))
         pools.forEach { optionRow(it) }
         hasGroupAbove = true
     }
 
     options.filter { it.kind == CredentialKind.KEY }.takeIf { it.isNotEmpty() }?.let { keys ->
         if (hasGroupAbove) OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
-        ModelSubmenuSectionHeader(EngineCopy.API_KEYS)
+        ModelSubmenuSectionHeader(l10n.t(Settings.providersApiKeys))
         keys.forEach { optionRow(it) }
         hasGroupAbove = true
     }
 
     if (moveBlocked) {
         if (hasGroupAbove) OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
-        ModelMenuNote(CursorRuntime.MOVE_BLOCKED_NOTE, Modifier.testTag("composer-provider-move-blocked"))
+        ModelMenuNote(CursorRuntime.moveBlockedNote(l10n), Modifier.testTag("composer-provider-move-blocked"))
         hasGroupAbove = true
     }
 
@@ -520,14 +530,16 @@ private fun ProviderSubmenuContent(
                 it["engines"] is JsonArray && catalog.providerEngines(it.text("slug")) == listOf(ProviderEngines.CLAUDE)
         }.mapNotNull { it.text("label") ?: it.text("slug") }.takeIf { it.isNotEmpty() }?.let { labels ->
             if (hasGroupAbove) OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
-            ModelMenuNote(EngineCopy.subscriptionOnly(labels), Modifier.testTag("composer-provider-note"))
+            // A Claude subscription token is the one key on Anthropic's protocol OpenCode does not run: its absence here is said.
+            ModelMenuNote(l10n.t(Sessions.pickerSubscriptionOnly, mapOf("count" to labels.size, "labels" to labels.joinToString(", "))),
+                Modifier.testTag("composer-provider-note"))
         }
     }
 }
 
-private fun accountSubtitle(detail: String?, selected: Boolean): String? = when {
-    selected && !detail.isNullOrEmpty() -> "Current · $detail"
-    selected -> "Current"
+private fun accountSubtitle(detail: String?, selected: Boolean, l10n: OrbitL10n): String? = when {
+    selected && !detail.isNullOrEmpty() -> l10n.t(Sessions.pickerCurrentDetail, mapOf("detail" to detail))
+    selected -> l10n.t(Sessions.pickerCurrent)
     else -> detail
 }
 
@@ -618,7 +630,7 @@ private fun ModelSubmenuHeader(
         }
         Icon(
             painter = painterResource(R.drawable.ic_chevron_down),
-            contentDescription = "Back",
+            contentDescription = LocalOrbitL10n.current.t(Common.back),
             modifier = Modifier.size(16.dp),
             tint = MaterialTheme.colorScheme.onSurface,
         )

@@ -49,6 +49,8 @@ object CoordinatorCleanStart {
             card.family == CardFamily.OWNER_CONFIRMATION && card.context.text("ownerCard") == "receipt" -> card.source.text("decidedAt")
             card.family == CardFamily.ACCEPTANCE && card.source.text("state") == "CONFIRMED" -> card.source.obj("confirmation")?.text("confirmedAt")
             card.family == CardFamily.PROMOTION && PromotionCards.stage(card.source) == PromotionStage.BLOCKED -> card.source.text("decidedAt")
+            card.family == CardFamily.EXCEPTION && card.source["outcome"]?.let { it !is kotlinx.serialization.json.JsonNull } == true ->
+                card.source.text("escalatedAt") ?: card.source.text("waitingSince")
             else -> return true
         }
         return drawn(createdAt, stamp)

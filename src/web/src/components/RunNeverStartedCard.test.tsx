@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { dispatchRefusalNextStep } from '@orbit/shared';
+import { dispatchRefusalNextStep, isRetryableApiErrorText } from '@orbit/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   NEVER_STARTED_TITLE,
@@ -219,6 +221,86 @@ describe('a session with no SOURCE refusal', () => {
     expect(card.cause).toBe('ENGINE_DIED');
   });
 
+  describe('an Antigravity .agents refusal', () => {
+    // The runner's own sentences, out of its source: a rewording there that the card no longer reads fails here.
+    const go = readFileSync(path.resolve(import.meta.dirname, '../../../runner-go/antigravity_home.go'), 'utf8');
+    const said = (start: string, ...values: string[]): string => {
+      const format = [...go.matchAll(/fmt\.Errorf\("([^"]+)"/g)].map((m) => m[1]!).find((f) => f.startsWith(start));
+      if (!format) throw new Error(`antigravity_home.go no longer says ${start}`);
+      return format.replace(/%[sw]/g, () => values.shift()!);
+    };
+    const refusal = (path: string, noun: string, removal: string) =>
+      said("Antigravity didn't start. ", path, noun, removal);
+    const row = { status: 'FAILED', numTurns: 0, engineStartedAt: null };
+    const antigravity = { runtime: 'antigravity' };
+
+    it('says Orbit refused, names the file, shows the refusal and does not offer to send it again', () => {
+      for (const [path, noun, removal] of [
+        ['/srv/repo/.agents/mcp_config.json', 'MCP servers', 'the file'],
+        ['/srv/repo/.agents/hooks.json', 'hooks', 'the file'],
+        ['/srv/repo/.agents/plugins.json', 'plugins', 'the file'],
+        ['/srv/repo/.agents/plugins', 'plugins', 'the directory'],
+        // Words other causes are read by, in the path.
+        ['/srv/offline not installed/.agents/mcp_config.json', 'MCP servers', 'the file'],
+      ] as const) {
+        const error = refusal(path, noun, removal);
+        for (const taskId of [null, TASK]) {
+          const card = facts({ ...row, taskId, error }, antigravity);
+          expect(card.cause).toBe('PROJECT_CONFIG_REFUSED');
+          expect(card.why).toBe(`Orbit refused to start Antigravity because of ${path}`);
+          expect(card.body).toBe(error);
+          expect(card.actions).toEqual(['open-runner']);
+          expect(card.foot).toBe('No engine ran · your message is still here');
+        }
+      }
+    });
+
+    it('leaves a configuration the runner could not read to the AutoRetryCard, and still refuses one it read', () => {
+      for (const error of [
+        said("cannot safely inspect the checkout's .agents configuration: ", 'input/output error'),
+        said('cannot safely inspect %s: ', '/srv/repo/.agents/hooks.json', 'input/output error'),
+        said('cannot safely inspect %s: ', '/srv/repo/.agents/hooks.json', 'permission denied'),
+        // Words other causes are read by, in the path.
+        said('cannot safely inspect %s: ', '/srv/offline not installed/.agents/plugins', 'input/output error'),
+      ]) {
+        expect(isRetryableApiErrorText(error)).toBe(true);
+        expect(runNeverStarted(input({ ...row, retryAt: null, error }, antigravity))).toBeNull();
+      }
+      // What inspecting the same file says when it is there, a symlink included (the runner reads it with Lstat).
+      const refused = refusal('/srv/repo/.agents/hooks.json', 'hooks', 'the file');
+      expect(isRetryableApiErrorText(refused)).toBe(false);
+      expect(facts({ ...row, retryAt: null, error: refused }, antigravity).cause).toBe('PROJECT_CONFIG_REFUSED');
+    });
+
+    it('draws no "engine died" and no Send it again, though the host can send', () => {
+      const error = refusal('/srv/repo/.agents/mcp_config.json', 'MCP servers', 'the file');
+      const html = renderToStaticMarkup(
+        <RunNeverStartedCard
+          never={facts({ ...row, error }, antigravity)}
+          actions={{ sendAgain: () => {}, startAgain: () => {}, openRunner: () => {} }}
+        />,
+      );
+      expect(html).toContain('/srv/repo/.agents/mcp_config.json defines MCP servers');
+      expect(html).not.toContain('engine died');
+      expect(html).not.toContain('it again');
+      expect(html).toContain('Open the runner');
+    });
+
+    it('says nothing of a refusal that is not this run’s, or that stopped an engine that had spoken', () => {
+      const error = refusal('/srv/repo/.agents/mcp_config.json', 'MCP servers', 'the file');
+      expect(runNeverStarted(input({ ...row, status: 'QUEUED', error }, antigravity))).toBeNull();
+      expect(runNeverStarted(input({ ...row, status: 'RUNNING', error }, antigravity))).toBeNull();
+      expect(runNeverStarted(input({ ...row, engineStartedAt: '2026-12-18T10:00:00.000Z', error }, antigravity))).toBeNull();
+    });
+
+    it('leaves an Antigravity that really failed to start to the engine-died card', () => {
+      const card = facts({ ...row, error: 'failed to start Antigravity: exit status 1' }, antigravity);
+      expect(card.cause).toBe('ENGINE_DIED');
+      expect(card.why).toBe('The engine died before it could read your message');
+      expect(card.actions).toEqual(['send-again', 'open-runner']);
+    });
+  });
+
   it('claims an engine that died on startup only for a run that produced no turn', () => {
     expect(facts({ status: 'FAILED', numTurns: 0, engineStartedAt: null, error: '' }).cause).toBe('ENGINE_DIED');
     // A failed run with turns behind it is a conversation that broke, not a run that never started.
@@ -412,14 +494,14 @@ describe('the card as it is drawn', () => {
     expect(html).toContain('Send it again');
   });
 
-  it('leaves a run its Cloud Runner’s memory holds to the queued notice, whatever an earlier run said', () => {
-    expect(
-      runNeverStarted({
-        session: { status: 'PENDING', queuedReason: 'runner_memory_low', error: 'runner offline' },
-        runtime: 'claude',
-      }),
-    ).toBeNull();
-  });
+  it.each(['runner_memory_low', 'runner_disk_busy'])(
+    'leaves a run its machine’s memory or disk holds (%s) to the queued notice, whatever an earlier run said',
+    (queuedReason) => {
+      expect(
+        runNeverStarted({ session: { status: 'PENDING', queuedReason, error: 'runner offline' }, runtime: 'claude' }),
+      ).toBeNull();
+    },
+  );
 
   it('reads a blocked or dropped connection as that, not as a signed-out engine', () => {
     for (const error of [
@@ -451,5 +533,95 @@ describe('the card as it is drawn', () => {
     const html = (never: typeof after) => renderToStaticMarkup(<RunNeverStartedCard never={never} actions={{}} />);
     expect(html(before)).toContain('data-help-error="engine.signed-out"');
     expect(html(after)).not.toContain('data-help-');
+  });
+});
+
+describe('a checkout refusal the run’s last words carry', () => {
+  const CHECKOUT_ERROR =
+    'CHECKOUT_FAILED: `git worktree add` failed: fatal: could not create directory: No space left on device';
+
+  it('reads a PINNED run’s CHECKOUT_FAILED as the refusal it is, with the checkout fix', () => {
+    const card = facts({
+      ...REFUSED,
+      sourceState: 'PINNED',
+      sourceRefusalCode: null,
+      sourceRefusalDetail: null,
+      sourceRef: REF,
+      error: CHECKOUT_ERROR,
+    });
+    expect(card.cause).toBe('SOURCE_REFUSED');
+    expect(card.subject).toBe(`CHECKOUT_FAILED · ${REF}`);
+    expect(card.detail).toBe('`git worktree add` failed: fatal: could not create directory: No space left on device');
+    expect(card.why).toContain('could not create or restore');
+    expect(card.next).toBe(dispatchRefusalNextStep({ fixAction: 'FIX_RUNNER_CHECKOUT', ref: REF }));
+    expect(card.next).not.toContain('isolation');
+  });
+
+  it('reads an UNBOUND Turn 1 as the checkout failure it is, never as ENGINE_DIED', () => {
+    const card = facts({
+      ...REFUSED,
+      sourceState: 'UNBOUND',
+      sourceRefusalCode: null,
+      sourceRefusalDetail: null,
+      sourceRef: null,
+      error: CHECKOUT_ERROR,
+    });
+    expect(card.cause).toBe('SOURCE_REFUSED');
+    expect(card.cause).not.toBe('ENGINE_DIED');
+    expect(card.subject).toBe('CHECKOUT_FAILED');
+    expect(card.detail).toContain('No space left on device');
+    expect(card.next).toBe(dispatchRefusalNextStep({ fixAction: 'FIX_RUNNER_CHECKOUT', ref: null }));
+    expect(card.actions).toEqual(['start-again', 'chat-about']);
+  });
+
+  it('keeps the actual reason and recovery on an UNBOUND Turn 2+, which used to draw nothing', () => {
+    // The second turn's start died at the checkout: the first turn's engine did speak, so
+    // `engineStartedAt` still holds its moment (only a claim clears it) — the gate that reads
+    // "no engine ever ran" must not hide the refusal behind that.
+    const card = facts({
+      ...REFUSED,
+      sourceState: 'UNBOUND',
+      sourceRefusalCode: null,
+      sourceRefusalDetail: null,
+      sourceRef: null,
+      numTurns: 1,
+      engineStartedAt: '2026-12-19T10:00:00.000Z',
+      error: CHECKOUT_ERROR,
+    });
+    expect(card.cause).toBe('SOURCE_REFUSED');
+    expect(card.detail).toContain('No space left on device');
+    expect(card.why).toContain('could not create or restore');
+  });
+
+  it('classifies an old runner’s WORKTREE_REQUIRED on UNBOUND as the checkout failure it is', () => {
+    // A Legacy session has no isolation gate to trip (its path degrades to shared instead), so
+    // this code in its error line is only ever an older runner spelling CHECKOUT_FAILED — the
+    // advice is the checkout fix, never "enable isolation".
+    const card = facts({
+      ...REFUSED,
+      sourceState: 'UNBOUND',
+      sourceRefusalCode: null,
+      sourceRefusalDetail: null,
+      sourceRef: null,
+      error: 'WORKTREE_REQUIRED: `git worktree add` failed: fatal: already exists',
+    });
+    expect(card.cause).toBe('SOURCE_REFUSED');
+    expect(card.subject).toBe('WORKTREE_REQUIRED');
+    expect(card.why).toContain('could not create or restore');
+    expect(card.next).toBe(dispatchRefusalNextStep({ fixAction: 'FIX_RUNNER_CHECKOUT', ref: null }));
+    expect(card.next).not.toContain('isolation');
+  });
+
+  it('keeps WORKTREE_REQUIRED’s own pairing on a resolved SOURCE', () => {
+    const card = facts({
+      ...REFUSED,
+      sourceState: 'PINNED',
+      sourceRefusalCode: null,
+      sourceRefusalDetail: null,
+      sourceRef: REF,
+      error: 'WORKTREE_REQUIRED: the session has no branch to isolate on, and a pinned run may not run in the workDir itself',
+    });
+    expect(card.cause).toBe('SOURCE_REFUSED');
+    expect(card.next).toBe(dispatchRefusalNextStep({ fixAction: 'ENABLE_ISOLATION', ref: REF }));
   });
 });

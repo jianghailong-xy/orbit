@@ -25,6 +25,11 @@ import io.orbitd.android.core.drive.DriveLogic
 import io.orbitd.android.core.drive.DriveTrashGroup
 import io.orbitd.android.core.drive.DriveUsage
 import io.orbitd.android.core.drive.StorageUsage
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Drive
+import io.orbitd.android.core.i18n.generated.Settings
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.navigation.OrbitRoute
@@ -44,6 +49,7 @@ import io.orbitd.android.ui.OrbitDropdownMenu
  */
 @Composable
 internal fun DriveTrashPage(store: DriveStore, route: OrbitRoute) {
+    val l10n = LocalOrbitL10n.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -52,18 +58,20 @@ internal fun DriveTrashPage(store: DriveStore, route: OrbitRoute) {
     var error by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf<Pair<String, suspend () -> Unit>?>(null) }
     LaunchedEffect(store.revision) {
-        runCatching { store.api.trash() }.onSuccess { groups = it; error = null }.onFailure { if (groups == null) error = store.failure("read Trash", it) }
+        runCatching { store.api.trash() }.onSuccess { groups = it; error = null }
+            .onFailure { if (groups == null) error = store.failure(l10n.t(Drive.failedReadTrash), it, l10n) }
         store.loadLinks()
     }
-    fun run(what: String, done: String?, call: suspend () -> Unit) {
+    fun run(failureMessage: String, done: String?, call: suspend () -> Unit) {
         scope.launch {
-            runCatching { call() }.onSuccess { store.changed(); done?.let { snackbar.showSnackbar(it) } }.onFailure { actions.failed(what, it) }
+            runCatching { call() }.onSuccess { store.changed(); done?.let { snackbar.showSnackbar(it) } }.onFailure { actions.failed(failureMessage, it) }
         }
     }
-    PageBar.Bind(route, DriveLogic.TRASH, actions = {
+    PageBar.Bind(route, l10n.t(Drive.trash), actions = {
+        val barL10n = LocalOrbitL10n.current
         if (!groups.isNullOrEmpty()) TextButton(onClick = {
-            asking = DriveLogic.emptyTrashMessage(groups!!) to { store.api.emptyTrash() }
-        }, Modifier.testTag("drive-trash-empty")) { Text(DriveLogic.EMPTY, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium) }
+            asking = DriveLogic.emptyTrashMessage(groups!!, barL10n) to { store.api.emptyTrash() }
+        }, Modifier.testTag("drive-trash-empty")) { Text(barL10n.t(Drive.empty), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium) }
     })
     Box(Modifier.fillMaxSize().testTag("drive-trash")) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -71,67 +79,68 @@ internal fun DriveTrashPage(store: DriveStore, route: OrbitRoute) {
             error?.let { item { ErrorBlock(it) { error = null; store.changed() } } }
             if (shown == null && error == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp)) }
             if (shown != null) {
-                item { Crumb(if (shown.isEmpty()) DriveLogic.TRASH_EMPTY else DriveLogic.trashSummary(shown)) }
+                item { Crumb(if (shown.isEmpty()) l10n.t(Drive.trashEmptyPeriod) else DriveLogic.trashSummary(shown, l10n)) }
                 shown.forEach { group ->
                     item(key = "g:${group.id}") {
-                        SectionHeading(DriveLogic.groupHeading(group), Modifier.testTag("drive-trash-group:${group.id}")) {
+                        SectionHeading(DriveLogic.groupHeading(group, l10n = l10n), Modifier.testTag("drive-trash-group:${group.id}")) {
                             TextButton(onClick = {
                                 val version = group.version
-                                if (version != null) run("restore ${version.entry.name}", DriveLogic.RESTORED_AS_CURRENT) { store.api.restoreVersion(version.id, false) }
-                                else run("restore", DriveLogic.restored(DriveLogic.items(group.itemCount), group)) { store.api.restoreGroup(group.id) }
-                            }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text(DriveLogic.RESTORE_ALL) }
+                                if (version != null) run(l10n.t(Drive.failedRestoreName, mapOf("name" to version.entry.name)), l10n.t(Drive.restoredAsCurrent)) { store.api.restoreVersion(version.id, false) }
+                                else run(l10n.t(Drive.failedRestore), DriveLogic.restored(DriveLogic.items(group.itemCount, l10n), group, l10n)) { store.api.restoreGroup(group.id) }
+                            }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Text(l10n.t(Drive.restoreAll)) }
                         }
                     }
                     val version = group.version
                     if (version != null) item(key = "v:${group.id}") {
-                        TrashRow(store, version.entry, AnnotatedString(DriveLogic.versionLine(group, store.writerName(version.writer))),
+                        TrashRow(store, version.entry, AnnotatedString(DriveLogic.versionLine(group, store.writerName(version.writer, l10n), l10n = l10n)),
                             DriveLogic.formatSize(version.sizeBytes), restore = {
-                                run("restore ${version.entry.name}", DriveLogic.RESTORED_AS_CURRENT) { store.api.restoreVersion(version.id, false) }
+                                run(l10n.t(Drive.failedRestoreName, mapOf("name" to version.entry.name)), l10n.t(Drive.restoredAsCurrent)) { store.api.restoreVersion(version.id, false) }
                             }, restoreCopy = {
-                                run("restore ${version.entry.name}", DriveLogic.RESTORED_AS_COPY) { store.api.restoreVersion(version.id, true) }
-                            }, deleteForGood = { asking = store.deleteQuestion(group) to { store.api.deleteGroup(group.id) } })
+                                run(l10n.t(Drive.failedRestoreName, mapOf("name" to version.entry.name)), l10n.t(Drive.restoredAsCopy)) { store.api.restoreVersion(version.id, true) }
+                            }, deleteForGood = { asking = store.deleteQuestion(group, l10n) to { store.api.deleteGroup(group.id) } })
                     } else items(group.items, key = { "i:${group.id}:${it.id}" }) { entry ->
-                        TrashRow(store, entry, AnnotatedString(DriveLogic.trashLine(entry, group, store.writerName(group.actor))),
+                        TrashRow(store, entry, AnnotatedString(DriveLogic.trashLine(entry, group, store.writerName(group.actor, l10n), l10n)),
                             if (entry.isFile) DriveLogic.formatSize(entry.sizeBytes) else null, restore = {
-                                run("restore ${entry.name}", DriveLogic.restored(entry.name, group)) { store.api.restoreItem(group.id, entry.id) }
-                            }, restoreCopy = null, deleteForGood = { asking = store.deleteQuestion(group) to { store.api.deleteGroup(group.id) } })
+                                run(l10n.t(Drive.failedRestoreName, mapOf("name" to entry.name)), DriveLogic.restored(entry.name, group, l10n)) { store.api.restoreItem(group.id, entry.id) }
+                            }, restoreCopy = null, deleteForGood = { asking = store.deleteQuestion(group, l10n) to { store.api.deleteGroup(group.id) } })
                     }
                 }
                 if (shown.isNotEmpty()) item {
-                    Text(DriveLogic.TRASH_FOOT, Modifier.padding(20.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(l10n.t(Drive.trashFoot), Modifier.padding(20.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         DriveSnackbar(snackbar, Modifier.align(Alignment.BottomCenter).padding(12.dp))
     }
     asking?.let { (message, call) ->
-        AlertDialog(onDismissRequest = { asking = null }, containerColor = dialogColor(), title = { Text(DriveLogic.DELETE_FOR_GOOD + "?") },
+        AlertDialog(onDismissRequest = { asking = null }, containerColor = dialogColor(), title = { Text(l10n.t(Drive.deleteForGoodTitle)) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { asking = null; run("delete for good", null, call) }, Modifier.testTag("drive-confirm-delete")) {
-                Text(DriveLogic.DELETE_FOR_GOOD, color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { asking = null }) { Text(DriveLogic.CANCEL) } })
+            confirmButton = { TextButton(onClick = { asking = null; run(l10n.t(Drive.failedDeleteForGood), null, call) }, Modifier.testTag("drive-confirm-delete")) {
+                Text(l10n.t(Drive.deleteForGood), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { asking = null }) { Text(l10n.t(Common.cancel)) } })
     }
 }
 
 /** The question before Delete for good, saying when it ends a share link (§9). */
-private fun DriveStore.deleteQuestion(group: DriveTrashGroup): String =
-    DriveLogic.deleteForGoodMessage(group) +
-        if (DriveLogic.groupEndsALink(group, links.toList(), ObjectId::same)) " " + DriveLogic.ENDS_A_SHARE_LINK else ""
+private fun DriveStore.deleteQuestion(group: DriveTrashGroup, l10n: OrbitL10n = this.l10n): String =
+    DriveLogic.deleteForGoodMessage(group, l10n) +
+        if (DriveLogic.groupEndsALink(group, links.toList(), ObjectId::same)) " " + l10n.t(Drive.endsAShareLink) else ""
 
 @Composable
 private fun TrashRow(store: DriveStore, entry: DriveEntry, line: AnnotatedString, size: String?, restore: () -> Unit,
                      restoreCopy: (() -> Unit)?, deleteForGood: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var menu by remember { mutableStateOf(false) }
     DriveRow(entry.name, line, Modifier.testTag("drive-trash-row:${entry.name}"), leading = { EntryIcon(DriveLogic.icon(entry)) },
         trailing = size, onLongClick = { menu = true }, onClick = { menu = true }, end = {
             Box {
                 IconButton(onClick = { menu = true }, Modifier.size(36.dp)) {
-                    Icon(painterResource(R.drawable.ic_more), "Actions for ${entry.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(painterResource(R.drawable.ic_more), l10n.t(Drive.actionsForAria, mapOf("name" to entry.name)), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 OrbitDropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(DriveLogic.RESTORE) }, onClick = { menu = false; restore() }, modifier = Modifier.testTag("drive-trash-restore"))
-                    restoreCopy?.let { DropdownMenuItem(text = { Text(DriveLogic.RESTORE_AS_COPY) }, onClick = { menu = false; it() }) }
-                    DropdownMenuItem(text = { Text(DriveLogic.DELETE_FOR_GOOD, color = MaterialTheme.colorScheme.error) },
+                    DropdownMenuItem(text = { Text(l10n.t(Drive.restore)) }, onClick = { menu = false; restore() }, modifier = Modifier.testTag("drive-trash-restore"))
+                    restoreCopy?.let { DropdownMenuItem(text = { Text(l10n.t(Drive.restoreAsCopy)) }, onClick = { menu = false; it() }) }
+                    DropdownMenuItem(text = { Text(l10n.t(Drive.deleteForGood), color = MaterialTheme.colorScheme.error) },
                         onClick = { menu = false; deleteForGood() }, modifier = Modifier.testTag("drive-trash-delete"))
                 }
             }
@@ -144,6 +153,7 @@ private fun TrashRow(store: DriveStore, entry: DriveEntry, line: AnnotatedString
  */
 @Composable
 internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (OrbitRoute) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var usage by remember { mutableStateOf<DriveUsage?>(null) }
     var trashCount by remember { mutableStateOf<Int?>(null) }
     var other by remember { mutableStateOf<StorageUsage?>(null) }
@@ -165,11 +175,11 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
             if (usage?.stale == true) read() else now = Instant.now()
         }
     }
-    PageBar.Bind(route, DriveLogic.STORAGE)
+    PageBar.Bind(route, l10n.t(Settings.pageStorage))
     LazyColumn(Modifier.fillMaxSize().testTag("drive-storage"), contentPadding = PaddingValues(bottom = 24.dp)) {
         val shown = usage
         if (shown == null) item {
-            if (failed) ErrorBlock(DriveLogic.STORAGE_UNREADABLE, DriveLogic.RETRY) { failed = false; store.changed() }
+            if (failed) ErrorBlock(l10n.t(Settings.storageReadFailed), l10n.t(Common.retry)) { failed = false; store.changed() }
             else LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp))
         }
         if (shown != null) item {
@@ -177,9 +187,9 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
                 .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(16.dp)) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(DriveLogic.storageSize(shown.totalBytes), fontSize = 30.sp, modifier = Modifier.testTag("drive-storage-total"))
-                    Text(DriveLogic.IN_THIS_ACCOUNT, Modifier.padding(bottom = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(l10n.t(Settings.storageInThisAccount), Modifier.padding(bottom = 5.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                DriveLogic.storageFreshness(shown, now, refreshFailed = failed)?.let { note ->
+                DriveLogic.storageFreshness(shown, now, refreshFailed = failed, l10n = l10n)?.let { note ->
                     Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (shown.stale == true) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(note, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("drive-storage-freshness"))
@@ -195,32 +205,32 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
                     if (rest > 0.001) Spacer(Modifier.weight(rest.toFloat()))
                 }
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    DriveLogic.storageLegend(shown).zip(colours).forEach { (label, colour) ->
+                    DriveLogic.storageLegend(shown, l10n).zip(colours).forEach { (label, colour) ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Box(Modifier.size(8.dp).background(colour, CircleShape))
                             Text(label, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-                DriveLogic.storeWarning(shown)?.let { Text(it, Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                DriveLogic.storeWarning(shown, l10n)?.let { Text(it, Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             }
         }
-        shown?.let(DriveLogic::driveQuota)?.let { quota -> item { DriveQuotaCard(quota) } }
+        shown?.let { DriveLogic.driveQuota(it, l10n) }?.let { quota -> item { DriveQuotaCard(quota) } }
         // Trash, a step in from Storage as on the web and the iPhone (docs/mocks/drive-mac-android-files-native ⑱): emptying it makes room.
         if (shown != null) item {
-            DriveRow(DriveLogic.TRASH, null, Modifier.testTag("drive-trash-row"), leading = { SmallIcon(R.drawable.ic_trash) },
-                trailing = trashCount?.let(DriveLogic::items), onClick = { open(OrbitRoute(Destination.DRIVE_TRASH)) },
+            DriveRow(l10n.t(Drive.trash), null, Modifier.testTag("drive-trash-row"), leading = { SmallIcon(R.drawable.ic_trash) },
+                trailing = trashCount?.let { DriveLogic.items(it, l10n) }, onClick = { open(OrbitRoute(Destination.DRIVE_TRASH)) },
                 end = { Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.padding(end = 12.dp).size(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant) })
         }
         val rest = other
         if (rest != null) {
-            item { SectionHeading(DriveLogic.OTHER_STORAGE) }
-            item { StorageRow(DriveLogic.EVERYTHING_ELSE, DriveLogic.storedValue(rest), DriveLogic.everythingElseNote(shown)) }
+            item { SectionHeading(l10n.t(Settings.storageOtherStorage)) }
+            item { StorageRow(l10n.t(Settings.storageEverythingElse), DriveLogic.storedValue(rest, l10n), DriveLogic.everythingElseNote(shown, l10n)) }
             val weeks = rest.weeks.filter { it.bytes > 0 }
             if (weeks.isNotEmpty()) {
-                item { SectionHeading(DriveLogic.ADDED_EACH_WEEK) }
-                items(weeks.reversed().take(8), key = { "w:${it.weekStart}" }) { w -> StorageRow(DriveLogic.weekLabel(w.weekStart), DriveLogic.storageSize(w.bytes)) }
+                item { SectionHeading(l10n.t(Settings.storageAddedEachWeek)) }
+                items(weeks.reversed().take(8), key = { "w:${it.weekStart}" }) { w -> StorageRow(DriveLogic.weekLabel(w.weekStart, l10n), DriveLogic.storageSize(w.bytes)) }
             }
         }
     }
@@ -232,6 +242,7 @@ internal fun DriveStoragePage(store: DriveStore, route: OrbitRoute, open: (Orbit
  */
 @Composable
 private fun DriveQuotaCard(quota: DriveLogic.DriveQuotaState) {
+    val l10n = LocalOrbitL10n.current
     val colour = when (quota.level) {
         DriveLogic.DriveQuotaState.Level.UNDER -> Color(0xFF0066BE)
         DriveLogic.DriveQuotaState.Level.NEAR -> Color(0xFFC2710C)
@@ -240,7 +251,7 @@ private fun DriveQuotaCard(quota: DriveLogic.DriveQuotaState) {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp).fillMaxWidth()
         .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp)).padding(16.dp).testTag("drive-quota")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(DriveLogic.DRIVE, Modifier.weight(1f), fontSize = 15.sp)
+            Text(l10n.t(Settings.storageDrive), Modifier.weight(1f), fontSize = 15.sp)
             Text(quota.value, fontSize = DriveMetrics.line,
                 color = if (quota.level == DriveLogic.DriveQuotaState.Level.FULL) colour else MaterialTheme.colorScheme.onSurfaceVariant)
             quota.tag?.let {

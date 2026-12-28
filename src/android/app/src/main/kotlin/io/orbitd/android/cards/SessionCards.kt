@@ -42,17 +42,18 @@ import io.orbitd.android.R
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.*
-import io.orbitd.android.core.landing.LandingCandidateCopy
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Sessions
+import io.orbitd.android.core.landing.LandingCandidateWords
 import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.core.landing.ProjectOpenItemLandings
 import io.orbitd.android.core.realtime.SessionState
 import io.orbitd.android.directory.ProjectMergeCard
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.projects.CoordinatorDoneCard
 import io.orbitd.android.projects.CoordinatorStartCard
 import io.orbitd.android.projects.StartPreview
-import io.orbitd.android.projects.ProjectApi
-import io.orbitd.android.taskprojects.canWrite
 import io.orbitd.android.projects.RunSettings
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.CancellationException
@@ -148,7 +149,7 @@ class SessionCardsModel internal constructor(val handle: SessionHandle, val sess
 fun rememberSessionCards(app: OrbitApplication, handle: SessionHandle, sessionId: String): SessionCardsModel {
     val review = rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
     val filesPage = rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
-    return remember(handle, sessionId) { SessionCardsModel(handle, sessionId, CardActions(app.session, app.realtime, app.processScope), review, app.processScope,
+    return remember(handle, sessionId) { SessionCardsModel(handle, sessionId, CardActions(app.session, app.realtime, app.processScope) { app.l10nStore.l10n }, review, app.processScope,
         EvidenceFilesStore(app.session, handle, app.processScope, filesPage)) }
 }
 
@@ -260,9 +261,6 @@ internal class SessionCardsEnv(
     val asked: String?,
     val focus: String?,
     val mergeCard: String?,
-    val coordinatedTitle: String?,
-    val escalationSeconds: Long?,
-    val coordinatorDoors: ProjectCoordinatorDoors,
     val coordinatedMain: String,
 )
 
@@ -277,13 +275,8 @@ internal fun rememberSessionCardsEnv(
     val focus = CardFocus.resolve(asked, allShown)
     val mergeCard = allShown.firstOrNull { it.family == CardFamily.PROMOTION && it.status != CardPreviews.stale }?.objectId
     val coordinatedProject = session.snapshot?.standing?.get("project") as? JsonObject
-    val coordinatedTitle = coordinatedProject?.text("title")
-    val escalationSeconds = (coordinatedProject?.get("exceptionEscalationSeconds") as? JsonPrimitive)?.longOrNull
-    val coordinatorDoors = remember(cards.handle) {
-        ProjectCoordinatorDoors(ProjectApi(app.session, cards.handle) { app.canWrite(cards.handle) }) { app.realtime.refreshSession() }
-    }
     val coordinatedMain = RunSettings.mainBranchName(coordinatedProject?.obj("integration")?.text("upstreamRef"))
-    return SessionCardsEnv(app, session, results, asked, focus, mergeCard, coordinatedTitle, escalationSeconds, coordinatorDoors, coordinatedMain)
+    return SessionCardsEnv(app, session, results, asked, focus, mergeCard, coordinatedMain)
 }
 
 /** One decision/request card rendered inline at its chronological moment or in the tail rail (matching iOS `DeliveredDecisionCardView`). */
@@ -317,7 +310,7 @@ internal fun SessionCardItem(
     }
     Box(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { CardFocus.report(session.id, card.key, it.positionInRoot().y) }
         .then(if (CoordinatorQueue.isSent(card)) Modifier else Modifier.conversationCard())) {
-        val preview = CardPreviews.preview(card)
+        val preview = CardPreviews.preview(card, LocalOrbitL10n.current)
         val fresh = cards.fresh(session, card)
         val result = env.results[card.key]?.takeIf { it.binding == card.binding } ?: CardActionState()
         val submit = { verb: CardVerb, input: CardInput -> cards.submit(card, verb, input) }
@@ -339,10 +332,9 @@ internal fun SessionCardItem(
             card.key.startsWith("receipt:") && card.family == CardFamily.EVIDENCE ->
                 CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { EvidenceReceiptCard(card) }
             CoordinatorQueue.isSent(card) -> SentToCoordinatorLine(card)
-            // A08-17: an exception that became the owner's, or a pause, is its own card (iOS `OwnerItemCardView`).
+            // A08-17: a landing whose runner went silent, work that landed unconfirmed, or a pause, is its own card (iOS `OwnerItemCardView`).
             card.family == CardFamily.EXCEPTION -> ExceptionCard(card, fresh, result, env.mergeCard, open, discuss,
-                review = { promotion -> CardFocus.request(session.id, "promotion:$promotion") }, main = env.coordinatedMain,
-                projectName = env.coordinatedTitle, escalationSeconds = env.escalationSeconds, coordinator = env.coordinatorDoors, submit = submit)
+                review = { promotion -> CardFocus.request(session.id, "promotion:$promotion") }, main = env.coordinatedMain, submit = submit)
             else -> CompositionLocalProvider(LocalEvidenceFiles provides cards.evidenceFiles) { BusinessCard(card, fresh, result, open, discuss, submit) }
         }
     }
@@ -463,16 +455,17 @@ internal fun LandingApprovalRevealCard(
             Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(14.dp).clearAndSetSemantics {}, tint = tone)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val landingCopy = LandingCandidateWords(LocalOrbitL10n.current)
             Text(
-                LandingCandidateCopy.readyToMerge(candidate.targetBranch, candidate.taskCount),
+                landingCopy.readyToMerge(candidate.targetBranch, candidate.taskCount),
                 Modifier.testTag("$tag:title"),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             val subtitle = listOfNotNull(
-                LandingCandidateCopy.awaitingYourApproval,
-                candidate.shortTreeSha?.let { LandingCandidateCopy.verifiedTree(it) },
+                landingCopy.awaitingYourApproval,
+                candidate.shortTreeSha?.let { landingCopy.verifiedTree(it) },
             ).joinToString(" · ")
             Text(
                 subtitle,
@@ -484,7 +477,7 @@ internal fun LandingApprovalRevealCard(
             )
         }
         Text(
-            "Review ›",
+            LocalOrbitL10n.current.t(Sessions.approvalReview),
             Modifier.testTag("$tag:review"),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             color = tone,
@@ -499,7 +492,7 @@ internal fun LandingApprovalRevealCard(
 @Composable
 private fun SentToCoordinatorLine(card: InteractionCard) {
     Box(Modifier.fillMaxWidth().testTag(card.key), contentAlignment = Alignment.Center) {
-        Text(CoordinatorQueue.sentLine(card.source.text("deliveredAt")?.let { OwnerReview.receiptTime(it) }),
+        Text(CoordinatorQueue.sentLine(card.source.text("deliveredAt")?.let { OwnerReview.receiptTime(it) }, LocalOrbitL10n.current),
             Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
             style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -539,6 +532,7 @@ internal fun CardPreviewView(card: InteractionCard, preview: CardPreview, reason
 @Composable
 internal fun CardPreviewView(key: String, preview: CardPreview, reason: String? = null, mark: String? = null,
     icon: Int? = null, emphasized: Boolean = false, onOpen: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val tone = preview.tone.color()
     val borderWidth = if (emphasized) 1.5.dp else 1.dp
     val borderColor = if (emphasized) tone else tone.copy(alpha = 0.28f)
@@ -568,7 +562,7 @@ internal fun CardPreviewView(key: String, preview: CardPreview, reason: String? 
         HorizontalDivider(color = tone.copy(alpha = 0.28f))
         val press = if (reason != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(preview.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = press)
+            Text(preview.label(l10n), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = press)
             Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(14.dp), tint = press)
         }
     } }
@@ -586,6 +580,7 @@ internal fun CardPreviewView(key: String, preview: CardPreview, reason: String? 
 @Composable
 fun CardReviewSheet(cards: SessionCardsModel, states: SaveableStateHolder, open: (String) -> Unit, discuss: ((String) -> Unit)?) {
     val key = cards.review ?: return
+    val l10n = LocalOrbitL10n.current
     val (app, session) = cardSession() ?: return
     val results by cards.actions.state.collectAsState()
     val card = cards.shown(session).firstOrNull { it.key == key }
@@ -594,8 +589,8 @@ fun CardReviewSheet(cards: SessionCardsModel, states: SaveableStateHolder, open:
     val press = cards.pressed?.takeIf { it.card.key == key }
     val pressResult = press?.let { it.state ?: results[it.card.key]?.takeIf { r -> r.binding == it.card.binding } } ?: CardActionState()
     val phase = press?.let { CardPreviews.phase(it.card, pressResult, it.verb) } ?: CardPreviews.Phase.CARD
-    val record = if (phase == CardPreviews.Phase.RECORDED) press?.let { CardPreviews.record(it.card, it.verb, pressResult, it.at) } else null
-    val preview = card?.let { CardPreviews.preview(it) }
+    val record = if (phase == CardPreviews.Phase.RECORDED) press?.let { CardPreviews.record(it.card, it.verb, pressResult, it.at, l10n = l10n) } else null
+    val preview = card?.let { CardPreviews.preview(it, l10n) }
     // Read again as it opens: what it shows is the server's now, not the preview's.
     LaunchedEffect(key) { app.realtime.refreshSession() }
     LaunchedEffect(phase) { if (phase == CardPreviews.Phase.CLOSED) cards.close() }
@@ -609,9 +604,9 @@ fun CardReviewSheet(cards: SessionCardsModel, states: SaveableStateHolder, open:
     LaunchedEffect(key, answeredHere) { if (answeredHere) { delay(2_000); cards.close() } }
     val title = when {
         record != null -> record.title
-        card == null -> CardPreviews.requestClosed
-        phase == CardPreviews.Phase.SENDING -> CardPreviews.sendingTitle
-        else -> preview?.title ?: card.title
+        card == null -> l10n.t(Sessions.approvalRequestClosed)
+        phase == CardPreviews.Phase.SENDING -> l10n.t(Sessions.approvalSendingTitle)
+        else -> preview?.title ?: card.titleIn(l10n)
     }
     // The start review is a full-screen sheet as wide as the window (docs/design/start-card-system.md, section 8), drawing its own
     // heading — FROM ORBIT and Close — while it asks; its record and the other cards keep this sheet's.
@@ -625,7 +620,7 @@ fun CardReviewSheet(cards: SessionCardsModel, states: SaveableStateHolder, open:
                 Text(title, Modifier.weight(1f).testTag("card-review:title"), style = MaterialTheme.typography.titleMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = { cards.close() }, Modifier.testTag("card-review:close")) {
-                    Icon(painterResource(R.drawable.ic_close), CardPreviews.close)
+                    Icon(painterResource(R.drawable.ic_close), l10n.t(Common.close))
                 }
             }
             // A refusal since it opened reads at the top, where the eye is after a press (iOS's banner).
@@ -645,10 +640,10 @@ fun CardReviewSheet(cards: SessionCardsModel, states: SaveableStateHolder, open:
                     HorizontalDivider()
                     RecordFooter(record)
                 }
-                card == null -> Centered { Text(CardPreviews.noLongerWaiting, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge) }
+                card == null -> Centered { Text(l10n.t(Sessions.approvalRequestNotWaiting), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge) }
                 phase == CardPreviews.Phase.SENDING -> Centered {
                     CircularProgressIndicator()
-                    Text(CardPreviews.sending, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(l10n.t(Sessions.approvalSending), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> states.SaveableStateProvider("review:${card.key}") {
                     val fresh = cards.fresh(session, card)
@@ -689,7 +684,7 @@ private fun PromotionCardReview(cards: SessionCardsModel, session: SessionState,
         acting = result.busy, error = result.message?.takeIf { !result.busy && !result.settled }, tag = card.key,
         enabled = fresh && !result.uncertain && !result.settled,
         confirm = { press(CardVerb.CONFIRM_MERGE) }, decline = { press(CardVerb.DECLINE_MERGE) }, cancel = { press(CardVerb.CANCEL_MERGE) },
-        blockedBy = view?.let { ProjectMergeCard.blockedByLine(it, standing["integration"] as? JsonObject) })
+        blockedBy = view?.let { ProjectMergeCard.blockedByLine(it, standing["integration"] as? JsonObject, LocalOrbitL10n.current) })
 }
 
 /** The receipt a merge's line in this conversation opens (A11-9), hosted beside the review so the rail's rows cannot dismiss it. */
@@ -731,10 +726,11 @@ private fun RecordFooter(record: CardRecord) {
  * the change rows, the numbered words, a note and the seal. */
 @Composable
 internal fun ReceiptFold(receipt: AcceptanceReceipt, tag: String = "card-review", indent: Dp = 22.dp) {
+    val l10n = LocalOrbitL10n.current
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val colors = LocalOrbitColors.current
     var open by rememberSaveable { mutableStateOf(false) }
-    Text(if (open) CardPreviews.receiptCloseLabel else receipt.openLabel,
+    Text(if (open) l10n.t(Sessions.approvalReceiptHide) else receipt.openLabel(l10n),
         Modifier.padding(start = indent, top = 6.dp).clickable { open = !open }.testTag("$tag:receipt-toggle"),
         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
     if (!open) return
@@ -761,10 +757,10 @@ internal fun ReceiptFold(receipt: AcceptanceReceipt, tag: String = "card-review"
                 Text(buildAnnotatedString {
                     item.ordinal?.let { append("$it. ") }
                     if (item.text != null) append(item.text)
-                    else withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = secondary)) { append(CardPreviews.receiptWordsGone) }
+                    else withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = secondary)) { append(l10n.t(Sessions.approvalReceiptWordsGone)) }
                 }, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall)
                 item.tags.forEach { pill ->
-                    val pillTone = if (pill == CardPreviews.receiptTagNew) colors.success else colors.needsYou
+                    val pillTone = if (pill == CardPreviews.receiptTagNew || pill == l10n.t(Sessions.approvalReceiptTagNew)) colors.success else colors.needsYou
                     Text(pill, Modifier.background(pillTone.copy(alpha = 0.14f), RoundedCornerShape(50))
                         .padding(horizontal = 5.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontFamily = FontFamily.Monospace),

@@ -23,6 +23,9 @@ import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.R
 import io.orbitd.android.core.drive.DriveEntry
 import io.orbitd.android.core.drive.DriveLogic
+import io.orbitd.android.core.i18n.generated.Common
+import io.orbitd.android.core.i18n.generated.Drive
+import io.orbitd.android.i18n.LocalOrbitL10n
 import io.orbitd.android.navigation.ObjectId
 
 /**
@@ -37,8 +40,10 @@ internal fun MoveDialog(store: DriveStore, entry: DriveEntry, actions: DriveActi
 /** The same for a selection (⋮ → Select): the folders being moved are left out, and the button moves them all. */
 @Composable
 internal fun MoveDialog(store: DriveStore, entries: List<DriveEntry>, actions: DriveActions, onDismiss: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
+    val driveTitle = l10n.t(Drive.title)
     // The trail from the root down, as (id, name); the root's id is learnt from its listing.
-    var trail by remember { mutableStateOf(listOf<Pair<String?, String>>(null to DriveLogic.TITLE)) }
+    var trail by remember { mutableStateOf(listOf<Pair<String?, String>>(null to driveTitle)) }
     var folders by remember { mutableStateOf<List<DriveEntry>?>(null) }
     var rootId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -52,7 +57,7 @@ internal fun MoveDialog(store: DriveStore, entries: List<DriveEntry>, actions: D
             if (here.first == null) rootId = listing.folder.id
             folders = DriveLogic.sorted(listing.entries.filter { folder -> folder.isFolder && entries.none { ObjectId.same(folder.id, it.id) } })
             error = null
-        }.onFailure { error = store.failure("read the folder", it) }
+        }.onFailure { error = store.failure(l10n.t(Drive.readFolderFailed), it, l10n) }
     }
     fun up() { if (trail.size > 1) { trail = trail.dropLast(1); picked = null } else onDismiss() }
     val targetId = picked?.id ?: here.first ?: rootId
@@ -64,8 +69,8 @@ internal fun MoveDialog(store: DriveStore, entries: List<DriveEntry>, actions: D
         Surface(Modifier.fillMaxSize().testTag("drive-move"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), DriveLogic.CANCEL) }
-                    Text(DriveLogic.moveTitle(entries.map { it.name }), Modifier.weight(1f).padding(start = 6.dp), fontSize = 19.sp, maxLines = 1,
+                    IconButton(onClick = onDismiss) { Icon(painterResource(R.drawable.ic_close), l10n.t(Common.cancel)) }
+                    Text(DriveLogic.moveTitle(entries.map { it.name }, l10n), Modifier.weight(1f).padding(start = 6.dp), fontSize = 19.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
                 Crumb(buildAnnotatedString {
@@ -85,7 +90,7 @@ internal fun MoveDialog(store: DriveStore, entries: List<DriveEntry>, actions: D
                     if (folders == null && error == null) item { LinearProgressIndicator(Modifier.fillMaxWidth().padding(20.dp)) }
                     items(folders.orEmpty(), key = { it.id }) { folder ->
                         val chosen = picked?.id == folder.id
-                        DriveRow(folder.name, if (chosen) AnnotatedString(DriveLogic.NEW_FOLDER) else null,
+                        DriveRow(folder.name, if (chosen) AnnotatedString(l10n.t(Drive.newFolder)) else null,
                             Modifier.testTag("drive-move-folder:${folder.name}"), leading = { EntryIcon(DriveLogic.Icon.FOLDER) }, selected = chosen,
                             onClick = { trail = trail + (folder.id to folder.name); picked = null },
                             end = {
@@ -95,18 +100,18 @@ internal fun MoveDialog(store: DriveStore, entries: List<DriveEntry>, actions: D
                             })
                     }
                     item {
-                        DriveRow(DriveLogic.NEW_FOLDER, null, Modifier.testTag("drive-move-new-folder"),
+                        DriveRow(l10n.t(Drive.newFolder), null, Modifier.testTag("drive-move-new-folder"),
                             leading = { Icon(painterResource(R.drawable.ic_folder_plus), null, Modifier.size(DriveMetrics.icon).padding(3.dp),
                                 tint = MaterialTheme.colorScheme.primary) }, onClick = { naming = true })
                     }
                 }
                 Button(onClick = { targetId?.let { actions.move(entries, it, targetName, onDismiss) } }, enabled = allowed,
                     modifier = Modifier.fillMaxWidth().padding(16.dp).height(44.dp).testTag("drive-move-confirm")) {
-                    Text(DriveLogic.moveButton(targetName))
+                    Text(DriveLogic.moveButton(targetName, l10n))
                 }
             }
         }
-        if (naming) NameDialog(DriveLogic.NEW_FOLDER, DriveLogic.NEW_FOLDER, "Create", { naming = false }) { name ->
+        if (naming) NameDialog(l10n.t(Drive.newFolder), l10n.t(Drive.newFolder), l10n.t(Drive.create), { naming = false }) { name ->
             naming = false
             actions.newFolder(here.first ?: rootId, name) { made -> picked = made; reads++ }
         }

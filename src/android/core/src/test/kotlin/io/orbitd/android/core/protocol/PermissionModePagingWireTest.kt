@@ -94,8 +94,31 @@ class PermissionModePagingWireTest {
         assertEquals(listOf(", on the web", ", on iPhone", ", on Android", ", on the web", ", on iPhone", ", on Android").map { " by you$it" },
             lines.subList(0, 6).map { it.after })
         assertTrue(lines.drop(6).all { it.text == "Mode set back to Auto by the runner — Claude had started in Default" })
-        // Placed among rows by their moment: every line goes somewhere, once.
-        val placed = PermissionModeDisplay.place(listOf(held.changes.first().at), lines)
+        // Placed among rows by server-projected `permission_mode_change` markers (`afterSeq`), without timestamp joins.
+        val markers = held.changes.map { ch ->
+            io.orbitd.android.core.realtime.TimelineMarker(
+                id = "permission_mode_change:${ch.seq}",
+                kind = io.orbitd.android.core.realtime.TimelineMarkerKind.PERMISSION_MODE_CHANGE,
+                afterSeq = io.orbitd.android.core.realtime.TimelineMarkerPlacement.Seq(1L),
+                at = ch.at,
+                refId = ch.seq.toString(),
+                summary = io.orbitd.android.core.realtime.TimelineMarkerSummary(
+                    meta = kotlinx.serialization.json.buildJsonObject {
+                        ch.seq?.let { put("seq", kotlinx.serialization.json.JsonPrimitive(it)) }
+                        ch.fromMode?.let { put("fromMode", kotlinx.serialization.json.JsonPrimitive(it)) }
+                        put("toMode", kotlinx.serialization.json.JsonPrimitive(ch.toMode))
+                        put("cause", kotlinx.serialization.json.JsonPrimitive(ch.cause))
+                        ch.client?.let { put("client", kotlinx.serialization.json.JsonPrimitive(it)) }
+                        ch.requestedMode?.let { put("requestedMode", kotlinx.serialization.json.JsonPrimitive(it)) }
+                        ch.reason?.let { put("reason", kotlinx.serialization.json.JsonPrimitive(it)) }
+                    },
+                ),
+            )
+        }
+        val mergedFromMarkers = io.orbitd.android.core.realtime.TimelineMarkerIndex(markers)
+            .permissionModeChanges(PermissionModes.changes(detail))
+        assertEquals(111, mergedFromMarkers.size)
+        val placed = PermissionModeDisplay.place(listOf(1L), markers, lines, hasOlder = false)
         assertEquals(lines.size, placed.values.sumOf { it.size })
     }
 }

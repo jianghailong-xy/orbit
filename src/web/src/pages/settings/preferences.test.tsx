@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { meQuery, type Me, type UserPreferences } from '../../lib/queries';
+import { LocaleProvider } from '../../lib/locale';
 
 /**
  * Every switch on the Personal pages saves as the one Settings page did: a PATCH of /users/me/preferences
@@ -168,5 +169,38 @@ describe('Settings → Appearance', () => {
     await press(dark!);
     expect(setMode).toHaveBeenCalledWith('dark');
     expect(patches()).toEqual([]);
+  });
+
+  it('renders Language directly under Theme with System, English, and 简体中文 and patches uiLanguage independently of Session Translation', async () => {
+    localStorage.setItem('orbit_token', 'tok');
+    await mount(
+      <LocaleProvider>
+        <AppearanceSettingsPage />
+      </LocaleProvider>,
+      { translationEnabled: true, translationLanguage: 'ja', uiLanguage: 'en' },
+    );
+    const anchors = [...container!.querySelectorAll<HTMLElement>('[data-setting-anchor]')].map((el) =>
+      el.getAttribute('data-setting-anchor'),
+    );
+    expect(anchors).toEqual(['theme', 'uiLanguage']);
+    const langGroup = container!.querySelector<HTMLElement>('[aria-label="Language"]');
+    expect(langGroup).toBeTruthy();
+    expect(langGroup!.textContent).toContain('System');
+    expect(langGroup!.textContent).toContain('English');
+    expect(langGroup!.textContent).toContain('简体中文');
+
+    const zh = [...langGroup!.querySelectorAll<HTMLElement>('*')].find(
+      (el) => el.textContent === '简体中文' && el.children.length === 0,
+    );
+    expect(zh).toBeTruthy();
+    await press(zh!);
+    expect(patches()).toEqual([{ uiLanguage: 'zh-Hans' }]);
+    expect(client!.getQueryData<Me>(meQuery().queryKey)?.preferences).toEqual({
+      translationEnabled: true,
+      translationLanguage: 'ja',
+      uiLanguage: 'zh-Hans',
+    });
+    localStorage.removeItem('orbit_token');
+    localStorage.removeItem('orbit-ui-language');
   });
 });

@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -22,8 +24,8 @@ import (
 // it on by default; --no-auto-install-engines turns it off.
 
 // An install is a network fetch plus a package manager; generous, but bounded so a wedged
-// installer can't hold a session's first turn open indefinitely.
-const engineInstallTimeout = 10 * time.Minute
+// installer can't hold a session's first turn open indefinitely. A var only so tests can shorten it.
+var engineInstallTimeout = 10 * time.Minute
 
 // How long "can this engine run at all?" gets, and how long its second, patient ask gets. See
 // engineRunnable for why the answer is asked twice.
@@ -282,17 +284,22 @@ func installEngineNow(spec engineSpec) InstallResultRequest {
 	// See configureEngineCommandTree: an installer that forks outlives the `sh` the context
 	// kills, and its open pipe would hold this timeout — and the lock above — open forever.
 	configureEngineCommandTree(cmd)
-	out, err := cmd.CombinedOutput()
+	out, err := runEngineInstaller(ctx, cmd, "engine-install (requested):", spec.name)
 	if err != nil {
-		logln("engine-install (requested):", spec.name, "failed:", firstLine(err.Error()), lastLine(string(out)))
-		return InstallResultRequest{
-			Status:  installFailed,
-			Command: spec.installCmd,
-			// The machine's own last words plus the alternative to run by hand — a failed
-			// install is only actionable from a browser if both make it back.
-			Message: firstLine(err.Error()) + ": " + lastLine(string(out)) +
-				"\nTry instead: " + spec.installAlt,
+		path, runs, reason := afterInstallerError(ctx, spec, err, out, "engine-install (requested):")
+		if !runs {
+			return InstallResultRequest{
+				Status:  installFailed,
+				Command: spec.installCmd,
+				// What is true of the machine, the installer's own last words, and the alternative to
+				// run by hand — a failed install is only actionable from a browser if all make it back.
+				Message: reason + "\nTry instead: " + spec.installAlt,
+			}
 		}
+		if dir := filepath.Dir(path); !pathContains(os.Getenv("PATH"), dir) {
+			_ = os.Setenv("PATH", dir+pathListSeparator+os.Getenv("PATH"))
+		}
+		return InstallResultRequest{Status: installDone, Command: spec.installCmd}
 	}
 	path, ok := lookEngine(spec.bin)
 	if !ok {
@@ -405,22 +412,31 @@ func ensureEngine(ctx context.Context, bin string, notify func(string)) string {
 	// This one is on a session's first turn: a forked installer that outlives its `sh` would
 	// hold the turn open past the timeout meant to bound it. See configureEngineCommandTree.
 	configureEngineCommandTree(cmd)
-	out, err := cmd.CombinedOutput()
+	out, err := runEngineInstaller(cmdCtx, cmd, "engine-install:", spec.name)
+	var path string
 	if err != nil {
-		logln("engine-install:", spec.name, "failed:", firstLine(err.Error()), lastLine(string(out)))
-		return spec.name + " isn't installed on this runner and installing it failed (" +
-			firstLine(err.Error()) + ") — run `orbit doctor` on that machine. Tried:  " + spec.installCmd
-	}
-	path, ok := lookEngine(bin)
-	if !ok {
-		logln("engine-install:", spec.name, "installer exited 0 but the binary is still not on PATH")
-		return spec.name + " was installed on this runner but its binary still isn't on the service PATH — run `orbit doctor` on that machine."
-	}
-	if !engineRunnableAt(path) {
-		// The installer ran and left nothing this machine can exec — the one outcome an installer
-		// exit code cannot tell you about, and the reason this question is asked here at all.
-		logln("engine-install:", spec.name, "installer exited 0 but the binary does not run at", path)
-		return spec.name + " was installed on this runner (" + path + ") but does not run — run `orbit doctor` on that machine."
+		// An installer can finish its work and still not exit — Claude Code's printed its completion
+		// line and was killed at the limit on a Mac mini (2026-12-07) — so its error is not the
+		// verdict: the engine itself is asked, and a session whose engine runs goes on.
+		var runs bool
+		var reason string
+		path, runs, reason = afterInstallerError(cmdCtx, spec, err, out, "engine-install:")
+		if !runs {
+			return reason + " — run `orbit doctor` on that machine. Tried:  " + spec.installCmd
+		}
+	} else {
+		var ok bool
+		path, ok = lookEngine(bin)
+		if !ok {
+			logln("engine-install:", spec.name, "installer exited 0 but the binary is still not on PATH")
+			return spec.name + " was installed on this runner but its binary still isn't on the service PATH — run `orbit doctor` on that machine."
+		}
+		if !engineRunnableAt(path) {
+			// The installer ran and left nothing this machine can exec — the one outcome an installer
+			// exit code cannot tell you about, and the reason this question is asked here at all.
+			logln("engine-install:", spec.name, "installer exited 0 but the binary does not run at", path)
+			return spec.name + " was installed on this runner (" + path + ") but does not run — run `orbit doctor` on that machine."
+		}
 	}
 	logln("engine-install:", spec.name, "installed at", path)
 	// The runner's own PATH was fixed when the service started, and sessions exec the
@@ -722,6 +738,94 @@ func engineUnrunnableMessage(bin string) string {
 	path, _ := lookEngine(bin)
 	return name + " is installed on this runner (" + path + ") but does not run — every session that " +
 		"needs it fails the moment it starts. Reinstall it on that machine:  " + install
+}
+
+// installerProcess is one process of a timed-out installer's tree, as ps named it.
+type installerProcess struct {
+	pid     int
+	command string
+}
+
+// runEngineInstaller runs an installer configured by configureEngineCommandTree and returns its
+// combined output. When ctx's deadline ends it, the installer's process tree is listed just before
+// the teardown, and whatever of it is still alive just after: why an installer did not exit is
+// otherwise lost with it.
+func runEngineInstaller(ctx context.Context, cmd *exec.Cmd, logPrefix, name string) ([]byte, error) {
+	var tree []installerProcess
+	if teardown := cmd.Cancel; teardown != nil {
+		// Wait returns only after Cancel has, so tree is settled by the time it is read below.
+		cmd.Cancel = func() error {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) && cmd.Process != nil {
+				tree = installerProcessTree(cmd.Process.Pid)
+			}
+			return teardown()
+		}
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		var running, left []string
+		for _, p := range tree {
+			running = append(running, fmt.Sprintf("%d %s", p.pid, p.command))
+			if installerProcessAlive(p.pid) {
+				left = append(left, fmt.Sprintf("%d %s", p.pid, p.command))
+			}
+		}
+		logln(logPrefix, name, "installer timed out after", installTimeoutText(),
+			"— running at the limit:", listOrNone(running), "— still running after the teardown:", listOrNone(left))
+	}
+	return out, err
+}
+
+func listOrNone(items []string) string {
+	if len(items) == 0 {
+		return "none"
+	}
+	return "[" + strings.Join(items, "; ") + "]"
+}
+
+// afterInstallerError asks the engine itself once its installer has ended in an error, because the
+// error alone does not say whether the install happened. runs is true when the engine answers, with
+// path the binary that did; otherwise reason is what is true of this machine, with the installer's
+// last line: a timeout, a failure, or an engine that is there and did not answer — never "isn't
+// installed" for a binary that is present.
+func afterInstallerError(ctx context.Context, spec engineSpec, err error, out []byte, logPrefix string) (path string, runs bool, reason string) {
+	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
+	path, present := lookEngine(spec.bin)
+	runs = present && engineRunnableAt(path)
+	what := "failed (" + firstLine(err.Error()) + ")"
+	if timedOut {
+		what = "timed out after " + installTimeoutText()
+	}
+	last := lastLine(string(out))
+	switch {
+	case runs:
+		logln(logPrefix, spec.name, "install failed or timed out, but the engine runs at", path, "— installer", what, "— last line:", last)
+		return path, true, ""
+	case present:
+		logln(logPrefix, spec.name, "installer", what, "— the engine at", path, "did not answer — last line:", last)
+		reason = spec.name + " is installed on this runner (" + path + ") but did not answer; its installer " + what
+	case timedOut:
+		logln(logPrefix, spec.name, "installer", what, "— no engine found — last line:", last)
+		reason = spec.name + " isn't installed on this runner. Installing " + spec.name + " " + what
+	default:
+		logln(logPrefix, spec.name, "installer", what, "— no engine found — last line:", last)
+		reason = spec.name + " isn't installed on this runner and installing it " + what
+	}
+	if last != "" {
+		reason += ". The installer's last line: " + last
+	}
+	return path, false, reason
+}
+
+// installTimeoutText is engineInstallTimeout the way a person reads it: "10 minutes".
+func installTimeoutText() string {
+	if engineInstallTimeout%time.Minute == 0 {
+		if m := int(engineInstallTimeout / time.Minute); m != 1 {
+			return fmt.Sprintf("%d minutes", m)
+		}
+		return "1 minute"
+	}
+	return engineInstallTimeout.String()
 }
 
 func lastLine(s string) string {

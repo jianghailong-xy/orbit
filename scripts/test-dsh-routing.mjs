@@ -63,7 +63,7 @@ const apiCases = {
     'dsh admission: unverified permission policies reject explicit and account-default modes before creation',
     'dsh admission: terminal Harness resume refuses an unverified permission policy without rewriting its id',
     'dsh compatibility: other built-in engine creation and runtime routes remain unchanged',
-    'dsh admission: Harness history cannot move to a different workspace',
+    'dsh admission: Harness history can move to a different workspace by handoff',
   ],
   'tasks/dsh-task-routing': [
     'P1a new task route keeps existing DeepSeek provider on Claude',

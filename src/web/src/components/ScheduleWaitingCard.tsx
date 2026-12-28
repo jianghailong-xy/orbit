@@ -16,10 +16,12 @@ import {
   type ScheduleWaitingKind,
 } from '@orbit/shared';
 import { api, type ApprovalInfo, type PermissionRule } from '../api';
-import { WAITING_ON_YOU, type OwnerRequest } from '../lib/ownerRequests';
+import type { OwnerRequest } from '../lib/ownerRequests';
 import { scheduleDetailQuery, scheduleRequestQuery, scheduleRunSessionPath, schedulePath, viewerTimezone } from '../lib/schedules';
 import type { SessionReach } from '../lib/sessionReach';
-import { ago, sameResourceId } from '../lib/watches';
+import { cardAgo } from '../lib/cardAgo';
+import { useLocale } from '../lib/locale';
+import { sameResourceId } from '../lib/watches';
 import { rememberRulesFor } from './ApprovalPanel';
 import { CardActionButton, CardActions } from './CardAction';
 import { scheduleErrorText } from './ScheduleCards';
@@ -63,6 +65,7 @@ interface Drawn {
  * what it points at, not the generic done / decline: only a failure is the owner's to dismiss here.
  */
 export function ScheduleWaitingCard({ request, now = Date.now() }: { request: OwnerRequest; now?: number }): JSX.Element {
+  const { t } = useLocale();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const timezone = viewerTimezone();
@@ -101,14 +104,14 @@ export function ScheduleWaitingCard({ request, now = Date.now() }: { request: Ow
   const post = (path: string) => api(path, { method: 'POST' });
   const schedulePathOf = `/schedules/${encodeURIComponent(scheduleId)}`;
 
-  let drawn: Drawn = { title: request.title, kind: C.waiting.kinds.schedule, body: request.why, doors: [] };
+  let drawn: Drawn = { title: request.title, kind: t(C.waiting.kinds.schedule), body: request.why, doors: [] };
   if (request.kind === 'SCHEDULE_FAILED' && run) {
     const text = scheduleFailedWaiting({
       title,
       consecutiveFailures: schedule?.consecutiveFailures ?? 1,
       run,
       timezone,
-    });
+    }, t);
     const runPath = scheduleRunSessionPath(run);
     drawn = {
       title: text.title,
@@ -135,7 +138,7 @@ export function ScheduleWaitingCard({ request, now = Date.now() }: { request: Ow
       workspaceName: schedule.workspaceName,
       now: nowDate,
       timezone,
-    });
+    }, t);
     const agent = schedule.heldReason === 'AGENT_DISABLED' || schedule.heldReason === 'AGENT_MISSING';
     drawn = {
       title: text.title,
@@ -164,7 +167,7 @@ export function ScheduleWaitingCard({ request, now = Date.now() }: { request: Ow
         workspaceName: schedule?.workspaceName ?? '',
         now: nowDate,
         timezone,
-      });
+      }, t);
       const command = approval.input && typeof approval.input === 'object'
         ? (approval.input as { command?: unknown }).command
         : undefined;
@@ -202,8 +205,8 @@ export function ScheduleWaitingCard({ request, now = Date.now() }: { request: Ow
     const asked = envelopeOf(env.asked);
     const decided = card.data.state !== 'PENDING';
     drawn = {
-      title: scheduleEnvelopeTitle(card.data.title ?? title, env.widens, names[asked.workspaceId], asked.accessLevel),
-      kind: C.waiting.kinds.schedule,
+      title: scheduleEnvelopeTitle(card.data.title ?? title, env.widens, names[asked.workspaceId], asked.accessLevel, t),
+      kind: t(C.waiting.kinds.schedule),
       body: scheduleWidenWaitingText({
         reason: run?.summary ?? '',
         widens: env.widens,
@@ -212,11 +215,11 @@ export function ScheduleWaitingCard({ request, now = Date.now() }: { request: Ow
         ruleNow: schedule?.rule ?? null,
         ruleAsked: (card.data.proposed?.rule as ScheduleRule | undefined) ?? null,
         workspaceNames: names,
-      }),
+      }, t),
       doors: decided ? [] : [
-        { label: C.actions.allow, primary: true, run: () => post(`/schedule-requests/${encodeURIComponent(card.data!.id)}/allow`) },
+        { label: t(C.actions.allow), primary: true, run: () => post(`/schedule-requests/${encodeURIComponent(card.data!.id)}/allow`) },
         {
-          label: scheduleKeepLabel(env.widens, env.now ? envelopeOf(env.now) : null, env.now ? names[env.now.runsIn.workspaceId] : undefined),
+          label: scheduleKeepLabel(env.widens, env.now ? envelopeOf(env.now) : null, env.now ? names[env.now.runsIn.workspaceId] : undefined, t),
           run: () => post(`/schedule-requests/${encodeURIComponent(card.data!.id)}/decline`),
         },
       ],
@@ -228,8 +231,8 @@ export function ScheduleWaitingCard({ request, now = Date.now() }: { request: Ow
     <section className="owner-request-card" id={`owner-request-${request.id}`} data-kind={request.kind}>
       <header className="owner-request-head">
         <span className="owner-request-dot" aria-hidden="true" />
-        <span className="owner-request-waiting">{WAITING_ON_YOU}</span>
-        <span className="owner-request-age">{ago(request.createdAt, now)}</span>
+        <span className="owner-request-waiting">{t('sessions.ownerRequestWaitingOnYou')}</span>
+        <span className="owner-request-age">{cardAgo(request.createdAt, now, t)}</span>
       </header>
       <div className="owner-request-body">
         <div className="owner-request-title-row">

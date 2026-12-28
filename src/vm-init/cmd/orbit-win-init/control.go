@@ -192,9 +192,9 @@ func (rc *relayCall) fromClient(ctx context.Context, buf []byte) {
 		switch p[0] {
 		case wire.KindStdin:
 			if rc.records() || rc.req.Op == "tar-in" {
-				if rc.st.Write(ctx, wire.KindStdin, p[1:]) != nil {
-					return
-				}
+				// It fails when the call has ended, whose exit record is still to go out: only the client's going ends
+				// the call here.
+				_ = rc.st.Write(ctx, wire.KindStdin, p[1:])
 			}
 		case wire.KindControl:
 			var m wire.Control

@@ -149,8 +149,8 @@ final class ToolCallPreviewTests: XCTestCase {
         }
         let source = try XCTUnwrap(card)
         for wire in ["ToolCallPreview.make(toolName: approval.toolName, input: approval.input,",
-                     "title: toolCall.heading", "foldLines: ToolCallPreview.foldLines",
-                     "ToolCallPreview.showRawInput", "ToolCallPreview.hideRawInput"] {
+                     "title: words.toolHeading(toolName: approval.toolName, input: approval.input)", "foldLines: ToolCallPreview.foldLines",
+                     "OrbitL10n.Sessions.approvalToolShowRaw", "OrbitL10n.Sessions.approvalToolHideRaw"] {
             XCTAssertTrue(source.contains(wire), "ApprovalCards.swift no longer has \(wire.debugDescription)")
         }
         XCTAssertFalse(source.contains("title: \"Approve tool call\""))

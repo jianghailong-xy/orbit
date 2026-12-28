@@ -1,9 +1,11 @@
 import { Fragment } from 'react';
 import { breaksBeforeCode, codeWordParts } from '../lib/codeWords';
 import { wikiProsePunctuation, wikiSentenceSegments } from '../lib/wikiArticles';
+import { useLocale } from '../lib/locale';
 
 /** A sentence's or a heading's words (`wikiSentenceSegments`), its code kept whole by the rule in lib/codeWords. */
 export function WikiWords({ text }: { text: string }) {
+  useLocale();
   return (
     <>
       {wikiSentenceSegments(text).map((segment, i, segments) =>

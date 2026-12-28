@@ -150,8 +150,9 @@ final class MacSessionSelectionTests: XCTestCase {
         let scaleX = CGFloat(rep.pixelsWide) / max(host.bounds.width, 1)
         let scaleY = CGFloat(rep.pixelsHigh) / max(host.bounds.height, 1)
         let yFromTop = host.isFlipped ? pointInHost.y : (host.bounds.height - pointInHost.y)
-        let px = max(0, min(rep.pixelsWide - 1, Int((pointInHost.x * scaleX).rounded())))
-        let py = max(0, min(rep.pixelsHigh - 1, Int((yFromTop * scaleY).rounded())))
+        // The pixel the point is in. Rounding to the nearest takes a point just above a row's edge into that row on a 1x display.
+        let px = max(0, min(rep.pixelsWide - 1, Int((pointInHost.x * scaleX).rounded(.down))))
+        let py = max(0, min(rep.pixelsHigh - 1, Int((yFromTop * scaleY).rounded(.down))))
         let color = try XCTUnwrap(rep.colorAt(x: px, y: py)?.usingColorSpace(.sRGB))
         return (
             r: Int((color.redComponent * 255).rounded()),
@@ -251,6 +252,18 @@ final class MacSessionSelectionTests: XCTestCase {
         assertBrandTint(try samplePixel(in: rep, host: host, pointInHost: topFlush), "selected row top edge")
         assertWhite(try samplePixel(in: rep, host: host, pointInHost: aboveTopLeftCorner), "row above selected must hide hairline above rounded corner")
         assertWhite(try samplePixel(in: rep, host: host, pointInHost: aboveCenter), "row above selected must hide bottom hairline")
+
+        // The hairline is only a few levels off white, so it is also told from its own row's background, 3pt further up.
+        func hairlineShows(above row: Int, x: CGFloat) throws -> Bool {
+            let rect = table.rect(ofRow: row)
+            let edge = host.convert(NSPoint(x: rect.minX + x, y: rect.minY - 0.5), from: table)
+            let background = host.convert(NSPoint(x: rect.minX + x, y: rect.minY - 3.5), from: table)
+            return try samplePixel(in: rep, host: host, pointInHost: edge) != samplePixel(in: rep, host: host, pointInHost: background)
+        }
+        for x in [13, rowRect.width / 2] {
+            XCTAssertTrue(try hairlineShows(above: 2, x: x), "row above an unselected row must draw its bottom hairline, at \(x)")
+            XCTAssertFalse(try hairlineShows(above: 3, x: x), "row above selected must hide its bottom hairline, at \(x)")
+        }
     }
 
     func testEquatableSessionListEntryRowMarksSelectedSession() throws {

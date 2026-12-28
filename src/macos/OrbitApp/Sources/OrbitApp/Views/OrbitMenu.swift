@@ -1334,7 +1334,7 @@ struct MacOrbitMenuCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(state.entries) { entry in
                 switch entry {
-                case let .divider(_):
+                case .divider:
                     Rectangle()
                         .fill(OrbitTokens.Menu.separator)
                         .frame(height: 1)

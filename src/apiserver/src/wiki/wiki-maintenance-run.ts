@@ -700,12 +700,14 @@ export async function wikiMaintenanceCatchUpOf(
 // ── Whose failure a run's end was ──────────────────────────────────────────────────────────────
 
 /**
- * Words that say a run's end was the platform's: a runner gone offline, a runtime not initialized, a disk that
- * filled, a server that answered 5xx or did not answer, an overloaded endpoint.
+ * Words that say a run's end was the platform's: a runner gone offline, a runtime not initialized, a checkout the
+ * runner did not finish preparing, a disk that filled, a server that answered 5xx or did not answer, an overloaded
+ * endpoint.
  */
 const INFRA_WORDS: readonly RegExp[] = [
   /\brunner offline\b/iu,
   /\bruntime not initialized\b/iu,
+  /\bdid not finish preparing the checkout\b/iu,
   /\bno space left on device\b|\benospc\b|\bdisk (?:is )?full\b/iu,
   /\b(?:internal server error|bad gateway|service unavailable|gateway timeout)\b/iu,
   /->\s*5\d\d\b/u,

@@ -5,14 +5,16 @@ import { Module, ValidationPipe } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { DEFAULT_AGENT_LANGUAGE, TRANSLATION_LANGUAGES } from '@orbit/shared';
+import { DEFAULT_AGENT_LANGUAGE, RunEventType, TRANSLATION_LANGUAGES } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeService } from '../realtime/realtime.service';
 import { resetTranslationBreaker, translate } from '../sessions/translation';
 import { UsersController } from './users.controller';
 
 const USER_ID = randomUUID();
 let preferences: Record<string, unknown>;
 const writes: unknown[] = [];
+const published: Array<{ ownerId: string; type: RunEventType; id: string }> = [];
 let baseUrl: string;
 const account = () => ({ id: USER_ID, email: 'owner@example.test', preferences, avatar: null, passwordHash: 'scrypt-hash', identities: [] });
 /** `GET /users/me`, as every client reads the preferences back. */
@@ -39,6 +41,14 @@ const prisma = {
     Reflector,
     { provide: JwtService, useValue: { verifyAsync: async () => ({ sub: USER_ID }) } },
     { provide: PrismaService, useValue: prisma },
+    {
+      provide: RealtimeService,
+      useValue: {
+        publishForUser: (ownerId: string, type: RunEventType, id: string) => {
+          published.push({ ownerId, type, id });
+        },
+      },
+    },
   ],
 })
 class PreferencesModule {}
@@ -46,6 +56,7 @@ class PreferencesModule {}
 async function boot(t: { after: (fn: () => Promise<void>) => void }) {
   preferences = { theme: 'dark', defaultEffort: 'max', defaultModels: { claude: 'claude-sonnet-5' } };
   writes.length = 0;
+  published.length = 0;
   const app = await NestFactory.create(PreferencesModule, { logger: false, abortOnError: false });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   await app.listen(0, '127.0.0.1');
@@ -344,4 +355,42 @@ test('GET /users/me reports translationUnavailableUntil while the translator bre
   mock.timers.enable({ apis: ['Date'], now: until });
   const after = await (await me()).json() as { translationUnavailableUntil: string | null };
   assert.equal(after.translationUnavailableUntil, null);
+});
+
+test('uiLanguage persists system/en/zh-Hans, rejects unknown codes, broadcasts preferences.changed, and GET /users/me never mutates User', async (t) => {
+  const patch = await boot(t);
+  const initialMe = await me();
+  assert.equal(initialMe.status, 200);
+  const initialBody = await initialMe.json() as { preferences: Record<string, unknown> };
+  assert.equal('uiLanguage' in initialBody.preferences, false);
+  assert.deepEqual(writes, [], 'GET /users/me must never mutate User');
+  assert.deepEqual(published, [], 'GET /users/me must never emit preferences.changed');
+
+  for (const uiLanguage of ['zh-Hans', 'en', 'system'] as const) {
+    const start: number = published.length;
+    const response = await patch({ uiLanguage });
+    assert.equal(response.status, 200, await response.clone().text());
+    const body = await response.json() as { preferences: Record<string, unknown> };
+    assert.equal(body.preferences.uiLanguage, uiLanguage);
+    assert.deepEqual(published.slice(start), [
+      { ownerId: USER_ID, type: RunEventType.PREFERENCES_CHANGED, id: USER_ID },
+    ]);
+  }
+
+  const writesBefore: number = writes.length;
+  const publishedBefore: number = published.length;
+  for (const invalid of ['zh-Hant', 'zh-TW', 'zh', 'fr', '', 42]) {
+    const response = await patch({ uiLanguage: invalid });
+    assert.equal(response.status, 400, `${JSON.stringify(invalid)}: ${await response.text()}`);
+  }
+  assert.equal(writes.length, writesBefore, 'invalid uiLanguage writes nothing');
+  assert.equal(published.length, publishedBefore, 'invalid uiLanguage broadcasts nothing');
+  assert.equal(preferences.uiLanguage, 'system');
+
+  // Verify GET /users/me stays read-only even after writes.
+  const readsBefore = writes.length;
+  const afterMe = await me();
+  assert.equal(afterMe.status, 200);
+  assert.equal(((await afterMe.json()) as { preferences: Record<string, unknown> }).preferences.uiLanguage, 'system');
+  assert.equal(writes.length, readsBefore, 'GET /users/me remains read-only');
 });

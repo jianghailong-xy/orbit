@@ -71,14 +71,14 @@ final class OrbitLinkCards {
 
     /// A card's Run press: start the task, then read its card again so it turns Running rather than
     /// offering a second run. The answer is nil once the run is accepted, else why it was not.
-    func run(_ ref: OrbitLinkRef) async -> String? {
+    func run(_ ref: OrbitLinkRef, l10n: OrbitL10n) async -> String? {
         guard let execute, !starting.contains(ref.target.key) else { return nil }
         starting.insert(ref.target.key)
         defer { starting.remove(ref.target.key) }
         do {
             try await execute(ref.id)
         } catch {
-            return "Couldn't start the task — \(APIClient.failureReason(error))."
+            return l10n.t(OrbitL10n.Sessions.readerLinkRunFailed, ["reason": .text(APIClient.failureReason(error))])
         }
         await store.forget(ref.target)
         askedAt[ref.target.key] = nil
@@ -214,6 +214,7 @@ extension AppModel {
             openSettings(at: place)
             return true
         }
+        if openDriveLink(url, overConsole: overConsole) { return true }
         guard let ref = orbitRef(for: url) else {
             guard let baseURL, let page = OrbitPageLink.page(forPageURL: url.absoluteString, host: baseURL.absoluteString),
                   open(page) else { return false }

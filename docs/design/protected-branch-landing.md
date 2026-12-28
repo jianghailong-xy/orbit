@@ -349,11 +349,25 @@ Deliveries are stored by GitHub's delivery id, so a redelivery is a no-op. Orbit
 
 - **Merged.** The server deletes `orbit/land/<id>`, unless GitHub's "delete head branches" setting already did.
 - **The subject settled without the pull request.** This covers a task cancelled, deleted or moved, a round declined or
-  cancelled, and an item handled by a fix task. Orbit closes the pull request with a comment
-  ("Closed by Orbit: <reason>") and deletes the branch.
+  cancelled, an item handled by a fix task, and a landing candidate that failed, conflicted, or was declined, cancelled
+  or replaced. Orbit closes the pull request with a comment ("Closed by Orbit: <reason>") and deletes the branch. GitHub
+  is asked first, so one a person merged meanwhile is recorded as merged. Until GitHub has taken both, the row stays
+  open and the re-read (§4.7) asks again.
+- **A Smart Catch-Up** (`agent-first-landing.md` §7.4) settles the candidate it replaces, but its pull request stays
+  open and goes on with the child.
+- **A session's** is closed once the session is deleted, moves to another repository, or merges into the same branch
+  another way.
+- **Stopped after its push.** An attempt that pushed its landing branch and was then stopped opens no pull request. The
+  branch is deleted, unless an open pull request is on it.
+- **A branch still there.** `github_pull_request.head_branch_deleted_at` records that a merged or closed pull request's
+  branch is gone. The re-read (§4.7) deletes the branches of up to 20 that do not say so each minute, unless an open
+  pull request, a landing in flight or a session's Merge is using the branch. One it cannot delete waits an hour.
+- **A branch nothing tracks.** The first re-read of each server process lists `orbit/land/*` in every repository a
+  workspace was cloned from and deletes the branches none of those three is using. A branch with an open pull request
+  Orbit has no row for stays: another Orbit may land into the same repository.
 - **Title and body.** The title is the task's title, `Merge project/<name> into main: <project title>`, or the session's
   title. The body names the task and the checks Orbit ran, links the landing, and says: "Orbit updates this branch.
-  Make changes on the task's own branch instead."
+  Make changes on the task's own branch instead." Each new head Orbit pushes writes both again.
 
 ## 5. Push as me
 

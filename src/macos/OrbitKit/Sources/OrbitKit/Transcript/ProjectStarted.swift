@@ -191,58 +191,79 @@ public enum ProjectStartedCard {
     /// How many waiting tasks the card lists before folding the rest away.
     public static let tasksShown = 3
 
-    public static let startedLabel = "Project started"
-    public static let switchedOnLabel = "Project switched on"
-    public static let kindConfirmation = "Criteria confirmed"
-    public static let kindSwitch = "Automatic on"
-    /// What the card says when no task waits on the coordinator.
-    public static let noneHeld = "Every open task starts on its own."
-    public static let notification = "a notification, not an interruption"
-    public static let undelivered = "The session has not confirmed it received this."
-    /// The fold the words the agent read stay behind.
-    public static let told = "What the coordinator was told"
-    public static let showFewer = "Show fewer"
+    /// The card's words in one UI language, read from the shared catalog (`projects.startStarted…`);
+    /// the static members below are the English ones.
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
 
-    public static func label(_ by: ProjectStartedBy) -> String {
-        by == .confirmation ? startedLabel : switchedOnLabel
+        public var startedLabel: String { l10n.t(OrbitL10n.Projects.startStartedLabel) }
+        public var switchedOnLabel: String { l10n.t(OrbitL10n.Projects.startStartedSwitchedOn) }
+        public var kindConfirmation: String { l10n.t(OrbitL10n.Projects.startStartedKindConfirmation) }
+        public var kindSwitch: String { l10n.t(OrbitL10n.Projects.startStartedKindSwitch) }
+        /// What the card says when no task waits on the coordinator.
+        public var noneHeld: String { l10n.t(OrbitL10n.Projects.startStartedNoneHeld) }
+        public var notification: String { l10n.t(OrbitL10n.Projects.startStartedNotification) }
+        public var undelivered: String { l10n.t(OrbitL10n.Sessions.ownerAnswerUndelivered) }
+        /// The fold the words the agent read stay behind.
+        public var told: String { l10n.t(OrbitL10n.Projects.startStartedTold) }
+        public var showFewer: String { l10n.t(OrbitL10n.Projects.startStartedShowFewer) }
+    }
+
+    private static let en = Words(OrbitL10n(.en))
+
+    public static var startedLabel: String { en.startedLabel }
+    public static var switchedOnLabel: String { en.switchedOnLabel }
+    public static var kindConfirmation: String { en.kindConfirmation }
+    public static var kindSwitch: String { en.kindSwitch }
+    public static var noneHeld: String { en.noneHeld }
+    public static var notification: String { en.notification }
+    public static var undelivered: String { en.undelivered }
+    public static var told: String { en.told }
+    public static var showFewer: String { en.showFewer }
+
+    public static func label(_ by: ProjectStartedBy, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        by == .confirmation ? Words(l10n).startedLabel : Words(l10n).switchedOnLabel
     }
 
     /// The chip beside the label: what the press was.
-    public static func kind(_ by: ProjectStartedBy) -> String {
-        by == .confirmation ? kindConfirmation : kindSwitch
+    public static func kind(_ by: ProjectStartedBy, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        by == .confirmation ? Words(l10n).kindConfirmation : Words(l10n).kindSwitch
     }
 
     /// The line over the waiting tasks.
-    public static func heldLead(_ count: Int) -> String {
-        count == 1
-            ? "1 task is set to start by hand, so it waits for the coordinator:"
-            : "\(count) tasks are set to start by hand, so they wait for the coordinator:"
+    public static func heldLead(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startStartedHeldLead, ["count": .number(count)])
     }
 
     /// Who started it and how, as the foot line opens.
-    public static func startedBy(_ card: ProjectStarted) -> String {
-        if card.by == .switch { return "Switched on by you" }
-        guard let criteria = card.criteriaCount else { return "Started by you" }
-        return criteria == 1
-            ? "Started by you, confirming 1 criterion"
-            : "Started by you, confirming \(criteria) criteria"
+    public static func startedBy(_ card: ProjectStarted, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        if card.by == .switch { return l10n.t(OrbitL10n.Projects.startStartedBySwitch) }
+        guard let criteria = card.criteriaCount else { return l10n.t(OrbitL10n.Projects.startStartedByYou) }
+        return l10n.t(OrbitL10n.Projects.startStartedByConfirming, ["count": .number(criteria)])
     }
 
-    public static func showMore(_ count: Int) -> String { "Show \(count) more" }
+    public static func showMore(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startStartedShowMore, ["count": .number(count)])
+    }
 
     /// The waiting tasks beyond the ones the message listed, which only the project page names.
-    public static func moreInProject(_ count: Int) -> String { "\(count) more in the project ↗" }
+    public static func moreInProject(_ count: Int, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        l10n.t(OrbitL10n.Projects.startStartedMoreInProject, ["count": .number(count)])
+    }
 
     /// "Show 5 more" / "Show fewer" — nil when every listed task is already on screen.
-    public static func tasksToggle(_ card: ProjectStarted, expanded: Bool) -> String? {
+    public static func tasksToggle(_ card: ProjectStarted, expanded: Bool,
+                                   l10n: OrbitL10n = OrbitL10n(.en)) -> String? {
         guard card.held.count > tasksShown else { return nil }
-        return expanded ? showFewer : showMore(card.held.count - tasksShown)
+        return expanded ? Words(l10n).showFewer : showMore(card.held.count - tasksShown, l10n: l10n)
     }
 
     /// "Started by you, confirming 8 criteria · a notification, not an interruption · 3m ago".
-    public static func meta(_ card: ProjectStarted, ts: String? = nil, now: Date = Date()) -> String {
-        var line = "\(startedBy(card)) · \(notification)"
-        if let ts, let relative = RelativeTime.format(ts, now: now) { line += " · \(relative)" }
+    public static func meta(_ card: ProjectStarted, ts: String? = nil, now: Date = Date(),
+                            l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        var line = "\(startedBy(card, l10n: l10n)) · \(Words(l10n).notification)"
+        if let ts, let relative = RelativeTime.format(ts, now: now).map(l10n.agoWords) { line += " · \(relative)" }
         return line
     }
 

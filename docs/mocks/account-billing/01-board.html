@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings → Billing</title>
+<style>
+  body { margin: 0; background: #eef0f3; }
+  .b-part { font: 15px/1.55 Inter, "Liberation Sans", Arial, sans-serif; color: #1f2329; width: 1600px; box-sizing: border-box; padding: 36px 40px 40px; background: #fff; margin: 0 0 24px; }
+  h2 { font-size: 26px; margin: 0 0 4px; }
+  .b-sub { color: #646a73; margin: 0 0 22px; max-width: 1200px; }
+  .b-row { display: flex; gap: 24px; align-items: flex-start; }
+  .b-row + .b-row { margin-top: 28px; }
+  .b-col { flex: 1; min-width: 0; }
+  .b-tag { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
+  .b-tag small { display: block; font-size: 13px; font-weight: 400; color: #646a73; }
+  .b-frame { position: relative; border: 1px solid #dee0e3; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+  .b-frame img { display: block; width: 100%; }
+  .b-pin { position: absolute; transform: translate(-50%, -50%); }
+  .b-pin, .b-n { width: 24px; height: 24px; border-radius: 50%; background: #f54a45; color: #fff; font-weight: 700; font-size: 13px; line-height: 24px; text-align: center; flex: none; }
+  .b-pin { box-shadow: 0 0 0 3px #fff; }
+  ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; }
+  li { display: flex; gap: 10px; }
+  .b-q { border: 1px solid #dee0e3; border-radius: 12px; padding: 16px 20px; flex: 1; }
+  .b-q h3 { margin: 0 0 8px; font-size: 17px; }
+  .b-q p { margin: 6px 0; }
+  .b-rec { color: #2f6bff; font-weight: 600; }
+  .b-small { font-size: 13px; color: #646a73; margin: 20px 0 0; }
+</style>
+</head>
+<body>
+
+<section class="b-part">
+  <h2>1. Settings → Billing</h2>
+  <p class="b-sub">Web, light, 1280 px wide. A Pro account billed in yuan that pays its plan from the balance. The frames are the real Settings page with a prototype and sample figures; nothing is built. Design: docs/account-balance-design.md §6.6.</p>
+  <div class="b-row">
+    <div class="b-frame" style="width:1080px;flex:none"><img src="frames/main.png" alt="">
+      <span class="b-pin" style="left:17%;top:62.3%">1</span>
+      <span class="b-pin" style="left:36%;top:16%">2</span>
+      <span class="b-pin" style="left:41%;top:30%">3</span>
+      <span class="b-pin" style="left:69%;top:36%">4</span>
+      <span class="b-pin" style="left:65%;top:42.8%">5</span>
+      <span class="b-pin" style="left:43%;top:62%">6</span>
+      <span class="b-pin" style="left:47%;top:97%">7</span>
+    </div>
+    <ul>
+      <li><span class="b-n">1</span><span><b>Billing</b> is the last page under Resources. It is hidden on a server without billing.</span></li>
+      <li><span class="b-n">2</span><span><b>The plan</b> with its price, its next date and what pays for it.</span></li>
+      <li><span class="b-n">3</span><span><b>The whole balance</b>, with usage not charged yet already taken off.</span></li>
+      <li><span class="b-n">4</span><span><b>What it is for:</b> grey is kept for the next renewal, blue is what agents can spend, also shown as core-hours.</span></li>
+      <li><span class="b-n">5</span><span><b>Two controls:</b> keep the renewal's money aside (on by default), and an optional cap.</span></li>
+      <li><span class="b-n">6</span><span><b>Core-hours</b> for the paid period, not the calendar month. Orange is extra usage and its cost.</span></li>
+      <li><span class="b-n">7</span><span><b>History:</b> one line for each day's charge, each payment and each refund. A payment has its receipt, and a Refund link while it can still be refunded.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="b-part">
+  <h2>2. When something needs the owner</h2>
+  <p class="b-sub">One notice at the top says what is wrong, what happens next and by when. Its button replaces the one beside the balance.</p>
+  <div class="b-row">
+    <div class="b-col"><p class="b-tag">Renewal is short<small>From 7 days before</small></p><div class="b-frame"><img src="frames/renew.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Renewal was not paid<small>For 24 hours, then Free</small></p><div class="b-frame"><img src="frames/late.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Extra usage has no money left<small>The money kept for Pro is not touched</small></p><div class="b-frame"><img src="frames/empty.png" alt=""></div></div>
+  </div>
+</section>
+
+<section class="b-part">
+  <h2>3. Other accounts</h2>
+  <p class="b-sub">The same page with the parts that apply. Team accounts are not on main yet, so the two team frames show the page only.</p>
+  <div class="b-row">
+    <div class="b-col"><p class="b-tag">Pro paid by card, in dollars<small>Nothing is kept aside, so there is no bar and no switch. This one has a cap.</small></p><div class="b-frame"><img src="frames/card.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Team, as an owner sees it<small>History names who added the money</small></p><div class="b-frame"><img src="frames/team.png" alt=""></div></div>
+  </div>
+  <div class="b-row">
+    <div class="b-col"><p class="b-tag">Free<small>No balance: extra usage needs Pro or Team</small></p><div class="b-frame"><img src="frames/free.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Team, as a member sees it<small>Hours, but no amounts of money</small></p><div class="b-frame"><img src="frames/member.png" alt=""></div></div>
+  </div>
+</section>
+
+<section class="b-part">
+  <h2>4. Paying, and the warning on Sandboxes</h2>
+  <p class="b-sub">Payment itself happens on the provider's page. The three amounts are the owner's choice. The limits for Other are a proposal.</p>
+  <div class="b-row">
+    <div class="b-col"><p class="b-tag">Add money</p><div class="b-frame"><img src="frames/add.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Other, opened from "Add ¥29.00 or more"</p><div class="b-frame"><img src="frames/other.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Start Pro, with or without a card</p><div class="b-frame"><img src="frames/start.png" alt=""></div></div>
+  </div>
+  <div class="b-row">
+    <div class="b-col"><p class="b-tag">Sandboxes, 30 minutes left<small>It says which running sandboxes lose their files</small></p><div class="b-frame"><img src="frames/sandboxes-low.png" alt=""></div></div>
+    <div class="b-col"><p class="b-tag">Sandboxes, nothing left</p><div class="b-frame"><img src="frames/sandboxes-empty.png" alt=""></div></div>
+  </div>
+</section>
+
+<section class="b-part">
+  <h2>5. Dark, phone width, and what was decided</h2>
+  <p class="b-sub">The phone frame is the web page at 390 px, not the iPhone app. The owner chose A1, B1 and C1 on 2026-12-27.</p>
+  <div class="b-row">
+    <div class="b-frame" style="width:760px;flex:none"><img src="frames/main-dark.png" alt=""></div>
+    <div class="b-frame" style="width:300px;flex:none"><img src="frames/main-phone.png" alt=""></div>
+    <div class="b-col" style="display:grid;gap:16px">
+      <div class="b-q"><h3>A. Where is Billing in Settings?</h3>
+        <p><span class="b-rec">A1 (chosen)</span> Under Resources, beside Sandboxes and Services, which it pays for.</p>
+        <p>A2 At the top, under Personal. Easier to find, but in a team the money is not personal.</p></div>
+      <div class="b-q"><h3>B. Which amount is the big one?</h3>
+        <p><span class="b-rec">B1 (chosen)</span> The whole balance, split below. It matches what was paid in.</p>
+        <p>B2 Only what extra usage can spend. More useful to agents' owners, but ¥99 seems to be missing.</p></div>
+      <div class="b-q"><h3>C. Is the balance shown outside Billing?</h3>
+        <p><span class="b-rec">C1 (chosen)</span> Only as the warning on Sandboxes, when it matters.</p>
+        <p>C2 Also in the sidebar at all times. Always in view, but noise for most people.</p></div>
+    </div>
+  </div>
+</section>
+</body>
+</html>

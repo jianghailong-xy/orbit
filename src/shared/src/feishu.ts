@@ -358,6 +358,22 @@ export const FEISHU_CHAT_USES_APP_SETTINGS_MESSAGE =
 export const FEISHU_CHAT_NOT_FOUND_MESSAGE = 'No such connected group.';
 
 /**
+ * Catalog keys for the shared Feishu refusal constants above, so human edges (`HumanErrorLocaleFilter`
+ * and Feishu `refusalWords`) localize them while thrown `HttpException`s keep canonical English `message`.
+ */
+export const FEISHU_REFUSAL_ERROR_KEYS = {
+  [FEISHU_OPEN_WORKSPACE_REQUIRED]: 'server.errFeishuOpenWorkspaceRequired',
+  [FEISHU_APP_TAKEN]: 'server.errFeishuAppTaken',
+  [FEISHU_NOT_ALLOWED]: 'server.errFeishuNotAllowed',
+  [FEISHU_NO_OWNER]: 'server.errFeishuNoOwner',
+  [FEISHU_CHAT_TICKET_INVALID]: 'server.errFeishuChatTicketInvalid',
+  [FEISHU_CHAT_BOT_REMOVED]: 'server.errFeishuChatBotRemoved',
+  NO_APP: 'server.errFeishuNoApp',
+  CHAT_USES_APP_SETTINGS: 'server.errFeishuChatUsesAppSettings',
+  CHAT_NOT_FOUND: 'server.errFeishuChatNotFound',
+} as const;
+
+/**
  * Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md): secret-free device-code staging.
  * An agent submits `{ platform, appId }` with no Orbit credential and receives an approval link plus a scoped
  * read-only `pollToken`. The signed-in owner opens the link, verifies the code and App ID, pastes App Secret directly

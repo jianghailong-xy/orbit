@@ -1,5 +1,9 @@
 package io.orbitd.android.cards
 
+import io.orbitd.android.core.i18n.OrbitL10n
+import io.orbitd.android.core.i18n.UiLanguage
+import io.orbitd.android.core.i18n.generated.Projects
+import io.orbitd.android.core.i18n.generated.Sessions
 import io.orbitd.android.core.cards.number
 import io.orbitd.android.core.cards.obj
 import io.orbitd.android.core.cards.objects
@@ -37,24 +41,28 @@ internal data class SessionTaskCard(val rows: List<Row>, val running: Int, val f
 
     /** Newest is the latest `createdAt`; a watched task created elsewhere has none and is the oldest; a tie goes to the earlier row.
      * Null with one row, which [single] names. */
-    val band: Band? get() {
+    val band: Band? get() = band(ENGLISH)
+
+    /** [band] in [l10n]'s language. */
+    fun band(l10n: OrbitL10n): Band? {
         if (single != null || rows.isEmpty()) return null
         fun newest(of: List<Row>) = of.reduce { best, row -> if ((row.createdAt ?: "") > (best.createdAt ?: "")) row else best }
         val going = rows.filter { it.pill?.kind == WatchTaskPill.Kind.RUNNING }
         if (going.isNotEmpty()) {
             val row = newest(going)
-            return Band(failed, if (running > 1) "$running running · ${row.title}" else row.title, row)
+            return Band(failed, if (running > 1) "${l10n.t(Sessions.displayCountRunning, mapOf("count" to "$running"))} · ${row.title}" else row.title, row)
         }
         val row = newest(rows)
         return Band(failed, "$total · ${row.title}", row)
     }
 
     companion object {
-        const val title = "Tasks"
-        const val elsewhere = "elsewhere"
+        private val ENGLISH = OrbitL10n(UiLanguage.EN)
+        val title get() = ENGLISH.t(Sessions.transcriptTasks)
+        val elsewhere get() = ENGLISH.t(Sessions.transcriptTasksElsewhere)
         const val replacesPrefix = "Replaces "
-        const val watchingLabel = "Watching"
-        const val pageTitle = "Tasks created here"
+        val watchingLabel get() = ENGLISH.t(Sessions.transcriptTasksWatching)
+        val pageTitle get() = ENGLISH.t(Projects.taskCreatedHere)
 
         private fun key(id: String) = ObjectId.canonical(id) ?: id
         private fun pill(status: String?, running: Boolean, queued: Boolean) =

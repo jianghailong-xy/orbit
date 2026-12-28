@@ -479,4 +479,18 @@ final class TailPinningTests: XCTestCase {
         XCTAssertTrue(TailPinning.foldsBand(pinned: false, sample: sample, foldedInset: foldedInset))
         XCTAssertFalse(TailPinning.foldsBand(pinned: false, sample: sample, foldedInset: noIndicator))
     }
+
+    // MARK: - Scroll-top loadOlder threshold (web parity: LOAD_OLDER_AT = 400)
+
+    func testShouldLoadOlderMatchesWeb400ptThresholdAndSkipsUnpinnedInitialGlitch() {
+        XCTAssertEqual(TailPinning.loadOlderOffset, 400)
+        XCTAssertTrue(TailPinning.shouldLoadOlder(canPageOlder: true, offset: 399, pinned: false, bottomGap: 1200))
+        XCTAssertTrue(TailPinning.shouldLoadOlder(canPageOlder: true, offset: -98, pinned: false, bottomGap: 1200))
+        XCTAssertFalse(TailPinning.shouldLoadOlder(canPageOlder: true, offset: 400, pinned: false, bottomGap: 1200))
+        XCTAssertFalse(TailPinning.shouldLoadOlder(canPageOlder: false, offset: 0, pinned: false, bottomGap: 1200))
+        // Short transcript fitting on screen (pinned + nearBottom) still auto-fills upward.
+        XCTAssertTrue(TailPinning.shouldLoadOlder(canPageOlder: true, offset: 0, pinned: true, bottomGap: 0))
+        // Tall transcript momentarily reporting offset 0 before pinning to tail does not fetch.
+        XCTAssertFalse(TailPinning.shouldLoadOlder(canPageOlder: true, offset: 0, pinned: true, bottomGap: 3000))
+    }
 }

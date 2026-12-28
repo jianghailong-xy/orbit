@@ -4,10 +4,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  CodexRateLimitResetOperationStatus,
-  CodexRateLimitResetOperationView,
-  PlanUsageSnapshot,
+import {
+  type CodexRateLimitResetOperationStatus,
+  type CodexRateLimitResetOperationView,
+  type PlanUsageSnapshot,
+  t,
 } from '@orbit/shared';
 import { api, ApiError } from '../api';
 import {
@@ -929,11 +930,11 @@ describe('the reset entry', () => {
     server.ops.set('Op1', { ...resetOperation('UNRESOLVED'), updatedAt: completedAt, completedAt });
     await mount(resetRunner(now));
     await openUsage();
-    await until('the unrefreshed reset', () => panelText().includes(CODEX_RESET_UNREFRESHED_SPEND_REASON));
+    await until('the unrefreshed reset', () => panelText().includes(t(CODEX_RESET_UNREFRESHED_SPEND_REASON)));
     const use = button('Use reset credit')!;
     expect(use.disabled).toBe(true);
     expect(document.getElementById(use.getAttribute('aria-describedby')!)?.textContent).toBe(
-      CODEX_RESET_UNREFRESHED_SPEND_REASON,
+      t(CODEX_RESET_UNREFRESHED_SPEND_REASON),
     );
     // The block itself is fresh, so nothing on the card calls it out of date.
     expect(panelText()).toContain('Updated 2 min ago');

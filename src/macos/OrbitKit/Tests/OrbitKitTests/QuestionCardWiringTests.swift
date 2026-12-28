@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import OrbitKit
 
 /// The wires between an answered question's tool card and its record (`QuestionRecords`).
 ///
@@ -118,15 +119,19 @@ final class QuestionCardWiringTests: XCTestCase {
         XCTAssertTrue(nudge.contains("table.noteHeightOfRows(withIndexesChanged: IndexSet(integer: row))"))
     }
 
-    /// The words are OrbitKit's, which the shared fixture holds to the browser's.
-    func testWordsComeFromQuestionRecords() throws {
+    /// The words are the catalog's, whose English `QuestionRecords` and the shared fixture hold to the browser's.
+    func testWordsComeFromTheCatalogAndQuestionRecords() throws {
         let views = code(try source(Self.views))
-        for constant in ["QuestionRecords.repliedInChat", "QuestionRecords.yourAnswer", "QuestionRecords.multipleChoice",
-                         "QuestionRecords.answerLine(", "QuestionRecords.replyLine(", "QuestionRecords.lead("] {
+        let en = OrbitL10n(.en)
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.approvalQuestionReplied), QuestionRecords.repliedInChat)
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.ownerRequestYourAnswer), QuestionRecords.yourAnswer)
+        XCTAssertEqual(en.t(OrbitL10n.Sessions.approvalQuestionMultiple), QuestionRecords.multipleChoice)
+        for constant in ["l10n.t(OrbitL10n.Sessions.approvalQuestionReplied)", "l10n.t(OrbitL10n.Sessions.ownerRequestYourAnswer)",
+                         "l10n.t(OrbitL10n.Sessions.approvalQuestionMultiple)", "QuestionRecords.answerLine(", "QuestionRecords.replyLine(", "QuestionRecords.lead("] {
             XCTAssertTrue(views.contains(constant), "\(constant) is not drawn")
         }
         for literal in ["\"Replied in chat\"", "\"Your answer\"", "\"Multiple choice\""] {
-            XCTAssertFalse(views.contains(literal), "\(literal) is spelled out instead of read from QuestionRecords")
+            XCTAssertFalse(views.contains(literal), "\(literal) is spelled out instead of read from the catalog")
         }
     }
 

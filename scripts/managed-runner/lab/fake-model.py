@@ -58,7 +58,10 @@ servers whose tools the engine offered (mcpServers).
   - Every "T06-<WORD>" (or T02's "T02-<WORD>", T02c's "T02C-<WORD>", T07's "T07-<WORD>", T08's "T08-<WORD>", T08x's
     "T08X-<WORD>", D10's "D10-<WORD>", the loop drill's "LRL-<WORD>") marker in the last user message is quoted after
     "Answering:", so a driver can tell which message an answer belongs to.
-Usage: fake-model.py PORT LOG
+Usage: fake-model.py PORT LOG [HOST]
+
+HOST defaults to 127.0.0.1; the managed-runner Docker integration tests bind the gateway address so a
+container on the lab network can reach the endpoint.
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -70,6 +73,7 @@ import threading
 import time
 
 PORT, LOG = int(sys.argv[1]), sys.argv[2]
+HOST = sys.argv[3] if len(sys.argv) > 3 else '127.0.0.1'
 lock = threading.Lock()
 counter = [0]
 failures = {}  # FAKE-APIERR word -> requests answered with the API error so far
@@ -414,4 +418,4 @@ class Handler(BaseHTTPRequestHandler):
                                       'disconnected': True}) + '\n')
 
 
-ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
+ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import type { DriveChatChangeGroup } from '@orbit/shared';
+import { formatUiNumber, type DriveChatChangeGroup } from '@orbit/shared';
 import { encodeId } from '../../lib/idCodec';
 import { formatSize, formatWhen, restoreDriveGroup } from '../../lib/drive';
 import { driveChangesPending, driveGroupLines, undoDriveChatGroup } from '../../lib/driveChanges';
 import {
-  DRIVE_ACTIVITY_EMPTY,
   driveActivityDays,
   driveActivityLineText,
   driveActivityQuery,
@@ -18,6 +17,7 @@ import {
   syncAgentWorking,
   syncNeedsYou,
 } from '../../lib/driveActivity';
+import { useLocale, type Translator } from '../../lib/locale';
 import { refreshDriveSyncs, replaceDriveSync, syncRunning, type DriveSync } from '../../lib/driveSyncs';
 import type { DriveUpload } from '../../lib/driveUploads';
 import { useToast } from '../../lib/toast';
@@ -26,7 +26,8 @@ import { DrivePendingActions, pendingStatus } from './DrivePendingActions';
 /** Failed files a row lists before "N more". */
 const FAILED_SHOWN = 2;
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : 'Something went wrong');
+const messageOf = (error: unknown, t: Translator['t']): string =>
+  error instanceof Error ? error.message : t('drive.somethingWentWrong');
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -57,23 +58,24 @@ const syncFraction = (sync: DriveSync): number | null =>
   sync.filesTotal ? sync.filesDone / sync.filesTotal : sync.bytesTotal ? sync.bytesSent / sync.bytesTotal : null;
 
 function HeldRow({ group, chatTitle, onOpenChat }: { group: DriveChatChangeGroup; chatTitle: string; onOpenChat: (sessionId: string) => void }) {
+  const { t, resolved } = useLocale();
   const client = useQueryClient();
   const toast = useToast();
   const undo = useMutation({
     mutationFn: () => undoDriveChatGroup(group.sessionId, group.id),
     onSuccess: () => client.invalidateQueries({ queryKey: ['drive'] }),
-    onError: (e) => toast.warning("Couldn't undo", messageOf(e)),
+    onError: (e) => toast.warning(t('drive.failedUndo'), messageOf(e, t)),
   });
-  const lines = driveGroupLines(group);
+  const lines = driveGroupLines(group, t);
   return (
     <div className="drive-act-row is-amber" data-group={group.id}>
-      <div className="drive-act-title">{driveChangesPending(group.heldItems.length)}</div>
+      <div className="drive-act-title">{driveChangesPending(group.heldItems.length, t)}</div>
       <div className="drive-act-meta">
-        {formatWhen(group.createdAt)}{lines[0] ? ` · ${lines[0].kind} ${lines[0].detail}` : ''} · {chatTitle}
+        {formatWhen(group.createdAt, new Date(), t, resolved)}{lines[0] ? ` · ${lines[0].kind} ${lines[0].detail}` : ''} · {chatTitle}
       </div>
       <div className="drive-act-actions">
-        <button type="button" className="drive-act-btn is-primary" onClick={() => onOpenChat(group.sessionId)}>Review in chat</button>
-        <button type="button" className="drive-act-btn" disabled={undo.isPending} onClick={() => undo.mutate()}>Undo</button>
+        <button type="button" className="drive-act-btn is-primary" onClick={() => onOpenChat(group.sessionId)}>{t('drive.activityReviewInChat')}</button>
+        <button type="button" className="drive-act-btn" disabled={undo.isPending} onClick={() => undo.mutate()}>{t('drive.changesUndo')}</button>
       </div>
     </div>
   );
@@ -83,17 +85,18 @@ function HeldRow({ group, chatTitle, onOpenChat }: { group: DriveChatChangeGroup
 type HandOff = (sync: DriveSync, mode: 'fix' | 'retry') => void;
 
 function SyncFailures({ sync }: { sync: DriveSync }) {
+  const { t, resolved } = useLocale();
   return (
     <>
       <div className="drive-act-title">
         {sync.sourceName} → {sync.destPath}
-        {sync.failedCount > 0 && <b className="drive-act-bad"> {sync.failedCount} failed</b>}
+        {sync.failedCount > 0 && <b className="drive-act-bad"> {t('drive.syncFailedCount', { count: String(sync.failedCount) })}</b>}
       </div>
       <div className="drive-act-meta">
-        {formatWhen(sync.endedAt ?? sync.startedAt)}
-        {sync.filesTotal !== null ? ` · ${sync.filesTotal.toLocaleString()} files` : ''}
+        {formatWhen(sync.endedAt ?? sync.startedAt, new Date(), t, resolved)}
+        {sync.filesTotal !== null ? ` · ${t('drive.fileCount', { count: sync.filesTotal, formatted: formatUiNumber(sync.filesTotal, resolved) })}` : ''}
         {sync.session ? ` · ${sync.session.title}` : ''}
-        {sync.session && !sync.session.open ? ' · the session has ended' : ''}
+        {sync.session && !sync.session.open ? t('drive.activitySessionEnded') : ''}
       </div>
       {sync.failed.length > 0 && (
         <ul className="drive-act-failed">
@@ -102,7 +105,7 @@ function SyncFailures({ sync }: { sync: DriveSync }) {
               <code>{f.path}</code> · {f.error}
             </li>
           ))}
-          {sync.failedCount > FAILED_SHOWN && <li>{sync.failedCount - FAILED_SHOWN} more</li>}
+          {sync.failedCount > FAILED_SHOWN && <li>{t('drive.activityMoreFailed', { count: String(sync.failedCount - FAILED_SHOWN) })}</li>}
         </ul>
       )}
       {sync.failed.length === 0 && sync.error && <div className="drive-act-meta">{sync.error}</div>}
@@ -115,6 +118,7 @@ function SyncFailures({ sync }: { sync: DriveSync }) {
  * stopped without a clean sync (it can be handed off again).
  */
 function SyncRow({ sync, handOff, handingOff, onOpenSession }: { sync: DriveSync; handOff: HandOff; handingOff: boolean; onOpenSession: (id: string) => void }) {
+  const { t } = useLocale();
   const client = useQueryClient();
   const toast = useToast();
   const clear = useMutation({
@@ -123,7 +127,7 @@ function SyncRow({ sync, handOff, handingOff, onOpenSession }: { sync: DriveSync
       await refreshDriveSyncs();
       await client.invalidateQueries({ queryKey: ['drive', 'activity'] });
     },
-    onError: (e) => toast.warning("Couldn't clear", messageOf(e)),
+    onError: (e) => toast.warning(t('drive.failedClear'), messageOf(e, t)),
   });
   const question = sync.fix?.question ?? null;
   const fixSession = sync.fixSessionId;
@@ -132,24 +136,24 @@ function SyncRow({ sync, handOff, handingOff, onOpenSession }: { sync: DriveSync
       <SyncFailures sync={sync} />
       {question !== null && (
         <div className="drive-act-ask">
-          The agent needs you: <span>{question}</span>
+          {t('drive.activityAgentNeedsYou')} <span>{question}</span>
         </div>
       )}
-      {question === null && sync.fix && <div className="drive-act-meta">The agent stopped before these were fixed.</div>}
+      {question === null && sync.fix && <div className="drive-act-meta">{t('drive.activityAgentStopped')}</div>}
       <div className="drive-act-actions">
         {question !== null && fixSession ? (
-          <button type="button" className="drive-act-btn is-primary" onClick={() => onOpenSession(fixSession)}>Answer in session</button>
+          <button type="button" className="drive-act-btn is-primary" onClick={() => onOpenSession(fixSession)}>{t('drive.activityAnswerInSession')}</button>
         ) : (
           <>
             <button type="button" className="drive-act-btn is-primary" disabled={handingOff} onClick={() => handOff(sync, 'fix')}>
-              {driveSyncFixLabel(sync)}
+              {driveSyncFixLabel(sync, t)}
             </button>
-            <button type="button" className="drive-act-btn" disabled={handingOff} onClick={() => handOff(sync, 'retry')}>Retry failed</button>
+            <button type="button" className="drive-act-btn" disabled={handingOff} onClick={() => handOff(sync, 'retry')}>{t('drive.activityRetryFailed')}</button>
           </>
         )}
-        <button type="button" className="drive-act-btn" disabled={clear.isPending} onClick={() => clear.mutate()}>Clear</button>
+        <button type="button" className="drive-act-btn" disabled={clear.isPending} onClick={() => clear.mutate()}>{t('drive.activityClear')}</button>
         {question === null && sync.fix && fixSession && (
-          <button type="button" className="drive-act-link" onClick={() => onOpenSession(fixSession)}>Open session ›</button>
+          <button type="button" className="drive-act-link" onClick={() => onOpenSession(fixSession)}>{t('drive.activityOpenSession')}</button>
         )}
       </div>
     </div>
@@ -158,17 +162,20 @@ function SyncRow({ sync, handOff, handingOff, onOpenSession }: { sync: DriveSync
 
 /** A failed sync an agent is working on (board frame 6 ③), with a link to watch its session. */
 function WorkingRow({ sync, onOpenSession }: { sync: DriveSync; onOpenSession: (id: string) => void }) {
+  const { t, resolved } = useLocale();
   const fixSession = sync.fixSessionId;
   return (
     <div className="drive-act-row" data-sync={sync.id}>
       <div className="drive-act-title">{sync.sourceName} → {sync.destPath}</div>
       <div className="drive-act-meta">
-        {sync.failedCount > 0 ? `Fixing ${sync.failedCount.toLocaleString()} failed ${sync.failedCount === 1 ? 'file' : 'files'}` : 'Fixing the failed sync'}
+        {sync.failedCount > 0
+          ? t('drive.activityFixingFiles', { count: sync.failedCount, formatted: formatUiNumber(sync.failedCount, resolved) })
+          : t('drive.activityFixingSync')}
       </div>
       <div className="drive-act-actions">
         {sync.fix?.title && <span className="drive-act-meta">{sync.fix.title}</span>}
         {fixSession && (
-          <button type="button" className="drive-act-link" onClick={() => onOpenSession(fixSession)}>Open session ›</button>
+          <button type="button" className="drive-act-link" onClick={() => onOpenSession(fixSession)}>{t('drive.activityOpenSession')}</button>
         )}
       </div>
     </div>
@@ -176,6 +183,7 @@ function WorkingRow({ sync, onOpenSession }: { sync: DriveSync; onOpenSession: (
 }
 
 function UploadRow({ upload }: { upload: DriveUpload }) {
+  const { t } = useLocale();
   const fraction = upload.size ? upload.sentBytes / upload.size : 0;
   const name = upload.relativePath ?? upload.name;
   return (
@@ -183,9 +191,9 @@ function UploadRow({ upload }: { upload: DriveUpload }) {
       <div className="drive-act-title">
         {name} <span className="drive-act-dest">→ {upload.parentName}</span>
       </div>
-      <Bar fraction={fraction} label={`Uploading ${name}`} />
+      <Bar fraction={fraction} label={t('drive.activityUploadingLabel', { name })} />
       <div className="drive-act-meta">
-        {pendingStatus(upload)} · {formatSize(upload.sentBytes)} of {formatSize(upload.size)} <DrivePendingActions upload={upload} />
+        {pendingStatus(upload, t)} · {t('drive.bytesOf', { sent: formatSize(upload.sentBytes), total: formatSize(upload.size) })} <DrivePendingActions upload={upload} />
       </div>
     </div>
   );
@@ -206,11 +214,12 @@ export function DriveActivityView({
   uploads: DriveUpload[];
   onOpenChat: (sessionId: string) => void;
 }) {
+  const { t, resolved } = useLocale();
   const navigate = useNavigate();
   const client = useQueryClient();
   const toast = useToast();
   const log = useInfiniteQuery(driveActivityQuery());
-  const days = driveActivityDays(log.data?.pages.flatMap((page) => page.groups) ?? []);
+  const days = driveActivityDays(log.data?.pages.flatMap((page) => page.groups) ?? [], new Date(), t, resolved);
 
   const undoLine = useMutation({
     mutationFn: async (target: { kind: 'CHANGE_GROUP' | 'TRASH_GROUP'; id: string; sessionId: string | null }) => {
@@ -218,7 +227,7 @@ export function DriveActivityView({
       else await undoDriveChatGroup(target.sessionId!, target.id);
     },
     onSuccess: () => client.invalidateQueries({ queryKey: ['drive'] }),
-    onError: (e) => toast.warning("Couldn't undo", messageOf(e)),
+    onError: (e) => toast.warning(t('drive.failedUndo'), messageOf(e, t)),
   });
 
   // The row moves under Agents working on it the moment it is pressed, and back if the server refuses.
@@ -235,7 +244,7 @@ export function DriveActivityView({
     onError: (e, _vars, context) => {
       if (context) replaceDriveSync(context.before);
       void refreshDriveSyncs();
-      toast.warning("Couldn't hand it to an agent", messageOf(e));
+      toast.warning(t('drive.failedHandOffAgent'), messageOf(e, t));
     },
   });
   const openSession = (id: string) => navigate(`/sessions/${encodeId(id)}`);
@@ -249,7 +258,7 @@ export function DriveActivityView({
   return (
     <div className="drive-act" data-testid="drive-activity">
       {(held.length > 0 || needsYou.length > 0) && (
-        <Section title="Needs you">
+        <Section title={t('drive.activityNeedsYou')}>
           {held.map((h) => <HeldRow key={h.group.id} group={h.group} chatTitle={h.chatTitle} onOpenChat={onOpenChat} />)}
           {needsYou.map((sync) => (
             <SyncRow
@@ -263,18 +272,26 @@ export function DriveActivityView({
         </Section>
       )}
       {working.length > 0 && (
-        <Section title="Agents working on it">
+        <Section title={t('drive.activityAgentsWorking')}>
           {working.map((sync) => <WorkingRow key={sync.id} sync={sync} onOpenSession={openSession} />)}
         </Section>
       )}
       {(running.length > 0 || live.length > 0) && (
-        <Section title="Running">
+        <Section title={t('drive.activityRunning')}>
           {running.map((sync) => (
             <div className="drive-act-row" key={sync.id} data-sync={sync.id}>
               <div className="drive-act-title">{sync.sourceName} → {sync.destPath}</div>
-              <Bar fraction={syncFraction(sync)} label={`Syncing ${sync.sourceName}`} />
+              <Bar fraction={syncFraction(sync)} label={t('drive.activitySyncingLabel', { name: sync.sourceName })} />
               <div className="drive-act-meta">
-                {sync.filesDone.toLocaleString()}{sync.filesTotal !== null ? ` of ${sync.filesTotal.toLocaleString()}` : ''} files
+                {sync.filesTotal !== null
+                  ? t('drive.syncFilesOf', {
+                      done: formatUiNumber(sync.filesDone, resolved),
+                      total: formatUiNumber(sync.filesTotal, resolved),
+                    })
+                  : t('drive.fileCount', {
+                      count: sync.filesDone,
+                      formatted: formatUiNumber(sync.filesDone, resolved),
+                    })}
               </div>
             </div>
           ))}
@@ -287,23 +304,23 @@ export function DriveActivityView({
           {day.groups.map((group) => (
             <div className="drive-act-group" key={`${group.sessionId ?? 'you'}-${group.at}`}>
               <div className="drive-act-ghead">
-                <b>{group.sessionTitle ?? (group.sessionId ? 'Session' : 'You')}</b>
-                <span className="drive-act-meta">{formatWhen(group.at)}</span>
+                <b>{group.sessionTitle ?? (group.sessionId ? t('drive.activitySessionFallback') : t('drive.you'))}</b>
+                <span className="drive-act-meta">{formatWhen(group.at, new Date(), t, resolved)}</span>
                 {group.sessionId && (
                   <button
                     type="button"
                     className="drive-act-link"
                     onClick={() => (group.isDriveChat ? onOpenChat(group.sessionId!) : navigate(`/sessions/${encodeId(group.sessionId!)}`))}
                   >
-                    {group.isDriveChat ? 'Open chat ›' : 'Open session ›'}
+                    {group.isDriveChat ? t('drive.activityOpenChat') : t('drive.activityOpenSession')}
                   </button>
                 )}
               </div>
               {group.lines.map((line) => {
-                const label = driveActivityUndoLabel(line);
+                const label = driveActivityUndoLabel(line, t);
                 return (
                   <div className="drive-act-line" key={`${line.op}-${line.folderPath}-${line.at}-${line.undo?.id ?? ''}`}>
-                    <span>{driveActivityLineText(line)}</span>
+                    <span>{driveActivityLineText(line, t, resolved)}</span>
                     {label && line.undo && (
                       <button
                         type="button"
@@ -322,9 +339,9 @@ export function DriveActivityView({
         </section>
       ))}
       {log.hasNextPage && (
-        <button type="button" className="drive-act-btn" disabled={log.isFetchingNextPage} onClick={() => log.fetchNextPage()}>Show older</button>
+        <button type="button" className="drive-act-btn" disabled={log.isFetchingNextPage} onClick={() => log.fetchNextPage()}>{t('drive.activityShowOlder')}</button>
       )}
-      {quiet && !log.isPending && <div className="drive-act-empty">{DRIVE_ACTIVITY_EMPTY}</div>}
+      {quiet && !log.isPending && <div className="drive-act-empty">{t('drive.activityEmpty')}</div>}
     </div>
   );
 }

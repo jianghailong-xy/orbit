@@ -6,8 +6,9 @@ import { api } from '../api';
 import { encodeId, routeId } from '../lib/idCodec';
 import { pastDeadline, type OwnerRequest } from '../lib/ownerRequests';
 import { ownerRequestsQuery } from '../lib/queries';
+import { useLocale } from '../lib/locale';
 import { sameResourceId } from '../lib/watches';
-import { RUNNER_BROWSER_COPY as COPY, isMacLike, runnerBrowserQuery } from '../lib/runnerBrowser';
+import { runnerBrowserCopy, isMacLike, runnerBrowserQuery } from '../lib/runnerBrowser';
 import { VncCanvas, type Link, type PasteState } from '../components/RunnerBrowserScreen';
 import { ENGINE_NAME, inFlight, loginKey } from '../components/RunnerSignIn';
 import { Button } from '../components/ui/Button';
@@ -36,6 +37,8 @@ import '../components/RunnerBrowserDrawer.css';
  *     caller's managed one, GET /runners/:id/browser is 404 and this page is not found, like any other.
  */
 export function RunnerBrowserPage() {
+  const { t } = useLocale();
+  const COPY = runnerBrowserCopy(t);
   const { id = '' } = useParams();
   const runnerId = routeId(id) ?? '';
   const location = useLocation();
@@ -58,11 +61,11 @@ export function RunnerBrowserPage() {
 
   useEffect(() => {
     const prev = document.title;
-    document.title = COPY.tabTitle;
+    document.title = runnerBrowserCopy(t).tabTitle;
     return () => {
       document.title = prev;
     };
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (link === 'live') everLive.current = true;
@@ -123,7 +126,7 @@ export function RunnerBrowserPage() {
         )}
         {control ? (
           <span className="rb-tab-actions">
-            <span className="rb-seg" role="group" aria-label="Scale">
+            <span className="rb-seg" role="group" aria-label={t('projects.runnerBrowserScale')}>
               <button type="button" className={fit ? 'is-on' : ''} aria-pressed={fit} onClick={() => setFit(true)}>
                 {COPY.fit}
               </button>
@@ -172,6 +175,7 @@ export function RunnerBrowserPage() {
  * card; a new attempt under way takes the banner down.
  */
 function EngineSignInFailure({ runnerId }: { runnerId: string }) {
+  const COPY = runnerBrowserCopy(useLocale().t);
   const { data } = useQuery({
     queryKey: loginKey(runnerId),
     queryFn: () => api<RunnerLoginState>(`/runners/${runnerId}/login`),
@@ -225,6 +229,7 @@ function SignInRequests({ runnerId }: { runnerId: string }) {
 }
 
 function SignInBanner({ request, onAnswered }: { request: OwnerRequest; onAnswered: () => void }) {
+  const COPY = runnerBrowserCopy(useLocale().t);
   const qc = useQueryClient();
   // I'm signed in is the card's own answer, DONE: the agent's waiting call reads it as SIGNED_IN.
   const signedIn = useMutation({

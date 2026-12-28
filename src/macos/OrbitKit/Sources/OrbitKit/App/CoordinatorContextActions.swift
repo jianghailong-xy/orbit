@@ -5,121 +5,181 @@ import Foundation
 // once Start a new coordinator is confirmed (docs/coordinator-handoff.md). UI-free, so the rules
 // the macOS popover and the iOS sheet share are tested on Linux.
 
-/// The context panel's action rows (boards 01 and 03). The same words on every client.
+/// The context panel's action rows (boards 01 and 03). The same words on every client: `Words` in the
+/// reader's language, the statics in English.
 public enum CoordinatorContextCopy {
-    public static let title = "Context"
-    public static let compact = "Compact"
-    public static let compactDetail = "Summarize earlier turns and keep going here."
-    /// Compact's detail while a turn runs, when the row is greyed out.
-    public static let compactWhileRunning = "Available when this turn ends."
-    public static let newCoordinator = "Start a new coordinator"
-    public static let newCoordinatorDetail =
-        "This one writes a handoff note, then the project continues in a fresh conversation."
-    /// While a turn runs: still pressable, and the handoff waits for the turn to end.
-    public static let newCoordinatorWhileRunning =
-        "Begins after this turn ends: a handoff note, then a fresh conversation."
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
 
-    /// The phone's system Alert body (board 03 iOS 2): the confirm's words, with the waits as a count
-    /// only — and no count when there are none. `coordinatorHandoffPhoneConfirmBody` in
-    /// src/shared/src/coordinator-handoff.ts, which Android's confirm says too.
-    public static func phoneConfirmBody(waits: Int, running: Bool) -> String {
-        let lead = running
-            ? "After the current turn ends, this coordinator writes a handoff note"
-            : "This coordinator writes a handoff note"
-        let moves = waits > 0 ? " \(CoordinatorHandoffCopy.waitsRowTitle(waits))." : ""
-        return "\(lead), then the project continues in a new conversation.\(moves) Nothing is deleted."
+        public var title: String { l10n.t(OrbitL10n.Sessions.composerContext) }
+        public var compact: String { l10n.t(OrbitL10n.Sessions.composerCompact) }
+        public var compactDetail: String { l10n.t(OrbitL10n.Sessions.composerCompactDetail) }
+        /// Compact's detail while a turn runs, when the row is greyed out.
+        public var compactWhileRunning: String { l10n.t(OrbitL10n.Sessions.composerCompactWhileRunning) }
+        public var newCoordinator: String { l10n.t(OrbitL10n.Sessions.composerNewCoordinator) }
+        public var newCoordinatorDetail: String { l10n.t(OrbitL10n.Sessions.composerNewCoordinatorDetail) }
+        /// While a turn runs: still pressable, and the handoff waits for the turn to end.
+        public var newCoordinatorWhileRunning: String { l10n.t(OrbitL10n.Sessions.composerNewCoordinatorWhileRunning) }
+
+        /// The phone's system Alert body (board 03 iOS 2): the confirm's words, with the waits as a count
+        /// only — and no count when there are none. `coordinatorHandoffPhoneConfirmBody` in
+        /// src/shared/src/coordinator-handoff.ts, which Android's confirm says too.
+        public func phoneConfirmBody(waits: Int, running: Bool) -> String {
+            l10n.t(running ? OrbitL10n.Sessions.consoleHandoffPhoneBodyRunning : OrbitL10n.Sessions.consoleHandoffPhoneBody,
+                   ["count": .number(waits)])
+        }
+
+        /// The phone's whole Alert message: the body, then — once any wait is more than a watch — each wait
+        /// on its own line with its kind (handoff v2 §1). Waits that are all watches, or come from a server
+        /// without `kind`, stay a count only, as board 03 draws them.
+        public func phoneConfirmMessage(waits: [CoordinatorPendingWait], running: Bool) -> String {
+            let body = phoneConfirmBody(waits: waits.count, running: running)
+            guard waits.contains(where: { $0.kind != .watch }) else { return body }
+            return body + "\n\n" + waits.map(CoordinatorHandoffCopy.Words(l10n).waitLine).joined(separator: "\n")
+        }
     }
+    private static let en = Words(OrbitL10n(.en))
 
-    /// The phone's whole Alert message: the body, then — once any wait is more than a watch — each wait
-    /// on its own line with its kind (handoff v2 §1). Waits that are all watches, or come from a server
-    /// without `kind`, stay a count only, as board 03 draws them.
+    public static var title: String { en.title }
+    public static var compact: String { en.compact }
+    public static var compactDetail: String { en.compactDetail }
+    public static var compactWhileRunning: String { en.compactWhileRunning }
+    public static var newCoordinator: String { en.newCoordinator }
+    public static var newCoordinatorDetail: String { en.newCoordinatorDetail }
+    public static var newCoordinatorWhileRunning: String { en.newCoordinatorWhileRunning }
+    public static func phoneConfirmBody(waits: Int, running: Bool) -> String {
+        en.phoneConfirmBody(waits: waits, running: running)
+    }
     public static func phoneConfirmMessage(waits: [CoordinatorPendingWait], running: Bool) -> String {
-        let body = phoneConfirmBody(waits: waits.count, running: running)
-        guard waits.contains(where: { $0.kind != .watch }) else { return body }
-        return body + "\n\n" + waits.map(CoordinatorHandoffCopy.waitLine).joined(separator: "\n")
+        en.phoneConfirmMessage(waits: waits, running: running)
     }
 }
 
-/// Board 02's copy, verbatim: `COORDINATOR_HANDOFF_COPY` in src/shared/src/coordinator-handoff.ts.
+/// Board 02's copy, from the keys `coordinatorHandoffCopy` in src/shared/src/coordinator-handoff.ts draws:
+/// `Words` in the reader's language, the statics in English.
 public enum CoordinatorHandoffCopy {
-    public static let confirmTitle = "Hand over to a new coordinator?"
-    public static func confirmBody(_ projectTitle: String) -> String {
-        "This coordinator writes a handoff note, then \(projectTitle) continues in a new conversation that starts from that note. This one is completed — nothing is deleted."
-    }
-    public static func confirmBodyWhileRunning(_ projectTitle: String) -> String {
-        "After the current turn ends, this coordinator writes a handoff note, then \(projectTitle) continues in a new conversation that starts from that note. This one is completed — nothing is deleted."
-    }
-    public static let noteRowTitle = "Handoff note"
-    public static let noteRowDetail = "Written by this coordinator before it hands over. Usually under a minute."
-    public static func waitsRowTitle(_ count: Int) -> String {
-        count == 1 ? "1 pending wait moves over" : "\(count) pending waits move over"
-    }
-    /// A paused wait in the macOS confirm's list (the handoff task's note: phones show only the count).
-    public static let pausedSuffix = " (paused)"
-    /// The words after a wait's label naming its kind (`COORDINATOR_PENDING_WAIT_KIND_LABELS`); nil for a
-    /// watch, whose label already says what it waits for.
-    public static func waitKind(_ kind: CoordinatorPendingWaitKind) -> String? {
-        switch kind {
-        case .watch: return nil
-        case .subagent: return "SubAgent"
-        case .job: return "Background job"
-        case .wakeup: return "Scheduled wakeup"
-        case .loop: return "Wakeup loop"
+    public struct Words: Sendable {
+        public let l10n: OrbitL10n
+        public init(_ l10n: OrbitL10n) { self.l10n = l10n }
+
+        public var confirmTitle: String { l10n.t(OrbitL10n.Sessions.consoleHandoffConfirmTitle) }
+        public func confirmBody(_ projectTitle: String) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleHandoffConfirmBody, ["project": .text(projectTitle)])
+        }
+        public func confirmBodyWhileRunning(_ projectTitle: String) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleHandoffConfirmBodyRunning, ["project": .text(projectTitle)])
+        }
+        public var noteRowTitle: String { l10n.t(OrbitL10n.Sessions.consoleHandoffNoteRow) }
+        public var noteRowDetail: String { l10n.t(OrbitL10n.Sessions.consoleHandoffNoteRowDetail) }
+        public func waitsRowTitle(_ count: Int) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleHandoffWaitsMoveOver, ["count": .number(count)])
+        }
+        /// A paused wait in the macOS confirm's list (the handoff task's note: phones show only the count).
+        public var pausedSuffix: String { l10n.t(OrbitL10n.Sessions.consoleHandoffPausedSuffix) }
+        /// The words after a wait's label naming its kind (`COORDINATOR_PENDING_WAIT_KIND_LABELS`); nil for a
+        /// watch, whose label already says what it waits for.
+        public func waitKind(_ kind: CoordinatorPendingWaitKind) -> String? {
+            switch kind {
+            case .watch: return nil
+            case .subagent: return l10n.t(OrbitL10n.Sessions.consoleHandoffWaitSubAgent)
+            case .job: return l10n.t(OrbitL10n.Sessions.consoleHandoffWaitJob)
+            case .wakeup: return l10n.t(OrbitL10n.Sessions.consoleHandoffWaitWakeup)
+            case .loop: return l10n.t(OrbitL10n.Sessions.consoleHandoffWaitLoop)
+            }
+        }
+        /// One wait as the confirm and the moved-here list name it (`coordinatorPendingWaitLine`): its label,
+        /// " (paused)" when paused, then " · <kind>" unless it is a watch.
+        public func waitLine(_ wait: CoordinatorPendingWait) -> String {
+            wait.label + (wait.paused ? pausedSuffix : "") + (waitKind(wait.kind).map { " · \($0)" } ?? "")
+        }
+        public var cancel: String { l10n.t(OrbitL10n.Common.cancel) }
+        public var handOver: String { l10n.t(OrbitL10n.Sessions.consoleHandoffHandOver) }
+        public var badgeHandingOver: String { l10n.t(OrbitL10n.Sessions.consoleHandoffBadge) }
+        public var writing: String { l10n.t(OrbitL10n.Sessions.consoleHandoffWriting) }
+        public var compacting: String { l10n.t(OrbitL10n.Sessions.consoleHandoffCompacting) }
+        public var skipNote: String { l10n.t(OrbitL10n.Sessions.consoleHandoffSkipNote) }
+        public var cancelHandover: String { l10n.t(OrbitL10n.Sessions.consoleHandoffCancel) }
+        public var handingOver: String { l10n.t(OrbitL10n.Sessions.consoleHandoffHandingOver) }
+        public var noteCardTitle: String { l10n.t(OrbitL10n.Sessions.consoleHandoffNoteCard) }
+        public func waitsMovedHere(_ count: Int) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleHandoffWaitsMovedHere, ["count": .number(count)])
+        }
+        public func historyBefore(_ decisions: Int, _ merges: Int) -> String? {
+            guard decisions != 0 || merges != 0 else { return nil }
+            return l10n.t(OrbitL10n.Sessions.consoleHandoffHistoryBefore,
+                          ["decisions": .number(decisions), "merges": .number(merges)])
+        }
+        public var openPrevious: String { l10n.t(OrbitL10n.Sessions.consoleHandoffOpenPrevious) }
+        public var handedOver: String { l10n.t(OrbitL10n.Sessions.consoleHandoffHandedOver) }
+        public var openIt: String { l10n.t(OrbitL10n.Sessions.consoleHandoffOpenIt) }
+        public var tryAgain: String { l10n.t(OrbitL10n.Sessions.transcriptTryAgain) }
+        public var handOverWithoutNote: String { l10n.t(OrbitL10n.Sessions.consoleHandoffWithoutNote) }
+        public var keepThisCoordinator: String { l10n.t(OrbitL10n.Sessions.consoleHandoffKeep) }
+        public var successorRowTitle: String { l10n.t(OrbitL10n.Sessions.consoleHandoffRunsOn) }
+        public var successorKeep: String { l10n.t(OrbitL10n.Sessions.consoleHandoffSame) }
+        public var successorRowDetail: String { l10n.t(OrbitL10n.Sessions.consoleHandoffRunsOnDetail) }
+        /// A handoff press the server refused (`refused`): web's toast title, this line's lead.
+        public var refused: String { l10n.t(OrbitL10n.Sessions.consoleHandoffRefused) }
+        /// The line a refused press leaves, `reason` being `APIClient.failureReason` (a sentence's tail).
+        public func refusal(_ reason: String) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleHandoffRefusedSentence, ["reason": .text(reason)])
+        }
+
+        /// `COORDINATOR_HANDOFF_FAILURE_REASONS`, and the sentence a failure shows when the server sent
+        /// none (`coordinatorHandoffFailureSentence`).
+        public func failureReason(_ code: CoordinatorHandoffFailureCode) -> String {
+            switch code {
+            case .turnFailed: return l10n.t(OrbitL10n.Sessions.consoleHandoffWhyTurnFailed)
+            case .turnStopped: return l10n.t(OrbitL10n.Sessions.consoleHandoffWhyTurnStopped)
+            case .timedOut: return l10n.t(OrbitL10n.Sessions.consoleHandoffWhyTimedOut)
+            case .emptyNote: return l10n.t(OrbitL10n.Sessions.consoleHandoffWhyEmptyNote)
+            case .replaceFailed: return l10n.t(OrbitL10n.Sessions.consoleHandoffWhyReplaceFailed)
+            case .coordinatorCantRun: return l10n.t(OrbitL10n.Sessions.consoleHandoffWhyCantRun)
+            }
+        }
+        public func failureSentence(_ code: CoordinatorHandoffFailureCode) -> String {
+            l10n.t(OrbitL10n.Sessions.consoleHandoffNotWritten, ["reason": .text(failureReason(code))])
         }
     }
-    /// One wait as the confirm and the moved-here list name it (`coordinatorPendingWaitLine`): its label,
-    /// " (paused)" when paused, then " · <kind>" unless it is a watch.
-    public static func waitLine(_ wait: CoordinatorPendingWait) -> String {
-        wait.label + (wait.paused ? pausedSuffix : "") + (waitKind(wait.kind).map { " · \($0)" } ?? "")
-    }
-    public static let cancel = "Cancel"
-    public static let handOver = "Hand over"
-    public static let badgeHandingOver = "Handing over"
-    public static let writing = "Writing the handoff note"
-    public static let compacting = "Compacting…"
-    public static let skipNote = "Skip the note"
-    public static let cancelHandover = "Cancel handover"
-    public static let handingOver = "Handing over to a new coordinator…"
-    public static let noteCardTitle = "Handoff from the previous coordinator"
-    public static func waitsMovedHere(_ count: Int) -> String {
-        count == 1 ? "1 wait moved here" : "\(count) waits moved here"
-    }
-    public static func historyBefore(_ decisions: Int, _ merges: Int) -> String? {
-        guard decisions != 0 || merges != 0 else { return nil }
-        let decision = decisions == 1 ? "decision" : "decisions"
-        let merge = merges == 1 ? "merge" : "merges"
-        return "\(decisions) \(decision) and \(merges) \(merge) before this conversation"
-    }
-    public static let openPrevious = "Open previous coordinator"
-    public static let handedOver = "Handed over to a new coordinator."
-    public static let openIt = "Open it"
-    public static let tryAgain = "Try again"
-    public static let handOverWithoutNote = "Hand over without a note"
-    public static let keepThisCoordinator = "Keep this coordinator"
-    public static let successorRowTitle = "New coordinator runs on"
-    public static let successorKeep = "Same as this one"
-    public static let successorRowDetail = "Pick another if this one's model or provider has stopped working."
-    /// A handoff press the server refused (`refused`): web's toast title, this line's lead.
-    public static let refused = "Couldn't hand over"
-    /// The line a refused press leaves, `reason` being `APIClient.failureReason` (a sentence's tail).
-    public static func refusal(_ reason: String) -> String { "\(refused): \(reason)." }
+    private static let en = Words(OrbitL10n(.en))
 
-    /// `COORDINATOR_HANDOFF_SECTIONS`: the note's four sections, in order.
+    public static var confirmTitle: String { en.confirmTitle }
+    public static func confirmBody(_ projectTitle: String) -> String { en.confirmBody(projectTitle) }
+    public static func confirmBodyWhileRunning(_ projectTitle: String) -> String { en.confirmBodyWhileRunning(projectTitle) }
+    public static var noteRowTitle: String { en.noteRowTitle }
+    public static var noteRowDetail: String { en.noteRowDetail }
+    public static func waitsRowTitle(_ count: Int) -> String { en.waitsRowTitle(count) }
+    public static var pausedSuffix: String { en.pausedSuffix }
+    public static func waitKind(_ kind: CoordinatorPendingWaitKind) -> String? { en.waitKind(kind) }
+    public static func waitLine(_ wait: CoordinatorPendingWait) -> String { en.waitLine(wait) }
+    public static var cancel: String { en.cancel }
+    public static var handOver: String { en.handOver }
+    public static var badgeHandingOver: String { en.badgeHandingOver }
+    public static var writing: String { en.writing }
+    public static var compacting: String { en.compacting }
+    public static var skipNote: String { en.skipNote }
+    public static var cancelHandover: String { en.cancelHandover }
+    public static var handingOver: String { en.handingOver }
+    public static var noteCardTitle: String { en.noteCardTitle }
+    public static func waitsMovedHere(_ count: Int) -> String { en.waitsMovedHere(count) }
+    public static func historyBefore(_ decisions: Int, _ merges: Int) -> String? { en.historyBefore(decisions, merges) }
+    public static var openPrevious: String { en.openPrevious }
+    public static var handedOver: String { en.handedOver }
+    public static var openIt: String { en.openIt }
+    public static var tryAgain: String { en.tryAgain }
+    public static var handOverWithoutNote: String { en.handOverWithoutNote }
+    public static var keepThisCoordinator: String { en.keepThisCoordinator }
+    public static var successorRowTitle: String { en.successorRowTitle }
+    public static var successorKeep: String { en.successorKeep }
+    public static var successorRowDetail: String { en.successorRowDetail }
+    public static var refused: String { en.refused }
+    public static func refusal(_ reason: String) -> String { en.refusal(reason) }
+    public static func failureSentence(_ code: CoordinatorHandoffFailureCode) -> String { en.failureSentence(code) }
+
+    /// `COORDINATOR_HANDOFF_SECTIONS`: the note's four sections, in order. The headings the agent writes, so they
+    /// stay English in every language.
     public static let sections = ["Where things stand", "Rulings not yet recorded", "Waiting on", "Next"]
-
-    /// `COORDINATOR_HANDOFF_FAILURE_REASONS`, and the sentence a failure shows when the server sent
-    /// none (`coordinatorHandoffFailureSentence`).
-    public static let failureReasons: [CoordinatorHandoffFailureCode: String] = [
-        .turnFailed: "the turn failed.",
-        .turnStopped: "the turn was stopped.",
-        .timedOut: "the turn timed out.",
-        .emptyNote: "the reply was empty.",
-        .replaceFailed: "the new coordinator could not be opened.",
-        .coordinatorCantRun: "the model of this coordinator could not start. Pick another model and hand over without a note.",
-    ]
-    public static func failureSentence(_ code: CoordinatorHandoffFailureCode) -> String {
-        "The handoff note wasn't written: \(failureReasons[code] ?? "")"
-    }
 }
 
 /// One of the handoff's presses, and the endpoint it goes to.
@@ -194,20 +254,23 @@ public enum CoordinatorHandoffRow: Equatable, Sendable {
     case completed(successorSessionID: String)
 
     /// `enginePhase` is the session's (`Session.enginePhase`): `compacting` turns the WRITING label.
-    public static func resolve(_ handoff: SessionCoordinatorHandoff?,
-                               enginePhase: String? = nil) -> CoordinatorHandoffRow? {
+    public static func resolve(_ handoff: SessionCoordinatorHandoff?, enginePhase: String? = nil,
+                               l10n: OrbitL10n = OrbitL10n(.en)) -> CoordinatorHandoffRow? {
         guard let handoff else { return nil }
+        let words = CoordinatorHandoffCopy.Words(l10n)
         switch handoff.state {
         case .writing:
             return .writing(startedAt: RelativeTime.parse(handoff.startedAt),
-                            label: enginePhase == "compacting" ? CoordinatorHandoffCopy.compacting
-                                                               : CoordinatorHandoffCopy.writing)
+                            label: enginePhase == "compacting" ? words.compacting : words.writing)
         case .handingOver:
             return .handingOver
         case .failed:
-            let reason = handoff.failureReason
-                ?? handoff.failureCode.map(CoordinatorHandoffCopy.failureSentence)
-                ?? CoordinatorHandoffCopy.failureSentence(.turnFailed)
+            // The server stores a code's own sentence in English, so that one is said again from its code;
+            // any other sentence it stored is shown as it is.
+            let code = handoff.failureCode
+            let stored = handoff.failureReason
+            let own = stored == nil || stored == code.map(CoordinatorHandoffCopy.failureSentence)
+            let reason = own ? words.failureSentence(code ?? .turnFailed) : stored ?? ""
             // The replacement threw after the outgoing coordinator was completed: there is nothing
             // to try again on and nothing to keep, so only the press that needs no note remains.
             let actions: [CoordinatorHandoffAction] = handoff.failureCode == .replaceFailed
@@ -222,12 +285,13 @@ public enum CoordinatorHandoffRow: Equatable, Sendable {
     }
 
     /// The label each failure press carries.
-    public static func label(_ action: CoordinatorHandoffAction) -> String {
+    public static func label(_ action: CoordinatorHandoffAction, l10n: OrbitL10n = OrbitL10n(.en)) -> String {
+        let words = CoordinatorHandoffCopy.Words(l10n)
         switch action {
-        case .start: return CoordinatorHandoffCopy.handOver
-        case .retry: return CoordinatorHandoffCopy.tryAgain
-        case .skip: return CoordinatorHandoffCopy.handOverWithoutNote
-        case .cancel: return CoordinatorHandoffCopy.keepThisCoordinator
+        case .start: return words.handOver
+        case .retry: return words.tryAgain
+        case .skip: return words.handOverWithoutNote
+        case .cancel: return words.keepThisCoordinator
         }
     }
 

@@ -120,7 +120,24 @@ test('the 0150/0172 gate triggers and 0141 verdict functions are not touched by 
 });
 
 test('the ledger stays append-only, and every later migration is accounted for', () => {
-  const dirs = readdirSync(MIGRATIONS).filter((dir) => /^\d{4}_/.test(dir)).sort();
+  const all = readdirSync(MIGRATIONS).filter((dir) => /^\d{4}_/.test(dir)).sort();
+  // The migrations of the Apps project line, stated here rather than at the end of the list below: main appends to
+  // that end about every hour, and each append would conflict with these. Each was read against the claims in this
+  // file like the ones below, and each must exist.
+  const APPS_LINE = [
+    // 2470 creates three enum types and three tables for the copies of a hosted service, and adds eleven columns to
+    // `managed_service`. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2470_service_backups',
+    // 2471 adds six columns to the hosted service tables, and widens the unique index of `managed_service_secret` by the
+    // component. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2471_service_components',
+    // 2472 creates one table for the log of a hosted service's database, and adds six columns to the hosted service
+    // tables. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2472_service_database_log',
+  ];
+  assert.deepEqual(all.filter((dir) => APPS_LINE.includes(dir)), APPS_LINE,
+    'a migration of the Apps project line is missing');
+  const dirs = all.filter((dir) => !APPS_LINE.includes(dir));
   // 0228 is no longer the newest, and each later migration below was read against the claims in
   // this file before being added to the list. Anything ADDED after it is one that has not been,
   // which is what this assertion is for.
@@ -4045,6 +4062,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `task`, a preserved relation, a trigger, a function or the DONE fence.
       '2313_session_opening_sender_client',
       '2314_conversation_turn_person_pending_idx',
+      // 2315 creates `agy_hook_trust` (an owner's approval of one `.agents/hooks.json` on one runner) with its unique
+      // index and a foreign key to `runner`. A new table with no trigger; no `task`, preserved relation, trigger,
+      // function or DONE fence is named.
+      '2315_agy_hook_trust',
       // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
       // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
       // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
@@ -4056,6 +4077,17 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2319_source_remote_missing_and_machine_remotes',
       // Catalog-only widening of the session source refusal constraint.
       '2320_source_work_dir_not_git',
+      // Catalog-only widening of the same constraint with CHECKOUT_FAILED. Written as 2319, renumbered above
+      // main's 2320 when the project line synced main in.
+      '2321_checkout_failed_refusal_code',
+      // 2322 records acceptance end reasons and retry state, widens the open item kind check and adds a default-false
+      // session flag. It leaves legacy exit codes, the task's declaration, preserved triggers and the DONE fence intact.
+      // Written as 2320, renumbered to 2322 because the help-ask project's candidates already use 2319 to 2321.
+      '2322_acceptance_end_reason',
+      // 2324 adds a nullable `failure_code` to `conversation_turn` and to `session` (the session failure reasons plan,
+      // T4): no default, CHECK, index or backfill; no row is written, and no `task`, preserved relation, trigger,
+      // function or DONE fence is named. Written as 2316, renumbered once main held 2318.
+      '2324_failure_code',
       // 2328 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
       '2328_help_ask_origin',
       // 2329 creates help_ask_probe, the guide's machine checks: a new table and its indexes. No task or judgment data
@@ -4069,6 +4101,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // exact bodies plus an early return when neither OLD nor NEW is live. Functions only: no table, column, trigger,
       // preserved relation or DONE fence changes, and no row is written.
       '2331_session_non_live_trigger_fast_path',
+      // 2332 adds nullable `locale` columns to `client_version`, `device_token`, and `email_outbox`. Catalog only: no row
+      // is written, and no `task`, ledger table or preserved trigger/function is named.
+      '2332_client_device_email_locale',
       // 2335 adds two nullable integer columns to `attachment` (an image's pixel size). No row is written, and no `task`,
       // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
       '2335_attachment_image_size',
@@ -4090,9 +4125,105 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // candidates queued already. No `task`, `session`, ledger table or preserved trigger/function is named, so it is
       // not another writer of the DONE fence.
       '2354_landing_candidate_queued_by',
+      // 2355 adds the candidate state QUEUED_TO_LAND with its queue columns, CHECKs and index, counts it as active in
+      // the 2274 index and in project_codebase_integration_lock() (2235's body, one state added), adds the nullable
+      // `project_integration_job.claimed_work_dir`, and moves the candidates queued already into the new state. No
+      // `task`, `session`, ledger table or preserved trigger/function is named, so it is not another writer of the
+      // DONE fence.
+      '2355_landing_candidate_queued_to_land',
       // 2375 restates the CHECK on `wiki_plan_job`.`trigger` with a fourth value, and corrects that column and the
       // requester of the builds maintenance asked for. No `task`, ledger table or preserved trigger/function is named.
       '2375_wiki_plan_job_maintenance_trigger',
+      // 2376 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
+      // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
+      // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
+      // main's 2375 when the project line synced main in.
+      '2376_session_machine_move',
+      // 2377 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named.
+      '2377_session_seed_from_record',
+      // 2378 adds the nullable `feishu_thread.message_text` and `conversation_turn.quoted_message` (catalog-only). No row is
+      // written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2378_feishu_quoted_message',
+      // 2380 adds the fast-carry columns of `project_landing_candidate` and `project_landing_plan`, two CHECKs over them,
+      // and the plan step status FAST_CARRIED. Catalog only: no row is written, and no `task`, `session`, ledger table or
+      // preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2380_landing_candidate_fast_carry',
+      // 2381 adds nullable `candidate_patch_digest` and durable owner approval columns on `project_landing_candidate`
+      // with two-step CHECK constraints (FK-free `approved_by_user_id`). Catalog only: no row is written, and no `task`,
+      // `session`, ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2381_landing_candidate_durable_approval',
+      // 2392 adds the nullable `github_pull_request.head_branch_deleted_at` with a partial index, settles landings whose
+      // candidate ended or whose task is gone (`project_landing`, and the turn_state, completed_at and finished_at of its
+      // LANDING `session`), and cancels their `project_integration_job` rows left in PULL_REQUEST. `task` is read, never
+      // written, and no ledger table or preserved trigger/function is named, so it is not another writer of the DONE fence.
+      '2392_landing_leftovers_cleanup',
+      // 2402 clears `attachment`.expired_at on agents' files that had expired and still have their bytes, and flags their
+      // accounts' drive_usage. It writes nothing of a task or its evidence.
+      '2402_files_do_not_expire',
+      // 2412 creates the DingTalk bot's five tables, three of them keyed to a new dingtalk_app row that references
+      // "user" alone. No `task`, ledger table or preserved trigger/function is named, and no existing table changes.
+      '2412_dingtalk_app',
+      // 2420 adds the MACOS value to managed_sandbox_kind; 2421 adds the nullable managed_sandbox.macos_profile and
+      // mac_host and replaces managed_sandbox_kind_shape with a macOS branch. Only managed_sandbox's catalog changes; no
+      // row is written, and no preserved relation, trigger, function or DONE fence is named.
+      '2420_managed_sandbox_kind_macos',
+      '2421_managed_sandbox_macos_profile',
+      // 2422 adds `managed_sandbox_route` and `managed_sandbox_route_auth_code`, two new tables, and one enum type. No row
+      // is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2422_managed_sandbox_route',
+      // 2423 adds two nullable columns to `managed_sandbox_route`, and names nothing else.
+      '2423_managed_sandbox_route_peer_key',
+      // 2424 adds a default-false sandbox setting, widens owner_request kind/payload checks for PUBLIC_PREVIEW, and adds
+      // its partial pending index. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2424_public_preview_controls',
+      // Adds nullable runner.worktree_reclaim_* columns with no judgment or ledger change.
+      '2430_runner_worktree_reclaim',
+      // 2440 creates four tables keyed to dingtalk_app and adds nullable columns to dingtalk_app and
+      // dingtalk_inbound_event. 2441 admits DINGTALK in three closed CHECKs: "session".opened_by, "activity".credential_kind
+      // and "approval".decided_credential_kind; 2442 validates them. 2443 and 2444 replace one partial index
+      // of "conversation_turn". No row is written, `task` and its ledger tables are not named, and no preserved trigger, function
+      // or DONE fence changes: a decision's credential kind is a record, not an authority.
+      '2440_dingtalk_direct_messages',
+      '2441_dingtalk_credential_kinds',
+      '2442_dingtalk_credential_kinds_validate',
+      '2443_dingtalk_person_waiting_idx',
+      '2444_drop_person_pending_idx',
+      // 2445 adds four new hosted service tables (`managed_service`, `managed_service_release`, `managed_service_secret`,
+      // `managed_service_run`) and generalizes `managed_sandbox_route` to accept nullable `sandbox_id` or `service_id`.
+      // No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2445_managed_services', '2446_service_reconcile', '2447_service_admin_settings',
+      // 2448 adds one enum type and ten columns to `managed_service`, and writes the stop notice and next retry of the
+      // rows already stopped. No task, preserved relation, trigger, function, or DONE fence is named.
+      '2448_service_recovery',
+      // 2452 adds seven columns to `managed_service` and three to `managed_service_release`, and fills them from the
+      // releases already there. No task, preserved relation, trigger, function, or DONE fence is named.
+      '2452_service_safe_deploys',
+      // 2453 adds two default-false switches and the owner's chat to dingtalk_app, and lets dingtalk_outbox carry alerts and
+      // approval cards (nullable columns, one CHECK, three indexes). The one UPDATE fills the new chat column of dingtalk_app.
+      // No task, preserved relation, trigger, function or DONE fence is named: its approval_id is only a pointer.
+      '2453_dingtalk_alerts',
+      // 2454 creates dingtalk_chat_route, keyed to dingtalk_app and workspace, adds a default-false flag to dingtalk_thread and a
+      // nullable column to dingtalk_inbound_event, and admits DINGTALK in the closed CHECKs of "conversation_turn"'s external
+      // sender and "session"'s copy of it; 2455 validates them. No row is written, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2454_dingtalk_groups', '2455_dingtalk_external_sender_validate',
+      // 2456 adds a nullable column to dingtalk_chat_route. No row is written, and no task, preserved relation, trigger, function or
+      // DONE fence is named: its session_id is only a pointer.
+      '2456_dingtalk_group_follows',
+      // 2457 creates dingtalk_setup_session with its indexes and a foreign key to "user". No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2457_dingtalk_setup_session',
+      // 2458 adds a nullable column to dingtalk_app and widens two CHECKs of the dingtalk_ tables. No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2458_dingtalk_make_group',
+      // 2459 resolves the open SOURCE_UNRESOLVED rows of "project_blocker", as 0266 did for its kind. No task row is written,
+      // and no preserved relation, trigger, function or DONE fence is named.
+      '2459_resolve_source_unresolved_blockers',
+      // 2473 adds statement triggers on project_landing_candidate and managed_sandbox and the three functions they need, so the
+      // Open list's version moves when either changes a row; they write `open_list_epoch` alone. No row is written at apply time,
+      // and no preserved relation, trigger, function or DONE fence is named.
+      '2473_open_list_landing_and_sandbox',
       // 2377 creates `run_event_ping_sweep`, the saved position of the sweep that deletes run_event's stored progress
       // pings: at most one row, no foreign key. No existing table, row, trigger, function or DONE fence is touched.
       '2377_run_event_ping_sweep'],

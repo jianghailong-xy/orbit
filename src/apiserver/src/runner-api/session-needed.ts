@@ -138,6 +138,9 @@ export const TAKEOVER_COLUMNS: Record<string, { inP: string } | { outside: strin
   'subagent_run.status': { inP: 'a RUNNING SubAgent run, which a takeover ends' },
   'subagent_run.target_runner_id': { inP: 'only a local run ends with the process; a remote one is not the session\'s' },
   'subagent_workflow_run.status': { inP: 'a RUNNING workflow run, which a takeover ends' },
+  'session.cancel_requested_at': {
+    inP: 'an end to honour: read beside end_reason to hand a session ended for a machine move its attempt',
+  },
 
   'session.id': { outside: 'identity' },
   'session.owner_id': { outside: 'identity: the reclaim reads the runner owner\'s sessions alone' },
@@ -180,4 +183,11 @@ export const TAKEOVER_COLUMNS: Record<string, { inP: string } | { outside: strin
   'subagent_workflow_run.ended_at': { outside: 'written on the RUNNING runs P names by status' },
   'subagent_workflow_run.wake_owed': { outside: 'written on the RUNNING runs P names by status' },
   'subagent_workflow_run.error': { outside: 'written on the RUNNING runs P names by status' },
+  'session_machine_move.operation_id': {
+    outside: 'the machine-move attempt token the takeover hands back for the release to push under; the end it belongs to is cancel_requested_at',
+  },
+  'session_machine_move.session_id': { outside: 'the join key' },
+  'session_machine_move.runner_id': { outside: 'scope: only the calling runner\'s attempt is handed back' },
+  'session_machine_move.phase': { outside: 'only an attempt waiting on this release; nothing a process left behind' },
+  'session_machine_move.expires_at': { outside: 'only an attempt still live; nothing a process left behind' },
 };

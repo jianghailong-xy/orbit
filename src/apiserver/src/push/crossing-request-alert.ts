@@ -1,3 +1,6 @@
+import type { UiLanguage } from '@orbit/shared';
+import { serverTranslator } from '../common/server-locale';
+
 /** The longest body a crossing request's push carries before it is cut with an ellipsis. */
 const BODY_MAX = 160;
 
@@ -17,14 +20,15 @@ export function crossingRequestAlert(row: {
   toProjectId: string | null;
   fromProject: { title: string };
   toProject: { title: string } | null;
-}): { title: string; body: string } {
+}, locale: UiLanguage = 'en'): { title: string; body: string } {
+  const { t } = serverTranslator(locale);
   const from = line(row.fromProject.title);
   if (row.kind === 'MOVE_TASK' && row.toProjectId === null) {
-    return { title: `Take a task out of “${from}”?`, body: line(row.title) };
+    return { title: t('server.pushCrossingTakeOut', { from }), body: line(row.title) };
   }
   const to = line(row.toProject?.title ?? '');
   const title = row.kind === 'MOVE_TASK'
-    ? `Move a task from “${from}” to “${to}”?`
-    : `“${from}” asks for work in “${to}”`;
+    ? t('server.pushCrossingMoveBetween', { from, to })
+    : t('server.pushCrossingAskWork', { from, to });
   return { title, body: line(row.title) };
 }

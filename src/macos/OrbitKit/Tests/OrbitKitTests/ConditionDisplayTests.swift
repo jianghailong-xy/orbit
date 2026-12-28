@@ -244,9 +244,14 @@ final class ConditionDisplayTests: XCTestCase {
         XCTAssertEqual(lines.checked, "Once. Checked every 5 min on workstation-gpu, no model.")
         XCTAssertEqual(lines.today, "2 in. Not yet.")
         XCTAssertEqual(lines.ifNever, "Asks you after 30 days of waiting")
-        XCTAssertEqual(ConditionCopy.createTaskTitle, "Create task that starts on a condition?")
-        XCTAssertEqual([ConditionCopy.startsWhen, ConditionCopy.today, ConditionCopy.ifNever],
+        let en = OrbitL10n(.en), zh = OrbitL10n(.zhHans)
+        XCTAssertEqual(ConditionCopy.createTaskTitle, OrbitL10n.Projects.conditionCreateTaskTitle)
+        XCTAssertEqual(en.t(ConditionCopy.createTaskTitle), "Create task that starts on a condition?")
+        XCTAssertEqual(zh.t(ConditionCopy.createTaskTitle), "创建一个由条件启动的任务？")
+        XCTAssertEqual([ConditionCopy.startsWhen, ConditionCopy.today, ConditionCopy.ifNever].map { en.t($0) },
                        ["Starts when", "Today", "If never"])
+        XCTAssertEqual([ConditionCopy.startsWhen, ConditionCopy.today, ConditionCopy.ifNever].map { zh.t($0) },
+                       ["启动条件", "今天", "若一直不满足"])
     }
 
     func testTheWidenCardForANewCommand() throws {
@@ -265,7 +270,9 @@ final class ConditionDisplayTests: XCTestCase {
         XCTAssertEqual(text.now?.text, "ceph df -f json | jq .stats.total_used_raw_ratio")
         XCTAssertEqual(text.asked.text, "ceph df -f json | jq .stats.total_used_ratio")
         XCTAssertEqual(text.keep, "Keep the approved command")
-        XCTAssertEqual(text.note, ScheduleConditionCopy.commandNote)
+        XCTAssertEqual(text.note, OrbitL10n(.en).t(ScheduleConditionCopy.commandNote))
+        XCTAssertEqual(text.note, "It runs on its own, without a model, every time the condition is checked. Read it before you allow it.")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(ScheduleConditionCopy.commandNote), "每次检查条件时，它都会自行运行，不使用模型。允许前请仔细阅读。")
         let before = ScheduleEnvelope(workspaceId: "w", accessLevel: "CHECK_ONLY", runsPerWeek: 3,
                                       commandHash: "a")
         let after = ScheduleEnvelope(workspaceId: "w", accessLevel: "CHECK_ONLY", runsPerWeek: 3,
@@ -288,7 +295,9 @@ final class ConditionDisplayTests: XCTestCase {
         XCTAssertEqual(ScheduleDisplay.envelopeTitle("Ceph capacity guard", widens: widens),
                        "Let Ceph capacity guard run new diagnostic commands?")
         XCTAssertEqual(ScheduleDisplay.keepLabel(widens: widens, now: before), "Keep the approved commands")
-        XCTAssertEqual(ScheduleDisplay.envelopeNote(widens: widens), ScheduleConditionCopy.diagnosticsNote)
+        XCTAssertEqual(ScheduleDisplay.envelopeNote(widens: widens), OrbitL10n(.en).t(ScheduleConditionCopy.diagnosticsNote))
+        XCTAssertEqual(ScheduleDisplay.envelopeNote(widens: widens, l10n: OrbitL10n(.zhHans)),
+                       "由条件触发的运行可以按原样执行其中每条命令，不会询问任何人。允许前请仔细阅读。")
     }
 
     func testTheCreateCardAndTheRunRecordCarryTheCommands() throws {
@@ -387,7 +396,9 @@ final class ConditionDisplayTests: XCTestCase {
         for key in ScheduleConditionCopy.contract.keys where shared[key] == nil {
             XCTFail("ScheduleConditionCopy holds \(key), which SCHEDULE_CONDITION_COPY does not")
         }
-        XCTAssertTrue(text.contains("keepsAwake: CONDITION_KEEPS_AWAKE_LINE"))
+        XCTAssertTrue(text.contains("keepsAwake: 'projects.scheduleConditionKeepsAwake'"))
+        XCTAssertEqual(OrbitL10n(.en).t(ScheduleConditionCopy.keepsAwake), "Keeps this cloud workspace awake while it waits.")
+        XCTAssertEqual(OrbitL10n(.zhHans).t(ScheduleConditionCopy.keepsAwake), "等待期间保持此云工作区处于唤醒状态。")
     }
 
     /// The words the web composes from a condition's read (src/web/src/lib/conditions.ts CONDITION_COPY) are the
@@ -412,7 +423,7 @@ final class ConditionDisplayTests: XCTestCase {
                     C.conditionSection, C.howItChecks, C.holdFor, C.readyAgainWhenFalse, C.every, C.everyNoRunner,
                     C.approved, C.runFired, C.runFiredAgain, C.waitingKind, C.pause, C.lookIntoIt, C.startsWhen,
                     C.today, C.ifNever, C.chipRun, C.chipCondition, C.historyCantRead,
-                    "\(C.taskRow) · \(C.taskOnce)"]
+                    C.taskLine]
         ours += C.fires.values.sorted() + C.readyAgain.values.sorted()
         for sentence in ours {
             XCTAssertTrue(says(sentence), "the web's CONDITION_COPY does not say \(sentence)")

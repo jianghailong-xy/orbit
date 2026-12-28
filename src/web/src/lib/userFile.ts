@@ -62,16 +62,26 @@ function press(a: HTMLAnchorElement): void {
   a.remove();
 }
 
-/**
- * An object URL a `<video>` can play, for bytes behind `url` (an inert URL from this file) whose type is
- * `type`. A video runs nothing it carries, opened in a tab or not, so it may be labelled as what it is, and
- * must be: Safari's player refuses bytes labelled only as bytes. Null when `type` is not a video.
- */
-export async function playableVideoUrl(url: string, type: string): Promise<string | null> {
+/** `type` without its parameters when it names a video, else null. */
+function videoType(type: string): string | null {
   const bare = mediaType(type);
-  if (!/^video\/[a-z0-9.+-]+$/.test(bare)) return null;
-  const blob = await (await fetch(url)).blob();
-  return URL.createObjectURL(new Blob([blob], { type: bare }));
+  return /^video\/[a-z0-9.+-]+$/.test(bare) ? bare : null;
+}
+
+/**
+ * An object URL a `<video>` can play for `blob`, whose type is `type`. A video runs nothing it carries, opened
+ * in a tab or not, so it may be labelled as what it is, and must be: Safari's player refuses bytes labelled
+ * only as bytes. Null when `type` is not a video.
+ */
+export function playableVideoBlobUrl(blob: Blob, type: string): string | null {
+  const bare = videoType(type);
+  return bare && URL.createObjectURL(new Blob([blob], { type: bare }));
+}
+
+/** The same, for the bytes behind `url` (an inert URL from this file). Nothing is read unless `type` is a video. */
+export async function playableVideoUrl(url: string, type: string): Promise<string | null> {
+  if (!videoType(type)) return null;
+  return playableVideoBlobUrl(await (await fetch(url)).blob(), type);
 }
 
 /** Hand a URL from this file to the browser as a download under the file's own name. */

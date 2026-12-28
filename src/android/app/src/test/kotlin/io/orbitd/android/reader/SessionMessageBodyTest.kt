@@ -41,16 +41,16 @@ class SessionMessageBodyTest {
     @Test fun aLongMessageFoldsOpensAndFoldsAgain() {
         show(long)
         compose.onNodeWithTag("session-message:clamped").assertExists()
-        compose.onNodeWithText(SessionMessageClamp.SHOW_MORE).assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText(SessionMessageClamp.toggle(expanded = false)).assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("session-message:whole").assertExists()
         // Opened, sixty lines run past the screen: press the toggle by its action, not by a tap where nothing is drawn.
-        compose.onNodeWithText(SessionMessageClamp.SHOW_LESS).assertExists().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText(SessionMessageClamp.toggle(expanded = true)).assertExists().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("session-message:clamped").assertExists()
     }
 
     @Test fun aRecordLandingInItOpensIt() {
         show(long, revealed = true)
         compose.onNodeWithTag("session-message:whole").assertExists()
-        compose.onNodeWithText(SessionMessageClamp.SHOW_LESS).assertExists()
+        compose.onNodeWithText(SessionMessageClamp.toggle(expanded = true)).assertExists()
     }
 }

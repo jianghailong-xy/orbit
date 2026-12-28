@@ -127,8 +127,11 @@ class TranslationFailureLinesTest {
         assertFalse(AccountTranslation(enabled = true, available = true).unavailableAt(until))
     }
 
+    /** The English defaults are English; the words live in the catalog, so every reason's line comes from a key. */
     @Test fun theWordsAreEnglish() {
-        val words = TranslationFailureCopy::class.java.declaredFields.mapNotNull { f -> f.isAccessible = true; runCatching { f.get(null) }.getOrNull() as? String }
+        val words = Translation.FailureReason.entries.flatMap { r ->
+            listOfNotNull(TranslationFailureCopy.message(r, 500), TranslationFailureCopy.answer(r, 500), TranslationFailureCopy.message(r, 404))
+        }
         assertTrue(words.size >= 9)
         words.forEach { w -> assertTrue("not English: $w", w.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }) }
     }

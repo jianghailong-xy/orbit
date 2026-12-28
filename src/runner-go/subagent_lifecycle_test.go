@@ -544,6 +544,7 @@ func TestSubagentReannouncedAfterTheParentEngineResumes(t *testing.T) {
 // Its SubAgent is stopped, reported STOPPED with the reason and the wake owed, so the parent is woken in its
 // new home.
 func TestSubagentStoppedByAHandoffOwesTheWake(t *testing.T) {
+	withoutManagedInstance(t) // A fake turn must not wait for a sync of the host's entire volume.
 	grace := subagentStopGrace
 	subagentStopGrace = 300 * time.Millisecond
 	t.Cleanup(func() { subagentStopGrace = grace })

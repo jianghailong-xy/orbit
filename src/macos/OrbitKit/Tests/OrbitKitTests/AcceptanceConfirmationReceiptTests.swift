@@ -87,8 +87,8 @@ final class AcceptanceConfirmationReceiptTests: XCTestCase {
                 confirmedAt: "2026-09-17T09:30:00.000Z", confirmedById: "u1"))
     }
 
-    private func item(_ id: String, at ts: String?) -> TranscriptItem {
-        .user(UserBubble(id: id, text: "…", ts: ts, pending: false, queued: false))
+    private func item(_ id: String, seq: Int, at ts: String?) -> TranscriptItem {
+        .user(UserBubble(id: id, text: "…", ts: ts, pending: false, queued: false, seq: seq))
     }
 
     private func state(_ items: [TranscriptItem]) -> TranscriptState {
@@ -99,9 +99,9 @@ final class AcceptanceConfirmationReceiptTests: XCTestCase {
 
     /// Three items: before the confirmation, the one it was made on top of, and one after it.
     private func transcript() -> [TranscriptItem] {
-        [item("i1", at: "2026-09-17T09:00:00.000Z"),
-         item("i2", at: "2026-09-17T09:25:00.000Z"),
-         item("i3", at: "2026-09-17T10:00:00.000Z")]
+        [item("i1", seq: 1, at: "2026-09-17T09:00:00.000Z"),
+         item("i2", seq: 2, at: "2026-09-17T09:25:00.000Z"),
+         item("i3", seq: 3, at: "2026-09-17T10:00:00.000Z")]
     }
 
     // MARK: what the record says
@@ -138,7 +138,7 @@ final class AcceptanceConfirmationReceiptTests: XCTestCase {
             showWorkingIndicator: false,
             decisionCards: [DeliveredDecisionCard(
                 kind: .acceptanceConfirmationReceipt(confirmed: receipt.confirmation),
-                placement: .at(receipt.moment))])
+                placement: .afterSeq(.seq(2), at: receipt.moment))])
         XCTAssertEqual(rows.map(\.id),
                        ["i1", "i2", "acceptance-confirmation-receipt", "i3", "transcript-bottom"],
                        "a record placed at the tail is drawn as though it happened last")
@@ -296,16 +296,13 @@ final class AcceptanceConfirmationReceiptTests: XCTestCase {
                           + "that did not press the button has nothing to show")
 
         let adopt = try section(console, from: "private func adoptAcceptanceReceipt() {",
-                                to: "\n    /// Where one delivered proposal stands")
+                                to: "private func adoptOwnerReceipts(")
         let built = statements(adopt).joined(separator: " ")
         XCTAssertTrue(built.contains(
             "AcceptanceConfirmations.receipt(standing: acceptanceConfirmation)"),
                       "the record must be built from the standing this console read")
-        XCTAssertTrue(built.contains(".acceptanceConfirmationReceipt(confirmed: receipt.confirmation)"),
-                      "and drawn as a receipt row rather than as a second card")
-        XCTAssertTrue(built.contains("placement: .at(receipt.moment)"),
-                      "with the door's own clock for the transcript to resolve against the rows "
-                      + "the console holds at render time")
+        XCTAssertTrue(built.contains("deliverTimeline(.acceptanceConfirmationReceipt(confirmed: receipt.confirmation)"),
+                      "drawn as a server-projected timeline marker placed by afterSeq")
     }
 
     /// And the other half of the same rule: the press keeps NO line of its own. An in-memory line
@@ -382,9 +379,9 @@ final class AcceptanceConfirmationReceiptTests: XCTestCase {
 
         let view = try section(card, from: "private struct AcceptanceConfirmationReceiptCard: View",
                                to: "\n// MARK: -")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptHeading"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.Words(l10n).receiptHeading"),
                       "the record draws OrbitKit's heading rather than one composed here")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptLine(confirmed)"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptLine(confirmed, l10n: l10n)"),
                       "and OrbitKit's line — started for a start, confirmed for anything else")
         XCTAssertTrue(view.contains("RunSettingsSummaryText(settings: started.settings,"),
                       "and a start's record says what the project was started with")
@@ -402,19 +399,19 @@ final class AcceptanceConfirmationReceiptTests: XCTestCase {
                       "and the fold is closed by default")
         XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptOpenLabel("),
                       "the closed toggle says what it opens and how much of it there is")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptCloseLabel"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.Words(l10n).receiptCloseLabel"),
                       "and the open one says it closes")
         XCTAssertTrue(view.contains("CriteriaChanges.rows(changes)"),
                       "the change rows are the change card's own, so question and record read alike")
         XCTAssertTrue(view.contains("CriteriaChangeRowView(row: row)"),
                       "drawn by the same row view")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptWordsGone"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.Words(l10n).receiptWordsGone"),
                       "a criterion whose words were never kept says so")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptTagNew"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.Words(l10n).receiptTagNew"),
                       "and what was new, moved or removed since is tagged")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptNote(confirmed)"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptNote(confirmed, l10n: l10n)"),
                       "with the note under the list when there is one")
-        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptSeal(confirmed)"),
+        XCTAssertTrue(view.contains("AcceptanceConfirmations.receiptSeal(confirmed, l10n: l10n)"),
                       "and the seal the press locked as the fold's last line")
 
         let console = try source(Self.consolePath)

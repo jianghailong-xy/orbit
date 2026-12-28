@@ -3,30 +3,31 @@ import { citedFileIds, storedEvidenceEnvelope } from '../tasks/task-evidence-env
 import type { FilesConfig } from './file-store';
 
 /**
- * How long a file an agent keeps with `file_upload` lasts (docs/drive-design.md §2.8, decided 2026-11-02):
+ * What holds a file an agent keeps with `file_upload` (docs/drive-design.md §2.8). No file expires: it stays until its
+ * session goes or a person deletes it from Settings. Up to migration 2402 a sweep expired each file on its date.
+ *
+ * `attachment.expires_at` still says whether evidence holds the row, and since when it does not. NULL: evidence holds it, so
+ * Settings refuses to delete it, and its session waits in Trash. A date: nothing does, and once the date has passed the row
+ * no longer keeps its session in Trash:
  *
  *   uploaded, and no evidence cites it                 14 days after the upload
- *   cited by the newest version, undecided             does not expire
+ *   cited by the newest version, undecided             NULL
  *   cited by a version that was sent back              30 days after the send-back
  *   cited by a version a newer one replaced            30 days after the newer one arrived
- *   cited by a confirmed version                       does not expire while the task exists
+ *   cited by a confirmed version                       NULL while the task exists
  *   its task deleted                                   then, or 14 days after the upload if that is later
- *   pinned                                             does not expire
  *
  * Where several apply, the latest wins. A file's folder counts as the file: a citation of a folder bundle holds its manifest
  * and every file in it. A confirmed version keeps holding its files after a later version replaces it, because a decision
  * was made on those exact bytes.
  *
- * `attachment.expires_at` holds the answer, NULL while evidence holds the row. `retention` is what says a row can expire at
- * all: only `file_upload` writes it, so a reply's image, a person's upload and a task's input never get a date.
- * `pinned_at` lies over the date without changing it (file-retention-sweep.ts tombstones no pinned row), so taking a pin
- * away needs no working out.
- *
- * What expiry does is the sweep's: a tombstone first, the bytes one grace period later, and never the row.
+ * `retention` is what says a row gets a date at all: only `file_upload` writes it. `pinned_at` keeps the row's session in
+ * Trash whatever the date. `expired_at` is a tombstone, from a delete in Settings or from before 2402: the bytes go one
+ * grace period later (file-retention-sweep.ts), and never the row.
  */
 
 /**
- * `attachment.retention` of a row `file_upload` wrote: an upload that expires unless evidence references it. A reply's image
+ * `attachment.retention` of a row `file_upload` wrote. A reply's image
  * and a person's upload come through doors of their own and stay NULL, which follows their session or task; this is what
  * tells the retention rules the two apart.
  */
@@ -68,17 +69,22 @@ export function offHostPruneAtFor(
 
 /**
  * The rows that keep their session in Trash past its 30 days, because a row goes with its session and its bytes follow: one
- * somebody pinned, of any kind, and an agent's file evidence cites that has no tombstone yet. A date does not let the session
- * go: the time left on it is the file's own, the 30 days a version gives what it let go of. A tombstone does, and the next
- * purge takes the row while evidence still cites it, leaving that evidence the sha256 it recorded. A row whose task was
- * deleted still names the version that went with it, so it holds its session until the sweep has dated and tombstoned it.
+ * somebody pinned, of any kind, and an agent's file evidence cites that has no tombstone and no date behind it. A date ahead
+ * does not let the session go: the time left on it is the file's own, the 30 days a version gives what it let go of. Once it
+ * has passed, the next purge takes the row while evidence still cites it, leaving that evidence the sha256 it recorded. A row
+ * whose task was deleted still names the version that went with it, so it holds its session until the sweep has dated it.
  */
-export const KEEPS_SESSION_IN_TRASH: Prisma.AttachmentWhereInput = {
-  OR: [
-    { pinnedAt: { not: null } },
-    { retention: FILE_UPLOAD_RETENTION, expiredAt: null, evidenceId: { not: null } },
-  ],
-};
+export function keepsSessionInTrash(now: Date = new Date()): Prisma.AttachmentWhereInput {
+  return {
+    OR: [
+      { pinnedAt: { not: null } },
+      {
+        retention: FILE_UPLOAD_RETENTION, expiredAt: null, evidenceId: { not: null },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+    ],
+  };
+}
 
 /** What a session's Trash note says is holding it (`trashHoldOf`). */
 export type TrashHold = 'PINNED_FILE' | 'CITED_FILE';
@@ -93,7 +99,7 @@ export async function trashHoldOf(
   sessionId: string,
 ): Promise<TrashHold | null> {
   const held = await db.attachment.findFirst({
-    where: { sessionId, ...KEEPS_SESSION_IN_TRASH },
+    where: { sessionId, ...keepsSessionInTrash() },
     orderBy: { pinnedAt: { sort: 'desc', nulls: 'last' } },
     select: { pinnedAt: true },
   });

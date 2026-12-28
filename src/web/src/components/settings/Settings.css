@@ -1060,8 +1060,37 @@
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
+.machine-meter-queued-count,
+.machine-max-concurrent-queued {
+  color: var(--warning-solid);
+}
 .machine-meter-bar.rd-disk-bar {
+  display: flex;
   margin-top: 10px;
+}
+.machine-meter-bar.rd-disk-bar > span {
+  flex: none;
+  border-radius: 0;
+}
+.machine-meter-bar.rd-disk-bar > span.machine-meter-queued {
+  background: rgba(250, 140, 22, 0.35);
+  background: color-mix(in srgb, var(--warning-solid) 35%, transparent);
+}
+.machine-meter-hold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--warning-solid);
+}
+.machine-meter-hold-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning-solid);
+  flex: none;
 }
 /* Edit ends where the bar under it does. */
 .orbit-button.machine-max-edit {
@@ -1162,6 +1191,17 @@
 .machine-workspace-row:hover .settings-row-title {
   color: var(--brand);
 }
+/* The folder on the name's line, or under it where the two don't fit. */
+.machine-workspace-row .settings-row-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+}
+.machine-workspace-row .settings-row-description {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
 .machine-workdir {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
@@ -1188,9 +1228,36 @@
   font-size: 12px;
   color: var(--text-3);
 }
+.machine-about-value small::before {
+  content: '· ';
+}
 .machine-about-value small.warn {
   color: var(--warning);
   font-weight: 500;
+}
+@media (max-width: 700px) {
+  .machine-workspace-row .settings-row-text {
+    display: block;
+  }
+  .machine-workspace-row .settings-row-description {
+    margin-top: 2px;
+  }
+  /* The release that waits takes a line of its own, across the row. */
+  .machine-section-about .settings-row:has(small.next) {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .machine-section-about .settings-row:has(small.next) :is(.settings-row-control, .machine-about-value) {
+    display: contents;
+  }
+  .machine-about-value small.next {
+    flex-basis: 100%;
+    margin-left: 0;
+    text-align: left;
+  }
+  .machine-about-value small.next::before {
+    content: none;
+  }
 }
 
 /* Workspaces (board-5): a workspace's own page. */
@@ -1337,10 +1404,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.storage-file-pin {
-  font-size: 12px;
-  color: var(--brand);
-}
 .storage-file-facts {
   margin-top: 2px;
   font-size: 12px;
@@ -1401,13 +1464,105 @@
 .landing-setting-default { margin-left: 4px; font-size: 11.5px; color: var(--text-3); }
 .landing-setting-notice { margin: 0 16px 12px; padding: 10px 12px; font-size: 12px; border-radius: 8px; background: #fff7e6; color: #b45309; border: 1px solid #fcd9a0; }
 
+/* Settings → Services & per-service drawer */
+.service-beta-notice { margin-bottom: 16px; padding: 10px 14px; font-size: 12px; line-height: 1.5; border-radius: 10px; background: var(--bg-raised); color: var(--text-2); border: 1px solid var(--border); }
+.service-list-row { width: 100%; text-align: left; background: transparent; border: 0; cursor: pointer; justify-content: space-between; gap: 16px; }
+.service-row-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.service-row-failure { margin-top: 4px; font-size: 12px; color: var(--danger); }
+.service-row-usage { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+.service-row-hours { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.service-state-badge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); }
+.service-state-badge[data-tone="healthy"] { color: #15803d; background: #dcfce7; border-color: #86efac; }
+.service-state-badge[data-tone="deploying"] { color: #1d4ed8; background: #dbeafe; border-color: #93c5fd; }
+.service-state-badge[data-tone="warning"] { color: #b45309; background: #fef3c7; border-color: #fcd34d; }
+.service-state-badge[data-tone="danger"] { color: #b91c1c; background: #fee2e2; border-color: #fca5a5; }
+.service-state-badge[data-tone="stopped"] { color: var(--text-2); background: var(--bg-sunken, var(--bg-raised)); }
+.service-drawer-title { display: inline-flex; align-items: center; gap: 8px; }
+.service-drawer-body { display: flex; flex-direction: column; gap: 20px; }
+.service-drawer-purpose { margin: 0; font-size: 13px; color: var(--text-2); }
+.service-drawer-error { padding: 10px 12px; border-radius: 8px; font-size: 12px; background: #fee2e2; color: #b91c1c; }
+.service-drawer-section { display: flex; flex-direction: column; gap: 8px; }
+.service-drawer-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.service-drawer-heading { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); }
+.service-drawer-url-row, .service-drawer-vis-row, .service-drawer-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.service-drawer-actions { justify-content: flex-start; }
+.service-drawer-url { font-size: 13px; word-break: break-all; }
+.service-drawer-muted { margin: 0; font-size: 12px; color: var(--text-2); }
+.service-log-tail { margin: 0; padding: 10px 12px; max-height: 220px; overflow: auto; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-raised); font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.service-secrets-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.service-secret-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); flex-wrap: wrap; }
+.service-secret-meta { display: flex; align-items: center; gap: 8px; }
+.service-secret-name { font-size: 12px; font-weight: 600; }
+.service-secret-status { font-size: 11px; color: var(--text-2); }
+.service-secret-status[data-set] { color: #15803d; }
+.service-secret-actions, .service-secret-replace { display: flex; align-items: center; gap: 6px; }
+.service-secret-add { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 4px; }
+
 /* Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 and 03): this month's
    core-hours as the page's figure with a chart by day, this month's share per sandbox (each with a bar) summing to a
    Total, the months as a chart over rows that open to their shares, and every sandbox with its total core-hours folded
    under History → All sandboxes. */
 /* Enable sandboxes leads the page in a card of its own; this month's usage follows it a step down. */
-.sandboxes-page > .settings-card + .settings-card {
+.sandboxes-page > :is(.settings-section, .settings-card) + .settings-card {
   margin-top: 16px;
+}
+/* The types of sandbox this server runs, one tile each (docs/mocks/sandbox-os-label): each a button that narrows the page
+   to its type (docs/mocks/sandbox-type-filter), or information alone from a server that cannot. */
+.sandbox-types {
+  display: grid;
+  /* Always one row, however many types are on. */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sandbox-type {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  text-align: center;
+}
+.sandbox-types > li > .sandbox-type {
+  width: 100%;
+  height: 100%;
+}
+button.sandbox-type {
+  font: inherit;
+  cursor: pointer;
+}
+button.sandbox-type:hover {
+  background: var(--bg-hover);
+}
+button.sandbox-type[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-tint);
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+.sandbox-type .anticon {
+  margin-bottom: 6px;
+  font-size: 26px;
+  color: var(--brand);
+}
+.sandbox-type-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.sandbox-type-use {
+  font-size: 12px;
+  color: var(--text-2);
+}
+/* Four tiles in a row leave no room for what each is for. */
+@media (max-width: 600px) {
+  .sandbox-type-use {
+    display: none;
+  }
 }
 .sandbox-hero {
   padding: 20px 0 18px;
@@ -1522,6 +1677,39 @@
   border-style: dashed;
   opacity: 0.6;
 }
+/* The row's system as its logo, the state mark on its corner. */
+.sandbox-os-mark {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-top: 2px;
+  border-radius: 8px;
+  background: var(--fill-muted);
+  color: var(--text-1);
+  font-size: 18px;
+}
+.sandbox-os-mark .sandbox-state-mark {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 9px;
+  height: 9px;
+  margin: 0;
+  outline: 2px solid var(--bg-raised);
+}
+.sandbox-os-mark .sandbox-state-mark:not([data-state='RUNNING'], [data-state='SEEDING'], [data-state='FAILED']) {
+  background: var(--bg-raised);
+}
+.sandbox-os-name {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.sandbox-account-row[data-sandbox-state='PURGED'] :is(.sandbox-os-name, .sandbox-os-mark) {
+  color: var(--text-2);
+}
 .sandbox-account-name,
 .sandbox-account-facts {
   min-width: 0;
@@ -1537,6 +1725,10 @@
 }
 .sandbox-account-failure {
   color: var(--error);
+}
+/* Why a macOS one failed is read whole: a person may have to unlock the Mac (docs/mocks/macos-sandbox). */
+.sandbox-trouble-row[data-sandbox-kind='MACOS'][data-sandbox-state='FAILED'] .sandbox-account-facts {
+  white-space: normal;
 }
 .sandbox-account-facts a {
   color: inherit;
@@ -1756,7 +1948,7 @@ button.sandbox-chart-slot {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
-  margin: 10px 0 2px 20px;
+  margin: 10px 0 2px 44px;
   padding: 8px 12px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
@@ -1850,15 +2042,15 @@ button.sandbox-chart-slot {
   }
   .sandbox-account-row > .settings-row-text,
   .sandbox-bill-top > .settings-row-text {
-    flex-basis: calc(100% - 20px);
+    flex-basis: calc(100% - 44px);
   }
   .sandbox-account-facts {
     white-space: normal;
   }
   .sandbox-account-row > .sandbox-account-side,
   .sandbox-bill-top > .sandbox-account-side {
-    width: calc(100% - 20px);
-    margin: 0 0 -4px 20px;
+    width: calc(100% - 44px);
+    margin: 0 0 -4px 44px;
   }
   .sandbox-account-row .sandbox-bill-hours {
     min-width: 0;

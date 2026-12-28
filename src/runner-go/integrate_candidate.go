@@ -26,9 +26,10 @@ import (
 //     process-group kill (STEP_OUTPUT_STALLED) + 3h hard wall-clock ceiling, and enforces post-exit
 //     CHECK_MUTATED_TREE.
 //   - LAND_CANDIDATE: fetches the holding ref, asserts candidateCommitSha^{tree} == candidateTreeSha (J2),
-//     runs secretPushRefusalOf, executes synchronous phase = PUSH + direct push / PUSH_AS_ME (retiring the
-//     owner token right after the attempt) / GH006/GH013 or requireGithubPr fallback to
-//     refs/heads/orbit/land/<landingId> (PULL_REQUEST), and cleans up holding refs on settlement.
+//     carries the candidate onto a target that moved when the repository's rules allow it
+//     (landing_fast_carry.go), runs secretPushRefusalOf, executes synchronous phase = PUSH + direct push /
+//     PUSH_AS_ME (retiring the owner token right after the attempt) / GH006/GH013 or requireGithubPr fallback
+//     to refs/heads/orbit/land/<landingId> (PULL_REQUEST), and cleans up holding refs on settlement.
 
 const (
 	// Operational constants for LANDING_STEP_SHELL (agent-first-landing.md §7.3): never a project form field.
@@ -226,8 +227,15 @@ func prepareCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoR
 		return result
 	}
 	treeSha = strings.ToLower(strings.TrimSpace(treeSha))
+	patchDigest, err := computeCandidatePatchDigest(stop, scratch, baseSha, current)
+	if err != nil {
+		result.State, result.Phase, result.ErrorCode = "ERROR", "MERGE", "PREPARE_ERROR"
+		result.ErrorDetail = map[string]any{"detail": "could not compute candidate patch digest: " + errText(err)}
+		return result
+	}
 	result.TestedSha = current
 	result.TestedTreeSha = treeSha
+	result.CandidatePatchDigest = patchDigest
 	if ahead, err := git(scratch, "rev-list", "--count", baseSha+".."+current); err == nil {
 		if n, convErr := strconv.Atoi(strings.TrimSpace(ahead)); convErr == nil {
 			result.AheadOfUpstream = &n
@@ -840,6 +848,7 @@ func runStepWithIdleLimit(
 
 // landCandidateOnce executes one LAND_CANDIDATE job (agent-first-landing.md §7.1, §7.5).
 func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot, scratch string, report integrationReporter, progress *integrationProgress) integrationResult {
+	started := time.Now()
 	remote := cmd.RemoteName
 	if remote == "" {
 		remote = "origin"
@@ -942,9 +951,10 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 		return result
 	}
 
-	// Upstream moved out from under candidateCommitSha before push: report TARGET_MOVED so
-	// Smart Catch-Up (D3) creates a child candidate on the new upstream tip.
-	if !isAncestor(scratch, upstreamSha, candidateCommitSha) {
+	// Upstream moved out from under candidateCommitSha before push: carry the candidate onto the new tip when
+	// nothing depends on both changes, and otherwise report TARGET_MOVED so Smart Catch-Up (D3) creates a child
+	// candidate there, saying why it was not carried.
+	targetMoved := func(refusal *fastCarryRefusal) integrationResult {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "TARGET_MOVED"
 		fromSha := strings.TrimSpace(cmd.UpstreamShaChecked)
 		if fromSha == "" {
@@ -958,7 +968,30 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 			"detail": fmt.Sprintf("%s moved to %s and is no longer an ancestor of candidate %s",
 				upstreamRef, shortSha(upstreamSha), shortSha(candidateCommitSha)),
 		}
+		if refusal != nil {
+			logln("integration job", cmd.JobID, "did not carry its candidate:", refusal.Code, refusal.Detail)
+			result.ErrorDetail["fastCarryRefusal"] = refusal.Code
+			result.ErrorDetail["fastCarryDetail"] = refusal.Detail
+		}
 		return result
+	}
+	var carried *carriedCandidate
+	if !isAncestor(scratch, upstreamSha, candidateCommitSha) {
+		if cmd.FastCarry == nil || cmd.attestFastCarry == nil {
+			return targetMoved(nil)
+		}
+		report("REBASE", nil)
+		var refusal *fastCarryRefusal
+		carried, refusal = fastCarryCandidate(stop, started, cmd, repoRoot, scratch, remote, upstreamRef, upstreamSha, local)
+		if stop.Err() != nil {
+			return integrationStoppedResult(stop, "REBASE")
+		}
+		if refusal != nil {
+			return targetMoved(refusal)
+		}
+		// From here on this job lands the carried candidate, held to its own tree like any other.
+		candidateRef, candidateCommitSha, candidateTreeSha = carried.ref, carried.commitSha, carried.treeSha
+		result.SourceSha, result.TestedSha, result.TestedTreeSha = candidateCommitSha, candidateCommitSha, candidateTreeSha
 	}
 
 	// ── Synchronous PUSH boundary ────────────────────────────────────────────────────────────
@@ -974,6 +1007,14 @@ func landCandidateOnce(stop context.Context, cmd IntegrationJobCommand, repoRoot
 	if refusal := landingSecretPushRefusal(repoRoot, remote, local, upstreamSha, []string{candidateCommitSha}, upstreamSha); refusal != "" {
 		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "PUSH_REJECTED"
 		result.ErrorDetail = map[string]any{"detail": refusal}
+		return result
+	}
+
+	// The last look at the clock before anything reaches the target. The carried candidate is checked again too.
+	if carried != nil && time.Since(started) > fastCarryWallCeiling {
+		overdue := fastCarryOverdue()
+		result.State, result.Phase, result.ErrorCode = "ERROR", "PUSH", "TARGET_MOVED"
+		result.ErrorDetail = map[string]any{"detail": overdue.Detail, "fastCarryRefusal": overdue.Code}
 		return result
 	}
 

@@ -1,6 +1,7 @@
 import { memo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { EllipsisOutlined } from '@ant-design/icons';
 import { Menu, type MenuItem } from './ui/Menu';
+import { useLocale } from '../lib/locale';
 import { actionWidths, restingOffset, swipeActionsOnScreen, swipeReveal, type SwipeSide } from '../lib/sessionSwipe';
 
 // One row of the session list, for a plain session and a project alike: a project's row is its
@@ -117,7 +118,7 @@ export const SessionListRow = memo(function SessionListRow({
   draggable,
   swipe,
   menu,
-  menuLabel = 'More actions',
+  menuLabel,
   onOpen,
   onPick,
   picked = false,
@@ -166,6 +167,7 @@ export const SessionListRow = memo(function SessionListRow({
   /** The icon and the two lines. */
   children: ReactNode;
 }) {
+  const { t } = useLocale();
   const widths = actionWidths(swipe);
   const offset = swipeAt?.drag ? swipeAt.drag.dx : restingOffset(swipeAt?.open ?? null, widths);
   const swiping = !!swipeAt?.drag;
@@ -284,7 +286,7 @@ export const SessionListRow = memo(function SessionListRow({
             onOpenChange={(next) => rows.onMenuOpenChange(id, next)}
             items={builtMenu.current}
             trigger={
-              <button ref={rows.kebabRef(id)} type="button" className="session-kebab" aria-label={menuLabel}>
+              <button ref={rows.kebabRef(id)} type="button" className="session-kebab" aria-label={menuLabel ?? t('sessions.listMoreActions')}>
                 <EllipsisOutlined />
               </button>
             }

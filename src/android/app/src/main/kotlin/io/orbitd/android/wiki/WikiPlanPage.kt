@@ -1,5 +1,7 @@
 package io.orbitd.android.wiki
 
+import io.orbitd.android.i18n.LocalOrbitL10n
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,16 +85,17 @@ internal class WikiPlanActions(
 internal fun WikiPlanPage(route: OrbitRoute, state: WikiPlanState, shown: WikiPlanLogic.Shown?, base: WikiPlanLogic.Shown?,
     versions: List<WikiPlanLogic.VersionRow>, jobCard: WikiPlanLogic.JobCard?, written: Pair<Int, Int>?, now: Instant,
     busy: Boolean = false, refused: Map<String, List<WikiPlanGateError>> = emptyMap(), actions: WikiPlanActions = WikiPlanActions()) {
+    val l10n = LocalOrbitL10n.current
     val open = WikiPlanLogic.openJob(state)
     val failed = WikiPlanLogic.failedJob(state)
     val inForce = shown?.status == WikiPlanLogic.ShownStatus.CONFIRMED && state.confirmed?.version == shown.version
     PageBar.Bind(route, title = "") {
-        BarIcon(R.drawable.ic_contents, WikiArticleCopy.contents, "wiki-plan-contents", onClick = actions.openContents)
+        BarIcon(R.drawable.ic_contents, WikiArticleCopy.contents(l10n), "wiki-plan-contents", onClick = actions.openContents)
     }
     // The version in force, which a change was proposed against.
     val changesBase = remember(state.confirmed) { state.confirmed?.let(WikiPlanLogic::fromVersion) }
     val metaLine = if (shown != null) WikiPlanLogic.meta(shown, open ?: state.job, if (inForce) written else null).joinToString(" · ")
-        else (open ?: failed)?.let { WikiPlanLogic.jobHead(it) } ?: WikiPlanCopy.none
+        else (open ?: failed)?.let { WikiPlanLogic.jobHead(it) } ?: WikiPlanCopy.none(l10n)
     LazyColumn(Modifier.fillMaxSize().testTag("wiki-plan-page"), contentPadding = PaddingValues(bottom = 24.dp)) {
         WikiPlanLogic.PageSection.entries.forEach { section ->
             when (section) {
@@ -101,7 +104,7 @@ internal fun WikiPlanPage(route: OrbitRoute, state: WikiPlanState, shown: WikiPl
                 WikiPlanLogic.PageSection.TITLE -> item(key = "title") {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(WikiPlanCopy.title, Modifier.weight(1f).semantics { heading() }.testTag("wiki-plan-title"),
+                        Text(WikiPlanCopy.title(l10n), Modifier.weight(1f).semantics { heading() }.testTag("wiki-plan-title"),
                             style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold))
                         if (shown != null) PlanVersionMenu(shown, versions, actions.pickVersion)
                     }
@@ -114,14 +117,14 @@ internal fun WikiPlanPage(route: OrbitRoute, state: WikiPlanState, shown: WikiPl
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (shown?.status == WikiPlanLogic.ShownStatus.DRAFT) {
                             Button(onClick = { actions.confirm(shown.version) }, enabled = !busy,
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wiki-plan-confirm")) { Text(WikiPlanCopy.confirm) }
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wiki-plan-confirm")) { Text(WikiPlanCopy.confirm(l10n)) }
                         }
                         if (shown?.status != WikiPlanLogic.ShownStatus.SUPERSEDED) {
                             FilledTonalButton(onClick = actions.redraft, enabled = open == null && !busy,
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wiki-plan-redraft")) {
                                 Icon(painterResource(R.drawable.ic_refresh), null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(WikiPlanCopy.redraft)
+                                Text(WikiPlanCopy.redraft(l10n))
                             }
                         }
                         WikiPlanLogic.startOver(state)?.let { version -> PlanMoreMenu(version, !busy, actions.startOver) }
@@ -129,18 +132,18 @@ internal fun WikiPlanPage(route: OrbitRoute, state: WikiPlanState, shown: WikiPl
                 } else if (open == null) item(key = "empty") { PlanEmpty(busy, actions.draft) }
                 WikiPlanLogic.PageSection.JOB -> if (jobCard != null) item(key = "job") { WikiPlanJobCardView(jobCard, actions) }
                 WikiPlanLogic.PageSection.GATE -> if (shown?.status == WikiPlanLogic.ShownStatus.DRAFT) item(key = "gate") {
-                    WikiPlanGateView(WikiPlanLogic.gate(shown, base, state.job))
+                    WikiPlanGateView(WikiPlanLogic.gate(shown, base, state.job, l10n = l10n))
                 }
                 WikiPlanLogic.PageSection.CHANGES -> {
                     val proposals = state.proposals.orEmpty()
                     if (shown != null && shown.status != WikiPlanLogic.ShownStatus.SUPERSEDED && proposals.isNotEmpty()) {
-                        item(key = "changes-header") { WikiPlanSectionHead(WikiPlanCopy.changes, "${proposals.size}") }
+                        item(key = "changes-header") { WikiPlanSectionHead(WikiPlanCopy.changes(l10n), "${proposals.size}") }
                         item(key = "changes") {
                             WikiCard(Modifier.testTag("wiki-plan-changes")) {
                                 proposals.forEachIndexed { i, proposal ->
                                     if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
-                                    val change = WikiPlanLogic.change(proposal, changesBase)
-                                    WikiPlanChangeCard(proposal, change, WikiPlanLogic.acceptNote(state, change.op), refused[proposal.id], busy, now, actions)
+                                    val change = WikiPlanLogic.change(proposal, changesBase, l10n = l10n)
+                                    WikiPlanChangeCard(proposal, change, WikiPlanLogic.acceptNote(state, change.op, l10n = l10n), refused[proposal.id], busy, now, actions)
                                 }
                             }
                         }
@@ -152,7 +155,7 @@ internal fun WikiPlanPage(route: OrbitRoute, state: WikiPlanState, shown: WikiPl
                             .testTag("wiki-plan-category:${category.key}"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("${category.number}", style = WikiType.label.copy(fontWeight = FontWeight.SemiBold), color = WikiPalette.secondary)
                             Text(category.title, Modifier.weight(1f), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
-                            Text(WikiPlanLogic.categoryLine(category), style = WikiType.label, color = WikiPalette.secondary)
+                            Text(WikiPlanLogic.categoryLine(category, l10n = l10n), style = WikiType.label, color = WikiPalette.secondary)
                         }
                     }
                     if (category.docs.isNotEmpty()) item(key = "docs:${category.number}") {
@@ -172,13 +175,14 @@ internal fun WikiPlanPage(route: OrbitRoute, state: WikiPlanState, shown: WikiPl
 /** The ⋯ menu beside the head's actions: a fresh draft over the version stored, behind its own confirmation. */
 @Composable
 private fun PlanMoreMenu(version: Int, enabled: Boolean, startOver: (Int) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }, enabled = enabled, modifier = Modifier.testTag("wiki-plan-more")) {
-            Icon(painterResource(R.drawable.ic_more), WikiPlanCopy.more)
+            Icon(painterResource(R.drawable.ic_more), WikiPlanCopy.more(l10n))
         }
         OrbitDropdownMenu(expanded, { expanded = false }) {
-            DropdownMenuItem(modifier = Modifier.testTag("wiki-plan-start-over"), text = { Text(WikiPlanCopy.startOver) },
+            DropdownMenuItem(modifier = Modifier.testTag("wiki-plan-start-over"), text = { Text(WikiPlanCopy.startOver(l10n)) },
                 onClick = { expanded = false; startOver(version) })
         }
     }
@@ -187,6 +191,7 @@ private fun PlanMoreMenu(version: Int, enabled: Boolean, startOver: (Int) -> Uni
 /** The version beside the title: a menu of every version, the shown one ticked, each with where it came from. */
 @Composable
 private fun PlanVersionMenu(shown: WikiPlanLogic.Shown, versions: List<WikiPlanLogic.VersionRow>, pick: (Int?) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     var expanded by remember { mutableStateOf(false) }
     Box {
         Box(Modifier.minimumInteractiveComponentSize().clip(CircleShape).clickable(role = Role.DropdownList) { expanded = true }
@@ -195,7 +200,7 @@ private fun PlanVersionMenu(shown: WikiPlanLogic.Shown, versions: List<WikiPlanL
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(WikiPlanCopy.versionLabel(shown.version), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold))
                 // Its status without the dot: in the menu's row TalkBack spoke "·" on its own.
-                Text("· ${shown.status.label}", Modifier.semantics { contentDescription = shown.status.label }, style = WikiType.label, color = WikiPalette.secondary)
+                Text("· ${shown.status.label(l10n)}", Modifier.semantics { contentDescription = shown.status.label(l10n) }, style = WikiType.label, color = WikiPalette.secondary)
                 Icon(painterResource(R.drawable.ic_chevron_updown), null, Modifier.size(12.dp))
             }
         }
@@ -206,7 +211,7 @@ private fun PlanVersionMenu(shown: WikiPlanLogic.Shown, versions: List<WikiPlanL
                     leadingIcon = { if (isShown) Icon(painterResource(R.drawable.ic_check), null) else Spacer(Modifier.size(24.dp)) },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("${WikiPlanCopy.versionLabel(row.version)} · ${row.status.label}")
+                            Text("${WikiPlanCopy.versionLabel(row.version)} · ${row.status.label(l10n)}")
                             Text(row.note, style = WikiType.label, color = WikiPalette.secondary)
                         }
                     },
@@ -219,15 +224,16 @@ private fun PlanVersionMenu(shown: WikiPlanLogic.Shown, versions: List<WikiPlanL
 /** No plan yet (mock 22 ①): what a plan is, Draft plan, and where and how long it runs. */
 @Composable
 private fun PlanEmpty(busy: Boolean, draft: () -> Unit) {
+    val l10n = LocalOrbitL10n.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp).testTag("wiki-plan-empty"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(painterResource(R.drawable.ic_plan), null, Modifier.size(40.dp), tint = WikiPalette.secondary)
-        Text(WikiPlanCopy.emptyTitle, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-        Text(WikiPlanCopy.emptyText, style = WikiType.subtext, color = WikiPalette.secondary, textAlign = TextAlign.Center)
+        Text(WikiPlanCopy.emptyTitle(l10n), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+        Text(WikiPlanCopy.emptyText(l10n), style = WikiType.subtext, color = WikiPalette.secondary, textAlign = TextAlign.Center)
         Button(onClick = draft, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("wiki-plan-draft")) {
-            Text(WikiPlanCopy.draft)
+            Text(WikiPlanCopy.draft(l10n))
         }
-        Text(WikiPlanCopy.emptyNoteServer, style = WikiType.label, color = WikiPalette.secondary, textAlign = TextAlign.Center)
+        Text(WikiPlanCopy.emptyNoteServer(l10n), style = WikiType.label, color = WikiPalette.secondary, textAlign = TextAlign.Center)
     }
 }
 
@@ -235,16 +241,17 @@ private fun PlanEmpty(busy: Boolean, draft: () -> Unit) {
  * the home draws too ([WikiDocRow]), with the plan's counts under the question. */
 @Composable
 private fun PlanDocRow(doc: WikiPlanLogic.ShownDoc, shown: WikiPlanLogic.Shown, open: (String) -> Unit) {
+    val l10n = LocalOrbitL10n.current
     val missing = WikiPlanLogic.docMissing(shown, doc).size
     val amber = WikiPalette.amber
     WikiDocRow(WikiDocMark.Number(doc.number), doc.title, "wiki-plan-doc:${doc.slug}", line = doc.question, locked = doc.protected,
         onClick = { open(doc.slug) }) {
         Text(buildAnnotatedString {
             if (missing > 0) {
-                withStyle(SpanStyle(color = amber, fontWeight = FontWeight.Bold)) { append(WikiPlanCopy.notFoundCount(missing)) }
+                withStyle(SpanStyle(color = amber, fontWeight = FontWeight.Bold)) { append(WikiPlanCopy.notFoundCount(missing, l10n = l10n)) }
                 append(" · ")
             }
-            append(WikiPlanLogic.docLine(doc))
+            append(WikiPlanLogic.docLine(doc, l10n = l10n))
         }, style = WikiType.label, color = WikiPalette.secondary)
     }
 }
@@ -268,6 +275,7 @@ internal fun wikiDocNumberWidth() = with(LocalDensity.current) { 34.sp.toDp() }
 @Composable
 internal fun WikiDocRow(mark: WikiDocMark?, title: String, tag: String, line: String? = null, lead: Boolean = false, fresh: Boolean = false,
     locked: Boolean = false, muted: Boolean = false, end: String? = null, onClick: () -> Unit, extra: @Composable ColumnScope.() -> Unit = {}) {
+    val l10n = LocalOrbitL10n.current
     val numberWidth = wikiDocNumberWidth()
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp)
         .padding(horizontal = 16.dp, vertical = 10.dp).testTag(tag), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -285,7 +293,7 @@ internal fun WikiDocRow(mark: WikiDocMark?, title: String, tag: String, line: St
                 if (fresh) Text("●", Modifier.testTag("$tag-new").clearAndSetSemantics {}, style = WikiType.meta, color = WikiPalette.color(WikiTone.BLUE))
                 Text(title, Modifier.weight(1f, fill = false), style = WikiType.prose, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = if (muted) WikiPalette.secondary else MaterialTheme.colorScheme.onSurface)
-                if (locked) Icon(painterResource(R.drawable.ic_lock), WikiPlanCopy.protected, Modifier.size(12.dp), tint = WikiPalette.secondary)
+                if (locked) Icon(painterResource(R.drawable.ic_lock), WikiPlanCopy.protected(l10n), Modifier.size(12.dp), tint = WikiPalette.secondary)
             }
             if (!line.isNullOrEmpty()) Text(line, style = WikiType.subtext, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = if (lead) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f) else WikiPalette.secondary)
@@ -383,11 +391,12 @@ internal fun WikiPlanJobCardView(card: WikiPlanLogic.JobCard, actions: WikiPlanA
 /** How far the writing has got: the bar, and the document being written now. */
 @Composable
 internal fun WikiPlanProgress(progress: WikiPlanLogic.JobCard.Progress, tag: String) {
+    val l10n = LocalOrbitL10n.current
     LinearProgressIndicator(progress = { progress.done.toFloat() / maxOf(1, progress.total) },
         Modifier.fillMaxWidth().testTag(tag), color = MaterialTheme.colorScheme.primary)
     progress.now?.let { now ->
         Text(buildAnnotatedString {
-            append(WikiPlanCopy.writingNow); append(" ")
+            append(WikiPlanCopy.writingNow(l10n)); append(" ")
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(now) }
         }, style = WikiType.label)
     }
@@ -399,6 +408,7 @@ internal fun WikiPlanProgress(progress: WikiPlanLogic.JobCard.Progress, tag: Str
  * notes under the check each belongs to, and the references not found, the first few listed where they stand. */
 @Composable
 internal fun WikiPlanGateView(gate: WikiPlanLogic.Gate) {
+    val l10n = LocalOrbitL10n.current
     var allRefs by rememberSaveable { mutableStateOf(false) }
     val green = LocalOrbitColors.current.success
     val amber = WikiPalette.amber
@@ -442,7 +452,7 @@ internal fun WikiPlanGateView(gate: WikiPlanLogic.Gate) {
                         }
                         if (gate.refs.size > shownRefs.size) TextButton(onClick = { allRefs = true },
                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp), modifier = Modifier.testTag("wiki-plan-gate-more")) {
-                            Text(WikiArticleCopy.showMore(gate.refs.size - shownRefs.size), style = WikiType.subtext)
+                            Text(WikiArticleCopy.showMore(gate.refs.size - shownRefs.size, l10n = l10n), style = WikiType.subtext)
                         }
                     }
                 }
@@ -460,6 +470,7 @@ internal fun WikiPlanGateView(gate: WikiPlanLogic.Gate) {
 @Composable
 internal fun WikiPlanChangeCard(proposal: WikiPlanProposal, change: WikiPlanLogic.Change, acceptNote: String,
     refused: List<WikiPlanGateError>? = null, busy: Boolean = false, now: Instant = Instant.now(), actions: WikiPlanActions = WikiPlanActions()) {
+    val l10n = LocalOrbitL10n.current
     val green = LocalOrbitColors.current.success
     val red = MaterialTheme.colorScheme.error
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("wiki-plan-change:${proposal.id}"),
@@ -468,21 +479,21 @@ internal fun WikiPlanChangeCard(proposal: WikiPlanProposal, change: WikiPlanLogi
             when (part) {
                 WikiPlanLogic.ChangePart.HEAD -> {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(change.op.label, Modifier.background(green.copy(alpha = 0.12f), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
+                        Text(change.op.label(l10n), Modifier.background(green.copy(alpha = 0.12f), RoundedCornerShape(3.dp)).padding(horizontal = 5.dp, vertical = 2.dp),
                             style = WikiType.meta.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold), color = green)
                         Text(change.target, Modifier.weight(1f), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
-                        proposal.createdAt?.let { RelativeTime.ago(it, now) }?.let { Text(it, style = WikiType.label, color = WikiPalette.secondary) }
+                        proposal.createdAt?.let { RelativeTime.ago(it, now, l10n = l10n) }?.let { Text(it, style = WikiType.label, color = WikiPalette.secondary) }
                     }
                     Text(buildAnnotatedString {
-                        withStyle(SpanStyle(color = WikiPalette.secondary)) { append(WikiPlanCopy.proposedBy) }
+                        withStyle(SpanStyle(color = WikiPalette.secondary)) { append(WikiPlanCopy.proposedBy(l10n)) }
                         append(" ")
-                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(WikiCopy.historyMaintenance) }
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) { append(WikiCopy.historyMaintenance(l10n)) }
                     }, style = WikiType.label)
                 }
                 WikiPlanLogic.ChangePart.TITLE -> Text(change.title, style = WikiType.prose.copy(fontWeight = FontWeight.SemiBold))
-                WikiPlanLogic.ChangePart.WHY -> PlanChangeField(WikiPlanCopy.why) { Text(proposal.reason ?: "", style = WikiType.subtext) }
-                WikiPlanLogic.ChangePart.CHANGE -> if (change.rows.isNotEmpty() || change.renumber != null) PlanChangeField(WikiPlanCopy.change) {
+                WikiPlanLogic.ChangePart.WHY -> PlanChangeField(WikiPlanCopy.why(l10n)) { Text(proposal.reason ?: "", style = WikiType.subtext) }
+                WikiPlanLogic.ChangePart.CHANGE -> if (change.rows.isNotEmpty() || change.renumber != null) PlanChangeField(WikiPlanCopy.change(l10n)) {
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, green.copy(alpha = 0.35f), RoundedCornerShape(8.dp))) {
                         change.rows.forEach { row ->
                             val mark = row.mark
@@ -504,39 +515,39 @@ internal fun WikiPlanChangeCard(proposal: WikiPlanProposal, change: WikiPlanLogi
                     }
                 }
                 WikiPlanLogic.ChangePart.SOURCES -> {
-                    val lines = change.added.flatMap { WikiPlanLogic.sourceLines(it.sources) }
-                    if (lines.isNotEmpty()) PlanChangeField(WikiPlanCopy.sources) {
+                    val lines = change.added.flatMap { WikiPlanLogic.sourceLines(it.sources, l10n = l10n) }
+                    if (lines.isNotEmpty()) PlanChangeField(WikiPlanCopy.sources(l10n)) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { lines.forEach { Text(it, style = WikiType.subtext) } }
                     }
                 }
                 WikiPlanLogic.ChangePart.FROM -> {
                     val facts = proposal.facts.orEmpty()
-                    if (facts.isNotEmpty()) PlanChangeField(WikiPlanCopy.from) {
+                    if (facts.isNotEmpty()) PlanChangeField(WikiPlanCopy.from(l10n)) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             facts.take(WikiPlanCopy.factsShown).forEach { PlanFactRow(it, actions) }
-                            if (facts.size > WikiPlanCopy.factsShown) Text(WikiPlanCopy.andMore(facts.size - WikiPlanCopy.factsShown),
+                            if (facts.size > WikiPlanCopy.factsShown) Text(WikiPlanCopy.andMore(facts.size - WikiPlanCopy.factsShown, l10n = l10n),
                                 style = WikiType.label, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
-                WikiPlanLogic.ChangePart.CHECK -> PlanChangeField(WikiPlanCopy.check) {
+                WikiPlanLogic.ChangePart.CHECK -> PlanChangeField(WikiPlanCopy.check(l10n)) {
                     if (refused != null) Column(Modifier.testTag("wiki-plan-change-refused:${proposal.id}"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(WikiPlanCopy.acceptRefused, style = WikiType.label.copy(fontWeight = FontWeight.SemiBold), color = red)
+                        Text(WikiPlanCopy.acceptRefused(l10n), style = WikiType.label.copy(fontWeight = FontWeight.SemiBold), color = red)
                         refused.take(8).forEach { Text("${it.path} ${it.message}", style = WikiType.label, color = red) }
                     } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(16.dp), tint = green)
-                        Text(WikiPlanCopy.passed, style = WikiType.subtext.copy(fontWeight = FontWeight.SemiBold), color = green)
+                        Text(WikiPlanCopy.passed(l10n), style = WikiType.subtext.copy(fontWeight = FontWeight.SemiBold), color = green)
                     }
                 }
                 WikiPlanLogic.ChangePart.ACTIONS -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { actions.accept(proposal, false) }, enabled = !busy, contentPadding = padding,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wiki-plan-accept:${proposal.id}")) { Text(WikiPlanCopy.accept, maxLines = 1) }
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wiki-plan-accept:${proposal.id}")) { Text(WikiPlanCopy.accept(l10n), maxLines = 1) }
                         FilledTonalButton(onClick = { actions.accept(proposal, true) }, enabled = !busy, contentPadding = padding,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wiki-plan-edit:${proposal.id}")) { Text(WikiPlanCopy.edit, maxLines = 1) }
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wiki-plan-edit:${proposal.id}")) { Text(WikiPlanCopy.edit(l10n), maxLines = 1) }
                         FilledTonalButton(onClick = { actions.reject(proposal) }, enabled = !busy, contentPadding = padding,
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wiki-plan-reject:${proposal.id}")) { Text(WikiPlanCopy.reject, maxLines = 1) }
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("wiki-plan-reject:${proposal.id}")) { Text(WikiPlanCopy.reject(l10n), maxLines = 1) }
                     }
                     Text(acceptNote, style = WikiType.label, color = WikiPalette.secondary)
                 }
