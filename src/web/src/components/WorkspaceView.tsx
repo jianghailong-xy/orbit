@@ -15367,7 +15367,7 @@ export function WorkspaceView({
                 />
               )}
               {/* A phone's header is the title's row alone, so the badge tops the conversation there. */}
-              {isMobile && chatBadge && <div><span className="session-chat-badge">{chatBadge}</span></div>}
+              {isMobile && chatBadge && <div className="session-chat-badge-row"><span className="session-chat-badge">{chatBadge}</span></div>}
               {/* The transcript, in the contexts its cards read (SessionConversation). */}
               <MainCheckoutCtx.Provider value={mainCheckout.host}>
               <TurnStatusFootCtx.Provider value={turnFoot}>
