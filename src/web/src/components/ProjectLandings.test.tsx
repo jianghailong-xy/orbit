@@ -106,6 +106,23 @@ describe('the latest landing', () => {
     expect(shown).toContain(tiles[1]!.querySelector('img')!.getAttribute('src'));
   });
 
+  it('draws the pictures the server chose, by their labels, instead of what the checks cite', async () => {
+    const evidencePictures = [
+      { summary: 'The Brief matches the board', files: [{ id: 'a', label: 'Brief, dark mode' }, { id: 'b', label: null }] },
+      { summary: 'Phone matches too', files: [{ id: 'c', label: 'Brief on a phone' }] },
+    ];
+    // The checks themselves cite a folder, which is not an image.
+    await mount([landed('l', '2026-12-25T00:00:00Z', ['log-folder'], { evidencePictures })]);
+    const tiles = [...block()!.querySelectorAll('.latest-landing-picture')].map((tile) => tile.textContent);
+    expect(tiles).toEqual(['Brief, dark modeThe Brief matches the board', 'b.file', 'Brief on a phonePhone matches too']);
+    expect(fetchMock).not.toHaveBeenCalledWith('log-folder');
+    fetchMock.mockClear();
+    await press(document.querySelector('nav button'));
+    // A row draws one picture, so it loads one.
+    expect(fetchMock.mock.calls.map(([id]) => id)).toEqual(['a']);
+    expect(document.querySelector('[data-landing-row] img')).not.toBeNull();
+  });
+
   it('names the passed checks when the landing has no picture', async () => {
     await mount([landed('l', '2026-12-25T00:00:00Z', ['log1', 'gone'])]);
     expect(block()!.querySelector('.latest-landing-pictures')).toBeNull();
