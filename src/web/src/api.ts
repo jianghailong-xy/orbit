@@ -567,7 +567,7 @@ export const deleteSandbox = (id: string): Promise<SandboxView> =>
 /** Exposes a port on a sandbox, or changes its visibility (`owner` / `public`). */
 export const exposeSandbox = (
   id: string,
-  body: { port: number; visibility?: 'owner' | 'public'; publicMinutes?: number },
+  body: { port: number; visibility?: 'owner' | 'public'; publicMinutes?: number; command?: string; cwd?: string },
 ): Promise<{ preview: SandboxPreviewView }> =>
   api<{ preview: SandboxPreviewView }>(`/sandboxes/${encodeURIComponent(id)}/expose`, { method: 'POST', body });
 

@@ -1,6 +1,10 @@
+import { randomUUID } from 'node:crypto';
+
 import { BadRequestException, ConflictException, ForbiddenException, type Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { PERSONAL_SETTINGS, settingLink } from '@orbit/shared';
+import { PERSONAL_SETTINGS, type SandboxPreviewView, settingLink } from '@orbit/shared';
 import type { ManagedSandbox, ManagedSandboxRoute, PrismaClient } from '@prisma/client';
+
+export type { SandboxPreviewView } from '@orbit/shared';
 
 import type { KubeExec, NetworkPolicy, SandboxKubeClient } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
@@ -49,9 +53,27 @@ export const PREVIEW_REVOKED = 'PREVIEW_REVOKED';
 export const PREVIEW_NOT_FOUND = 'PREVIEW_NOT_FOUND';
 /** The running sandbox could not be opened to the edge; nothing was kept of a new route. */
 export const PREVIEW_EXPOSE_FAILED = 'PREVIEW_EXPOSE_FAILED';
+export const PREVIEW_COMMAND_MAX = 4096;
+export const PREVIEW_CWD_MAX = 4096;
+export const PREVIEW_COMMAND_INVALID = 'PREVIEW_COMMAND_INVALID';
+export const PREVIEW_CWD_INVALID = 'PREVIEW_CWD_INVALID';
+/** Another unrevoked preview route on the same sandbox already supervises a start command. */
+export const PREVIEW_COMMAND_CONFLICT = 'PREVIEW_COMMAND_CONFLICT';
+/** The preview's supervised app exited or failed to bind its port within the startup budget. */
+export const PREVIEW_START_FAILED = 'PREVIEW_START_FAILED';
 
-/** How long `ctl expose` and `ctl unexpose` may take. */
+/** How long `ctl expose`, `ctl unexpose` and `ctl configure-service` may take. */
 const CTL_TIMEOUT_MS = 15_000;
+const DEFAULT_START_TIMEOUT_MS = 15_000;
+const DEFAULT_START_POLL_MS = 250;
+
+/** Runs `$1` under `bash -lc` (keeping the image's PATH ahead of `/etc/profile`), falling back to `sh -c`. */
+const PREVIEW_SHELL_SCRIPT =
+  'if command -v bash >/dev/null 2>&1; then export ORBIT_IMAGE_PATH="$PATH"; '
+  + 'exec bash -lc \'PATH="${ORBIT_IMAGE_PATH:+$ORBIT_IMAGE_PATH:}$PATH"; unset ORBIT_IMAGE_PATH; eval "set --; $1"\' bash "$1"; '
+  + 'fi; exec sh -c "$1"';
+
+class PreviewStartFailedError extends Error {}
 
 // ---- the policy --------------------------------------------------------------------------------------------------
 
@@ -128,32 +150,32 @@ export function previewIsLive(route: Pick<ManagedSandboxRoute, 'revokedAt' | 'pe
     && sandbox.runStartedAt !== null && route.peerRunStartedAt?.getTime() === sandbox.runStartedAt.getTime();
 }
 
-/** A preview as expose answers it and the sandbox lists show it. */
-export interface SandboxPreviewView {
-  id: string;
-  sandboxId: string;
-  url: string;
-  port: number;
-  visibility: 'owner' | 'public';
-  /** LIVE: open now. STARTING: its sandbox is on its way, or its port is being opened. STOPPED: its sandbox is. */
-  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED';
-  publicUntil: string | null;
-  /** Public access was asked for, and the owner has not answered. */
-  pendingPublicApproval: boolean;
+/** Whether the route's supervised command failed to start on the sandbox's present run. */
+export function previewIsFailed(
+  route: Pick<ManagedSandboxRoute, 'revokedAt' | 'peerPublicKey' | 'peerRunStartedAt' | 'startFailure'>,
+  sandbox: RunOf,
+): boolean {
+  return route.revokedAt === null && sandbox.state === 'RUNNING' && route.peerPublicKey === null
+    && (route.startFailure ?? null) !== null && sandbox.runStartedAt !== null
+    && route.peerRunStartedAt?.getTime() === sandbox.runStartedAt.getTime();
 }
 
 export function previewView(route: ManagedSandboxRoute, sandbox: RunOf, now = new Date()): SandboxPreviewView {
   const stopped = sandbox.state === 'STOPPING' || SANDBOX_NO_COMPUTE_STATES.includes(sandbox.state);
   const isPublic = publicPreviewActive(route, now);
+  const failed = previewIsFailed(route, sandbox);
   return {
     id: route.id,
     sandboxId: route.sandboxId ?? '',
     url: `https://${route.host}`,
     port: route.port,
     visibility: isPublic ? 'public' : 'owner',
-    state: route.revokedAt ? 'REVOKED' : previewIsLive(route, sandbox) ? 'LIVE' : stopped ? 'STOPPED' : 'STARTING',
+    state: route.revokedAt ? 'REVOKED' : previewIsLive(route, sandbox) ? 'LIVE' : failed ? 'FAILED' : stopped ? 'STOPPED' : 'STARTING',
     publicUntil: isPublic ? route.publicUntil!.toISOString() : null,
     pendingPublicApproval: route.pendingPublicApproval,
+    command: route.startCommand ?? null,
+    cwd: route.startCwd ?? null,
+    failure: failed ? (route.startFailure ?? null) : null,
   };
 }
 
@@ -189,6 +211,17 @@ export interface ExposeRequest {
   /** True only when the account owner's interactive LOGIN session asks directly (never via a runner or PAT). */
   ownerDirectPublic?: boolean;
   publicMinutes?: number;
+  /**
+   * Optional supervised start command. One supervised command per sandbox:
+   * - re-exposing the same port with `command` replaces that port's command and restarts its process;
+   * - re-exposing the same port without `command` keeps its saved command (e.g. when changing `visibility`);
+   * - exposing another port with `command` while an unrevoked route already has a saved command is refused
+   *   409 `PREVIEW_COMMAND_CONFLICT` until that route is unexposed.
+   * Stored as plain text for the owner; never logged.
+   */
+  command?: string;
+  /** Optional absolute working directory in the sandbox for `command` (`/work` when omitted). */
+  cwd?: string;
 }
 
 type Db = Pick<PrismaClient, '$transaction' | 'managedSandbox' | 'managedSandboxRoute' | 'sandboxDeploymentSetting'>;
@@ -199,6 +232,9 @@ type SandboxWithRoutes = ManagedSandbox & { routes: ManagedSandboxRoute[]; accou
 export class SandboxPreviews {
   /** The administrators' "Public previews" switch (§3.2), read on every request and off when no setting row exists. */
   publicPreviews: () => Promise<boolean> = async () => publicPreviewsEnabled(this.prisma as PrismaClient);
+  /** Startup health budget after `ctl configure-service` returns `starting`; specs shorten it. */
+  startTimeoutMs = DEFAULT_START_TIMEOUT_MS;
+  startPollMs = DEFAULT_START_POLL_MS;
 
   constructor(
     private readonly prisma: Db,
@@ -231,6 +267,8 @@ export class SandboxPreviews {
       });
     }
     checkedPort(request.port);
+    const command = checkedStartCommand(request.command);
+    const cwd = checkedStartCwd(request.cwd);
     if (request.visibility === 'public' && !(await this.publicPreviews())) {
       throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews are off on this Orbit server. Expose the port without public access: only the owner can open it.' });
     }
@@ -243,19 +281,36 @@ export class SandboxPreviews {
     const directPublicUntil = request.visibility === 'public' && request.ownerDirectPublic
       ? new Date(Date.now() + checkedPublicPreviewMinutes(request.publicMinutes) * 60_000)
       : null;
-    const { row, route, created } = await inSandboxAccount(this.prisma as PrismaClient, request.accountId, async (tx) => {
+    const { row, route, created, restartCommand } = await inSandboxAccount(this.prisma as PrismaClient, request.accountId, async (tx) => {
       // Under the account's lock a purge takes too, so no route is made for a sandbox whose routes were just deleted.
       const row = await tx.managedSandbox.findFirstOrThrow({ where: { id: found.id } });
       if (isSandboxUnkept(row)) throw gone(row);
-      const where = { sandboxId_port: { sandboxId: row.id, port: request.port } };
-      const existing = await tx.managedSandboxRoute.findUnique({ where });
+      const routes = await tx.managedSandboxRoute.findMany({ where: { sandboxId: row.id } });
+      const existing = routes.find((r) => r.port === request.port) ?? null;
       if (existing?.revokedAt) throw new ForbiddenException({ code: PREVIEW_REVOKED, message: `The preview of port ${request.port} was revoked by an administrator of this Orbit server.` });
+      const nextCommand = command !== undefined ? command : (existing?.startCommand ?? null);
+      const nextCwd = command !== undefined ? (cwd ?? null) : cwd !== undefined ? cwd : (existing?.startCwd ?? null);
+      if (nextCommand === null && nextCwd !== null) {
+        throw new BadRequestException({ code: PREVIEW_CWD_INVALID, message: 'A preview working directory (`cwd`) requires a start `command`.' });
+      }
+      if (nextCommand !== null) {
+        const conflict = routes.find((r) => r.port !== request.port && r.revokedAt === null && r.startCommand !== null);
+        if (conflict) {
+          throw new ConflictException({
+            code: PREVIEW_COMMAND_CONFLICT,
+            message: `This sandbox already supervises a preview command on port ${conflict.port}. A sandbox supervises one preview command at a time: unexpose port ${conflict.port} first, or start everything from one script and expose its port.`,
+          });
+        }
+      }
+      const restartCommand = nextCommand !== null && (command !== undefined || cwd !== undefined || !existing || !previewIsLive(existing, row));
       const host = previewHost(row.id, request.port, preview.domain);
+      const where = { sandboxId_port: { sandboxId: row.id, port: request.port } };
       if (!existing) {
+        const startFields = { startCommand: nextCommand, startCwd: nextCwd, startFailure: null };
         const data = directPublicUntil
-          ? { sandboxId: row.id, port: request.port, host, createdBySessionId: request.sessionId, visibility: 'PUBLIC' as const, publicUntil: directPublicUntil, pendingPublicApproval: false }
-          : { sandboxId: row.id, port: request.port, host, createdBySessionId: request.sessionId, pendingPublicApproval: request.visibility === 'public' };
-        return { row, route: await tx.managedSandboxRoute.create({ data }), created: true };
+          ? { sandboxId: row.id, port: request.port, host, createdBySessionId: request.sessionId, visibility: 'PUBLIC' as const, publicUntil: directPublicUntil, pendingPublicApproval: false, ...startFields }
+          : { sandboxId: row.id, port: request.port, host, createdBySessionId: request.sessionId, pendingPublicApproval: request.visibility === 'public', ...startFields };
+        return { row, route: await tx.managedSandboxRoute.create({ data }), created: true, restartCommand };
       }
       const change = request.visibility === 'owner'
         ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: false }
@@ -264,14 +319,21 @@ export class SandboxPreviews {
           : request.visibility === 'public' && !publicPreviewActive(existing, new Date())
             ? { visibility: 'OWNER' as const, publicUntil: null, pendingPublicApproval: true }
             : {};
-      return { row, route: await tx.managedSandboxRoute.update({ where, data: { host, ...change } }), created: false };
+      const resetStart = restartCommand
+        ? { startCommand: nextCommand, startCwd: nextCwd, startFailure: null, peerPublicKey: null, peerRunStartedAt: null }
+        : { startCommand: nextCommand, startCwd: nextCwd };
+      return { row, route: await tx.managedSandboxRoute.update({ where, data: { host, ...change, ...resetStart } }), created: false, restartCommand };
     });
     if (row.state !== 'RUNNING') return previewView(route, row);
+    if (!created && !restartCommand && route.startCommand !== null && previewIsLive(route, row)) {
+      return previewView(route, row);
+    }
     try {
       return previewView(await this.open(row, route), row);
     } catch (error) {
-      // A new route that could not be opened is not kept: the refusal is the whole answer.
-      if (created) await this.close({ ...row, routes: [route] }, route.port, { id: route.id });
+      // A failed start keeps the route in FAILED state so the caller and owner both see why it is not live;
+      // infrastructure refusals on a brand-new route leave nothing behind.
+      if (created && !isStartFailedException(error)) await this.close({ ...row, routes: [route] }, route.port, { id: route.id });
       throw error;
     }
   }
@@ -318,16 +380,21 @@ export class SandboxPreviews {
       const row = await this.withRoutes(sandboxId);
       if (row?.state !== 'RUNNING' || !row.podName) return;
       const live = this.liveRoutes(row);
+      const backed = this.backedRoutes(row);
       for (const port of open) {
-        if (live.some((route) => route.port === port)) continue;
+        if (backed.some((route) => route.port === port)) continue;
         if (await this.ctlUnexpose(row.podName, port)) this.log.log(`sandbox ${row.id}: port ${port} closed, no live preview names it`);
       }
       for (const route of live) {
-        if (previewIsLive(route, row) && open.includes(route.port)) continue;
+        if ((previewIsLive(route, row) && open.includes(route.port)) || previewIsFailed(route, row)) continue;
         try {
           await this.open(row, route);
         } catch (error) {
-          this.log.warn(`sandbox ${row.id}: the preview of port ${route.port} is not open, tried again next minute: ${(error as Error).message}`);
+          if (isStartFailedException(error)) {
+            this.log.warn(`sandbox ${row.id}: the preview app on port ${route.port} failed to start`);
+          } else {
+            this.log.warn(`sandbox ${row.id}: the preview of port ${route.port} is not open, tried again next minute: ${(error as Error).message}`);
+          }
         }
       }
     } catch (error) {
@@ -346,7 +413,7 @@ export class SandboxPreviews {
     const policies = (await this.kube.networkPolicies.list({ labelSelector: `${SANDBOX_DEPLOYMENT_LABEL}=${this.deploymentId}` }))
       .filter((policy) => sandboxOfExposePolicy(policy.metadata.name) !== null);
     const rows = await this.prisma.managedSandbox.findMany({ where: { deploymentId: this.deploymentId, state: 'RUNNING', routes: { some: {} } }, include: WITH_ROUTES });
-    const backed = new Set(rows.filter((row) => this.liveRoutes(row).length > 0).map((row) => row.id));
+    const backed = new Set(rows.filter((row) => this.backedRoutes(row).length > 0).map((row) => row.id));
     const there = new Set(policies.map((policy) => sandboxOfExposePolicy(policy.metadata.name)!));
     for (const id of new Set([...there, ...backed])) {
       if (there.has(id) !== backed.has(id)) await this.syncPolicy(id);
@@ -356,6 +423,11 @@ export class SandboxPreviews {
   /** The routes that may be open on the sandbox: both switches on, and not revoked. */
   private liveRoutes(row: SandboxWithRoutes): ManagedSandboxRoute[] {
     return this.on && accountPreviewsEnabled(row.account) ? row.routes.filter((route) => route.revokedAt === null) : [];
+  }
+
+  /** Live routes excluding ones whose supervised command failed on the present run (those open no policy). */
+  private backedRoutes(row: SandboxWithRoutes): ManagedSandboxRoute[] {
+    return this.liveRoutes(row).filter((route) => !previewIsFailed(route, row));
   }
 
   private async withRoutes(id: string): Promise<SandboxWithRoutes | null> {
@@ -375,23 +447,39 @@ export class SandboxPreviews {
     const pod = row.podName ?? sandboxRunPodName(row.id);
     let key: string;
     try {
-      key = await this.ctlExpose(pod, route.port);
+      key = route.startCommand !== null
+        ? await this.ctlStartPreview(pod, row, route)
+        : await this.ctlExpose(pod, route.port);
       await this.syncPolicy(row.id);
     } catch (error) {
+      if (error instanceof PreviewStartFailedError) {
+        await this.ctlUnexpose(pod, route.port);
+        await this.recordStartFailure(row, route.id, error.message);
+        await this.syncPolicy(row.id).catch(() => undefined);
+        throw new ConflictException({ code: PREVIEW_START_FAILED, message: error.message });
+      }
       if (error instanceof ConflictException) throw error;
       throw new ServiceUnavailableException({ code: PREVIEW_EXPOSE_FAILED, message: `Port ${route.port} could not be exposed now: ${(error as Error).message}. Try again.` });
     }
     // Only on the run the key is of, and only while the route is still there: a stop, or an unexpose, came first otherwise.
     const { count } = await this.prisma.managedSandboxRoute.updateMany({
       where: { id: route.id, revokedAt: null, sandbox: { state: 'RUNNING', runStartedAt: row.runStartedAt } },
-      data: { peerPublicKey: key, peerRunStartedAt: row.runStartedAt },
+      data: { peerPublicKey: key, peerRunStartedAt: row.runStartedAt, startFailure: null },
     });
     if (count === 0) {
       await this.ctlUnexpose(pod, route.port);
       await this.syncPolicy(row.id);
       throw new ConflictException({ code: PREVIEW_EXPOSE_FAILED, message: `Port ${route.port} was not exposed: the sandbox stopped, or the preview was removed, meanwhile.` });
     }
-    return { ...route, peerPublicKey: key, peerRunStartedAt: row.runStartedAt };
+    return { ...route, peerPublicKey: key, peerRunStartedAt: row.runStartedAt, startFailure: null };
+  }
+
+  /** Marks the route as FAILED on the sandbox's present run when its supervised command did not start. */
+  private async recordStartFailure(row: ManagedSandbox, routeId: string, failure: string): Promise<void> {
+    await this.prisma.managedSandboxRoute.updateMany({
+      where: { id: routeId, revokedAt: null, sandbox: { state: 'RUNNING', runStartedAt: row.runStartedAt } },
+      data: { peerPublicKey: null, peerRunStartedAt: row.runStartedAt, startFailure: failure },
+    });
   }
 
   /** Deletes the route `where` names and closes its port. What the cluster does not take now the sweep repeats. */
@@ -424,7 +512,7 @@ export class SandboxPreviews {
   /** Writes the policy when a live route backs it. False when none does. */
   private async writePolicy(sandboxId: string): Promise<boolean> {
     const row = await this.withRoutes(sandboxId);
-    if (row?.state !== 'RUNNING' || this.liveRoutes(row).length === 0) return false;
+    if (row?.state !== 'RUNNING' || this.backedRoutes(row).length === 0) return false;
     const pod = await this.kube.pods.get(sandboxRunPodName(sandboxId));
     if (!pod?.metadata.uid) throw new Error('its run Pod is gone');
     await writeMountPeerPolicy(this.kube, buildExposePolicy({
@@ -455,6 +543,110 @@ export class SandboxPreviews {
     return key;
   }
 
+  /**
+   * `ctl configure-service`: starts the route's supervised command over stdin (never in argv or logs), opens the
+   * forwarder on `route.port`, and waits until the supervisor reports the port healthy.
+   */
+  private async ctlStartPreview(pod: string, row: ManagedSandbox, route: ManagedSandboxRoute): Promise<string> {
+    const command = route.startCommand!;
+    const env = Array.isArray(row.imageEnv) ? (row.imageEnv as unknown[]).filter((e): e is string => typeof e === 'string') : [];
+    const script = (route.startCwd === null ? 'mkdir -p /work && cd /work || exit; ' : '') + PREVIEW_SHELL_SCRIPT;
+    const payload = Buffer.from(JSON.stringify({
+      release: `preview-${randomUUID()}`,
+      edgeKey: this.sandbox.preview!.edgePublicKey,
+      public: 'web',
+      components: [{
+        name: 'web',
+        command: ['/bin/sh', '-c', script, 'orbit-preview', command],
+        cwd: route.startCwd ?? '/',
+        port: route.port,
+        env,
+      }],
+    }));
+    let exitCode: number;
+    let out: string;
+    let err: string;
+    try {
+      ({ exitCode, out, err } = await this.ctl(pod, ['configure-service'], payload));
+    } finally {
+      payload.fill(0);
+    }
+    if (exitCode === 2 && out === '') {
+      throw new ConflictException({
+        code: PREVIEW_BASE_IMAGE_TOO_OLD,
+        message: 'This sandbox runs an older base image without supervised preview apps. Stop and wake it to start a preview command.',
+      });
+    }
+    if (exitCode !== 0) {
+      const said = scrubCommand(err.trim().replace(/^orbit-sandbox-init: /, ''), command).slice(0, 300)
+        || `ctl configure-service exited ${exitCode}`;
+      throw new ConflictException({ code: PREVIEW_EXPOSE_FAILED, message: `The sandbox did not expose port ${route.port}: ${said}.` });
+    }
+    const parsed = JSON.parse(out) as { state?: unknown; ingress?: { pubKey?: unknown } };
+    const key = parsed.ingress?.pubKey;
+    if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) throw new Error('its supervisor answered with no public key');
+    if (parsed.state === 'healthy') return key;
+
+    const deadline = Date.now() + this.startTimeoutMs;
+    for (;;) {
+      const st = await this.ctlServiceStatus(pod);
+      if (st?.health === 'healthy') return key;
+      if (st && (st.consecutiveFailures > 0 || st.lastExit !== undefined || st.state === 'backoff' || st.state === 'stopped')) {
+        const detail = await this.ctlServiceFailureDetail(pod, command);
+        throw new PreviewStartFailedError(formatPreviewExitFailure(route.port, st.lastExit, detail));
+      }
+      if (Date.now() >= deadline) {
+        const detail = await this.ctlServiceFailureDetail(pod, command);
+        throw new PreviewStartFailedError(
+          `The preview app did not listen on port ${route.port} within ${Math.max(1, Math.round(this.startTimeoutMs / 1000))}s`
+          + (detail ? `: ${detail}` : '.'),
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, this.startPollMs));
+    }
+  }
+
+  private async ctlServiceStatus(pod: string): Promise<{
+    state?: string;
+    health?: string;
+    consecutiveFailures: number;
+    lastExit?: { code?: number; signal?: number };
+  } | null> {
+    try {
+      const { exitCode, out } = await this.ctl(pod, ['status']);
+      if (exitCode !== 0) return null;
+      const service = (JSON.parse(out) as { service?: Record<string, unknown> }).service;
+      if (!service || typeof service !== 'object') return null;
+      const lastExit = service.lastExit && typeof service.lastExit === 'object'
+        ? (service.lastExit as { code?: number; signal?: number })
+        : undefined;
+      return {
+        state: typeof service.state === 'string' ? service.state : undefined,
+        health: typeof service.health === 'string' ? service.health : undefined,
+        consecutiveFailures: typeof service.consecutiveFailures === 'number' ? service.consecutiveFailures : 0,
+        lastExit,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private async ctlServiceFailureDetail(pod: string, command: string): Promise<string> {
+    try {
+      const { exitCode, out } = await this.ctl(pod, ['service-logs', '--tail-bytes', '512']);
+      if (exitCode !== 0) return '';
+      const data = (JSON.parse(out) as { data?: unknown }).data;
+      if (typeof data !== 'string' || data.trim() === '') return '';
+      const lines = scrubCommand(data, command)
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line !== '');
+      return lines.slice(-2).join(' — ').slice(0, 240);
+    } catch {
+      return '';
+    }
+  }
+
   /** `ctl unexpose`: the port closed, with every connection on it. Whether the supervisor did. */
   private async ctlUnexpose(pod: string, port: number): Promise<boolean> {
     try {
@@ -464,23 +656,78 @@ export class SandboxPreviews {
     }
   }
 
-  private async ctl(pod: string, args: string[]): Promise<{ exitCode: number; out: string; err: string }> {
+  private async ctl(pod: string, args: string[], stdinPayload?: Buffer): Promise<{ exitCode: number; out: string; err: string }> {
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     const exec: KubeExec = await this.kube.exec(pod, {
       command: [SANDBOX_INIT, 'ctl', ...args],
+      ...(stdinPayload ? { stdin: true } : {}),
       onStdout: (chunk) => out.push(chunk),
       onStderr: (chunk) => err.push(chunk),
     });
     const timer = setTimeout(() => exec.close(), CTL_TIMEOUT_MS);
     timer.unref?.();
     try {
+      if (stdinPayload) {
+        for (let i = 0; i < stdinPayload.length; i += 64 * 1024) {
+          await exec.write?.(stdinPayload.subarray(i, i + 64 * 1024));
+        }
+        exec.closeStdin?.();
+      }
       const { exitCode } = await exec.done;
       return { exitCode, out: Buffer.concat(out).toString('utf8'), err: Buffer.concat(err).toString('utf8') };
     } finally {
       clearTimeout(timer);
     }
   }
+}
+
+function checkedStartCommand(command: string | undefined): string | undefined {
+  if (command === undefined) return undefined;
+  if (typeof command !== 'string' || command.trim() === '' || command.includes('\0')
+      || command.length > PREVIEW_COMMAND_MAX || Buffer.byteLength(command, 'utf8') > PREVIEW_COMMAND_MAX) {
+    throw new BadRequestException({
+      code: PREVIEW_COMMAND_INVALID,
+      message: `A preview start command must be a non-empty string of at most ${PREVIEW_COMMAND_MAX} bytes without NUL bytes.`,
+    });
+  }
+  return command;
+}
+
+function checkedStartCwd(cwd: string | undefined): string | undefined {
+  if (cwd === undefined) return undefined;
+  const trimmed = typeof cwd === 'string' ? cwd.trim() : '';
+  if (!trimmed.startsWith('/') || trimmed.includes('\0')
+      || trimmed.length > PREVIEW_CWD_MAX || Buffer.byteLength(trimmed, 'utf8') > PREVIEW_CWD_MAX) {
+    throw new BadRequestException({
+      code: PREVIEW_CWD_INVALID,
+      message: `A preview working directory must be an absolute path in the sandbox (at most ${PREVIEW_CWD_MAX} bytes), such as /work/app.`,
+    });
+  }
+  return trimmed;
+}
+
+function scrubCommand(text: string, command: string): string {
+  if (!text || !command) return text;
+  let out = text.split(command).join('[command]');
+  const trimmed = command.trim();
+  if (trimmed && trimmed !== command) out = out.split(trimmed).join('[command]');
+  return out;
+}
+
+function formatPreviewExitFailure(port: number, lastExit: { code?: number; signal?: number } | undefined, detail: string): string {
+  const how = typeof lastExit?.code === 'number'
+    ? `exited with code ${lastExit.code}`
+    : typeof lastExit?.signal === 'number' && lastExit.signal > 0
+      ? `exited with signal ${lastExit.signal}`
+      : 'exited';
+  return `The preview app on port ${port} ${how} before listening${detail ? `: ${detail}` : '.'}`;
+}
+
+function isStartFailedException(error: unknown): boolean {
+  if (!(error instanceof ConflictException)) return false;
+  const response = error.getResponse() as { code?: unknown } | undefined;
+  return response?.code === PREVIEW_START_FAILED;
 }
 
 /** A port a preview may name. The supervisor's own two listeners are not among them: neither is the sandbox's app. */

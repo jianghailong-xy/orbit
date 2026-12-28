@@ -6063,9 +6063,15 @@ export interface SandboxPreviewView {
   url: string;
   port: number;
   visibility: 'owner' | 'public';
-  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED';
+  state: 'LIVE' | 'STARTING' | 'STOPPED' | 'REVOKED' | 'FAILED';
   publicUntil: string | null;
   pendingPublicApproval: boolean;
+  /** The supervised start command saved for this preview, shown to the owner; null when exposed without one. */
+  command: string | null;
+  /** The working directory in the sandbox for `command`; null uses `/work`. */
+  cwd: string | null;
+  /** Why `command` failed to start on the sandbox's present run; null otherwise. */
+  failure: string | null;
 }
 
 export interface SandboxView {

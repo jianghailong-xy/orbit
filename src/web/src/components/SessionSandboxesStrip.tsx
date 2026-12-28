@@ -311,11 +311,14 @@ function SandboxPreviewRow({ sandboxId, preview }: { sandboxId: string; preview:
   const chip = isPublic
     ? t('settings.sandboxesPreviewPublicUntil', { time: formatPublicUntil(preview.publicUntil!, locale) })
     : t('settings.sandboxesPreviewOnlyYou');
-  const canOpen = preview.state !== 'STOPPED' && preview.state !== 'REVOKED';
+  const canOpen = preview.state !== 'STOPPED' && preview.state !== 'REVOKED' && preview.state !== 'FAILED';
   return (
     <div className="sandbox-preview-row" data-preview-id={preview.id} data-preview-port={preview.port}>
       <span className="sandbox-preview-port">:{preview.port}</span>
       <span className={`sandbox-preview-chip${isPublic ? ' is-public' : ''}`}>{chip}</span>
+      {preview.state === 'FAILED' && preview.failure && (
+        <span className="sandbox-preview-failure">{preview.failure}</span>
+      )}
       <div className="sandbox-preview-actions">
         <button
           type="button"

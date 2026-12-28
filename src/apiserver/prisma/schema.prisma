@@ -12843,6 +12843,9 @@ model ManagedSandboxRoute {
   revokedAt             DateTime?                      @map("revoked_at") @db.Timestamptz(3)
   peerPublicKey         String?                        @map("peer_public_key")
   peerRunStartedAt      DateTime?                      @map("peer_run_started_at") @db.Timestamptz(3)
+  startCommand          String?                        @map("start_command")
+  startCwd              String?                        @map("start_cwd")
+  startFailure          String?                        @map("start_failure")
   createdAt             DateTime                       @default(now()) @map("created_at") @db.Timestamptz(3)
   authCodes             ManagedSandboxRouteAuthCode[]
 

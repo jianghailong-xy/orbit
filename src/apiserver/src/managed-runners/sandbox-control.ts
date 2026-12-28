@@ -23,7 +23,7 @@ import { accountSandboxesEnabled, inSandboxAccount, SANDBOXES_TURNED_OFF } from 
 import { EXEC_SANDBOX_STATES } from './sandbox-exec-records';
 import { SANDBOX_PURPOSE_RELEASE } from './sandbox-exec-protocol';
 import { sandboxMountViews, type SandboxMountView } from './sandbox-mount-records';
-import { PUBLIC_PREVIEW_MAX_MINUTES, type SandboxPreviewView } from './sandbox-preview';
+import { PREVIEW_COMMAND_MAX, PREVIEW_CWD_MAX, PUBLIC_PREVIEW_MAX_MINUTES, type SandboxPreviewView } from './sandbox-preview';
 import {
   fetchGroupedSandboxPage,
   parseAccountSandboxPageQuery,
@@ -149,6 +149,10 @@ export class SandboxExposeDto {
   @IsOptional() @IsIn(['owner', 'public']) visibility?: 'owner' | 'public';
   /** The public grant's lifetime once the owner confirms: 24 hours by default, at most seven days. */
   @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
+  /** Optional command to start and supervise for this preview, and restart after each wake. Stored as plain text; never logged. */
+  @IsOptional() @IsString() @MaxLength(PREVIEW_COMMAND_MAX) command?: string;
+  /** Optional absolute working directory in the sandbox for `command` (`/work` by default). */
+  @IsOptional() @IsString() @MaxLength(PREVIEW_CWD_MAX) cwd?: string;
 }
 
 export class SandboxUnexposeDto {
@@ -949,6 +953,8 @@ export class SandboxControl {
         visibility: dto.visibility,
         ownerDirectPublic,
         publicMinutes: dto.publicMinutes,
+        command: dto.command,
+        cwd: dto.cwd,
       }),
     };
   }
