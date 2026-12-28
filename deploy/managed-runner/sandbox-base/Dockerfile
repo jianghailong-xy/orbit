@@ -26,5 +26,5 @@ COPY --from=restic /go/bin/restic /.orbit/restic
 COPY --from=restic /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 LABEL org.opencontainers.image.title="orbit-sandbox-base" \
       org.opencontainers.image.description="Supervisor base image for Orbit Cloud sandboxes" \
-      org.orbit.sandbox-init.features="mount-direct,ingress-v1,service-v1,service-v2,service-v3,service-backup-v1"
+      org.orbit.sandbox-init.features="mount-direct,ingress-v1,service-v1,service-v2,service-v3,service-backup-v1,service-wal-v1"
 ENTRYPOINT ["/.orbit/init"]

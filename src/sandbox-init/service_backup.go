@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,10 +41,10 @@ const (
 )
 
 type backupJob struct {
-	Op       string `json:"op"` // backup | restore
+	Op       string `json:"op"` // backup | restore, and of the database's log (service_wal.go): wal | recover
 	Password string `json:"password"`
 	// Roots are the release's root filesystems, one for each component. backup: copied with the data. restore: restored
-	// instead of the data.
+	// instead of the data. recover: the database's own.
 	Roots []string `json:"roots,omitempty"`
 	// Checksums reads every kept file and reports one checksum for each folder.
 	Checksums bool `json:"checksums,omitempty"`
@@ -52,6 +53,16 @@ type backupJob struct {
 	Folders  []string `json:"folders,omitempty"`
 	// Listed are the folders the App mounts: one the copy does not have is made, empty, when it is not there.
 	Listed []string `json:"listed,omitempty"`
+	// Folder is the database's, and Archive names its log in the storage.
+	Folder  string `json:"folder,omitempty"`
+	Archive string `json:"archive,omitempty"`
+	// wal: Keep leaves the segments on the volume, which cannot be written.
+	Keep bool `json:"keep,omitempty"`
+	// recover: the segments the storage has, the moment to stop at ("" is the end of the log), and whether every page
+	// is checked afterwards.
+	Segments []string `json:"segments,omitempty"`
+	Target   string   `json:"target,omitempty"`
+	Check    bool     `json:"check,omitempty"`
 }
 
 type backupFolder struct {
@@ -636,8 +647,19 @@ func fileSum(path string) (string, error) {
 }
 
 func (j *backupJob) check() error {
-	if j.Password == "" || (j.Op != "backup" && j.Op != "restore") {
+	if j.Password == "" || !slices.Contains([]string{"backup", "restore", "wal", "recover"}, j.Op) {
 		return errors.New("the job is not complete")
+	}
+	if j.Op == "wal" || j.Op == "recover" {
+		if !serviceFolderRe.MatchString(j.Folder) || !archiveIDRe.MatchString(j.Archive) || (j.Op == "recover" && len(j.Roots) != 1) {
+			return errors.New("the job names no database")
+		}
+		if !slices.IsSorted(j.Segments) || slices.ContainsFunc(j.Segments, func(s string) bool { return !walSegmentRe.MatchString(s) }) {
+			return errors.New("the job names a segment that cannot be one")
+		}
+		if _, err := time.Parse(time.RFC3339Nano, j.Target); j.Target != "" && err != nil {
+			return errors.New("the job names no moment")
+		}
 	}
 	for _, root := range j.Roots {
 		if !serviceRootRe.MatchString(root) {
@@ -683,24 +705,31 @@ func runBackupJob(ctx context.Context, in io.Reader, out io.Writer, restic, vol,
 		cancel()
 	}()
 
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		return fail("the local server could not start")
-	}
 	storage := &resticServer{broker: broker, locks: map[string][]byte{}, client: &http.Client{
 		Transport:     &http.Transport{MaxIdleConnsPerHost: 8, ResponseHeaderTimeout: 2 * time.Minute, TLSHandshakeTimeout: 20 * time.Second},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
-	server := &http.Server{Handler: storage}
-	go func() { _ = server.Serve(listener) }()
-	defer server.Close()
-	run.repo = "rest:http://" + listener.Addr().String() + "/"
+	if run.job.Op == "backup" || run.job.Op == "restore" {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			return fail("the local server could not start")
+		}
+		server := &http.Server{Handler: storage}
+		go func() { _ = server.Serve(listener) }()
+		defer server.Close()
+		run.repo = "rest:http://" + listener.Addr().String() + "/"
+	}
 
-	var result *backupResult
-	if run.job.Op == "backup" {
+	var result any
+	switch run.job.Op {
+	case "backup":
 		result, err = run.backup(ctx)
-	} else {
+	case "restore":
 		result, err = run.restore(ctx)
+	case "wal":
+		result, err = run.shipWal(ctx, storage)
+	default:
+		result, err = run.recover(ctx, storage)
 	}
 	if err != nil {
 		why := err.Error()
@@ -719,7 +748,7 @@ func runBackupJob(ctx context.Context, in io.Reader, out io.Writer, restic, vol,
 	}
 	broker.mu.Lock()
 	defer broker.mu.Unlock()
-	return broker.send(map[string]*backupResult{"result": result})
+	return broker.send(map[string]any{"result": result})
 }
 
 func serviceBackupMain(args []string) int {
