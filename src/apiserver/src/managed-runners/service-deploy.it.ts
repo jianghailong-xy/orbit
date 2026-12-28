@@ -744,6 +744,8 @@ while (1) {
         const statements = `while :; do echo "insert into ledger(data) values (md5(random()::text)) returning id, (extract(epoch from at) * 1000)::bigint;"; echo "select pg_sleep(${1 / perSecond});"; done`
           + ' | psql "$DATABASE_URL" -qAtX -F , -v ON_ERROR_STOP=1 2>/dev/null';
         const child = spawn(process.env.ORBIT_SERVICES_LAB_SSH!, ['guest', 'sh', '-c', `'${await request(statements, 3_600)}'`], { stdio: ['ignore', 'pipe', 'ignore'] });
+        // It also ends by itself, with the Pod or the machine.
+        const gone = new Promise((resolve) => child.once('close', resolve));
         const acks: { id: number; at: number }[] = [];
         let rest = '';
         child.stdout.on('data', (chunk: Buffer) => {
@@ -758,7 +760,6 @@ while (1) {
         return {
           acks,
           stop: async () => {
-            const gone = new Promise((resolve) => child.once('close', resolve));
             await guestScript("pkill -f '^curl -sN --max-time 3600'; true").catch(() => undefined);
             child.kill();
             await gone;
@@ -902,6 +903,7 @@ while (1) {
           await sleep(8_000 + Math.random() * 25_000);
           await run('systemctl', ['kill', '--signal=SIGKILL', 'orbit-mr-lab.service']);
           const from = Date.now();
+          await until('the end of the machine', () => run('systemctl', ['is-active', 'orbit-mr-lab.service']).then(() => false, () => true), 60_000);
           await client.stop();
           acks.push(...client.acks.map((ack) => ack.id));
           await run(join(process.env.ORBIT_SERVICES_LAB_SSH!, '../start.sh'), [], { maxBuffer: 1 << 24 });
