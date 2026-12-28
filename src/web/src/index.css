@@ -7532,7 +7532,7 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
 .session-folder-head + .session-folder-error {
   margin: -4px 0 6px 30px;
 }
-/* A folder's page: back to the list · the folder, over the workspace it is in · its ⋯. */
+/* A folder's page: back to the list · the folder, over the workspace it is in. */
 .session-folder-head {
   gap: 4px;
 }
@@ -7567,16 +7567,13 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   flex-direction: column;
   min-width: 0;
 }
-/* A folder's `N waiting` sits beside its title, as it does beside the workspace's; Open keeps the right edge
-   by its own auto margin. While the name is being edited, the field keeps the whole row. */
+/* A folder's `N waiting` sits beside its title, as it does beside the workspace's; New session keeps the right
+   edge by its own auto margin. While the name is being edited, the field keeps the whole row. */
 .session-folder-titles:has(+ .session-waiting-chip):not(:has(.folder-name-input)) {
   flex: 0 1 auto;
 }
 .session-folder-titles + .session-waiting-chip {
   margin-left: 6px;
-}
-.session-folder-head .session-scope-menu ~ .session-folder-head-more {
-  margin-left: 0;
 }
 .session-folder-title {
   font-size: 15px;
