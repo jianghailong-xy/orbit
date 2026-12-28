@@ -570,7 +570,7 @@ So **backups must not be turned on in production before the owner has confirmed 
 
 Not measured: production's cluster, an App larger than 98 MB, and a real week of copies. The 7 and 30 days, the alert and the lost server are shown by `service-backups.pg.spec.ts` with a clock that is moved.
 
-**Not built:** a page for backups in the clients, and a restore of a deleted App by its owner. An operator can do the second with restic and the set's key ([sandbox-operations.md](sandbox-operations.md#off-cluster-backups)).
+**Not built:** a restore of a deleted App by its owner, and backups in the native clients (the web's Apps page has them). An operator can do the first with restic and the set's key ([sandbox-operations.md](sandbox-operations.md#off-cluster-backups)).
 
 ### 9.9 Components and the Postgres preset as built (step 4)
 
@@ -623,7 +623,7 @@ An App is one `ManagedService` with one volume and one Pod, as before. What runs
 
 **An App from before components** is one component, `web`. Nothing is moved: its release has no list, and is read as one component with the release's command, port, root filesystem, folders and secrets. It runs as it did, as root and without the image's variables, until its next deploy.
 
-**One card** shows the whole App: each component with its source, command, port, who can reach it, variables, the names of its secrets and its kept folders; and for the App the cores, memory, disk, core-hours a month and public access. The approval covers all of it, so a changed value needs a new card. The clients draw it as a list of fields; a layout of its own comes with the Apps page.
+**One card** shows the whole App: each component with its source, command, port, who can reach it, variables, the names of its secrets and its kept folders; and for the App the cores, memory, disk, core-hours a month and public access. The approval covers all of it, so a changed value needs a new card. The web draws it as a layout of its own (`AppApprovalBody.tsx`); the native clients draw it as a list of fields.
 
 **What a deploy does** is §9.7 for the App as a whole: one clone, and one return. The database is stopped with the rest, so it is down during a deploy of `web` too.
 
@@ -692,7 +692,7 @@ A moment after the last change that was saved brings back everything that was sa
 
 Not measured: production's cluster, a database larger than 1.5 GB, a real week of log, and the cache of a physical disk that loses power. An App that fills its disk within the half minute between two visits is not told of in time.
 
-**Not built:** choosing the minute in the clients. The owner's API has it.
+The web's Apps page offers both: a minute in the range the API reports, or one of the copies. **Not built:** choosing the minute in the native clients.
 
 ### 9.11 An image's own folders, and the size of the disk, as built
 

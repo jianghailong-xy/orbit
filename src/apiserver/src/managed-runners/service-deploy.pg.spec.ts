@@ -43,7 +43,10 @@ test('a deploy keeps the listed folders, and a failed one returns the previous r
       '/app/main': 'two', '/app/cache/x': 'image 2', '/app/uploads/seed': 'seed 1', '/app/uploads/photo': 'a photo',
     });
     assert.equal((await read(app.id)).pvcName, app.pvcName, 'a deploy that works stays on its volume');
-    assert.deepEqual((await view(app.id)).previousRelease?.sequence, 1);
+    const { currentRelease, nextRelease, previousRelease } = await view(app.id);
+    assert.deepEqual([currentRelease?.sequence, currentRelease?.changed, nextRelease], [2, ['web'], null]);
+    assert.ok(currentRelease?.liveAt);
+    assert.deepEqual([previousRelease?.sequence, previousRelease?.changed], [1, ['web']]);
     assert.deepEqual(told(app.id), []);
     await w.drop(app.id);
   });
@@ -53,6 +56,8 @@ test('a deploy keeps the listed folders, and a failed one returns the previous r
     await write(app.id, '/app/uploads/photo', 'a photo');
     const before = await appFiles(app.id);
     await deploy(app.id, 'app:bad', [UPLOADS, { name: 'more', path: '/app/more', component: 'web' }]);
+    const during = await view(app.id);
+    assert.deepEqual([during.currentRelease?.sequence, during.nextRelease?.sequence], [1, 2]);
     const back = await settled(app.id);
     assert.deepEqual(await appFiles(app.id), before);
     assert.equal(back.currentReleaseId, app.currentReleaseId);
@@ -60,7 +65,8 @@ test('a deploy keeps the listed folders, and a failed one returns the previous r
     assert.equal(back.command, 'app:1');
     const seenView = await view(app.id);
     assert.deepEqual(seenView.folders, [{ ...UPLOADS, mounted: true, fromImage: false, usedBytes: null }], 'the folder of the failed release is not kept');
-    assert.equal(seenView.lastDeployFailure?.sequence, 2);
+    assert.deepEqual([seenView.currentRelease?.sequence, seenView.nextRelease], [1, null]);
+    assert.deepEqual([seenView.lastDeployFailure?.sequence, seenView.lastDeployFailure?.changed], [2, ['web']]);
     assert.match(seenView.lastDeployFailure?.failure ?? '', /did not become healthy in time/);
     assert.deepEqual(told(app.id), ['RETURNED']);
 
