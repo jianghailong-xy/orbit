@@ -9,7 +9,7 @@ import { sessionTurnStateSql } from '../sessions/session-turn-state';
 import { readableSecret } from './dingtalk-app.service';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
 import type { DingTalkDirectApp, DingTalkDirectMessage, DingTalkPlan } from './dingtalk-direct.service';
-import { renderMessage } from './dingtalk-outbox';
+import { renderGroupMessage, renderMessage } from './dingtalk-outbox';
 
 /** `/new`, alone or with what to start the session with. */
 export const NEW_SESSION = /^\/new(?:\s+([\s\S]+))?$/i;
@@ -38,6 +38,11 @@ export const DINGTALK_GROUP_REPLIES = {
   newUsage: 'Write your message after /new, for example: @bot /new Check why the build is slow.',
   unknownQuote:
     "I can't tell which work the quoted message belongs to, so nothing was sent. Quote one of this bot's replies in this group, or mention the bot without a quote to start something new.",
+  /** `/new`, and a quote of another session's message, in a group that follows one session. */
+  followsOne: 'This group follows one piece of work, so nothing new was started. Mention the bot with your message to continue that work.',
+  followsAnother: 'The quoted message belongs to other work than this group follows, so nothing was sent.',
+  /** Under the session's title, once the group follows it. */
+  following: 'This group now follows this work. Mention the bot to continue it.',
 } as const;
 
 /** How long a slot is held for a session that never came: the process died while it was being started. */
@@ -62,6 +67,8 @@ const isOwner = (app: DingTalkDirectApp, message: DingTalkDirectMessage): boolea
  *   - In a connected group, a mention from the owner or someone the owner allowed starts a session in the group's workspace and
  *     permission mode, within its limits; one that quotes a message of the bot's continues that message's session. Only
  *     the quoted message's id is used, never its text.
+ *   - In a group that follows one session, a mention from any of them continues that session, whatever it quotes but another
+ *     session's message, and starts nothing.
  *   - Everything else is answered with one line and starts nothing.
  */
 @Injectable()
@@ -99,12 +106,17 @@ export class DingTalkGroupService {
     if (text === '') return answer(DINGTALK_GROUP_REPLIES.empty);
 
     const fresh = NEW_SESSION.exec(text);
+    if (route.sessionId !== null) {
+      if (fresh) return answer(DINGTALK_GROUP_REPLIES.followsOne);
+      const quoted = await this.quotedSession(tx, app, message, conversationId);
+      return quoted !== null && quoted !== route.sessionId
+        ? answer(DINGTALK_GROUP_REPLIES.followsAnother)
+        : { decision: 'CURRENT', sessionId: route.sessionId, answer: null };
+    }
     if (fresh && !fresh[1]?.trim()) return answer(DINGTALK_GROUP_REPLIES.newUsage);
     if (message.quote && !fresh) {
-      const quoted = message.quote.key === null ? null : await tx.dingTalkMessage.findFirst({
-        where: { appId: app.id, conversationId, messageKey: message.quote.key }, select: { sessionId: true },
-      });
-      return quoted ? { decision: 'QUOTED', sessionId: quoted.sessionId, answer: null } : answer(DINGTALK_GROUP_REPLIES.unknownQuote);
+      const quoted = await this.quotedSession(tx, app, message, conversationId);
+      return quoted ? { decision: 'QUOTED', sessionId: quoted, answer: null } : answer(DINGTALK_GROUP_REPLIES.unknownQuote);
     }
 
     const held = await this.slotsHeld(tx, app, conversationId);
@@ -113,6 +125,17 @@ export class DingTalkGroupService {
     // The slot. It is given back when the session is refused (DingTalkDirectService.start).
     await tx.dingTalkThread.createMany({ data: [{ appId: app.id, conversationId, sessionId, staffId: message.staffId!, isGroup: true }], skipDuplicates: true });
     return { decision: 'START', sessionId, answer: null };
+  }
+
+  /** The session whose message in this group the message quotes; null when it quotes none that Orbit knows. */
+  private async quotedSession(
+    tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, conversationId: string,
+  ): Promise<string | null> {
+    if (!message.quote?.key) return null;
+    const quoted = await tx.dingTalkMessage.findFirst({
+      where: { appId: app.id, conversationId, messageKey: message.quote.key }, select: { sessionId: true },
+    });
+    return quoted?.sessionId ?? null;
   }
 
   /**
@@ -160,6 +183,17 @@ export class DingTalkGroupService {
       create: { appId: app.id, conversationId, chatName: message.chatName, ...ticket },
       update: { ...ticket, ...(message.chatName === null ? {} : { chatName: message.chatName }) },
     });
+  }
+
+  /** Tell a group which session it follows from now on. Only a courtesy: one that does not arrive is logged and not sent again. */
+  async announce(appId: string, conversationId: string, title: string): Promise<void> {
+    const app = await this.prisma.dingTalkApp.findUnique({ where: { id: appId }, select: { clientId: true, clientSecretEnc: true, robotCode: true } });
+    const clientSecret = app && readableSecret(app.clientSecretEnc);
+    if (!app || !clientSecret) return;
+    const result = await this.client.sendToGroup(
+      { clientId: app.clientId, clientSecret, robotCode: app.robotCode }, conversationId, renderGroupMessage(title, DINGTALK_GROUP_REPLIES.following),
+    );
+    if (!result.ok) this.logger.warn(`dingtalk app ${app.clientId}: a group was not told which session it follows (${describeFailure(result)})`);
   }
 
   /**

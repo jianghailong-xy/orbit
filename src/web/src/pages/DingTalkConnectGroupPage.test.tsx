@@ -35,6 +35,10 @@ beforeEach(() => {
   pending = {
     chatName: 'Release team', expiresAt: '2099-01-01T00:00:00.000Z', connected: false,
     people: [{ staffId: 'staff-bob', name: 'Bob' }, { staffId: 'staff-carol', name: 'Carol' }, { staffId: 'staff-dan', name: null }],
+    sessions: [
+      { id: 's-1', title: 'Export bug', workspaceId: 'ws-1', permissionMode: 'acceptEdits' },
+      { id: 's-2', title: 'Database move', workspaceId: 'ws-1', permissionMode: null },
+    ],
   };
   workspaces = [{ id: 'ws-1', name: 'groups workspace', enabled: true, runner: { name: 'build-box', displayName: 'Build box' } }];
   posted = [];
@@ -88,6 +92,19 @@ async function click(element: Element | null | undefined, what: string) {
   await act(async () => { element!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
   await settle();
 }
+/** A press of the mouse, whole: a list opens and picks on more than the click. */
+async function press(element: Element | null | undefined, what: string) {
+  expect(element, `${what} is on screen`).toBeTruthy();
+  const init = { bubbles: true, cancelable: true, button: 0 };
+  await act(async () => {
+    element!.dispatchEvent(new PointerEvent('pointerdown', { ...init, pointerType: 'mouse' }));
+    element!.dispatchEvent(new MouseEvent('mousedown', init));
+    element!.dispatchEvent(new PointerEvent('pointerup', { ...init, pointerType: 'mouse' }));
+    element!.dispatchEvent(new MouseEvent('mouseup', init));
+    element!.dispatchEvent(new MouseEvent('click', init));
+  });
+  await settle();
+}
 const button = (label: string) => [...container!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label);
 const member = (name: string) =>
   [...container!.querySelectorAll<HTMLElement>('[aria-label="Allowed senders"] label.orbit-choice')]
@@ -134,6 +151,29 @@ describe('the confirm page', () => {
     expect(container!.textContent).toContain('With nobody chosen, only you can start sessions.');
     await click(button('Connect group'), 'Connect group');
     expect((posted[1] as { allowedStaffIds: string[] }).allowedStaffIds).toEqual([]);
+  });
+
+  it('follows one session, which only the owner instructs unless they choose others', async () => {
+    await open();
+    await click(radio('Follow one session'), 'Follow one session');
+    const text = container!.textContent!;
+    expect(text).toContain('so that it follows one session');
+    expect(text).toContain('Who can give instructions');
+    expect(text).toContain('With nobody chosen, only you can give instructions.');
+    expect(text).not.toContain('New sessions per day');
+    expect(text).not.toContain('A workspace of its own');
+    expect(button('Connect group')?.disabled).toBe(true);
+    await press(container!.querySelector('[role="combobox"]'), 'the session list');
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options.map((o) => o.textContent)).toEqual(['Export bug · groups workspace', 'Database move · groups workspace']);
+    await press(options[0], 'Export bug');
+    expect(container!.textContent).toContain('Only you can make the agent act on Build box from this group, in Accept Edits mode.');
+    await click(member('Bob'), 'Bob');
+    expect(container!.textContent).toContain('People in this group can make agents act on Build box in Accept Edits mode.');
+    await click(member('Bob'), 'Bob');
+    await click(button('Connect group'), 'Connect group');
+    expect(posted).toEqual([{ ticket: 't-123', sessionId: 's-1', allowedStaffIds: [] }]);
+    expect(toast.success).toHaveBeenCalledWith('Group connected', 'Release team now follows Export bug.');
   });
 
   it('asks for a workspace when there are several, and says that confirming replaces a connected group\'s settings', async () => {

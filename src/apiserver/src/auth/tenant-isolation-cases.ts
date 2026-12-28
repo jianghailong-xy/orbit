@@ -1491,6 +1491,10 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
       body: { ticket: 'census-ticket', workspaceId: of.workspaceId, permissionMode: 'default', allowedStaffIds: [], maxConcurrentSessions: 2, sessionsPerDay: 20 },
     }),
   },
+  // One that follows a session: A's is answered as one that names nothing, before the ticket is looked at.
+  'POST /integrations/dingtalk/chats/confirm body sessionId': {
+    request: (of) => ({ params: {}, body: { ticket: 'census-ticket', sessionId: of.sessionId, allowedStaffIds: [] } }),
+  },
   'POST /projects body workspaceId': { request: (of) => ({ params: {}, body: { title: 'census project', workspaceId: of.workspaceId } }) },
   'POST /projects body coordinatorAgentId': {
     request: (of) => ({ params: {}, body: { title: 'census project', coordinatorAgentId: of.workspaceId } }),

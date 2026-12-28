@@ -11061,6 +11061,9 @@ model DingTalkChatRoute {
   workspaceId           String?     @map("workspace_id") @db.Uuid
   workspace             Workspace?  @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "dingtalk_chat_route_workspace_id_fkey")
   permissionMode        String?     @map("permission_mode")
+  /// The one session the group follows (migration 2456); null is a group whose messages start sessions. No foreign key, as
+  /// DingTalkThread.sessionId has none.
+  sessionId             String?     @map("session_id") @db.Uuid
   /// `[{ staffId, name }]`: who may send work besides the owner; null is everyone in the group.
   allowedSenders        Json?       @map("allowed_senders") @db.JsonB
   maxConcurrentSessions Int         @default(2) @map("max_concurrent_sessions")

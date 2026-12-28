@@ -109,7 +109,7 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
   {
     key: 'continue', handler: 'dingtalk-direct.service.ts#continue', calls: ['SessionsService.createTurn', 'SessionsService.resume'],
     scope: 'The quoted message’s id: a dingtalk_message row of this app and chat. Unquoted, the chat’s dingtalk_thread rows of'
-      + ' this app. The turn is written as the app’s ownerId, so a session of another account is not found.',
+      + ' this app; in a group that follows a session, that session, which its owner chose from their own. The turn is written as the app’s ownerId, so a session of another account is not found.',
   },
   {
     key: 'card', handler: 'dingtalk-card-actions.ts#decide', calls: ['SessionsService.decideApproval', 'SessionsService.listApprovals'],

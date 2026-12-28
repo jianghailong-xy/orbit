@@ -2431,10 +2431,27 @@ extension OrbitL10n {
         public static let dingtalkGroupsHint = "settings.dingtalkGroupsHint"
         public static let dingtalkGroupToday = "settings.dingtalkGroupToday"
         public static let dingtalkOnlyYou = "settings.dingtalkOnlyYou"
+        public static let dingtalkGroupPurpose = "settings.dingtalkGroupPurpose"
+        public static let dingtalkGroupStarts = "settings.dingtalkGroupStarts"
+        public static let dingtalkGroupStartsHint = "settings.dingtalkGroupStartsHint"
+        public static let dingtalkGroupFollows = "settings.dingtalkGroupFollows"
+        public static let dingtalkGroupFollowsHint = "settings.dingtalkGroupFollowsHint"
+        public static let dingtalkFollowSession = "settings.dingtalkFollowSession"
+        public static let dingtalkChooseSession = "settings.dingtalkChooseSession"
+        public static let dingtalkFollowSessionHint = "settings.dingtalkFollowSessionHint"
+        public static let dingtalkWhoCanInstruct = "settings.dingtalkWhoCanInstruct"
+        public static let dingtalkFollowPeopleHint = "settings.dingtalkFollowPeopleHint"
+        public static let dingtalkAlwaysInstructYourself = "settings.dingtalkAlwaysInstructYourself"
+        public static let dingtalkFollowReadsDesc = "settings.dingtalkFollowReadsDesc"
+        public static let dingtalkGroupFollowsDetail = "settings.dingtalkGroupFollowsDetail"
+        public static let dingtalkGroupFollowsSummary = "settings.dingtalkGroupFollowsSummary"
+        public static let dingtalkSessionGone = "settings.dingtalkSessionGone"
+        public static let dingtalkFollowGroupDesc = "settings.dingtalkFollowGroupDesc"
+        public static let dingtalkOnlyYouConsequence = "settings.dingtalkOnlyYouConsequence"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2430)
+        var m = [String: [Node]](minimumCapacity: 2447)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4963,13 +4980,30 @@ extension OrbitL10n {
         m["settings.dingtalkPeopleHint"] = [.text("DingTalk doesn't say who is in a group, so this lists people from your organization who mentioned the bot here in the last 7 days. With nobody chosen, only you can start sessions.")]
         m["settings.dingtalkGroupReadsTitle"] = [.text("The group reads every answer")]
         m["settings.dingtalkGroupReadsDesc"] = [.text("Answers are posted in the group for everyone in it to read, people from other organizations included, though those people can't start or continue sessions. If the group spoke last in a session, the answer to what you write in Orbit is posted there too. Quoting one of the bot's messages continues its session.")]
-        m["settings.dingtalkGroupsHint"] = [.text("To connect a group, add the bot to it and send \"@bot connect\" there. The bot sends you a private link to choose the workspace, the permission mode and who can start sessions.")]
+        m["settings.dingtalkGroupsHint"] = [.text("To connect a group, add the bot to it and send \"@bot connect\" there. The bot sends you a private link to choose whether the group starts sessions or follows one, and who can use it.")]
         m["settings.dingtalkGroupToday"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" started today (UTC).")]
         m["settings.dingtalkOnlyYou"] = [.text("only you")]
+        m["settings.dingtalkGroupPurpose"] = [.text("What this group is for")]
+        m["settings.dingtalkGroupStarts"] = [.text("Start new sessions")]
+        m["settings.dingtalkGroupStartsHint"] = [.text("Each message to the bot starts a session of its own.")]
+        m["settings.dingtalkGroupFollows"] = [.text("Follow one session")]
+        m["settings.dingtalkGroupFollowsHint"] = [.text("Every message to the bot continues the session you choose. Best for work that runs for days.")]
+        m["settings.dingtalkFollowSession"] = [.text("Session")]
+        m["settings.dingtalkChooseSession"] = [.text("Choose a session")]
+        m["settings.dingtalkFollowSessionHint"] = [.text("The sessions you wrote to most recently. In your direct chat with the bot, only quoting one of this session's messages continues it.")]
+        m["settings.dingtalkWhoCanInstruct"] = [.text("Who can give instructions")]
+        m["settings.dingtalkFollowPeopleHint"] = [.text("DingTalk doesn't say who is in a group, so this lists people from your organization who mentioned the bot here in the last 7 days. With nobody chosen, only you can give instructions.")]
+        m["settings.dingtalkAlwaysInstructYourself"] = [.text("You can always give instructions yourself.")]
+        m["settings.dingtalkFollowReadsDesc"] = [.text("From now on the session's answers are posted in the group for everyone in it to read, people from other organizations included. What you ask in your direct chat with the bot is still answered there.")]
+        m["settings.dingtalkGroupFollowsDetail"] = [.arg("group"), .text(" now follows "), .arg("session"), .text(".")]
+        m["settings.dingtalkGroupFollowsSummary"] = [.text("Follows "), .arg("session"), .text(" · "), .arg("who")]
+        m["settings.dingtalkSessionGone"] = [.text("a session that no longer exists")]
+        m["settings.dingtalkFollowGroupDesc"] = [.text("Connect "), .tag(0, [.arg("group")]), .text(" to Orbit, so that it follows one session. Messages to the bot become instructions to the agent on your machine, so choose carefully.")]
+        m["settings.dingtalkOnlyYouConsequence"] = [.text("Only you can make the agent act on "), .arg("runner"), .text(" from this group, in "), .arg("mode"), .text(" mode.")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2430)
+        var m = [String: [Node]](minimumCapacity: 2447)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7498,8 +7532,25 @@ extension OrbitL10n {
         m["settings.dingtalkPeopleHint"] = [.text("钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以启动会话。")]
         m["settings.dingtalkGroupReadsTitle"] = [.text("群内可看到每条回答")]
         m["settings.dingtalkGroupReadsDesc"] = [.text("回答会发到群里，群内所有人（包括其他组织的成员）都能看到，但其他组织的成员无法启动或继续会话。如果某个会话最后由群内成员发言，你在 Orbit 中发送的消息的回答也会发到群里。引用机器人的消息即可继续对应会话。")]
-        m["settings.dingtalkGroupsHint"] = [.text("要连接群聊，请将机器人添加到群中并发送“@bot connect”。机器人会私聊发给你一个链接，供你选择工作区、权限模式和允许启动会话的成员。")]
+        m["settings.dingtalkGroupsHint"] = [.text("要连接群聊，请将机器人添加到群中并发送“@bot connect”。机器人会私聊发给你一个链接，供你选择该群聊是启动新会话还是跟进一个会话，以及谁可以使用。")]
         m["settings.dingtalkGroupToday"] = [.plural("count", ["one": [.text("今天（UTC）已启动 "), .arg("count"), .text(" 个会话。")], "other": [.text("今天（UTC）已启动 "), .arg("count"), .text(" 个会话。")]])]
         m["settings.dingtalkOnlyYou"] = [.text("仅你自己")]
+        m["settings.dingtalkGroupPurpose"] = [.text("这个群聊的用途")]
+        m["settings.dingtalkGroupStarts"] = [.text("启动新会话")]
+        m["settings.dingtalkGroupStartsHint"] = [.text("每条发给机器人的消息都会启动一个新会话。")]
+        m["settings.dingtalkGroupFollows"] = [.text("跟进一个会话")]
+        m["settings.dingtalkGroupFollowsHint"] = [.text("每条发给机器人的消息都会继续你选择的会话。适合持续多天的工作。")]
+        m["settings.dingtalkFollowSession"] = [.text("会话")]
+        m["settings.dingtalkChooseSession"] = [.text("选择会话")]
+        m["settings.dingtalkFollowSessionHint"] = [.text("这里列出你最近发过消息的会话。在你与机器人的私聊中，只有引用此会话的消息才能继续它。")]
+        m["settings.dingtalkWhoCanInstruct"] = [.text("谁可以下达指令")]
+        m["settings.dingtalkFollowPeopleHint"] = [.text("钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以下达指令。")]
+        m["settings.dingtalkAlwaysInstructYourself"] = [.text("你本人始终可以下达指令。")]
+        m["settings.dingtalkFollowReadsDesc"] = [.text("此后该会话的回答会发到群里，群内所有人（包括其他组织的成员）都能看到。你在与机器人的私聊中提出的问题，仍在私聊中回答。")]
+        m["settings.dingtalkGroupFollowsDetail"] = [.text("“"), .arg("group"), .text("”现在跟进“"), .arg("session"), .text("”。")]
+        m["settings.dingtalkGroupFollowsSummary"] = [.text("跟进“"), .arg("session"), .text("” · "), .arg("who")]
+        m["settings.dingtalkSessionGone"] = [.text("已不存在的会话")]
+        m["settings.dingtalkFollowGroupDesc"] = [.text("将"), .tag(0, [.arg("group")]), .text("连接到 Orbit 后，它会跟进一个会话。发给机器人的消息会作为指令发给机器上的代理，请谨慎选择。")]
+        m["settings.dingtalkOnlyYouConsequence"] = [.text("只有你可以在此群中让代理在 "), .arg("runner"), .text(" 上以"), .arg("mode"), .text("模式执行操作。")]
     }
 }

@@ -15,7 +15,10 @@
  *   (9) an answer goes to the chat that asked, one to a message sent again after a failure too;
  *   (10) a group the bot is gone from is switched off by the send that finds out, and only `connect` brings it back;
  *   (11) a message handled twice does everything once, and one whose answer a ban holds back does not hold up the group;
- *   (12) nothing reaches another account's group, and no log line has a ticket or a message's words.
+ *   (12) a group confirmed with a session follows it alone: every message goes to it, an ended one runs again, `/new` and another
+ *       session's quote are refused, nobody but the owner instructs it unless allowed; what no chat asked is answered in the
+ *       group, and in the owner's own chat only a quote reaches it, until the group is off;
+ *   (13) nothing reaches another account's group, and no log line has a ticket or a message's words.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-group.pg.spec.ts
  */
@@ -475,7 +478,96 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await allIdle();
   });
 
-  await t.test('(12) nothing reaches another account’s group, and nothing secret is logged', async () => {
+  await t.test('(12) a group that follows one session', async () => {
+    const F = `${GROUP}-follow`;
+    const here = (text: string, o: MessageOptions = {}) => mention(alice, text, { chat: F, ...o, over: { conversationTitle: 'Export bug', ...o.over } });
+    const confirm = (body: Json) => chats(alice, 'POST', body, '/confirm');
+    assert.equal((await chat.settings(alice, 'PATCH', { defaultWorkspaceId: uuidToBase62(alice.workspaceId) })).status, 200);
+    const s = (await dm(alice, '/new Why is the export missing rows?')).sessionId!;
+    await db.session.update({ where: { id: s }, data: { title: 'Export bug' } });
+    const first = await chat.firstTurn(s);
+    await answers(s, 'Rows added during an export.', first);
+
+    const ticket = await connect(alice, { chat: F, over: { conversationTitle: 'Export bug' } });
+    const { sessions } = (await chats(alice, 'GET', undefined, `?ticket=${ticket}`)).json.pending;
+    assert.equal(sessions[0].title, 'Export bug', 'the one the owner wrote to last comes first');
+    const foreign = await chat.session(other, 'another account’s');
+    for (const [body, status] of [
+      [{ ticket, sessionId: uuidToBase62(foreign), allowedStaffIds: [] }, 404], [{ ticket, sessionId: null, allowedStaffIds: [] }, 400], [{ ticket, allowedStaffIds: [] }, 400],
+    ] as const) assert.equal((await confirm(body)).status, status, JSON.stringify(body));
+    const made = await confirm({ ticket, sessionId: uuidToBase62(s), allowedStaffIds: [] });
+    assert.equal(made.status, 201, made.text);
+    assert.deepEqual([made.json.followsSession.title, made.json.allowedSenders, made.json.enabled], ['Export bug', [], true]);
+    assert.equal(chat.sentToGroup(F).at(-1), `**Export bug**\n\n${SAYS.following}`);
+
+    // What no chat asked, as a message written in Orbit, is answered here, before anyone spoke here; what the owner asks directly, there.
+    const inOrbit = async (words: string, answer: string) => {
+      const { _max } = await db.conversationTurn.aggregate({ where: { sessionId: s }, _max: { seq: true } });
+      const { id } = await db.conversationTurn.create({ data: { sessionId: s, seq: _max.seq! + 1, clientTurnId: randomUUID(), kind: 'message', content: words } });
+      return answers(s, answer, id);
+    };
+    const key = await inOrbit('Any news?', 'Half way.');
+    assert.ok(chat.sentToGroup(F).at(-1)!.endsWith('Half way.'));
+
+    // Every message goes to it, quoting it, a colleague or nothing.
+    const said = [];
+    for (const [words, quote] of [['Start with the test', undefined], ['And the fix', key], ['As Bob says', 'unknown-to-orbit'], ['And this', null]] as const) {
+      const row = await here(words, quote === undefined ? {} : { quote });
+      assert.deepEqual([row.decision, row.sessionId, row.answer], ['CURRENT', s, null], words);
+      said.push(words);
+    }
+    assert.deepEqual((await chat.turns(s)).map((x) => x.content), said);
+    await answers(s, 'The test fails as expected.', (await chat.turns(s))[0].id);
+    assert.ok(chat.sentToGroup(F).at(-1)!.endsWith('The test fails as expected.'));
+
+    // It starts nothing, and reaches no other session.
+    await refused(SAYS.followsOne, () => here('/new Something else'));
+    const elsewhere = await db.dingTalkMessage.create({ data: { id: randomUUID(), appId: alice.appId, conversationId: F, sessionId: randomUUID(), messageKey: `old-${RUN}`, postedAt: new Date() } });
+    await refused(SAYS.followsAnother, () => here('go on', { quote: elsewhere.messageKey! }));
+    await refused(SAYS.notAllowed, () => here('let me in', BOB));
+
+    // In the owner's own chat it is no longer the current session: only a quote reaches it, and is answered there.
+    await chat.age(alice, 60);
+    const own = await dm(alice, 'Something unrelated');
+    assert.equal(own.decision, 'START');
+    assert.notEqual(own.sessionId, s);
+    const direct = (await db.dingTalkMessage.findFirstOrThrow({ where: { sessionId: s, conversationId: alice.chat } })).messageKey!;
+    assert.deepEqual([(await dm(alice, 'Between us', { quote: direct })).sessionId], [s]);
+    const inGroupBefore = chat.sentToGroup(F).length;
+    await answers(s, 'Only for you.', (await chat.turns(s)).at(-1)!.id);
+    assert.ok(chat.sent().at(-1)!.includes('Only for you.'));
+    assert.equal(chat.sentToGroup(F).length, inGroupBefore);
+    await chat.age(alice, 60);
+    assert.equal((await dm(alice, 'Unrelated again')).decision, 'START');
+
+    // Days later, when it has ended, it runs again.
+    await idle(s);
+    await sql.query(`UPDATE conversation_turn SET status = 'DONE' WHERE session_id = $1`, [s]);
+    await db.session.update({ where: { id: s }, data: { finishedAt: new Date(), completedAt: new Date() } });
+    assert.deepEqual([(await here('One more thing')).answer, (await db.session.findUniqueOrThrow({ where: { id: s } })).finishedAt], [null, null]);
+
+    // Connected again to another session, the group reads nothing more of this one.
+    const next = (await dm(alice, '/new The next matter')).sessionId!;
+    await chat.firstTurn(next);
+    const again = await connect(alice, { chat: F, over: { conversationTitle: 'Export bug' } });
+    assert.equal((await confirm({ ticket: again, sessionId: uuidToBase62(next), allowedStaffIds: ['staff-bob'] })).status, 201);
+    const told = chat.sentToGroup(F).length;
+    await inOrbit('And now?', 'All done.');
+    assert.equal(chat.sentToGroup(F).length, told);
+    assert.ok(chat.sent().at(-1)!.includes('All done.'));
+    assert.deepEqual([(await here('Bob here', BOB)).sessionId, (await chat.turns(next)).at(-1)!.externalSenderName], [next, 'Bob Builder']);
+
+    // Off, it is the owner's direct session again.
+    const { id } = (await chats(alice)).json.routes.find((r: DingTalkChatRoute) => r.chatName === 'Export bug');
+    assert.equal((await chats(alice, 'PATCH', { enabled: false }, `/${id}`)).status, 200);
+    await dm(alice, 'Back here', { quote: (await db.dingTalkMessage.create({ data: { id: randomUUID(), appId: alice.appId, conversationId: alice.chat, sessionId: next, messageKey: `next-${RUN}`, postedAt: new Date() } })).messageKey! });
+    await chat.age(alice, 60);
+    assert.deepEqual([(await dm(alice, 'And on')).sessionId], [next]);
+    assert.equal((await chats(alice, 'DELETE', undefined, `/${id}`)).status, 200);
+    await allIdle();
+  });
+
+  await t.test('(13) nothing reaches another account’s group, and nothing secret is logged', async () => {
     // [isolation:connect-group] the same group connected through another account's bot: its link connects that account's alone.
     const theirs = await connect(other);
     assert.equal((await chats(alice, 'POST', { ...choice, ticket: theirs }, '/confirm')).status, 409);
