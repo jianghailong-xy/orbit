@@ -47,6 +47,20 @@ class ExternalSenderShellTest : ComposerShellTest() {
         assertFalse(headed(8, "From Feishu · Han Meimei"))
     }
 
+    @Test fun theConversationHeadsADingTalkMembersWordsWithTheirName() {
+        ComposerShell.events = listOf(
+            ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-0","payload":{"text":"Add a retry to the nightly export job."}}"""),
+            ComposerShell.obj("""{"type":"turn_end","seq":2,"turnId":"t-0","payload":{"subtype":"success"}}"""),
+            ComposerShell.obj("""{"type":"user","seq":3,"turnId":"t-1","payload":{"text":"Can you add the October numbers too?",
+                "externalSender":{"source":"DINGTALK","name":"Li Lei"}}}"""))
+        signIn(); openSession()
+        await { has(hasTestTag("event:3")) }
+        assertTrue("the owner's own words are still theirs", ownersBubble(1))
+        assertTrue(headed(3, "From DingTalk · Li Lei"))
+        assertFalse(headed(3, "You"))
+        assertTrue("their words are drawn as ever", headed(3, "Can you add the October numbers too?"))
+    }
+
     @Test fun theConversationHeadsAGuestsWordsWithTheirName() {
         ComposerShell.events = listOf(
             ComposerShell.obj("""{"type":"user","seq":1,"turnId":"t-0","payload":{"text":"Add a retry to the nightly export job."}}"""),

@@ -29,6 +29,7 @@ describe('the Personal pages, each at /settings/<slug>', () => {
     ['integrations/feishu', '<FeishuIntegrationPage />'],
     ['integrations/feishu/connect-group', '<FeishuConnectGroupPage />'],
     ['integrations/dingtalk', '<DingTalkIntegrationPage />'],
+    ['integrations/dingtalk/connect-group', '<DingTalkConnectGroupPage />'],
     ['integrations/github', '<GithubIntegrationPage />'],
   ])('routes %s to %s inside the Settings window', (slug, element) => {
     expect(block).toContain(`<Route path="${slug}" element={${element}} />`);
