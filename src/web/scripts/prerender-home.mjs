@@ -68,6 +68,7 @@ async function main() {
       }
 
       let homeHtml = indexHtml
+        .replace('<html lang="en">', currency === 'CNY' ? '<html lang="zh-Hans">' : '<html lang="en">')
         .replace(SSI_TITLE_LINE, headHtml)
         .replace('</style>', `${HOME_BOOT_STYLE}</style>`)
         .replace('<div id="boot">', '<div id="boot" aria-hidden="true">')
