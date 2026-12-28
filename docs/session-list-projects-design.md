@@ -181,6 +181,7 @@
 - **搜索**：页头和进度条下面直接是列表，没有搜索框（owner 10-04 的决定）。Web 的 ⌘K 仍能打开全局搜索面板；iOS 项目页不接全局搜索。Workspace 列表和文件夹页的搜索保持原样。
 - **列表**：`Coordinator` 一节放 coordinator（行上照旧带 `Coordinator` 标），下面是成员会话，按时间分组。列出全部 Workspace 的全部成员会话（Open 和 Completed，不含 Trash），每行操作按它自己的状态，行、悬停按钮、左右滑、长按和外面同状态的会话行一样（owner 10-04 的决定）。客户端分别请求 `GET /sessions?projectId=<id>&view=open` 和 `view=completed`，按 id 合并去重；页头会话数和进度条 running 数按合并后的全部会话计算（集成线契约修订 12 起，带 `includeLanding=1` 读回的 `LANDING` 成员只进 Landings 窗口（页上是一行 Landings），不计入这两个数）。
 - **打开与轮询**（iOS，2026-10-06）：打开时先用 App 手里已有的会话填上——Open 列表里这个项目的成员、Workspace 列表里的行、这一页上次读到的 Completed 成员（OrbitKit `SessionProjectMembers`，和上面的合并去重同一条规则），不先清成 0，上面两个请求回来后再替换。之后每 4 秒的轮询不再重拉两份完整列表：Open 成员直接取 App 的 Open 列表（它有自己的轮询和实时推送），Completed 列表只在某个 Open 成员离开 Open 列表时、或距上次读满 60 秒（同 Web 的 `PROJECT_SESSION_REFRESH_MS`）时再读。landing 行、合入卡、开工行的读各自并行轮询，不排在成员列表后面。`view=completed` 回来空列表就是答案，不再用旧参数 `archived` 重问。
+- **iPad 右侧栏**（owner 2026-12-28 的决定，效果图 `docs/mocks/ipad-right-sidebar/`，方案 A）：对话右边那一栏是一块通到屏幕顶的白底，不是卡片，也没有灰底，和左边两栏一样；停靠的任务栏同样。页头和对话的页头同一行（52pt 加一条线）：项目名一行，点它进项目页，右边 ✕ 收起（停靠时也有；Mac 停靠时仍没有）。线下面是进度条和 `<done> of <total> done · <m> running · <k> failed`（后两项为 0 时不写），右边是会话数。coordinator 不单独成节，那一行的标题就写 `Coordinator`；任务会话的标题去掉 `Task: `，最多两行；时间不写 `ago`。打开的那一行用强调色的浅色圆角底，左边会话列表里也是。
 
 ## 6. 文案（Web 与 OrbitKit 逐字一致）
 

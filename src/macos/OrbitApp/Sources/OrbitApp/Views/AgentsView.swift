@@ -2647,7 +2647,7 @@ struct AgentConsoleDetail: View {
     var body: some View {
         #if os(iOS)
         // Seat the docked Task right sidebar beside the conversation on a roomy iPad window, with
-        // an opaque grouped surface rather than iPadOS 26's translucent inspector glass. While an
+        // an opaque white surface, as every column's, rather than iPadOS 26's translucent inspector glass. While an
         // active conversation is showing, hide the split detail's outer nav bar because
         // `ConsoleView.iPadHeader` draws the conversation's own header (title, `Task ›`, `⋯`)
         // strictly across the conversation column.
@@ -2677,10 +2677,11 @@ struct AgentConsoleDetail: View {
                 TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
                     .frame(width: sidebarWidth)
                     .frame(maxHeight: .infinity)
-                    .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+                    .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             } else if !projectOverlay, let address = projectColumn {
                 Divider()
-                SessionProjectPage(address: address, rowNavigation: .selection)
+                SessionProjectPage(address: address, rowNavigation: .selection,
+                                   onClose: { app.setIPadProjectColumnFolded(true) })
                     .frame(width: projectWidth)
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemBackground).ignoresSafeArea())
@@ -3472,6 +3473,7 @@ struct AgentSessionRow: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.showsLandedCard) private var showsLandedCard
+    @Environment(\.inProjectColumn) private var inProjectColumn
     #endif
     let session: Session
     /// True when the Trash tab is showing this row; the preview goes static because nothing in
@@ -3527,7 +3529,9 @@ struct AgentSessionRow: View {
 
     var body: some View {
         #if os(iOS)
-        if SessionListPresentation.resolve(
+        if inProjectColumn {
+            projectColumnRow
+        } else if SessionListPresentation.resolve(
             isCompactWidth: horizontalSizeClass == .compact
         ) == .regular {
             regularIOSRow
@@ -3647,6 +3651,38 @@ struct AgentSessionRow: View {
             }
         }
         .padding(.vertical, 5)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(statusValue)
+    }
+
+    /// A row of the iPad's right-hand project column: two lines of title, since the end of a task's
+    /// title is what tells it from the next, over one line of preview.
+    private var projectColumnRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(SessionProjectColumn.title(for: session, l10n: l10n))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 5) {
+                    SessionOriginTagView(session: session)
+                    SessionRowIconsView(icons: rowIcons)
+                    liveIndicator
+                    createdTasksBadge
+                    SessionAccessIconsView(session: session)
+                    if let time = SessionListTime.format(for: session) {
+                        Text(SessionProjectColumn.time(time))
+                            .font(.orbitMeta)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize()
+            }
+            HStack(spacing: 7) {
+                preview
+                phoneMarks
+            }
+        }
+        .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
         .accessibilityValue(statusValue)
     }

@@ -11,6 +11,9 @@ struct SessionListRow<Content: View>: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.inProjectColumn) private var inProjectColumn
+    /// Lights the row for a conversation other than its own subject's: a project row's member.
+    let lit: Bool
     #endif
     /// The session behind the row: the session itself, or a project's coordinator. Its id is the
     /// row's selection tag and what a drag carries.
@@ -52,6 +55,7 @@ struct SessionListRow<Content: View>: View {
          trailing: @autoclosure @escaping () -> [RowSwipeAction] = [],
          leadingFullSwipe: Bool = false,
          draggable: Bool = false, drag: SessionDragState? = nil, dragTitle: String,
+         lit: Bool = false,
          hoverMenuItems: ((SessionPick?) -> [OrbitMenuNode])? = nil,
          @ViewBuilder content: () -> Content, @ViewBuilder menu: @escaping () -> Menu) {
         self.subject = subject
@@ -68,6 +72,8 @@ struct SessionListRow<Content: View>: View {
         self.dragTitle = dragTitle
         #if os(macOS)
         self.hoverMenuItems = hoverMenuItems
+        #else
+        self.lit = lit
         #endif
         self.content = content()
         self.menu = { AnyView(menu()) }
@@ -108,8 +114,21 @@ struct SessionListRow<Content: View>: View {
             // the `Button` where the compact shape has one, never to its label (see `wrapped`).
             // Only the three-column shell (the iPad) picks a row up; the phone keeps its long press.
             .sessionDragSource(subject, enabled: draggable && navigation == .selection, drag: drag, title: dragTitle)
+            .listRowInsets(inProjectColumn
+                ? EdgeInsets(top: 4, leading: ProjectColumnLayout.gutter, bottom: 4, trailing: ProjectColumnLayout.gutter)
+                : nil)
+            // The open conversation's row, in both of the iPad's lists: a soft rounded fill the row's
+            // own colours stay readable on, in place of the system's full-width block.
+            .listRowBackground(selected ? SessionRowSelectionFill() : nil)
+            .listRowSeparator(selected ? .hidden : .automatic)
         #endif
     }
+
+    #if os(iOS)
+    private var selected: Bool {
+        navigation == .selection && (lit || app.isHighlightedRow(storageKey: PublicID.storageKey(subject.id)))
+    }
+    #endif
 
     /// Who moves the screen: the three-column `List`'s selection, or the compact row's own press.
     /// A row with its own open target is a `Button` in either shape; the project row is the one that
@@ -181,6 +200,32 @@ struct SessionListRow<Content: View>: View {
             .contextMenu { LazyContextMenu(build: menu) }
     }
 }
+
+#if os(iOS)
+/// The open conversation's row on the iPad, as the web and the Mac tint theirs.
+private struct SessionRowSelectionFill: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(Color.accentColor.opacity(0.12))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+    }
+}
+
+extension EnvironmentValues {
+    /// Set on the rows of the iPad's right-hand project column, which draw for its narrow width.
+    @Entry var inProjectColumn = false
+}
+
+extension DynamicTypeSize {
+    /// A right sidebar's text on the iPad: three steps under the reader's own (Large's 17pt body
+    /// becomes 14, the web's size), so a larger choice still grows it.
+    var sidebar: DynamicTypeSize {
+        let sizes = DynamicTypeSize.allCases
+        return sizes[max(0, (sizes.firstIndex(of: self) ?? 0) - 3)]
+    }
+}
+#endif
 
 /// Defers evaluating the row's menu builder until the context menu actually opens. SwiftUI's
 /// `.contextMenu(menuItems:)` invokes its `@ViewBuilder` closure eagerly during row layout, so
