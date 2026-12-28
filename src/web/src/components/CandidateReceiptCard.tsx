@@ -98,6 +98,8 @@ export interface EvidenceThumbnailItem {
   fileIds: readonly string[];
   caption?: string | null;
   failed?: boolean;
+  /** What each of `fileIds` shows, in the uploader's words; said instead of its stored name. */
+  labels?: ReadonlyArray<string | null>;
 }
 
 /** What one evidence file turned out to be: a picture with its stored name, or nothing to draw. */
@@ -164,8 +166,10 @@ export function useEvidenceImages(items: readonly EvidenceThumbnailItem[]): { ca
     .map((item) => ({
       item,
       images: item.fileIds
-        .map((id) => loaded.get(id))
-        .filter((l): l is Extract<LoadedEvidence, { kind: 'image' }> => l?.kind === 'image'),
+        .flatMap((id, at) => {
+          const file = loaded.get(id);
+          return file?.kind === 'image' ? [{ ...file, name: item.labels?.[at] || file.name }] : [];
+        }),
     }))
     .filter((card) => card.images.length > 0);
   return { cards, settled: items.every((item) => item.fileIds.every((id) => !id || loaded.has(id))) };
@@ -288,6 +292,13 @@ export function candidateEvidenceItems(
   leftToCoordinator: (step: ProjectLandingPlanStepDto) => boolean,
   t: TranslateFn,
 ): EvidenceThumbnailItem[] {
+  if (candidate.evidencePictures) {
+    return candidate.evidencePictures.map(({ summary, files }) => ({
+      fileIds: files.map((file) => file.id),
+      labels: files.map((file) => file.label),
+      caption: summary || t('projects.landingCardVerifiedEvidence'),
+    }));
+  }
   const out: EvidenceThumbnailItem[] = [];
   for (const step of candidate.plan?.steps ?? []) {
     if (step.evidenceFileIds.length === 0 || leftToCoordinator(step)) continue;

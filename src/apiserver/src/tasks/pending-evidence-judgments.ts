@@ -3,6 +3,7 @@ import type { CreatorType, Prisma as PrismaTypes, TaskEvidenceDecisionValue } fr
 import type { EvidenceGapClause, EvidenceTranslation } from '@orbit/shared';
 import { seenWhere, viewerFrom, type WorkReader } from '../auth/work-visibility';
 import { type CoordinatorEvidencePlace, coordinatorHolds } from '../projects/coordinator-evidence-queue';
+import { ownerDecisionSessionScope } from '../projects/owner-decision-scope';
 import { ownerEvidenceCard, reviewerHolds, type OwnerEvidenceCard } from './evidence-review';
 import {
   CRITERION_MOVED_ACTION,
@@ -312,6 +313,8 @@ function ageSeconds(readAt: Date, submittedAt: Date): number {
  * read by one query so the two cannot come to disagree about it. `projectIds` narrows it to those
  * projects, and `outsideProjects` to the tasks in none — further, when it names `creatorSessionIds`,
  * to tasks the given conversations could draw a card for (`countEvidenceCardsOutsideProjects`).
+ * `inMemorySessionIds` applies that same scope after the broad read and before the hold checks: a live dispatching
+ * conversation owns the card; otherwise its latest submission's run does (`ownerEvidenceCard`).
  *
  * A row in no project also carries its dispatching session, if it still has one, whether that
  * session holds it (`reviewerHolds`), and where the owner's card for it is drawn and in whose name it
@@ -323,7 +326,11 @@ async function unansweredLatestEvidence(
   readAt: Date,
   scope: {
     projectIds?: readonly string[];
-    outsideProjects?: { creatorSessionIds?: readonly string[]; taskIds?: readonly string[] };
+    outsideProjects?: {
+      creatorSessionIds?: readonly string[];
+      taskIds?: readonly string[];
+      inMemorySessionIds?: ReadonlySet<string>;
+    };
   } = {},
 ) {
   const { ownerId } = viewerFrom(reader);
@@ -376,9 +383,16 @@ async function unansweredLatestEvidence(
       },
     },
   });
+  const inMemorySessionIds = scope.outsideProjects?.inMemorySessionIds;
   const unanswered = tasks.flatMap((task) => {
     const [latest] = task.completionEvidence;
     return latest && latest.decisions.length === 0 ? [{ task, latest }] : [];
+  }).filter(({ task, latest }) => {
+    if (!inMemorySessionIds) return true;
+    const dispatching = task.creatorSession;
+    return dispatching?.deletedAt === null
+      ? inMemorySessionIds.has(dispatching.id)
+      : inMemorySessionIds.has(latest.sourceSessionId);
   });
   const placed = await coordinatorHolds(tx, ownerId, unanswered);
   const dispatched = unanswered.flatMap(({ task, latest }) => (
@@ -793,15 +807,18 @@ export async function evidenceCardsOutsideProjects(
   const { ownerId } = viewerFrom(reader);
   const cards: OwnerEvidenceCardRow[] = [];
   if (sessionIds && sessionIds.length === 0) return cards;
-  const runs = sessionIds
+  const scope = ownerDecisionSessionScope(sessionIds);
+  const runs = scope.sqlIds
     ? await tx.session.findMany({
-      where: { ownerId, id: { in: [...sessionIds] }, taskId: { not: null } },
+      where: { ownerId, id: { in: [...scope.sqlIds] }, taskId: { not: null } },
       select: { taskId: true },
     })
     : [];
   const unanswered = await unansweredLatestEvidence(tx, reader, readAt, {
     outsideProjects: sessionIds
-      ? { creatorSessionIds: sessionIds, taskIds: runs.flatMap((run) => (run.taskId ? [run.taskId] : [])) }
+      ? scope.sqlIds
+        ? { creatorSessionIds: scope.sqlIds, taskIds: runs.flatMap((run) => (run.taskId ? [run.taskId] : [])) }
+        : { inMemorySessionIds: scope.wanted! }
       : {},
   });
   for (const { task, latest, dispatching, heldByReviewer, ownerCard } of unanswered) {

@@ -6952,12 +6952,46 @@ final class ConsoleModel {
         let isNew = !decisionCards.contains(where: { $0.id == card.id })
         if !detached && markerIndex.marker(for: kind) == nil {
             if recordLiveTail || (isNew && allowLiveTail && initialPageLoaded) {
-                let seq: TimelineMarkerPlacement = state.maxSeq > 0 ? .seq(state.maxSeq) : .head
-                liveTailPlacements[card.id] = (seq, moment)
+                holdAtLiveTail(card.id, at: moment)
             }
         }
         deliver(kind, placement: .afterSeq(.head, at: moment))
         followPendingMarkerFocus()
+    }
+
+    /// Hold a card the window has no marker for at the live tail, once, and read the marker that says
+    /// where it belongs. The tail is only where this console LEARNED of it: a decision made while the
+    /// app was away, with messages since, is read long after its moment.
+    private func holdAtLiveTail(_ cardID: String, at moment: String?) {
+        guard liveTailPlacements[cardID] == nil else { return }
+        liveTailPlacements[cardID] = (state.maxSeq > 0 ? .seq(state.maxSeq) : .head, moment)
+        tailMarkersOwed = true
+        guard !loadingTailMarkers else { return }
+        loadingTailMarkers = true
+        Task { [weak self] in await self?.refreshTailMarkers() }
+    }
+
+    private var tailMarkersOwed = false
+    private var loadingTailMarkers = false
+
+    /// Merge the newest page's markers into the window (web's `refreshTailMarkers`). Cards held in
+    /// one pass share a read; one held while a read is in flight is owed another.
+    private func refreshTailMarkers() async {
+        defer { loadingTailMarkers = false }
+        var failures = 0
+        while tailMarkersOwed, failures < 3, !detached {
+            tailMarkersOwed = false
+            if let page = try? await api.eventPage(sessionID: sessionID, tail: Self.tailPage,
+                                                   timeout: Self.pageTimeout) {
+                guard !detached else { return }
+                reducer.adoptMarkers(page.markers)
+                scheduleStatePublish()
+            } else {
+                failures += 1
+                tailMarkersOwed = true
+                try? await Task.sleep(nanoseconds: UInt64(300 * failures) * 1_000_000)
+            }
+        }
     }
 
     var openBelowRows: [BelowRow] {
@@ -8242,9 +8276,10 @@ final class ConsoleModel {
         let kind = DeliveredDecisionCard.Kind.coordinatorQuestionRecord(record: record)
         let card = DeliveredDecisionCard(kind: kind, placement: .afterSeq(.head, at: receipt.moment))
         if !detached && markerIndex.marker(for: kind) == nil {
-            if hadOpenQuestion || questionsAnsweredHere.contains(record.itemId) || (lastRulerRead > .distantPast && initialPageLoaded) {
-                let seq: TimelineMarkerPlacement = state.maxSeq > 0 ? .seq(state.maxSeq) : .head
-                liveTailPlacements[card.id] = (seq, receipt.moment)
+            let isNew = !decisionCards.contains { $0.id == card.id }
+            if hadOpenQuestion || questionsAnsweredHere.contains(record.itemId)
+                || (isNew && lastRulerRead > .distantPast && initialPageLoaded) {
+                holdAtLiveTail(card.id, at: receipt.moment)
             }
         }
         if let drawn = decisionCards.firstIndex(where: { $0.id == receipt.id }) {

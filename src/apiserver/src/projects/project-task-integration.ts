@@ -97,6 +97,8 @@ interface TaskIntegrationRow {
   landing: string;
   isCode: boolean;
   lineStarted: boolean;
+  /** The project is DONE under a sealed landing policy: it stages nothing more (`settled-project-staging.ts`). */
+  stagingOver?: boolean;
   jobId: string | null;
   jobState: string | null;
   jobPhase: string | null;
@@ -439,6 +441,8 @@ export function taskIntegrationOf(row: TaskIntegrationRow, now: Date): TaskInteg
     // Paused on a missing git identity (owner-requests/git-identity.ts): between attempts, waiting on the owner's request
     // rather than on the queue. `landTask` says why.
     if (row.jobState === 'ERROR' && row.jobErrorCode === GIT_IDENTITY_MISSING_CODE) return none;
+    // No enqueue comes next in a project whose staging ended with it: the row is done, and does not say landed.
+    if (row.stagingOver) return none;
     // Done code work on a started line with no job yet: the enqueue is the next thing that happens
     // to it (§2.3 J-T1d backfills the ones that predate the line). Queued is what it IS about to
     // be, and the lane it belongs in either way — the alternative, filing it under "Landed", would
@@ -487,6 +491,9 @@ export async function readTaskIntegrationViews(
              (${landing})::text AS "landing",
              (${isCode}) AS "isCode",
              (${lineStarted}) AS "lineStarted",
+             EXISTS (SELECT 1 FROM "project" p JOIN "project_landing_policy" policy ON policy."project_id" = p."id"
+                      WHERE p."id" = t."project_id" AND p."status" = 'DONE'
+                        AND policy."confirmed_at" IS NOT NULL) AS "stagingOver",
              t."delivered_sha" AS "deliveredSha", t."delivered_at" AS "deliveredAt"
         FROM "task" t
        WHERE t."id" IN (${ids})
@@ -539,6 +546,7 @@ export async function readTaskIntegrationViews(
        GROUP BY r."task_id"
     )
     SELECT scoped."taskId", scoped."taskStatus", scoped."landing", scoped."isCode", scoped."lineStarted",
+           scoped."stagingOver",
            scoped."deliveredSha", scoped."deliveredAt",
            newest_job."id" AS "jobId", newest_job."state" AS "jobState",
            newest_job."phase" AS "jobPhase", newest_job."generation" AS "jobGeneration",

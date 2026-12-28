@@ -108,6 +108,7 @@ import { ProjectMergedProducer } from './project-merged.producer';
 import { ProjectOpenItemService } from './project-open-item.service';
 import { CompletionInputRouter } from './completion-input-router.service';
 import { REQUEST_REOPEN_NEXT_STEP } from './project-acceptance';
+import { runSettledStagingPass } from './settled-project-staging';
 
 /**
  * Injectable holding-ref teardown callback for `refs/heads/orbit/candidate/<candidateId>`
@@ -355,7 +356,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     this.reaperTimer = setInterval(() => {
       if (this.reapingOrphans) return;
       this.reapingOrphans = true;
-      void timeLoopTick('landing_candidate_reaper', (tick) => this.reconcileCandidateJobs(undefined, tick)
+      void timeLoopTick('landing_candidate_reaper', (tick) => runSettledStagingPass(this.prisma)
+        .catch((error) => this.logger.warn(`settled staging pass failed: ${(error as Error)?.message ?? error}`))
+        .then(() => this.reconcileCandidateJobs(undefined, tick))
         .then(() => this.reapOrphanedPolicyGateCandidates({}, tick))
         .then(() => this.surfaceOwnerReviewsDue(undefined, tick))
         .then(() => this.promoteQueues(tick))

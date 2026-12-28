@@ -120,7 +120,24 @@ test('the 0150/0172 gate triggers and 0141 verdict functions are not touched by 
 });
 
 test('the ledger stays append-only, and every later migration is accounted for', () => {
-  const dirs = readdirSync(MIGRATIONS).filter((dir) => /^\d{4}_/.test(dir)).sort();
+  const all = readdirSync(MIGRATIONS).filter((dir) => /^\d{4}_/.test(dir)).sort();
+  // The migrations of the Apps project line, stated here rather than at the end of the list below: main appends to
+  // that end about every hour, and each append would conflict with these. Each was read against the claims in this
+  // file like the ones below, and each must exist.
+  const APPS_LINE = [
+    // 2470 creates three enum types and three tables for the copies of a hosted service, and adds eleven columns to
+    // `managed_service`. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2470_service_backups',
+    // 2471 adds six columns to the hosted service tables, and widens the unique index of `managed_service_secret` by the
+    // component. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2471_service_components',
+    // 2472 creates one table for the log of a hosted service's database, and adds six columns to the hosted service
+    // tables. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2472_service_database_log',
+  ];
+  assert.deepEqual(all.filter((dir) => APPS_LINE.includes(dir)), APPS_LINE,
+    'a migration of the Apps project line is missing');
+  const dirs = all.filter((dir) => !APPS_LINE.includes(dir));
   // 0228 is no longer the newest, and each later migration below was read against the claims in
   // this file before being added to the list. Anything ADDED after it is one that has not been,
   // which is what this assertion is for.
@@ -4302,7 +4319,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2460 is one index on `activity`, built CONCURRENTLY. No row is written.
       '2460_team_audit_idx',
       // 2461 adds the nullable dingtalk_setup_session.account_id, the account a setup was decided in. No row is written.
-      '2461_dingtalk_setup_session_account'],
+      '2461_dingtalk_setup_session_account',
+      // 2473 adds statement triggers on project_landing_candidate and managed_sandbox and the three functions they need, so the
+      // Open list's version moves when either changes a row; they write `open_list_epoch` alone. No row is written at apply time,
+      // and no preserved relation, trigger, function or DONE fence is named.
+      '2473_open_list_landing_and_sandbox'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -41,6 +41,7 @@ import { AgentProvider } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { managedRunnerWork } from '../managed-runners/managed-runner-work';
+import { assertOwnerDecisionLongListMatchesShort } from '../test-support/owner-decision-scope';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
@@ -664,6 +665,7 @@ test('Agent-First Landing P1d: all 16 project and landing readers reflect Projec
     1,
     'owner-decision-signal must filter legacy PROMOTION_APPROVAL when AWAITING_OWNER candidate exists',
   );
+  await assertOwnerDecisionLongListMatchesShort(db, ownerId, [coordinatorSessionId], ['OWNER_ITEM']);
   const attentionWithLegacy = await readProjectListAttention(db, ownerId, ProjectStatus.OPEN);
   const promoAttn = attentionWithLegacy.get(projectId)?.ownerItems.filter((i) => i.kind === 'PROMOTION_APPROVAL');
   assert.deepEqual(promoAttn?.map((i) => i.count), [1], 'project-list-attention must not double-count legacy PROMOTION_APPROVAL');

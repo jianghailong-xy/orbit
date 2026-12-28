@@ -34,11 +34,15 @@ function useLanded(projectId: string): ProjectLandingCandidateDto[] {
   );
 }
 
-function useLandedFacts(candidate: ProjectLandingCandidateDto) {
+/** `coverOnly` loads one picture, for a row that draws one. */
+function useLandedFacts(candidate: ProjectLandingCandidateDto, coverOnly = false) {
   const { t, resolved } = useLocale();
   const steps = currentPlanSteps(candidate);
   const passed = steps.filter((s) => s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'FAST_CARRIED');
-  const items = useMemo(() => candidateEvidenceItems(candidate, () => false, t), [candidate, t]);
+  const items = useMemo(() => {
+    const all = candidateEvidenceItems(candidate, () => false, t);
+    return coverOnly && candidate.evidencePictures ? all.slice(0, 1).map((item) => ({ ...item, fileIds: item.fileIds.slice(0, 1) })) : all;
+  }, [candidate, coverOnly, t]);
   const { cards, settled } = useEvidenceImages(items);
   return {
     title: t('projects.landedTasksOn', {
@@ -152,7 +156,7 @@ export function ProjectLatestLanding({ projectId }: { projectId: string }): JSX.
 
 function LandingRow({ candidate, projectId }: { candidate: ProjectLandingCandidateDto; projectId: string }): JSX.Element {
   const { t } = useLocale();
-  const facts = useLandedFacts(candidate);
+  const facts = useLandedFacts(candidate, true);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const cover = facts.pictures[0];
   return (

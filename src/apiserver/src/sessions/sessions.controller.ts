@@ -417,12 +417,10 @@ export class SessionsController {
     const limit = Math.min(parsed, SessionsController.LISTING_MAX_PAGE);
     const cursor = after ? decodeListingCursor(after) : null;
     const confinedTo = workspaceConfinement(user);
+    let state: Awaited<ReturnType<SessionsService['sessionListingState']>> | undefined;
     if (res) {
-      const [version, folders] = await Promise.all([
-        this.sessions.openListVersion(listViewerOf(user, scope)),
-        this.sessions.sessionListingFolderMark(user.ownerId, workspaceId, confinedTo),
-      ]);
-      const etag = openListEtag(version, {
+      state = await this.sessions.sessionListingState(listViewerOf(user, scope), workspaceId, confinedTo);
+      const etag = openListEtag(state.version, {
         read: 'listing',
         workspaceId,
         view: lifecycle,
@@ -430,7 +428,7 @@ export class SessionsController {
         limit,
         after,
         confinedTo: confinedTo?.join(','),
-        folders,
+        folders: state.folderMark,
       });
       res.setHeader('ETag', etag);
       if (ifNoneMatchHits(ifNoneMatch, etag)) {
@@ -440,7 +438,7 @@ export class SessionsController {
     }
     return this.sessions.sessionListing(listViewerOf(user, scope), {
       workspaceId, view: lifecycle, folderId: folderId || null, limit, after: cursor, confinedTo,
-    });
+    }, state);
   }
 
   /** A page of the listing when the read names none, and the most one may ask for. */

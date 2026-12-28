@@ -2851,6 +2851,7 @@ export class ProjectOpenItemService {
               requestedByUserId: ownerRequester ?? undefined,
             },
           }),
+        answersItemIds: decision.handle,
       });
       if (!queued) {
         throw new ConflictException({
@@ -3264,6 +3265,7 @@ export class ProjectOpenItemService {
           approvedByUserId,
           approvalId: approval?.id ?? null,
         },
+        answersItemIds: decision.handle,
       });
       if (!queued) {
         throw new ConflictException({

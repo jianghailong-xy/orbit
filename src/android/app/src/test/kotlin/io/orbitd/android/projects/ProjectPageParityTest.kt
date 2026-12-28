@@ -76,13 +76,15 @@ class ProjectPageParityTest {
 
     /** Web's page blocks, top to bottom, and the Android row each maps to. Web draws two blocks
      * Android does not split out as standalone sections: coordinator questions are answered in the
-     * coordinator conversation, and the chain strip is part of the task graph's own block. */
+     * coordinator conversation, and the chain strip is part of the task graph's own block. The latest
+     * landing is on web alone so far. */
     private val webBlockToRow: Map<String, ProjectPageRow?> = mapOf(
         "goal" to ProjectPageRow.GOAL,
         "overview" to ProjectPageRow.OVERVIEW,
         "coordinator" to ProjectPageRow.COORDINATOR,
         "open-items" to ProjectPageRow.OPEN_ITEMS,
         "promotion" to ProjectPageRow.PROMOTION,
+        "latest-landing" to null,
         "coordinator-questions" to null,
         "blockers" to ProjectPageRow.BLOCKERS,
         "crossings" to ProjectPageRow.CROSSINGS,

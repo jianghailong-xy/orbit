@@ -44,10 +44,10 @@ test('each path that would break the app or leave it is refused', () => {
 });
 
 test('a new name over a mounted folder is refused, and a folder may move', () => {
-  const mounted = [{ name: 'uploads', path: '/app/uploads' }];
-  assert.throws(() => refuseRenamedFolder(mounted, [{ name: 'files', path: '/app/uploads' }]), /Use the name uploads/);
-  assert.throws(() => refuseRenamedFolder(mounted, [{ name: 'app', path: '/app' }]), /Use the name uploads/);
-  refuseRenamedFolder(mounted, [{ name: 'uploads', path: '/srv/uploads' }, { name: 'app', path: '/data' }]);
+  const mounted = [{ name: 'uploads', path: '/app/uploads', component: 'web' }];
+  assert.throws(() => refuseRenamedFolder(mounted, [{ name: 'files', path: '/app/uploads', component: 'web' }]), /Use the name uploads/);
+  assert.throws(() => refuseRenamedFolder(mounted, [{ name: 'app', path: '/app', component: 'web' }]), /Use the name uploads/);
+  refuseRenamedFolder(mounted, [{ name: 'uploads', path: '/srv/uploads', component: 'web' }, { name: 'app', path: '/data', component: 'web' }]);
   refuseRenamedFolder(mounted, []);
 });
 
@@ -56,9 +56,9 @@ test('the owner reads what is kept, and an approval covers the exact list', () =
   assert.equal(keptSentence([{ name: 'uploads', path: '/app/uploads' }]),
     'Kept after a deploy: uploads (/app/uploads). Everything else is replaced.');
   const create = { name: 'App', from: { image: 'x' }, command: 'serve', port: 8080 };
-  assert.deepEqual(canonicalServiceCreateTarget(create).folders, []);
-  assert.deepEqual(canonicalServiceCreateTarget({ ...create, folders: at('/data') }).folders, at('/data'));
+  assert.equal(canonicalServiceCreateTarget(create).components[0].folders, undefined);
+  assert.deepEqual(canonicalServiceCreateTarget({ ...create, folders: at('/data') }).components[0].folders, at('/data'));
   assert.throws(() => canonicalServiceCreateTarget({ ...create, folders: at('/proc') }), /Orbit provides/);
-  assert.equal(canonicalServiceDeployTarget('id', { from: { image: 'x' } }).folders, undefined, 'left as it is');
-  assert.deepEqual(canonicalServiceDeployTarget('id', { from: { image: 'x' }, folders: [] }).folders, [], 'none from now on');
+  assert.equal(canonicalServiceDeployTarget('id', { from: { image: 'x' } }, [{ name: 'web' }]).components[0].folders, undefined, 'left as it is');
+  assert.deepEqual(canonicalServiceDeployTarget('id', { from: { image: 'x' }, folders: [] }, [{ name: 'web' }]).components[0].folders, [], 'none from now on');
 });

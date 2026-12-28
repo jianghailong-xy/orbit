@@ -42,12 +42,16 @@ import {
   isValidServiceLogsCommand,
   serviceOfExposePolicy,
   servicePodOfName,
+  buildServiceBackupPod,
+  SERVICE_BACKUP_COMMAND,
+  SERVICE_LOG_COLLECT_COMMAND,
   isServicePvcName,
+  type ServicePodKind,
   type ServicePodRow,
 } from './managed-service-pods';
 import { policyDifference, type PolicyAdmissionRequest } from './sandbox-mount-direct';
 import { buildExposePolicy, sandboxOfExposePolicy } from './sandbox-preview';
-import type { ServiceVolume } from './service-folders';
+import type { ServiceVolume } from './service-components';
 import { windowsProfiles } from './windows-sandbox-profile';
 
 /**
@@ -815,10 +819,12 @@ export function decideExposePolicyAdmission(
 
 /** What the service Pod admission decision reads of a `ManagedService` row. */
 export interface ServiceAdmissionRow extends ServicePodRow {
-  sourceKind?: 'SANDBOX' | 'IMAGE';
   state: ManagedServiceState;
   queuedFrom?: ManagedServiceState | null;
   reservedPods: number;
+  /** The volume a backup job's Pod may mount now, and whether it may write to it; null while there is no job. */
+  backupPodClaim?: string | null;
+  backupPodWrites?: boolean;
 }
 
 export interface ServiceAdmissionPolicy {
@@ -829,7 +835,7 @@ export interface ServiceAdmissionPolicy {
   enabled: boolean;
 }
 
-const SERVICE_POD_CREATED_IN: Readonly<Record<'unpack' | 'copy' | 'run', readonly ManagedServiceState[]>> = {
+const SERVICE_POD_CREATED_IN: Readonly<Record<Exclude<ServicePodKind, 'backup'>, readonly ManagedServiceState[]>> = {
   unpack: ['PROVISIONING', 'DEPLOYING'],
   copy: ['PROVISIONING', 'DEPLOYING'],
   run: ['DEPLOYING', 'RUNNING'],
@@ -905,6 +911,7 @@ export function decideServicePodAdmission(
   if (!row || row.id !== named.id) return deny('NO_SUCH_SERVICE', `no hosted service ${named.id} expects this Pod`);
   if (row.deploymentId !== policy.deploymentId) return deny('NOT_THIS_DEPLOYMENT', `service ${row.id} belongs to another deployment`);
   if (!isServicePvcName(row.id, row.pvcName)) return deny('NOT_THE_VOLUME', `service ${row.id} has no volume of the service shape`);
+  if (named.kind === 'backup') return decideServiceBackupPod(pod, row, policy);
   const effectiveState = row.state === 'QUEUED' && row.queuedFrom ? row.queuedFrom : row.state;
   if (!SERVICE_POD_CREATED_IN[named.kind].includes(effectiveState)) {
     const queued = row.state === 'QUEUED' ? ` (queued from ${row.queuedFrom ?? 'no state'})` : '';
@@ -914,10 +921,10 @@ export function decideServicePodAdmission(
     );
   }
   if (row.reservedPods !== 1) return deny('NOT_RESERVED', `service ${row.id} holds no compute reservation`);
-  if (named.kind === 'unpack' && (!row.imageRef || !row.imageDigest)) {
-    return deny('NO_DIGEST', `service ${row.id} has no resolved image digest`);
+  if (named.kind === 'unpack' && (!row.next?.imageRef || !row.next.imageDigest)) {
+    return deny('NO_DIGEST', `service ${row.id} has no component waiting for an image with a resolved digest`);
   }
-  if (named.kind === 'copy' && row.sourceKind !== 'SANDBOX') {
+  if (named.kind === 'copy' && row.next?.sourceKind !== 'SANDBOX') {
     return deny('NOT_A_SANDBOX_SOURCE', 'the copier needs a sandbox source');
   }
   const secretProblem = serviceSecretSpecProblem(pod);
@@ -932,6 +939,22 @@ export function decideServicePodAdmission(
   return problem ? deny('NOT_THE_SERVICE_SHAPE', `the Pod is not the service ${named.kind} Pod: ${problem}`) : { allowed: true, reason: 'AUTHORIZED' };
 }
 
+/** A backup Pod runs beside the app or while it is stopped, on the volume its job names and no other (§9.8). */
+function decideServiceBackupPod(pod: Pod, row: ServiceAdmissionRow, policy: ServiceAdmissionPolicy): PodAdmissionDecision {
+  const claim = row.backupPodClaim;
+  if (!claim || row.state === 'DELETED') return deny('NOT_EXPECTED_NOW', `service ${row.id} has no backup job at work`);
+  if (!isServicePvcName(row.id, claim)) return deny('NOT_THE_VOLUME', `the backup job of service ${row.id} names no volume of the service shape`);
+  if (row.backupPodWrites && claim === row.pvcName) return deny('NOT_THE_VOLUME', "a backup job may not write to the app's own volume");
+  const secretProblem = serviceSecretSpecProblem(pod);
+  if (secretProblem) return deny('SERVICE_SECRET_IN_POD_SPEC', `the Pod violates service secret isolation: ${secretProblem}`);
+  const expected = buildServiceBackupPod(
+    { id: row.id, deploymentId: row.deploymentId, backupPodClaim: claim, backupPodWrites: row.backupPodWrites ?? false },
+    policy.sandbox, policy.services.context.namespace,
+  );
+  const problem = sandboxShapeProblem(pod, expected);
+  return problem ? deny('NOT_THE_SERVICE_SHAPE', `the Pod is not the service backup Pod: ${problem}`) : { allowed: true, reason: 'AUTHORIZED' };
+}
+
 /** A Pod request in `orbit-cloud-services` on a deployment whose profile has no `services` section: refused, closed. */
 export function noServicesDecision(): PodAdmissionDecision {
   return deny('NO_SERVICES', 'this deployment has no hosted services, so no Pod is admitted in the services namespace');
@@ -939,12 +962,12 @@ export function noServicesDecision(): PodAdmissionDecision {
 
 /** What `decideServiceExecAdmission` reads of the target service row. */
 export interface ServiceExecRow {
-  sourceKind?: 'SANDBOX' | 'IMAGE';
   deploymentId: string;
   state: ManagedServiceState;
   podName: string | null;
   /** What the copier is told; read for a copier alone. */
   volume?: ServiceVolume;
+  backupPodClaim?: string | null;
 }
 
 /**
@@ -956,7 +979,9 @@ export interface ServiceExecRow {
  *   - refuses any namespace outside `orbit-cloud-services`;
  *   - admits `/.orbit/init ctl configure-service` on the active run Pod and
  *     `/.orbit/init import-release`, with the release and folders of the row, on the sandbox promotion copier;
- *   - both commands require the exact argv, their designated container, stdin, stdout, stderr and no TTY;
+ *   - admits `/.orbit/init service-backup` on the backup Pod while its job is at work;
+ *   - admits `/.orbit/init service-wal` on the active run Pod;
+ *   - these commands require the exact argv, their designated container, stdin, stdout, stderr and no TTY;
  *   - admits the reads `/.orbit/init ctl service-logs` and `/.orbit/init ctl status` on the active run Pod, without stdin.
  */
 export function decideServiceExecAdmission(
@@ -977,7 +1002,15 @@ export function decideServiceExecAdmission(
   if (!policy.enabled) return deny('SERVICES_OFF', 'hosted services are switched off on this deployment');
   const named = servicePodOfName(request.name);
   if (!named || named.kind === 'unpack') {
-    return deny('NOT_A_SERVICE_RUN_POD', `only run and promotion copier Pods accept service manager exec: ${JSON.stringify(request.name ?? '')} is refused`);
+    return deny('NOT_A_SERVICE_RUN_POD', `only run, backup and promotion copier Pods accept service manager exec: ${JSON.stringify(request.name ?? '')} is refused`);
+  }
+  if (named.kind === 'backup') {
+    const exec = request.object as unknown as Record<'container' | 'tty' | 'stdin' | 'stdout' | 'stderr' | 'command', unknown> | undefined;
+    return row && row.deploymentId === policy.deploymentId && row.backupPodClaim && row.state !== 'DELETED'
+      && exec?.container === SERVICE_COPY_CONTAINER && exec.tty !== true && exec.stdin === true && exec.stdout === true
+      && exec.stderr === true && sameJson(exec.command, SERVICE_BACKUP_COMMAND)
+      ? { allowed: true, reason: 'AUTHORIZED' }
+      : deny('SERVICE_EXEC_REFUSED', `service ${named.id} has no backup job that runs this command`);
   }
   if (!row || row.deploymentId !== policy.deploymentId || row.podName !== request.name || (row.state !== 'DEPLOYING' && row.state !== 'RUNNING')) {
     return deny('SERVICE_EXEC_REFUSED', `service ${named.id} does not authorize exec in its current state`);
@@ -992,13 +1025,13 @@ export function decideServiceExecAdmission(
   } | undefined;
   const argv = options?.command;
   const copier = named.kind === 'copy';
-  if (copier && (row.sourceKind !== 'SANDBOX' || row.state !== 'DEPLOYING')) {
+  const fill = row.volume?.next;
+  if (copier && (fill?.sourceKind !== 'SANDBOX' || row.state !== 'DEPLOYING')) {
     return deny('SERVICE_EXEC_REFUSED', 'the copier only accepts a sandbox promotion during deployment');
   }
   if (copier) {
-    const volume = row.volume;
-    const exactImport = volume !== undefined && [false, true].some((dropPrevious) =>
-      (!dropPrevious || volume.previousRootDir !== null) && sameJson(argv, serviceImportCommand(volume, dropPrevious)));
+    const exactImport = [false, true].some((dropPrevious) =>
+      (!dropPrevious || fill!.previousRootDir !== null) && sameJson(argv, serviceImportCommand(fill!, dropPrevious)));
     if (
       options?.container !== SERVICE_COPY_CONTAINER
       || options.tty === true
@@ -1021,7 +1054,7 @@ export function decideServiceExecAdmission(
   const exactStatus = Array.isArray(argv)
     && argv.length === SERVICE_STATUS_COMMAND.length
     && SERVICE_STATUS_COMMAND.every((part, i) => argv[i] === part);
-  const validConfigureOpts = exactConfigure && options?.stdin === true;
+  const validConfigureOpts = (exactConfigure || sameJson(argv, SERVICE_LOG_COLLECT_COMMAND)) && options?.stdin === true;
   const validReadOpts = (validLogs || exactStatus) && options?.stdin !== true;
   if (
     options?.container !== SERVICE_RUN_CONTAINER
@@ -1032,7 +1065,7 @@ export function decideServiceExecAdmission(
   ) {
     return deny(
       'SERVICE_EXEC_REFUSED',
-      'the service manager must use an admitted Pod command (configure-service, service-logs or status) without a TTY',
+      'the service manager must use an admitted Pod command (configure-service, service-logs, status or service-wal) without a TTY',
     );
   }
   return { allowed: true, reason: 'AUTHORIZED' };

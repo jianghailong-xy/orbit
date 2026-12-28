@@ -45,6 +45,7 @@
       "name": "webhook-relay",
       "purpose": "Receives GitHub webhooks and forwards events",
       "state": "RUNNING",
+      "components": [{ "name": "web", "hasUrl": true }],
       "url": "https://webhook-relay--owner.orbitd.app",
       "port": 3000,
       "visibility": "public",
@@ -61,8 +62,8 @@
       "diskGiB": 8,
       "requiredSecrets": ["WEBHOOK_SECRET"],
       "secrets": [
-        { "name": "API_TOKEN", "set": true },
-        { "name": "WEBHOOK_SECRET", "set": true }
+        { "component": "web", "name": "API_TOKEN", "set": true },
+        { "component": "web", "name": "WEBHOOK_SECRET", "set": true }
       ],
       "currentReleaseId": "rel-1",
       "folders": [
@@ -100,6 +101,7 @@
       "name": "billing-worker",
       "purpose": "Async invoice processor",
       "state": "DEPLOYING",
+      "components": [{ "name": "web", "hasUrl": true }],
       "url": "https://billing-worker--owner.orbitd.app",
       "port": 8080,
       "visibility": "owner",
@@ -139,6 +141,7 @@
       "name": "slack-bridge",
       "purpose": "Forwards alerts to Slack",
       "state": "AWAITING_SECRETS",
+      "components": [{ "name": "web", "hasUrl": true }],
       "url": null,
       "port": 4000,
       "visibility": "owner",
@@ -155,7 +158,7 @@
       "diskGiB": 4,
       "requiredSecrets": ["SLACK_BOT_TOKEN"],
       "secrets": [
-        { "name": "SLACK_BOT_TOKEN", "set": false }
+        { "component": "web", "name": "SLACK_BOT_TOKEN", "set": false }
       ],
       "currentReleaseId": "rel-3",
       "folders": [],
@@ -180,6 +183,7 @@
       "name": "broken-api",
       "purpose": "Experimental API",
       "state": "CRASH_LOOP",
+      "components": [{ "name": "web", "hasUrl": true }],
       "url": "https://broken-api--owner.orbitd.app",
       "port": 5000,
       "visibility": "owner",
@@ -219,6 +223,7 @@
       "name": "staging-docs",
       "purpose": "Static documentation preview",
       "state": "STOPPED",
+      "components": [{ "name": "web", "hasUrl": true }],
       "url": "https://staging-docs--owner.orbitd.app",
       "port": 8000,
       "visibility": "owner",

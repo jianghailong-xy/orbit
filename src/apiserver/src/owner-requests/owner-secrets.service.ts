@@ -18,6 +18,9 @@ import {
   serviceSecretAad,
   serviceSecretStoreAvailable,
 } from '../managed-runners/service-secret-crypto';
+import { componentsOf, refuseNameClash } from '../managed-runners/service-components';
+import { targetRelease, WEB_COMPONENT } from '../managed-runners/service-folders';
+import { refuseTooManySecrets } from '../managed-runners/service-lifecycle';
 import { PrismaService } from '../prisma/prisma.service';
 import { WORK_PEOPLE } from '../auth/work-people';
 import { visibleUnderSql } from '../auth/work-places';
@@ -368,12 +371,14 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
         }
         const service = await tx.managedService.findFirst({
           where: { id: spec.serviceId, accountId: ownerId, deletedAt: null, state: { not: 'DELETED' } },
-          select: { id: true },
         });
         if (!service) {
           throw new NotFoundException('hosted service not found');
         }
         const now = new Date();
+        const component = spec.component ?? WEB_COMPONENT;
+        const components = componentsOf(await targetRelease(tx, service), service);
+        const receiver = components.find(({ name }) => name === component);
         const storedNames: string[] = [];
         for (const [keyIndex, key] of keys.entries()) {
           const at = order[keyIndex];
@@ -381,6 +386,8 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
           if (!isValidServiceSecretName(secretName)) {
             throw new BadRequestException('a requested service secret name is invalid');
           }
+          // The app may have changed since the card was filed.
+          if (receiver) refuseNameClash(receiver, components, [secretName]);
           const { value, savedSecretId } = resolved[at];
           const saveAs = entries[at].saveAs?.trim();
           if (savedSecretId) {
@@ -388,16 +395,20 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
             if (used.count === 0) throw new NotFoundException('saved secret not found');
           }
           const existingSecret = await tx.managedServiceSecret.findUnique({
-            where: { serviceId_name: { serviceId: service.id, name: secretName } },
+            where: { serviceId_component_name: { serviceId: service.id, component, name: secretName } },
             select: { id: true },
           });
+          const others = await tx.managedServiceSecret.findMany({
+            where: { serviceId: service.id, NOT: { component, name: secretName } }, select: { valueEnc: true },
+          });
+          refuseTooManySecrets(others, value);
           const secretId = existingSecret?.id ?? randomUUID();
           const valueEnc = sealServiceSecret(value, serviceSecretAad(secretId, service.id, ownerId));
           if (existingSecret) {
             await tx.managedServiceSecret.update({ where: { id: secretId }, data: { valueEnc, ownerId }, select: { id: true } });
           } else {
             await tx.managedServiceSecret.create({
-              data: { id: secretId, serviceId: service.id, ownerId, name: secretName, valueEnc },
+              data: { id: secretId, serviceId: service.id, ownerId, component, name: secretName, valueEnc },
               select: { id: true },
             });
           }
@@ -410,7 +421,7 @@ export class OwnerSecretsService implements OnModuleInit, OnModuleDestroy {
             state: 'DONE',
             resolvedAt: now,
             resolvedByUserId: actorId,
-            answer: { serviceId: service.id, names: storedNames } as Prisma.InputJsonValue,
+            answer: { serviceId: service.id, component, names: storedNames } as Prisma.InputJsonValue,
           },
         });
         await enqueueResolutions(tx, [requestId]);

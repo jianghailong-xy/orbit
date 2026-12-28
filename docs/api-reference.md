@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 51 |
-| `user` | 709 |
+| `user` | 712 |
 | `admin` | 63 |
 | `runner` | 309 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1136** |
+| **Total** | **1139** |
 
 ## Public routes
 
@@ -609,13 +609,16 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/services` | body `ServiceCreateDto` | `OwnerServiceController.create` |
 | `DELETE` | `/api/services/:id` | path `id` | `OwnerServiceController.delete` |
 | `GET` | `/api/services/:id` | path `id` | `OwnerServiceController.get` |
+| `GET` | `/api/services/:id/backups` | path `id` | `OwnerServiceController.listBackups` |
+| `PUT` | `/api/services/:id/components/:component/environment` | body `ServiceEnvironmentDto`; path `component`, `id` | `OwnerServiceController.setEnvironment` |
 | `POST` | `/api/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `OwnerServiceController.deploy` |
-| `GET` | `/api/services/:id/logs` | path `id`; query `limit`, `offset`, `tail`, `tailBytes` | `OwnerServiceController.logs` |
+| `GET` | `/api/services/:id/logs` | path `id`; query `component`, `limit`, `offset`, `tail`, `tailBytes` | `OwnerServiceController.logs` |
 | `POST` | `/api/services/:id/restart` | path `id` | `OwnerServiceController.restart` |
+| `POST` | `/api/services/:id/restore` | body `ServiceRestoreDto`; path `id` | `OwnerServiceController.restore` |
 | `POST` | `/api/services/:id/rollback` | path `id` | `OwnerServiceController.rollback` |
 | `GET` | `/api/services/:id/secrets` | path `id` | `OwnerServiceController.listSecrets` |
-| `DELETE` | `/api/services/:id/secrets/:name` | path `id`, `name` | `OwnerServiceController.deleteSecret` |
-| `PUT` | `/api/services/:id/secrets/:name` | body `ServicePutSecretDto`; path `id`, `name` | `OwnerServiceController.putSecret` |
+| `DELETE` | `/api/services/:id/secrets/:name` | path `id`, `name`; query `component` | `OwnerServiceController.deleteSecret` |
+| `PUT` | `/api/services/:id/secrets/:name` | body `ServicePutSecretDto`; path `id`, `name`; query `component` | `OwnerServiceController.putSecret` |
 | `POST` | `/api/services/:id/start` | path `id` | `OwnerServiceController.start` |
 | `POST` | `/api/services/:id/stop` | path `id` | `OwnerServiceController.stop` |
 | `POST` | `/api/services/:id/visibility` | body `ServiceVisibilityDto`; path `id` | `OwnerServiceController.setVisibility` |
@@ -1105,7 +1108,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/runner/services/:id` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.delete` |
 | `GET` | `/api/runner/services/:id` | path `id` | `RunnerServiceController.get` |
 | `POST` | `/api/runner/services/:id/deploy` | body `ServiceDeployDto`; path `id` | `RunnerServiceController.deploy` |
-| `GET` | `/api/runner/services/:id/logs` | path `id`; query `limit`, `offset`, `tail`, `tailBytes` | `RunnerServiceController.logs` |
+| `GET` | `/api/runner/services/:id/logs` | path `id`; query `component`, `limit`, `offset`, `tail`, `tailBytes` | `RunnerServiceController.logs` |
 | `POST` | `/api/runner/services/:id/restart` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.restart` |
 | `POST` | `/api/runner/services/:id/rollback` | body `ServiceActionApprovalDto`; path `id` | `RunnerServiceController.rollback` |
 | `POST` | `/api/runner/services/:id/secret-requests` | body `ServiceSecretRequestDto`; path `id` | `RunnerServiceController.requestSecrets` |
