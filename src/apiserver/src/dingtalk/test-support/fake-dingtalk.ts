@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import http from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, OPEN_CONNECTION_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
+import { BOT_MESSAGE_TOPIC, CARD_CLICK_TOPIC, CREATE_CARD_PATH, CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, OPEN_CONNECTION_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, TOKEN_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
 
 /** `ws` as the fake uses it. Required rather than imported because the apiserver carries no typings for it. */
 interface WsSocket {
@@ -97,6 +97,10 @@ export class FakeDingTalk {
   readonly failing = new Map<string, 'no answer' | '503' | 'handshake' | 'ends'>();
   /** Sends answered with these before DingTalk takes one, in order; `null` is a request that is never answered. */
   readonly nextSends: (FakeAnswer | null)[] = [];
+  /** The same for sends to a group. */
+  readonly nextGroupSends: (FakeAnswer | null)[] = [];
+  /** The same for making a group, with a template or without. */
+  readonly nextGroups: (FakeAnswer | null)[] = [];
   /** The same for creating a card, and for updating one. */
   readonly nextCards: (FakeAnswer | null)[] = [];
   readonly nextUpdates: (FakeAnswer | null)[] = [];
@@ -287,10 +291,19 @@ export class FakeDingTalk {
       this.tickets.set(ticket, { clientId: body.clientId as string, subscriptions: body.subscriptions });
       return json(200, { endpoint: `ws://127.0.0.1:${this.port}/connect`, ticket });
     }
-    if (path === SEND_TO_USERS_PATH) {
+    if (path === SEND_TO_USERS_PATH || path === SEND_TO_GROUP_PATH) {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });
-      if (this.nextSends.length > 0) return this.nextSends.shift()!;
-      return json(200, { processQueryKey: `sent-${randomBytes(4).toString('hex')}`, ...this.sendLists });
+      const next = path === SEND_TO_USERS_PATH ? this.nextSends : this.nextGroupSends;
+      if (next.length > 0) return next.shift()!;
+      return json(200, { processQueryKey: `sent-${randomBytes(4).toString('hex')}`, ...(path === SEND_TO_USERS_PATH ? this.sendLists : {}) });
+    }
+    // The old API takes the token in the URL, and answers 200 whatever it did.
+    const old = path.startsWith(`${CREATE_GROUP_PATH}?`) ? new URL(path, 'http://fake').searchParams.get('access_token') ?? '' : null;
+    if (old !== null || path === CREATE_TEMPLATE_GROUP_PATH) {
+      if (!this.tokens.has(old ?? token ?? '')) return old === null ? json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' }) : json(200, { errcode: 40014, errmsg: 'invalid access_token' });
+      if (this.nextGroups.length > 0) return this.nextGroups.shift()!;
+      const id = `cid-${randomBytes(8).toString('hex')}==`;
+      return old === null ? json(200, { open_conversation_id: id, chat_id: `chat-${id}` }) : json(200, { errcode: 0, errmsg: 'ok', openConversationId: id, chatid: `chat-${id}` });
     }
     if ((path === CREATE_CARD_PATH && method === 'POST') || (path === UPDATE_CARD_PATH && method === 'PUT')) {
       if (!token || !this.tokens.has(token)) return json(400, { code: 'InvalidAuthentication', message: 'the access token is not valid' });

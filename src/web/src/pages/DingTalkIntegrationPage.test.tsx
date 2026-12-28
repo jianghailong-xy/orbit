@@ -5,7 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DINGTALK_APP_PERMISSIONS, DINGTALK_CONSOLE_URL, formatUiDate, type DingTalkAppChange, type DingTalkAppConnect, type DingTalkAppSettings, type DingTalkIntegration,
+  DINGTALK_APP_PERMISSIONS, DINGTALK_CONSOLE_URL, formatUiDate, type DingTalkAppChange, type DingTalkAppConnect, type DingTalkAppSettings, type DingTalkChatRoute,
+  type DingTalkIntegration,
 } from '@orbit/shared';
 import { ApiError } from '../api';
 
@@ -32,11 +33,12 @@ const {
 const SECRET = 'dingtalk-secret-never-shown-again';
 const saved = (over: Partial<DingTalkAppSettings> = {}): DingTalkAppSettings => ({
   clientId: 'ding-x', hasSecret: true, secretUnreadable: false, enabled: true, ownerStaffId: null, ownerName: null, connection: 'CONNECTED',
-  defaultWorkspaceId: null, alertsInDingTalk: false, approvalsInDingTalk: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
+  defaultWorkspaceId: null, groupTemplateId: null, alertsInDingTalk: false, approvalsInDingTalk: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
   createdAt: '2026-12-23T07:00:00.000Z', updatedAt: '2026-12-23T07:00:00.000Z', ...over,
 });
 
 let server: DingTalkIntegration;
+let groups: DingTalkChatRoute[];
 let refuse: ApiError | null;
 let requests: Array<{ method: string; path: string; body?: unknown }>;
 let container: HTMLDivElement | null = null;
@@ -91,6 +93,7 @@ beforeEach(() => {
   for (const fn of Object.values(toast)) fn.mockReset();
   copied.length = 0;
   server = { allowed: true, pausedUntil: null, app: null };
+  groups = [];
   refuse = null;
   requests = [];
   vi.mocked(api).mockReset();
@@ -101,6 +104,10 @@ beforeEach(() => {
     if (path === '/integrations/dingtalk/test' && method === 'POST') return { sent: true };
     if (path === '/integrations/dingtalk/connect-codes' && method === 'POST') return { code: 'ABCD2345', expiresAt: '2099-01-01T00:00:00.000Z' };
     if (path === '/workspaces') return [{ id: 'ws-1', name: 'orbit' }, { id: 'ws-2', name: 'docs' }];
+    if (path === '/integrations/dingtalk/chats') return { routes: structuredClone(groups), pending: null };
+    const group = groups.find((g) => path === `/integrations/dingtalk/chats/${g.id}`);
+    if (group && method === 'PATCH') return Object.assign(group, options.body, { disabledReason: (options.body as { enabled: boolean }).enabled ? null : 'OWNER' });
+    if (group && method === 'DELETE') { groups = groups.filter((g) => g !== group); return { removed: true }; }
     if (path !== '/integrations/dingtalk') throw new Error(`the stand-in server has no ${method} ${path}`);
     if (method === 'PUT') server.app = saved({ clientId: (options.body as DingTalkAppConnect).clientId, connection: 'CONNECTING', lastConnectedAt: null });
     if (method === 'PATCH') server.app = { ...server.app!, ...(options.body as DingTalkAppChange) };
@@ -316,5 +323,71 @@ describe('Settings → Integrations → DingTalk', () => {
     for (const name of DINGTALK_APP_PERMISSIONS) await click(container!.querySelector(`[aria-label="Copy ${name}"]`), `Copy ${name}`);
     expect(copied).toEqual([...DINGTALK_APP_PERMISSIONS]);
     expect(container!.textContent).toContain(ONE_CONSUMER_NOTE);
+  });
+});
+
+describe('the group template', () => {
+  it('is saved trimmed, and cleared by a blank one', async () => {
+    server.app = saved();
+    await open();
+    const save = () => field('Group template ID (optional)')!.closest('form')!.querySelector<HTMLButtonElement>('button')!;
+    expect(field('Group template ID (optional)')!.value).toBe('');
+    expect(save().disabled).toBe(true);
+    await type(field('Group template ID (optional)'), ' tpl-1 ');
+    await click(save(), 'Save');
+    expect(field('Group template ID (optional)')!.value).toBe('tpl-1');
+    expect(save().disabled).toBe(true);
+    await type(field('Group template ID (optional)'), '');
+    await click(save(), 'Save');
+    expect(writes().map((w) => w.body)).toEqual([{ groupTemplateId: 'tpl-1' }, { groupTemplateId: null }]);
+  });
+});
+
+describe('the connected groups', () => {
+  const group = (over: Partial<DingTalkChatRoute>): DingTalkChatRoute => ({
+    id: 'g-1', chatName: 'Release team', workspaceId: 'ws-1', permissionMode: 'auto', allowedSenders: null, people: [], maxConcurrentSessions: 2,
+    sessionsPerDay: 20, sessionsToday: 1, enabled: true, disabledReason: null, confirmedAt: '2026-12-23T08:00:00.000Z', followsSession: null, ...over,
+  });
+  const row = (name: string) => card('Groups')?.querySelector<HTMLElement>(`li[aria-label="${name}"]`);
+
+  it('says how to connect one, and nothing about groups before there is an app', async () => {
+    await open();
+    expect(card('Groups')).toBeUndefined();
+    server.app = saved();
+    await open();
+    expect(card('Groups')!.textContent).toContain('send "@bot connect" there');
+    expect(card('Groups')!.textContent).toContain('No groups are connected.');
+  });
+
+  it('shows each group\'s settings and why one is off, and switches and removes one', async () => {
+    server.app = saved();
+    groups = [
+      group({}),
+      group({ id: 'g-2', chatName: 'Gone', allowedSenders: [{ staffId: 's-1', name: 'Bob' }], enabled: false, disabledReason: 'BOT_REMOVED' }),
+      group({ id: 'g-3', chatName: 'Mine', allowedSenders: [] }),
+      group({ id: 'g-5', chatName: 'Made', allowedSenders: [], enabled: false, disabledReason: 'BOT_PENDING', followsSession: { id: 's-2', title: 'New' } }),
+      group({ id: 'g-4', chatName: 'Export', allowedSenders: [], followsSession: { id: 's-1', title: 'Export bug' } }),
+    ];
+    await open();
+    expect(row('Export')!.textContent).toContain('Follows Export bug · only you');
+    expect(row('Export')!.textContent).not.toContain('started today');
+    expect(row('Release team')!.textContent).toContain('orbit · Auto mode · Everyone in the group from your organization · up to 2 at a time, 20 a day');
+    expect(row('Release team')!.textContent).toContain('1 session started today (UTC).');
+    expect(row('Mine')!.textContent).toContain('only you');
+    expect(row('Made')!.textContent).toContain('Waiting for the bot');
+    expect(row('Made')!.querySelector('[role="switch"]')!.getAttribute('aria-disabled')).toBe('true');
+    expect(row('Gone')!.textContent).toContain('1 person and you');
+    expect(row('Gone')!.textContent).toContain('The bot was removed from the group.');
+    const gone = row('Gone')!.querySelector('[role="switch"]')!;
+    expect(gone.hasAttribute('data-disabled') || gone.getAttribute('aria-disabled') === 'true').toBe(true);
+    await click(row('Release team')!.querySelector('[role="switch"]'), 'the switch');
+    expect(row('Release team')!.textContent).toContain('Switched off: mentions in the group start nothing.');
+    await click(button('Remove', row('Mine')!), 'Remove');
+    await click(button('Remove group', document.body), 'Remove group');
+    expect(row('Mine')).toBeNull();
+    expect(writes()).toEqual([
+      { method: 'PATCH', path: '/integrations/dingtalk/chats/g-1', body: { enabled: false } },
+      { method: 'DELETE', path: '/integrations/dingtalk/chats/g-3' },
+    ]);
   });
 });

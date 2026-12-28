@@ -86,13 +86,13 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Caller | Routes |
 | --- | --- |
-| `public` | 49 |
-| `user` | 664 |
+| `public` | 51 |
+| `user` | 672 |
 | `admin` | 61 |
 | `runner` | 309 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1087** |
+| **Total** | **1097** |
 
 ## Public routes
 
@@ -124,6 +124,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/help` | query `lang` | `HelpController.index` |
 | `GET` | `/api/help/articles/:slug` | path `slug`; query `lang` | `HelpController.article` |
 | `GET` | `/api/help/search` | query `lang`, `q` | `HelpController.search` |
+| `POST` | `/api/integrations/dingtalk/setup-sessions` | body `StartDingTalkSetupDto` | `DingTalkSetupSessionsController.start` |
+| `POST` | `/api/integrations/dingtalk/setup-sessions/poll` | body `PollDingTalkSetupDto` | `DingTalkSetupSessionsController.poll` |
 | `POST` | `/api/integrations/feishu/setup-sessions` | body `StartFeishuSetupDto` | `FeishuSetupSessionsController.start` |
 | `POST` | `/api/integrations/feishu/setup-sessions/poll` | body `PollFeishuSetupDto` | `FeishuSetupSessionsController.poll` |
 | `GET` | `/api/integrations/github/callback` | query `code`, `error`, `setup_action`, `state` | `GithubCallbackController.callback` |
@@ -309,7 +311,15 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/integrations/dingtalk` | — | `DingTalkController.read` |
 | `PATCH` | `/api/integrations/dingtalk` | body `ChangeDingTalkAppDto` | `DingTalkController.change` |
 | `PUT` | `/api/integrations/dingtalk` | body `ConnectDingTalkAppDto` | `DingTalkController.connect` |
+| `POST` | `/api/integrations/dingtalk/agent-setup` | — | `DingTalkController.startAgentSetup` |
+| `GET` | `/api/integrations/dingtalk/chats` | query `ticket` | `DingTalkController.chatRoutes` |
+| `DELETE` | `/api/integrations/dingtalk/chats/:id` | path `id` | `DingTalkController.removeChat` |
+| `PATCH` | `/api/integrations/dingtalk/chats/:id` | body `ChangeDingTalkChatDto`; path `id` | `DingTalkController.changeChat` |
+| `POST` | `/api/integrations/dingtalk/chats/confirm` | body `ConfirmDingTalkChatDto` | `DingTalkController.confirmChat` |
 | `POST` | `/api/integrations/dingtalk/connect-codes` | — | `DingTalkController.createConnectCode` |
+| `GET` | `/api/integrations/dingtalk/setup-sessions/:userCode` | path `userCode` | `DingTalkSetupSessionsController.lookup` |
+| `POST` | `/api/integrations/dingtalk/setup-sessions/:userCode/approve` | body `ApproveDingTalkSetupDto`; path `userCode` | `DingTalkSetupSessionsController.approve` |
+| `POST` | `/api/integrations/dingtalk/setup-sessions/:userCode/deny` | path `userCode` | `DingTalkSetupSessionsController.deny` |
 | `POST` | `/api/integrations/dingtalk/test` | — | `DingTalkController.sendTest` |
 | `DELETE` | `/api/integrations/feishu` | — | `FeishuController.remove` |
 | `GET` | `/api/integrations/feishu` | — | `FeishuController.read` |

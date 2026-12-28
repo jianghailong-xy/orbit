@@ -189,6 +189,28 @@ func TestAntigravityACPGuardsTheRespawnAfterAModeReload(t *testing.T) {
 	}
 }
 
+// A move onto Default carries an empty environment, and agy reads its sign-in as it starts: the next turn runs on
+// a new agy, while a reload that carries no environment keeps the running one.
+func TestAntigravityACPMoveToDefaultStartsANewAgy(t *testing.T) {
+	h, rec := newFakeAgyACPHarness(t)
+	h.start(h.job("s-to-default", "bypassPermissions", ""))
+	turn := func(id string, spawns int) {
+		t.Helper()
+		h.inbox <- RunInboxResponse{Kind: "message", TurnID: id, Content: "hi"}
+		if c := h.nextCompletion(10 * time.Second); c.TurnID != id || c.Status != stSucceeded {
+			t.Fatalf("turn = %+v, want %s succeeded", c, id)
+		}
+		if got := fakeAgySpawns(t, rec); len(got) != spawns {
+			t.Fatalf("after %s: spawns = %q, want %d", id, got, spawns)
+		}
+	}
+	turn("t1", 1)
+	h.inbox <- RunInboxResponse{TurnID: "r1", Kind: "reload", Content: `{}`}
+	turn("t2", 1)
+	h.inbox <- RunInboxResponse{TurnID: "r2", Kind: "reload", Content: `{"provider":"antigravity"}`, Env: map[string]string{}}
+	turn("t3", 2)
+}
+
 // agy exits mid-turn in Auto, and .agents/hooks.json appears before the next message: the agy that turn would start
 // is refused.
 func TestAntigravityACPGuardsTheRespawnAfterAgyExits(t *testing.T) {

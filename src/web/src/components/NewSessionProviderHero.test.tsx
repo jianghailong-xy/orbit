@@ -40,6 +40,7 @@ function markup(
     antigravity?: RunnerAntigravityState;
     region?: ChoiceSources['region'];
     place?: NewSessionPlace | null;
+    machine?: string;
   } = {},
 ) {
   const sources: ChoiceSources = {
@@ -65,6 +66,7 @@ function markup(
         currentModelLabel={opts.currentModelLabel}
         projectIntent={opts.projectIntent}
         place={opts.place}
+        machine={opts.machine}
       />
     </MemoryRouter>,
   );
@@ -224,6 +226,29 @@ describe('NewSessionProviderHero', () => {
 
   // Board 02 C: the draft is on Claude Code's own sign-in on a runner blocked for the Claude region.
   // Nothing on the page fixes that, so the link explains — it goes to the machine's Claude Code row.
+  // Board docs/mocks/claude-account-on-hold B: a key picked by hand while the machine's Claude sign-in is out.
+  describe('Claude Code on a key', () => {
+    const claude = (auth: 'yes' | 'no' | 'unknown'): RunnerEngineHealth[] => [{ engine: 'claude', installed: true, auth }];
+
+    it('names the key and links to the sign-in while Claude is signed out', () => {
+      const html = markup('deepseek', { engines: claude('no'), machine: 'Orbit Cloud' });
+      expect(html).toContain('<div class="np-summary">');
+      expect(html).toContain('Using <b>DeepSeek</b>');
+      expect(html).toContain('Claude Code not signed in on <span class="np-machine">Orbit Cloud</span>');
+      expect(html).toMatch(new RegExp(`<a href="/settings/machines/${encodeId(RUNNER_ID)}\\?engine=claude"[^>]*>Sign in</a>`));
+    });
+
+    it.each([
+      ['Claude is signed in', 'deepseek', { engines: claude('yes') }],
+      ['nobody knows whether it is', 'deepseek', { engines: claude('unknown') }],
+      ['another of its accounts is signed in', 'deepseek', { engines: [{ ...claude('no')[0], accounts: [{ id: 'default', home: '/h', auth: 'no' }, { id: 'b', home: '/b', auth: 'yes' }] }] as RunnerEngineHealth[] }],
+      ['the region is why Claude cannot run', 'deepseek', { engines: claude('yes'), region: { verdict: 'blocked' as const } }],
+      ['another engine runs the key', 'moonshot', { engines: [...claude('no'), { engine: 'kimi', installed: true, auth: 'no' }] as RunnerEngineHealth[] }],
+    ])('says nothing when %s', (_when, provider, opts) => {
+      expect(markup(provider, { ...opts, machine: 'Orbit Cloud' })).not.toContain('not signed in on');
+    });
+  });
+
   it('says Details, not Fix it, where the runner’s Claude region is why the pick cannot run', () => {
     const html = markup('claude', { region: { verdict: 'blocked' } });
     expect(html).toContain('<b>Claude Code</b>');

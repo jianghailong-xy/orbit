@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { startedByLine } from '../feishu/cards/feishu-cards';
 import { PrismaService } from '../prisma/prisma.service';
 import { orbitUrl } from '../push/feishu-transport';
 import { DingTalkAppService, readableSecret } from './dingtalk-app.service';
 import { approvalCard, approvalOutcome, noteCard } from './dingtalk-cards';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
+import { GROUP_GONE_CODES } from './dingtalk-protocol';
 import { DingTalkPool } from './dingtalk-pool';
 import { backoffMs, dingtalkTiming, type DingTalkTiming } from './dingtalk-timing';
 
@@ -20,7 +22,11 @@ const MAX_REPLY_BYTES = 15_000;
 
 /** A claimed row's columns. */
 const CLAIMED = Prisma.sql`o."id", o."app_id" AS "appId", o."session_id" AS "sessionId", o."conversation_id" AS "conversationId",
-  o."staff_id" AS "staffId", o."title", o."url", o."approval_id" AS "approvalId", o."text", o."attempts"`;
+  o."staff_id" AS "staffId", o."title", o."url", o."approval_id" AS "approvalId", o."text", o."attempts",
+  EXISTS (
+    SELECT 1 FROM "dingtalk_thread" AS g
+    WHERE g."app_id" = o."app_id" AND g."conversation_id" = o."conversation_id" AND g."session_id" = o."session_id" AND g."is_group"
+  ) AS "isGroup"`;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 500);
 
@@ -39,25 +45,45 @@ interface ClaimedRow {
   approvalId: string | null;
   text: string;
   attempts: number;
+  /** A reply for a group, not for the owner. */
+  isGroup: boolean;
   /** A card in the chat whose approval no longer waits: it is drawn once more, not sent. */
   settles?: true;
 }
 
+const plainTitle = (heading: string): string => heading.replace(/[\s*#`]+/g, ' ').trim();
+/** Cut between characters: a cut inside one decodes to the replacement character, which goes. */
+const cutTo = (words: string, bytes: number, note: string): string =>
+  `${Buffer.from(words).subarray(0, bytes).toString('utf8').replace(/\uFFFD$/, '')}${note}`;
+
 /** A reply or an alert as DingTalk shows it: whose it is, since sessions share the chat; the words; and the way to it in Orbit. */
 export function renderMessage(heading: string, text: string, url: string): { msgKey: string; msgParam: Record<string, unknown> } {
-  const title = heading.replace(/[\s*#`]+/g, ' ').trim() || 'Orbit';
+  const title = plainTitle(heading) || 'Orbit';
   let words = text.trim();
-  if (Buffer.byteLength(words) > MAX_REPLY_BYTES) {
-    // Cut between characters: a cut inside one decodes to the replacement character, which goes.
-    words = `${Buffer.from(words).subarray(0, MAX_REPLY_BYTES).toString('utf8').replace(/\uFFFD$/, '')}\n\n… (cut short: the rest is in Orbit)`;
-  }
+  if (Buffer.byteLength(words) > MAX_REPLY_BYTES) words = cutTo(words, MAX_REPLY_BYTES, '\n\n… (cut short: the rest is in Orbit)');
   return { msgKey: 'sampleMarkdown', msgParam: { title, text: `**${title}**\n\n${words}\n\n[Open in Orbit](${url})` } };
+}
+
+/** The most a group message takes, title and Markdown together (`development/the-robot-sends-a-group-message`). */
+const MAX_GROUP_PARAM_BYTES = 15_000;
+const CUT_SHORT = '\n\n… (cut short)';
+
+/** A reply as a group sees it: with no link, which would open for the owner alone, and without a word of Orbit. */
+export function renderGroupMessage(heading: string, text: string): { msgKey: string; msgParam: Record<string, unknown> } {
+  const title = plainTitle(heading) || 'Reply';
+  const paramOf = (words: string) => ({ title, text: `**${title}**\n\n${words}` });
+  let param = paramOf(text.trim());
+  // Measured as JSON, where a quote or a line break takes two bytes.
+  for (let bytes = MAX_GROUP_PARAM_BYTES; Buffer.byteLength(JSON.stringify(param)) > MAX_GROUP_PARAM_BYTES; bytes = Math.floor(bytes * 0.9)) {
+    param = paramOf(cutTo(text.trim(), bytes, CUT_SHORT));
+  }
+  return { msgKey: 'sampleMarkdown', msgParam: param };
 }
 
 /**
  * The outbox's worker (docs/design/dingtalk-bot.md §6, `dingtalk_outbox`, migrations 2440 and 2453), on every replica: it
  * claims due rows, a session's in order, and sends each to the owner: a reply or an alert through the send API, an
- * approval as a card. The id that comes back is what a quoted reply names (§5).
+ * approval as a card. A reply to a group goes to the group, while it is connected; nothing else ever does. The id that comes back is what a quoted reply names (§5).
  *
  * DingTalk has no key that would make a send safe to repeat, so a claim marks the row SENDING before anything goes out,
  * and what then happens decides whether it may go again:
@@ -66,7 +92,8 @@ export function renderMessage(heading: string, text: string, url: string): { msg
  *     DINGTALK_OUTBOX_MAX_ATTEMPTS; at the next probe while the organization is over its quota, and after the ban while
  *     this server's address is refused;
  *   - no answer, or the worker died with the row in hand: UNKNOWN, never sent again, and shown in Settings;
- *   - a recipient DingTalk does not know, or an app that can no longer send: GAVE_UP, shown in Settings.
+ *   - a recipient DingTalk does not know, or an app that can no longer send: GAVE_UP, shown in Settings. So is a reply to
+ *     a group that is gone or that the bot was removed from, and the group is switched off, since no event says so.
  *
  * `dingtalk_message` has it from before its send, so the router counts one still under way as posted (§5, rule 4).
  *
@@ -182,12 +209,17 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
         await this.unsent(row, 'GAVE_UP', clientSecret === null ? 'The saved Client Secret can no longer be decrypted' : 'The DingTalk app is switched off');
         return;
       }
-      // The chat of whoever was the owner then: another person's now.
-      if (row.staffId !== app.ownerStaffId) {
+      const { appId, conversationId, sessionId } = row;
+      if (row.isGroup) {
+        if ((await this.prisma.dingTalkChatRoute.count({ where: { appId, conversationId: conversationId!, enabled: true } })) === 0) {
+          await this.unsent(row, 'GAVE_UP', 'The group is switched off or no longer connected');
+          return;
+        }
+      } else if (row.staffId !== app.ownerStaffId) {
+        // The chat of whoever was the owner then: another person's now.
         await this.unsent(row, 'GAVE_UP', 'Someone else is the owner of the bot now');
         return;
       }
-      const { appId, conversationId, sessionId } = row;
       const approval = row.approvalId === null ? null : await this.prisma.approval.findFirst({
         where: { id: row.approvalId, status: 'PENDING', session: { ownerId: app.ownerId } }, select: { toolName: true, input: true },
       });
@@ -203,10 +235,13 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
       const sender = { clientId: app.clientId, clientSecret, robotCode: app.robotCode };
       const heading = row.title ?? (session ? session.title : null) ?? '';
       const url = row.url ?? orbitUrl({ sessionId });
+      const startedBy = approval && sessionId ? await this.startedBy(appId, app.ownerId, sessionId) : null;
       called = true;
-      const result = approval
+      const result = row.isGroup
+        ? await this.client.sendToGroup(sender, conversationId!, renderGroupMessage(heading, row.text))
+        : approval
         ? await this.client.sendCard(sender, row.staffId, {
-          outTrackId: row.id, ...approvalCard({ sessionTitle: heading, ...approval }, app.approvalsInDingTalk, url),
+          outTrackId: row.id, ...approvalCard({ sessionTitle: heading, startedBy, ...approval }, app.approvalsInDingTalk, url),
         })
         : await this.client.sendToUser(sender, row.staffId, renderMessage(heading, row.text, url));
       if (result.ok) {
@@ -220,7 +255,9 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
         this.logger.warn(`dingtalk app ${app.clientId}: whether ${what} arrived is not known, so it is not sent again (${reason})`);
         return;
       }
-      const again = row.attempts < DINGTALK_OUTBOX_MAX_ATTEMPTS && !(result.kind === 'undelivered' && result.reason === 'INVALID_RECIPIENT');
+      const gone = row.isGroup && result.kind === 'refused' && GROUP_GONE_CODES.has(result.code);
+      if (gone) await this.groupGone(appId, conversationId!, app.clientId, result.code);
+      const again = !gone && row.attempts < DINGTALK_OUTBOX_MAX_ATTEMPTS && !(result.kind === 'undelivered' && result.reason === 'INVALID_RECIPIENT');
       await this.unsent(row, again ? 'FAILED' : 'GAVE_UP', reason, result.kind === 'banned' ? result.until : undefined);
       this.logger.warn(
         `dingtalk app ${app.clientId}: ${what} was refused on attempt ${row.attempts} (${reason})${again ? '' : '; it is given up on'}`,
@@ -230,6 +267,25 @@ export class DingTalkOutboxService implements OnApplicationBootstrap, OnModuleDe
       this.logger.warn(`dingtalk outbox row ${row.id} failed on attempt ${row.attempts}: ${messageOf(error)}`);
       if (!called) await this.unsent(row, row.attempts < DINGTALK_OUTBOX_MAX_ATTEMPTS ? 'FAILED' : 'GAVE_UP', messageOf(error)).catch(() => undefined);
     }
+  }
+
+  /** DingTalk says the bot or the group is gone: the group starts nothing more until its owner connects it again. */
+  private async groupGone(appId: string, conversationId: string, clientId: string, code: string): Promise<void> {
+    const { count } = await this.prisma.dingTalkChatRoute.updateMany({
+      where: { appId, conversationId, enabled: true }, data: { enabled: false, disabledReason: 'BOT_REMOVED' },
+    });
+    if (count > 0) this.logger.warn(`dingtalk app ${clientId}: the bot can no longer send to a group (${code}), so the group is switched off`);
+  }
+
+  /** Who started a session, and in which group, for its approval's card; null for the owner's own. */
+  private async startedBy(appId: string, ownerId: string, sessionId: string): Promise<string | null> {
+    const first = await this.prisma.conversationTurn.findFirst({
+      where: { sessionId, session: { ownerId } }, orderBy: { seq: 'asc' }, select: { externalSenderSource: true, externalSenderName: true },
+    });
+    if (first?.externalSenderSource !== 'DINGTALK') return null;
+    const thread = await this.prisma.dingTalkThread.findFirst({ where: { appId, sessionId, isGroup: true }, select: { conversationId: true } });
+    const route = thread && (await this.prisma.dingTalkChatRoute.findFirst({ where: { appId, conversationId: thread.conversationId }, select: { chatName: true } }));
+    return startedByLine(first.externalSenderName ?? 'a DingTalk user', { group: route?.chatName ?? null });
   }
 
   /** Draw a card as its approval ended. A card that never arrived is not DingTalk's either, and is refused for good. */

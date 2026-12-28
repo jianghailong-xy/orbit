@@ -34,6 +34,19 @@ const { CLAUDE, CODEX, KIMI, ANTIGRAVITY, OPENCODE, DSH } = AgentProvider;
 
 // A signed-out Mac mini's runner reported no Claude list, and the composer named the session's model
 // `claude-opus-5-5`: with no catalogue row to label it, a Claude id reads as Claude Code names it.
+describe('a key whose list names each model by its id', () => {
+  it('reads a Claude id as its name, and keeps a typed label and any other id', () => {
+    const models = [['claude-opus-5-6', 'claude-opus-5-6'], ['claude-sonnet-5-6', 'My Sonnet'], ['glm-5.4', 'glm-5.4']]
+      .map(([value, label]) => ({ value, label }));
+    const row = { slug: 'gateway', label: 'My gateway', runtime: 'claude', models, defaultModel: null } as unknown as ConfiguredProvider;
+    expect(modelOptionsFor(AgentProvider.CLAUDE, 'gateway', null, [row])).toEqual([
+      { value: 'claude-opus-5-6', label: 'Opus 5.6' },
+      { value: 'claude-sonnet-5-6', label: 'My Sonnet' },
+      { value: 'glm-5.4', label: 'glm-5.4' },
+    ]);
+  });
+});
+
 describe('claudeModelName', () => {
   it('names a Claude api id the way Claude Code does', () => {
     expect(claudeModelName('claude-opus-5-5')).toBe('Opus 5.5');

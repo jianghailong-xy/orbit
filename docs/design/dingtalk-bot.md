@@ -38,8 +38,8 @@ Official docs are at `https://open.dingtalk.com/document/<path>.md`. "SDK" is `d
 
 **First release:** connect an app, bind the owner, start and continue sessions by direct message, alerts, allow / deny on a card.
 **Second:** group dispatch.
-**Not planned here:** answering agent questions on cards, streaming output, attachments, access for the whole org, agent-first
-setup, template cards, HTTP callbacks.
+**Not planned here:** answering agent questions on cards, streaming output, attachments, access for the whole org,
+template cards, HTTP callbacks. Agent-first setup was on this list and came later (§10).
 
 ## 3. Architecture
 
@@ -73,7 +73,7 @@ The DingTalk transport only writes `dingtalk_outbox` rows (`dingtalk-alerts.ts`)
 ### 3.3 Data
 
 First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_inbound_event`, `dingtalk_connect_code`,
-`dingtalk_message`, `dingtalk_thread`, `dingtalk_outbox`. Groups add `dingtalk_chat_route`.
+`dingtalk_message`, `dingtalk_thread`, `dingtalk_outbox`. Groups add `dingtalk_chat_route` and `dingtalk_thread.is_group`.
 
 - Messages are unique on `(app_id, data.msgId)`. A card click carries an `eventId` that stays the same when it is pushed again.
   It is undocumented, so safety does not rest on it: a decision applies only while the approval is still pending. The inbox keys a
@@ -113,6 +113,8 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 
 A direct chat has one **current session**: the last one started there, or continued by quoting.
 
+*Changed 2026-12-28 at the owner's request: rule 6 used to send nothing and ask which session was meant; such a message now starts one.*
+
 1. A quoted reply to a message Orbit sent goes to that message's session, which becomes current. The match is
    `originalProcessQueryKey` against the stored `processQueryKey` or `carrierId`, within the same app and conversation.
 2. A quote with a missing or unknown id goes nowhere, and the bot says so. `originalMsgId` and `repliedMsg` are not used to route:
@@ -120,16 +122,15 @@ A direct chat has one **current session**: the last one started there, or contin
 3. `/new <text>` starts a session.
 4. An unquoted message continues the current session only if it is live **and no other session has posted in the chat since the owner
    last spoke**, or within a few seconds of the message's own `createAt`.
-5. With no live current session, an unquoted message starts one, unless a session has posted since the owner last spoke.
-6. In every other case nothing is sent, and the bot asks the owner to quote one of its replies or use `/new`.
+5. Every other unquoted message starts a session, which becomes current: there is no live current session, or another session's post
+   makes it unclear which one is meant.
 
 **Every message that can be continued by quoting is sent through the send API, not `sessionWebhook`,** because a webhook reply returns
-no id to match. The webhook is only for messages that belong to no session, such as "quote a message or use `/new`".
+no id to match. The webhook is only for messages that belong to no session, such as the answer to an unknown quote.
 
 Details the rules leave open, as built in S2:
 
-- **The owner spoke** means a message of theirs reached a session. One that was only answered (rules 2 and 6) does not count, so
-  asking twice does not make the second message go through. Times are the message's `createAt`; "a few seconds" is 5.
+- **The owner spoke** means a message of theirs reached a session. One that was only answered (rule 2) does not count. Times are the message's `createAt`; "a few seconds" is 5.
 - A session's post counts from before its send, and also when DingTalk gave no answer to it.
 - `/new` starts a session even when it is written as a quote.
 - A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
@@ -139,14 +140,72 @@ Details the rules leave open, as built in S2:
   before its turn is written: the agent gets the translation, and Orbit shows the owner's own words. When it cannot be translated,
   nothing is created or sent and the bot says so in the chat. It is not held as the App's opening is: the hold and its Retry are
   only visible in Orbit, and the owner is in DingTalk.
-- The answers of rules 2 and 6 say to quote one of the bot's replies, not a message of one's own.
+- The answer of rule 2 says to quote one of the bot's replies, not a message of one's own.
 - Starting a session or sending a turn is not confirmed in the chat; the finished turn's reply is the answer (§6).
 
-So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it gets a question back. Feishu starts
+So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it starts a new one. Feishu starts
 a new session for every unquoted message; its topics and quotes make that workable, and DingTalk's do not.
 
-In groups (second release), `@bot <text>` starts a session and `@bot` quoting its message continues that session. Only the ids of a
-quoted message are used, never its text.
+### 5.1 Groups
+
+`@bot <text>` starts a session and `@bot` quoting its message continues that session. Only the ids of a quoted message are used, never
+its text. A group has no current session: an unquoted mention always starts one. The safety rules are Feishu §8.3's. As built in S5:
+
+- **Connecting.** The owner sends `@bot connect`. The bot sends them a link in their direct chat, and the group reads one line that says
+  so. The link works once, for 30 minutes, while whoever asked for it is still the owner. It opens a page of Orbit where they choose the
+  workspace, the permission mode, who may send work and the limits; those routes take the owner's own sign-in and refuse a personal access
+  token. Only the ticket's hash is stored, so the link does not go through the outbox. Nothing starts before the page is confirmed.
+- **Who may send.** The owner, and the people they allowed or everyone. A sender without a `senderStaffId`, or whose `senderCorpId` is not
+  the owner's, may not, even when everyone may (F11). DingTalk does not tell an app who is in a group, so the page offers the people who
+  mentioned the bot there in the last 7 days.
+- **Limits.** Sessions at a time (2 unless changed) and a day, from midnight UTC (20). The slot is taken in the transaction that decides
+  what the message comes to, with the group's row locked, so two requests at once cannot both have the last one. A quote takes no slot.
+- **What the group reads.** Each finished turn's last words under the session's title, with no link, at most 15,000 bytes, and one line
+  when something is refused. None of the bot's own words names Orbit. Approvals and questions go to the owner alone, when their alerts
+  are on; an approval's card says who started the session and in which group.
+- **Which chat an answer goes to.** A session of a group can be continued by its owner directly too, by quoting its card. An answer goes to
+  the chat whose message it answers, and one that answers no chat's message (written in Orbit) to the chat that spoke last. A message sent
+  again after a failure names no chat: the owner's is answered in their own chat when the session has one, anyone else's in the group.
+- **Who sent it.** A turn from anyone but the owner has `external_sender_source = DINGTALK`, their staff id and their `senderNick`. Clients
+  draw "From DingTalk · <name>", and the runner tells the agent that the message is not the owner's.
+- **The bot is gone.** DingTalk has no event for that. When a send answers `resource.not.found` (what a removed bot really gets, §7.1),
+  `group.disbanded`, `bot.stopped`, `resource.unavailable` or `invalid.openConversationId`, the group is switched off and Settings says
+  why. Only another `@bot connect` brings it back.
+
+### 5.2 A group that follows one session
+
+For work that runs for days, or that others should see (added 2026-12-28 at the owner's request). The owner makes the group, adds the bot,
+sends `@bot connect`, and on the page chooses "Follow one session" and one of the sessions they wrote to last
+(`dingtalk_chat_route.session_id`, migration 2456). The bot then says so in the group.
+
+- Every mention goes to that session, whatever it quotes; one that has ended runs again. `/new`, and a quote of another session's message,
+  are refused: one group, one session. The limits of §5.1 do not apply, since nothing is started.
+- Nobody but the owner may give instructions unless the owner allows them: the work was the owner's before the group could read it.
+- The session keeps its own workspace and permission mode. The page says what the mode allows.
+- A turn that no chat's message wrote (written in Orbit, or the session's own) is answered in the group. What the owner asks in the direct
+  chat, by quoting, is answered there. The group reads no other session's answers, also after it was connected to another one.
+- In the owner's direct chat the session is not the current one while the group is on: an unquoted message there starts another (§5, rule 5).
+- Trash or a deleted session: the group is told that nothing was sent. It never turns into a group that starts sessions.
+- The mention is still needed: DingTalk delivers no other message of a group to a bot.
+
+### 5.3 The bot makes the group
+
+`/group [name]` in the owner's direct chat makes a group for one session and has it follow that session (§5.2), added 2026-12-28 at the
+owner's request. The session is the quoted one, or the chat's current one when there is no doubt which that is (§5, rule 4); else the bot
+asks for a quote. The name is the session's title unless given, cut to what DingTalk takes. The owner is its owner and only member.
+
+- **With a template** (Settings → Integrations → DingTalk, `dingtalk_app.group_template_id`): `POST /v1.0/im/sceneGroup/create`, names up to 30
+  characters. The bots of the template join with the group.
+- **Without one**, the default: the old API's `POST https://oapi.dingtalk.com/chat/create`, names up to 20 characters. DingTalk documents no way for it to
+  add a bot, so the owner adds it by hand.
+- Both need `qyapi_chat_manage`. A refusal is answered with DingTalk's own words.
+- **Once.** The old API makes a second group when asked again, so the message is given the answer "may or may not have been made" before the
+  call and the real one after it. Handled again after a crash, it asks for nothing.
+- **Whether the bot is in it** is tried, not assumed: it posts what the group follows. Refused, the group is off as `BOT_PENDING`, the session
+  stays in the direct chat, and the first message in the group from someone allowed switches it on.
+- A session with a group that is on or waiting gets no second one.
+
+Not tried on a real organization yet: whether the old API takes a group of one member, and whether this app's bot can be in a template.
 
 ## 6. Sending
 
@@ -323,12 +382,23 @@ a connection made at 08:49:52 on 27 December was asked to reconnect at 20:49:52,
 | Message | 09:05:28, frame `<frame 1>`, `msgId` `<msg 3>` | 09:06:28, frame `<frame 2>`, `msgId` `<msg 3>` |
 | Click | 08:11:35, frame `<frame 3>`, `eventId` `<event 2>` | 08:12:35, frame `<frame 4>`, `eventId` `<event 2>` |
 
+**A real group** (S5, 28 December), with the apiserver built from this branch on an empty database, answers written by a script, and the
+second app's bot in an internal group. Only the owner wrote in it, and the script confirmed the group on the page the link opens.
+`@bot connect` sent the link to the owner's direct chat, a mention started a session, quoting its answer continued it, and an approval
+was drawn in the direct chat alone and settled there. So the inbound `conversationId` works as `openConversationId`, a quote of a message
+sent with `groupMessages/send` carries its `processQueryKey` in `originalProcessQueryKey`, and `senderCorpId` was present.
+
+**A removed bot is answered `resource.not.found`.** While the bot was in the group a send was taken. The owner then removed it, and the
+next send was refused with "robot 不存在" (the robot does not exist), and so was every retry. The group message document does not list
+that code. With it added, the next refusal switched the group off. Not tried: a disbanded group, someone from another organization, and
+the bot added back.
+
 ## 8. Decisions (owner, 2026-12-23: all as recommended)
 
 | # | Question | Recommendation | Otherwise |
 |---|---|---|---|
 | D1 | What is in the first release? | Direct messages, alerts and approvals; groups second | Groups first: more people benefit sooner, but it meets the missing topics and the quota at their worst |
-| D2 | What does an unquoted direct message do? | Continue the current session when that is unambiguous, otherwise ask (§5) | Always start a new one, as Feishu does: simpler, but every follow-up must be quoted |
+| D2 | What does an unquoted direct message do? | Continue the current session when that is unambiguous, otherwise start a new one (§5; until 2026-12-28 it asked) | Always start a new one, as Feishu does: simpler, but every follow-up must be quoted |
 | D3 | Shared chat-platform layer? | No, a parallel module | Shared: less duplication, but reworks Feishu in production |
 | D4 | What if JSON card clicks do not name the clicker? | Approvals become a link to Orbit | Template cards: buttons keep working, but each owner imports and maintains a template |
 
@@ -348,3 +418,23 @@ Both reviewers read revision 1 against the code and DingTalk's docs on 2026-12-2
 | If JSON cards fail | Link to Orbit | Carbon proposed template cards, then agreed with Fable on the link |
 | PushService seam | First step, "17 call sites" | Both: there are 26, the proposed methods were Feishu's, and it belongs just before alerts |
 | IP ban | Named, not handled | Both: a limiter and a breaker for the whole deployment |
+
+## 10. Agent-first setup
+
+Asked for by the owner on 2026-12-28, as Feishu has it: `docs/design/feishu-agent-setup.md` holds the design and its decisions, and this
+section only what is DingTalk's own. Web only, as all of DingTalk's settings are.
+
+- **The hand-off is Feishu's.** Settings has a prompt for a coding agent, which follows `/dingtalk-setup.md` (`src/web/public/`). The agent
+  prepares the app in DingTalk's console, stages its Client ID at `POST /integrations/dingtalk/setup-sessions` without signing in, and gives
+  the owner a link with a code. The owner, signed in, checks both and enters the Client Secret in Orbit, so the agent never has it. The
+  agent's poll token then shows the connection, the last error, the quota and whether the owner is bound, and nothing of another app.
+- **Its own table,** `dingtalk_setup_session` (§3.1). The deadlines and limits are Feishu's: 10 minutes to approve, 30 to poll, five
+  requests waiting per network. Staging asks DingTalk nothing, so it costs neither quota nor calls against the IP limit.
+- **The console order differs.** Feishu's console saves the long connection only once Orbit is connected. DingTalk's takes Stream mode at
+  any time, so the agent finishes the robot and the permissions before the owner is asked for anything, and only publishing comes after.
+- **The Client ID and the Client Secret are on one console page,** so the runbook forbids a screenshot or a dump of that page.
+- **Another app is replaced only after the owner ticks that they mean it,** since its groups and its owner go with it.
+- **"Set up with Orbit agent"** starts the session on the account's Cloud Browser runner, and is offered only while that can run. With an
+  app connected already the session is told to work on that one.
+
+Not tried on a real tenant: the runbook's console steps, as an agent carries them out.

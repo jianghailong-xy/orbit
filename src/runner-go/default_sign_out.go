@@ -119,7 +119,10 @@ func signOutDefault(engine string, force bool, liveSessions []string) error {
 	case providerCursor:
 		return removeCredentialFile("Cursor CLI", cursorStoredLoginPath(cursorDefaultAccountDir()))
 	case providerAntigravity:
-		return removeCredentialFile("Antigravity", antigravityTokenFile(antigravityGoogleDir()))
+		if err := removeAntigravityToken(antigravityGoogleDir()); err != nil {
+			return fmt.Errorf("could not sign Antigravity's Default out: %w", err)
+		}
+		return nil
 	case providerGrok:
 		return signOutGrokDefault(ctx)
 	}

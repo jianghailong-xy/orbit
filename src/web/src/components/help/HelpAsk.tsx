@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
@@ -46,6 +46,8 @@ import { GuideActionView, GuideCommandCard } from './GuideActions';
 import { GuideCheckOfferCard, GuideCheckView } from './GuideChecks';
 import './HelpAsk.css';
 
+type ComposerSelection = { start: number; end: number; direction: 'forward' | 'backward' | 'none' };
+
 export type ComposerAutoFocus = (field: HTMLTextAreaElement | null, state: { disabled: boolean }) => void;
 
 export function isCoarsePointer(): boolean {
@@ -65,6 +67,14 @@ export function NewAsk({
   article,
   setupQuestions,
   pageChip = true,
+  draftText,
+  onDraftTextChange,
+  draftSelection,
+  onDraftSelectionChange,
+  sending: sendingState,
+  onSendingChange,
+  chipRemoved,
+  onChipRemovedChange,
   onAutoFocus,
   onAsked,
 }: {
@@ -74,6 +84,15 @@ export function NewAsk({
   /** The composer's removable page tag; the first-run page's composer goes without it (board
    *  guide-in-ask/05), while the page still rides with the question. */
   pageChip?: boolean;
+  /** Optional owner for drafts that must outlive this component's portal mount. */
+  draftText?: string;
+  onDraftTextChange?: Dispatch<SetStateAction<string>>;
+  draftSelection?: ComposerSelection;
+  onDraftSelectionChange?: (selection: ComposerSelection) => void;
+  sending?: boolean;
+  onSendingChange?: (sending: boolean) => void;
+  chipRemoved?: boolean;
+  onChipRemovedChange?: (removed: boolean) => void;
   /** Side-panel focus coordinator: focuses once per user opening rather than per portal mount. */
   onAutoFocus?: ComposerAutoFocus;
   onAsked: (askId: string) => void;
@@ -88,7 +107,13 @@ export function NewAsk({
   const runners = useQuery(runnersQuery());
   const articles = index.data?.articles ?? [];
   const handed = article ? articles.find((a) => a.slug === article) : undefined;
-  const [chipOff, setChipOff] = useState(false);
+  const [localChipOff, setLocalChipOff] = useState(false);
+  const chipOff = chipRemoved ?? localChipOff;
+  const setChipOff: Dispatch<SetStateAction<boolean>> = (next) => {
+    const removed = typeof next === 'function' ? next(chipOff) : next;
+    if (onChipRemovedChange) onChipRemovedChange(removed);
+    else setLocalChipOff(removed);
+  };
   const page: HelpAskPage | null = chipOff
     ? null
     : handed
@@ -96,13 +121,27 @@ export function NewAsk({
       : askPage(pathname, routeLabel(pathname), errors);
   const qc = useQueryClient();
   const toast = useToast();
-  const [text, setText] = useState(() => (query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
-  const [sending, setSending] = useState(false);
+  const [localText, setLocalText] = useState(() => (query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
+  const text = draftText ?? localText;
+  const setText: Dispatch<SetStateAction<string>> = onDraftTextChange ?? setLocalText;
+  const [localSelection, setLocalSelection] = useState<ComposerSelection>({ start: text.length, end: text.length, direction: 'none' });
+  const selection = draftSelection ?? localSelection;
+  const setSelection = onDraftSelectionChange ?? setLocalSelection;
+  const [localSending, setLocalSending] = useState(false);
+  const sending = onSendingChange ? (sendingState ?? false) : localSending;
+  const setSending = onSendingChange ?? setLocalSending;
   const composer = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => setText((query ?? '').slice(0, HELP_ASK_QUESTION_CHARS)), [query]);
+  useEffect(() => {
+    if (draftText === undefined) setLocalText((query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
+  }, [draftText, query]);
   useEffect(() => {
     onAutoFocus?.(composer.current, { disabled: false });
   }, [onAutoFocus, query]);
+  const restoreSelection = () => {
+    const field = composer.current;
+    if (!field || field.ownerDocument.activeElement !== field) return;
+    field.setSelectionRange(Math.min(selection.start, field.value.length), Math.min(selection.end, field.value.length), selection.direction);
+  };
 
   // What was handed over, on the pane, as the Help center's links read it back.
   const handedOver = { 'data-help-query': query ?? undefined, 'data-help-article': article ?? undefined };
@@ -126,7 +165,7 @@ export function NewAsk({
     try {
       const surface = handed ? 'article' : pathname === '/help' || pathname.startsWith('/help/') ? 'help-center' : 'drawer';
       const made = await createHelpAsk({ content: words, page, surface });
-      if (fromComposer) setText('');
+      if (fromComposer) setText((current) => current === content ? '' : current);
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
       onAsked(made.id);
     } catch (error) {
@@ -157,6 +196,8 @@ export function NewAsk({
         text={text}
         setText={setText}
         taRef={composer}
+        onSelectionChange={setSelection}
+        onFocus={restoreSelection}
         attachmentsBefore={
           pageChip && page
             ? assistantChip(
@@ -205,11 +246,24 @@ function assistantChip(
  */
 export function AskConversation({
   askId,
+  draftText,
+  onDraftTextChange,
+  draftSelection,
+  onDraftSelectionChange,
+  sending: sendingState,
+  onSendingChange,
   onAutoFocus,
   onDetach,
   onOpenArticle,
 }: {
   askId: string;
+  /** Optional owner for drafts that must outlive this component's portal mount. */
+  draftText?: string;
+  onDraftTextChange?: Dispatch<SetStateAction<string>>;
+  draftSelection?: ComposerSelection;
+  onDraftSelectionChange?: (selection: ComposerSelection) => void;
+  sending?: boolean;
+  onSendingChange?: (sending: boolean) => void;
   onAutoFocus?: ComposerAutoFocus;
   onDetach?: () => void;
   onOpenArticle: (slug: string, path: string) => void;
@@ -221,8 +275,15 @@ export function AskConversation({
   const exchanges = useMemo(() => askExchanges(data?.messages ?? []), [data?.messages]);
   const checks = data?.checks ?? [];
   const toast = useToast();
-  const [text, setText] = useState('');
-  const [sending, setSending] = useState(false);
+  const [localText, setLocalText] = useState('');
+  const text = draftText ?? localText;
+  const setText: Dispatch<SetStateAction<string>> = onDraftTextChange ?? setLocalText;
+  const [localSelection, setLocalSelection] = useState<ComposerSelection>({ start: 0, end: 0, direction: 'none' });
+  const selection = draftSelection ?? localSelection;
+  const setSelection = onDraftSelectionChange ?? setLocalSelection;
+  const [localSending, setLocalSending] = useState(false);
+  const sending = onSendingChange ? (sendingState ?? false) : localSending;
+  const setSending = onSendingChange ?? setLocalSending;
   const bottom = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const working = data?.status === 'working';
@@ -231,17 +292,23 @@ export function AskConversation({
   useEffect(() => {
     onAutoFocus?.(composer.current, { disabled: composerDisabled });
   }, [askId, onAutoFocus, composerDisabled]);
+  const restoreSelection = () => {
+    const field = composer.current;
+    if (!field || field.ownerDocument.activeElement !== field) return;
+    field.setSelectionRange(Math.min(selection.start, field.value.length), Math.min(selection.end, field.value.length), selection.direction);
+  };
   // Down to the newest words, and once more when the answer ends and "Did this answer it?" appears under it.
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: 'end' });
   }, [exchanges.length, working, checks.length]);
   const followUp = async () => {
+    const sentText = text;
     const words = text.trim();
     if (!words || composerDisabled || sending) return;
     setSending(true);
     try {
       const next = await followUpHelpAsk(askId, words);
-      setText('');
+      setText((current) => current === sentText ? '' : current);
       qc.setQueryData(helpAskQuery(askId).queryKey, next);
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
     } catch (error) {
@@ -291,6 +358,8 @@ export function AskConversation({
         text={text}
         setText={setText}
         taRef={composer}
+        onSelectionChange={setSelection}
+        onFocus={restoreSelection}
         attachmentsBefore={
           chipLabel && onDetach
             ? assistantChip(

@@ -53,6 +53,16 @@ describe('the account row of a blocked account', () => {
     expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Check again']);
   });
 
+  it('says Anthropic has the account on hold, with the appeal, and no next try', async () => {
+    await render([block({
+      said: "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted",
+      line: 'Needs action · Claude said "Your account is on hold"',
+    })]);
+    expect(host.querySelector('.re-health-text')!.textContent).toBe('On hold by Anthropic · since Nov 22, 17:19 · View details or appeal ↗');
+    expect(host.querySelector('a')!.getAttribute('href')).toBe('https://claude.ai/restricted');
+    expect([...host.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Check again']);
+  });
+
   it('reads a breaker block as a guess that counts the runs', async () => {
     await render([block({ kind: 'UNCLASSIFIED_ADMISSION', said: null, trips: 3 })]);
     expect(host.querySelector('.re-health-text')!.textContent).toContain('Not used for now · failed to start 4 runs');

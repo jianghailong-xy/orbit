@@ -7532,7 +7532,7 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
 .session-folder-head + .session-folder-error {
   margin: -4px 0 6px 30px;
 }
-/* A folder's page: back to the list · the folder, over the workspace it is in · its ⋯. */
+/* A folder's page: back to the list · the folder, over the workspace it is in. */
 .session-folder-head {
   gap: 4px;
 }
@@ -7567,16 +7567,13 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
   flex-direction: column;
   min-width: 0;
 }
-/* A folder's `N waiting` sits beside its title, as it does beside the workspace's; Open keeps the right edge
-   by its own auto margin. While the name is being edited, the field keeps the whole row. */
+/* A folder's `N waiting` sits beside its title, as it does beside the workspace's; New session keeps the right
+   edge by its own auto margin. While the name is being edited, the field keeps the whole row. */
 .session-folder-titles:has(+ .session-waiting-chip):not(:has(.folder-name-input)) {
   flex: 0 1 auto;
 }
 .session-folder-titles + .session-waiting-chip {
   margin-left: 6px;
-}
-.session-folder-head .session-scope-menu ~ .session-folder-head-more {
-  margin-left: 0;
 }
 .session-folder-title {
   font-size: 15px;
@@ -14190,6 +14187,9 @@ a.md-reference:hover .md-reference-name {
    specificity war .rsi-btn-alt lost once already. */
 .chat-quota[data-needs-you='true'] .chat-quota-retry:not([data-primary='true']) {
   background: var(--bg-base);
+}
+a.chat-quota-retry {
+  text-decoration: none;
 }
 .chat-quota-retry:hover {
   border-color: var(--brand-border);
@@ -28122,6 +28122,10 @@ a.evidence-decision-receipt-title:hover {
 .feishu-agent-setup {
   margin-bottom: 16px;
 }
+/* Under a request to approve: the settings pages take a card's own margin away. */
+.feishu-setup-approval + .feishu-agent-setup {
+  margin-top: 28px;
+}
 .feishu-agent-launch {
   display: flex;
   flex-wrap: wrap;
@@ -35668,6 +35672,11 @@ td > .routing-report-tier + .model-routing-flag {
   margin-top: 4px;
   font-size: 12px;
   color: var(--text-3);
+}
+.re-health-text a {
+  color: var(--brand);
+  text-decoration: none;
+  white-space: nowrap;
 }
 .re-health-text.needs-action {
   color: var(--orange, #d46b08);

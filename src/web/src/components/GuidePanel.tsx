@@ -1,6 +1,6 @@
 import { guideObjectLabel } from '@orbit/shared';
 import { createPortal } from 'react-dom';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CloseOutlined, HistoryOutlined, LeftOutlined, PlusOutlined } from '@ant-design/icons';
 import { SidePanel } from './ui/SidePanel';
@@ -11,7 +11,7 @@ import { useLocale } from '../lib/locale';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
 import { useHelpDrawer } from '../lib/helpDrawer';
-import { helpAskListQuery } from '../lib/help/helpAsk';
+import { HELP_ASK_QUESTION_CHARS, helpAskListQuery } from '../lib/help/helpAsk';
 import { AskConversation, NewAsk, isCoarsePointer, type ComposerAutoFocus } from './help/HelpAsk';
 import { QuestionRow } from '../pages/help/HelpQuestionsPage';
 import { Spinner } from './ui/Spinner';
@@ -45,6 +45,32 @@ function OpenGuidePanel() {
   const { top, below, back } = useRightSlot();
   const host = top?.host;
   const failure = guide.failure;
+  const draftKey = guide.askSession ? `ask:${guide.askSession}` : `new:${guide.draft}`;
+  const initialText = guide.askSession ? '' : (guide.query ?? '').slice(0, HELP_ASK_QUESTION_CHARS);
+  const [drafts, setDrafts] = useState<Record<string, GuideAskDraft>>({});
+  const draft = drafts[draftKey] ?? emptyGuideAskDraft(initialText);
+  const draftText = draft.text;
+  const setDraftText = useCallback<Dispatch<SetStateAction<string>>>((next) => {
+    setDrafts((current) => {
+      const previous = current[draftKey] ?? emptyGuideAskDraft(initialText);
+      const text = typeof next === 'function' ? next(previous.text) : next;
+      return {
+        ...current,
+        [draftKey]: {
+          ...previous,
+          text,
+          selectionStart: Math.min(previous.selectionStart, text.length),
+          selectionEnd: Math.min(previous.selectionEnd, text.length),
+        },
+      };
+    });
+  }, [draftKey, initialText]);
+  const updateDraft = useCallback((update: Partial<GuideAskDraft>) => {
+    setDrafts((current) => ({
+      ...current,
+      [draftKey]: { ...(current[draftKey] ?? emptyGuideAskDraft(initialText)), ...update },
+    }));
+  }, [draftKey, initialText]);
   const openArticle = (slug: string) => help.openHelp({ slug });
   const panelOwnsFocusRef = useRef(false);
   const lastOpenSeqRef = useRef<number | null>(null);
@@ -135,7 +161,19 @@ function OpenGuidePanel() {
           <GuideHistory onPick={(id) => { panelOwnsFocusRef.current = true; guide.setGuideSession(id); }} />
         ) : guide.askSession ? (
           // ＋ in the header starts a new one, so the conversation needs no way back of its own.
-          <AskConversation key={guide.askSession} onAutoFocus={syncComposerFocus} onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} />
+          <AskConversation
+            key={guide.askSession}
+            onAutoFocus={syncComposerFocus}
+            onDetach={guide.newConversation}
+            askId={guide.askSession}
+            onOpenArticle={openArticle}
+            draftText={draftText}
+            onDraftTextChange={setDraftText}
+            draftSelection={{ start: draft.selectionStart, end: draft.selectionEnd, direction: draft.selectionDirection }}
+            onDraftSelectionChange={(selection) => updateDraft({ selectionStart: selection.start, selectionEnd: selection.end, selectionDirection: selection.direction })}
+            sending={draft.sending}
+            onSendingChange={(sending) => updateDraft({ sending })}
+          />
         ) : failure ? (
           <div className="help-pane" role="status">
             <p>{guideObjectLabel(failure, t)}</p>
@@ -147,7 +185,21 @@ function OpenGuidePanel() {
             ) : t('common.guideReadingArticle')}
           </div>
         ) : (
-          <NewAsk key={guide.draft} onAutoFocus={syncComposerFocus} query={guide.query} article={guide.article} onAsked={guide.setGuideSession} />
+          <NewAsk
+            key={guide.draft}
+            onAutoFocus={syncComposerFocus}
+            query={guide.query}
+            article={guide.article}
+            draftText={draftText}
+            onDraftTextChange={setDraftText}
+            draftSelection={{ start: draft.selectionStart, end: draft.selectionEnd, direction: draft.selectionDirection }}
+            onDraftSelectionChange={(selection) => updateDraft({ selectionStart: selection.start, selectionEnd: selection.end, selectionDirection: selection.direction })}
+            chipRemoved={draft.chipRemoved}
+            onChipRemovedChange={(removed) => updateDraft({ chipRemoved: removed })}
+            sending={draft.sending}
+            onSendingChange={(sending) => updateDraft({ sending })}
+            onAsked={(id) => guide.setGuideSession(id, { openSeq: guide.openSeq, draft: guide.draft })}
+          />
         )}
       </div>
       <footer className="help-drawer-foot guide-panel-foot">
@@ -159,6 +211,19 @@ function OpenGuidePanel() {
     </SidePanel>
   );
   return host ? createPortal(panel, host) : panel;
+}
+
+interface GuideAskDraft {
+  text: string;
+  chipRemoved: boolean;
+  selectionStart: number;
+  selectionEnd: number;
+  selectionDirection: 'forward' | 'backward' | 'none';
+  sending: boolean;
+}
+
+function emptyGuideAskDraft(text: string): GuideAskDraft {
+  return { text, chipRemoved: false, selectionStart: text.length, selectionEnd: text.length, selectionDirection: 'none', sending: false };
 }
 
 /** ◷ past conversations (board 04 ④ ①): the account's earlier ones, newest first; one picked continues in the panel. */

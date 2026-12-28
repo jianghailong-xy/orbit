@@ -171,11 +171,14 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /wiki/chat-drafts/:id/undo',
   'POST /wiki/chat-drafts/:id/retry',
   'POST /wiki/chat-drafts/:id/seen',
-  // Connecting a Feishu group, and changing or removing one (docs/feishu-bot-design.md §8.1, §8.3): each lets people in
+  // Connecting a Feishu or DingTalk group, and changing or removing one (docs/feishu-bot-design.md §8.1, §8.3): each lets people in
   // the group start agents on the owner's machines, in the mode the owner chose.
   'POST /integrations/feishu/chats/confirm',
   'PATCH /integrations/feishu/chats/:id',
   'DELETE /integrations/feishu/chats/:id',
+  'POST /integrations/dingtalk/chats/confirm',
+  'PATCH /integrations/dingtalk/chats/:id',
+  'DELETE /integrations/dingtalk/chats/:id',
   // Who can use the Feishu bot (docs/feishu-bot-design.md §14.1): opening it lets everyone the app is available to in
   // Feishu start agents on the owner's machines, in the workspace and mode chosen here.
   'PUT /integrations/feishu/access',
@@ -186,6 +189,11 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'GET /integrations/feishu/setup-sessions/:userCode',
   'POST /integrations/feishu/setup-sessions/:userCode/approve',
   'POST /integrations/feishu/setup-sessions/:userCode/deny',
+  // And the DingTalk ones (docs/design/dingtalk-bot.md §10).
+  'POST /integrations/dingtalk/agent-setup',
+  'GET /integrations/dingtalk/setup-sessions/:userCode',
+  'POST /integrations/dingtalk/setup-sessions/:userCode/approve',
+  'POST /integrations/dingtalk/setup-sessions/:userCode/deny',
   // A scheduled task's two cards (docs/scheduled-tasks-design.md §4, §9.1): Create on a create card writes the schedule
   // and its envelope, Allow on an envelope card grows what it may do; Not now and Decline answer them. Each also refuses
   // a request carrying an acting session, SCHEDULE_DECISION_OWNER_CHANNEL_ONLY.
