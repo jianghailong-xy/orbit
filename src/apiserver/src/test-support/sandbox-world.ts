@@ -70,6 +70,20 @@ export function asTheApiServerSendsIt(request: PodAdmissionRequest): PodAdmissio
   return { ...request, object: pod };
 }
 
+/** One supervised preview service configured via `ctl configure-service` on a fake run Pod. */
+export interface FakePreviewService {
+  release: string;
+  port: number;
+  command: string[];
+  cwd: string;
+  env: string[];
+  state: 'starting' | 'running' | 'backoff' | 'stopped';
+  health: 'starting' | 'healthy' | 'unhealthy';
+  consecutiveFailures: number;
+  lastExit?: { code?: number; signal?: number };
+  logs: string;
+}
+
 /** The supervisor's `ctl status` (T4, T5), as a run Pod's would answer. */
 export interface FakeSupervisorStatus {
   state: string;
@@ -86,8 +100,10 @@ export interface FakeSupervisorStatus {
   unmountExitCode?: number;
   /** When its preview forwarder last passed a connection, by who came: signed in as the owner, or the public. */
   lastIngressAt?: { owner?: string; public?: string };
-  /** Set: `ctl expose` exits with it, says this on stderr, and opens nothing. */
+  /** Set: `ctl expose` or `ctl configure-service` exits with it, says this on stderr, and opens nothing. */
   exposeRefusal?: { exitCode: number; stderr: string };
+  /** Set: `ctl configure-service` starts a process that exits or never binds its port instead of becoming healthy. */
+  previewStartFailure?: { exitCode?: number; signal?: number; neverListens?: boolean; logs?: string };
 }
 
 export interface SandboxWorldOptions {
@@ -173,28 +189,104 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   const supervisors: Map<string, Partial<FakeSupervisorStatus>> = shared?.supervisors ?? new Map();
   /** Every `ctl unmount` the manager ran, in order. */
   const unmounts: Array<{ pod: string; mountId: string }> = [];
-  /** The ports each run Pod's preview forwarder lets through, by the Pod's uid: a new run has none. */
-  const forwarders = new Map<string, Set<number>>();
+  /** The ports and supervised service each run Pod's preview forwarder holds, by the Pod's uid: a new run has none. */
+  const forwarders = new Map<string, { ports: Set<number>; service: FakePreviewService | null }>();
   const forwarderOf = (pod: string) => {
     const uid = cluster.object<Pod>('pods', pod)?.metadata.uid ?? pod;
-    if (!forwarders.has(uid)) forwarders.set(uid, new Set());
+    if (!forwarders.has(uid)) forwarders.set(uid, { ports: new Set(), service: null });
+    const entry = forwarders.get(uid)!;
     // The supervisor's key is its run's own.
-    return { ports: forwarders.get(uid)!, pubKey: createHash('sha256').update(uid).digest('hex') };
+    return {
+      ports: entry.ports,
+      pubKey: createHash('sha256').update(uid).digest('hex'),
+      get service(): FakePreviewService | null {
+        return entry.service;
+      },
+      set service(value: FakePreviewService | null) {
+        entry.service = value;
+      },
+    };
   };
   if (!shared) {
     cluster.onExec = (exec) => {
       if (exec.command[2] === 'expose' || exec.command[2] === 'unexpose') {
         const [init, ctl, verb, port, ...rest] = exec.command;
         assert.deepEqual([init, ctl, ...rest], ['/.orbit/init', 'ctl', ...(verb === 'expose' ? ['--edge-key', sandbox.preview!.edgePublicKey] : [])]);
-        const { ports, pubKey } = forwarderOf(exec.pod);
+        const forwarder = forwarderOf(exec.pod);
+        const { ports, pubKey } = forwarder;
         const refusal = supervisors.get(exec.pod)?.exposeRefusal;
         if (refusal) {
           exec.stderr(refusal.stderr);
           return exec.exit(refusal.exitCode);
         }
-        if (verb === 'expose') ports.add(Number(port));
-        else ports.delete(Number(port));
-        exec.stdout(JSON.stringify({ port: Number(port), ...(verb === 'expose' ? { listenPort: 7421, pubKey } : { closedConnections: 0 }), ports: [...ports] }));
+        const portNum = Number(port);
+        if (verb === 'expose') {
+          ports.add(portNum);
+        } else {
+          ports.delete(portNum);
+          if (forwarder.service?.port === portNum) forwarder.service = null;
+        }
+        exec.stdout(JSON.stringify({ port: portNum, ...(verb === 'expose' ? { listenPort: 7421, pubKey } : { closedConnections: 0 }), ports: [...ports] }));
+        return exec.exit(0);
+      }
+      if (exec.command[2] === 'configure-service') {
+        assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'configure-service']);
+        void (async () => {
+          while (!exec.stdinClosed && !exec.closed) await new Promise((resolve) => setImmediate(resolve));
+          if (exec.closed) return;
+          const refusal = supervisors.get(exec.pod)?.exposeRefusal;
+          if (refusal) {
+            exec.stderr(refusal.stderr);
+            return exec.exit(refusal.exitCode);
+          }
+          const cfg = JSON.parse(Buffer.concat(exec.stdin).toString('utf8')) as {
+            release: string;
+            edgeKey: string;
+            public: string;
+            components: Array<{ name: string; command: string[]; cwd: string; port: number; env: string[] }>;
+          };
+          assert.equal(cfg.edgeKey, sandbox.preview!.edgePublicKey);
+          const web = cfg.components.find((c) => c.name === cfg.public) ?? cfg.components[0];
+          assert.ok(web, 'configure-service public component');
+          const forwarder = forwarderOf(exec.pod);
+          if (forwarder.service && forwarder.service.port !== web.port) forwarder.ports.delete(forwarder.service.port);
+          forwarder.ports.add(web.port);
+          const startFailure = supervisors.get(exec.pod)?.previewStartFailure;
+          if (startFailure?.neverListens) {
+            forwarder.service = {
+              release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
+              state: 'running', health: 'starting', consecutiveFailures: 0, logs: startFailure.logs ?? '',
+            };
+          } else if (startFailure) {
+            forwarder.service = {
+              release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
+              state: 'backoff', health: 'unhealthy', consecutiveFailures: 1,
+              lastExit: {
+                ...(startFailure.exitCode !== undefined ? { code: startFailure.exitCode } : {}),
+                ...(startFailure.signal !== undefined ? { signal: startFailure.signal } : {}),
+              },
+              logs: startFailure.logs ?? '',
+            };
+          } else {
+            forwarder.service = {
+              release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
+              state: 'running', health: 'healthy', consecutiveFailures: 0, logs: '',
+            };
+          }
+          exec.stdout(JSON.stringify({
+            port: web.port,
+            state: 'starting',
+            ingress: { port: web.port, listenPort: 7421, pubKey: forwarder.pubKey, ports: [...forwarder.ports] },
+          }));
+          exec.exit(0);
+        })();
+        return;
+      }
+      if (exec.command[2] === 'service-logs') {
+        assert.deepEqual(exec.command.slice(0, 3), ['/.orbit/init', 'ctl', 'service-logs']);
+        const logs = forwarderOf(exec.pod).service?.logs ?? '';
+        const len = Buffer.byteLength(logs);
+        exec.stdout(JSON.stringify({ data: logs, startOffset: 0, nextOffset: len, oldestOffset: 0, endOffset: len, truncated: false }));
         return exec.exit(0);
       }
       if (exec.command[2] === 'unmount') {
@@ -219,12 +311,24 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
         exec.stdout(JSON.stringify({ phase: 'ready', ready: true, profile: 'win11-dev' }));
         return exec.exit(0);
       }
-      assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status, unmount, expose and unexpose");
-      const { exitCode, unmountExitCode: _unmountExitCode, exposeRefusal: _exposeRefusal, ...status }: FakeSupervisorStatus = { state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod) };
+      assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status, unmount, expose, unexpose, configure-service and service-logs");
+      const { exitCode, unmountExitCode: _unmountExitCode, exposeRefusal: _exposeRefusal, previewStartFailure: _previewStartFailure, ...status }: FakeSupervisorStatus = {
+        state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod),
+      };
       if (exitCode !== undefined) return exec.exit(exitCode);
-      const { ports, pubKey } = forwarderOf(exec.pod);
+      const { ports, pubKey, service } = forwarderOf(exec.pod);
       const ingress = ports.size > 0 ? { ingress: { listenPort: 7421, pubKey, ports: [...ports], activeConnections: 0 } } : {};
-      exec.stdout(JSON.stringify({ ...status, ...ingress, probeTargets: sandbox.sandboxProbeTargets }));
+      const serviceSnapshot = service ? {
+        service: {
+          configured: true,
+          state: service.state,
+          port: service.port,
+          health: service.health,
+          consecutiveFailures: service.consecutiveFailures,
+          ...(service.lastExit ? { lastExit: service.lastExit } : {}),
+        },
+      } : {};
+      exec.stdout(JSON.stringify({ ...status, ...ingress, ...serviceSnapshot, probeTargets: sandbox.sandboxProbeTargets }));
       exec.exit(0);
     };
   }

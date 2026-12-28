@@ -15,7 +15,7 @@ import type { NetworkPolicy } from './kube-client';
 import { decideExposePolicyAdmission, type ExposePolicyRow } from './managed-runner-admission';
 import { SANDBOX_NAMESPACE } from './managed-runner-profile';
 import type { PolicyAdmissionRequest } from './sandbox-mount-direct';
-import { accountPreviewsEnabled, buildExposePolicy, previewHost, previewView, sandboxOfExposePolicy } from './sandbox-preview';
+import { accountPreviewsEnabled, buildExposePolicy, previewHost, previewIsFailed, previewView, sandboxOfExposePolicy } from './sandbox-preview';
 
 const REPO = path.resolve(__dirname, '../../../..');
 const json = (relative: string) => JSON.parse(readFileSync(path.join(REPO, relative), 'utf8'));
@@ -149,7 +149,8 @@ test("a route is open only on the run its key is of, and its host survives a cli
   const started = new Date('2026-12-24T10:00:00.000Z');
   const route = {
     id: OTHER_SANDBOX, sandboxId: SANDBOX, serviceId: null, port: 5173, host: previewHost(SANDBOX, 5173, 'preview.invalid'), visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false,
-    createdBySessionId: null, lastIngressAt: null, revokedAt: null, peerPublicKey: 'a'.repeat(64), peerRunStartedAt: started, createdAt: started,
+    createdBySessionId: null, lastIngressAt: null, revokedAt: null, peerPublicKey: 'a'.repeat(64), peerRunStartedAt: started,
+    startCommand: null, startCwd: null, startFailure: null, createdAt: started,
   } satisfies ManagedSandboxRoute;
   const stateOf = (over: Partial<ManagedSandboxRoute>, sandbox: Parameters<typeof previewView>[1]) => previewView({ ...route, ...over }, sandbox).state;
   assert.equal(stateOf({}, { state: 'RUNNING', runStartedAt: started }), 'LIVE');
@@ -158,6 +159,31 @@ test("a route is open only on the run its key is of, and its host survives a cli
   for (const state of ['STOPPING', 'STOPPED', 'FAILED'] as const) assert.equal(stateOf({}, { state, runStartedAt: started }), 'STOPPED', state);
   for (const state of ['WAKING', 'QUEUED', 'SEEDING'] as const) assert.equal(stateOf({}, { state, runStartedAt: started }), 'STARTING', state);
   assert.equal(stateOf({ revokedAt: started }, { state: 'RUNNING', runStartedAt: started }), 'REVOKED');
+
+  const withCmd = previewView(
+    { ...route, startCommand: 'npm run preview', startCwd: '/work/web' },
+    { state: 'RUNNING', runStartedAt: started },
+  );
+  assert.deepEqual([withCmd.state, withCmd.command, withCmd.cwd, withCmd.failure], ['LIVE', 'npm run preview', '/work/web', null]);
+
+  const failedRoute: ManagedSandboxRoute = {
+    ...route,
+    peerPublicKey: null,
+    peerRunStartedAt: started,
+    startCommand: 'npm run preview',
+    startCwd: '/work/web',
+    startFailure: 'The preview app on port 5173 exited with code 1 before listening.',
+  };
+  assert.equal(previewIsFailed(failedRoute, { state: 'RUNNING', runStartedAt: started }), true);
+  const failedView = previewView(failedRoute, { state: 'RUNNING', runStartedAt: started });
+  assert.deepEqual(
+    [failedView.state, failedView.command, failedView.cwd, failedView.failure],
+    ['FAILED', 'npm run preview', '/work/web', failedRoute.startFailure],
+  );
+  const stoppedFailed = previewView(failedRoute, { state: 'STOPPED', runStartedAt: started });
+  assert.deepEqual([stoppedFailed.state, stoppedFailed.command, stoppedFailed.failure], ['STOPPED', 'npm run preview', null]);
+  const wokenFailed = previewView(failedRoute, { state: 'RUNNING', runStartedAt: new Date(started.getTime() + 1_000) });
+  assert.deepEqual([wokenFailed.state, wokenFailed.failure], ['STARTING', null]);
 
   const label = previewHost(SANDBOX, 65_535, 'preview.invalid').split('.')[0];
   assert.match(label, /^[a-z0-9-]{1,63}$/);
