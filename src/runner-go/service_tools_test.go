@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -342,11 +344,105 @@ func TestServiceToolsSayWhatADeployKeeps(t *testing.T) {
 	for tool, want := range map[string]string{
 		"service_create":   "nothing is kept after a deploy",
 		"service_deploy":   "Orbit returns the previous release and its data",
-		"service_rollback": "It changes the code only",
+		"service_rollback": "the app keeps the data and the secrets it has now",
 		"service_delete":   "with the data in every folder it keeps",
 	} {
 		if !strings.Contains(said[tool], want) {
 			t.Errorf("%s does not say %q: %s", tool, want, said[tool])
+		}
+	}
+}
+
+// A whole app reaches the owner's one card and the write as the same list, from a tool or from a file.
+func TestServiceComponentsReachTheCardAndTheWrite(t *testing.T) {
+	var card, body map[string]interface{}
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/approvals/"):
+			_, _ = w.Write([]byte(`{"id":"ap-1","status":"ALLOWED","decidedById":"owner-1"}`))
+		case strings.HasSuffix(r.URL.Path, "/approvals"):
+			card = nil
+			_ = json.NewDecoder(r.Body).Decode(&card)
+			_, _ = w.Write([]byte(`{"id":"ap-1","status":"PENDING"}`))
+		default:
+			paths = append(paths, r.URL.RequestURI())
+			body = nil
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if r.Method == "POST" && !strings.HasSuffix(r.URL.Path, "/secret-requests") && body["approvalId"] == nil {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"code":"SERVICE_APPROVAL_REQUIRED","message":"approval required"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"id":"svc-1","name":"shop","state":"PROVISIONING"}`))
+		}
+	}))
+	defer srv.Close()
+	configureCLITestRunner(t, srv.URL)
+	t.Setenv("ORBIT_SESSION_ID", "sess-1")
+	t.Setenv(envServices, "on")
+	const list = `[{"name":"db","preset":"postgres"},{"name":"web","from":{"image":"example/shop:1"},"command":"serve","port":8080,"environment":{"LOG_LEVEL":"info"}}]`
+	file := filepath.Join(t.TempDir(), "app.json")
+	if err := os.WriteFile(file, []byte(list), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var want interface{}
+	_ = json.Unmarshal([]byte(list), &want)
+	mcp := &mcpServer{t: NewTransport(srv.URL, "tok"), sessionID: "sess-1", servicesOn: true}
+	for tool, tc := range map[string]struct {
+		args map[string]interface{}
+		cli  []string
+	}{
+		"service_create": {map[string]interface{}{"name": "shop", "components": want}, []string{"create", "--name", "shop", "--components", file}},
+		"service_deploy": {map[string]interface{}{"id": "svc-1", "components": want}, []string{"deploy", "svc-1", "--components", file}},
+	} {
+		for how, call := range map[string]func() error{
+			"mcp": func() error {
+				if res := mcp.callTool(tool, tc.args); res["isError"] == true {
+					return fmt.Errorf("%v", res["content"])
+				}
+				return nil
+			},
+			"cli": func() error { return cmdServiceCLI(tc.cli, io.Discard) },
+		} {
+			if err := call(); err != nil {
+				t.Fatalf("%s %s: %v", tool, how, err)
+			}
+			input, _ := card["input"].(map[string]interface{})
+			if !reflect.DeepEqual(input["components"], want) || !reflect.DeepEqual(body["components"], want) {
+				t.Errorf("%s %s: the card has %#v and the write %#v", tool, how, input["components"], body["components"])
+			}
+		}
+	}
+
+	if err := cmdServiceCLI([]string{"deploy", "svc-1", "--from-image", "x", "--env", "A=1=2", "--env", "EMPTY="}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := map[string]interface{}{"A": "1=2", "EMPTY": ""}; !reflect.DeepEqual(body["environment"], got) {
+		t.Errorf("--env sent %#v, want %#v", body["environment"], got)
+	}
+	if err := cmdServiceCLI([]string{"logs", "svc-1", "--component", "db"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got := paths[len(paths)-1]; got != "/api/runner/services/svc-1/logs?component=db" {
+		t.Errorf("logs asked %s", got)
+	}
+	if err := cmdServiceCLI([]string{"secret-request", "svc-1", "--component", "worker", "--name", "KEY", "--why", "x"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if body["component"] != "worker" {
+		t.Errorf("the secret request names %#v", body["component"])
+	}
+
+	bad := filepath.Join(t.TempDir(), "bad.json")
+	_ = os.WriteFile(bad, []byte(`{"name":"web"}`), 0o600)
+	for _, args := range [][]string{
+		{"create", "--name", "shop", "--components", bad}, {"create", "--name", "shop", "--components", file + ".none"},
+		{"create", "--name", "shop", "--from-image", "x", "--port", "8080"}, {"create", "--name", "shop", "--from-image", "x", "--command", "serve"},
+		{"deploy", "svc-1"}, {"deploy", "svc-1", "--from-image", "x", "--env", "=1"},
+	} {
+		if err := cmdServiceCLI(args, io.Discard); err == nil {
+			t.Errorf("%v was accepted", args)
 		}
 	}
 }
