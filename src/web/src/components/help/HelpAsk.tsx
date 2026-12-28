@@ -46,6 +46,8 @@ import { GuideActionView, GuideCommandCard } from './GuideActions';
 import { GuideCheckOfferCard, GuideCheckView } from './GuideChecks';
 import './HelpAsk.css';
 
+type ComposerSelection = { start: number; end: number; direction: 'forward' | 'backward' | 'none' };
+
 export type ComposerAutoFocus = (field: HTMLTextAreaElement | null, state: { disabled: boolean }) => void;
 
 export function isCoarsePointer(): boolean {
@@ -85,8 +87,8 @@ export function NewAsk({
   /** Optional owner for drafts that must outlive this component's portal mount. */
   draftText?: string;
   onDraftTextChange?: Dispatch<SetStateAction<string>>;
-  draftSelection?: { start: number; end: number };
-  onDraftSelectionChange?: (selection: { start: number; end: number }) => void;
+  draftSelection?: ComposerSelection;
+  onDraftSelectionChange?: (selection: ComposerSelection) => void;
   sending?: boolean;
   onSendingChange?: (sending: boolean) => void;
   chipRemoved?: boolean;
@@ -122,7 +124,7 @@ export function NewAsk({
   const [localText, setLocalText] = useState(() => (query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
   const text = draftText ?? localText;
   const setText: Dispatch<SetStateAction<string>> = onDraftTextChange ?? setLocalText;
-  const [localSelection, setLocalSelection] = useState({ start: text.length, end: text.length });
+  const [localSelection, setLocalSelection] = useState<ComposerSelection>({ start: text.length, end: text.length, direction: 'none' });
   const selection = draftSelection ?? localSelection;
   const setSelection = onDraftSelectionChange ?? setLocalSelection;
   const [localSending, setLocalSending] = useState(false);
@@ -138,9 +140,8 @@ export function NewAsk({
   const restoreSelection = () => {
     const field = composer.current;
     if (!field || field.ownerDocument.activeElement !== field) return;
-    field.setSelectionRange(Math.min(selection.start, field.value.length), Math.min(selection.end, field.value.length));
+    field.setSelectionRange(Math.min(selection.start, field.value.length), Math.min(selection.end, field.value.length), selection.direction);
   };
-  useEffect(() => restoreSelection(), [selection.start, selection.end, text]);
 
   // What was handed over, on the pane, as the Help center's links read it back.
   const handedOver = { 'data-help-query': query ?? undefined, 'data-help-article': article ?? undefined };
@@ -259,8 +260,8 @@ export function AskConversation({
   /** Optional owner for drafts that must outlive this component's portal mount. */
   draftText?: string;
   onDraftTextChange?: Dispatch<SetStateAction<string>>;
-  draftSelection?: { start: number; end: number };
-  onDraftSelectionChange?: (selection: { start: number; end: number }) => void;
+  draftSelection?: ComposerSelection;
+  onDraftSelectionChange?: (selection: ComposerSelection) => void;
   sending?: boolean;
   onSendingChange?: (sending: boolean) => void;
   onAutoFocus?: ComposerAutoFocus;
@@ -277,7 +278,7 @@ export function AskConversation({
   const [localText, setLocalText] = useState('');
   const text = draftText ?? localText;
   const setText: Dispatch<SetStateAction<string>> = onDraftTextChange ?? setLocalText;
-  const [localSelection, setLocalSelection] = useState({ start: 0, end: 0 });
+  const [localSelection, setLocalSelection] = useState<ComposerSelection>({ start: 0, end: 0, direction: 'none' });
   const selection = draftSelection ?? localSelection;
   const setSelection = onDraftSelectionChange ?? setLocalSelection;
   const [localSending, setLocalSending] = useState(false);
@@ -294,9 +295,8 @@ export function AskConversation({
   const restoreSelection = () => {
     const field = composer.current;
     if (!field || field.ownerDocument.activeElement !== field) return;
-    field.setSelectionRange(Math.min(selection.start, field.value.length), Math.min(selection.end, field.value.length));
+    field.setSelectionRange(Math.min(selection.start, field.value.length), Math.min(selection.end, field.value.length), selection.direction);
   };
-  useEffect(() => restoreSelection(), [selection.start, selection.end, text]);
   // Down to the newest words, and once more when the answer ends and "Did this answer it?" appears under it.
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: 'end' });

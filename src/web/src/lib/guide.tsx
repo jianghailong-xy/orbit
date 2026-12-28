@@ -48,7 +48,7 @@ export interface GuideApi extends GuideState {
   /** ＋: a new conversation, holding nothing handed over before. */
   newConversation: () => void;
   /** Show this conversation (the one just asked, or one picked from the past ones). */
-  setGuideSession: (sessionId: string) => void;
+  setGuideSession: (sessionId: string, opening?: { openSeq: number; draft: number }) => void;
   /** ◷: list the past conversations, or go back to the current one. */
   showHistory: (shown: boolean) => void;
 }
@@ -129,7 +129,10 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
     () => setState((prev) => ({ ...CLOSED, openSeq: prev.openSeq + 1, query: null, article: null, askSession: null, draft: prev.draft + 1, history: false })),
     [],
   );
-  const setGuideSession = useCallback((askSession: string) => setState((prev) => ({ ...CLOSED, openSeq: prev.openSeq, draft: prev.draft, askSession, history: false })), []);
+  const setGuideSession = useCallback((askSession: string, opening?: { openSeq: number; draft: number }) => setState((prev) => {
+    if (opening && (prev.openSeq !== opening.openSeq || prev.draft !== opening.draft || prev.askSession !== null)) return prev;
+    return { ...CLOSED, openSeq: prev.openSeq, draft: prev.draft, askSession, history: false };
+  }), []);
   const showHistory = useCallback((history: boolean) => setState((prev) => ({ ...prev, history })), []);
 
   useEffect(() => {

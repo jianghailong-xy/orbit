@@ -41,8 +41,6 @@ function OpenGuidePanel() {
   const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
   const { width, resize } = useHelpPanelWidth();
   const guide = useGuide();
-  const guideRef = useRef(guide);
-  guideRef.current = guide;
   const help = useHelpDrawer();
   const { top, below, back } = useRightSlot();
   const host = top?.host;
@@ -171,8 +169,8 @@ function OpenGuidePanel() {
             onOpenArticle={openArticle}
             draftText={draftText}
             onDraftTextChange={setDraftText}
-            draftSelection={{ start: draft.selectionStart, end: draft.selectionEnd }}
-            onDraftSelectionChange={(selection) => updateDraft({ selectionStart: selection.start, selectionEnd: selection.end })}
+            draftSelection={{ start: draft.selectionStart, end: draft.selectionEnd, direction: draft.selectionDirection }}
+            onDraftSelectionChange={(selection) => updateDraft({ selectionStart: selection.start, selectionEnd: selection.end, selectionDirection: selection.direction })}
             sending={draft.sending}
             onSendingChange={(sending) => updateDraft({ sending })}
           />
@@ -194,16 +192,13 @@ function OpenGuidePanel() {
             article={guide.article}
             draftText={draftText}
             onDraftTextChange={setDraftText}
-            draftSelection={{ start: draft.selectionStart, end: draft.selectionEnd }}
-            onDraftSelectionChange={(selection) => updateDraft({ selectionStart: selection.start, selectionEnd: selection.end })}
+            draftSelection={{ start: draft.selectionStart, end: draft.selectionEnd, direction: draft.selectionDirection }}
+            onDraftSelectionChange={(selection) => updateDraft({ selectionStart: selection.start, selectionEnd: selection.end, selectionDirection: selection.direction })}
             chipRemoved={draft.chipRemoved}
             onChipRemovedChange={(removed) => updateDraft({ chipRemoved: removed })}
             sending={draft.sending}
             onSendingChange={(sending) => updateDraft({ sending })}
-            onAsked={(id) => {
-              const current = guideRef.current;
-              if (current.open && !current.askSession && current.draft === guide.draft && current.openSeq === guide.openSeq) current.setGuideSession(id);
-            }}
+            onAsked={(id) => guide.setGuideSession(id, { openSeq: guide.openSeq, draft: guide.draft })}
           />
         )}
       </div>
@@ -223,11 +218,12 @@ interface GuideAskDraft {
   chipRemoved: boolean;
   selectionStart: number;
   selectionEnd: number;
+  selectionDirection: 'forward' | 'backward' | 'none';
   sending: boolean;
 }
 
 function emptyGuideAskDraft(text: string): GuideAskDraft {
-  return { text, chipRemoved: false, selectionStart: text.length, selectionEnd: text.length, sending: false };
+  return { text, chipRemoved: false, selectionStart: text.length, selectionEnd: text.length, selectionDirection: 'none', sending: false };
 }
 
 /** ◷ past conversations (board 04 ④ ①): the account's earlier ones, newest first; one picked continues in the panel. */

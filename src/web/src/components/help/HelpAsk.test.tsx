@@ -834,6 +834,43 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     expect(textarea.selectionEnd).toBe(5);
   });
 
+  it('does not reset selection while the person selects or types without a host move', async () => {
+    await mount('/settings/machines');
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    const setSelectionRange = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange');
+    try {
+      await act(async () => typeText(textarea, 'hello world'));
+      textarea.setSelectionRange(7, 11, 'backward');
+      setSelectionRange.mockClear();
+      await act(async () => {
+        textarea.dispatchEvent(new Event('select', { bubbles: true }));
+        textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', shiftKey: true, bubbles: true }));
+        typeText(textarea, 'X');
+      });
+      expect(setSelectionRange).not.toHaveBeenCalled();
+    } finally {
+      setSelectionRange.mockRestore();
+    }
+  });
+
+  it('keeps a backward selection and its direction through a host move', async () => {
+    await mount('/settings/machines');
+    let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'hello world'));
+    textarea.setSelectionRange(7, 11, 'backward');
+    await act(async () => {
+      textarea.dispatchEvent(new Event('select', { bubbles: true }));
+      textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowLeft', shiftKey: true, bubbles: true }));
+    });
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.selectionStart).toBe(7);
+    expect(textarea.selectionEnd).toBe(11);
+    expect(textarea.selectionDirection).toBe('backward');
+  });
+
   it('keeps one new-question post in flight across a host move and ignores a second Enter', async () => {
     await mount('/settings/machines');
     let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
@@ -964,7 +1001,7 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Follow-up before column closes');
   });
 
-  it('clears its in-flight state when New conversation or close replaces the sending draft', async () => {
+  it('does not let an in-flight reply replace New conversation or a newly reopened draft', async () => {
     await mount('/settings/machines');
     let textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
     await act(async () => typeText(textarea, 'Old in-flight question'));
@@ -974,7 +1011,7 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     await click(button('New conversation')!);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
     await resolveHeldPost();
-    expect(pane().querySelector('[data-help-ask-session]')).toBeNull();
+    expect(container.querySelector('[data-help-ask-session]')).toBeNull();
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
 
     textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
@@ -986,8 +1023,27 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     await click(container.querySelector<HTMLElement>('[data-testid="open"]')!);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Newer draft after reopening'));
     await resolveHeldPost();
     expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.disabled).toBe(false);
+    expect(container.querySelector('[data-help-ask-session]')).toBeNull();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Newer draft after reopening');
+  });
+
+  it('shows a late answer after close when the panel has not reopened yet', async () => {
+    await mount('/settings/machines');
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(textarea, 'Question before close'));
+    holdPost('/api/help/ask');
+    await act(async () => textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    await settle();
+    await click(button('Close assistant')!);
+    expect(container.querySelector<HTMLTextAreaElement>('[data-help-pane="ask"] textarea')).toBeNull();
+    await resolveHeldPost();
+    await settle();
+    expect(container.querySelector<HTMLTextAreaElement>('[data-help-pane="ask"] textarea')).toBeNull();
+    await click(container.querySelector<HTMLElement>('[data-testid="open"]')!);
+    expect(container.querySelector('[data-help-ask-session="s-ask"]')).not.toBeNull();
   });
 
   it('reuses SessionComposer from WorkspaceView across the side panel, Getting started and help pages, with AskComposer gone', async () => {
