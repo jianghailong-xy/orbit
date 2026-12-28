@@ -785,7 +785,13 @@ while (1) {
         let minute = 0;
         let row = 0;
         await part('a row is deleted by mistake, and the drill keeps the minute before it', async () => {
-          await until('a copy that its log goes on from', () => db.managedServiceBackup.findFirst({ where: { serviceId: id, state: 'DONE', databaseLogId: { not: null } } }));
+          // The first copy begins as soon as the app runs, so it may be from before the note: a second one has it.
+          const copy = (dataAt: Prisma.DateTimeFilter) => until('a copy that its log goes on from', () =>
+            db.managedServiceBackup.findFirst({ where: { serviceId: id, state: 'DONE', databaseLogId: { not: null }, dataAt } }));
+          await copy({});
+          const noted = new Date();
+          await db.managedService.update({ where: { id }, data: { backupDueAt: noted } });
+          await copy({ gte: noted });
           const client = await writer(50);
           await sleep(75_000);
           row = client.acks[10].id;
