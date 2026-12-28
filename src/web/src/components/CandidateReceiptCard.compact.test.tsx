@@ -54,6 +54,8 @@ function verifying(over: Partial<ProjectLandingCandidateDto> = {}): ProjectLandi
   );
 }
 
+let redraw: (candidate: ProjectLandingCandidateDto) => Promise<void>;
+
 async function mount(candidate: ProjectLandingCandidateDto, needsYou: ProjectOpenItemRow[] = []): Promise<void> {
   const openItems = { needsYou, withCoordinator: [] };
   const project = { title: 'Wikova', coordinatorSessionId: '35WikovaCoordinator01' };
@@ -68,15 +70,18 @@ async function mount(candidate: ProjectLandingCandidateDto, needsYou: ProjectOpe
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => {
-    root!.render(
-      <QueryClientProvider client={qc}>
-        <MemoryRouter>
-          <CandidateReceiptCard candidate={candidate} projectId="P" variant="inline" compact now={WIKOVA_NOW} />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-  });
+  redraw = async (candidate) => {
+    await act(async () => {
+      root!.render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter>
+            <CandidateReceiptCard candidate={candidate} projectId="P" variant="inline" compact now={WIKOVA_NOW} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+    });
+  };
+  await redraw(candidate);
 }
 
 function popup(): HTMLElement | null {
@@ -245,6 +250,21 @@ describe('the compact card in the conversation', () => {
     await click(opened.querySelector('button'));
     expect(vi.mocked(copyText)).toHaveBeenCalledWith(command);
     expect(opened.querySelector('button')?.textContent).toBe('Copied');
+  });
+
+  it('details: a check open when it passes stays open under the folded group, and closing the group closes it', async () => {
+    const candidate = verifying();
+    await mount(candidate);
+    await click(hostButton(`${COPY.DETAILS} ›`));
+    await click(toggleIn(popup()!, WIKOVA_SHELL_STEPS[4]!.name));
+    const steps = candidate.plan!.steps.map((s) => (s.id === 's5' ? WIKOVA_SHELL_STEPS[4]! : s));
+    await redraw({ ...candidate, plan: { ...candidate.plan!, steps } });
+    const dialog = popup()!;
+    expect(rows(dialog)).toEqual(['s6 RUNNING', 'a7 PENDING', 's5 PASSED']);
+    expect(dialog.querySelector('[data-step-opened="s5"]')).not.toBeNull();
+    await click(toggleIn(dialog, '5 passed'));
+    await click(toggleIn(dialog, '5 passed'));
+    expect(rows(dialog)).toEqual(['s6 RUNNING', 'a7 PENDING']);
   });
 
   it('details: the findings stay folded behind their count, and open whole with their lead in bold', async () => {

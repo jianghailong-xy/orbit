@@ -1004,7 +1004,7 @@ export function CandidateReceiptCard({
             </span>
           </div>
           {attention && sub ? (
-            <div className={`candidate-step-body candidate-step-sub${sub.error ? ' is-error' : ''}`}>{sub.text}</div>
+            <div className={`candidate-step-body candidate-step-sub${sub.error ? ' is-error' : ''}${sub.error && command ? ' is-mono' : ''}`}>{sub.text}</div>
           ) : null}
           {note ? <div className="candidate-step-body">{note}</div> : null}
           {open ? (
@@ -1158,12 +1158,18 @@ export function CandidateReceiptCard({
           // A group folds only to make room for another: the checks of a landing where all passed are listed.
           if (!group.fold || group.steps.length < 2 || shownGroups.length < 2) return group.steps.map(stepRow);
           const open = toggled.has(group.key);
+          // A check being read when it passes stays in view under its folded group; closing the group closes its checks.
+          const shown = open ? group.steps : group.steps.filter((s) => toggled.has(s.id));
+          const toggleGroup = () => {
+            if (open) setToggled((prev) => new Set([...prev].filter((key) => !group.steps.some((s) => s.id === key))));
+            toggle(group.key);
+          };
           return (
             <Fragment key={group.key}>
               <div className="candidate-step-row is-line is-group" data-check-group={group.key}>
                 <div className="candidate-step-line">
                   <StepStatusGlyph status={group.key === 'passed' ? 'PASSED' : 'PENDING'} />
-                  <button type="button" className="candidate-step-toggle" aria-expanded={open} onClick={() => toggle(group.key)}>
+                  <button type="button" className="candidate-step-toggle" aria-expanded={open} onClick={toggleGroup}>
                     {groupWords(group)}
                   </button>
                   <span className="candidate-group-names">
@@ -1174,7 +1180,7 @@ export function CandidateReceiptCard({
                   </span>
                 </div>
               </div>
-              {open ? <div className="candidate-group-steps">{group.steps.map(stepRow)}</div> : null}
+              {shown.length > 0 ? <div className="candidate-group-steps">{shown.map(stepRow)}</div> : null}
             </Fragment>
           );
         })}
