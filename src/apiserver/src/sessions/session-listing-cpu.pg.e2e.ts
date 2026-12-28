@@ -194,7 +194,7 @@ async function seed(db: PrismaClient, size: number) {
         actorType: 'AGENT' as const, actorId: outsideRun, sourceSessionId: outsideRun,
         criterionRevision: digest(`${tag} criterion`), criterion: { text: 'The work holds.' },
         evidence: { claim: 'Outside evidence '.padEnd(4_000, 'x'), gaps: [], checks: [] },
-        translation: { lang: 'zh-Hans', claim: '范围外证据'.padEnd(4_000, 'x') },
+        translation: { lang: 'zh-Hans', claim: 'Outside evidence translation '.padEnd(4_000, 'x') },
         evidenceDigest: digest(`${tag} evidence ${i}`), revision: 1,
       })),
     });
