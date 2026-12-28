@@ -136,10 +136,10 @@ export class DingTalkChatRouteService {
       .map(({ id, title, workspaceId, permissionMode }) => ({ id, title, workspaceId: workspaceId!, permissionMode }));
   }
 
-  /** `PATCH /integrations/dingtalk/chats/:id`. A group DingTalk said the bot is gone from is not switched on, only connected again. */
+  /** `PATCH /integrations/dingtalk/chats/:id`. A group the bot is not in is not switched on: it is connected again, or the bot is added to it. */
   async change(ownerId: string, id: string, dto: DingTalkChatChange): Promise<DingTalkChatRoute> {
     const row = await this.connected(ownerId, id);
-    if (dto.enabled === true && row.disabledReason === 'BOT_REMOVED') {
+    if (dto.enabled === true && (row.disabledReason === 'BOT_REMOVED' || row.disabledReason === 'BOT_PENDING')) {
       throw new ConflictException({ code: DINGTALK_CHAT_BOT_REMOVED, message: DINGTALK_CHAT_BOT_REMOVED_MESSAGE });
     }
     const switching = dto.enabled === undefined || dto.enabled === row.enabled ? {}

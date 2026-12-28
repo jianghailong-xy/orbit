@@ -14188,6 +14188,9 @@ a.md-reference:hover .md-reference-name {
 .chat-quota[data-needs-you='true'] .chat-quota-retry:not([data-primary='true']) {
   background: var(--bg-base);
 }
+a.chat-quota-retry {
+  text-decoration: none;
+}
 .chat-quota-retry:hover {
   border-color: var(--brand-border);
   color: var(--brand);
@@ -35669,6 +35672,11 @@ td > .routing-report-tier + .model-routing-flag {
   margin-top: 4px;
   font-size: 12px;
   color: var(--text-3);
+}
+.re-health-text a {
+  color: var(--brand);
+  text-decoration: none;
+  white-space: nowrap;
 }
 .re-health-text.needs-action {
   color: var(--orange, #d46b08);

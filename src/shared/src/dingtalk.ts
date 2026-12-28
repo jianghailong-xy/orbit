@@ -10,8 +10,11 @@ export const DINGTALK_CONSOLE_URL = 'https://open-dev.dingtalk.com/';
 export const DINGTALK_CLIENT_ID_MAX_LENGTH = 128;
 export const DINGTALK_CLIENT_SECRET_MAX_LENGTH = 256;
 
-/** The permissions the app needs, as the developer console names them: to send messages, and to send approval cards. */
-export const DINGTALK_APP_PERMISSIONS = ['qyapi_robot_sendmsg', 'AICard.Instance.Write'] as const;
+/** The longest group template ID the settings take. */
+export const DINGTALK_GROUP_TEMPLATE_ID_MAX_LENGTH = 200;
+
+/** The permissions the app needs, as the developer console names them: to send messages, to send approval cards, and for `/group` to make a group. */
+export const DINGTALK_APP_PERMISSIONS = ['qyapi_robot_sendmsg', 'AICard.Instance.Write', 'qyapi_chat_manage'] as const;
 
 /**
  * Orbit's one Stream connection of an app (§3.2): CONNECTING, CONNECTED, RETRYING after a failure or while DingTalk
@@ -36,6 +39,8 @@ export interface DingTalkAppSettings {
   ownerName: string | null;
   /** Where the owner's new direct messages start a session; null is the account's only workspace, when it has one. */
   defaultWorkspaceId: string | null;
+  /** The DingTalk template `/group` makes a group from; null makes it without one. */
+  groupTemplateId: string | null;
   /** "Send alerts to DingTalk": off until the account turns it on. */
   alertsInDingTalk: boolean;
   /** "Answer approvals in DingTalk": whether an approval's card has Allow once and Deny. Off, or without alerts, it has not. */
@@ -99,6 +104,8 @@ export interface DingTalkAppChange {
   enabled?: boolean;
   /** One of the account's own workspaces; null clears it. */
   defaultWorkspaceId?: string | null;
+  /** Null, or a blank one, clears it. */
+  groupTemplateId?: string | null;
   alertsInDingTalk?: boolean;
   approvalsInDingTalk?: boolean;
 }
@@ -175,8 +182,11 @@ export const DINGTALK_CHAT_DEFAULT_SESSIONS_PER_DAY = 20;
 /** The most people a group may name as allowed senders. */
 export const DINGTALK_CHAT_ALLOWED_MAX = 200;
 
-/** Why a connected group is off: DingTalk said the bot or the group is gone, or the owner switched it off. */
-export const DINGTALK_CHAT_DISABLED_REASONS = ['BOT_REMOVED', 'OWNER'] as const;
+/**
+ * Why a connected group is off: DingTalk said the bot or the group is gone, the bot is still to be added to a group that
+ * `/group` made, or the owner switched it off.
+ */
+export const DINGTALK_CHAT_DISABLED_REASONS = ['BOT_REMOVED', 'BOT_PENDING', 'OWNER'] as const;
 export type DingTalkChatDisabledReason = (typeof DINGTALK_CHAT_DISABLED_REASONS)[number];
 
 /** Someone in a group, by their userId in the app's organization. */

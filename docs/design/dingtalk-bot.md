@@ -188,8 +188,24 @@ sends `@bot connect`, and on the page chooses "Follow one session" and one of th
 - Trash or a deleted session: the group is told that nothing was sent. It never turns into a group that starts sessions.
 - The mention is still needed: DingTalk delivers no other message of a group to a bot.
 
-Not built: the bot making the group itself (`/group <name>`). DingTalk's `POST /v1.0/im/sceneGroup/create` takes an internal app, but needs
-`qyapi_chat_manage` and a group template made in the developer console, and has to be tried on a real organization first.
+### 5.3 The bot makes the group
+
+`/group [name]` in the owner's direct chat makes a group for one session and has it follow that session (§5.2), added 2026-12-28 at the
+owner's request. The session is the quoted one, or the chat's current one when there is no doubt which that is (§5, rule 4); else the bot
+asks for a quote. The name is the session's title unless given, cut to what DingTalk takes. The owner is its owner and only member.
+
+- **With a template** (Settings → Integrations → DingTalk, `dingtalk_app.group_template_id`): `POST /v1.0/im/sceneGroup/create`, names up to 30
+  characters. The bots of the template join with the group.
+- **Without one**, the default: the old API's `POST https://oapi.dingtalk.com/chat/create`, names up to 20 characters. DingTalk documents no way for it to
+  add a bot, so the owner adds it by hand.
+- Both need `qyapi_chat_manage`. A refusal is answered with DingTalk's own words.
+- **Once.** The old API makes a second group when asked again, so the message is given the answer "may or may not have been made" before the
+  call and the real one after it. Handled again after a crash, it asks for nothing.
+- **Whether the bot is in it** is tried, not assumed: it posts what the group follows. Refused, the group is off as `BOT_PENDING`, the session
+  stays in the direct chat, and the first message in the group from someone allowed switches it on.
+- A session with a group that is on or waiting gets no second one.
+
+Not tried on a real organization yet: whether the old API takes a group of one member, and whether this app's bot can be in a template.
 
 ## 6. Sending
 

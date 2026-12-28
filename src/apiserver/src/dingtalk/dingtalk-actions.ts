@@ -113,6 +113,11 @@ export const DINGTALK_ACTIONS: readonly DingTalkInboundAction[] = [
       + ' account confirms it.',
   },
   {
+    key: 'make-group', handler: 'dingtalk-group.service.ts#make', calls: [],
+    scope: 'The quoted message’s session, or the chat’s current one, as for `continue`: read only as a session of the app’s ownerId. The'
+      + ' group is a dingtalk_chat_route row of this app.',
+  },
+  {
     key: 'continue', handler: 'dingtalk-direct.service.ts#continue', calls: ['SessionsService.createTurn', 'SessionsService.resume'],
     scope: 'The quoted message’s id: a dingtalk_message row of this app and chat. Unquoted, the chat’s dingtalk_thread rows of'
       + ' this app; in a group that follows a session, that session, which its owner chose from their own. The turn is written as the app’s ownerId, so a session of another account is not found.',
