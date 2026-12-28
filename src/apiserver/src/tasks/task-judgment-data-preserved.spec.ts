@@ -4199,7 +4199,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2457_dingtalk_setup_session',
       // 2458 adds a nullable column to dingtalk_app and widens two CHECKs of the dingtalk_ tables. No row is written, and no task,
       // preserved relation, trigger, function or DONE fence is named.
-      '2458_dingtalk_make_group'],
+      '2458_dingtalk_make_group',
+      // 2459 resolves the open SOURCE_UNRESOLVED rows of "project_blocker", as 0266 did for its kind. No task row is written,
+      // and no preserved relation, trigger, function or DONE fence is named.
+      '2459_resolve_source_unresolved_blockers'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

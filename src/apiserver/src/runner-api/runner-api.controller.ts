@@ -385,7 +385,6 @@ import {
   reclaimStalledTask,
 } from '../tasks/reclaim-stalled-task';
 import {
-  raiseSourceUnresolvedBlocker,
   readDispatchRefusal,
   recordDispatchRefusal,
 } from '../tasks/task-dispatch-refusal';
@@ -5563,11 +5562,9 @@ export class RunnerApiController {
    * The refusal is recorded INSIDE this transaction, on the door's own client, for the reason the
    * checkout's refusal is recorded in the finalize's: a refusal committed without its record is the
    * silent state this whole path exists to close, and the compare-and-set cannot be won twice, so
-   * nothing would ever come back to write the missing half. Three halves, in fact, and all three are
-   * written here: the run itself is closed in the same transaction the refusal is frozen in
-   * (`freezeSessionSourcePin`, so a refused session never stays RUNNING with its claim held), the
-   * task records the refusal (`recordDispatchRefusal`), and the project gets the exception item that
-   * says its code line is unresolved (`raiseSourceUnresolvedBlocker`, SR50).
+   * nothing would ever come back to write the missing half. The run itself is closed in the same
+   * transaction the refusal is frozen in (`freezeSessionSourcePin`, so a refused session never stays
+   * RUNNING with its claim held), and the task records the refusal (`recordDispatchRefusal`).
    */
   @UseGuards(RunnerAuthGuard)
   @Post('sessions/:id/source/pin')
@@ -5590,11 +5587,6 @@ export class RunnerApiController {
         );
         if (frozen.refused) {
           const at = new Date();
-          // The project's exception item FIRST, the task's record second, and the order is the lock
-          // order rather than a preference: this one writes a `project_blocker`, whose foreign key
-          // takes the project (rank 40) FOR KEY SHARE, and `recordDispatchRefusal` writes the task
-          // (rank 50). Taking 50 and then 40 is the cycle two transactions can deadlock on.
-          await raiseSourceUnresolvedBlocker(tx, frozen.refused, at);
           await recordDispatchRefusal(
             tx,
             frozen.refused.taskId,
@@ -5603,7 +5595,7 @@ export class RunnerApiController {
             at,
           );
           // The refusal ended the run, and that finish may be the one a DONE task's identity was
-          // waiting for (§10.5 O-L4 3). Here rather than in the freeze, after the project is taken.
+          // waiting for (§10.5 O-L4 3). Here rather than in the freeze, after the task's record.
           const finished = await tx.session.findUnique({
             where: { id: sessionId },
             select: { id: true, ownerId: true, taskId: true, startsTaskWork: true },
@@ -12097,23 +12089,11 @@ export class RunnerApiController {
         // Genuine failure (not a user cancel): leave a note on the task explaining it. A run the
         // runner refused at its checkout never started, so its note is the refusal itself, recorded
         // on the task beside it — the generic note says to run the task again, which is the one
-        // thing that cannot help (tasks/task-dispatch-refusal.ts). The project's own exception item
-        // for the refusal is opened here too (SR50: a checkout refusal names an unresolved code line
-        // exactly as a resolution refusal does — except CHECKOUT_FAILED, a machine's own problem
-        // with no line to fix, which `raiseSourceUnresolvedBlocker` records on the task alone).
+        // thing that cannot help (tasks/task-dispatch-refusal.ts).
         if (effectiveStatus === RunStatus.FAILED) {
           const refused = readDispatchRefusal(dto.error, current);
           if (refused) {
             const at = new Date();
-            // The project's item FIRST, the task's record second, and the order is the lock order
-            // rather than a preference: this one writes a `project_blocker`, whose foreign key takes
-            // the project (rank 40) FOR KEY SHARE, and `recordDispatchRefusal` writes the task
-            // (rank 50). Cf. `pinSessionSource`, whose refusal records the same two halves.
-            await raiseSourceUnresolvedBlocker(
-              tx,
-              { taskId: current.taskId, code: refused.code, run: current },
-              at,
-            );
             await recordDispatchRefusal(tx, current.taskId, current, refused, at);
             dispatchRefused = true;
           } else {
