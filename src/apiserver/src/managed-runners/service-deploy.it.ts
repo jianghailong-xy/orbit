@@ -1,5 +1,5 @@
 /**
- * Safe deploys of hosted services on a real cluster (docs/cloud-services-design.md §9.7).
+ * Safe deploys of hosted services on a real cluster (docs/cloud-services-design.md §9.7), and their copies outside it (§9.8).
  *
  * Not a unit or pg spec — no roster runs it: it needs the lab (docs/managed-runner-lab.md) with hosted services on it, and
  * a disposable, migrated PostgreSQL. scripts/managed-runner/lab/services.sh sets the first up and runs this file:
@@ -10,6 +10,9 @@
  * The apiserver here is a process of its own: the real admission controller behind the lab's webhooks, and the real sweep
  * every five seconds, over the service manager's own credential. The drill kills it with SIGKILL and starts another.
  * What is on a volume is read from the node, outside the app and its Pod.
+ *
+ * The part `backup` is not one of the default ones: it needs the five ORBIT_SERVICE_BACKUP_S3_* settings of a bucket that a
+ * Pod can reach, which is one on a public address.
  */
 
 import assert from 'node:assert/strict';
@@ -31,8 +34,9 @@ import { ManagedRunnerAdmissionController } from './managed-runner-admission.con
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import type { ManagedRunnerRuntime } from './managed-runner-runtime';
 import { RegistryImageResolver } from './sandbox-registry';
+import { serviceBackupConfig } from './service-backup-bucket';
 import { ServiceLifecycle, type ServiceNotice } from './service-lifecycle';
-import { ServiceSweep } from './service-sweep';
+import { createServiceBackups, ServiceSweep } from './service-sweep';
 
 const run = promisify(execFile);
 const LAB = process.env.ORBIT_SERVICES_LAB;
@@ -43,6 +47,7 @@ const OWNER = 'drill@example.invalid';
 const UPLOADS = { name: 'uploads', path: '/app/uploads' };
 const DB = { name: 'db', path: '/app/db' };
 process.env.PROVIDER_SECRET_KEY ??= '11'.repeat(32);
+const BACKUPS = serviceBackupConfig((name) => process.env[name], console.log);
 
 function labProfile(): ManagedRunnerProfile {
   const profile = testManagedRunnerProfile({ sandbox: true, services: true });
@@ -63,7 +68,7 @@ function labProfile(): ManagedRunnerProfile {
 function lifecycleOf(db: PrismaClient, profile: ManagedRunnerProfile, notify?: (notice: ServiceNotice) => void): ServiceLifecycle {
   const kube = serviceKubeClientFromProfile(profile);
   return new ServiceLifecycle(db, kube, kube, profile.sandbox!, profile.environmentId, new RegistryImageResolver(), {
-    enabled: true, allowlist: new Set([OWNER]), notify: async (_accountId, notice) => notify?.(notice),
+    enabled: true, backups: BACKUPS !== null, allowlist: new Set([OWNER]), notify: async (_accountId, notice) => notify?.(notice),
   });
 }
 
@@ -85,9 +90,12 @@ async function apiserver(): Promise<void> {
         .catch((error) => { console.log(`WEBHOOK ${error}`); response.writeHead(500).end(); });
     });
   }).listen(Number(process.env.ORBIT_SERVICES_LAB_PORT), '127.0.0.1');
-  const sweep = new ServiceSweep(lifecycleOf(db, profile, (notice) => console.log(`NOTICE ${JSON.stringify(notice)}`)));
+  const lifecycle = lifecycleOf(db, profile, (notice) => console.log(`NOTICE ${JSON.stringify(notice)}`));
+  const sweep = new ServiceSweep(lifecycle);
+  const backups = createServiceBackups(lifecycle, BACKUPS);
   for (;;) {
     await sweep.sweep();
+    await backups?.sweep();
     await sleep(5_000);
   }
 }
@@ -329,6 +337,90 @@ else {
         assert.deepEqual(await folderSums(id), before);
         await oneClaim(id);
         say('after the chain', { failure, goodDeployDownMs: downMs });
+      });
+    }
+
+    if (PARTS.has('backup')) {
+      const backups = createServiceBackups(lifecycle, BACKUPS)!;
+      const copies = () => db.managedServiceBackup.findMany({ where: { serviceId: id, state: 'DONE' }, orderBy: { dataAt: 'asc' } });
+      const until = async <T>(what: string, look: () => Promise<T | null | undefined | false>): Promise<T> => {
+        for (const from = Date.now(); ; await sleep(2_000)) {
+          const found = await look();
+          if (found) return found;
+          assert.ok(Date.now() - from < 10 * 60_000, `never: ${what}`);
+        }
+      };
+      const copyAfter = (at: number) => until('a copy', async () => (await copies()).find(({ dataAt }) => dataAt.getTime() >= at));
+      const told = (copy: Awaited<ReturnType<typeof copyAfter>>) => ({
+        kind: copy.kind, tookMs: copy.endedAt!.getTime() - copy.startedAt.getTime(), addedBytes: Number(copy.addedBytes), folders: copy.folders,
+      });
+      const images = () => guest('cephadm shell -- rbd ls orbit-mr-rbd 2>/dev/null; cephadm shell -- rbd trash ls orbit-mr-rbd 2>/dev/null');
+      const sums: Record<string, unknown>[] = [];
+      let first: Awaited<ReturnType<typeof copyAfter>>;
+
+      await part('an app with two folders is copied at once, and the first weekly test restores the copy', async () => {
+        const from = Date.now();
+        id = (await lifecycle.create(caller, { ...release('b1'), port: 8080, name: 'backup-drill', folders: [DB, UPLOADS] })).id;
+        await settle(id, from);
+        sums.push(await folderSums(id));
+        first = await copyAfter(from);
+        const test = await until('the restore test', () => db.managedServiceRestore.findFirst({ where: { serviceId: id, kind: 'TEST', state: { not: 'RUNNING' } } }));
+        assert.equal(test.state, 'DONE', test.failure ?? '');
+        assert.equal(test.backupId, first.id);
+        await oneClaim(id);
+        say('first copy', told(first));
+        say('automatic restore test', { state: test.state, tookMs: test.endedAt!.getTime() - test.startedAt.getTime(), folders: test.folders });
+      });
+
+      await part('the next copy sends what changed, and has a folder that is no longer mounted', async () => {
+        let from = Date.now();
+        await lifecycle.deploy(caller, id, { ...release('b2', 'head -c 5000000 /dev/urandom > /app/uploads/by-b2; rm /app/uploads/f1'), folders: [UPLOADS] });
+        await settle(id, from);
+        // The version that runs from here on changes nothing when it starts, so the checksums are of the copies' own files.
+        from = Date.now();
+        await lifecycle.deploy(caller, id, release('b3'));
+        await settle(id, from);
+        sums.push(await folderSums(id));
+        assert.notDeepEqual(sums[1], sums[0]);
+        const copy = await copyAfter(from);
+        assert.deepEqual((copy.folders as { name: string }[]).map(({ name }) => name).sort(), ['db', 'uploads']);
+        await oneClaim(id);
+        say('next copy', told(copy));
+      });
+
+      await part('the volume is lost, and every folder comes back from outside the cluster', async () => {
+        const row = await read(id);
+        await guest(`k3s kubectl -n orbit-cloud-services delete pvc ${row.pvcName} --wait=false; k3s kubectl -n orbit-cloud-services delete pod ${row.podName} --wait=false`);
+        await until('the end of the volume', async () => !(await claims()).length && !(await images()));
+        await until('the app without its volume', async () => (await read(id)).healthDetail === 'The hosted service volume is missing.');
+        const newest = (await copies()).at(-1)!;
+        const ageMs = Date.now() - newest.dataAt.getTime();
+        assert.ok(ageMs <= 3_600_000, `${ageMs}`);
+        const from = Date.now();
+        await backups.restore(caller, id, newest.id, false);
+        const { downMs } = await settle(id, from);
+        const after = await folderSums(id);
+        assert.deepEqual(after, sums[1]);
+        assert.equal(await versionRunning(id), 'b3');
+        await oneClaim(id);
+        say('restore after the loss', { volumesLeft: 0, ageOfCopyMs: ageMs, before: sums[1], after, restoreMs: downMs });
+      });
+
+      await part('the oldest copy is restored in place, and that is undone', async () => {
+        let from = Date.now();
+        await backups.restore(caller, id, first.id, false);
+        const back = await settle(id, from);
+        const oldest = await folderSums(id);
+        assert.deepEqual(oldest, sums[0]);
+        const { undoBackupId } = await db.managedServiceRestore.findFirstOrThrow({ where: { serviceId: id, kind: 'RESTORE' }, orderBy: { startedAt: 'desc' } });
+        await oneClaim(id);
+        from = Date.now();
+        await backups.restore(caller, id, undoBackupId!, false);
+        const undone = await settle(id, from);
+        const after = await folderSums(id);
+        assert.deepEqual(after, sums[1]);
+        await oneClaim(id);
+        say('restore the oldest, and undo', { oldest, after, downMs: back.downMs, undoDownMs: undone.downMs });
       });
     }
 

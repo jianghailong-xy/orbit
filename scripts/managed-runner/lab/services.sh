@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Hosted services on the lab, as deploy/managed-runner/services sets them up in production, and the safe-deploys drill
-# (docs/cloud-services-design.md §9.7) on them. Run create.sh first.
+# Hosted services on the lab, as deploy/managed-runner/services sets them up in production, and the drills of safe deploys
+# and of off-cluster backups (docs/cloud-services-design.md §9.7, §9.8) on them. Run create.sh first.
 #   services.sh up                gVisor in the guest, the supervisor image of this checkout, the namespace with its quota,
 #                                 RBAC, egress policy and webhooks, and a kubeconfig of the service manager
 #   services.sh drill [PARTS]     src/apiserver/src/managed-runners/service-deploy.it.ts, compiled, against the lab.
-#                                 COORDINATOR_PG_URL names a migrated, disposable PostgreSQL. PARTS: deploy,return,chain,delete
+#                                 COORDINATOR_PG_URL names a migrated, disposable PostgreSQL. PARTS: deploy,return,chain,delete;
+#                                 or backup,delete, with the ORBIT_SERVICE_BACKUP_S3_* settings of a bucket on a public address
 # The webhooks call the drill itself, on 127.0.0.1:LAB_SERVICES_WEBHOOK_PORT of the host: while no drill runs, they
 # refuse every Pod in the namespace, as in production with no apiserver.
 set -euo pipefail
