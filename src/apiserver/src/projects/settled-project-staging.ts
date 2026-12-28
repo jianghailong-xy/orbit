@@ -5,11 +5,11 @@ import { orderedIds } from '../common/lock-order';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
 import { IN_FLIGHT_JOB_STATES_SQL } from './in-flight-job-states';
-import { branchName, taskLandingSql } from './project-criterion-landing';
+import { branchName } from './project-criterion-landing';
 import { PROJECT_DONE_CAUSE, stagingEndedReason } from './project-integration-event';
 import { queueLandingRetry } from './project-integration-job';
 import { stopInFlightJob } from './project-integration-line';
-import { resolveCandidateItemsOnMain, settledStagingSql } from './settled-staging-scope';
+import { onMainSql, resolveCandidateItemsOnMain, settledStagingSql } from './settled-staging-scope';
 
 /**
  * Staging and a project's end. A `STAGE_TASK` puts a finished task's commit on the project branch, where a landing
@@ -70,7 +70,7 @@ export async function endStagingOfDoneProject(
     const mainBranch = branchName(binding.upstreamRef);
     const staging = await tx.$queryRaw<Array<{ id: string; sourceRef: string; onMain: boolean }>>(Prisma.sql`
       SELECT j."id", j."source_ref" AS "sourceRef",
-             COALESCE((${Prisma.raw(taskLandingSql('t'))}) = 'ON_UPSTREAM', false) AS "onMain"
+             ${onMainSql('t')} AS "onMain"
         FROM "project_integration_job" j
         LEFT JOIN "task" t ON t."id" = j."task_id"
        WHERE j."project_id" = ${projectId}::uuid
@@ -149,7 +149,7 @@ const stagingOwedSql = (): Prisma.Sql => Prisma.sql`
    AND (line."integration_ref" <> line."upstream_ref" OR EXISTS (
      SELECT 1 FROM "project_landing_policy" sealed
       WHERE sealed."project_id" = owed."project_id" AND sealed."confirmed_at" IS NOT NULL))
-   AND (${Prisma.raw(taskLandingSql('t'))}) <> 'ON_UPSTREAM'`;
+   AND NOT ${onMainSql('t')}`;
 
 /** Queue again the staging a project's DONE ended, now that it is OPEN. Answers how many tasks were queued. */
 export async function restageReopenedProject(

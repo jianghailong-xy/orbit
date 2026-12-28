@@ -13,7 +13,7 @@ import { ProjectStatus } from '@prisma/client';
 
 import {
   claimJobs, conflictedCandidate, connectStaging, endingOf, finishFix, heldSlots, MAIN_SYNC_CONFLICT, projectStatus,
-  receipt, reportJob, STAGED, stagedTask, stageJobs, stagingWorld, syncItems,
+  receiptOnMain, reportJob, STAGED, stagedTask, stageJobs, stagingWorld, syncItems,
   type StagedTask, type StagingStack, type StagingWorld,
 } from '../test-support/settled-staging-world';
 import { storeDerivedProjectStatus } from './project-done-derived';
@@ -118,10 +118,7 @@ test('a fix whose work is on main ends with the project, queued or refused, and 
   for (const when of ['queued', 'refused'] as const) {
     const { w, task, itemId } = await failedCandidate(stack, `fix-on-main-${when}`);
     if (when === 'queued') await finishFix(stack, w, task);
-    const sealed = { where: { projectId: w.projectId } };
-    await stack.db.projectLandingPolicy.updateMany({ ...sealed, data: { confirmedAt: null, confirmedByUserId: null } });
-    await receipt(stack, w, task.sessionId, 'main');
-    await stack.db.projectLandingPolicy.updateMany({ ...sealed, data: { confirmedAt: new Date(), confirmedByUserId: w.ownerId } });
+    await receiptOnMain(stack, w, task.sessionId);
     await makeDone(stack, w);
     if (when === 'refused') await finishFix(stack, w, task);
     const last = (await stageJobs(stack, task.taskId)).at(-1)!;

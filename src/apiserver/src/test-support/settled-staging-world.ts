@@ -91,7 +91,9 @@ let commits = 0;
 export const nextSha = (): string => (commits += 1).toString(16).padStart(40, '0');
 
 /** An OPEN project whose one criterion is met, confirmed and on main: the next projection records it DONE. */
-export async function stagingWorld(stack: StagingStack, label: string): Promise<StagingWorld> {
+export async function stagingWorld(
+  stack: StagingStack, label: string, line: 'PROJECT_BRANCH' | 'MAIN' = 'PROJECT_BRANCH',
+): Promise<StagingWorld> {
   const { db } = stack;
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -115,7 +117,7 @@ export async function stagingWorld(stack: StagingStack, label: string): Promise<
     runtimeSessionId: `runtime-${coordinatorSessionId}`,
   } });
   await seedProject(db, { id: projectId, ownerId, title: `${label} project`, coordinatorWorkspaceId: workspaceId, coordinatorSessionId });
-  await db.$transaction((tx) => configureProjectIntegration(tx, { ownerId, projectId, settings: { line: 'PROJECT_BRANCH' } }));
+  await db.$transaction((tx) => configureProjectIntegration(tx, { ownerId, projectId, settings: { line } }));
   const [criterion] = criteriaFromDefinitions((await stack.projects.update(ownerId, projectId, {
     acceptanceCriteriaItems: [{ text: 'The change is delivered', verificationMethod: 'HUMAN' }],
   } as never)).acceptanceCriteriaItems);
@@ -146,10 +148,21 @@ export async function projectStatus(stack: StagingStack, w: StagingWorld): Promi
 }
 
 /** The work of `sessionId`, recorded as merged into `targetBranch`. */
-export function receipt(stack: StagingStack, w: StagingWorld, sessionId: string, targetBranch: string) {
+export function receipt(
+  stack: StagingStack, w: StagingWorld, sessionId: string, targetBranch: string, sourceSha = nextSha(),
+) {
   return stack.receipts.record(w.ownerId, sessionId, {
-    result: 'MERGED', sourceSha: nextSha(), targetBranch, targetShaBefore: nextSha(), targetShaAfter: nextSha(),
+    result: 'MERGED', sourceSha, targetBranch, targetShaBefore: nextSha(), targetShaAfter: nextSha(),
   }, 'AGENT');
+}
+
+/** The same on main, where a sealed policy lets no agent record one: unsealed for the length of the receipt. */
+export async function receiptOnMain(stack: StagingStack, w: StagingWorld, sessionId: string, sourceSha?: string) {
+  const seal = (confirmedAt: Date | null, confirmedByUserId: string | null) =>
+    stack.db.projectLandingPolicy.updateMany({ where: { projectId: w.projectId }, data: { confirmedAt, confirmedByUserId } });
+  await seal(null, null);
+  await receipt(stack, w, sessionId, 'main', sourceSha);
+  await seal(new Date(), w.ownerId);
 }
 
 export interface StagedTask { taskId: string; sessionId: string; branch: string }
@@ -176,10 +189,10 @@ function writeTaskDone(tx: Prisma.TransactionClient, taskId: string, delivered: 
 }
 
 /** The task written DONE with its delivered commit, and its staging queued in the same transaction (J-T1a). */
-export async function finishTask(stack: StagingStack, w: StagingWorld, task: StagedTask) {
+export async function finishTask(stack: StagingStack, w: StagingWorld, task: StagedTask, deliveredSha = nextSha()) {
   return stack.db.$transaction(async (tx) => {
     await writeTaskDone(tx, task.taskId, {
-      deliveredSha: nextSha(), deliveredBaseSha: 'b'.repeat(40), deliveredBranch: task.branch,
+      deliveredSha, deliveredBaseSha: 'b'.repeat(40), deliveredBranch: task.branch,
       deliveredSessionId: task.sessionId, deliveredAt: new Date(),
     });
     return enqueueForDoneTask(tx, w.ownerId, task.taskId);
