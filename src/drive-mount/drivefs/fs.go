@@ -645,6 +645,13 @@ func (fs *FS) dropIfUnusedLocked(n *node) {
 	if n.ino == rootIno || n.lookups > 0 || n.handles > 0 || n.wf != nil {
 		return
 	}
+	if d := fs.dirs[n.parentID]; d != nil {
+		if e, ok := d.children[n.name]; ok && e.ID == n.id && (n.stale || e.Seq < n.seq) {
+			// The listing holds the entry as it was before what n learned since (a commit): without n, a lookup would
+			// answer that, a file just written as the empty one its create made.
+			delete(fs.dirs, n.parentID)
+		}
+	}
 	delete(fs.byIno, n.ino)
 	if fs.byID[n.id] == n {
 		delete(fs.byID, n.id)
