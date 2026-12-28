@@ -446,8 +446,9 @@ export class SandboxPreviews {
     } catch (error) {
       // A failed start keeps the route in FAILED state so the caller and owner both see why it is not live;
       // a superseded start belongs to the newer caller; infrastructure refusals on a brand-new route leave nothing behind.
+      // A route revoked meanwhile stays, as in unexpose.
       if (created && !isStartFailedException(error) && !isSupersededException(error)) {
-        await this.close({ ...row, routes: [route] }, route.port, { id: route.id, ...(claimId ? { startClaimId: claimId } : {}) });
+        await this.close({ ...row, routes: [route] }, route.port, { id: route.id, revokedAt: null, ...(claimId ? { startClaimId: claimId } : {}) });
       }
       throw error;
     }
@@ -801,7 +802,7 @@ export class SandboxPreviews {
   }
 
   /** Deletes the route `where` names and closes its port. What the cluster does not take now the sweep repeats. */
-  private async close(row: ManagedSandbox & { routes: ManagedSandboxRoute[] }, port: number, where: { id: string; revokedAt?: null; startClaimId?: string }): Promise<void> {
+  private async close(row: ManagedSandbox & { routes: ManagedSandboxRoute[] }, port: number, where: { id: string; revokedAt: null; startClaimId?: string }): Promise<void> {
     const { count } = await this.prisma.managedSandboxRoute.deleteMany({ where });
     if (where.startClaimId !== undefined && count === 0) return;
     if (row.state !== 'RUNNING' || !row.podName) return;

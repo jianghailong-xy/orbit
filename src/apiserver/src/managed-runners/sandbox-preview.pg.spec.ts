@@ -977,4 +977,51 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
       await openFor(w, legacyId, [4000]);
     }
   });
+
+  await t.test("(14) an administrator's revoke during a new route's first start holds, however that start ends", async () => {
+    const w = await world();
+    const accountId = await w.account();
+    const realExec = w.kube.exec;
+    const admission = w.cluster.policyAdmission;
+    const revoke = (id: string) => db.managedSandboxRoute.updateMany({ where: { sandboxId: id }, data: { revokedAt: w.clock.now, pendingPublicApproval: false } });
+    for (const [ends, command, arrange] of [
+      ['the exec to its supervisor breaks', 'node app.js', (id: string) => {
+        w.kube.exec = async (pod, options) => {
+          if (options.command[2] !== 'configure-service') return realExec(pod, options);
+          await revoke(id);
+          throw new Error('apiserver-to-kubelet stream reset');
+        };
+      }],
+      ['the app is up, and the key comes too late', 'node app.js', (id: string) => {
+        w.cluster.policyAdmission = async (...args) => {
+          await revoke(id);
+          return admission!(...args);
+        };
+      }],
+      ['a route without a command', undefined, (id: string) => {
+        w.cluster.policyAdmission = async (...args) => {
+          await revoke(id);
+          return admission!(...args);
+        };
+      }],
+    ] as const) {
+      const { id } = await w.running(accountId, null);
+      arrange(id);
+      await assert.rejects(w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command }), ends);
+      w.kube.exec = realExec;
+      w.cluster.policyAdmission = admission;
+      assert.deepEqual((await viewOf(w, id)).map((v) => v.state), ['REVOKED'], `${ends}: the revoked route stays`);
+      await refused(w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command }), 403, 'PREVIEW_REVOKED');
+      await w.sweepNow();
+      await openFor(w, id, []);
+      assert.equal(w.forwarderOf(sandboxRunPodName(id)).service ?? null, null, `${ends}: its app does not run`);
+      // Nor does a wake start it.
+      await stop(w, accountId, id);
+      w.later(MINUTE);
+      await wake(w, accountId, id);
+      await openFor(w, id, []);
+      assert.equal(w.forwarderOf(sandboxRunPodName(id)).service ?? null, null, `${ends}: nor after a wake`);
+      await stop(w, accountId, id);
+    }
+  });
 });
