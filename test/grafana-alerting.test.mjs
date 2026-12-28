@@ -117,6 +117,21 @@ test('the Capacity dashboard shows sandbox storage and volume claims against the
 // Each Ceph rule by its uid: how long it waits, what it queries and the threshold. A deployment with no ceph target has no
 // data for any of them, which must never alert; the target rule reads up{job="ceph"}, which exists only for a configured one.
 // The others read the last value of 5 minutes, so one missed scrape does not send a rule back to Normal mid-wait.
+test('the Capacity dashboard shows every resource of the hosted apps quota, used against its hard limit', () => {
+  const capacity = JSON.parse(read('deploy/monitoring/grafana/dashboards/capacity.json'));
+  const panels = capacity.panels.filter((p) => p.title.startsWith('Hosted apps quota'));
+  assert.equal(panels.length, 4);
+  for (const panel of panels) {
+    const [{ expr }] = panel.targets;
+    assert.ok(expr.includes('namespace="orbit-cloud-services",resourcequota="service-budget"'), panel.title);
+    assert.match(expr, /type=~"used\|hard"|type="used".* \/ .*type="hard"/, panel.title);
+  }
+  // The memory limit is what fills first.
+  for (const resource of ['requests[.]cpu', 'requests[.]memory', 'limits[.]memory', 'pods', 'requests[.]storage', 'persistentvolumeclaims']) {
+    assert.ok(panels[0].targets[0].expr.includes(resource), resource);
+  }
+});
+
 test('the Ceph rules wait as long as they say, and stay quiet on a deployment without Ceph', () => {
   const rules = read(`${dir}/rules.yml`);
   const block = (uid) => {

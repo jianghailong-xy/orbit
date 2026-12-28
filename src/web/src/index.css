@@ -36147,6 +36147,10 @@ td > .routing-report-tier + .model-routing-flag {
   gap: 8px;
   margin-left: auto;
 }
+/* A table wider than its card (a phone) scrolls sideways inside it, not the whole page. */
+.admin-previews-scroll {
+  overflow-x: auto;
+}
 .admin-previews-table {
   width: 100%;
   border-collapse: collapse;

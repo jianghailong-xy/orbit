@@ -8,7 +8,7 @@
       "app.kubernetes.io/name": "orbit-service"
     },
     "annotations": {
-      "orbit.dev/totals": "The only place the hosted services' totals exist. The cluster operator sets every value here directly; Orbit neither writes nor reads this object, and no profile field templates it. Owner O3 ruling (2026-12-24, 35KKCstJHYJAMtNNGrUcq): requests.cpu 2, requests.memory 12Gi, limits.memory 12Gi, pods 16, persistentvolumeclaims 32, requests.storage 128Gi, requests.ephemeral-storage 16Gi, limits.ephemeral-storage 16Gi; max 3 services per account; initial eligibility ADMIN_AND_ALLOWLIST."
+      "orbit.dev/totals": "The only place the hosted services' totals exist. The cluster operator sets every value here directly; Orbit neither writes nor reads this object, and no profile field templates it. Raised on 2026-12-29 with the owner's approval from the O3 values of 2026-12-24 (35KKCstJHYJAMtNNGrUcq): requests.cpu 6, requests.memory 24Gi, limits.memory 40Gi, pods 24, persistentvolumeclaims 48, requests.storage 512Gi, requests.ephemeral-storage 24Gi, limits.ephemeral-storage 24Gi; max 3 services per account; every account is eligible."
     }
   },
   "spec": {

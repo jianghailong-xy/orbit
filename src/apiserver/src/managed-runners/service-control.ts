@@ -8,7 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import type { ManagedSandboxRoute, ManagedService } from '@prisma/client';
+import type { ManagedSandboxRoute, ManagedService, ManagedServiceRelease } from '@prisma/client';
 import { toUuid } from '@orbit/shared';
 import {
   ArrayMaxSize,
@@ -32,6 +32,7 @@ import type { OwnerRequestsService, OwnerRequestView } from '../owner-requests/o
 import { ownerSecretValueError } from '../owner-requests/owner-secrets.service';
 import {
   checkedPublicPreviewMinutes,
+  NOT_PUBLIC,
   PREVIEW_PUBLIC_OFF,
   PUBLIC_PREVIEW_MAX_MINUTES,
   publicPreviewActive,
@@ -40,11 +41,13 @@ import {
 import {
   canonicalServiceCreateTarget,
   canonicalServiceDeployTarget,
+  canonicalServiceGrowDiskTarget,
   claimServiceApproval,
   refuseServiceWriteInMode,
   SERVICE_CREATE_APPROVAL_TOOL_NAME,
   SERVICE_DELETE_APPROVAL_TOOL_NAME,
   SERVICE_DEPLOY_APPROVAL_TOOL_NAME,
+  SERVICE_GROW_DISK_APPROVAL_TOOL_NAME,
   SERVICE_RESTART_APPROVAL_TOOL_NAME,
   SERVICE_ROLLBACK_APPROVAL_TOOL_NAME,
   SERVICE_SESSION_REFUSED,
@@ -58,11 +61,12 @@ import {
 import {
   type ComponentInput, componentsOf, pendingChanges, primaryOf, type PendingChange, providedByOrbit, SERVICE_COMPONENTS_MAX,
 } from './service-components';
-import { keptFolders, SERVICE_FOLDERS_MAX, type ServiceFolder } from './service-folders';
+import { type FolderNotKept, keptFolders, SERVICE_FOLDERS_MAX } from './service-folders';
 import {
   type ServiceLifecycle,
   type ServiceLogsOptions,
   type ServiceLogsResult,
+  storedDiskUsage,
 } from './service-lifecycle';
 import type { ServiceSecretMetadata, ServiceSecretStatus } from './service-secret-store';
 import { isTimeZone, sandboxUsage, type SandboxUsage } from './sandbox-usage';
@@ -93,6 +97,8 @@ export class ServiceCreateDto {
   @IsOptional() @IsString() @MaxLength(16) stopSignal?: string;
   @IsOptional() @IsObject() environment?: Record<string, string>;
   @IsOptional() @IsNumber() cpu?: number;
+  /** The one disk the app's components and folders share. Left out, 4 GiB for each quarter core. */
+  @IsOptional() @IsInt() @Min(1) diskGiB?: number;
   @IsOptional() @IsIn(['owner', 'public']) visibility?: 'owner' | 'public';
   @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(16) @IsString({ each: true }) requiredSecrets?: string[];
@@ -132,6 +138,12 @@ export class ServiceActionApprovalDto {
   @IsOptional() @IsString() approvalId?: string;
 }
 
+export class ServiceGrowDiskDto {
+  /** The size the disk is to have, not what is added to it. */
+  @IsInt() @Min(1) diskGiB!: number;
+  @IsOptional() @IsString() approvalId?: string;
+}
+
 export class ServiceSecretRequestDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(8) @IsString({ each: true }) names!: string[];
   @IsString() @MaxLength(2000) why!: string;
@@ -146,7 +158,11 @@ export class ServicePutSecretDto {
 export class ServiceVisibilityDto {
   @IsIn(['owner', 'public']) visibility!: 'owner' | 'public';
   @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
+  /** Public with no end, instead of `publicMinutes`. */
+  @IsOptional() @IsBoolean() untilTurnedOff?: boolean;
 }
+
+export const PUBLIC_ACCESS_BLOCKED = 'PUBLIC_ACCESS_BLOCKED';
 
 export interface ServiceCaller {
   accountId: string;
@@ -178,9 +194,22 @@ export interface ServiceComponentView {
   /** Names Orbit sets itself, such as DATABASE_URL. */
   setByOrbit: string[];
   folders: string[];
+  /** Paths its image declares (VOLUME) that are not kept, each with the reason. */
+  notKept: FolderNotKept[];
   /** Null while the app is not up, or the component is still starting. */
   health: 'HEALTHY' | 'UNHEALTHY' | null;
   healthDetail: string | null;
+}
+
+export interface ServiceDiskView {
+  totalBytes: number;
+  usedBytes: number;
+  freeBytes: number;
+  /** Nearly full: the owner was told, or is about to be. */
+  low: boolean;
+  /** The folder that uses the most of it. Null until it is known, and for an app without folders. */
+  largestFolder: string | null;
+  measuredAt: string;
 }
 
 export interface ServiceView {
@@ -196,6 +225,10 @@ export interface ServiceView {
   port: number;
   visibility: 'owner' | 'public';
   publicUntil: string | null;
+  /** Public until the owner turns it off: `publicUntil` is null. */
+  publicUntilTurnedOff: boolean;
+  /** An administrator revoked public access: the owner cannot make the app public until one allows it again. */
+  publicBlocked: boolean;
   pendingPublicApproval: boolean;
   sourceKind: ManagedService['sourceKind'];
   sourceSandboxId: string | null;
@@ -206,18 +239,27 @@ export interface ServiceView {
   cpuMillis: number;
   memoryMiB: number;
   diskGiB: number;
+  /** The one disk, as last read while the app ran. Null before that. */
+  disk: ServiceDiskView | null;
   requiredSecrets: string[];
   /** Write-only secret status: names and set/missing only, never values. */
   secrets: ServiceSecretStatus[];
   currentReleaseId: string | null;
-  /** What a deploy keeps. One not mounted was left out of a later deploy: its data stays on the disk. */
-  folders: (ServiceFolder & { mounted: boolean })[];
+  /**
+   * What a deploy keeps. One not mounted was left out of a later deploy: its data stays on the disk. `fromImage`: the
+   * image declares it, and nobody listed it. `usedBytes` is null until it is known.
+   */
+  folders: { name: string; path: string; component: string; mounted: boolean; fromImage: boolean; usedBytes: number | null }[];
   /** The copies outside the cluster, of the data in every folder above. */
   backup: ServiceBackupView;
+  /** The version that is live, or was before the app stopped. `changed`: the components it brought new code or a new command for. */
+  currentRelease: { sequence: number; liveAt: string | null; changed: string[] } | null;
+  /** The version being deployed: null at a start, a restart or a restore, which keep the version. */
+  nextRelease: { sequence: number } | null;
   /** The version a return goes to, or null when none is kept. A return changes the code, never the data. */
-  previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null } | null;
+  previousRelease: { sequence: number; imageRef: string | null; sourceSandboxId: string | null; command: string; liveAt: string | null; changed: string[] } | null;
   /** The last deploy, when it failed and Orbit returned the version before it with its data. */
-  lastDeployFailure: { sequence: number; failure: string | null; at: string | null } | null;
+  lastDeployFailure: { sequence: number; failure: string | null; at: string | null; changed: string[] } | null;
   crashCount: number;
   /** Whether the app answers its health check; null while it is not meant to be up. */
   health: ManagedService['health'];
@@ -334,6 +376,7 @@ export class ServiceControl {
         name: canonical.name,
         purpose: canonical.purpose ?? undefined,
         cpuMillis: Math.round(canonical.cpu * 1000),
+        diskGiB: canonical.diskGiB,
         components: canonical.components,
         visibility: canonical.visibility === 'public' ? 'PUBLIC' : 'OWNER',
         // Runner routes NEVER write PUBLIC directly: ownerDirectPublic is allowed only on the owner LOGIN door.
@@ -474,6 +517,21 @@ export class ServiceControl {
     return this.viewFor(row);
   }
 
+  /** Asks the owner in every mode: the disk never shrinks again, and takes its room from every app of the cluster. */
+  async growDisk(caller: ServiceCaller, id: string, dto: ServiceGrowDiskDto): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    const canonical = canonicalServiceGrowDiskTarget(id, { ...dto });
+    let sessionId: string | undefined;
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      refuseServiceWriteInMode(session, session.owner, 'get a larger disk');
+      await lifecycle.requireGrowth(await lifecycle.owned({ accountId: caller.accountId }, id), canonical.diskGiB);
+      await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_GROW_DISK_APPROVAL_TOOL_NAME, canonical);
+      sessionId = session.id;
+    }
+    return this.viewFor(await lifecycle.growDisk({ accountId: caller.accountId, sessionId }, id, canonical.diskGiB));
+  }
+
   async stop(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
     const lifecycle = this.requireLifecycle();
     let sessionId: string | undefined;
@@ -588,17 +646,27 @@ export class ServiceControl {
       if (!(await publicPreviewsEnabled(this.prisma))) {
         throw new ForbiddenException({ code: PREVIEW_PUBLIC_OFF, message: 'Public previews and services are off on this Orbit server.' });
       }
-      const minutes = checkedPublicPreviewMinutes(dto.publicMinutes);
-      const publicUntil = new Date(lifecycle.now().getTime() + minutes * 60_000);
-      const updated = await this.prisma.managedSandboxRoute.update({
-        where: { id: route.id },
-        data: { visibility: 'PUBLIC', publicUntil, pendingPublicApproval: false },
+      const forever = dto.untilTurnedOff === true;
+      if (forever && dto.publicMinutes !== undefined) throw new BadRequestException('Give either publicMinutes or untilTurnedOff.');
+      // An app nobody has to look at again must not be the only copy of its data (docs/cloud-services-design.md §9).
+      if (forever) this.requireBackups();
+      const publicUntil = forever ? null : new Date(lifecycle.now().getTime() + checkedPublicPreviewMinutes(dto.publicMinutes) * 60_000);
+      // The condition is in the write, so an administrator's revoke that lands meanwhile is not undone.
+      const { count } = await this.prisma.managedSandboxRoute.updateMany({
+        where: { id: route.id, publicBlockedAt: null },
+        data: { visibility: 'PUBLIC', publicUntil, publicUntilTurnedOff: forever, pendingPublicApproval: false },
       });
-      return this.buildView(row, updated);
+      if (count !== 1) {
+        throw new ForbiddenException({
+          code: PUBLIC_ACCESS_BLOCKED,
+          message: 'An administrator of this Orbit server revoked public access to this app. It stays private until an administrator allows it again.',
+        });
+      }
+      return this.viewFor(row);
     }
     const updated = await this.prisma.managedSandboxRoute.update({
       where: { id: route.id },
-      data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
+      data: NOT_PUBLIC,
     });
     return this.buildView(row, updated);
   }
@@ -612,12 +680,23 @@ export class ServiceControl {
     const lifecycle = this.requireLifecycle();
     const stored = await lifecycle.secrets.listSecrets({ serviceId: row.id, ownerId: row.accountId });
     const releases = await this.prisma.managedServiceRelease.findMany({ where: { serviceId: row.id }, orderBy: { sequence: 'desc' } });
-    const folders = keptFolders(row, releases);
+    const usage = storedDiskUsage(row);
+    const folders = keptFolders(row, releases).map(({ name, path, component, mounted, fromImage }) => ({
+      name, path, component, mounted, fromImage: fromImage ?? false, usedBytes: usage?.folders?.[name] ?? null,
+    }));
     const previous = releases.find(({ id }) => id === row.previousReleaseId);
+    const current = releases.find(({ id }) => id === row.currentReleaseId);
     const last = releases[0];
     const target = releases.find(({ id }) => id === row.targetReleaseId) ?? last;
     const components = componentsOf(target, row);
     const primary = primaryOf(components);
+    const changed = (release: ManagedServiceRelease): string[] => {
+      const before = releases.find(({ sequence, liveAt }) => liveAt && sequence < release.sequence);
+      const old = before ? componentsOf(before, row) : [];
+      return componentsOf(release, row)
+        .filter(({ name, rootDir, command }) => !old.some((one) => one.name === name && one.rootDir === rootDir && one.command === command))
+        .map(({ name }) => name);
+    };
     // A secret of a component the app does not have yet waits here for the deploy that adds it.
     const secretsOf = (component: string, requiredSecrets: string[]): ServiceComponentView['secrets'] => {
       const set = stored.filter((secret) => secret.component === component).map(({ name }) => name);
@@ -642,6 +721,7 @@ export class ServiceControl {
         healthPath: component.healthPath, stopSignal: component.stopSignal, dependsOn: component.dependsOn, environment: component.environment,
         secrets: secretsOf(component.name, component.requiredSecrets), setByOrbit: providedByOrbit(component, components),
         folders: folders.filter((folder) => folder.mounted && folder.component === component.name).map(({ name }) => name),
+        notKept: component.notKept ?? [],
         // One that is alone is as healthy as the app: a supervisor from before components says no more.
         health: health[component.name]?.health ?? (components.length === 1 && row.state === 'RUNNING' ? row.health : null),
         healthDetail: health[component.name]?.detail ?? (components.length === 1 && row.state === 'RUNNING' ? row.healthDetail : null),
@@ -651,6 +731,8 @@ export class ServiceControl {
       port: row.port,
       visibility: isPublic ? 'public' : 'owner',
       publicUntil: isPublic && route?.publicUntil ? route.publicUntil.toISOString() : null,
+      publicUntilTurnedOff: isPublic && route!.publicUntilTurnedOff,
+      publicBlocked: Boolean(route?.publicBlockedAt),
       pendingPublicApproval: route?.pendingPublicApproval ?? false,
       sourceKind: row.sourceKind,
       sourceSandboxId: row.sourceSandboxId,
@@ -661,17 +743,23 @@ export class ServiceControl {
       cpuMillis: row.cpu,
       memoryMiB: row.memoryMiB,
       diskGiB: row.diskGiB,
+      disk: usage && {
+        totalBytes: usage.totalBytes, usedBytes: usage.usedBytes, freeBytes: usage.totalBytes - usage.usedBytes, low: row.diskLowSince !== null,
+        largestFolder: Object.entries(usage.folders ?? {}).sort(([, a], [, b]) => b - a)[0]?.[0] ?? null, measuredAt: usage.at,
+      },
       requiredSecrets: primary.requiredSecrets,
       secrets,
       currentReleaseId: row.currentReleaseId,
       folders,
       backup: await backupView(this.prisma, row, folders.length > 0, this.backups !== null, now),
+      currentRelease: current ? { sequence: current.sequence, liveAt: current.liveAt?.toISOString() ?? null, changed: changed(current) } : null,
+      nextRelease: ['PROVISIONING', 'DEPLOYING', 'QUEUED'].includes(row.state) && target.id !== row.currentReleaseId ? { sequence: target.sequence } : null,
       previousRelease: previous ? {
         sequence: previous.sequence, imageRef: previous.imageRef, sourceSandboxId: previous.sourceSandboxId,
-        command: previous.command, liveAt: previous.liveAt?.toISOString() ?? null,
+        command: previous.command, liveAt: previous.liveAt?.toISOString() ?? null, changed: changed(previous),
       } : null,
       lastDeployFailure: last?.state === 'FAILED' && last.id !== row.targetReleaseId
-        ? { sequence: last.sequence, failure: last.failure, at: last.endedAt?.toISOString() ?? null } : null,
+        ? { sequence: last.sequence, failure: last.failure, at: last.endedAt?.toISOString() ?? null, changed: changed(last) } : null,
       crashCount: row.crashCount,
       health: row.health,
       healthDetail: row.healthDetail,

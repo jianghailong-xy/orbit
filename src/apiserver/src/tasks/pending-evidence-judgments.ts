@@ -313,8 +313,6 @@ function ageSeconds(readAt: Date, submittedAt: Date): number {
  * read by one query so the two cannot come to disagree about it. `projectIds` narrows it to those
  * projects, and `outsideProjects` to the tasks in none — further, when it names `creatorSessionIds`,
  * to tasks the given conversations could draw a card for (`countEvidenceCardsOutsideProjects`).
- * `inMemorySessionIds` applies that same scope after the broad read and before the hold checks: a live dispatching
- * conversation owns the card; otherwise its latest submission's run does (`ownerEvidenceCard`).
  *
  * A row in no project also carries its dispatching session, if it still has one, whether that
  * session holds it (`reviewerHolds`), and where the owner's card for it is drawn and in whose name it
@@ -329,7 +327,6 @@ async function unansweredLatestEvidence(
     outsideProjects?: {
       creatorSessionIds?: readonly string[];
       taskIds?: readonly string[];
-      inMemorySessionIds?: ReadonlySet<string>;
     };
   } = {},
 ) {
@@ -383,16 +380,9 @@ async function unansweredLatestEvidence(
       },
     },
   });
-  const inMemorySessionIds = scope.outsideProjects?.inMemorySessionIds;
   const unanswered = tasks.flatMap((task) => {
     const [latest] = task.completionEvidence;
     return latest && latest.decisions.length === 0 ? [{ task, latest }] : [];
-  }).filter(({ task, latest }) => {
-    if (!inMemorySessionIds) return true;
-    const dispatching = task.creatorSession;
-    return dispatching?.deletedAt === null
-      ? inMemorySessionIds.has(dispatching.id)
-      : inMemorySessionIds.has(latest.sourceSessionId);
   });
   const placed = await coordinatorHolds(tx, ownerId, unanswered);
   const dispatched = unanswered.flatMap(({ task, latest }) => (
@@ -797,6 +787,28 @@ export async function countEvidenceCardsOutsideProjects(
   return counts;
 }
 
+/**
+ * For a list too long to bind (`ownerDecisionSessionScope`): the tasks in no project whose undecided latest revision
+ * is drawn in one of `wanted`. Ids alone, so the evidence of a task the list cannot show is never loaded. Where a card
+ * is drawn is `ownerEvidenceCard`'s rule said in SQL; `evidence-review-outside-projects.pg.spec.ts` holds the two together.
+ */
+async function tasksWithCardIn(
+  tx: PrismaTypes.TransactionClient,
+  ownerId: string,
+  wanted: ReadonlySet<string>,
+): Promise<string[]> {
+  const rows = await tx.$queryRaw<Array<{ id: string; sessionId: string }>>`
+    SELECT t.id, COALESCE(dispatching.id, latest.source_session_id) AS "sessionId"
+      FROM task t
+      JOIN LATERAL (SELECT e.id, e.source_session_id FROM task_completion_evidence e
+                     WHERE e.task_id = t.id ORDER BY e.revision DESC LIMIT 1) latest ON true
+      LEFT JOIN session dispatching ON dispatching.id = t.creator_session_id AND dispatching.deleted_at IS NULL
+     WHERE t.owner_id = ${ownerId}::uuid AND t.project_id IS NULL
+       AND t.completion_criterion = 'EVIDENCE_JUDGMENT' AND t.status = ANY(${[...UNSETTLED]}::task_status[])
+       AND NOT EXISTS (SELECT 1 FROM task_evidence_decision d WHERE d.task_id = t.id AND d.evidence_id = latest.id)`;
+  return rows.flatMap((row) => (wanted.has(row.sessionId) ? [row.id] : []));
+}
+
 /** `countEvidenceCardsOutsideProjects`'s rows: the owner cards of tasks in no project, each where it is drawn. */
 export async function evidenceCardsOutsideProjects(
   tx: PrismaTypes.TransactionClient,
@@ -814,15 +826,20 @@ export async function evidenceCardsOutsideProjects(
       select: { taskId: true },
     })
     : [];
+  const longList = scope.sqlIds ? undefined : scope.wanted;
+  const inScope = longList ? await tasksWithCardIn(tx, ownerId, longList) : [];
+  if (longList && inScope.length === 0) return cards;
   const unanswered = await unansweredLatestEvidence(tx, reader, readAt, {
     outsideProjects: sessionIds
       ? scope.sqlIds
         ? { creatorSessionIds: scope.sqlIds, taskIds: runs.flatMap((run) => (run.taskId ? [run.taskId] : [])) }
-        : { inMemorySessionIds: scope.wanted! }
+        : { creatorSessionIds: [], taskIds: inScope }
       : {},
   });
   for (const { task, latest, dispatching, heldByReviewer, ownerCard } of unanswered) {
     if (!ownerCard || heldByReviewer) continue;
+    // A card can move between the two reads of a long list, to a conversation nobody asked about.
+    if (longList && !longList.has(ownerCard.sessionId)) continue;
     if ((await criterionStandingRefusal(tx, task, latest.evidence)) !== null) continue;
     // In the dispatching session's name, the door asks that session's independence; with none, the
     // card is the owner's own press in the run (`ownerDecidesInTheRun`), and nothing more is asked.

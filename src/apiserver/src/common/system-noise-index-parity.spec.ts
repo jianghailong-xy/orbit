@@ -13,8 +13,8 @@ import { notNoiseSql } from './system-noise';
  * predicate implies the index's, and the four read paths interpolate `notNoiseSql` verbatim
  * (sessions.controller.ts:779, sessions.service.ts:2881/2954, runner-api.controller.ts:5150). So a
  * predicate the index no longer covers returns the right rows and raises nothing — the planner
- * just abandons the index and the tail scan wades back through the ~92% of run_event that is
- * `system` pings. 0069 measured that at 104 ms against 0.8 ms, and `idx_scan` on the index stands
+ * just abandons the index and the tail scan wades back through every stored `system` ping (about
+ * 92% of run_event when 0069 was written). 0069 measured that at 104 ms against 0.8 ms, and `idx_scan` on the index stands
  * at 357,172, so this is a hot path rather than a theoretical one.
  *
  * WHY TEXT AND NOT pg_get_expr

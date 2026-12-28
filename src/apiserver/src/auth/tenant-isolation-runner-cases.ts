@@ -949,6 +949,8 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/restart':
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
+  'POST /runner/services/:id/disk':
+    "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before a card is claimed or anything is written (managed-runners/service-control.ts:508 (growDisk)); service-control.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/stop':
     "read by (id, the runner's owner, deploymentId) via ServiceLifecycle.owned, so another account's id answers 404 before anything is written (managed-runners/service-lifecycle.ts:594); service-control.pg.spec.ts sends another account's service",
   'POST /runner/services/:id/start':
@@ -1926,6 +1928,10 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
   'POST /runner/services/:id/restart body approvalId':
     "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:264)",
+  'POST /runner/services/:id/disk header x-orbit-session-id':
+    "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:305 (callingSession)); service-control.pg.spec.ts sends another account's session",
+  'POST /runner/services/:id/disk body approvalId':
+    "claimed strictly by (id, session_id = caller session, tool_name, status = ALLOWED, decided_by_id IS NOT NULL, writeDigest) (managed-runners/service-approval.ts:355 (claimServiceApproval))",
   'POST /runner/services/:id/stop header x-orbit-session-id':
     "must name a live session of the runner's owner that this runner hosts, else 403 SERVICE_SESSION_REFUSED (managed-runners/service-control.ts:206)",
   'POST /runner/services/:id/stop body approvalId':

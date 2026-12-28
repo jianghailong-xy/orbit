@@ -190,6 +190,11 @@
 // ORBIT_RUN_STOPPED_WAKE_MODE to off), and the three comment lines that explain it; the account owner approved it as a
 // deployment setting on 2026-11-20. No service, mount or port is added; the block below pins the line.
 //
+// The run_event ping sweep (project 35GOGXD8h8J95QoVCdhWQ, owner ruling 5 of 2026-12-18: one environment switch, on by
+// default) then added one apiserver environment line, ORBIT_RUN_EVENT_PING_SWEEP (on unless the host's .env sets
+// ORBIT_RUN_EVENT_PING_SWEEP_MODE to off), and the four comment lines that explain it. No service, mount or port is
+// added; the block below pins the line.
+//
 // On 2026-11-20 the account owner settled that every self-hosted deployment runs a monitoring stack in Compose (project
 // 350mFkGGRDovIfipePH2O, whose instructions record the decision and its rules: no new internet-facing surface, never the
 // Docker socket, a memory limit on every container, a pg_monitor role of its own for postgres-exporter). Its first phase
@@ -550,6 +555,11 @@ const APPROVED_APISERVER_BLOCKS = [
   [
     '      ORBIT_RUN_STOPPED_WAKE: "${ORBIT_RUN_STOPPED_WAKE_MODE:-on}"',
   ],
+  // The ping sweep's switch (2026-12-18, project 35GOGXD8h8J95QoVCdhWQ, the top of this file): on unless the host's .env
+  // sets ORBIT_RUN_EVENT_PING_SWEEP_MODE to off. It comes right after the Run stopped wake, before PORT.
+  [
+    '      ORBIT_RUN_EVENT_PING_SWEEP: "${ORBIT_RUN_EVENT_PING_SWEEP_MODE:-on}"',
+  ],
   // The log format (2026-11-23, task 350mIJ1Dm9cOVsvHhJAhm, the top of this file): JSON lines with the request id unless
   // the host's .env says text. It comes right after PORT in the file, before CORS_ORIGINS.
   [
@@ -696,7 +706,6 @@ const APPROVED_APISERVER_BLOCKS = [
     // Approved by owner rulings 35K5uxsRL4hVhEKZLRzcP (P7c preview rollout) and 35KKCstJHYJAMtNNGrUcq (O3 hosted services), 2026-12-24.
     '      ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED: "${ORBIT_MANAGED_RUNNER_PREVIEW_ENABLED:-false}"',
     '      ORBIT_MANAGED_RUNNER_SERVICES_ENABLED: "${ORBIT_MANAGED_RUNNER_SERVICES_ENABLED:-false}"',
-    '      ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST: "${ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST:-}"',
     // Approved by the coordinator of project 35M2mydzMslw5dnXLkLLd on 2026-12-28 for task 35M2oALx31UOuSOVVaYtM: the bucket
     // the hosted services' backups go to, each empty unless the host's .env sets it. Off unless all five are set. It does
     // not approve turning them on in production.
