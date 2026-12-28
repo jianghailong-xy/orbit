@@ -1135,27 +1135,37 @@ Run after enabling previews and after any change to `orbit-preview-edge`, `orbit
 An `expose` call may optionally carry `command` (and `cwd`, `/work` by default). The apiserver stores `start_command`,
 `start_cwd`, `start_failure`, `start_claim_id`, and `start_claim_until` on `managed_sandbox_route` (migration
 `2474_preview_start_command`), starts and supervises the command via `ctl configure-service` over `pods/exec` stdin (never in
-argv or server logs), and restarts it on each wake or seed completion through the same `SandboxPreviews.open` path. Only one
-start attempt may run per sandbox run across apiserver processes (`start_claim_id` / `start_claim_until`, also passed as
-`configure-service` `release`), and only the caller holding that claim may mark the route `FAILED` or run `ctl unexpose`;
-`SandboxSweep` claims unstarted routes synchronously and polls readiness in the background so a slow preview start never
-holds up sweeping other sandboxes. One supervised command runs per sandbox: re-exposing the same port with a new `command`
-replaces and restarts it; re-exposing the same port without `command` keeps the saved command; exposing a second port with
-`command` while another unrevoked route already has one is refused `409 PREVIEW_COMMAND_CONFLICT` until the first port is
-unexposed. A command that exits or fails to bind its port within the `45 s` startup budget (`DEFAULT_START_TIMEOUT_MS`, paired
-with a `90 s` runner `sandboxExposeTimeout` so the runner never times out ahead of the server) returns
-`409 PREVIEW_START_FAILED`, leaves the route in `state: FAILED` with `failure` populated, and writes no `expose-<id>`
-NetworkPolicy. An `expose` with no `command` continues to use `ctl expose` unchanged, including from older runners.
+argv or server logs), and restarts it on each wake or seed completion through the same `SandboxPreviews.open` path. Every
+`pods/exec` runs outside database transactions and advisory locks so a slow `configure-service` (for example, waiting out the
+`5 s` `SIGTERM` grace when replacing a running app) never hits Prisma's transaction timeout or blocks other sandbox calls of
+the same account. Only one start attempt may run per sandbox run across apiserver processes (`start_claim_id` /
+`start_claim_until`, carrying a monotonic generation passed to `configure-service` alongside `release = start_claim_id`), only
+the caller holding that claim may mark the route `FAILED` or run `ctl unexpose <port> --release <claim>`, and an infrastructure
+error immediately releases that caller's own claim so a retry starts fresh instead of waiting on a stale lease; `SandboxSweep`
+claims unstarted routes synchronously and polls readiness in the background so a slow preview start never holds up sweeping
+other sandboxes. One supervised command runs per sandbox: re-exposing the same port with a new `command` replaces and restarts
+it; re-exposing the same port without `command` keeps the saved command; exposing a second port with `command` while another
+unrevoked route already has one is refused `409 PREVIEW_COMMAND_CONFLICT` until the first port is unexposed. A command that
+exits or fails to bind its port within the `45 s` startup budget (`DEFAULT_START_TIMEOUT_MS`, paired with a `90 s` runner
+`sandboxExposeTimeout` so the runner never times out ahead of the server) returns `409 PREVIEW_START_FAILED`, leaves the route
+in `state: FAILED` with `failure` populated, and writes no `expose-<id>` NetworkPolicy. An `expose` with no `command` continues
+to use `ctl expose` unchanged, including from older runners.
 
 1. **Publish and pre-pull `orbit-sandbox-base` (`preview-app-v1`).** Publish a new `orbit-sandbox-base` image via
    `deploy/two-stage/publish-sandbox-images.sh v<version>`, confirm its `org.orbit.sandbox-init.features` label contains
    `preview-app-v1` (which excludes supervised preview processes from `ctl status` `commandsRunning` so 15-minute `IDLE`
-   stops still fire, stops the supervised process on `ctl unexpose <port>`, and falls back to `[::1]:<port>` when probing TCP
-   readiness), pre-pull the digest on the k3s nodes (`k3s crictl pull`), and set `sandbox.baseImage` in `profile.json` to that
-   digest in the same rollout as the apiserver upgrade.
+   stops still fire, echoes `service.release` in `ctl status`, refuses out-of-order stale `generation` calls in
+   `ctl configure-service`, scopes `ctl unexpose <port> --release <release>` to the active release, and falls back to
+   `[::1]:<port>` when probing TCP readiness), pre-pull the digest on the k3s nodes (`k3s crictl pull`), and set
+   `sandbox.baseImage` in `profile.json` to that digest in the same rollout as the apiserver upgrade.
 2. **Existing running sandboxes.** A sandbox started on an older base image keeps working for `expose` without `command`. If
-   `expose` with `command` runs on a pre-`service-v3` base image, stop and wake the sandbox so its new run Pod boots on the
-   `preview-app-v1` base image. No cluster manifest, RBAC, or admission webhook template changes.
+   `expose` with `command` runs on a pre-`service-v3` base image, it returns `409 PREVIEW_BASE_IMAGE_TOO_OLD` asking to stop
+   and wake. On a `service-v3` base image predating `preview-app-v1` (whose `ctl status` has no `service.release` field, ignores
+   `generation`, and exits `2` on `ctl unexpose --release`), single-start PostgreSQL leasing, transaction-free `pods/exec`,
+   infrastructure-error claim release, and CAS completion/failure checks still hold (with `ctl unexpose` falling back after a
+   PostgreSQL check that no newer start took over); stopping and waking moves the sandbox onto `preview-app-v1` for supervisor
+   `generation` ordering, `service.release` reporting, and `commandsRunning` exclusion. No cluster manifest, RBAC, or admission
+   webhook template changes.
 
 **Recorded single-machine lab run (2026-12-28 UTC, `orbit-mr-lab`):**
 - **Environment:** k3s `v1.36.5+k3s1`, gVisor (`runsc`), Ceph `20.2.4` RBD `sandbox-data-xfs`, `orbit-sandbox-base`
@@ -1198,6 +1208,15 @@ NetworkPolicy. An `expose` with no `command` continues to use `ctl expose` uncha
   - `DEFAULT_START_TIMEOUT_MS = 45_000` (`45 s`) gives more than `6x` headroom over cold `npx vite` dev under `0.5` CPU
     gVisor + Ceph RBD XFS, and `sandboxExposeTimeout = 90 s` on the runner gives headroom above `45 s` + `15 s` `ctl`
     overhead while staying below the `120 s` link-gateway `proxy_read_timeout`.
+- **`SIGTERM`-ignoring replacement and wake check on rebuilt `orbit-sandbox-base` (`sha256:c9d1a972dfd7d94f9b7e46471a31bf67d8f7143747cc822377b18b42aa5355c7`, `sandbox 57be1102-73a4-4bdd-95d9-add03c6c9217`):**
+  - Started an app ignoring `SIGTERM` (`22:39:32Z`), verified `ctl status` reported `service.release` matching
+    `start_claim_id` with `commandsRunning: 0`, and answered `HTTP/1.1 200 OK` through `orbit-preview-edge`.
+  - Replaced it via `expose` with a new command (`22:39:38Z`): `ctl configure-service` waited out the `5 s` `SIGTERM` grace
+    (`6.10 s` wall time) and ended `LIVE` answering `HTTP/1.1 200 OK` with the new response while a concurrent
+    `SandboxLifecycle.create` on the same account completed in `16 ms` without waiting on any transaction or advisory lock.
+  - `stop` (`22:39:51Z`) followed by `wake` (`22:40:12Z`) booted a new run Pod (`276018b2-10f6-41f5-bd31-db72e07d7b60`,
+    `10.42.0.12`), minted a new release, and answered `HTTP/1.1 200 OK` at the same URL; `sandbox-egress` `.spec` SHA-256
+    stayed `860a321ee6982de3d8154fd80a056fe0672bf39615272453594c2913fba36e59` and the lab VM stopped cleanly.
 
 ## Hosted services
 
