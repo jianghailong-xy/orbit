@@ -35,6 +35,8 @@ func selfFixRig(t *testing.T, mode string, second string, next *RunInboxResponse
 		return stAwaitingInput
 	})
 	job := claudeSpawnJob(t)
+	// A short home: the session's socket path has to fit a unix socket's (bgSocketPathCap).
+	t.Setenv("ORBIT_HOME", shortSocketDir(t))
 	job.Agent.Env = anthropicKey()
 	job.Agent.PermissionMode = mode
 	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
