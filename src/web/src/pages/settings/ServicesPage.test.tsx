@@ -262,6 +262,36 @@ describe('Settings → Apps', () => {
     expect(preferences.servicesEnabled).toBe(false);
   });
 
+  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label);
+  const press = async (label: string) => {
+    await act(async () => { button(label)!.click(); });
+    await settle();
+  };
+
+  it('keeps an app public until its owner turns it off, only after they confirm', async () => {
+    await open('svc-healthy-1');
+    await press('Public until I turn it off');
+    expect(setServiceVisibility).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('with no end date, and search engines may list it');
+    await press('Make public');
+    expect(vi.mocked(setServiceVisibility)).toHaveBeenCalledWith('svc-healthy-1', 'public', true);
+  });
+
+  it('offers no end date without backups, and nothing at all after an administrator’s revoke', async () => {
+    services[0].backup = { state: 'OFF' };
+    await open('svc-healthy-1');
+    expect(button('Public until I turn it off')!.disabled).toBe(true);
+    await act(async () => { root!.unmount(); });
+    root = null;
+    container!.remove();
+
+    Object.assign(services[0], { visibility: 'owner', publicUntil: null, publicBlocked: true });
+    await open('svc-healthy-1');
+    expect(document.body.textContent).toContain('An administrator revoked this app’s public access.');
+    expect(button('Public until I turn it off')).toBeUndefined();
+    expect(document.body.querySelector('[aria-label="Public visibility"]')!.matches('[disabled], [data-disabled], [aria-disabled="true"]')).toBe(true);
+  });
+
   it('opens the per-service drawer with URL, redacted logs, write-only secrets, and lifecycle controls', async () => {
     await open('svc-healthy-1');
     const drawerText = document.body.textContent ?? '';
@@ -277,7 +307,7 @@ describe('Settings → Apps', () => {
       visSwitch.click();
     });
     await settle();
-    expect(vi.mocked(setServiceVisibility)).toHaveBeenCalledWith('svc-healthy-1', 'owner');
+    expect(vi.mocked(setServiceVisibility)).toHaveBeenCalledWith('svc-healthy-1', 'owner', undefined);
 
     // Restart
     const restartBtn = [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(

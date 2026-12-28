@@ -12,10 +12,11 @@ vi.mock('../api', async (importOriginal) => ({
   api: vi.fn(),
   listAdminServiceRoutes: vi.fn(),
   revokeAdminServiceRoute: vi.fn(),
+  allowAdminServiceRoute: vi.fn(),
 }));
 const toast = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() };
 vi.mock('../lib/toast', () => ({ useToast: () => toast }));
-const { api, listAdminServiceRoutes, revokeAdminServiceRoute } = await import('../api');
+const { allowAdminServiceRoute, api, listAdminServiceRoutes, revokeAdminServiceRoute } = await import('../api');
 const { AdminServicesPage, LARGEST_SERVICE_CPU_LABEL, MAX_SERVICES_PER_ACCOUNT_LABEL } = await import('./AdminServicesPage');
 
 let settings: ServiceAdminSettings;
@@ -61,8 +62,12 @@ beforeEach(() => {
   vi.mocked(listAdminServiceRoutes).mockReset().mockImplementation(async () => ({ routes: structuredClone(routes) }));
   vi.mocked(revokeAdminServiceRoute).mockReset().mockImplementation(async (id: string) => {
     revokes.push(id);
-    routes = routes.filter((r) => r.id !== id);
+    routes = routes.map((r) => (r.id === id ? { ...r, publicUntil: null, untilTurnedOff: false, blockedAt: '2026-12-28T00:00:00.000Z' } : r));
     return { id, revoked: true as const };
+  });
+  vi.mocked(allowAdminServiceRoute).mockReset().mockImplementation(async (id: string) => {
+    routes = routes.filter((r) => r.id !== id);
+    return { id, allowed: true as const };
   });
   vi.mocked(api).mockReset().mockImplementation(async (path, opts) => {
     if (path === '/admin/services' && !opts?.method) return structuredClone(settings);
@@ -114,8 +119,14 @@ describe('Admin → Apps', () => {
     expect(puts).toEqual([{ largestCpu: 4, maxServicesPerAccount: 5 }]);
   });
 
-  it('lists active public service routes and revokes on click', async () => {
+  it('lists public apps with their abuse reports, revokes one, and allows it again', async () => {
+    Object.assign(routes[0], {
+      publicUntil: null, untilTurnedOff: true, reportCount: 1,
+      latestReports: [{ at: '2026-12-27T00:00:00.000Z', reason: 'phishing', details: 'asks for a password' }],
+    });
     await open();
+    expect(container!.textContent).toContain('Its owner turns it off');
+    expect(container!.textContent).toContain('phishing (asks for a password)');
     expect(container!.textContent).toContain('webhook-relay--owner.orbitd.app');
     expect(container!.textContent).toContain('webhook-relay');
     expect(container!.textContent).toContain('owner@orbitd.io');
@@ -127,6 +138,13 @@ describe('Admin → Apps', () => {
     await settle();
 
     expect(revokes).toEqual(['route-svc-1']);
+    expect(container!.textContent).toContain('Revoked ');
+    const allowBtn = [...container!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Allow again')!;
+    await act(async () => {
+      allowBtn.click();
+    });
+    await settle();
+    expect(allowAdminServiceRoute).toHaveBeenCalledWith('route-svc-1');
     expect(container!.textContent).toContain('No active public routes.');
   });
 });

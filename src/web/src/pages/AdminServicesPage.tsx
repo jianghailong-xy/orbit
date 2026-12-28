@@ -1,7 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
 import type { ServiceAdminChange, ServiceAdminSettings } from '@orbit/shared';
-import { api, listAdminServiceRoutes, revokeAdminServiceRoute } from '../api';
+import { allowAdminServiceRoute, api, listAdminServiceRoutes, revokeAdminServiceRoute } from '../api';
 import { SettingsCard, SettingsHeader, SettingsRow, SettingsSection } from '../components/settings';
 import { Button } from '../components/ui/Button';
 import { NumberInput } from '../components/ui/NumberInput';
@@ -41,7 +41,7 @@ export function largestServiceText(largestCpu: number | null, memoryGiBPerCore: 
  * Admin → Apps (docs/cloud-services-design.md §6):
  * - Largest app CPU
  * - Max apps per account
- * - Active public routes table with Revoke
+ * - Public apps, and those revoked, with visitors' abuse reports: Revoke, and Allow again
  */
 export function AdminServicesPage() {
   const message = useToast();
@@ -72,6 +72,15 @@ export function AdminServicesPage() {
       message.success('Public app route revoked');
     },
     onError: (e: Error) => message.error("Couldn't revoke the route", e.message),
+  });
+
+  const allow = useMutation({
+    mutationFn: (id: string) => allowAdminServiceRoute(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: adminServiceRoutesQuery().queryKey });
+      message.success('The owner can make the app public again');
+    },
+    onError: (e: Error) => message.error("Couldn't allow public access", e.message),
   });
 
   if (settings.isPending || settings.isError) {
@@ -170,6 +179,7 @@ export function AdminServicesPage() {
                   <th>Port</th>
                   <th>Owner</th>
                   <th>Public until</th>
+                  <th>Abuse reports</th>
                   <th />
                 </tr>
               </thead>
@@ -180,16 +190,43 @@ export function AdminServicesPage() {
                     <td>{route.serviceName}</td>
                     <td>{route.port}</td>
                     <td>{route.ownerEmail}</td>
-                    <td>{route.publicUntil ? formatPublicUntil(route.publicUntil) : 'No expiry'}</td>
                     <td>
-                      <Button
-                        size="small"
-                        danger
-                        loading={revoke.isPending && revoke.variables === route.id}
-                        onClick={() => revoke.mutate(route.id)}
-                      >
-                        Revoke
-                      </Button>
+                      {route.blockedAt
+                        ? `Revoked ${formatPublicUntil(route.blockedAt)}`
+                        : route.publicUntil ? formatPublicUntil(route.publicUntil) : 'Its owner turns it off'}
+                    </td>
+                    <td>
+                      {route.reportCount === 0 ? 'None' : (
+                        <details>
+                          <summary>{route.reportCount}</summary>
+                          {route.latestReports.map((report) => (
+                            <p key={report.at + report.reason}>
+                              {formatPublicUntil(report.at)}: {report.reason}
+                              {report.details && ` (${report.details})`}
+                            </p>
+                          ))}
+                        </details>
+                      )}
+                    </td>
+                    <td>
+                      {route.blockedAt ? (
+                        <Button
+                          size="small"
+                          loading={allow.isPending && allow.variables === route.id}
+                          onClick={() => allow.mutate(route.id)}
+                        >
+                          Allow again
+                        </Button>
+                      ) : (
+                        <Button
+                          size="small"
+                          danger
+                          loading={revoke.isPending && revoke.variables === route.id}
+                          onClick={() => revoke.mutate(route.id)}
+                        >
+                          Revoke
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}

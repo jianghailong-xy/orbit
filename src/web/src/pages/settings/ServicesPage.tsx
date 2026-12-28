@@ -38,6 +38,9 @@ const ACTIVE_POLL_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', '
 const RUNNING_STATES = new Set<ServiceState>(['RUNNING']);
 const LIVE_LOG_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'RUNNING', 'CRASH_LOOP']);
 
+const publicLabel = (service: ServiceView): string =>
+  service.publicUntil ? `Public until ${formatPublicUntil(service.publicUntil)}` : 'Public until you turn it off';
+
 /** Two components can each have a secret of one name. */
 const secretKey = ({ component, name }: { component: string; name: string }): string => `${component}/${name}`;
 
@@ -295,12 +298,12 @@ export function ServicesSettingsPage({ initialSelectedId = null }: { initialSele
               const cpuCores = service.cpuMillis / 1000;
               const visLabel =
                 service.visibility === 'public'
-                  ? service.publicUntil
-                    ? `Public until ${formatPublicUntil(service.publicUntil)}`
-                    : 'Public'
-                  : service.pendingPublicApproval
-                    ? 'Pending public approval'
-                    : 'Only you';
+                  ? publicLabel(service)
+                  : service.publicBlocked
+                    ? 'Public access revoked'
+                    : service.pendingPublicApproval
+                      ? 'Pending public approval'
+                      : 'Only you';
               return (
                 <button
                   key={service.id}
@@ -407,7 +410,8 @@ function ServiceDetailDrawer({
   });
 
   const visibility = useMutation({
-    mutationFn: (next: 'owner' | 'public') => setServiceVisibility(service!.id, next),
+    mutationFn: ({ next, untilTurnedOff }: { next: 'owner' | 'public'; untilTurnedOff?: boolean }) =>
+      setServiceVisibility(service!.id, next, untilTurnedOff),
     onSuccess: (updated) => {
       toast.success(updated.visibility === 'public' ? 'App is now public' : 'App is now owner-only');
       onChanged();
@@ -515,19 +519,40 @@ function ServiceDetailDrawer({
           </div>
           <div className="service-drawer-vis-row">
             <span>
-              {isPublic
-                ? service.publicUntil
-                  ? `Public until ${formatPublicUntil(service.publicUntil)}`
-                  : 'Public'
-                : 'Only you (Orbit auth required)'}
+              {isPublic ? publicLabel(service) : 'Only you (Orbit auth required)'}
             </span>
             <Switch
               aria-label="Public visibility"
               checked={isPublic}
               loading={visibility.isPending}
-              onCheckedChange={(on) => visibility.mutate(on ? 'public' : 'owner')}
+              disabled={service.publicBlocked}
+              onCheckedChange={(on) => visibility.mutate({ next: on ? 'public' : 'owner' })}
             />
           </div>
+          {service.publicBlocked ? (
+            <p className="service-drawer-muted" role="status">
+              An administrator revoked this app’s public access. You can make it public again once an administrator allows it.
+            </p>
+          ) : service.url && !service.publicUntilTurnedOff && (
+            <div className="service-drawer-vis-row">
+              <span className="service-drawer-muted">
+                {service.backup.state === 'OFF'
+                  ? 'An app can stay public with no end only on a server that makes backups. This one makes none.'
+                  : 'The switch makes the app public for 24 hours.'}
+              </span>
+              <Popconfirm
+                title="Keep this app public until you turn it off?"
+                description="Anyone with the URL can open it, with no end date, and search engines may list it. You can turn it off here at any time."
+                confirmText="Make public"
+                onConfirm={() => visibility.mutate({ next: 'public', untilTurnedOff: true })}
+                trigger={
+                  <Button size="small" disabled={service.backup.state === 'OFF' || visibility.isPending}>
+                    Public until I turn it off
+                  </Button>
+                }
+              />
+            </div>
+          )}
         </section>
 
         <section className="service-drawer-section">

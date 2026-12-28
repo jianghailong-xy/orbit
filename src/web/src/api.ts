@@ -634,7 +634,13 @@ export interface ServiceView {
   port: number;
   visibility: 'owner' | 'public';
   publicUntil: string | null;
+  /** Public until the owner turns it off: `publicUntil` is null. */
+  publicUntilTurnedOff: boolean;
+  /** An administrator revoked public access: only they can allow it again. */
+  publicBlocked: boolean;
   pendingPublicApproval: boolean;
+  /** The copies outside the cluster. `OFF`: this server makes none, and then no app may be public with no end. */
+  backup: { state: 'OFF' | 'NOTHING_TO_BACK_UP' | 'WAITING' | 'OK' | 'LATE' };
   sourceKind: 'SANDBOX' | 'IMAGE';
   sourceSandboxId: string | null;
   imageRef: string | null;
@@ -716,11 +722,11 @@ export const deleteService = (id: string): Promise<ServiceView> =>
 export const setServiceVisibility = (
   id: string,
   visibility: 'owner' | 'public',
-  publicMinutes?: number,
+  untilTurnedOff = false,
 ): Promise<ServiceView> =>
   api<ServiceView>(`/services/${encodeURIComponent(id)}/visibility`, {
     method: 'POST',
-    body: publicMinutes === undefined ? { visibility } : { visibility, publicMinutes },
+    body: untilTurnedOff ? { visibility, untilTurnedOff } : { visibility },
   });
 
 export const listServiceSecrets = (id: string): Promise<ServiceSecretMetadata[]> =>
@@ -745,6 +751,13 @@ export const listAdminServiceRoutes = (): Promise<{ routes: AdminPublicServiceRo
 
 export const revokeAdminServiceRoute = (id: string): Promise<{ id: string; revoked: true }> =>
   api<{ id: string; revoked: true }>(`/admin/services/routes/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    body: {},
+  });
+
+/** Lets the owner make an app public again after a revoke (Admin → Apps). */
+export const allowAdminServiceRoute = (id: string): Promise<{ id: string; allowed: true }> =>
+  api<{ id: string; allowed: true }>(`/admin/services/routes/${encodeURIComponent(id)}/allow`, {
     method: 'POST',
     body: {},
   });
