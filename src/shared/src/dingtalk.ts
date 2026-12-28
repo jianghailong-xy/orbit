@@ -10,8 +10,8 @@ export const DINGTALK_CONSOLE_URL = 'https://open-dev.dingtalk.com/';
 export const DINGTALK_CLIENT_ID_MAX_LENGTH = 128;
 export const DINGTALK_CLIENT_SECRET_MAX_LENGTH = 256;
 
-/** The permission the app needs to send messages, as the developer console names it. */
-export const DINGTALK_APP_PERMISSIONS = ['qyapi_robot_sendmsg'] as const;
+/** The permissions the app needs, as the developer console names them: to send messages, and to send approval cards. */
+export const DINGTALK_APP_PERMISSIONS = ['qyapi_robot_sendmsg', 'AICard.Instance.Write'] as const;
 
 /**
  * Orbit's one Stream connection of an app (§3.2): CONNECTING, CONNECTED, RETRYING after a failure or while DingTalk
@@ -36,6 +36,10 @@ export interface DingTalkAppSettings {
   ownerName: string | null;
   /** Where the owner's new direct messages start a session; null is the account's only workspace, when it has one. */
   defaultWorkspaceId: string | null;
+  /** "Send alerts to DingTalk": off until the account turns it on. */
+  alertsInDingTalk: boolean;
+  /** "Answer approvals in DingTalk": whether an approval's card has Allow once and Deny. Off, or without alerts, it has not. */
+  approvalsInDingTalk: boolean;
   connection: DingTalkConnectionState;
   /** When Orbit tries again, while `connection` is RETRYING. */
   nextAttemptAt: string | null;
@@ -48,25 +52,26 @@ export interface DingTalkAppSettings {
    * message that arrived without its text. Null once a message arrives whole or a send goes through again.
    */
   quotaExceededAt: string | null;
-  /** The latest replies of sessions that did not reach the owner, or may not have (§6), newest first. */
-  undelivered: DingTalkUndeliveredReply[];
+  /** The latest replies, alerts and approvals that did not reach the owner, or may not have (§6), newest first. */
+  undelivered: DingTalkUndelivered[];
   createdAt: string;
   updatedAt: string;
 }
 
 /**
- * Why a reply is on `undelivered`: DingTalk gave no answer to the send, so it may have arrived and is not sent again
+ * Why a message is on `undelivered`: DingTalk gave no answer to the send, so it may have arrived and is not sent again
  * (UNKNOWN), or DingTalk kept refusing it and Orbit stopped trying (GAVE_UP).
  */
 export const DINGTALK_UNDELIVERED_STATES = ['UNKNOWN', 'GAVE_UP'] as const;
 export type DingTalkUndeliveredState = (typeof DINGTALK_UNDELIVERED_STATES)[number];
 
-export interface DingTalkUndeliveredReply {
-  sessionId: string;
-  /** Null for a session that is gone. */
-  sessionTitle: string | null;
+export interface DingTalkUndelivered {
+  /** Null for an alert that is about no session. */
+  sessionId: string | null;
+  /** The alert's, or the session's; null for a session that is gone. */
+  title: string | null;
   state: DingTalkUndeliveredState;
-  /** Why, in words that carry no credential and none of the reply. */
+  /** Why, in words that carry no credential and none of the message. */
   error: string | null;
   at: string;
 }
@@ -92,6 +97,8 @@ export interface DingTalkAppChange {
   enabled?: boolean;
   /** One of the account's own workspaces; null clears it. */
   defaultWorkspaceId?: string | null;
+  alertsInDingTalk?: boolean;
+  approvalsInDingTalk?: boolean;
 }
 
 /** How long a connect code works (§4). It works once, and making another drops it. */

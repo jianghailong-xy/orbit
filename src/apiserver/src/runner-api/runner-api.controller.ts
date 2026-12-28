@@ -4815,6 +4815,9 @@ export class RunnerApiController {
     // A link that is not an https page ends the sign-in here, unkept, whatever else the report says.
     const refused = link !== null && !isHttpsLoginUrl(link);
     const waiting = linked && !refused;
+    // A failure may name the page its CLI asks the person to open before trying again (Google's account
+    // verification). One that is not an https page is dropped, and the failure still says why.
+    const failureLink = status === 'failed' ? reportedLoginUrl(body.url) : null;
     // When the link stops working, and why a sign-in failed: only what each can be is kept — a real
     // instant, and a reason this control plane knows — and nothing else rides on them. A runner newer
     // than this has its report taken all the same, without them.
@@ -4829,7 +4832,7 @@ export class RunnerApiController {
         loginStatus: refused ? 'failed' : status,
         // A retry after a rejected code republishes the same still-valid URL, so just take
         // what the runner reported (reportedLoginUrl); clear any code still queued behind it either way.
-        loginUrl: waiting ? link : null,
+        loginUrl: waiting ? link : failureLink !== null && isHttpsLoginUrl(failureLink) ? failureLink : null,
         // Only the device flow carries one, and it dies with the attempt it belongs to.
         loginUserCode: waiting && status === 'awaiting_approval' ? (body.userCode ?? null) : null,
         loginCode: null,

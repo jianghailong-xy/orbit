@@ -51,7 +51,8 @@ Merging the queues would mean reworking a Feishu integration in production to sa
 
 `PushService` reaches Feishu from 26 `channels()` call sites, mostly through two helpers. Its seam for a second bot is made in S4,
 when the second implementation exists to shape it. It takes neutral alerts ("approval raised", "alert", "reconcile"), not
-Feishu's card spec, and each transport finds its own target. Housekeeping alerts are not sent to DingTalk.
+Feishu's card spec, and each transport finds its own target (`push/chat-transport.ts`). Housekeeping alerts are not sent to DingTalk.
+The DingTalk transport only writes `dingtalk_outbox` rows (`dingtalk-alerts.ts`), so an alert is sent, limited and retried as a reply is.
 
 ### 3.2 Connection
 
@@ -75,7 +76,10 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 `dingtalk_message`, `dingtalk_thread`, `dingtalk_outbox`. Groups add `dingtalk_chat_route`.
 
 - Messages are unique on `(app_id, data.msgId)`. A card click carries an `eventId` that stays the same when it is pushed again.
-  It is undocumented, so safety does not rest on it: a decision applies only while the approval is still pending.
+  It is undocumented, so safety does not rest on it: a decision applies only while the approval is still pending. The inbox keys a
+  click on a hash of all it delivered, the `eventId` included.
+- An approval's card is a `dingtalk_outbox` row too, unique on `(app_id, approval_id)`; the row's id is the card's `outTrackId`. The
+  row stays open until the card was drawn with its approval's outcome.
 - `dingtalk_message` keeps the id each send returned: `processQueryKey` for a message, `carrierId` for a card (§5).
 - Store first, then acknowledge. A chat's messages are processed one at a time, in the order they came.
 - **Decide, then do.** What a message comes to is written on its inbox row before it is carried out, and each effect has a key
@@ -94,6 +98,13 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
   `corpId` must equal the bound `senderCorpId` too. Cards are sent with forwarding off.
 - The approval is found by the callback's `outTrackId`. Two copies of a card share it (F10), and both then settle the same approval.
 - Only Allow once / Deny on tool approvals. Everything else opens Orbit. Approval is never taken from typed text.
+- Two switches, both off by default: "Send alerts to DingTalk", and "Answer approvals in DingTalk", without which a card has no buttons.
+- One card per approval, not one per stretch as in Feishu, so a click can mean no other approval. Every card has Open in Orbit,
+  as a Markdown link, because DingTalk refuses the Link that opens a URL (§7.1).
+- A call too long to show whole (4,000 characters) has no buttons: nobody should allow what they cannot see. The call is plain text,
+  because Markdown written by the agent could hide part of it.
+- An approval settled anywhere, on the card or in Orbit, is drawn on its card. The outbox finds it in the approval itself, so nothing
+  has to report it, and an update that failed is sent again under the same `outUpdateId`.
 - **S0 tied JSON card clicks to a person, so approvals live on the card.** Should DingTalk stop naming the clicker, approvals
   become a link to Orbit (D4). Template cards are not the fallback: each owner would have to import, publish and re-publish one,
   and the public shared templates belong to third parties, who could change what an approval says.
@@ -139,12 +150,15 @@ quoted message are used, never its text.
 
 ## 6. Sending
 
-- One message per finished turn, no progress messages. Alerts are off by default. A card approval costs two calls.
+- One message per finished turn, no progress messages. A session spoken to in the chat sends its reply there, and no "finished" alert
+  beside it. Alerts are off by default. A card approval costs two calls.
+- An alert is sent once and never edited. The same thing announced twice within 2 minutes, by two apiservers for example, is one message.
 - **Over quota:** recognised from the send error or an inbound 20001, shown on the settings page, and probed occasionally rather than
   locked until next month. Orbit and phone notifications remain the dependable route for approvals. An old card's buttons may still
   show; clicking one finds the approval already settled.
 - **IP ban:** one limiter for the deployment, well under F3, and a cap per app. A `1111` or HTML answer stops all DingTalk calls for
-  5 minutes.
+  5 minutes. A reply, an alert or an answer in the chat that meets it waits until it is over; the chat's next messages do not wait
+  for that answer. An answer given up on, or whose `sessionWebhook` expired meanwhile, is shown in Settings.
 - **Delivery:** the result lists are checked, not just the status. A refusal that proves nothing was delivered is retried with backoff.
   A send with no answer is not retried, to avoid duplicates; that includes a card create, whose `outTrackId` does not prevent a second
   card. It is recorded as "delivery unknown" where the owner can see it: Settings lists the last such replies with their sessions.
@@ -202,6 +216,18 @@ in the callback says which copy of a card was clicked.
 Not determined: whether a click on an old card, or a click by a contact outside the organization, always arrives. One such contact
 clicked a card about 17 hours old and the bot received nothing. Either could be the reason, or the time of the click. All clicks that
 did arrive were made within 20 minutes of the card being sent. S4 has to test an old card, since an approval may be answered late.
+
+**A click on an old card arrives** (S4, 26 and 27 December). A script connected with a second app sent four cards to the bound owner:
+
+| Card | Sent | Clicked | Age | Connected since | Arrived |
+|---|---|---|---|---|---|
+| 1 | 26 December, 16:02:16 | 16:39:45 | 0.6 h | 16:15:31 | yes |
+| 2 | 26 December, 16:02:14 | 27 December, 04:38:09 | **12.6 h** | 18:09:30 | yes |
+| 3 | 26 December, 16:02:12 | 16:14:04 | 0.2 h | 16:02:10 | yes |
+| 4, a spare | 26 December, 16:15 | not clicked | | | |
+
+The click on card 2 named the owner as in answer 1, came over a connection opened after the card was sent, and its update was drawn. So
+a late approval can be answered on its card. Clicks on cards older than this were not tried, and every card has Open in Orbit anyway.
 
 **2. Quoted replies carry the id the send returned,** in groups and in direct chats:
 
@@ -269,9 +295,26 @@ fallen after the reconnect. The app showed the owner no error. The log around th
 
 Not tested: a message that was pushed to a connection which then dropped before acknowledging it.
 
+**A card cannot open a URL through an `action`** (S4, 26 December, a second app in the same organization). DingTalk documents
+`"action": {"functionCall": {"call": "openUrl", ...}}` for Link and Button, but a create with one answers HTTP 400 `param.invalid`, with
+or without a `catalogId`; `copyText` is refused the same way. The answer does not name the field. The same cards with an `event` action,
+or with a Markdown link `[Open in Orbit](<url>)`, are taken. On an iPhone the Markdown link opened its page
+inside DingTalk, and a Text drew a command with Markdown and HTML in it as it was written, over all its lines.
+
+**A card in `FINISH` can still be changed** (S4, 26 December). A click's first update set `flowStatus: "FINISH"`, and a second one
+5 seconds later, with another `outUpdateId`, answered `success: true` and replaced the line on the owner's screen. So a card that
+says "Answer this in Orbit." can still show how its approval ended.
+
+**The whole path on the real tenant** (S4, 27 December), with the apiserver built from this branch on an empty database. An alert and
+an approval were delivered at 04:40. The owner pressed Allow once at 12:52, 8.2 hours later and after two restarts of that server: the
+approval was allowed, and its card said "Allowed in DingTalk". With "Answer approvals in DingTalk" then off, their click on a second
+card, whose buttons were still drawn, decided nothing and the card said "Answer this in Orbit." Once it was answered in Orbit, DingTalk
+took the update of that card.
+
 **DingTalk ends a connection after 12 hours.** A connection opened at 16:55:19 received a `disconnect` frame at 04:55:19 with the
 reason `persistent connection is timeout`, and was closed 10 seconds later. DingTalk's protocol page says nothing new is pushed after
-that frame, so waiting for the close, as the script did, left a gap of 14 seconds.
+that frame, so waiting for the close, as the script did, left a gap of 14 seconds. The apiserver opens the next one on the frame:
+a connection made at 08:49:52 on 27 December was asked to reconnect at 20:49:52, and the next was open at 20:49:54.
 
 **Redelivery (F5).** Each was left unacknowledged for 3.5 minutes on an open connection, and came exactly twice:
 

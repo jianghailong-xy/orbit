@@ -1435,6 +1435,8 @@ type ClaudeAccountSwapNow struct {
 // can show the URL to approve and then the outcome. `URL` is set with "awaiting_code" and
 // "awaiting_approval"; `UserCode` only with the latter (the device flow's one-time code, which
 // the user types on that page); `Message` carries the reason for "failed".
+//
+// URL is the sign-in page; with a failure, the page the CLI asks the person to open before trying again.
 type LoginResultRequest struct {
 	Status   string `json:"status"`
 	URL      string `json:"url,omitempty"`

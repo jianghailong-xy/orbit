@@ -83,6 +83,8 @@ function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; all
   const switchId = useId();
   const testId = useId();
   const workspaceId = useId();
+  const alertsId = useId();
+  const approvalsId = useId();
   const workspaces = useQuery(workspacesQuery());
   const change = useMutation({
     mutationFn: (body: DingTalkAppChange) => api<DingTalkIntegration>('/integrations/dingtalk', { method: 'PATCH', body }),
@@ -174,6 +176,37 @@ function AppSummary({ app, allowed, onReplace }: { app: DingTalkAppSettings; all
             options={(workspaces.data ?? []).map((w: { id: string; name: string }) => ({ value: w.id, label: w.name }))}
           />
         </div>
+        <div className="admin-signin-row">
+          <div>
+            <div className="admin-signin-label" id={alertsId}>
+              {t('settings.dingtalkSendAlerts')}
+            </div>
+            <div className="admin-signin-hint">{t('settings.dingtalkAlertsHint')}</div>
+          </div>
+          <Switch
+            aria-labelledby={alertsId}
+            checked={app.alertsInDingTalk}
+            loading={change.isPending && change.variables?.alertsInDingTalk !== undefined}
+            onCheckedChange={(alertsInDingTalk) => change.mutate({ alertsInDingTalk })}
+          />
+        </div>
+        {/* It only shapes approval cards, so it is shown only while alerts are sent; its value is kept. */}
+        {app.alertsInDingTalk && (
+          <div className="admin-signin-row">
+            <div>
+              <div className="admin-signin-label" id={approvalsId}>
+                {t('settings.dingtalkAnswerApprovals')}
+              </div>
+              <div className="admin-signin-hint">{t('settings.dingtalkApprovalsHint')}</div>
+            </div>
+            <Switch
+              aria-labelledby={approvalsId}
+              checked={app.approvalsInDingTalk}
+              loading={change.isPending && change.variables?.approvalsInDingTalk !== undefined}
+              onCheckedChange={(approvalsInDingTalk) => change.mutate({ approvalsInDingTalk })}
+            />
+          </div>
+        )}
         <div className="admin-signin-row">
           <div>
             <div className="admin-signin-label">{t('settings.dingtalkTestMessageLabel')}</div>
@@ -276,7 +309,7 @@ function OwnerSection({ app, allowed }: { app: DingTalkAppSettings; allowed: boo
   );
 }
 
-/** Replies that did not reach the owner, or may not have: DingTalk gives no way to ask, so nothing is sent twice. */
+/** Replies and alerts that did not reach the owner, or may not have: DingTalk gives no way to ask, so nothing is sent twice. */
 function UndeliveredSection({ app }: { app: DingTalkAppSettings }) {
   const { t, resolved } = useLocale();
   return (
@@ -287,15 +320,16 @@ function UndeliveredSection({ app }: { app: DingTalkAppSettings }) {
       <div className="orbit-card-body feishu-fields">
         <p className="feishu-hint">{t('settings.dingtalkUndeliveredHint')}</p>
         <ul className="feishu-names">
-          {app.undelivered.map((reply) => (
-            <li key={`${reply.sessionId} ${reply.at}`}>
+          {app.undelivered.map((message) => (
+            <li key={`${message.sessionId} ${message.at}`}>
               <span className="feishu-copy">
-                {reply.sessionTitle === null ? t('settings.dingtalkDeletedSession') : <Link to={`/sessions/${reply.sessionId}`}>{reply.sessionTitle}</Link>}
-                <Badge tone="warning">{reply.state === 'UNKNOWN' ? t('settings.dingtalkDeliveryUnknown') : t('settings.dingtalkNotDelivered')}</Badge>
+                {message.title === null ? t('settings.dingtalkDeletedSession')
+                  : message.sessionId === null ? message.title : <Link to={`/sessions/${message.sessionId}`}>{message.title}</Link>}
+                <Badge tone="warning">{message.state === 'UNKNOWN' ? t('settings.dingtalkDeliveryUnknown') : t('settings.dingtalkNotDelivered')}</Badge>
               </span>
               <span className="feishu-hint">
-                {at(reply.at, resolved)}
-                {reply.error && `. ${reply.error}`}
+                {at(message.at, resolved)}
+                {message.error && `. ${message.error}`}
               </span>
             </li>
           ))}
@@ -390,6 +424,11 @@ function CredentialsForm({
   );
 }
 
+const PERMISSION_DESCRIPTIONS = {
+  qyapi_robot_sendmsg: 'settings.dingtalkSetupStep3PermDesc',
+  'AICard.Instance.Write': 'settings.dingtalkSetupStep3CardPermDesc',
+} as const satisfies Record<(typeof DINGTALK_APP_PERMISSIONS)[number], string>;
+
 /** What to do in DingTalk's developer console, in the order its documentation gives. */
 function SetupSteps() {
   const { t, segments } = useLocale();
@@ -432,7 +471,7 @@ function SetupSteps() {
                       {t('settings.accessTokensCopy')}
                     </Button>
                   </span>
-                  <span className="feishu-hint">{t('settings.dingtalkSetupStep3PermDesc')}</span>
+                  <span className="feishu-hint">{t(PERMISSION_DESCRIPTIONS[name])}</span>
                 </li>
               ))}
             </ul>

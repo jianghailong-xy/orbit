@@ -13,7 +13,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { encryptSecret } from '../../providers/provider-crypto';
 import { turnStateOfWord } from '../../sessions/session-turn-state';
 import '../../test-support/daemon-routes-over-http';
-import { DINGTALK_TEST_API_ENV, SEND_TO_USERS_PATH } from '../dingtalk-protocol';
+import { CREATE_CARD_PATH, DINGTALK_TEST_API_ENV, SEND_TO_USERS_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
 import { DINGTALK_TEST_TIME_SCALE_ENV } from '../dingtalk-timing';
 import { FakeDingTalk } from './fake-dingtalk';
 
@@ -87,11 +87,12 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     const ownerId = randomUUID();
     const email = `dingtalk-${name}-${run}@dingtalk.invalid`;
     await db.user.create({ data: { id: ownerId, email, name, passwordHash: hashPassword(`password-${run}`), role: 'MEMBER' } });
-    // One runner serves the runner routes; the others only make their workspaces able to take a session.
+    // The first account's runner is the one the runner routes are called as, unless a spec names another's.
     const first = (await db.runner.count()) === 0;
+    const token = first ? runnerToken : `dingtalk-runner-${randomUUID()}`;
     const runner = await db.runner.create({
       data: {
-        id: first ? runnerId : randomUUID(), ownerId, name: `runner ${name}`, tokenHash: sha256(first ? runnerToken : randomUUID()),
+        id: first ? runnerId : randomUUID(), ownerId, name: `runner ${name}`, tokenHash: sha256(token),
         maxConcurrent: 8, status: RunnerStatus.ONLINE, lastHeartbeatAt: new Date(),
       },
     });
@@ -99,9 +100,9 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     const clientId = `ding-${name}-${run}`;
     const clientSecret = `secret-${name}-${randomUUID()}`;
     fake.addApp(clientId, clientSecret);
-    const app = await db.dingTalkApp.create({ data: { ownerId, clientId, clientSecretEnc: encryptSecret(clientSecret), ownerStaffId: staff } });
+    const app = await db.dingTalkApp.create({ data: { ownerId, clientId, clientSecretEnc: encryptSecret(clientSecret), ownerStaffId: staff, ownerCorpId: staff && 'corp-1' } });
     return {
-      appId: app.id, ownerId, clientId, clientSecret, workspaceId: workspace.id, runnerId: runner.id,
+      appId: app.id, ownerId, clientId, clientSecret, workspaceId: workspace.id, runnerId: runner.id, runnerToken: token,
       staff: `staff-${name}`, chat: `chat-${name}-${run}`, bearer: await jwt.signAsync({ sub: ownerId, email }),
     };
   }
@@ -137,6 +138,21 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     const { attempts } = (await event(a, msgId))!;
     await sql.query('UPDATE dingtalk_inbound_event SET processed_at = NULL, lease_until = NULL WHERE app_id = $1 AND msg_id = $2', [a.appId, msgId]);
     return processed(a, msgId, attempts + 1);
+  }
+
+  /** Push a click by the owner on a card of theirs, as §7.1 records it, and wait until it was processed; `over` replaces fields. */
+  async function click(a: Account, outTrackId: string, action: string, over: Record<string, unknown> = {}, sent: Record<string, unknown> = {}) {
+    const connection = await until(`a connection of ${a.clientId}`, () => fake.open(a.clientId)[0], 60_000).catch(orExplain);
+    const before = await db.dingTalkInboundEvent.count({ where: { appId: a.appId, processedAt: { not: null } } });
+    const data = {
+      type: 'actionCallback', corpId: 'corp-1', userId: a.staff, userIdType: 1, outTrackId, content: '{}',
+      value: JSON.stringify({ eventId: `event-${run}-${++seq}`, a2uiEvent: { action: { name: action, surfaceId: 'approval', sourceComponentId: action, ...sent } } }),
+      ...over,
+    };
+    const ack = await fake.click(connection, data);
+    assert.equal(ack.code, 200);
+    await until('the click processed', async () => (await db.dingTalkInboundEvent.count({ where: { appId: a.appId, processedAt: { not: null } } })) > before).catch(orExplain);
+    return data;
   }
 
   /** Put a finished turn's text in the outbox, as turn-complete does. */
@@ -176,13 +192,15 @@ export async function directChat(t: TestContext, url: string, scale: number) {
 
   const leases = new Map<string, { owner: string; generation: string }>();
   let eventSeq = 0;
-  const runnerRoute = (sessionId: string, rest: string, body: unknown) =>
-    call(server(), 'POST', `/api/runner/sessions/${uuidToBase62(sessionId)}/${rest}`, runnerToken, body);
-  const complete = (sessionId: string, turnId: string) => runnerRoute(sessionId, 'turn-complete', {
+  type Runner = Pick<Account, 'runnerId' | 'runnerToken'>;
+  const firstRunner: Runner = { runnerId, runnerToken };
+  const runnerRoute = (as: Runner, sessionId: string, rest: string, body: unknown) =>
+    call(server(), 'POST', `/api/runner/sessions/${uuidToBase62(sessionId)}/${rest}`, as.runnerToken, body);
+  const complete = (sessionId: string, turnId: string, as = firstRunner) => runnerRoute(as, sessionId, 'turn-complete', {
     turnId, leaseOwner: leases.get(sessionId)!.owner, status: 'SUCCEEDED', result: 'done', numTurns: 1, costUsd: 0,
   });
-  /** The first account's runner's half of a turn: the session and the turn handed to it, its text, then turn-complete's answer. */
-  async function runTurn(sessionId: string, turnId: string, text: string) {
+  /** A runner's half of a turn: the session and the turn handed to it, its text, then turn-complete's answer. */
+  async function runTurn(sessionId: string, turnId: string, text: string, as = firstRunner) {
     let lease = leases.get(sessionId);
     if (!lease) {
       lease = { owner: randomUUID(), generation: randomUUID() };
@@ -197,7 +215,7 @@ export async function directChat(t: TestContext, url: string, scale: number) {
       await sql.query(
         `UPDATE "session" SET "turn_state" = 'IN_FLIGHT', "assigned_runner_id" = $2::uuid, "inbox_lease_owner" = $3::uuid,
                 "inbox_lease_generation" = $4::uuid, "started_at" = coalesce("started_at", now()) WHERE "id" = $1::uuid`,
-        [sessionId, runnerId, lease.owner, lease.generation]);
+        [sessionId, as.runnerId, lease.owner, lease.generation]);
       await sql.query('COMMIT');
     } catch (error) {
       await sql.query('ROLLBACK');
@@ -207,12 +225,12 @@ export async function directChat(t: TestContext, url: string, scale: number) {
       `UPDATE "conversation_turn" SET "status" = 'IN_FLIGHT', "delivered_at" = now(), "lease_deadline_at" = now() + interval '5 minutes',
               "lease_generation" = $2::uuid WHERE "id" = $1::uuid`,
       [turnId, lease.generation]);
-    const posted = await runnerRoute(sessionId, 'events', {
+    const posted = await runnerRoute(as, sessionId, 'events', {
       leaseOwner: lease.owner,
       events: [{ seq: ++eventSeq, type: 'assistant', turnId, ts: new Date().toISOString(), payload: { text } }],
     });
     assert.equal(posted.status, 202, posted.text);
-    return complete(sessionId, turnId);
+    return complete(sessionId, turnId, as);
   }
   /** The turn of a session's prompt, as the claim lays it down. */
   const firstTurn = async (sessionId: string): Promise<string> => {
@@ -225,13 +243,21 @@ export async function directChat(t: TestContext, url: string, scale: number) {
 
   return {
     sql, db, fake, servers, server, start, logs, account, event, push, processed, dm, again, queue, settled, post, age, session,
-    runTurn, complete, firstTurn,
+    runTurn, complete, firstTurn, click,
+    /** A runner, the first account's unless another's is named, as `orbit mcp` calls it. */
+    runner: (method: string, path: string, body?: unknown, headers: Record<string, string> = {}, as = firstRunner) =>
+      call(server(), method, `/api/runner${path}`, as.runnerToken, body, { 'x-orbit-runner-caller': 'mcp', ...headers }),
+    /** The cards sent, and what each drawn again was given. */
+    cards: () => fake.requestsTo(CREATE_CARD_PATH).map((r) => r.body),
+    redrawn: (outTrackId: string) => fake.requestsTo(UPDATE_CARD_PATH).map((r) => r.body).filter((b) => b.outTrackId === outTrackId),
     /** The turns DingTalk messages wrote in a session, oldest first. */
     turns: (sessionId: string) => db.conversationTurn.findMany({ where: { sessionId, clientTurnId: { startsWith: 'dingtalk:' } }, orderBy: { seq: 'asc' } }),
     sessions: (a: Account) => db.session.findMany({ where: { ownerId: a.ownerId }, orderBy: { createdAt: 'asc' } }),
     app: (a: Account) => db.dingTalkApp.findUniqueOrThrow({ where: { id: a.appId } }),
     /** What was sent to the owner through the send API: the markdown of each. */
     sent: () => fake.requestsTo(SEND_TO_USERS_PATH).map((r) => (JSON.parse(r.body.msgParam as string) as { text: string }).text),
+    /** Orbit's own API, as the account signed in. */
+    api: (a: Account, method: string, path: string, body?: unknown) => call(server(), method, path, a.bearer, body),
     settings: (a: Account, method = 'GET', body?: unknown, rest = '') => call(server(), method, `/api/integrations/dingtalk${rest}`, a.bearer, body),
   };
 }

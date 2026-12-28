@@ -11004,6 +11004,11 @@ model DingTalkApp {
   /// The organization they were bound in (senderCorpId).
   ownerCorpId     String?   @map("owner_corp_id")
   ownerName       String?   @map("owner_name")
+  /// Their direct chat with the bot, where alerts arrive (migration 2453); null until a message of theirs named it.
+  ownerConversationId String? @map("owner_conversation_id")
+  /// The account's switches (migration 2453): alerts to the owner in DingTalk, and with them Allow once / Deny on a card.
+  alertsInDingTalk    Boolean @default(false) @map("alerts_in_dingtalk")
+  approvalsInDingTalk Boolean @default(false) @map("approvals_in_dingtalk")
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
@@ -11066,7 +11071,7 @@ model DingTalkMessage {
   app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_message_app_id_fkey")
   conversationId String      @map("conversation_id")
   sessionId      String      @map("session_id") @db.Uuid
-  /// The processQueryKey the send answered; null while there is none, and for good when no answer came.
+  /// The processQueryKey the send answered, or a card's carrierId; null while there is none, and for good when no answer came.
   messageKey     String?     @map("message_key")
   /// When the send was answered, or given up on without an answer; null while it is under way.
   postedAt       DateTime?   @map("posted_at") @db.Timestamptz(3)
@@ -11077,22 +11082,36 @@ model DingTalkMessage {
   @@map("dingtalk_message")
 }
 
-/// A session's reply on its way to DingTalk (docs/design/dingtalk-bot.md §6, migration 2440): one row per finished turn of a
-/// session with a dingtalk_thread. turn-complete writes it after its own transaction committed
-/// (dingtalk/dingtalk-outbox-register.ts); a worker on any replica sends it (dingtalk/dingtalk-outbox.ts). `status` is
-/// PENDING | FAILED | SENDING | SENT | UNKNOWN | GAVE_UP (a CHECK); `dingtalk_outbox_due_idx` is partial and cannot be
+/// A message on its way to the owner in DingTalk (docs/design/dingtalk-bot.md §6, migrations 2440 and 2453): a session's
+/// reply, one per finished turn of a session with a dingtalk_thread, which turn-complete writes after its own transaction
+/// committed (dingtalk/dingtalk-outbox-register.ts); an alert (dingtalk/dingtalk-alerts.ts), which has a `title` and a `url`
+/// and may be about no session; or an approval's card (the same), whose `id` is the card's outTrackId, which a click on any
+/// copy of it carries. `dingtalk_outbox_kind_chk` holds the three apart. A worker on any replica sends it, and draws a card once
+/// more when its approval is settled (dingtalk/dingtalk-outbox.ts). `status` is the send's: PENDING | FAILED | SENDING | SENT
+/// | UNKNOWN | GAVE_UP (a CHECK). `dingtalk_outbox_due_idx` and `dingtalk_outbox_open_card_idx` are partial and cannot be
 /// spelled here. Settled rows go after 7 days.
 model DingTalkOutbox {
   id             String      @id @default(uuid(7)) @db.Uuid
   appId          String      @map("app_id") @db.Uuid
   app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_outbox_app_id_fkey")
-  sessionId      String      @map("session_id") @db.Uuid
-  turnId         String      @unique(map: "dingtalk_outbox_turn_id_key") @map("turn_id") @db.Uuid
-  conversationId String      @map("conversation_id")
+  sessionId      String?     @map("session_id") @db.Uuid
+  turnId         String?     @unique(map: "dingtalk_outbox_turn_id_key") @map("turn_id") @db.Uuid
+  /// Null for an alert whose owner's chat is not known yet.
+  conversationId String?     @map("conversation_id")
   staffId        String      @map("staff_id")
-  /// The turn's last assistant text.
+  /// What an alert is about, so that it is sent once when two apiservers announce it; dropped again after two minutes.
+  alertKey       String?     @map("alert_key")
+  /// An alert's heading, and the address it opens in Orbit. A reply's are its session's, read when it is sent.
+  title          String?
+  url            String?
+  /// The approval a card is for. What the card shows is read from it each time, and `text` is empty.
+  approvalId     String?     @map("approval_id") @db.Uuid
+  /// When a card was drawn as settled, or that was given up on.
+  closedAt       DateTime?   @map("closed_at") @db.Timestamptz(3)
+  /// The turn's last assistant text, or what the alert says.
   text           String
   status         String      @default("PENDING")
+  /// Tries of the send, and once a card is out, of drawing it as settled.
   attempts       Int         @default(0)
   /// When it is next due: now, a claim's lease, or the backoff after a refusal.
   dueAt          DateTime    @default(now()) @map("due_at") @db.Timestamptz(3)
@@ -11102,6 +11121,8 @@ model DingTalkOutbox {
   updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([sessionId, createdAt], map: "dingtalk_outbox_session_id_created_at_idx")
+  @@unique([appId, alertKey], map: "dingtalk_outbox_app_id_alert_key_key")
+  @@unique([appId, approvalId], map: "dingtalk_outbox_app_id_approval_id_key")
   @@index([appId, updatedAt], map: "dingtalk_outbox_app_id_updated_at_idx")
   @@map("dingtalk_outbox")
 }

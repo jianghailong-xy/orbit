@@ -18,9 +18,12 @@ export function dingtalkApiOrigin(): string {
 export const TOKEN_PATH = '/v1.0/oauth2/accessToken';
 export const OPEN_CONNECTION_PATH = '/v1.0/gateway/connections/open';
 export const SEND_TO_USERS_PATH = '/v1.0/robot/oToMessages/batchSend';
+export const CREATE_CARD_PATH = '/v1.0/card/ai/instances/createAndDeliver';
+export const UPDATE_CARD_PATH = '/v1.0/card/ai/instances/update';
 
-/** The Stream topic a message to the bot arrives on, the only one Orbit subscribes to so far. */
+/** The Stream topics Orbit subscribes to: a message to the bot, and a click on a card of it. */
 export const BOT_MESSAGE_TOPIC = '/v1.0/im/bot/messages/get';
+export const CARD_CLICK_TOPIC = '/v1.0/card/instances/callback';
 
 type Json = Record<string, unknown>;
 const objectOf = (v: unknown): Json | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : null);
@@ -102,7 +105,7 @@ export function readFrame(raw: string): StreamFrame | null {
 export function frameReply(messageId: string, code: 200 | 404, data: string): string {
   return JSON.stringify({ code, headers: { contentType: 'application/json', messageId }, message: code === 200 ? 'OK' : 'topic not found', data });
 }
-/** What a bot message is acknowledged with. */
+/** What a bot message and a click are acknowledged with. */
 export const MESSAGE_ACK = '{"response": null}';
 
 /** What Orbit reads of a message to the bot as it arrives. */
@@ -194,4 +197,46 @@ function webhookUrl(value: unknown): string | null {
 export function undeliveredTo(body: Json): { invalid: string[]; flowControlled: string[] } {
   const ids = (v: unknown) => (Array.isArray(v) ? v.map(text).filter((id) => id !== '') : []);
   return { invalid: ids(body.invalidStaffIdList), flowControlled: ids(body.flowControlledStaffIdList) };
+}
+
+/** Whether DingTalk took a card for the one person it was for: `success` on top does not say so (§7.1, answer 4). */
+export function readCardDelivery(body: Json): { ok: true; carrierId: string | null } | { ok: false; reason: string } {
+  const result = objectOf(body.result);
+  const [delivery] = Array.isArray(result?.deliverResults) ? result.deliverResults.map(objectOf) : [];
+  if (delivery?.success === true) return { ok: true, carrierId: text(delivery.carrierId) || null };
+  return { ok: false, reason: text(delivery?.errorMsg).slice(0, MAX_TEXT) };
+}
+
+/** A click on a card, read. */
+export interface CardClick {
+  /** The card, by the outTrackId Orbit gave it. */
+  outTrackId: string | null;
+  /** Who clicked, and in which organization: the callback's outer fields, which DingTalk writes. */
+  staffId: string | null;
+  corpId: string | null;
+  /** The button's name. */
+  action: string | null;
+  /** Everything the button itself sent, unread: what it carries beside its name is never followed. */
+  sent: unknown;
+}
+
+/**
+ * A click as it arrives (§7.1, answer 1). `value` and `content` are what the card sent, so nothing about who clicked is
+ * read from them. A clicker's id of another kind than the owner was bound by (`userIdType` 1) names nobody.
+ */
+export function readClick(data: unknown): CardClick {
+  const d = objectOf(data) ?? {};
+  const id = (v: unknown): string | null => {
+    const value = text(v).trim();
+    return value !== '' && value.length <= 200 ? value : null;
+  };
+  const value = parseObject(text(d.value));
+  const action = objectOf(objectOf(value?.a2uiEvent)?.action);
+  return {
+    outTrackId: id(d.outTrackId),
+    staffId: text(d.userIdType) === '1' ? id(d.userId) : null,
+    corpId: id(d.corpId),
+    action: id(action?.name),
+    sent: [value, parseObject(text(d.content))],
+  };
 }

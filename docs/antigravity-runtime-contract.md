@@ -1290,7 +1290,7 @@ Windows runner 也能从 Orbit 用 Google 登录 Antigravity，凭据模型与 L
 - 没有套餐时 `Other plan options` 就是第 1 项，原因写在 `Your plans` 下面：地区不支持是 Google 的原话 `Your current account is not eligible for Antigravity, because it is not currently available in your location.`；要验证账号、`No plan found`、`loadCodeAssist` 超时也都在这里。没有 `Got an error:`，也没有 `Press any key to go back.`，所以原来的 relay 一直等到 10 分钟超时。
 - 凭据存成 `antigravity-oauth-token-unified`，旁边一个空的 `antigravity-oauth-token-unified-session`；少了后者 agy 当作未登录。同样的内容放在旧文件名 `antigravity-oauth-token` 下，1.6.4 照样读（`keyringAuth: loaded unified token`），过期时也不会写出新文件名。
 
-runner 的做法：有套餐时按一次回车，取 agy 选中的第一项；没有套餐或激活失败就立刻结束，报 `Google sign-in failed — Antigravity answered: <原因>`（原因截到第一个以冒号结尾的标签行，不带个人验证链接，也不读上面的 `Signed in as`）。登录完成后把新文件改回旧文件名，会话复制、登出和账号槽位都不用改。真实 Google 账号走完整流程【未实测】。
+runner 的做法：有套餐时按一次回车，取 agy 选中的第一项；没有套餐或激活失败就立刻结束，报 `Google sign-in failed — Antigravity answered: <原因>`（原因截到第一个以冒号结尾的标签行，不读上面的 `Signed in as`；下面的链接可能是个人的，只随失败上报的 `url` 给登录卡片，不进日志）。交码后 20 秒没有任何输出，说明 agy 停在 relay 不认识的页面上：同样立刻结束，把页面文字和链接给登录卡片，日志只记一句固定的话。登录完成后把新文件改回旧文件名，会话复制、登出和账号槽位都不用改。真实 Google 账号走完整流程【未实测】。
 
 ## 17. agy 1.4.3（2026-10-20）
 
