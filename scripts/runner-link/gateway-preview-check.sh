@@ -74,6 +74,17 @@ else
 fi
 rm -f "$work/preview-listener/server/listen.conf"
 
+mkdir -p "$work/preview-listener/trusted-proxies"
+cp "$repo/gateway/preview-listener/trusted-proxies/cloudflare.conf.example" "$work/preview-listener/trusted-proxies/cloudflare.conf"
+for img in "$image" "$old_image"; do
+  if out="$(loads "$img" -v "$work/preview-listener:/etc/nginx/preview-listener:ro")"; then
+    ok "$img loads preview-listener with Cloudflare trusted ranges"
+  else
+    fail "$img refuses preview-listener with Cloudflare trusted ranges: $out"
+  fi
+done
+rm -f "$work/preview-listener/trusted-proxies/cloudflare.conf"
+
 # --- 2. Stand-ins for apiserver and preview-edge ----------------------------------------------------------------------
 cat > "$work/apiserver.mjs" <<'EOF'
 import http from 'node:http';
@@ -140,9 +151,10 @@ http.createServer((req, res) => {
     }
     const sanitized = pairs.filter((p) => !p.startsWith('__Host-orbit_preview=')).join('; ');
     res.writeHead(200, {
-      'x-orbit-preview-target': `signed-target:${req.headers['x-orbit-original-method'] ?? ''}:${req.headers['x-orbit-original-uri'] ?? ''}`,
+      'x-orbit-preview-target': `signed-target:${req.headers['x-orbit-original-method'] ?? ''}:${req.headers['x-orbit-original-uri'] ?? ''}${mode === 'address' ? `:${req.headers['x-real-ip'] ?? ''}` : ''}`,
       cookie: sanitized,
-      ...(mode === 'permanent' ? { 'x-orbit-preview-indexable': '1' } : {}),
+      ...(['permanent', 'legacy-permanent'].includes(mode) ? { 'x-orbit-preview-indexable': '1' } : {}),
+      ...(['permanent', 'address'].includes(mode) ? { 'x-orbit-preview-permanent': '1' } : {}),
     });
     res.end();
     return;
@@ -211,6 +223,42 @@ up_mode() {
   dc logs apiserver gateway | tail -20
   fail "apiserver did not become ready in time (last /api/health: $ready)"
 }
+
+cat > "$work/measure.mjs" <<'EOF'
+import http from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const [base, mode, host, localAddress, countText, delayText] = process.argv.slice(2);
+const count = Number(countText);
+const delay = Number(delayText ?? 0);
+const one = () => new Promise((resolve, reject) => {
+  const req = http.request(`${base}/health`, {
+    localAddress,
+    agent: false,
+    headers: { host, 'x-test-mode': mode, cookie: '__Host-orbit_preview=secret_preview_tok' },
+  }, (res) => {
+    res.resume();
+    res.on('end', () => resolve(res.statusCode));
+  });
+  req.on('error', reject);
+  req.end();
+});
+const statuses = [];
+if (delay) {
+  for (let i = 0; i < count; i += 1) {
+    statuses.push(await one());
+    await sleep(delay);
+  }
+} else {
+  statuses.push(...await Promise.all(Array.from({ length: count }, one)));
+}
+console.log(JSON.stringify({
+  mode, count,
+  ok: statuses.filter((s) => s === 200).length,
+  tooMany: statuses.filter((s) => s === 429).length,
+  other: statuses.filter((s) => s !== 200 && s !== 429).length,
+}));
+EOF
 
 # --- 3. Unmounted: existing routes unchanged --------------------------------------------------------------------------
 log "2. unmounted gateway: existing routes unchanged"
@@ -303,6 +351,49 @@ fi
 
 nf_code="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Host: p-3000-abc.preview.test' -H 'X-Test-Mode: not-found' "$gw/app")"
 [ "$nf_code" = "404" ] && ok "not-found returns 404" || fail "not-found returned $nf_code"
+
+# The permanent measurement over about 12 seconds, then the legacy budgets concurrently.
+permanent_rates="$(node "$work/measure.mjs" "$gw" permanent permanent-rates.preview.test 127.0.0.2 160 60)"
+if grep -q '"ok":160,"tooMany":0' <<<"$permanent_rates"; then
+  ok "permanent App answers 160 requests over about 12 seconds ($permanent_rates)"
+else
+  fail "permanent App rate check: $permanent_rates"
+fi
+for mode in preview legacy-permanent; do
+  visitor=127.0.0.3; [ "$mode" = preview ] || visitor=127.0.0.4
+  rates="$(node "$work/measure.mjs" "$gw" "$mode" "$mode-rates.preview.test" "$visitor" 80)"
+  if grep -q '"tooMany":0' <<<"$rates"; then
+    fail "$mode kept no old gateway limit: $rates"
+  else
+    ok "$mode keeps the old gateway limits ($rates)"
+  fi
+done
+if grep -q 'limit_conn orbit_preview_open_streams 64;' "$work/preview-listener/http/preview.conf"; then
+  ok "the per-App edge cap remains 64 open streams"
+else
+  fail "the 64-stream per-App edge cap is missing"
+fi
+
+# A visitor header from a peer outside every trusted range is only the visitor's own claim.
+address_body="$(curl -sS -H 'Host: address.preview.test' -H 'X-Test-Mode: address' -H 'CF-Connecting-IP: 203.0.113.88' -H 'Cookie: __Host-orbit_preview=secret_preview_tok' "$gw/health")"
+if grep -q 'signed-target:GET:/health:' <<<"$address_body" && ! grep -q 'signed-target:GET:/health:203.0.113.88' <<<"$address_body"; then
+  ok "an untrusted peer cannot forge the visitor address"
+else
+  fail "untrusted visitor header reached the apiserver: $address_body"
+fi
+
+# Trust the observed test peer as well as the published ranges, then prove the same header is accepted from that peer.
+peer="$(sed -n 's/.*signed-target:GET:\/health:\([^"\\]*\).*/\1/p' <<<"$address_body")"
+cp "$repo/gateway/preview-listener/trusted-proxies/cloudflare.conf.example" "$work/preview-listener/trusted-proxies/cloudflare.conf"
+echo "set_real_ip_from $peer;" >> "$work/preview-listener/trusted-proxies/cloudflare.conf"
+up_mode mounted
+address_body="$(curl -sS -H 'Host: address.preview.test' -H 'X-Test-Mode: address' -H 'CF-Connecting-IP: 203.0.113.88' -H 'Cookie: __Host-orbit_preview=secret_preview_tok' "$gw/health")"
+if grep -q 'signed-target:GET:/health:203.0.113.88' <<<"$address_body"; then
+  ok "a trusted proxy's visitor header supplies the visitor address"
+else
+  fail "trusted visitor header did not reach the apiserver: $address_body"
+fi
+curl -sS -o /dev/null -H 'Host: p-3000-abc.preview.test' "$gw/.orbit/auth?code=SECRET_AUTH_CODE_999&state=xyz"
 
 # Access log hygiene: code= on /.orbit/auth must be redacted
 sleep 1
