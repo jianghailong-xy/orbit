@@ -10,6 +10,8 @@ type TranslateFn = ReturnType<typeof createTranslator>['t'];
  * over the words in the conversation, and in front of them on the row, where "You:" would put a group
  * member's request in the owner's mouth.
  *
+ * A member of a connected DingTalk group (docs/design/dingtalk-bot.md §5.1) is the same, as `From DingTalk · <name>`.
+ *
  * Somebody the owner invited to reply in the session (ORBIT_GUEST, docs/session-guests-design.md §3)
  * is another Orbit account, recorded the same way and drawn as `From <name>` in the same two places.
  *
@@ -30,12 +32,14 @@ export function parseExternalSender(raw: unknown): ExternalMessageFrom | null {
   const name = typeof from.name === 'string' && from.name.trim() !== '' ? from.name.trim() : null;
   // A guest is an Orbit account, which always has a name: one without it is not a guest this client can name.
   if (from.source === 'ORBIT_GUEST') return name ? { source: 'ORBIT_GUEST', name } : null;
+  if (from.source === 'DINGTALK') return { source: 'DINGTALK', name };
   if (from.source !== 'FEISHU') return null;
   return { source: 'FEISHU', name };
 }
 
-/** `From <name>` for a guest; `From Feishu · <name>`, or `From Feishu` when Feishu would not say the name. */
+/** `From <name>` for a guest; `From Feishu · <name>`, or `From Feishu` when Feishu would not say the name; DingTalk's likewise. */
 export function externalSenderLabel(from: ExternalMessageFrom, t: TranslateFn = englishT): string {
   if (from.source === 'ORBIT_GUEST') return t('sessions.messageFromNamed', { name: String(from.name) });
+  if (from.source === 'DINGTALK') return from.name ? t('sessions.messageFromDingTalkNamed', { name: from.name }) : t('sessions.messageFromDingTalk');
   return from.name ? t('sessions.messageFromFeishuNamed', { name: from.name }) : t('sessions.messageFromFeishu');
 }

@@ -65,7 +65,7 @@ test('(3) every action has its handler, which makes exactly the calls it lists',
 });
 
 test('(4) every action has its cross-account case, and no case is for an action that is not listed', () => {
-  const spec = ['dingtalk-direct.pg.spec.ts', 'dingtalk-alerts.pg.spec.ts'].map((file) => readFileSync(path.join(DIR, file), 'utf8')).join('\n');
+  const spec = ['dingtalk-direct.pg.spec.ts', 'dingtalk-alerts.pg.spec.ts', 'dingtalk-group.pg.spec.ts'].map((file) => readFileSync(path.join(DIR, file), 'utf8')).join('\n');
   const cases = [...spec.matchAll(/\[isolation:([\w-]+)\]/g)].map((m) => m[1]);
   assert.deepEqual(unique(cases), DINGTALK_ACTIONS.map((a) => a.key).sort());
 });

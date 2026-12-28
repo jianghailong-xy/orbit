@@ -61,8 +61,8 @@ func antigravityCredentialEnvKey(key string) bool {
 // HOME, XDG (on Windows USERPROFILE and the AppData directories too) and the empty working directory
 // last only for this invocation; the Gemini directory
 // persists — Default's, or the account's env names (antigravityGoogleDirIn). An unreachable private
-// D-Bus socket keeps agy away from the system's shared keyring, and on macOS and Windows SSH_CONNECTION
-// keeps it off the Keychain and the Credential Manager (antigravityTokenFileOnlyEnv). Only the usage probe keeps agy's log,
+// D-Bus socket keeps agy away from the system's shared keyring, and on macOS and Windows two variables
+// keep it off the Keychain and the Credential Manager (antigravityTokenFileOnlyEnv). Only the usage probe keeps agy's log,
 // in this invocation's private temporary directory.
 func antigravityGoogleCommand(ctx context.Context, binPath string, env []string, probeLog bool, args ...string) (*exec.Cmd, func(), error) {
 	dir, err := filepath.Abs(antigravityGoogleDirIn(env))

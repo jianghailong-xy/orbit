@@ -42,8 +42,7 @@ export function classify(payload: unknown): DingTalkRoute {
 
 /**
  * Where an inbound message goes, acting as the account its app belongs to, through the services on the list in
- * dingtalk-actions.ts and no others. A direct message is DingTalkDirectService's; so is a group's, which in the first
- * release is only answered. A click on a card is DingTalkCardActions'. One that came without its text, and any of an app that is switched off, goes nowhere. What is logged
+ * dingtalk-actions.ts and no others. A direct message is DingTalkDirectService's; so is a group's. A click on a card is DingTalkCardActions'. One that came without its text, and any of an app that is switched off, goes nowhere. What is logged
  * names the message, the app, the branch and the account, never the message's text or who sent it.
  */
 @Injectable()
