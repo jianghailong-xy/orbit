@@ -45,6 +45,10 @@
 (function () {
   var preference;
   try { preference = localStorage.getItem('orbit-ui-language'); } catch (e) {}
+  // Mirror uiLanguagePreference before the app loads. An explicit system choice follows the browser.
+  if (preference !== 'system' && preference !== 'en' && preference !== 'zh-Hans' && location.hostname === 'orbitd.work') {
+    preference = 'zh-Hans';
+  }
   var language = preference === 'en' || preference === 'zh-Hans' ? preference : 'en';
   if (preference !== 'en' && preference !== 'zh-Hans') {
     var candidates = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''];

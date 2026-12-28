@@ -1253,7 +1253,7 @@ The apiserver now describes an App to the supervisor as a list of components, wh
    the Postgres preset too (`POSTGRES_IMAGE` in `src/apiserver/src/managed-runners/service-postgres.ts`).
 2. Set `sandbox.baseImage` to that digest in the same change that deploys the new apiserver. With the new apiserver on an old
    image, no App starts again after a restart, a deploy or a lost Pod.
-3. No cluster manifest changes. Migration `2457` only adds columns, and one index gets the component in its key.
+3. No cluster manifest changes. Migration `2460` only adds columns, and one index gets the component in its key.
 4. An App that runs goes on in the Pod it has. It is healthy, and its log can be read, through the old supervisor until its next
    start. Its secrets and folders are those of its one component, `web`.
 

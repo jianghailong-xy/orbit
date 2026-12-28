@@ -2369,6 +2369,10 @@ extension OrbitL10n {
         public static let dingtalkConnectAccount = "settings.dingtalkConnectAccount"
         public static let dingtalkOwnerHint = "settings.dingtalkOwnerHint"
         public static let dingtalkDefaultWorkspaceHint = "settings.dingtalkDefaultWorkspaceHint"
+        public static let dingtalkGroupTemplate = "settings.dingtalkGroupTemplate"
+        public static let dingtalkGroupTemplateHint = "settings.dingtalkGroupTemplateHint"
+        public static let dingtalkGroupTemplateSaved = "settings.dingtalkGroupTemplateSaved"
+        public static let dingtalkGroupTemplateCleared = "settings.dingtalkGroupTemplateCleared"
         public static let dingtalkBadgeNeedsSecret = "settings.dingtalkBadgeNeedsSecret"
         public static let dingtalkBadgeConnecting = "settings.dingtalkBadgeConnecting"
         public static let dingtalkAppRemoved = "settings.dingtalkAppRemoved"
@@ -2410,6 +2414,7 @@ extension OrbitL10n {
         public static let dingtalkSetupStep3Title = "settings.dingtalkSetupStep3Title"
         public static let dingtalkSetupStep3PermDesc = "settings.dingtalkSetupStep3PermDesc"
         public static let dingtalkSetupStep3CardPermDesc = "settings.dingtalkSetupStep3CardPermDesc"
+        public static let dingtalkSetupStep3GroupPermDesc = "settings.dingtalkSetupStep3GroupPermDesc"
         public static let dingtalkSendAlerts = "settings.dingtalkSendAlerts"
         public static let dingtalkAlertsHint = "settings.dingtalkAlertsHint"
         public static let dingtalkAnswerApprovals = "settings.dingtalkAnswerApprovals"
@@ -2429,12 +2434,54 @@ extension OrbitL10n {
         public static let dingtalkGroupReadsTitle = "settings.dingtalkGroupReadsTitle"
         public static let dingtalkGroupReadsDesc = "settings.dingtalkGroupReadsDesc"
         public static let dingtalkGroupsHint = "settings.dingtalkGroupsHint"
+        public static let dingtalkOffReasonBotPending = "settings.dingtalkOffReasonBotPending"
         public static let dingtalkGroupToday = "settings.dingtalkGroupToday"
         public static let dingtalkOnlyYou = "settings.dingtalkOnlyYou"
+        public static let dingtalkGroupPurpose = "settings.dingtalkGroupPurpose"
+        public static let dingtalkGroupStarts = "settings.dingtalkGroupStarts"
+        public static let dingtalkGroupStartsHint = "settings.dingtalkGroupStartsHint"
+        public static let dingtalkGroupFollows = "settings.dingtalkGroupFollows"
+        public static let dingtalkGroupFollowsHint = "settings.dingtalkGroupFollowsHint"
+        public static let dingtalkFollowSession = "settings.dingtalkFollowSession"
+        public static let dingtalkChooseSession = "settings.dingtalkChooseSession"
+        public static let dingtalkFollowSessionHint = "settings.dingtalkFollowSessionHint"
+        public static let dingtalkWhoCanInstruct = "settings.dingtalkWhoCanInstruct"
+        public static let dingtalkFollowPeopleHint = "settings.dingtalkFollowPeopleHint"
+        public static let dingtalkAlwaysInstructYourself = "settings.dingtalkAlwaysInstructYourself"
+        public static let dingtalkFollowReadsDesc = "settings.dingtalkFollowReadsDesc"
+        public static let dingtalkGroupFollowsDetail = "settings.dingtalkGroupFollowsDetail"
+        public static let dingtalkGroupFollowsSummary = "settings.dingtalkGroupFollowsSummary"
+        public static let dingtalkSessionGone = "settings.dingtalkSessionGone"
+        public static let dingtalkFollowGroupDesc = "settings.dingtalkFollowGroupDesc"
+        public static let dingtalkOnlyYouConsequence = "settings.dingtalkOnlyYouConsequence"
+        public static let dingtalkApproveAppTitle = "settings.dingtalkApproveAppTitle"
+        public static let dingtalkAppApprovedToast = "settings.dingtalkAppApprovedToast"
+        public static let dingtalkAppApprovedDetail = "settings.dingtalkAppApprovedDetail"
+        public static let dingtalkSetupDecidedTitle = "settings.dingtalkSetupDecidedTitle"
+        public static let dingtalkReplaceAppWarningTitle = "settings.dingtalkReplaceAppWarningTitle"
+        public static let dingtalkReplaceAppWarning = "settings.dingtalkReplaceAppWarning"
+        public static let dingtalkReplaceConfirmCheck = "settings.dingtalkReplaceConfirmCheck"
+        public static let dingtalkApproveSecretPlaceholder = "settings.dingtalkApproveSecretPlaceholder"
+        public static let dingtalkApproveSecretHint = "settings.dingtalkApproveSecretHint"
+        public static let dingtalkSetUpWithAgentHelp = "settings.dingtalkSetUpWithAgentHelp"
+        public static let dingtalkConfigureWithAgentHelp = "settings.dingtalkConfigureWithAgentHelp"
+        public static let dingtalkSetupCodeAria = "settings.dingtalkSetupCodeAria"
+        public static let dingtalkSetupProgressAria = "settings.dingtalkSetupProgressAria"
+        public static let dingtalkTrackerStep1Saved = "settings.dingtalkTrackerStep1Saved"
+        public static let dingtalkTrackerStep1Staged = "settings.dingtalkTrackerStep1Staged"
+        public static let dingtalkTrackerStep1Default = "settings.dingtalkTrackerStep1Default"
+        public static let dingtalkTrackerStep2Done = "settings.dingtalkTrackerStep2Done"
+        public static let dingtalkTrackerStep2Pending = "settings.dingtalkTrackerStep2Pending"
+        public static let dingtalkTrackerStep3Title = "settings.dingtalkTrackerStep3Title"
+        public static let dingtalkTrackerStep3WaitApproval = "settings.dingtalkTrackerStep3WaitApproval"
+        public static let dingtalkTrackerStep3Connected = "settings.dingtalkTrackerStep3Connected"
+        public static let dingtalkTrackerStep3Connecting = "settings.dingtalkTrackerStep3Connecting"
+        public static let dingtalkTrackerStep4 = "settings.dingtalkTrackerStep4"
+        public static let dingtalkTroublePromptHint = "settings.dingtalkTroublePromptHint"
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2430)
+        var m = [String: [Node]](minimumCapacity: 2477)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4901,6 +4948,10 @@ extension OrbitL10n {
         m["settings.dingtalkConnectAccount"] = [.text("Connect your DingTalk account")]
         m["settings.dingtalkOwnerHint"] = [.text("Orbit only takes direct messages from this DingTalk account, and sends its sessions’ replies there. Whoever sends the bot a code you generate here becomes the owner, so keep the code to yourself.")]
         m["settings.dingtalkDefaultWorkspaceHint"] = [.text("A direct message that starts a session starts it here. With none chosen, Orbit uses your only workspace, or asks you to choose when you have several.")]
+        m["settings.dingtalkGroupTemplate"] = [.text("Group template ID (optional)")]
+        m["settings.dingtalkGroupTemplateHint"] = [.text("Send /group in your direct chat with the bot, and it makes a group for that session. With a template whose bots include this one, the bot joins on its own. Without a template, you add the bot to the group yourself.")]
+        m["settings.dingtalkGroupTemplateSaved"] = [.text("Group template saved")]
+        m["settings.dingtalkGroupTemplateCleared"] = [.text("Groups are made without a template now")]
         m["settings.dingtalkBadgeNeedsSecret"] = [.text("Needs its Client Secret")]
         m["settings.dingtalkBadgeConnecting"] = [.text("Connecting")]
         m["settings.dingtalkAppRemoved"] = [.text("DingTalk app removed")]
@@ -4929,13 +4980,13 @@ extension OrbitL10n {
         m["settings.dingtalkConnectYourApp"] = [.text("Connect your app")]
         m["settings.dingtalkSecretPlaceholderReplace"] = [.text("Enter the Client Secret again")]
         m["settings.dingtalkSecretPlaceholderNew"] = [.text("Paste the Client Secret")]
+    }
+
+    private static func fillSettingsEn24(_ m: inout [String: [Node]]) {
         m["settings.dingtalkSecretHint"] = [.text("Orbit asks DingTalk whether these credentials work before saving them, keeps the secret encrypted, and never shows it again.")]
         m["settings.dingtalkSaveAppFailed"] = [.text("Couldn't save the app")]
         m["settings.dingtalkConnectButton"] = [.text("Connect")]
         m["settings.dingtalkCopiedItem"] = [.text("Copied "), .arg("name")]
-    }
-
-    private static func fillSettingsEn24(_ m: inout [String: [Node]]) {
         m["settings.dingtalkCopyItemFailed"] = [.text("Couldn't copy "), .arg("name")]
         m["settings.dingtalkSetupTitle"] = [.text("Set up the app in DingTalk")]
         m["settings.dingtalkSetupStep1Title"] = [.text("Create an internal app")]
@@ -4945,6 +4996,7 @@ extension OrbitL10n {
         m["settings.dingtalkSetupStep3Title"] = [.text("Grant it these permissions")]
         m["settings.dingtalkSetupStep3PermDesc"] = [.text("Send messages as the robot")]
         m["settings.dingtalkSetupStep3CardPermDesc"] = [.text("Send approval cards")]
+        m["settings.dingtalkSetupStep3GroupPermDesc"] = [.text("Make groups with /group (optional)")]
         m["settings.dingtalkSendAlerts"] = [.text("Send alerts to DingTalk")]
         m["settings.dingtalkAlertsHint"] = [.text("Off by default. On, approvals, finished and failed sessions, owner items and other alerts are sent to you in your chat with the bot, tool inputs and the agent's words included, and all of it is stored on DingTalk's servers. Each alert may count toward your organization's monthly quota of API calls.")]
         m["settings.dingtalkAnswerApprovals"] = [.text("Answer approvals in DingTalk")]
@@ -4963,13 +5015,55 @@ extension OrbitL10n {
         m["settings.dingtalkPeopleHint"] = [.text("DingTalk doesn't say who is in a group, so this lists people from your organization who mentioned the bot here in the last 7 days. With nobody chosen, only you can start sessions.")]
         m["settings.dingtalkGroupReadsTitle"] = [.text("The group reads every answer")]
         m["settings.dingtalkGroupReadsDesc"] = [.text("Answers are posted in the group for everyone in it to read, people from other organizations included, though those people can't start or continue sessions. If the group spoke last in a session, the answer to what you write in Orbit is posted there too. Quoting one of the bot's messages continues its session.")]
-        m["settings.dingtalkGroupsHint"] = [.text("To connect a group, add the bot to it and send \"@bot connect\" there. The bot sends you a private link to choose the workspace, the permission mode and who can start sessions.")]
+        m["settings.dingtalkGroupsHint"] = [.text("Send /group in your direct chat with the bot to have it make a group for one session. To connect a group you already have, add the bot to it and send \"@bot connect\" there. The bot sends you a private link to choose whether the group starts sessions or follows one, and who can use it.")]
+        m["settings.dingtalkOffReasonBotPending"] = [.text("Waiting for the bot: add it to this group in DingTalk, then mention it there.")]
         m["settings.dingtalkGroupToday"] = [.plural("count", ["one": [.arg("count"), .text(" session")], "other": [.arg("count"), .text(" sessions")]]), .text(" started today (UTC).")]
         m["settings.dingtalkOnlyYou"] = [.text("only you")]
+        m["settings.dingtalkGroupPurpose"] = [.text("What this group is for")]
+        m["settings.dingtalkGroupStarts"] = [.text("Start new sessions")]
+        m["settings.dingtalkGroupStartsHint"] = [.text("Each message to the bot starts a session of its own.")]
+        m["settings.dingtalkGroupFollows"] = [.text("Follow one session")]
+        m["settings.dingtalkGroupFollowsHint"] = [.text("Every message to the bot continues the session you choose. Best for work that runs for days.")]
+        m["settings.dingtalkFollowSession"] = [.text("Session")]
+        m["settings.dingtalkChooseSession"] = [.text("Choose a session")]
+        m["settings.dingtalkFollowSessionHint"] = [.text("The sessions you wrote to most recently. In your direct chat with the bot, only quoting one of this session's messages continues it.")]
+        m["settings.dingtalkWhoCanInstruct"] = [.text("Who can give instructions")]
+        m["settings.dingtalkFollowPeopleHint"] = [.text("DingTalk doesn't say who is in a group, so this lists people from your organization who mentioned the bot here in the last 7 days. With nobody chosen, only you can give instructions.")]
+        m["settings.dingtalkAlwaysInstructYourself"] = [.text("You can always give instructions yourself.")]
+        m["settings.dingtalkFollowReadsDesc"] = [.text("From now on the session's answers are posted in the group for everyone in it to read, people from other organizations included. What you ask in your direct chat with the bot is still answered there.")]
+        m["settings.dingtalkGroupFollowsDetail"] = [.arg("group"), .text(" now follows "), .arg("session"), .text(".")]
+        m["settings.dingtalkGroupFollowsSummary"] = [.text("Follows "), .arg("session"), .text(" · "), .arg("who")]
+        m["settings.dingtalkSessionGone"] = [.text("a session that no longer exists")]
+        m["settings.dingtalkFollowGroupDesc"] = [.text("Connect "), .tag(0, [.arg("group")]), .text(" to Orbit, so that it follows one session. Messages to the bot become instructions to the agent on your machine, so choose carefully.")]
+        m["settings.dingtalkOnlyYouConsequence"] = [.text("Only you can make the agent act on "), .arg("runner"), .text(" from this group, in "), .arg("mode"), .text(" mode.")]
+        m["settings.dingtalkApproveAppTitle"] = [.text("Approve DingTalk app?")]
+        m["settings.dingtalkAppApprovedToast"] = [.text("DingTalk app approved")]
+        m["settings.dingtalkAppApprovedDetail"] = [.text("Orbit saved your app and is connecting to DingTalk.")]
+        m["settings.dingtalkSetupDecidedTitle"] = [.text("This setup request was already approved or declined")]
+        m["settings.dingtalkReplaceAppWarningTitle"] = [.text("This will replace your current DingTalk app")]
+        m["settings.dingtalkReplaceAppWarning"] = [.plural("count", ["=0": [.text("Replacing "), .arg("clientId"), .text(" removes its link to your DingTalk account and to the sessions started from its chats.")], "one": [.text("Replacing "), .arg("clientId"), .text(" removes its connected group, and its links to your DingTalk account and to the sessions started from its chats.")], "other": [.text("Replacing "), .arg("clientId"), .text(" removes its "), .arg("count"), .text(" connected groups, and its links to your DingTalk account and to the sessions started from its chats.")]]), .text(" You will need to connect your DingTalk account again.")]
+        m["settings.dingtalkReplaceConfirmCheck"] = [.text("I understand this replaces my current DingTalk app and removes its connected groups.")]
+        m["settings.dingtalkApproveSecretPlaceholder"] = [.text("Paste the Client Secret from the DingTalk console")]
+        m["settings.dingtalkApproveSecretHint"] = [.text("Orbit verifies this Client Secret with DingTalk, stores it encrypted, and never shows it to the agent or again here.")]
+        m["settings.dingtalkSetUpWithAgentHelp"] = [.text("Paste this into Claude Code, Codex, or Kimi. It configures the DingTalk developer console or walks you through it, stages your Client ID here, and pauses only when it needs you to sign in, or to approve and enter the Client Secret.")]
+        m["settings.dingtalkConfigureWithAgentHelp"] = [.text("Paste this into Claude Code, Codex, or Kimi to fix permissions, troubleshoot the connection, or replace this app. It pauses whenever it needs your approval or Client Secret.")]
+        m["settings.dingtalkSetupCodeAria"] = [.text("DingTalk setup code")]
+        m["settings.dingtalkSetupProgressAria"] = [.text("DingTalk setup progress")]
+        m["settings.dingtalkTrackerStep1Saved"] = [.text("DingTalk app "), .arg("clientId"), .text(" is saved.")]
+        m["settings.dingtalkTrackerStep1Staged"] = [.text("Your agent staged a DingTalk app and is waiting for your approval.")]
+        m["settings.dingtalkTrackerStep1Default"] = [.text("Your agent creates an internal app in DingTalk, adds a robot in Stream mode, grants its permissions, and stages its Client ID.")]
+        m["settings.dingtalkTrackerStep2Done"] = [.text("Approved and saved with your encrypted Client Secret.")]
+        m["settings.dingtalkTrackerStep2Pending"] = [.text("Open the link your agent gives you, check the verification code, and enter the Client Secret.")]
+        m["settings.dingtalkTrackerStep3Title"] = [.text("Connected to DingTalk")]
+        m["settings.dingtalkTrackerStep3WaitApproval"] = [.text("Once approved, Orbit connects to your app.")]
+        m["settings.dingtalkTrackerStep3Connected"] = [.text("Orbit is connected. Your agent can now publish the app.")]
+        m["settings.dingtalkTrackerStep3Connecting"] = [.text("Connecting to DingTalk…")]
+        m["settings.dingtalkTrackerStep4"] = [.text("Once the app is published, generate a one-time code on this page and send it to the bot in a direct message. Don't give it to the agent.")]
+        m["settings.dingtalkTroublePromptHint"] = [.text("Paste this into your coding agent to diagnose and fix DingTalk setup issues:")]
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2430)
+        var m = [String: [Node]](minimumCapacity: 2477)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7436,6 +7530,10 @@ extension OrbitL10n {
         m["settings.dingtalkConnectAccount"] = [.text("连接你的钉钉账号")]
         m["settings.dingtalkOwnerHint"] = [.text("Orbit 仅接收此钉钉账号发送的私聊消息，并将对应会话的回复发回此处。向机器人发送此处生成的绑定码的人将成为所有者，请妥善保管绑定码。")]
         m["settings.dingtalkDefaultWorkspaceHint"] = [.text("通过私聊发起的新会话将在此工作区启动。未选择时，Orbit 会使用你唯一的工作区；若有多个工作区，则会请你在对话中选择。")]
+        m["settings.dingtalkGroupTemplate"] = [.text("群模板 ID（可选）")]
+        m["settings.dingtalkGroupTemplateHint"] = [.text("在与机器人的私聊中发送 /group，机器人就会为该会话创建一个群。如果模板中包含此机器人，它会自动入群；不使用模板时，需要你自己把机器人添加到群中。")]
+        m["settings.dingtalkGroupTemplateSaved"] = [.text("群模板已保存")]
+        m["settings.dingtalkGroupTemplateCleared"] = [.text("现在创建群时不使用模板")]
         m["settings.dingtalkBadgeNeedsSecret"] = [.text("需要重新输入 Client Secret")]
         m["settings.dingtalkBadgeConnecting"] = [.text("连接中")]
         m["settings.dingtalkAppRemoved"] = [.text("钉钉应用已移除")]
@@ -7464,13 +7562,13 @@ extension OrbitL10n {
         m["settings.dingtalkConnectYourApp"] = [.text("连接你的应用")]
         m["settings.dingtalkSecretPlaceholderReplace"] = [.text("重新输入 Client Secret")]
         m["settings.dingtalkSecretPlaceholderNew"] = [.text("粘贴 Client Secret")]
+    }
+
+    private static func fillSettingsZhHans24(_ m: inout [String: [Node]]) {
         m["settings.dingtalkSecretHint"] = [.text("Orbit 会在保存前向钉钉验证凭据是否有效，加密存储密钥，且不再显示。")]
         m["settings.dingtalkSaveAppFailed"] = [.text("无法保存应用")]
         m["settings.dingtalkConnectButton"] = [.text("连接")]
         m["settings.dingtalkCopiedItem"] = [.text("已复制 "), .arg("name")]
-    }
-
-    private static func fillSettingsZhHans24(_ m: inout [String: [Node]]) {
         m["settings.dingtalkCopyItemFailed"] = [.text("无法复制 "), .arg("name")]
         m["settings.dingtalkSetupTitle"] = [.text("在钉钉中配置应用")]
         m["settings.dingtalkSetupStep1Title"] = [.text("创建企业内部应用")]
@@ -7480,6 +7578,7 @@ extension OrbitL10n {
         m["settings.dingtalkSetupStep3Title"] = [.text("授予以下权限")]
         m["settings.dingtalkSetupStep3PermDesc"] = [.text("以机器人身份发送消息")]
         m["settings.dingtalkSetupStep3CardPermDesc"] = [.text("发送审批卡片")]
+        m["settings.dingtalkSetupStep3GroupPermDesc"] = [.text("通过 /group 创建群（可选）")]
         m["settings.dingtalkSendAlerts"] = [.text("向钉钉发送通知")]
         m["settings.dingtalkAlertsHint"] = [.text("默认关闭。开启后，审批、已完成和失败的会话、待办事项及其他通知将发送到你与机器人的私聊，其中包含工具输入和代理的原话，这些内容都会保存在钉钉的服务器上。每条通知都可能计入组织每月的 API 调用额度。")]
         m["settings.dingtalkAnswerApprovals"] = [.text("在钉钉中处理审批")]
@@ -7498,8 +7597,50 @@ extension OrbitL10n {
         m["settings.dingtalkPeopleHint"] = [.text("钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以启动会话。")]
         m["settings.dingtalkGroupReadsTitle"] = [.text("群内可看到每条回答")]
         m["settings.dingtalkGroupReadsDesc"] = [.text("回答会发到群里，群内所有人（包括其他组织的成员）都能看到，但其他组织的成员无法启动或继续会话。如果某个会话最后由群内成员发言，你在 Orbit 中发送的消息的回答也会发到群里。引用机器人的消息即可继续对应会话。")]
-        m["settings.dingtalkGroupsHint"] = [.text("要连接群聊，请将机器人添加到群中并发送“@bot connect”。机器人会私聊发给你一个链接，供你选择工作区、权限模式和允许启动会话的成员。")]
+        m["settings.dingtalkGroupsHint"] = [.text("在与机器人的私聊中发送 /group，可让它为一个会话创建群。要连接已有的群聊，请将机器人添加到群中并发送“@bot connect”。机器人会私聊发给你一个链接，供你选择该群聊是启动新会话还是跟进一个会话，以及谁可以使用。")]
+        m["settings.dingtalkOffReasonBotPending"] = [.text("等待机器人入群：请在钉钉中将其添加到此群，然后在群里 @它。")]
         m["settings.dingtalkGroupToday"] = [.plural("count", ["one": [.text("今天（UTC）已启动 "), .arg("count"), .text(" 个会话。")], "other": [.text("今天（UTC）已启动 "), .arg("count"), .text(" 个会话。")]])]
         m["settings.dingtalkOnlyYou"] = [.text("仅你自己")]
+        m["settings.dingtalkGroupPurpose"] = [.text("这个群聊的用途")]
+        m["settings.dingtalkGroupStarts"] = [.text("启动新会话")]
+        m["settings.dingtalkGroupStartsHint"] = [.text("每条发给机器人的消息都会启动一个新会话。")]
+        m["settings.dingtalkGroupFollows"] = [.text("跟进一个会话")]
+        m["settings.dingtalkGroupFollowsHint"] = [.text("每条发给机器人的消息都会继续你选择的会话。适合持续多天的工作。")]
+        m["settings.dingtalkFollowSession"] = [.text("会话")]
+        m["settings.dingtalkChooseSession"] = [.text("选择会话")]
+        m["settings.dingtalkFollowSessionHint"] = [.text("这里列出你最近发过消息的会话。在你与机器人的私聊中，只有引用此会话的消息才能继续它。")]
+        m["settings.dingtalkWhoCanInstruct"] = [.text("谁可以下达指令")]
+        m["settings.dingtalkFollowPeopleHint"] = [.text("钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以下达指令。")]
+        m["settings.dingtalkAlwaysInstructYourself"] = [.text("你本人始终可以下达指令。")]
+        m["settings.dingtalkFollowReadsDesc"] = [.text("此后该会话的回答会发到群里，群内所有人（包括其他组织的成员）都能看到。你在与机器人的私聊中提出的问题，仍在私聊中回答。")]
+        m["settings.dingtalkGroupFollowsDetail"] = [.text("“"), .arg("group"), .text("”现在跟进“"), .arg("session"), .text("”。")]
+        m["settings.dingtalkGroupFollowsSummary"] = [.text("跟进“"), .arg("session"), .text("” · "), .arg("who")]
+        m["settings.dingtalkSessionGone"] = [.text("已不存在的会话")]
+        m["settings.dingtalkFollowGroupDesc"] = [.text("将"), .tag(0, [.arg("group")]), .text("连接到 Orbit 后，它会跟进一个会话。发给机器人的消息会作为指令发给机器上的代理，请谨慎选择。")]
+        m["settings.dingtalkOnlyYouConsequence"] = [.text("只有你可以在此群中让代理在 "), .arg("runner"), .text(" 上以"), .arg("mode"), .text("模式执行操作。")]
+        m["settings.dingtalkApproveAppTitle"] = [.text("批准钉钉应用？")]
+        m["settings.dingtalkAppApprovedToast"] = [.text("已批准钉钉应用")]
+        m["settings.dingtalkAppApprovedDetail"] = [.text("Orbit 已保存你的应用，正在连接钉钉。")]
+        m["settings.dingtalkSetupDecidedTitle"] = [.text("此配置请求已被批准或拒绝")]
+        m["settings.dingtalkReplaceAppWarningTitle"] = [.text("这将替换你当前的钉钉应用")]
+        m["settings.dingtalkReplaceAppWarning"] = [.plural("count", ["=0": [.text("替换 "), .arg("clientId"), .text(" 将移除它与你的钉钉账号以及从其聊天中发起的会话之间的关联。")], "one": [.text("替换 "), .arg("clientId"), .text(" 将移除其已连接的群聊，以及它与你的钉钉账号和从其聊天中发起的会话之间的关联。")], "other": [.text("替换 "), .arg("clientId"), .text(" 将移除其 "), .arg("count"), .text(" 个已连接的群聊，以及它与你的钉钉账号和从其聊天中发起的会话之间的关联。")]]), .text("你需要重新连接钉钉账号。")]
+        m["settings.dingtalkReplaceConfirmCheck"] = [.text("我了解这将替换我当前的钉钉应用并移除其已连接的群聊。")]
+        m["settings.dingtalkApproveSecretPlaceholder"] = [.text("从钉钉开发者后台粘贴 Client Secret")]
+        m["settings.dingtalkApproveSecretHint"] = [.text("Orbit 会向钉钉验证此 Client Secret 并加密保存，绝不会向代理或此处再次展示。")]
+        m["settings.dingtalkSetUpWithAgentHelp"] = [.text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中。它会操作钉钉开发者后台或引导你完成配置、暂存你的 Client ID，并仅在需要你登录、批准或填写 Client Secret 时暂停。")]
+        m["settings.dingtalkConfigureWithAgentHelp"] = [.text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中，以修复权限、排查连接问题或更换此应用。每当需要你的批准或 Client Secret 时，它都会暂停。")]
+        m["settings.dingtalkSetupCodeAria"] = [.text("钉钉配置码")]
+        m["settings.dingtalkSetupProgressAria"] = [.text("钉钉配置进度")]
+        m["settings.dingtalkTrackerStep1Saved"] = [.text("钉钉应用 "), .arg("clientId"), .text(" 已保存。")]
+        m["settings.dingtalkTrackerStep1Staged"] = [.text("代理已暂存一个钉钉应用，正在等待你的批准。")]
+        m["settings.dingtalkTrackerStep1Default"] = [.text("代理将在钉钉中创建企业内部应用、添加 Stream 模式的机器人、授予权限并暂存 Client ID。")]
+        m["settings.dingtalkTrackerStep2Done"] = [.text("已批准并使用加密的 Client Secret 保存。")]
+        m["settings.dingtalkTrackerStep2Pending"] = [.text("打开代理提供的链接，核对验证码并填写 Client Secret。")]
+        m["settings.dingtalkTrackerStep3Title"] = [.text("已连接到钉钉")]
+        m["settings.dingtalkTrackerStep3WaitApproval"] = [.text("批准后，Orbit 会连接你的应用。")]
+        m["settings.dingtalkTrackerStep3Connected"] = [.text("Orbit 已连接。代理现在可以发布应用。")]
+        m["settings.dingtalkTrackerStep3Connecting"] = [.text("正在连接钉钉…")]
+        m["settings.dingtalkTrackerStep4"] = [.text("应用发布后，在此页面生成一次性验证码并私聊发给机器人。不要把它发给代理。")]
+        m["settings.dingtalkTroublePromptHint"] = [.text("将以下内容粘贴到你的编程代理中，以诊断并修复钉钉配置问题：")]
     }
 }

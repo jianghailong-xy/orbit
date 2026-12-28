@@ -13,7 +13,7 @@ import { SessionNotSendable, SessionsService } from '../sessions/sessions.servic
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
-import { DingTalkGroupService, NEW_SESSION } from './dingtalk-group.service';
+import { DingTalkGroupService, NEW_GROUP, NEW_SESSION } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
 import type { InboundMessage } from './dingtalk-protocol';
 
@@ -61,7 +61,7 @@ export interface DingTalkDirectMessage extends InboundMessage {
 
 /** What a message comes to, as the inbox row keeps it (`decision`, `session_id`, `answer`; migration 2440). */
 export interface DingTalkPlan {
-  decision: 'START' | 'CURRENT' | 'QUOTED' | 'CONNECT' | 'ANSWER' | 'NONE';
+  decision: 'START' | 'CURRENT' | 'QUOTED' | 'GROUP' | 'CONNECT' | 'ANSWER' | 'NONE';
   sessionId: string | null;
   answer: string | null;
 }
@@ -166,17 +166,32 @@ export class DingTalkDirectService {
     const fresh = NEW_SESSION.exec(text);
     if (fresh) return fresh[1]?.trim() ? this.planStart(tx, app, message, conversationId, staffId) : answerWith(DINGTALK_DIRECT_REPLIES.newUsage);
 
+    const group = NEW_GROUP.test(text);
     // Rules 1 and 2.
     if (message.quote) {
       const quoted = message.quote.key === null ? null : await tx.dingTalkMessage.findFirst({
         where: { appId: app.id, conversationId, messageKey: message.quote.key }, select: { sessionId: true },
       });
+      if (group) return this.groups.planNew(tx, app, quoted?.sessionId ?? null);
       return quoted
         ? { decision: 'QUOTED', sessionId: quoted.sessionId, answer: null }
         : answerWith(DINGTALK_DIRECT_REPLIES.unknownQuote);
     }
 
-    // Rules 4 and 5: the chat's current session is the one the owner spoke to last.
+    // Rules 4 and 5.
+    const current = await this.currentSession(tx, app, message, conversationId);
+    if (group) return this.groups.planNew(tx, app, current);
+    // One that a group follows is spoken to there: here only a quote reaches it.
+    const followed = current !== null && (await tx.dingTalkChatRoute.count({ where: { appId: app.id, sessionId: current, enabled: true } })) > 0;
+    if (current !== null && !followed) return { decision: 'CURRENT', sessionId: current, answer: null };
+    // No session it is surely for: a new one, never a guess among those there are.
+    return this.planStart(tx, app, message, conversationId, staffId);
+  }
+
+  /** The chat's current session, the one the owner spoke to last; null when it ended, or another has posted since, so that the message may be for that one. */
+  private async currentSession(
+    tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, conversationId: string,
+  ): Promise<string | null> {
     const current = await tx.dingTalkThread.findFirst({
       where: { appId: app.id, conversationId, lastSpokenAt: { not: null } },
       orderBy: [{ lastSpokenAt: 'desc' }, { createdAt: 'desc' }],
@@ -193,10 +208,9 @@ export class DingTalkDirectService {
       const others = await tx.dingTalkMessage.count({
         where: { appId: app.id, conversationId, sessionId: { not: current.sessionId }, OR: [{ postedAt: null }, { postedAt: { gt: since } }] },
       });
-      if (others === 0 && sentAt >= spokenAt) return { decision: 'CURRENT', sessionId: current.sessionId, answer: null };
+      if (others === 0 && sentAt >= spokenAt) return current.sessionId;
     }
-    // No session it is surely for: a new one, never a guess among those there are.
-    return this.planStart(tx, app, message, conversationId, staffId);
+    return null;
   }
 
   /** A session to start. It belongs to the chat from now on, so a turn that ends before `start` returns is still answered here. */
@@ -212,9 +226,10 @@ export class DingTalkDirectService {
   private async carryOut(app: DingTalkDirectApp, message: DingTalkDirectMessage, plan: Plan, chat: Chat): Promise<string | null> {
     if (plan.decision === 'CONNECT') return this.groups.sendLink(app, message);
     if (plan.sessionId === null) return null;
+    if (plan.decision === 'GROUP') return this.groups.make(app, message, plan.sessionId);
     return plan.decision === 'START'
       ? this.start(app, message, plan.sessionId, chat)
-      : this.continue(app, message, plan.sessionId, plan.decision === 'QUOTED', chat);
+      : this.continue(app, message, plan.sessionId, plan.decision === 'QUOTED' || chat === 'GROUP', chat);
   }
 
   private async start(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, chat: Chat): Promise<string | null> {
@@ -286,7 +301,7 @@ export class DingTalkDirectService {
     return { refusal: all.length === 0 ? DINGTALK_DIRECT_REPLIES.noWorkspace : DINGTALK_DIRECT_REPLIES.chooseWorkspace };
   }
 
-  /** A turn of the session. A quote revives one that has ended, as a message from the App does (`revive`); one in Trash is refused. */
+  /** A turn of the session. A quote, or a group that follows it, revives one that has ended, as a message from the App does (`revive`); one in Trash is refused. */
   private async continue(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, revive: boolean, chat: Chat): Promise<string | null> {
     const content = message.text!;
     const clientTurnId = dingtalkTurnKey(app.id, message.msgId);

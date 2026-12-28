@@ -242,7 +242,7 @@ test('an App runs several components, each with what is its own', { skip: !URL, 
     await webSecret(app.id);
     await settled(app.id);
     await write(app.id, '/app/uploads/photo', 'a photo');
-    // As the server before migration 2457 left it: no list of components, a folder of nobody in particular.
+    // As the server before migration 2460 left it: no list of components, a folder of nobody in particular.
     await w.db.$executeRaw`UPDATE managed_service_release SET components = NULL, folders = '[{"name":"uploads","path":"/app/uploads"}]' WHERE service_id = ${app.id}::uuid`;
     await w.db.$executeRaw`UPDATE managed_service SET applied_config = NULL, component_health = NULL, folders = '[{"name":"uploads","path":"/app/uploads"}]' WHERE id = ${app.id}::uuid`;
     await w.db.$executeRaw`UPDATE managed_service_secret SET updated_at = (SELECT run_started_at FROM managed_service WHERE id = ${app.id}::uuid) WHERE service_id = ${app.id}::uuid`;
