@@ -2,26 +2,36 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 
+import { Module } from '@nestjs/common';
+import { NestFactory, Reflector } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { addTwins } from '../common/public-id-body';
 import { PG_ADAPTER_OPTIONS } from '../prisma/prisma-client';
-import type { PrismaService } from '../prisma/prisma.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { ownerDecisionsBySession, readOwnerDecisionsBySession, readOwnerDecisionSignals } from '../projects/owner-decision-signal';
 import { RealtimeService } from '../realtime/realtime.service';
+import { SessionTagsService } from '../session-tags/session-tags.service';
 import { fixtureFacts } from '../test-support/session-word';
+import { AutoRetryService } from './auto-retry.service';
+import { MergeReceiptService } from './merge-receipt.service';
 import type { ListingView } from './session-listing';
 import { decodeListingCursor } from './session-listing';
+import { SessionsController } from './sessions.controller';
 import { SessionsService } from './sessions.service';
 
 /**
  * What the reads of `GET /sessions/listing` share (docs/session-list-scale-design.md §3.4), against the migrated
  * PostgreSQL: one build of the workspace view for every read at one state, whichever folder or page it asks for, and
  * never one across owners, workspaces, views, versions, folder sets or a confined token. Each shared answer is
- * compared with the one a read that shares nothing builds of the same rows.
+ * compared with the one a read that shares nothing builds of the same rows. And what a read of one folder leaves
+ * unread: the tallies, where nothing it shows needs them, and the projects of other workspaces.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/session-listing-shared.pg.spec.ts
  */
@@ -44,10 +54,10 @@ after(async () => {
   await sql.end();
 });
 
-/** The service, counting how often it builds a scope and how often it reads the owner decisions. */
+/** The service, counting how often it builds a scope, how often the tallies, and how often it reads the owner decisions. */
 async function service() {
   const { db } = await open();
-  const count = { builds: 0, decisions: 0 };
+  const count = { builds: 0, tallies: 0, decisions: 0 };
   // `readOwnerDecisionSignals` reads the schedule cards once a run, and nothing else here reads them.
   const counting = new Proxy(db, {
     get(target, key) {
@@ -58,9 +68,11 @@ async function service() {
   }) as unknown as PrismaService;
   const sessions = new SessionsService(counting, {} as never,
     new RealtimeService(counting, { scheduleBadgeSync: () => undefined } as never));
-  const own = sessions as unknown as { listingScope: (...args: unknown[]) => Promise<unknown> };
-  const build = own.listingScope.bind(sessions);
-  own.listingScope = (...args) => { count.builds += 1; return build(...args); };
+  const own = sessions as unknown as Record<'listingScope' | 'listingTallies', (...args: unknown[]) => Promise<unknown>>;
+  for (const [name, counter] of [['listingScope', 'builds'], ['listingTallies', 'tallies']] as const) {
+    const build = own[name].bind(sessions);
+    own[name] = (...args) => { count[counter] += 1; return build(...args); };
+  }
   return { sessions, count };
 }
 
@@ -122,7 +134,7 @@ async function seed() {
     done: await session('done', { completed: true }), away: await session('away', { workspaceId: elsewhere }),
   };
   const projects = { running: await project('running', ids.coordinator), starting: await project('starting', ids.starting) };
-  return { db, ownerId, here, elsewhere, a, b, ids, projects, session, folder };
+  return { db, ownerId, here, elsewhere, a, b, ids, projects, workspace, session, folder, project };
 }
 
 /** One owner decision of each kind that needs no run of its own, on the sessions of `s`. */
@@ -179,11 +191,11 @@ test('a hint round builds the workspace once, reads the owner decisions once, an
   ].map((each) => ({ workspaceId: s.here, ...each }));
   const { sessions, count } = await service();
   const answers = await Promise.all(asks.map((each) => read(sessions, s.ownerId, each)));
-  assert.deepEqual(count, { builds: 1, decisions: 1 }, 'the list and its folders share one build');
+  assert.deepEqual(count, { builds: 1, tallies: 1, decisions: 1 }, 'the list and its folders share one build');
 
   // The next page of each is cut from the same build, for the seconds it is kept.
   const next = await read(sessions, s.ownerId, { workspaceId: s.here, limit: 1, after: answers[3].next! });
-  assert.deepEqual(count, { builds: 1, decisions: 1 }, 'and so does a further page');
+  assert.deepEqual(count, { builds: 1, tallies: 1, decisions: 1 }, 'and so does a further page');
   assert.equal(next.folders, undefined);
   assert.deepEqual([...titles(answers[3]), ...titles(next)], titles(answers[0]).slice(0, 2), 'which follows the first');
 
@@ -210,7 +222,7 @@ test('a start request is said on its row and counted in no folder', { skip }, as
   assert.equal(row.waitingKind, 'START_REQUEST');
 });
 
-test('one read of the account\'s owner decisions says of each session what a read scoped to it says', { skip }, async () => {
+test('one read of many sessions\' owner decisions says of each what a read scoped to it says', { skip }, async () => {
   const s = await seed();
   const { run } = await ask(s);
   const all = await readOwnerDecisionSignals(s.db, s.ownerId);
@@ -253,6 +265,22 @@ test('no build is shared across an owner, workspace, view, version, folder set o
   await builds('confined to both', s.ownerId, { ...base, confinedTo: [s.here, s.elsewhere] }, 1);
   await builds('the owner again', s.ownerId, base, 0);
 
+  // Two workspaces with no folder between them: nothing but the workspace tells their reads apart.
+  const [one, two] = [await s.workspace('one'), await s.workspace('two')];
+  await s.session('in one', { workspaceId: one });
+  await s.session('in two', { workspaceId: two });
+  assert.deepEqual(titles(await builds('a workspace without folders', s.ownerId, { workspaceId: one }, 1)), ['in one']);
+  assert.deepEqual(titles(await builds('another without folders', s.ownerId, { workspaceId: two }, 1)), ['in two']);
+
+  // Two owners at one state, which only a caller that mixed them up would ask for: nothing but the owner tells them
+  // apart. The project is what the second would be shown, its rows being read by owner either way.
+  await s.project('in one', await s.session('coordinator of one', { workspaceId: one }));
+  const opts = { workspaceId: one, view: 'open' as const, folderId: null, limit: 40, after: null };
+  const state = await sessions.sessionListingState(s.ownerId, one);
+  assert.deepEqual((await sessions.sessionListing(s.ownerId, opts, state)).entries.map((entry) => entry.kind), ['project', 'session']);
+  assert.deepEqual(await sessions.sessionListing(stranger.ownerId, opts, state), { folders: [], entries: [], next: null },
+    'another owner at the same state is served nothing of it');
+
   // Neither of these moves the Open list's version.
   const version = await sessions.openListVersion(s.ownerId);
   const empty = await s.folder('Brand new');
@@ -291,4 +319,109 @@ test('a build is kept five seconds after it finished, and a failed one not at al
   await Promise.all([1, 2].map(() => assert.rejects(failing.sessions.sessionListing(s.ownerId, opts, state), /database is away/)));
   own.listingScope = build;
   assert.equal((await failing.sessions.sessionListing(s.ownerId, opts, state)).entries.length, 2, 'the next read builds');
+});
+
+/** An open project of another workspace whose work is all settled, which its coordinator was told: a read of the
+ *  account's owner decisions looks into each such project by itself (`projectsToRecordAsDone`). */
+async function settledProject(s: Awaited<ReturnType<typeof seed>>, title: string) {
+  const id = await s.project(title, await s.session(`coordinator of ${title}`, { workspaceId: s.elsewhere }));
+  await s.db.task.create({
+    data: { ownerId: s.ownerId, creatorType: 'USER', creatorId: s.ownerId, title, projectId: id, completionCriterion: 'OWNER_CONFIRMED', status: 'DONE' },
+  });
+  await s.db.projectCoordinatorWake.create({
+    data: {
+      id: randomUUID(), projectId: id, event: 'PROJECT_TASKS_SETTLED', subjectType: 'PROJECT', subjectId: id, subjectVersion: '1',
+      idempotencyKey: `settled ${id}`, status: 'REFUSED', refusalCode: 'COORDINATOR_DISABLED',
+    },
+  });
+}
+
+/** The statements `run` sends. */
+async function statements(run: () => Promise<unknown>) {
+  const query = Client.prototype.query;
+  let sent = 0;
+  Client.prototype.query = function counted(this: Client, ...args: unknown[]) {
+    sent += 1;
+    return (query as (...a: unknown[]) => unknown).apply(this, args);
+  } as typeof Client.prototype.query;
+  try {
+    await run();
+  } finally {
+    Client.prototype.query = query;
+  }
+  return sent;
+}
+
+test('a folder\'s page without projects reads no tallies, and no read asks about another workspace\'s projects', { skip }, async () => {
+  const s = await seed();
+  const home = await s.workspace('home');
+  const folderId = (await s.db.sessionFolder.create({ data: { ownerId: s.ownerId, workspaceId: home, name: 'Only' } })).id;
+  for (let i = 0; i < 3; i += 1) {
+    await s.session(`filed ${i}`, { workspaceId: home, folderId });
+    await s.session(`filed and done ${i}`, { workspaceId: home, folderId, completed: true });
+    await s.session(`loose ${i}`, { workspaceId: home });
+  }
+  const cursor = (await read((await service()).sessions, s.ownerId, { workspaceId: home, limit: 1 })).next!;
+  const reads: Array<[string, Ask, number]> = [
+    ['one folder', { workspaceId: home, folderId }, 0],
+    ['a further page', { workspaceId: home, limit: 1, after: cursor }, 0],
+    ['the list', { workspaceId: home }, 1],
+    ['one folder, Completed', { workspaceId: home, folderId, view: 'completed' }, 0],
+  ];
+  const measure = async () => {
+    const sent: Record<string, number> = {};
+    for (const [label, asked, tallies] of reads) {
+      const { sessions, count } = await service();
+      sent[label] = await statements(() => read(sessions, s.ownerId, asked));
+      assert.equal(count.tallies, tallies, `${label}: tallies built`);
+      assert.equal(count.decisions, 1, `${label}: decision reads`);
+    }
+    return sent;
+  };
+  const before = await measure();
+  const account = () => statements(() => readOwnerDecisionSignals(s.db, s.ownerId));
+  const accountBefore = await account();
+  for (const title of ['settled 1', 'settled 2', 'settled 3']) await settledProject(s, title);
+  assert.ok(await account() >= accountBefore + 6, 'a read of the whole account\'s decisions pays for each of them');
+  assert.deepEqual(await measure(), before, 'and none of these reads sends a statement more for them');
+
+  // A round of them is one build whichever arrives first, its tallies built for the list alone.
+  for (const order of [[0, 1, 2], [2, 1, 0]]) {
+    const { sessions, count } = await service();
+    await Promise.all(order.map((i) => read(sessions, s.ownerId, reads[i][1])));
+    assert.deepEqual(count, { builds: 1, tallies: 1, decisions: 1 });
+  }
+});
+
+test('over HTTP, the list and a folder read at one version make one build', { skip }, async () => {
+  const s = await seed();
+  const { sessions, count } = await service();
+  @Module({
+    controllers: [SessionsController],
+    providers: [
+      { provide: SessionsService, useValue: sessions },
+      { provide: PrismaService, useValue: s.db },
+      ...[RealtimeService, SessionTagsService, MergeReceiptService, AutoRetryService].map((provide) => ({ provide, useValue: {} })),
+      JwtAuthGuard,
+      Reflector,
+      { provide: JwtService, useValue: { verifyAsync: async () => ({ sub: s.ownerId, email: 'owner@listing-shared.invalid' }) } },
+    ],
+  })
+  class SharedModule {}
+  const app = await NestFactory.create(SharedModule, { logger: false, abortOnError: false });
+  await app.listen(0, '127.0.0.1');
+  try {
+    const get = async (query: string) => {
+      const res = await fetch(`${await app.getUrl()}/sessions/listing?workspaceId=${uuidToBase62(s.here)}${query}`, {
+        headers: { authorization: 'Bearer owner' },
+      });
+      assert.equal(res.status, 200);
+      return (await res.json()) as { entries: unknown[] };
+    };
+    const answers = await Promise.all([get(''), get(`&folderId=${uuidToBase62(s.a)}`)]);
+    assert.deepEqual(answers.map((answer) => answer.entries.length), [2, 3]);
+    assert.deepEqual(count, { builds: 1, tallies: 1, decisions: 1 });
+  } finally {
+    await app.close();
+  }
 });

@@ -4394,7 +4394,7 @@ export class SessionsService {
   private async sessionTallies(
     ownerId: string,
     open: Prisma.SessionWhereInput,
-    /** The account's owner decisions, when the caller already read them. */
+    /** The owner decisions of the sessions the caller tallies at least, when it already read them. */
     signals?: readonly OwnerDecisionSignal[],
   ) {
     const [running, jobs, blocked, jobCards] = await Promise.all([
@@ -5237,8 +5237,10 @@ export class SessionsService {
    *
    * Given the `state` the caller read for its ETag, the scope is built once for every read at that state, whichever
    * folder, page or limit it asks for (`sharedBuild`): a change hints every tab of the account at once, and each reads
-   * its list and every folder it has open. The key names the folders too, by id and name: neither moves the version,
-   * and folder rows are in name order. What a reader is sent is its own: every object of it is made here, per read.
+   * its list and every folder it has open. The tallies are a second such part, built only once a read needs them: a
+   * folder's page of a workspace without projects needs none. The key names the folders too, by id and name: neither
+   * moves the version, and folder rows are in name order. What a reader is sent is its own: every object of it is made
+   * here, per read.
    */
   async sessionListing(
     ownerId: string,
@@ -5252,18 +5254,27 @@ export class SessionsService {
     },
     state?: { version: string; folders: readonly ListingFolder[] },
   ) {
-    const scope = state
-      ? await this.sharedBuild(JSON.stringify([
-        'listing', ownerId, state.version, opts.workspaceId, opts.view, opts.confinedTo ?? null,
-        state.folders.map((folder) => [folder.id, folder.name]),
-      ]), () => this.listingScope(ownerId, opts, state.folders))
-      : await this.listingScope(ownerId, opts, await this.listingFolders(ownerId, opts.workspaceId, opts.confinedTo));
-    const built = buildSessionListing({ ...scope, view: opts.view, workspaceId: opts.workspaceId, folderId: opts.folderId });
+    const folders = state?.folders ?? await this.listingFolders(ownerId, opts.workspaceId, opts.confinedTo);
+    const part = <T>(name: string, build: () => Promise<T>): Promise<T> => state
+      ? this.sharedBuild(JSON.stringify([
+        'listing', name, ownerId, state.version, opts.workspaceId, opts.view, opts.confinedTo ?? null,
+        folders.map((folder) => [folder.id, folder.name]),
+      ]), build)
+      : build();
+    const { signals, decisions, ...scope } = await part('scope', () => this.listingScope(ownerId, opts));
+    const tallies = () => part('tallies', () => this.listingTallies(ownerId, opts, scope.sessions, folders, signals));
+    const listing = (activity: ListingActivity | null) => buildSessionListing({
+      ...scope, folders, activity, view: opts.view, workspaceId: opts.workspaceId, folderId: opts.folderId,
+    });
+    // The folder rows read the tallies, and a project entry: whether a member it holds runs, or has a job moving.
+    const tallied = (!opts.after && !opts.folderId && folders.length > 0) || scope.sessions.some((session) => session.projectId);
+    let built = listing(tallied ? await tallies() : null);
     // A cursor written under the other order (the Completed view's switches on whether anything is held;
     // session-listing.ts) places nothing in this one: the list starts again, and says so with `restarted`,
     // carrying what a first page carries, so a client replaces the pages it holds rather than appending.
     const restarted = !!opts.after && opts.after.order !== built.order;
     const withFolders = !opts.folderId && (!opts.after || restarted);
+    if (restarted && withFolders && folders.length > 0 && !tallied) built = listing(await tallies());
     const { page, next } = listingPage(built.entries, restarted ? null : opts.after, opts.limit, built.order);
     const shown = page.flatMap((entry) => entry.kind === 'session' ? [entry.id] : entry.coordinatorId ? [entry.coordinatorId] : []);
     const rowConfined = opts.confinedTo
@@ -5274,7 +5285,7 @@ export class SessionsService {
       visibility: Prisma.sql`s.deleted_at IS NULL AND s.kind = 'CONVERSATION'`,
       orderBy: Prisma.sql`s.id`,
       pageLimit: Prisma.empty,
-    }, undefined, scope.decisions ?? undefined);
+    }, undefined, decisions ?? undefined);
     const byId = new Map(rows.map((row) => [row.id, row]));
     type Row = (typeof rows)[number];
     type Entry =
@@ -5303,21 +5314,21 @@ export class SessionsService {
 
   /**
    * What every read of one workspace view takes, whichever folder or page it asks for: the scope's sessions, narrowly,
-   * each with the project its membership names, those projects' coordinators, and for the folder rows and the project
-   * entries the tallies `workspaceSessionCounts` counts. In Open it also reads, for every session of the scope, what
-   * its list row says that places it in the web's attention sections (`ListingRowFacts`): the row query's status word,
-   * turn state and execution columns for its phase (`deriveSessionPhase`), and the approval cards and owner decisions
-   * its `pendingApprovals` counts (`listOverlay`'s).
+   * each with the project its membership names, and those projects' coordinators. In Open it also reads, for every
+   * session of the scope, what its list row says that places it in the web's attention sections (`ListingRowFacts`):
+   * the row query's status word, turn state and execution columns for its phase (`deriveSessionPhase`), and the
+   * approval cards and owner decisions its `pendingApprovals` counts (`listOverlay`'s).
    *
-   * The owner decisions are read once, for the whole account as the tallies need them, and answer the rows' facts, the
-   * tallies and the page's rows alike: a read of them is some thirty statements, and the three were half of a build.
+   * The owner decisions are read once, for the scope's sessions and those coordinators, which are every session a page
+   * of it can show: they answer the rows' facts, the tallies and the page's rows alike. Never for the whole account: a
+   * settled project costs such a read statements of its own, whichever workspace it runs in. Completed reads none here
+   * (its rows are in no section): both are null, and its tallies and each page read their own.
    *
    * Shared between reads, so nothing may change what it returns.
    */
   private async listingScope(
     ownerId: string,
     opts: { workspaceId: string; view: ListingView; confinedTo?: readonly string[] },
-    folders: readonly ListingFolder[],
   ) {
     const { query } = this.listShape(ownerId, { workspaceId: opts.workspaceId, view: opts.view, confinedTo: opts.confinedTo });
     const scoped = await this.prisma.$queryRaw<ListingScoped[]>(Prisma.sql`
@@ -5342,52 +5353,14 @@ export class SessionsService {
     const confined = opts.confinedTo
       ? Prisma.sql`AND c.workspace_id = ANY(${[...opts.confinedTo]}::uuid[])`
       : Prisma.empty;
-    const tallyScope: Prisma.SessionWhereInput = {
-      ownerId,
-      workspaceId: opts.workspaceId,
-      deletedAt: null,
-      ...(opts.view === 'open'
-        ? { completedAt: null, archivedAt: null }
-        : opts.view === 'completed' ? { NOT: { completedAt: null, archivedAt: null } } : {}),
-      sessionKind: SESSION_KIND_CONVERSATION,
-      runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
-      wikiChatSpaceId: null,
-    };
-    // The folder rows read the tallies, and a project entry: whether a member it holds runs, or has a job moving.
-    const tallied = folders.length > 0 || projectIds.length > 0;
-    const signals = tallied || (opts.view !== 'completed' && scoped.length > 0)
-      ? await readOwnerDecisionSignals(this.prisma, ownerId)
-      : null;
-    const decisions = signals && ownerDecisionsBySession(signals);
-    const tallies = async (): Promise<ListingActivity> => {
-      const [counted, capacityHeld, createdTasks] = await Promise.all([
-        this.sessionTallies(ownerId, tallyScope, signals ?? undefined),
-        // A folder's waiting clock reads the sessions a full runner holds, by the rule the sidebar's row does.
-        this.capacityHeldSessions(tallyScope),
-        // The filed sessions running a task they created: a folder row lights for them too.
-        readCreatedTasksActive(this.prisma, ownerId, folders.length === 0 ? []
-          : scoped.filter((session) => session.folderId).map((session) => session.id)),
-      ]);
-      return {
-        needsYou: new Set(counted.needsYou.keys()),
-        running: new Set(counted.running.map((session) => session.id)),
-        // Every session with a background job in flight, quiet or not: a quiet job still executes (common/session-working.ts),
-        // and its row spins on `phase` RUNNING. Leaving the quiet ones out lit nothing on a folder while its row spun.
-        jobs: new Set(counted.jobs.map((session) => session.id)),
-        capacityHeld: new Set(capacityHeld.map((session) => session.id)),
-        tasks: new Set([...createdTasks].filter(([, counts]) => counts.running > 0).map(([id]) => id)),
-      };
-    };
     // Each project's coordinator as `projectPlacement` finds it: in either lifecycle, never in Trash, and
     // only while its own membership still names this project (one that coordinates another first is that one's).
     // The coordinator is read by its id inside a LATERAL, with OFFSET 0 so it stays one probe per project: as a
     // plain LEFT JOIN … ON with the membership in the condition, the planner hashed every session of the owner
     // and computed each one's membership (production, 2026-12-03: 180 ms a list, against 3 ms).
-    const [sessions, found, activity] = await Promise.all([
-      this.listingRowFacts(opts.view, scoped, decisions ?? new Map()),
-      projectIds.length === 0 ? [] : this.prisma.$queryRaw<
-        Array<{ projectId: string; pausedAt: Date | null; pausedReason: string | null } & Partial<ListingCoordinator>>
-      >(Prisma.sql`
+    const found = projectIds.length === 0 ? [] : await this.prisma.$queryRaw<
+      Array<{ projectId: string; pausedAt: Date | null; pausedReason: string | null } & Partial<ListingCoordinator>>
+    >(Prisma.sql`
         SELECT p.id AS "projectId", p.paused_at AS "pausedAt", p.paused_reason AS "pausedReason",
                c.id, c.workspace_id AS "workspaceId", c.folder_id AS "folderId",
                c.pinned_at AS "pinnedAt", c.created_at AS "createdAt"
@@ -5400,18 +5373,60 @@ export class SessionsService {
                AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
             OFFSET 0
           ) c ON true
-         WHERE p.owner_id = ${ownerId}::uuid AND p.id = ANY(${projectIds}::uuid[])`),
-      tallied ? tallies() : null,
-    ]);
+         WHERE p.owner_id = ${ownerId}::uuid AND p.id = ANY(${projectIds}::uuid[])`);
+    const signals = opts.view === 'completed' ? null : await readOwnerDecisionSignals(this.prisma, ownerId, {
+      sessionIds: [...new Set([...scoped.map((session) => session.id), ...found.flatMap((row) => row.id ? [row.id] : [])])],
+    });
+    const decisions = signals && ownerDecisionsBySession(signals);
     return {
-      sessions,
+      sessions: await this.listingRowFacts(opts.view, scoped, decisions ?? new Map()),
       coordinators: new Map(found.map((row) => [row.projectId, row.id ? row as ListingCoordinator : null])),
       pausedCoordinatorEnded: new Set(
         found.filter((row) => row.pausedAt != null && row.pausedReason === 'COORDINATOR_ENDED').map((row) => row.projectId),
       ),
-      folders,
-      activity,
+      signals,
       decisions,
+    };
+  }
+
+  /**
+   * What `workspaceSessionCounts` counts the scope's sessions as, for the folder rows and the project entries. Given
+   * the scope's owner decisions it reads none itself; Completed gives none. Shared as `listingScope` is.
+   */
+  private async listingTallies(
+    ownerId: string,
+    opts: { workspaceId: string; view: ListingView },
+    sessions: readonly ListingSession[],
+    folders: readonly ListingFolder[],
+    signals: readonly OwnerDecisionSignal[] | null,
+  ): Promise<ListingActivity> {
+    const tallyScope: Prisma.SessionWhereInput = {
+      ownerId,
+      workspaceId: opts.workspaceId,
+      deletedAt: null,
+      ...(opts.view === 'open'
+        ? { completedAt: null, archivedAt: null }
+        : opts.view === 'completed' ? { NOT: { completedAt: null, archivedAt: null } } : {}),
+      sessionKind: SESSION_KIND_CONVERSATION,
+      runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
+      wikiChatSpaceId: null,
+    };
+    const [counted, capacityHeld, createdTasks] = await Promise.all([
+      this.sessionTallies(ownerId, tallyScope, signals ?? undefined),
+      // A folder's waiting clock reads the sessions a full runner holds, by the rule the sidebar's row does.
+      this.capacityHeldSessions(tallyScope),
+      // The filed sessions running a task they created: a folder row lights for them too.
+      readCreatedTasksActive(this.prisma, ownerId, folders.length === 0 ? []
+        : sessions.filter((session) => session.folderId).map((session) => session.id)),
+    ]);
+    return {
+      needsYou: new Set(counted.needsYou.keys()),
+      running: new Set(counted.running.map((session) => session.id)),
+      // Every session with a background job in flight, quiet or not: a quiet job still executes (common/session-working.ts),
+      // and its row spins on `phase` RUNNING. Leaving the quiet ones out lit nothing on a folder while its row spun.
+      jobs: new Set(counted.jobs.map((session) => session.id)),
+      capacityHeld: new Set(capacityHeld.map((session) => session.id)),
+      tasks: new Set([...createdTasks].filter(([, counts]) => counts.running > 0).map(([id]) => id)),
     };
   }
 

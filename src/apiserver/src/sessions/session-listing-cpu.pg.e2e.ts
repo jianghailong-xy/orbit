@@ -7,11 +7,17 @@
  *   RUN_PG_SPEC_COMPILE=specs bash scripts/run-pg-spec.sh src/apiserver/src/sessions/session-listing-cpu.pg.e2e.ts
  *
  * Three rounds are measured, each after a write that moves the Open list's version: `list` (the workspace list),
- * `folder` (one folder) and `hint` (the list and its eight folders arriving together, what a change hint makes a tab
- * with every folder open ask for). It prints, per round, the median main-thread CPU and wall time, the statements
- * sent, and a digest of every body: the seed is deterministic, so two builds that answer the same print the same
- * digests. `parts` is what the readers a build calls cost when each runs alone. With LISTING_CPU_PROFILE_DIR it also takes a CPU profile of the list and hint rounds, writes it there and
- * prints where its self time went.
+ * `folder` (one folder) and `hint` (the list and its eight folders arriving together). `hint` is the most a change
+ * hint makes one web tab ask for, not the usual: a tab sends four of these reads at a time and reads the folders open
+ * in place at most every ten seconds (src/web/src/lib/useControlPlane.tsx), so most hints cost it the `list` round.
+ * It prints, per round, the median main-thread CPU and wall time, the statements sent, and a digest of every body:
+ * the seed is deterministic, so two builds that answer the same print the same digests. `parts` is what the readers a
+ * build calls cost when each runs alone. With LISTING_CPU_PROFILE_DIR it also takes a CPU profile of the list and
+ * hint rounds, writes it there and prints where its self time went.
+ *
+ * Then `LISTING_ALONE`: reads that share a build with none, on a workspace with folders and no project, while other
+ * workspaces of the account hold 0, 5 and 60 open projects whose work is settled (LISTING_CPU_SETTLED): what a
+ * folder's own page asks for, a further page, the same folder in Completed, and the list.
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -46,6 +52,7 @@ import { SessionsService } from './sessions.service';
 const URL = process.env.COORDINATOR_PG_URL;
 const SIZES = (process.env.LISTING_CPU_SIZES ?? '1300,3000').split(',').map(Number);
 const ROUNDS = Number(process.env.LISTING_CPU_ROUNDS ?? 12);
+const SETTLED = (process.env.LISTING_CPU_SETTLED ?? '0,5,60').split(',').map(Number);
 const PROFILE_DIR = process.env.LISTING_CPU_PROFILE_DIR;
 const PROFILE_ROUNDS = 6;
 const FOLDERS = 8;
@@ -87,8 +94,8 @@ async function seedProject(db: PrismaClient, data: { id: string; ownerId: string
   await db.project.create({ data });
 }
 
-async function seed(db: PrismaClient, size: number) {
-  const tag = `listing-cpu-${size}`;
+/** An account with a runner and two workspaces, and `session`, which adds a row to `rows` ten minutes after the last. */
+async function seedAccount(db: PrismaClient, tag: string, size: number) {
   const ownerId = idOf(`${tag} owner`);
   const at = new Date('2026-12-01T00:00:00.000Z');
   await db.user.create({ data: { id: ownerId, email: `${tag}@listing.invalid`, name: tag, passwordHash: 'x' } });
@@ -104,9 +111,6 @@ async function seed(db: PrismaClient, size: number) {
   for (const [id, name] of [[workspaceId, 'here'], [other, 'other']]) {
     await db.workspace.create({ data: { id, ownerId, runnerId, name: `${tag} ${name}`, enabled: true } });
   }
-  const folders = Array.from({ length: FOLDERS }, (_, i) => idOf(`${tag} folder ${i}`));
-  await db.sessionFolder.createMany({ data: folders.map((id, i) => ({ id, ownerId, workspaceId, name: `Folder ${i + 1}` })) });
-
   const t0 = at.getTime() - size * 600_000;
   const rows: Prisma.SessionCreateManyInput[] = [];
   const session = ({ status = 'AWAITING_INPUT', ...extra }: Partial<Prisma.SessionCreateManyInput> & Pick<SessionFixture, 'status'> = {}) => {
@@ -124,6 +128,14 @@ async function seed(db: PrismaClient, size: number) {
     rows.push(row);
     return row.id!;
   };
+  const folders = Array.from({ length: FOLDERS }, (_, i) => idOf(`${tag} folder ${i}`));
+  await db.sessionFolder.createMany({ data: folders.map((id, i) => ({ id, ownerId, workspaceId, name: `Folder ${i + 1}` })) });
+  return { at, ownerId, bearer: `bearer-${ownerId}`, workspaceId, other, folders, rows, session };
+}
+
+async function seed(db: PrismaClient, size: number) {
+  const tag = `listing-cpu-${size}`;
+  const { at, ownerId, bearer, workspaceId, other, folders, rows, session } = await seedAccount(db, tag, size);
   // Six projects whose coordinators run here (two of them filed in a folder), each with task runs of its own.
   const coordinated: Array<{ id: string; coordinatorSessionId: string }> = [];
   for (let p = 0; p < PROJECTS; p += 1) {
@@ -160,7 +172,40 @@ async function seed(db: PrismaClient, size: number) {
       options: [{ label: 'A' }, { label: 'B' }], createdAt: at,
     })),
   });
-  return { size, ownerId, bearer: `bearer-${ownerId}`, workspaceId, folders, nudge: rows[rows.length - 1].id! };
+  return { size, ownerId, bearer, workspaceId, folders, nudge: rows[rows.length - 1].id! };
+}
+
+/** An account whose first workspace has folders and no project, 300 sessions open and 300 completed. */
+async function seedAlone(db: PrismaClient) {
+  const tag = 'listing-alone';
+  const { at, ownerId, bearer, workspaceId, other, folders, rows, session } = await seedAccount(db, tag, 700);
+  for (let i = 0; i < 600; i += 1) {
+    session({
+      folderId: i % 5 < 2 ? folders[i % FOLDERS] : null,
+      ...(i % 2 ? { status: 'SUCCEEDED' as const, finishedAt: at, completedAt: at } : {}),
+    });
+  }
+  const coordinators = Array.from({ length: Math.max(...SETTLED) }, () => session({ workspaceId: other }));
+  await db.session.createMany({ data: rows });
+  let settled = 0;
+  /** Open projects of the other workspace whose one task is done, which their coordinators were told, up to `n`. */
+  const settle = async (n: number) => {
+    for (; settled < n; settled += 1) {
+      const id = idOf(`${tag} project ${settled}`);
+      await seedProject(db, { id, ownerId, title: `Settled project ${settled}` });
+      await db.$executeRaw`UPDATE project SET coordinator_session_id = ${coordinators[settled]}::uuid WHERE id = ${id}::uuid`;
+      await db.task.createMany({
+        data: [{
+          id: idOf(`${tag} task ${settled}`), ownerId, creatorType: 'USER', creatorId: ownerId, title: 'done', projectId: id,
+          completionCriterion: 'OWNER_CONFIRMED', status: 'DONE',
+        }],
+      });
+      await db.$executeRaw`
+        INSERT INTO project_coordinator_wake (id, project_id, event, subject_type, subject_id, subject_version, idempotency_key, status, refusal_code)
+        VALUES (${idOf(`${tag} wake ${settled}`)}::uuid, ${id}::uuid, 'PROJECT_TASKS_SETTLED', 'PROJECT', ${id}, '1', ${`settled ${id}`}, 'REFUSED', 'COORDINATOR_DISABLED')`;
+    }
+  };
+  return { bearer, workspaceId, folders, settle, nudge: rows[0].id! };
 }
 
 /** Where a profile's self time went: by the code it ran in, and the functions that took most. */
@@ -294,11 +339,16 @@ async function measure() {
       // The readers a build calls, each alone.
       const ids = (await sql.query('SELECT id FROM session WHERE workspace_id = $1 ORDER BY listed_at DESC', [a.workspaceId])).rows
         .map((row: { id: string }) => row.id);
+      const first = await service.sessionListing(a.ownerId, {
+        workspaceId: a.workspaceId, view: 'open', folderId: null, limit: 40, after: null,
+      });
+      const shown = first.entries.flatMap((entry) => entry.kind === 'session' ? [entry.session.id] : entry.coordinator ? [entry.coordinator.id] : []);
       const readers: Record<string, () => Promise<unknown>> = {
         'version for the ETag': () => service.openListVersion(a.ownerId),
         'owner decisions of every session in scope': () => readOwnerDecisionSignals(db, a.ownerId, { sessionIds: ids }),
         'owner decisions of the account': () => readOwnerDecisionSignals(db, a.ownerId),
-        'owner decisions of a page': () => readOwnerDecisionSignals(db, a.ownerId, { sessionIds: ids.slice(0, 40) }),
+        // The rows the first page really shows, project coordinators among them.
+        'owner decisions of the first page': () => readOwnerDecisionSignals(db, a.ownerId, { sessionIds: shown }),
         'rows of a page, its owner decisions included': () => service.listRowsByIds(a.ownerId, ids.slice(0, 40)),
       };
       const parts: Record<string, { cpuMs: number; statements: number }> = {};
@@ -350,6 +400,45 @@ async function measure() {
         }
         profiler.disconnect();
       }
+    }
+    const alone = await seedAlone(db);
+    const listing = (query: string) => ({
+      url: `${base}/api/sessions/listing?workspaceId=${uuidToBase62(alone.workspaceId)}&${query}`, bearer: alone.bearer,
+    });
+    const folder = `&folderId=${uuidToBase62(alone.folders[0])}`;
+    const [{ next }] = await ask([listing('view=open')]);
+    const reads = {
+      folder: listing(`view=open${folder}`), furtherPage: listing(`view=open&after=${next}`),
+      completedFolder: listing(`view=completed${folder}`), list: listing('view=open'),
+    };
+    for (const settled of SETTLED) {
+      await alone.settle(settled);
+      await sql.query('ANALYZE');
+      const costs = Object.fromEntries(Object.keys(reads).map((name) => [name, { cpuMs: [] as number[], statements: 0, body: '' }]));
+      const query = Client.prototype.query;
+      let sent = 0;
+      Client.prototype.query = function counted(this: Client, ...args: unknown[]) {
+        sent += 1;
+        return (query as (...a: unknown[]) => unknown).apply(this, args);
+      } as typeof Client.prototype.query;
+      for (let i = 0; i < ROUNDS + 4; i += 1) {
+        for (const [name, read] of Object.entries(reads)) {
+          await sql.query('UPDATE session SET title = $2 WHERE id = $1', [alone.nudge, `nudge ${settled} ${i} ${name}`]);
+          sent = 0;
+          const cpu = process.threadCpuUsage();
+          const [answer] = await ask([read]);
+          const used = process.threadCpuUsage(cpu);
+          assert.equal(answer.status, 200, String(answer.next));
+          // The first four rounds warm it.
+          if (i >= 4) costs[name].cpuMs.push((used.user + used.system) / 1000);
+          Object.assign(costs[name], { statements: sent, body: answer.digest });
+        }
+      }
+      Client.prototype.query = query;
+      console.log(`LISTING_ALONE ${JSON.stringify({
+        settledElsewhere: settled,
+        ...Object.fromEntries(Object.entries(costs).map(([name, cost]) => [name, { ...cost, cpuMs: tenths(median(cost.cpuMs)) }])),
+      })}`);
     }
   } finally {
     await client.terminate();

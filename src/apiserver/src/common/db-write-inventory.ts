@@ -6408,7 +6408,7 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
   },
   {
     path: 'sessions/session-listing-cpu.pg.e2e.ts',
-    why: 'What GET /sessions/listing costs the main thread (docs/session-list-scale-design.md §3.4), run only by hand through scripts/run-pg-spec.sh against the disposable database that script clones and migrates; `coordinator-pg-test-safety` refuses any other. Its writes seed two accounts and rename one session of each between reads, as a PostgreSQL spec\'s fixtures do. Nothing imports it.',
+    why: 'What GET /sessions/listing costs the main thread (docs/session-list-scale-design.md §3.4), run only by hand through scripts/run-pg-spec.sh against the disposable database that script clones and migrates; `coordinator-pg-test-safety` refuses any other. Its writes seed accounts of its own and rename one session of each between reads, as a PostgreSQL spec\'s fixtures do. Nothing imports it.',
   },
   {
     path: 'auth/tenant-isolation-fixtures.ts',
