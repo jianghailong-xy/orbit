@@ -175,14 +175,14 @@ async function seed(db: PrismaClient, size: number) {
   return { size, ownerId, bearer, workspaceId, folders, nudge: rows[rows.length - 1].id! };
 }
 
-/** An account whose first workspace has folders and no project, 300 sessions open and 300 completed. */
+/** An account whose first workspace has folders and no project, half of its 600 sessions completed, in every folder too. */
 async function seedAlone(db: PrismaClient) {
   const tag = 'listing-alone';
   const { at, ownerId, bearer, workspaceId, other, folders, rows, session } = await seedAccount(db, tag, 700);
   for (let i = 0; i < 600; i += 1) {
     session({
       folderId: i % 5 < 2 ? folders[i % FOLDERS] : null,
-      ...(i % 2 ? { status: 'SUCCEEDED' as const, finishedAt: at, completedAt: at } : {}),
+      ...(Math.floor(i / FOLDERS) % 2 ? { status: 'SUCCEEDED' as const, finishedAt: at, completedAt: at } : {}),
     });
   }
   const coordinators = Array.from({ length: Math.max(...SETTLED) }, () => session({ workspaceId: other }));
@@ -429,6 +429,7 @@ async function measure() {
           const [answer] = await ask([read]);
           const used = process.threadCpuUsage(cpu);
           assert.equal(answer.status, 200, String(answer.next));
+          assert.ok(answer.bytes > 1_000, `${name} lists something`);
           // The first four rounds warm it.
           if (i >= 4) costs[name].cpuMs.push((used.user + used.system) / 1000);
           Object.assign(costs[name], { statements: sent, body: answer.digest });
