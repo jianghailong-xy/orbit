@@ -955,12 +955,15 @@ describe('scoping a folder’s page', { timeout: 60_000 }, () => {
     expect(head.querySelector('button.session-new')?.textContent).toContain('New session');
     expect(mounted().querySelectorAll('.session-new')).toHaveLength(1);
     expect(searchRow.querySelector('.session-scope-menu')?.textContent).toBe('Open');
-    expect(head.querySelector('.session-folder-head-more'), 'Rename… and Delete Folder… stay in ⋯').not.toBeNull();
+    expect(head.querySelector('.session-kebab'), 'the head has no ⋯, as the workspace’s has none').toBeNull();
     expect(mounted().querySelector('.session-search')?.textContent).toContain('Search in Release');
 
     await click(searchRow.querySelector('.session-scope-menu'), 'the scope menu');
     await until(() => expect(menuItem('Completed')).toBeTruthy());
     expect(menuItem('New Folder…'), 'no folder is made inside a folder').toBeUndefined();
+    expect(menuItem('Delete Folder…'), 'the folder’s own actions are in this menu').toBeTruthy();
+    await click(menuItem('Rename…'), 'Rename…');
+    await until(() => expect(head.querySelector<HTMLInputElement>('.folder-name-input')?.value).toBe('Release'));
   });
 
   it('narrows the folder by a tag, and Back gives the list its folders again without it', async () => {

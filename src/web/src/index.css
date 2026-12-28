@@ -3459,11 +3459,6 @@ button.toast--pill:focus-visible {
   .session-new-label { display: none; }
   .session-new { width: 32px; justify-content: center; }
 }
-/* A folder's head also holds the back control and ⋯, so its label gives way sooner. */
-@container session-head (width < 285px) {
-  .session-folder-back ~ .session-new { width: 32px; justify-content: center; }
-  .session-folder-back ~ .session-new .session-new-label { display: none; }
-}
 /* Rows picked with Shift/⌘-click (docs/mocks/session-multi-select-trash): the bar in the search field's place,
    and the picked rows tinted as the open one is. */
 .session-picked-bar {
@@ -7537,7 +7532,7 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
 .session-folder-head + .session-folder-error {
   margin: -4px 0 6px 30px;
 }
-/* A folder's page: back to the list · the folder, over the workspace it is in · its ⋯. */
+/* A folder's page: back to the list · the folder, over the workspace it is in. */
 .session-folder-head {
   gap: 4px;
 }
@@ -7579,9 +7574,6 @@ button.session-folder-toggle ~ .session-folder-needs ~ .session-folder-end {
 }
 .session-folder-titles + .session-waiting-chip {
   margin-left: 6px;
-}
-.session-folder-head :is(.session-scope-menu, .session-new) ~ .session-folder-head-more {
-  margin-left: 0;
 }
 .session-folder-title {
   font-size: 15px;
