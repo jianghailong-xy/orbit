@@ -353,6 +353,7 @@ export const SHOWS_NO_WORK: ReadonlyArray<{ why: string; routes: readonly string
       'GET /runners/device/:userCode',
       'GET /runners/:id/teams',
       'GET /integrations/feishu/setup-sessions/:userCode',
+      'GET /integrations/dingtalk/setup-sessions/:userCode',
     ],
   },
   {

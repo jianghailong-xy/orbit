@@ -267,6 +267,8 @@ test('the owner channel refuses a personal access token door by door and field b
   const chatToRemove = await connectedChat('to-remove');
   const chatRow = (id: string) => db.feishuChatRoute.findUnique({ where: { id } });
   // The same of a DingTalk app (docs/design/dingtalk-bot.md §5).
+  // On, so that its setup door answers what it says of the runner rather than of the switch.
+  await db.dingTalkDeploymentSetting.create({ data: { id: 1, allowed: true } });
   const dingtalkApp = await db.dingTalkApp.create({
     data: { ownerId: userId, clientId: `ding-owner-channel-${RUN}`, clientSecretEnc: 'owner:channel:not-a-secret', enabled: false, ownerStaffId: 'staff-owner', ownerCorpId: 'corp-1' },
   });
@@ -708,6 +710,16 @@ test('the owner channel refuses a personal access token door by door and field b
       login: 404,
     },
     { route: 'POST /integrations/feishu/setup-sessions/:userCode/deny', path: '/integrations/feishu/setup-sessions/ZZZZ2-ZZZZ3/deny', login: 404 },
+    // And the DingTalk ones (docs/design/dingtalk-bot.md §10).
+    { route: 'POST /integrations/dingtalk/agent-setup', path: '/integrations/dingtalk/agent-setup', login: 409 },
+    { route: 'GET /integrations/dingtalk/setup-sessions/:userCode', path: '/integrations/dingtalk/setup-sessions/ZZZZ2-ZZZZ3', login: 404 },
+    {
+      route: 'POST /integrations/dingtalk/setup-sessions/:userCode/approve',
+      path: '/integrations/dingtalk/setup-sessions/ZZZZ2-ZZZZ3/approve',
+      body: { clientSecret: 'not-used' },
+      login: 404,
+    },
+    { route: 'POST /integrations/dingtalk/setup-sessions/:userCode/deny', path: '/integrations/dingtalk/setup-sessions/ZZZZ2-ZZZZ3/deny', login: 404 },
     // A scheduled task's create cards, pressed for real: the token writes nothing, the login's press decides the card.
     {
       route: 'POST /schedule-requests/:id/allow', path: `/schedule-requests/${cardToAllow}/allow`, body: {},

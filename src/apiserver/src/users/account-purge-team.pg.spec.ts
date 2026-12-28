@@ -80,7 +80,7 @@ test("a member's session, task, project and schedule outlive their account", { s
 });
 
 /** What goes of the rows that name the team: the person's place in it, their ways in, and the sign-ins they answered. */
-const THEIRS = ['account_member', 'device_enrollment', 'feishu_member', 'feishu_setup_session', 'personal_access_token', 'session_guest'];
+const THEIRS = ['account_member', 'device_enrollment', 'dingtalk_setup_session', 'feishu_member', 'feishu_setup_session', 'personal_access_token', 'session_guest'];
 
 /** The columns of the team's rows that name the person through a foreign key, and are NULL afterwards. */
 const CLEARED = [

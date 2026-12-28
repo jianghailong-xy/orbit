@@ -64,11 +64,17 @@ export const DINGTALK_INFRASTRUCTURE = [
   'DingTalkOutboxService',
   'DingTalkOwnerService',
   'DingTalkRouter',
+  // Agent-first setup (§10), reached from the owner's HTTP routes and never from a message.
+  'DingTalkSetupSessionsService',
+  'DingTalkAgentSetupService',
   // Where the module hands its own alerts in, and nothing it asks on a message's behalf.
   'PushService',
   // What a Stream connection (dingtalk-stream.ts) hands its frames to: the link's own callbacks.
   'StreamHandlers',
 ] as const;
+
+/** Files whose calls answer the signed-in owner's HTTP request, not a DingTalk message: the list above does not cover them. */
+export const DINGTALK_OWNER_ROUTE_SOURCES: readonly string[] = ['dingtalk-agent-setup.service.ts'];
 
 /**
  * Every action a DingTalk message or card click can take: the handler that takes it, the listed methods it calls (none: it writes only

@@ -2451,6 +2451,30 @@ object Settings {
     const val dingtalkSessionGone = "settings.dingtalkSessionGone"
     const val dingtalkFollowGroupDesc = "settings.dingtalkFollowGroupDesc"
     const val dingtalkOnlyYouConsequence = "settings.dingtalkOnlyYouConsequence"
+    const val dingtalkApproveAppTitle = "settings.dingtalkApproveAppTitle"
+    const val dingtalkAppApprovedToast = "settings.dingtalkAppApprovedToast"
+    const val dingtalkAppApprovedDetail = "settings.dingtalkAppApprovedDetail"
+    const val dingtalkSetupDecidedTitle = "settings.dingtalkSetupDecidedTitle"
+    const val dingtalkReplaceAppWarningTitle = "settings.dingtalkReplaceAppWarningTitle"
+    const val dingtalkReplaceAppWarning = "settings.dingtalkReplaceAppWarning"
+    const val dingtalkReplaceConfirmCheck = "settings.dingtalkReplaceConfirmCheck"
+    const val dingtalkApproveSecretPlaceholder = "settings.dingtalkApproveSecretPlaceholder"
+    const val dingtalkApproveSecretHint = "settings.dingtalkApproveSecretHint"
+    const val dingtalkSetUpWithAgentHelp = "settings.dingtalkSetUpWithAgentHelp"
+    const val dingtalkConfigureWithAgentHelp = "settings.dingtalkConfigureWithAgentHelp"
+    const val dingtalkSetupCodeAria = "settings.dingtalkSetupCodeAria"
+    const val dingtalkSetupProgressAria = "settings.dingtalkSetupProgressAria"
+    const val dingtalkTrackerStep1Saved = "settings.dingtalkTrackerStep1Saved"
+    const val dingtalkTrackerStep1Staged = "settings.dingtalkTrackerStep1Staged"
+    const val dingtalkTrackerStep1Default = "settings.dingtalkTrackerStep1Default"
+    const val dingtalkTrackerStep2Done = "settings.dingtalkTrackerStep2Done"
+    const val dingtalkTrackerStep2Pending = "settings.dingtalkTrackerStep2Pending"
+    const val dingtalkTrackerStep3Title = "settings.dingtalkTrackerStep3Title"
+    const val dingtalkTrackerStep3WaitApproval = "settings.dingtalkTrackerStep3WaitApproval"
+    const val dingtalkTrackerStep3Connected = "settings.dingtalkTrackerStep3Connected"
+    const val dingtalkTrackerStep3Connecting = "settings.dingtalkTrackerStep3Connecting"
+    const val dingtalkTrackerStep4 = "settings.dingtalkTrackerStep4"
+    const val dingtalkTroublePromptHint = "settings.dingtalkTroublePromptHint"
 }
 
 private fun putSettingsEn0(m: MutableMap<String, List<Node>>) {
@@ -4973,9 +4997,33 @@ private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSessionGone"] = listOf(Node.Text("a session that no longer exists"))
     m["settings.dingtalkFollowGroupDesc"] = listOf(Node.Text("Connect "), Node.Tag(0, listOf(Node.Arg("group"))), Node.Text(" to Orbit, so that it follows one session. Messages to the bot become instructions to the agent on your machine, so choose carefully."))
     m["settings.dingtalkOnlyYouConsequence"] = listOf(Node.Text("Only you can make the agent act on "), Node.Arg("runner"), Node.Text(" from this group, in "), Node.Arg("mode"), Node.Text(" mode."))
+    m["settings.dingtalkApproveAppTitle"] = listOf(Node.Text("Approve DingTalk app?"))
+    m["settings.dingtalkAppApprovedToast"] = listOf(Node.Text("DingTalk app approved"))
+    m["settings.dingtalkAppApprovedDetail"] = listOf(Node.Text("Orbit saved your app and is connecting to DingTalk."))
+    m["settings.dingtalkSetupDecidedTitle"] = listOf(Node.Text("This setup request was already approved or declined"))
+    m["settings.dingtalkReplaceAppWarningTitle"] = listOf(Node.Text("This will replace your current DingTalk app"))
+    m["settings.dingtalkReplaceAppWarning"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("Replacing "), Node.Arg("clientId"), Node.Text(" removes its link to your DingTalk account and to the sessions started from its chats.")), "one" to listOf(Node.Text("Replacing "), Node.Arg("clientId"), Node.Text(" removes its connected group, and its links to your DingTalk account and to the sessions started from its chats.")), "other" to listOf(Node.Text("Replacing "), Node.Arg("clientId"), Node.Text(" removes its "), Node.Arg("count"), Node.Text(" connected groups, and its links to your DingTalk account and to the sessions started from its chats.")))), Node.Text(" You will need to connect your DingTalk account again."))
+    m["settings.dingtalkReplaceConfirmCheck"] = listOf(Node.Text("I understand this replaces my current DingTalk app and removes its connected groups."))
+    m["settings.dingtalkApproveSecretPlaceholder"] = listOf(Node.Text("Paste the Client Secret from the DingTalk console"))
+    m["settings.dingtalkApproveSecretHint"] = listOf(Node.Text("Orbit verifies this Client Secret with DingTalk, stores it encrypted, and never shows it to the agent or again here."))
+    m["settings.dingtalkSetUpWithAgentHelp"] = listOf(Node.Text("Paste this into Claude Code, Codex, or Kimi. It configures the DingTalk developer console or walks you through it, stages your Client ID here, and pauses only when it needs you to sign in, or to approve and enter the Client Secret."))
+    m["settings.dingtalkConfigureWithAgentHelp"] = listOf(Node.Text("Paste this into Claude Code, Codex, or Kimi to fix permissions, troubleshoot the connection, or replace this app. It pauses whenever it needs your approval or Client Secret."))
+    m["settings.dingtalkSetupCodeAria"] = listOf(Node.Text("DingTalk setup code"))
+    m["settings.dingtalkSetupProgressAria"] = listOf(Node.Text("DingTalk setup progress"))
+    m["settings.dingtalkTrackerStep1Saved"] = listOf(Node.Text("DingTalk app "), Node.Arg("clientId"), Node.Text(" is saved."))
+    m["settings.dingtalkTrackerStep1Staged"] = listOf(Node.Text("Your agent staged a DingTalk app and is waiting for your approval."))
+    m["settings.dingtalkTrackerStep1Default"] = listOf(Node.Text("Your agent creates an internal app in DingTalk, adds a robot in Stream mode, grants its permissions, and stages its Client ID."))
+    m["settings.dingtalkTrackerStep2Done"] = listOf(Node.Text("Approved and saved with your encrypted Client Secret."))
+    m["settings.dingtalkTrackerStep2Pending"] = listOf(Node.Text("Open the link your agent gives you, check the verification code, and enter the Client Secret."))
+    m["settings.dingtalkTrackerStep3Title"] = listOf(Node.Text("Connected to DingTalk"))
+    m["settings.dingtalkTrackerStep3WaitApproval"] = listOf(Node.Text("Once approved, Orbit connects to your app."))
+    m["settings.dingtalkTrackerStep3Connected"] = listOf(Node.Text("Orbit is connected. Your agent can now publish the app."))
+    m["settings.dingtalkTrackerStep3Connecting"] = listOf(Node.Text("Connecting to DingTalk…"))
+    m["settings.dingtalkTrackerStep4"] = listOf(Node.Text("Once the app is published, generate a one-time code on this page and send it to the bot in a direct message. Don't give it to the agent."))
+    m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("Paste this into your coding agent to diagnose and fix DingTalk setup issues:"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2447) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2471) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -7523,9 +7571,33 @@ private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSessionGone"] = listOf(Node.Text("已不存在的会话"))
     m["settings.dingtalkFollowGroupDesc"] = listOf(Node.Text("将"), Node.Tag(0, listOf(Node.Arg("group"))), Node.Text("连接到 Orbit 后，它会跟进一个会话。发给机器人的消息会作为指令发给机器上的代理，请谨慎选择。"))
     m["settings.dingtalkOnlyYouConsequence"] = listOf(Node.Text("只有你可以在此群中让代理在 "), Node.Arg("runner"), Node.Text(" 上以"), Node.Arg("mode"), Node.Text("模式执行操作。"))
+    m["settings.dingtalkApproveAppTitle"] = listOf(Node.Text("批准钉钉应用？"))
+    m["settings.dingtalkAppApprovedToast"] = listOf(Node.Text("已批准钉钉应用"))
+    m["settings.dingtalkAppApprovedDetail"] = listOf(Node.Text("Orbit 已保存你的应用，正在连接钉钉。"))
+    m["settings.dingtalkSetupDecidedTitle"] = listOf(Node.Text("此配置请求已被批准或拒绝"))
+    m["settings.dingtalkReplaceAppWarningTitle"] = listOf(Node.Text("这将替换你当前的钉钉应用"))
+    m["settings.dingtalkReplaceAppWarning"] = listOf(Node.Plural("count", mapOf("=0" to listOf(Node.Text("替换 "), Node.Arg("clientId"), Node.Text(" 将移除它与你的钉钉账号以及从其聊天中发起的会话之间的关联。")), "one" to listOf(Node.Text("替换 "), Node.Arg("clientId"), Node.Text(" 将移除其已连接的群聊，以及它与你的钉钉账号和从其聊天中发起的会话之间的关联。")), "other" to listOf(Node.Text("替换 "), Node.Arg("clientId"), Node.Text(" 将移除其 "), Node.Arg("count"), Node.Text(" 个已连接的群聊，以及它与你的钉钉账号和从其聊天中发起的会话之间的关联。")))), Node.Text("你需要重新连接钉钉账号。"))
+    m["settings.dingtalkReplaceConfirmCheck"] = listOf(Node.Text("我了解这将替换我当前的钉钉应用并移除其已连接的群聊。"))
+    m["settings.dingtalkApproveSecretPlaceholder"] = listOf(Node.Text("从钉钉开发者后台粘贴 Client Secret"))
+    m["settings.dingtalkApproveSecretHint"] = listOf(Node.Text("Orbit 会向钉钉验证此 Client Secret 并加密保存，绝不会向代理或此处再次展示。"))
+    m["settings.dingtalkSetUpWithAgentHelp"] = listOf(Node.Text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中。它会操作钉钉开发者后台或引导你完成配置、暂存你的 Client ID，并仅在需要你登录、批准或填写 Client Secret 时暂停。"))
+    m["settings.dingtalkConfigureWithAgentHelp"] = listOf(Node.Text("将以下内容粘贴到 Claude Code、Codex 或 Kimi 中，以修复权限、排查连接问题或更换此应用。每当需要你的批准或 Client Secret 时，它都会暂停。"))
+    m["settings.dingtalkSetupCodeAria"] = listOf(Node.Text("钉钉配置码"))
+    m["settings.dingtalkSetupProgressAria"] = listOf(Node.Text("钉钉配置进度"))
+    m["settings.dingtalkTrackerStep1Saved"] = listOf(Node.Text("钉钉应用 "), Node.Arg("clientId"), Node.Text(" 已保存。"))
+    m["settings.dingtalkTrackerStep1Staged"] = listOf(Node.Text("代理已暂存一个钉钉应用，正在等待你的批准。"))
+    m["settings.dingtalkTrackerStep1Default"] = listOf(Node.Text("代理将在钉钉中创建企业内部应用、添加 Stream 模式的机器人、授予权限并暂存 Client ID。"))
+    m["settings.dingtalkTrackerStep2Done"] = listOf(Node.Text("已批准并使用加密的 Client Secret 保存。"))
+    m["settings.dingtalkTrackerStep2Pending"] = listOf(Node.Text("打开代理提供的链接，核对验证码并填写 Client Secret。"))
+    m["settings.dingtalkTrackerStep3Title"] = listOf(Node.Text("已连接到钉钉"))
+    m["settings.dingtalkTrackerStep3WaitApproval"] = listOf(Node.Text("批准后，Orbit 会连接你的应用。"))
+    m["settings.dingtalkTrackerStep3Connected"] = listOf(Node.Text("Orbit 已连接。代理现在可以发布应用。"))
+    m["settings.dingtalkTrackerStep3Connecting"] = listOf(Node.Text("正在连接钉钉…"))
+    m["settings.dingtalkTrackerStep4"] = listOf(Node.Text("应用发布后，在此页面生成一次性验证码并私聊发给机器人。不要把它发给代理。"))
+    m["settings.dingtalkTroublePromptHint"] = listOf(Node.Text("将以下内容粘贴到你的编程代理中，以诊断并修复钉钉配置问题："))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2447) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2471) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

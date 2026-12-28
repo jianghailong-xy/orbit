@@ -7,6 +7,7 @@ import { CONTROLLER_WATERMARK, METHOD_METADATA, PATH_METADATA, ROUTE_ARGS_METADA
 import { auditActor } from '../accounts/team-audit';
 import { CurrentUser } from '../common/current-user.decorator';
 import { isRunnerLinkCall } from '../common/runner-link-call';
+import { refuseActingSession } from '../dingtalk/dingtalk-setup-sessions.controller';
 import { refuseSetupActingSession } from '../feishu/feishu-setup-sessions.controller';
 import { writeHashedTempFile } from '../files/file-store';
 import { readBody } from '../providers/pool-gateway.service';
@@ -186,6 +187,7 @@ const FOLLOWED: Readonly<Record<string, Function>> = {
   nearestHop,
   readBody,
   refusePageChatFromSession,
+  refuseActingSession,
   refuseSetupActingSession,
   scheduleActorOf,
   tokenIdOf,

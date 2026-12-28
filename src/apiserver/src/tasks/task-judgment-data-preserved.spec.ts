@@ -4290,8 +4290,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2456 adds a nullable column to dingtalk_chat_route. No row is written, and no task, preserved relation, trigger, function or
       // DONE fence is named: its session_id is only a pointer.
       '2456_dingtalk_group_follows',
-      // 2457 is one index on `activity`, built CONCURRENTLY. No row is written.
-      '2457_team_audit_idx'],
+      // 2457 creates dingtalk_setup_session with its indexes and a foreign key to "user". No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2457_dingtalk_setup_session',
+      // 2458 is one index on `activity`, built CONCURRENTLY. No row is written.
+      '2458_team_audit_idx',
+      // 2459 adds the nullable dingtalk_setup_session.account_id, the account a setup was decided in. No row is written.
+      '2459_dingtalk_setup_session_account'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

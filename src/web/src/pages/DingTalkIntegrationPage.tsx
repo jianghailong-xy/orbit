@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   DINGTALK_APP_PERMISSIONS,
   DINGTALK_CONSOLE_URL,
@@ -31,7 +31,9 @@ import { copyText } from '../lib/clipboard';
 import { englishTranslator, renderSegments, useLocale, type Translator } from '../lib/locale';
 import { workspacesQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
+import { DingTalkAgentCard, DingTalkSetupApprovalCard, DingTalkSetupProgress } from './DingTalkAgentSetup';
 import { dingtalkChatsQuery } from './DingTalkConnectGroupPage';
+import { feishuSetupCodeOf } from './FeishuAgentSetup';
 import { modeLabel } from './FeishuConnectGroupPage';
 
 const enT = englishTranslator.t;
@@ -602,14 +604,25 @@ function SetupSteps() {
 
 /**
  * Settings → Integrations → DingTalk: the account's own DingTalk internal app. The Client Secret goes in and never comes
- * back. Nothing announces a change of the connection, so while an app is on the page reads it again every few seconds.
+ * back. Nothing announces a change of the connection, or an approval in another tab, so while an app is on, and while there is
+ * none yet, the page reads it again every few seconds.
  */
 export function DingTalkIntegrationPage() {
   const { t, resolved } = useLocale();
+  const qc = useQueryClient();
   const [replacing, setReplacing] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linked = searchParams.get('setup');
+  const [setupCode, setSetupCode] = useState<string | null>(null);
+  // Out of the address bar once read, so a reload does not open a request that was decided meanwhile.
+  useEffect(() => {
+    if (!linked) return;
+    setSetupCode(feishuSetupCodeOf(linked));
+    setSearchParams({}, { replace: true });
+  }, [linked, setSearchParams]);
   const integration = useQuery({
     ...dingtalkIntegrationQuery(),
-    refetchInterval: ({ state: { data } }) => (data?.allowed && data.app?.enabled ? 5_000 : false),
+    refetchInterval: ({ state: { data } }) => (data?.allowed && (!data.app || data.app.enabled) ? 5_000 : false),
   });
   if (integration.isPending) {
     return (
@@ -631,7 +644,7 @@ export function DingTalkIntegrationPage() {
       </div>
     );
   }
-  const { allowed, pausedUntil, app } = integration.data;
+  const { allowed, pausedUntil, app, agentSetupReady } = integration.data;
   return (
     <div className="settings-page feishu-page">
       <SettingsHeader
@@ -657,6 +670,20 @@ export function DingTalkIntegrationPage() {
           className="feishu-not-allowed"
         />
       )}
+      {allowed && setupCode && (
+        <DingTalkSetupApprovalCard
+          key={setupCode}
+          code={setupCode}
+          onDone={(updated) => {
+            // A write's answer does not say whether Orbit's agent can run; it did not change.
+            qc.setQueryData(dingtalkIntegrationQuery().queryKey, { ...updated, agentSetupReady });
+            setSetupCode(null);
+            setReplacing(false);
+          }}
+          onCancel={() => setSetupCode(null)}
+        />
+      )}
+      {allowed && <DingTalkAgentCard app={app} agentSetupReady={agentSetupReady === true} onSelectCode={setSetupCode} />}
       {app && <AppSummary app={app} allowed={allowed} onReplace={() => setReplacing(true)} />}
       {app && <OwnerSection app={app} allowed={allowed} />}
       {app && <GroupsSection />}
@@ -664,6 +691,7 @@ export function DingTalkIntegrationPage() {
       {(!app || replacing) && (
         <CredentialsForm key={app?.clientId ?? 'new'} app={app} allowed={allowed} onDone={app ? () => setReplacing(false) : undefined} />
       )}
+      {allowed && !app?.ownerStaffId && <DingTalkSetupProgress app={app} staged={setupCode !== null} />}
       <SetupSteps />
     </div>
   );
