@@ -134,6 +134,8 @@ describe('Admin → Apps', () => {
     expect(container!.textContent).toContain('webhook-relay--owner.orbitd.app');
     expect(container!.textContent).toContain('webhook-relay');
     expect(container!.textContent).toContain('owner@orbitd.io');
+    // The table scrolls in its own focusable box, so a narrow screen does not scroll the page sideways.
+    expect(container!.querySelector('.admin-previews-scroll[tabindex="0"] > table')).not.toBeNull();
 
     const revokeBtn = [...container!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Revoke')!;
     await act(async () => {

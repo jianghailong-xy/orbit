@@ -194,67 +194,69 @@ export function AdminServicesPage() {
           ) : routes.length === 0 ? (
             <div className="settings-row settings-empty">No active public routes.</div>
           ) : (
-            <table className="admin-previews-table">
-              <thead>
-                <tr>
-                  <th>Host</th>
-                  <th>App</th>
-                  <th>Port</th>
-                  <th>Owner</th>
-                  <th>Public until</th>
-                  <th>Abuse reports</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {routes.map((route) => (
-                  <tr key={route.id} data-service-route-id={route.id}>
-                    <td>{route.host}</td>
-                    <td>{route.serviceName}</td>
-                    <td>{route.port}</td>
-                    <td>{route.ownerEmail}</td>
-                    <td>
-                      {route.blockedAt
-                        ? `Revoked ${formatPublicUntil(route.blockedAt)}`
-                        : route.publicUntil ? formatPublicUntil(route.publicUntil) : 'Its owner turns it off'}
-                    </td>
-                    <td>
-                      {route.reportCount === 0 ? 'None' : (
-                        <details>
-                          <summary>{route.reportCount}</summary>
-                          {route.latestReports.map((report) => (
-                            <p key={report.at + report.reason}>
-                              {formatPublicUntil(report.at)}: {report.reason}
-                              {report.details && ` (${report.details})`}
-                            </p>
-                          ))}
-                        </details>
-                      )}
-                    </td>
-                    <td>
-                      {route.blockedAt ? (
-                        <Button
-                          size="small"
-                          loading={allow.isPending && allow.variables === route.id}
-                          onClick={() => allow.mutate(route.id)}
-                        >
-                          Allow again
-                        </Button>
-                      ) : (
-                        <Button
-                          size="small"
-                          danger
-                          loading={revoke.isPending && revoke.variables === route.id}
-                          onClick={() => revoke.mutate(route.id)}
-                        >
-                          Revoke
-                        </Button>
-                      )}
-                    </td>
+            <div className="admin-previews-scroll" role="region" aria-label="Active public routes" tabIndex={0}>
+              <table className="admin-previews-table">
+                <thead>
+                  <tr>
+                    <th>Host</th>
+                    <th>App</th>
+                    <th>Port</th>
+                    <th>Owner</th>
+                    <th>Public until</th>
+                    <th>Abuse reports</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {routes.map((route) => (
+                    <tr key={route.id} data-service-route-id={route.id}>
+                      <td>{route.host}</td>
+                      <td>{route.serviceName}</td>
+                      <td>{route.port}</td>
+                      <td>{route.ownerEmail}</td>
+                      <td>
+                        {route.blockedAt
+                          ? `Revoked ${formatPublicUntil(route.blockedAt)}`
+                          : route.publicUntil ? formatPublicUntil(route.publicUntil) : 'Its owner turns it off'}
+                      </td>
+                      <td>
+                        {route.reportCount === 0 ? 'None' : (
+                          <details>
+                            <summary>{route.reportCount}</summary>
+                            {route.latestReports.map((report) => (
+                              <p key={report.at + report.reason}>
+                                {formatPublicUntil(report.at)}: {report.reason}
+                                {report.details && ` (${report.details})`}
+                              </p>
+                            ))}
+                          </details>
+                        )}
+                      </td>
+                      <td>
+                        {route.blockedAt ? (
+                          <Button
+                            size="small"
+                            loading={allow.isPending && allow.variables === route.id}
+                            onClick={() => allow.mutate(route.id)}
+                          >
+                            Allow again
+                          </Button>
+                        ) : (
+                          <Button
+                            size="small"
+                            danger
+                            loading={revoke.isPending && revoke.variables === route.id}
+                            onClick={() => revoke.mutate(route.id)}
+                          >
+                            Revoke
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </SettingsCard>
       </SettingsSection>
