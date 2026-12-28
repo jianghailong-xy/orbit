@@ -614,9 +614,9 @@ while (1) {
         // The operator's way in, outside every component: the supervisor's own image has no shell, so it borrows the one of web.
         const usr = `/.orbit/vol/${root}/usr`;
         const kill = `k3s kubectl -n orbit-cloud-services exec -i ${podName} -- ${usr}/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 --library-path ${usr}/lib/x86_64-linux-gnu ${usr}/bin/bash -s <<'END'
-n=0
-for p in /proc/[0-9]*; do read -r c < $p/comm; if [ "$c" = postgres ]; then kill -9 \${p#/proc/} && n=$((n+1)); fi; done 2>/dev/null
-[ $n -gt 5 ] && echo killed
+all=
+for p in /proc/[0-9]*; do read -r c < $p/comm; [ "$c" != postgres ] || all="$all \${p#/proc/}"; done 2>/dev/null
+set -- $all; [ $# -gt 5 ] && kill -9 "$@" && echo killed
 END
 `;
         const recovered: number[] = [];
