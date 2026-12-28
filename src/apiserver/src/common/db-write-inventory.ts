@@ -6479,6 +6479,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
     why: 'Claude Code on an OpenAI-compatible key end to end (docs/claude-engine-openai-gateway-design.md §10.5), run only by hand through scripts/run-pg-spec.sh against the disposable database that script clones and migrates, since it needs the claude CLI; `coordinator-pg-test-safety` refuses any other database. Its writes seed the owner, the runner, the workspace and the session it claims, as a PostgreSQL spec\'s fixtures do; the product writes it exercises (the key, the claim\'s token, the gateway\'s usage rows, the revocation) are the apiserver\'s own, inventoried where they live. Nothing imports it.',
   },
   {
+    path: 'sessions/session-listing-cpu.pg.e2e.ts',
+    why: 'What GET /sessions/listing costs the main thread (docs/session-list-scale-design.md §3.4), run only by hand through scripts/run-pg-spec.sh against the disposable database that script clones and migrates; `coordinator-pg-test-safety` refuses any other. Its writes seed accounts of its own and rename one session of each between reads, as a PostgreSQL spec\'s fixtures do. Nothing imports it.',
+  },
+  {
     path: 'auth/tenant-isolation-fixtures.ts',
     why: 'The tenant isolation census\'s fixtures: the accounts and every object they hold, written straight into their tables as each spec of their own writes them, for the census\'s two PostgreSQL specs to send across accounts. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
