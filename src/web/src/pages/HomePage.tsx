@@ -2253,7 +2253,7 @@ function HomeContent({ seo }: { seo: ReturnType<typeof homeSeo> }) {
         <main>
         <section className="home-hero" aria-label={t('overview')}>
           <h1>
-            {t('heroTitle')}<span>{t('heroEmphasis')}</span>
+            {t('heroTitle')}<wbr />{t('heroAction')}<span>{t('heroEmphasis')}</span>
           </h1>
           <p className="home-sub">
             {t('heroDescription')}

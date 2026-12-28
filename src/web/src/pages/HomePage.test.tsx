@@ -65,7 +65,7 @@ describe('homepage language and pricing', () => {
     expect(document.title).toContain('编程智能体');
     for (const page of [container, doc]) {
       expect(page.querySelector('.home-page')?.getAttribute('lang')).toBe('zh-Hans');
-      expect(page.querySelector('h1')?.textContent).toContain('攻克复杂项目');
+      expect(page.querySelector('h1')?.textContent).toBe('让多台机器上的智能体协同工作，完成复杂项目。');
       expect(page.querySelector('nav')?.textContent).toContain('登录');
       expect(page.querySelector('footer')?.textContent).toContain('隐私政策');
       expect(page.querySelector('#deploys')?.textContent).toContain('公开预览？');
