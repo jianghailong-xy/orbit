@@ -41,7 +41,7 @@ async function open(): Promise<void> {
   root = createRoot(container);
   await act(async () => {
     root!.render(
-      <MemoryRouter initialEntries={['/admin/services']}>
+      <MemoryRouter initialEntries={['/admin/apps']}>
         <QueryClientProvider client={client}>
           <AdminServicesPage />
         </QueryClientProvider>

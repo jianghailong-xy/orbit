@@ -135,7 +135,7 @@ function AdminNav() {
             trailing={modelTiers.data ? <span className="settings-nav-meta">{modelTiers.data.rows.length}</span> : undefined}
           />
           {sandboxes && <NavRow to="/admin/sandboxes" icon={<CloudServerOutlined />} label={t('admin.navSandboxes')} />}
-          {services && <NavRow to="/admin/services" icon={<CloudAppIcon />} label={t('admin.navServices')} />}
+          {services && <NavRow to="/admin/apps" icon={<CloudAppIcon />} label={t('admin.navServices')} />}
           <NavRow to="/admin/help-feedback" icon={<QuestionCircleOutlined />} label={t('admin.navHelpFeedback')} />
         </NavGroup>
         <NavGroup title={t('admin.navGroupIntegrations')}>

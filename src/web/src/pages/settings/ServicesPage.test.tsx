@@ -92,7 +92,7 @@ async function open(initialSelectedId: string | null = null): Promise<void> {
   root = createRoot(container);
   await act(async () => {
     root!.render(
-      <MemoryRouter initialEntries={['/settings/services']}>
+      <MemoryRouter initialEntries={['/settings/apps']}>
         <QueryClientProvider client={client}><ServicesSettingsPage initialSelectedId={initialSelectedId} /></QueryClientProvider>
       </MemoryRouter>,
     );
