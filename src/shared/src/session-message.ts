@@ -77,30 +77,30 @@ export interface OrbitMessageFrom {
 }
 
 /**
- * Who outside Orbit sent a turn (docs/feishu-bot-design.md §8.2): a member of a connected Feishu group, whose words
- * the bot handed to one of the owner's sessions. The server records it from the event Feishu delivered, never from a
- * request body. The bot owner's own words in a group are the owner's, and carry none.
+ * Who outside Orbit sent a turn (docs/feishu-bot-design.md §8.2): a member of a connected Feishu or DingTalk group,
+ * whose words the bot handed to one of the owner's sessions. The server records it from the event Feishu or DingTalk
+ * delivered, never from a request body. The bot owner's own words in a group are the owner's, and carry none.
  *
  * Said in three places from the turn's one record: on the `user` event's payload (`externalSender`), where the
- * conversation draws "From Feishu · <name>" over the words; on a session row beside `lastUserText`
+ * conversation draws "From Feishu · <name>" (or "From DingTalk · <name>") over the words; on a session row beside `lastUserText`
  * (`lastUserFromExternal`), written and cleared with it, where the row says "From Feishu · <name>: …"; and to the
  * runner on delivery, which tells the agent the message is not the account owner's.
  */
 export interface ExternalMessageFrom {
   /**
-   * Where the sender is: FEISHU, a member of a connected Feishu group; ORBIT_GUEST, another Orbit account the owner
+   * Where the sender is: FEISHU or DINGTALK, a member of a connected group there; ORBIT_GUEST, another Orbit account the owner
    * invited to reply in this session (docs/session-guests-design.md §5), drawn as `From <name>`.
    */
   source: ExternalMessageSource;
   /**
-   * The sender's name when the turn was written: as Feishu gave it (null when Feishu would not say), or the guest's
+   * The sender's name when the turn was written: as Feishu or DingTalk gave it (null when it did not), or the guest's
    * Orbit account name. Never the sender's id, on either source.
    */
   name: string | null;
 }
 
 /** The sources `ExternalMessageFrom.source` takes, for a reader that has to check a payload. */
-export const EXTERNAL_MESSAGE_SOURCES = ['FEISHU', 'ORBIT_GUEST'] as const;
+export const EXTERNAL_MESSAGE_SOURCES = ['FEISHU', 'DINGTALK', 'ORBIT_GUEST'] as const;
 export type ExternalMessageSource = (typeof EXTERNAL_MESSAGE_SOURCES)[number];
 
 /**
@@ -115,7 +115,7 @@ export interface MessageSentFrom {
   client: MessageSenderClient;
   /** An `ios` client's device, when it said: `iphone` or `ipad`. */
   device?: 'iphone' | 'ipad';
-  /** A `feishu` sender's name as Feishu gave it, when the turn is a group member's (`externalSender`). */
+  /** A `feishu` or `dingtalk` sender's name as given there, when the turn is a group member's (`externalSender`). */
   name?: string;
   /** A `session` sender's title (`sessionMessage.fromTitle`). */
   sessionTitle?: string;

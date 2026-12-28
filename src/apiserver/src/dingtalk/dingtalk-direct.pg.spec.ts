@@ -33,6 +33,7 @@ import { call } from '../auth/pat-test-apiserver';
 import { sha256 } from '../common/crypto.util';
 import { startDeepSeekStub } from '../test-support/deepseek-stub';
 import { DINGTALK_DIRECT_REPLIES as SAYS, dingtalkSessionId } from './dingtalk-direct.service';
+import { DINGTALK_GROUP_REPLIES } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES as OWNER } from './dingtalk-owner.service';
 import { directChat, type ChatAccount } from './test-support/direct-chat';
 
@@ -111,7 +112,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
       assert.deepEqual([row.decision, row.answer], ['ANSWER', OWNER.stranger], text);
       assert.deepEqual(fake.answersIn('chat-stranger').slice(at), [OWNER.stranger], 'one line');
     }
-    assert.equal((await dm(alice, 'hello', { group: true, chat: 'group-1' })).answer, SAYS.groups);
+    assert.equal((await dm(alice, 'hello', { group: true, chat: 'group-1' })).answer, DINGTALK_GROUP_REPLIES.notConnected);
     assert.deepEqual(await state(), before);
 
     await sql.query('UPDATE dingtalk_app SET owner_staff_id = NULL WHERE id = $1', [third.appId]);
@@ -293,7 +294,7 @@ test('DingTalk: the owner starts and continues sessions by direct message, and a
     assert.equal((await dm(alice, code, { staffId: 'staff-mallory', chat: 'chat-mallory' })).answer, OWNER.invalid);
     assert.equal((await chat.app(alice)).ownerStaffId, alice.staff);
     // [isolation:group-code] nor is it dropped when it is seen in a group of this bot's.
-    assert.equal((await dm(alice, code, { group: true, chat: 'group-1' })).answer, SAYS.groups);
+    assert.equal((await dm(alice, code, { group: true, chat: 'group-1' })).answer, DINGTALK_GROUP_REPLIES.notConnected);
     assert.equal(await db.dingTalkConnectCode.count({ where: { appId: other.appId } }), 1);
 
     // [isolation:continue] the id of a message another account's bot sent, even in a chat of the same name.

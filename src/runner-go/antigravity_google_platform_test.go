@@ -78,7 +78,8 @@ func TestAntigravityGooglePTYCancelKillsItsGroup(t *testing.T) {
 
 // Where agy would reach a keychain (macOS), every Google-mode agy — the sign-in, its probes and model
 // list, the approval check and the session — is kept to its Gemini directory's token file by
-// SSH_CONNECTION. Where it would not (Linux), nothing changes.
+// SSH_CONNECTION and, since agy over SSH reads an unlocked Keychain, agy's own switch for the token file.
+// Where it would not (Linux), nothing changes.
 func TestAntigravityGoogleKeepsToTheTokenFileWhereAKeychainIsReachable(t *testing.T) {
 	if want := runtime.GOOS == "darwin"; antigravityKeychainPlatform != want {
 		t.Fatalf("antigravityKeychainPlatform = %v on %s", antigravityKeychainPlatform, runtime.GOOS)
@@ -90,9 +91,9 @@ func TestAntigravityGoogleKeepsToTheTokenFileWhereAKeychainIsReachable(t *testin
 	noSSH := []string{"HOME=/home/someone", "PATH=/usr/bin:/bin"}
 	for _, keychain := range []bool{false, true} {
 		antigravityKeychainPlatform = keychain
-		want := ""
+		want, force := "", ""
 		if keychain {
-			want = antigravitySSHConnection
+			want, force = antigravitySSHConnection, "1"
 		}
 		cmd, cleanup, err := antigravityGoogleCommand(context.Background(), "/fake/agy", env, false, "models")
 		if err != nil {
@@ -101,6 +102,12 @@ func TestAntigravityGoogleKeepsToTheTokenFileWhereAKeychainIsReachable(t *testin
 		cleanup()
 		if got := envValue(cmd.Env, "SSH_CONNECTION"); got != want {
 			t.Fatalf("keychain=%v: Google command SSH_CONNECTION = %q, want %q", keychain, got, want)
+		}
+		if got := envValue(cmd.Env, "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"); got != force {
+			t.Fatalf("keychain=%v: Google command AGY_CLI_FORCE_FILE_TOKEN_STORAGE = %q, want %q", keychain, got, force)
+		}
+		if got := envValue(antigravityGoogleEnv(noSSH, "/tmp/gd"), "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"); got != force {
+			t.Fatalf("keychain=%v: session AGY_CLI_FORCE_FILE_TOKEN_STORAGE = %q, want %q", keychain, got, force)
 		}
 		if got := envValue(antigravityGoogleEnv(noSSH, "/tmp/gd"), "SSH_CONNECTION"); got != want {
 			t.Fatalf("keychain=%v: session SSH_CONNECTION = %q, want %q", keychain, got, want)

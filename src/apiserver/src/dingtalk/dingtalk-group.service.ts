@@ -1,0 +1,192 @@
+import { Injectable, Logger } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { DINGTALK_CHAT_TICKET_TTL_MINUTES, DINGTALK_CONNECT_GROUP_PATH, type DingTalkChatPerson } from '@orbit/shared';
+import { chatTicketFor, feishuGroupReplies, hashChatTicket } from '../feishu/feishu-chat-route.service';
+import { feishuGroupWorkReplies } from '../feishu/feishu-group.service';
+import { PrismaService } from '../prisma/prisma.service';
+import type { ExternalTurnSender } from '../sessions/session-message';
+import { sessionTurnStateSql } from '../sessions/session-turn-state';
+import { readableSecret } from './dingtalk-app.service';
+import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
+import type { DingTalkDirectApp, DingTalkDirectMessage, DingTalkPlan } from './dingtalk-direct.service';
+import { renderMessage } from './dingtalk-outbox';
+
+/** `/new`, alone or with what to start the session with. */
+export const NEW_SESSION = /^\/new(?:\s+([\s\S]+))?$/i;
+
+const { notConnected, switchedOff, strangerConnect } = feishuGroupReplies('en');
+const { notAllowed, empty, busy, dailyLimit, gone } = feishuGroupWorkReplies('en');
+
+/**
+ * What the bot answers in a group. Everyone there reads it, so none of it names Orbit (docs/feishu-bot-design.md §15.1). What
+ * both bots say alike is Feishu's; a message of DingTalk's does not name the bot, so it is `@bot` here.
+ */
+export const DINGTALK_GROUP_REPLIES = {
+  notConnected: notConnected('bot'),
+  switchedOff,
+  strangerConnect,
+  notAllowed,
+  empty: empty('bot'),
+  busy,
+  dailyLimit,
+  gone,
+  /** `connect` from an owner DingTalk did not place in the organization they were bound in. */
+  outside: "This bot works only in groups inside its owner's organization.",
+  connectSent: "I've sent you a link in our direct chat to finish connecting this group.",
+  connectFailed: "I couldn't send you the link in our direct chat, so this group isn't connected yet. Send connect again in a few minutes.",
+  unsupported: 'This bot reads text messages only for now, so nothing was started.',
+  newUsage: 'Write your message after /new, for example: @bot /new Check why the build is slow.',
+  unknownQuote:
+    "I can't tell which work the quoted message belongs to, so nothing was sent. Quote one of this bot's replies in this group, or mention the bot without a quote to start something new.",
+} as const;
+
+/** How long a slot is held for a session that never came: the process died while it was being started. */
+const RESERVATION_HOLD = '10 minutes';
+
+/** `allowed_senders` as it is stored. */
+export function allowedSendersOf(stored: Prisma.JsonValue | null): DingTalkChatPerson[] | null {
+  return Array.isArray(stored) ? (stored as unknown as DingTalkChatPerson[]) : null;
+}
+
+/** DingTalk places the sender in the organization the owner was bound in. It gives people outside it no staff id (§1, F11). */
+const inside = (app: DingTalkDirectApp, message: DingTalkDirectMessage): boolean =>
+  message.staffId !== null && message.corpId !== null && message.corpId === app.ownerCorpId;
+const isOwner = (app: DingTalkDirectApp, message: DingTalkDirectMessage): boolean =>
+  inside(app, message) && message.staffId === app.ownerStaffId;
+
+/**
+ * What a message in a group comes to (docs/design/dingtalk-bot.md §5). DingTalk delivers only those that mention the bot.
+ * DingTalkDirectService carries it out, as it does a direct message, and what is decided here is decided once per message.
+ *
+ *   - `connect` from the owner makes a one-time link for the group and sends it to the owner alone.
+ *   - In a connected group, a mention from the owner or someone the owner allowed starts a session in the group's workspace and
+ *     permission mode, within its limits; one that quotes a message of the bot's continues that message's session. Only
+ *     the quoted message's id is used, never its text.
+ *   - Everything else is answered with one line and starts nothing.
+ */
+@Injectable()
+export class DingTalkGroupService {
+  private readonly logger = new Logger(DingTalkGroupService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly client: DingTalkClient,
+  ) {}
+
+  /** The decision, in the transaction that writes it on the message's row. `sessionId` is the one the message would start. */
+  async plan(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string): Promise<DingTalkPlan> {
+    const { conversationId, text } = message;
+    const answer = (words: string): DingTalkPlan => ({ decision: 'ANSWER', sessionId: null, answer: words });
+    if (conversationId === null) return { decision: 'NONE', sessionId: null, answer: null };
+    if (text?.toLowerCase() === 'connect' && !message.quote) {
+      if (message.staffId === null || message.staffId !== app.ownerStaffId) return answer(DINGTALK_GROUP_REPLIES.strangerConnect);
+      if (!inside(app, message)) return answer(DINGTALK_GROUP_REPLIES.outside);
+      await this.issueTicket(tx, app, message, conversationId, message.staffId);
+      return { decision: 'CONNECT', sessionId: null, answer: null };
+    }
+
+    // Locked, so that two requests are held to the group's limits one after the other.
+    await tx.$queryRaw`SELECT 1 FROM "dingtalk_chat_route" WHERE "app_id" = ${app.id}::uuid AND "conversation_id" = ${conversationId} FOR UPDATE`;
+    const route = await tx.dingTalkChatRoute.findUnique({ where: { appId_conversationId: { appId: app.id, conversationId } } });
+    // DingTalk said the bot was gone, and it is back: only the owner connects it again.
+    if (!route?.confirmedAt || route.disabledReason === 'BOT_REMOVED') return answer(DINGTALK_GROUP_REPLIES.notConnected);
+    if (!route.enabled) return answer(DINGTALK_GROUP_REPLIES.switchedOff);
+    const allowed = allowedSendersOf(route.allowedSenders);
+    if (!isOwner(app, message) && !(inside(app, message) && (allowed === null || allowed.some((person) => person.staffId === message.staffId)))) {
+      return answer(DINGTALK_GROUP_REPLIES.notAllowed);
+    }
+    if (text === null) return answer(DINGTALK_GROUP_REPLIES.unsupported);
+    if (text === '') return answer(DINGTALK_GROUP_REPLIES.empty);
+
+    const fresh = NEW_SESSION.exec(text);
+    if (fresh && !fresh[1]?.trim()) return answer(DINGTALK_GROUP_REPLIES.newUsage);
+    if (message.quote && !fresh) {
+      const quoted = message.quote.key === null ? null : await tx.dingTalkMessage.findFirst({
+        where: { appId: app.id, conversationId, messageKey: message.quote.key }, select: { sessionId: true },
+      });
+      return quoted ? { decision: 'QUOTED', sessionId: quoted.sessionId, answer: null } : answer(DINGTALK_GROUP_REPLIES.unknownQuote);
+    }
+
+    const held = await this.slotsHeld(tx, app, conversationId);
+    if (held.running >= route.maxConcurrentSessions) return answer(DINGTALK_GROUP_REPLIES.busy(route.maxConcurrentSessions));
+    if (held.today >= route.sessionsPerDay) return answer(DINGTALK_GROUP_REPLIES.dailyLimit(route.sessionsPerDay));
+    // The slot. It is given back when the session is refused (DingTalkDirectService.start).
+    await tx.dingTalkThread.createMany({ data: [{ appId: app.id, conversationId, sessionId, staffId: message.staffId!, isGroup: true }], skipDuplicates: true });
+    return { decision: 'START', sessionId, answer: null };
+  }
+
+  /**
+   * The group's sessions that are queued or working now, and those started since midnight UTC. One still being started counts as
+   * both; one that waits for its next message, ended or is in Trash runs nothing.
+   */
+  private async slotsHeld(tx: Prisma.TransactionClient, app: DingTalkDirectApp, conversationId: string): Promise<{ running: number; today: number }> {
+    const [held] = await tx.$queryRaw<Array<{ running: number; today: number }>>`
+      SELECT
+        count(*) FILTER (WHERE (s."id" IS NULL AND t."created_at" > now() - ${RESERVATION_HOLD}::interval)
+                            OR (${sessionTurnStateSql('s')} IN ('QUEUED', 'IN_FLIGHT') AND s."deleted_at" IS NULL))::int AS "running",
+        count(*) FILTER (WHERE t."created_at" >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+                           AND (s."id" IS NOT NULL OR t."created_at" > now() - ${RESERVATION_HOLD}::interval))::int AS "today"
+      FROM "dingtalk_thread" AS t LEFT JOIN "session" AS s ON s."id" = t."session_id" AND s."owner_id" = ${app.ownerId}::uuid
+      WHERE t."app_id" = ${app.id}::uuid AND t."conversation_id" = ${conversationId} AND t."is_group"`;
+    return held!;
+  }
+
+  /** Where the group's sessions run, and in which permission mode; its refusal when the group was switched off meanwhile. */
+  async placeOf(app: DingTalkDirectApp, message: DingTalkDirectMessage): Promise<{ id: string; permissionMode: string } | { refusal: string }> {
+    const route = await this.prisma.dingTalkChatRoute.findFirst({
+      where: { appId: app.id, conversationId: message.conversationId!, enabled: true }, select: { workspaceId: true, permissionMode: true },
+    });
+    return route?.workspaceId && route.permissionMode
+      ? { id: route.workspaceId, permissionMode: route.permissionMode }
+      : { refusal: DINGTALK_GROUP_REPLIES.gone };
+  }
+
+  /** Who the turn is from when it is not the account's owner. */
+  senderOf(app: DingTalkDirectApp, message: DingTalkDirectMessage): { externalSender?: ExternalTurnSender } {
+    return isOwner(app, message) ? {} : { externalSender: { source: 'DINGTALK', id: message.staffId!, name: message.nick } };
+  }
+
+  /** The group's row, made or found, holding this message's ticket in place of any earlier one. */
+  private async issueTicket(
+    tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, conversationId: string, staffId: string,
+  ): Promise<void> {
+    const ticket = {
+      ticketHash: hashChatTicket(chatTicketFor(app.id, message.msgId)),
+      ticketStaffId: staffId,
+      ticketExpiresAt: new Date(Date.now() + DINGTALK_CHAT_TICKET_TTL_MINUTES * 60_000),
+    };
+    await tx.dingTalkChatRoute.upsert({
+      where: { appId_conversationId: { appId: app.id, conversationId } },
+      create: { appId: app.id, conversationId, chatName: message.chatName, ...ticket },
+      update: { ...ticket, ...(message.chatName === null ? {} : { chatName: message.chatName }) },
+    });
+  }
+
+  /**
+   * Send the owner the link the message's ticket opens, in their direct chat with the bot, and answer what the group is told.
+   * Not through the outbox: the ticket is in the link, and only its hash is stored. Sent again, it is the same link.
+   */
+  async sendLink(app: DingTalkDirectApp, message: DingTalkDirectMessage): Promise<string> {
+    const row = await this.prisma.dingTalkApp.findUnique({ where: { id: app.id }, select: { clientSecretEnc: true, robotCode: true } });
+    const clientSecret = row && readableSecret(row.clientSecretEnc);
+    if (!row || !clientSecret) return DINGTALK_GROUP_REPLIES.connectFailed;
+    const origin = (process.env.PUBLIC_ORIGIN?.trim() || 'http://localhost:2086').replace(/\/+$/, '');
+    // Whoever named the group chose these words, and the owner reads them as Markdown.
+    const name = message.chatName?.replace(/[\\[\]()<>*_`#~|!\s]+/g, ' ').trim();
+    const result = await this.client.sendToUser(
+      { clientId: app.clientId, clientSecret, robotCode: row.robotCode },
+      message.staffId!,
+      renderMessage(
+        'Connect a group',
+        `Choose what ${name ? `the group “${name}”` : 'the group'} may start, and who may start it. This link works once, for ${DINGTALK_CHAT_TICKET_TTL_MINUTES} minutes.`,
+        `${origin}${DINGTALK_CONNECT_GROUP_PATH}?ticket=${encodeURIComponent(chatTicketFor(app.id, message.msgId))}`,
+      ),
+    );
+    if (result.ok || mayHaveArrived(result)) {
+      this.logger.log(`dingtalk app ${app.clientId}: the owner asked to connect a group; the link was sent to them`);
+      return DINGTALK_GROUP_REPLIES.connectSent;
+    }
+    this.logger.warn(`dingtalk app ${app.clientId}: the link to connect a group was not delivered (${describeFailure(result)})`);
+    return DINGTALK_GROUP_REPLIES.connectFailed;
+  }
+}

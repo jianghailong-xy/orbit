@@ -20,7 +20,7 @@ class ExternalSenderCopyParityTest {
     private val zh = OrbitL10n(UiLanguage.ZH_HANS)
 
     @Test fun sharedCatalogKeysMatchAcrossWebSwiftAndAndroid() {
-        for (key in listOf("messageFromFeishu", "messageFromFeishuNamed", "messageFromNamed")) {
+        for (key in listOf("messageFromFeishu", "messageFromFeishuNamed", "messageFromDingTalk", "messageFromDingTalkNamed", "messageFromNamed")) {
             assertTrue("externalSender.ts is missing sessions.$key", web.contains("'sessions.$key'"))
             assertTrue("ExternalSender.swift is missing OrbitL10n.Sessions.$key", Regex("""OrbitL10n\.Sessions\.$key\b""").containsMatchIn(swift))
             assertTrue("ExternalSender.kt is missing Sessions.$key", Regex("""\bSessions\.$key\b""").containsMatchIn(kotlin))
@@ -30,14 +30,20 @@ class ExternalSenderCopyParityTest {
             web.contains("if (from.source !== '${ExternalSender.feishuSource}') return null;"))
         assertTrue("ExternalSender.swift no longer reads only ${ExternalSender.feishuSource}",
             swift.contains("public static let feishuSource = \"${ExternalSender.feishuSource}\""))
+        assertEquals("DINGTALK", ExternalSender.dingtalkSource)
+        assertTrue("externalSender.ts no longer reads ${ExternalSender.dingtalkSource}",
+            web.contains("if (from.source === '${ExternalSender.dingtalkSource}') return { source: '${ExternalSender.dingtalkSource}', name };"))
+        assertTrue("ExternalSender.swift no longer reads ${ExternalSender.dingtalkSource}",
+            swift.contains("public static let dingtalkSource = \"${ExternalSender.dingtalkSource}\""))
         // Every string this object keeps is a source: a word written here and not in the catalog fails.
         val declared = ExternalSender::class.java.declaredFields.filter { it.type == String::class.java }
             .map { it.isAccessible = true; it.get(null) as String }
-        assertEquals(setOf(ExternalSender.feishuSource, ExternalSender.guestSource, ExternalSender.readerSource), declared.toSet())
+        assertEquals(setOf(ExternalSender.feishuSource, ExternalSender.dingtalkSource, ExternalSender.guestSource, ExternalSender.readerSource), declared.toSet())
     }
 
     @Test fun rendersEverySenderInEnglishAndSimplifiedChinese() {
         val senders = mapOf("From Feishu · 小王" to ExternalMessageFrom("小王"), "From Feishu" to ExternalMessageFrom(null),
+            "From DingTalk · 小王" to ExternalMessageFrom("小王", ExternalSender.dingtalkSource), "From DingTalk" to ExternalMessageFrom(null, ExternalSender.dingtalkSource),
             "From Lin" to ExternalMessageFrom("Lin", ExternalSender.guestSource), "You" to ExternalMessageFrom(null, ExternalSender.readerSource))
         senders.forEach { (english, from) ->
             assertEquals(english, ExternalSender.label(from))
