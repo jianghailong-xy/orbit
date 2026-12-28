@@ -156,12 +156,12 @@ func TestServiceBackupAndRestore(t *testing.T) {
 	store := &fakeBucket{objects: map[string][]byte{}}
 	bucket := httptest.NewServer(store)
 	defer bucket.Close()
-	root := "releases/11111111-1111-1111-1111-111111111111"
+	root, dbRoot := "releases/11111111-1111-1111-1111-111111111111", "releases/33333333-3333-3333-3333-333333333333"
 	vol := t.TempDir()
 	secret := "a line no storage may ever see"
 	writeTree(t, vol, map[string]string{
 		"data/uploads/a": secret, "data/uploads/deep/b": strings.Repeat("b", 100_000), "data/db/table": "rows",
-		"data/dropped/old": "kept before, no longer mounted", root + "/app/main": "code", "orbit/log": "not copied",
+		"data/dropped/old": "kept before, no longer mounted", root + "/app/main": "code", dbRoot + "/bin/db": "db code", "orbit/log": "not copied",
 		"releases/22222222-2222-2222-2222-222222222222/app/main": "the release before, not copied",
 	})
 	if err := os.Symlink("/etc/passwd", filepath.Join(vol, "data/uploads/link")); err != nil {
@@ -182,7 +182,7 @@ func TestServiceBackupAndRestore(t *testing.T) {
 		}
 		return true, 0
 	}
-	first, why := runJob(t, bucket, store, restic, vol, backupJob{Op: "backup", Password: "pw", Root: root, Checksums: true})
+	first, why := runJob(t, bucket, store, restic, vol, backupJob{Op: "backup", Password: "pw", Roots: []string{root, dbRoot}, Checksums: true})
 	if why != "" || first.Snapshot == "" || len(first.Folders) != 3 || first.Folders[2].SHA256 == "" {
 		t.Fatalf("%+v %q", first, why)
 	}
@@ -196,14 +196,14 @@ func TestServiceBackupAndRestore(t *testing.T) {
 	}
 
 	writeTree(t, vol, map[string]string{"data/uploads/a": "changed later"})
-	second, why := runJob(t, bucket, store, restic, vol, backupJob{Op: "backup", Password: "pw", Root: root})
+	second, why := runJob(t, bucket, store, restic, vol, backupJob{Op: "backup", Password: "pw", Roots: []string{root, dbRoot}})
 	if why != "" || second.AddedBytes >= first.AddedBytes || second.Folders[0].SHA256 != "" {
 		t.Fatalf("the second copy is not incremental: %+v after %+v %q", second, first, why)
 	}
 
 	// Onto an empty volume: the release and the data, from two jobs.
 	empty := t.TempDir()
-	if _, why := runJob(t, bucket, store, restic, empty, backupJob{Op: "restore", Password: "pw", Snapshot: first.Snapshot, Root: root}); why != "" {
+	if _, why := runJob(t, bucket, store, restic, empty, backupJob{Op: "restore", Password: "pw", Snapshot: first.Snapshot, Roots: []string{root, dbRoot}}); why != "" {
 		t.Fatal(why)
 	}
 	names := []string{"db", "dropped", "uploads"}
@@ -212,6 +212,9 @@ func TestServiceBackupAndRestore(t *testing.T) {
 	})
 	if why != "" || fmt.Sprint(got.Folders) != fmt.Sprint(first.Folders) {
 		t.Fatalf("restored %+v, copied %+v %q", got.Folders, first.Folders, why)
+	}
+	if b, _ := os.ReadFile(filepath.Join(empty, dbRoot, "bin/db")); string(b) != "db code" {
+		t.Fatalf("the second component's files: %q", b)
 	}
 	if b, _ := os.ReadFile(filepath.Join(empty, root, "app/main")); string(b) != "code" {
 		t.Errorf("the release came back as %q", b)
@@ -283,7 +286,7 @@ func TestResticServerNeverDeletesAndKeepsLocksToItself(t *testing.T) {
 func TestBackupJobsAreChecked(t *testing.T) {
 	snapshot := strings.Repeat("a", 64)
 	for _, job := range []backupJob{
-		{}, {Op: "backup"}, {Op: "forget", Password: "pw"}, {Op: "backup", Password: "pw", Root: "../etc"},
+		{}, {Op: "backup"}, {Op: "forget", Password: "pw"}, {Op: "backup", Password: "pw", Roots: []string{"../etc"}},
 		{Op: "restore", Password: "pw", Snapshot: "latest"},
 		{Op: "restore", Password: "pw", Snapshot: snapshot, Folders: []string{"../x"}},
 		{Op: "restore", Password: "pw", Snapshot: snapshot, Listed: []string{"a/b"}},
