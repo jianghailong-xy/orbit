@@ -423,7 +423,8 @@ var errResticFailed = errors.New("restic failed")
 // exec runs restic and hands each line of its standard output to onLine. Its stderr can hold names of the App's files,
 // so it goes to this process's own stderr alone, which the manager does not keep.
 func (b *backupRun) exec(ctx context.Context, onLine func([]byte), args ...string) (int, error) {
-	cmd := exec.CommandContext(ctx, b.restic, append([]string{"--repo", b.repo, "--no-cache", "--json"}, args...)...)
+	// Without its cache restic asks the storage for each folder's list by itself, more than once.
+	cmd := exec.CommandContext(ctx, b.restic, append([]string{"--repo", b.repo, "--cache-dir", filepath.Join(b.tmp, "cache"), "--json"}, args...)...)
 	cmd.Dir = b.vol
 	cmd.Env = []string{"RESTIC_PASSWORD=" + b.job.Password, "TMPDIR=" + b.tmp, "HOME=" + b.tmp, "GOGC=20", "PATH=/"}
 	cmd.Stderr = os.Stderr
