@@ -144,7 +144,7 @@ No ambient Orbit credential crosses from `orbitd.io` to `*.PREVIEW_DOMAIN`:
 
 Reuses the write-only `owner-requests` secret card ([docs/design/owner-request-secrets.md](design/owner-request-secrets.md)) and authenticated encryption:
 
-- **Storage:** `ManagedServiceSecret` (`serviceId`, `ownerId`, `name` matching `^[A-Z][A-Z0-9_]{0,63}$`, `valueEnc`), encrypted via HKDF-SHA-256 (`orbit:service-secret:v1`) + AES-256-GCM with AAD `(secretId, serviceId, ownerId)`. Write-only: plaintext is never returned by any API; agents see secret names and set/missing status only.
+- **Storage:** `ManagedServiceSecret` (`serviceId`, `component`, `ownerId`, `name` matching `^[A-Z][A-Z0-9_]{0,63}$`, `valueEnc`), encrypted via HKDF-SHA-256 (`orbit:service-secret:v1`) + AES-256-GCM with AAD `(secretId, serviceId, ownerId)`. Write-only: plaintext is never returned by any API; agents see secret names and set/missing status only.
 - **In-memory delivery:** Secrets are never placed in `Pod.spec.env`, Kubernetes `Secret` objects, or the Ceph RBD PVC. After `proveEgress` passes, `apiserver` runs `pods/exec` (`/.orbit/init ctl configure-service`) and streams the start spec and decrypted secrets over stdin into `orbit-sandbox-init` RAM (`PR_SET_DUMPABLE=0`), which injects them as environment variables for the supervised process.
 - **Agent isolation & log scrubbing:** Phase 2 forbids agent `exec` and `cp` into `orbit-cloud-services` Pods. `orbit-sandbox-init` passes child `stdout`/`stderr` through a streaming exact-value redactor (raw, base64, base64url, hex, URL-encoded) before writing rotated log files (64 MiB cap), so `service_logs` cannot leak production secrets. *(Caveat stated transparently to owners: the service's own code holds its secrets and has public internet egress.)*
 
@@ -198,12 +198,12 @@ Refusal codes match existing conventions: `SANDBOX_PREVIEWS_OFF`, `PREVIEW_PORT_
 
 | Tool / CLI | Inputs | Returns | Gate |
 | --- | --- | --- | --- |
-| `service_create` / `orbit service create` | `name`, `purpose`, `from` (`{ sandboxId }` or `{ image }`), `command`, `port`, `cpu?` (`0.25` default), `healthPath?`, `visibility?` (`"owner"` default \| `"public"`), `requiredSecrets?` (names only) | Receipt + session wake on `RUNNING` or `FAILED` | **Owner card always** (standing compute cost; collects missing secrets via write-only SECRET card if needed) |
-| `service_deploy` / `orbit service deploy <id>` | `id`, `from`, `command?`, `healthPath?` | Release receipt + wake on ready/failed | Card in Default & Accept Edits; direct in Auto & Bypass; refused in Plan & Don't Ask |
-| `service_list`, `service_get`, `service_logs` | `id`, `tail?`, `offset?` | Receipts; logs redacted & bounded | Read-only (allowed in all modes) |
+| `service_create` / `orbit service create` | `name`, `purpose`, `from` (`{ sandboxId }` or `{ image }`), `command`, `port`, or `components` (§9.9), `cpu?` (`0.25` default), `healthPath?`, `visibility?` (`"owner"` default \| `"public"`), `requiredSecrets?` (names only) | Receipt + session wake on `RUNNING` or `FAILED` | **Owner card always** (standing compute cost; collects missing secrets via write-only SECRET card if needed) |
+| `service_deploy` / `orbit service deploy <id>` | `id`, `from`, `command?`, `healthPath?`, or `components` (§9.9) | Release receipt + wake on ready/failed | Card in Default & Accept Edits; direct in Auto & Bypass; refused in Plan & Don't Ask |
+| `service_list`, `service_get`, `service_logs` | `id`, `component?`, `tail?`, `offset?` | Receipts; logs redacted & bounded | Read-only (allowed in all modes) |
 | `service_restart`, `service_stop`, `service_start` | `id` | Updated service receipt | Card in Default & Accept Edits; allowed in Auto & Bypass |
 | `service_delete` | `id` | Deletion receipt | **Owner card always** (destructive) |
-| `service_secret_request` | `id`, `names[]`, `why` | `owner-requests` SECRET card receipt | The card is the gate |
+| `service_secret_request` | `id`, `component?`, `names[]`, `why` | `owner-requests` SECRET card receipt | The card is the gate |
 
 ---
 
@@ -382,7 +382,7 @@ All 13 production `sandboxProbeTargets` (`192.168.1.11:6443`, `:10250`, `:3300`,
 
 ## 9. Phase 3 proposal: permanent apps made of several components
 
-**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), and step 2, safe deploys (§9.7). The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
+**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), step 2, safe deploys (§9.7), the files part of step 3, off-cluster backups (§9.8), and step 4, components with the Postgres preset (§9.9). No App is offered as permanent, and no real data invited, before the database's backups and a restore drill of them. The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
 
 ### 9.1 Design
 
@@ -421,8 +421,7 @@ What it changes:
 
 ### 9.4 Still open
 
-- A power cut of the host with Postgres writing. The forced stops above kept the host's page cache.
-- Where backups go, and how a Pod that cannot reach private addresses sends them there.
+- A real power failure with Postgres writing. The forced stops above kept the host's page cache. §9.10 cut a virtual machine, which loses that cache but not what a physical disk has in its own.
 
 ### 9.5 Order
 
@@ -491,3 +490,206 @@ Every step is recorded in PostgreSQL before it is acted on, so an apiserver that
 | Delete | No PVC and no Ceph image left |
 
 Not measured: the same in the production services namespace, and a deploy from a sandbox on a real cluster.
+
+### 9.8 Off-cluster backups (step 3)
+
+**Status:** built for the folders an App keeps, and off in production. The changes of the Postgres preset, within 5 minutes, are §9.10. **The owner chose Cloudflare R2** on 2026-12-28, 00:48 UTC, on the prices and the delete limit below. The choice covers two private buckets with a 15-day lock, `orbit-app-backups` and `orbit-app-backups-lab`, and one key for the objects of those two. Turning backups on in production is a separate decision.
+
+**Where the backups go.** Prices were read on 2026-12-28. "Full" is every volume the namespace's quota allows (128 GiB) filled, stored about three times over because of the delete limit below: 430 GB if little changes, 860 GB if everything changes every week. Production had no App on that day, so the cost starts near zero.
+
+| | Cloudflare R2 | Backblaze B2 | A disk of HPC outside Ceph | The production server's disk |
+| --- | --- | --- | --- | --- |
+| Storage | [$0.0185 per GB-month](https://developers.cloudflare.com/r2/pricing/), 10 GB free; subscriptions from before 2027 pay $0.015 until 2027-03-15 | [$6.95 per TB-month](https://www.backblaze.com/cloud-storage/pricing), 10 GB free | None | None |
+| Download for a restore | Free | Free up to 3 times what is stored, then $0.01 per GB | Free | Free |
+| Requests | 1 million writes a month free; 16 Apps need about 0.1 million | Free | None | None |
+| Full, per month | About $8 to $16 | About $3 to $6 | $0 | $0 |
+| Reached by a service Pod with `sandbox-egress` as it is | Yes, public HTTPS | Yes, public HTTPS | No, a private address | Only through Orbit's own gateway |
+| From HPC | 88–96 MB/s up, 102 MB/s down to Cloudflare in Singapore | 0.2–0.25 s to connect to the US and EU regions; throughput not measured | Local | Not measured |
+| Lost together with the Ceph cluster | No | No | **Yes:** fire, theft, power or a break-in at the same place, and HPC holds Ceph's disks itself | No, but together with Orbit's own database |
+| Other failures | The account is also in front of the previews, so losing it loses both | A second vendor and account to look after | 670 GB free, no redundancy | App data can fill the disk Orbit's database is on |
+
+Not considered further: Ceph's own S3 gateway, because it is the cluster the backups must outlive, and AWS S3, which charges for the download of a restore.
+
+In every case Orbit encrypts before the bytes leave, so the vendor holds nothing it can read, and an internet outage stops backups but not the App. A key that can write backups can also delete them, so the storage itself has to refuse a delete: see below.
+
+**How the bytes leave.** Not through the apiserver, whose copy path is one tar capped at 4 minutes.
+
+1. Clone the App's volume, as a deploy does. The clone is one moment of the whole data area, so a file being written, such as a SQLite database, is not copied half old and half new. The App keeps running.
+2. A short-lived backup Pod mounts the clone. It runs Orbit's base image and no code of the App, under gVisor and the unchanged `sandbox-egress`.
+3. [restic](https://restic.net) in that Pod encrypts and sends only what changed. It talks to a small server on the Pod's own localhost, which asks the apiserver, over the exec stream that started it, for a signed URL for each object. The bytes go straight to the storage. The Pod never holds the storage key, and the apiserver decides what may be deleted.
+4. The Pod and the clone are deleted.
+
+This works with any S3-compatible storage, so the choice can be changed later.
+
+**What limits a delete.** A mistake in Orbit, or someone holding its storage key, must not be able to remove a copy the owner could still restore.
+
+- **The bucket refuses it.** An R2 [bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) on the backups' prefix refuses to delete or overwrite an object for 15 days, whoever asks. Orbit's key is [limited to the objects of its buckets](https://developers.cloudflare.com/r2/api/tokens/), so it cannot change the lock.
+- **Each App starts a new, complete backup set every 7 days.** Without this the lock would not be enough: an incremental copy needs pieces that may have been uploaded months before, whose lock has ended. With it, no copy from the last 7 days needs an object older than 14 days.
+- **The backup Pod cannot delete.** Its local server refuses every delete, and the apiserver signs none for it. restic's own lock files stay in the Pod.
+- **Retention removes whole sets.** The apiserver deletes a set once its last copy is more than 7 days old and its locks have ended, about 22 days after the set began. There is no pruning inside a set.
+
+What it does not cover: someone who can sign in to the Cloudflare account can remove the lock. The backups of a deleted App are kept for 30 days, but the lock covers only the first 15 days after each upload. Backblaze B2 has a lock of its own; the two disks have none.
+
+**As built.**
+
+| Case | What Orbit does |
+| --- | --- |
+| A copy | Due 45 min after the moment of the last one, so that no two are more than an hour apart, and at once after a deploy or a restore. It has the whole `data/` directory, folders that are no longer mounted included, and the root filesystem of the release that runs. A stopped App is copied once a day, because its data does not change. |
+| An App that keeps no folder | Nothing is copied. Its `backup.state` is `NOTHING_TO_BACK_UP`, and no alert is sent. |
+| A copy that fails | Recorded with its reason and tried again every 5 min. When the last good copy is 3 hours old, `backup.state` is `LATE` and the owner is told once; they are told once more when copies work again. |
+| The age of the last good copy | `backup.lastGoodAt` and `backup.lastGoodAgeSeconds` of `GET /api/services/:id` and of `service_get`. |
+| A restore | `GET /api/services/:id/backups` lists the copies of the last 7 days and `POST /api/services/:id/restore` takes one. Only the owner can, not an agent. The App stops, its data as it is now is copied, a new volume gets the chosen folders, and the App starts on it. The release that runs stays the same. Until the volume is replaced, in one update, the App's own volume is only read, so a restore that fails leaves it as it was. |
+| Undoing a restore | Restoring the copy made just before it, `backup.restore.undoBackupId`, for 7 days. |
+| A volume that is gone | Everything comes from the copies, the release included. If the release that ran is in no copy yet, the newest one that is runs. A volume that exists but cannot be read is replaced only with `withoutUndo: true`. |
+| The weekly restore test | The first copy of an App, and then one a week, is made with a checksum of each folder. It is restored from the storage alone onto an empty volume, compared, and the volume deleted. The result is `backup.restoreTest`; after a failure the owner is told and the test runs again the next day. |
+| Retention | A copy can be restored for 7 days, and the newest one for as long as there is no newer. Sets are deleted whole once their lock has ended. A deleted App's copies go after 30 days. A deleted account's cannot be decrypted from that moment, because their key is deleted, and go when the lock ends. |
+
+One job at a time works on an App and at most two on all of them, each under a lease of 2 min in PostgreSQL. When the apiserver that runs a job ends, the next one deletes what it left and starts it again. A copy or a test takes one Pod and one PVC of the App's size from `service-budget` for as long as it runs, so the quota needs that much room to spare; without it the copy fails and says so.
+
+A clone is what the disk has at that moment. What an App wrote in its last seconds without `fsync` may only be in the next copy, as after a power cut.
+
+**Keys, and what a restore needs.** Each set has a random key of its own. Orbit's PostgreSQL has it, encrypted with `PROVIDER_SECRET_KEY` from the `.env` of the production server, and nothing else does: the bucket holds no key, and a set does not say which App it is of. The key of the bucket opens nothing.
+
+- **The Ceph cluster or a volume is lost:** the owner restores the App as above.
+- **The production server is lost:** a restore needs three things from somewhere else. 1. Orbit's database, from its off-host archive ([postgres-backup-restore.md](postgres-backup-restore.md)). 2. The value of `PROVIDER_SECRET_KEY`. 3. A key of the bucket, which the owner can make new in Cloudflare. With all three, a new server restores Apps in the normal way. Without either of the first two, **every copy is unreadable, for good**.
+
+So **backups must not be turned on in production before the owner has confirmed that `PROVIDER_SECRET_KEY` and the database archive are kept off that server.** A server with another `PROVIDER_SECRET_KEY` refuses a restore with a message that names the setting, before it changes anything. `service-backups.pg.spec.ts` shows both on a second server with a copy of the database and another bucket key. A recovery key that the owner keeps offline, which would remove both needs, can be added later.
+
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md) as in §9.7, against the R2 bucket `orbit-app-backups-lab` with Orbit's own key and the unchanged `sandbox-egress`. The App keeps two folders, 98 MB in 403 files; the checksums are §9.7's, read from the node. Repeat it with `scripts/managed-runner/lab/services.sh drill backup,delete`.
+
+| Check | Result |
+| --- | --- |
+| First copy | 100 MB sent. 18 s from its start to the end, the clone and the Pod included |
+| A copy when nothing changed | 27 to 36 KB sent, 12 to 14 s |
+| The automatic restore test | Passed: both folders came back onto an empty volume with the checksums of the copy, in 25 s |
+| The volume and its Ceph image deleted, then a restore | Both folders have the checksums from before the loss, one of them a folder no longer mounted. The copy was 77 s old. The App was healthy 45 s after the restore was asked for |
+| The oldest copy restored in place, then undone | Each time both checksums are the ones of that moment. Down for 82 s and 70 s |
+| With Orbit's key: delete and overwrite every object of the drill's copies | All 36 refused, both ways, with `409 ObjectLockedByBucketPolicy`; unchanged after |
+| With Orbit's key: change the lock or the lifecycle rules, or list `orbit-releases` | Refused, or not offered by R2 to such a key |
+| Reading a set with restic alone and the set's key | Works, on a local S3 server |
+
+Not measured: production's cluster, an App larger than 98 MB, and a real week of copies. The 7 and 30 days, the alert and the lost server are shown by `service-backups.pg.spec.ts` with a clock that is moved.
+
+**Not built:** a page for backups in the clients, and a restore of a deleted App by its owner. An operator can do the second with restic and the set's key ([sandbox-operations.md](sandbox-operations.md#off-cluster-backups)).
+
+### 9.9 Components and the Postgres preset as built (step 4)
+
+An App is one `ManagedService` with one volume and one Pod, as before. What runs in it is a list of components, stored with each release.
+
+**A component.**
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Its name in `/etc/hosts` of every component. Its data, secrets and log go by it |
+| `from`, `command`, `port` | Its files, the shell command, and a TCP port no other component has |
+| `user` | A user of the image. Left out, the image's own. Beside other components none is root and no two share a user, so where the image says root, Orbit gives it one (`20001` and up) and keeps it in later versions |
+| `healthPath`, `stopSignal`, `dependsOn` | An HTTP path, or a TCP check without one; `SIGTERM` without one; the components that must be healthy before it starts |
+| `environment`, `requiredSecrets` | Plain variables, and the names of secrets the owner enters |
+| `folders` | The folders a deploy keeps, mounted in this component only |
+| `url` | True for the one component behind the App's URL, or for none. Settled when the App is created |
+
+- `service_create` and `service_deploy` take `components`, or the fields of one component beside the App's own, which is then `web`. A deploy names only what changes: each named component keeps the fields left out, and the ones not named keep their files as they are. `remove: true` takes one out; its folders stay on the disk.
+- The image's own variables, user and working directory now apply. They were dropped before.
+- Limits: 8 components, 16 folders, 3 Apps for each account however many components they have, and the App's cores, memory and disk as one total that its components share.
+
+**How they run.** The supervisor starts each component as its own process, chrooted in its own root filesystem, with `no_new_privs` and no capability.
+
+- They start in the order of `dependsOn`, each once the ones before it are healthy, and stop in the reverse order. One that crashes is started again alone, with a wait that grows to a minute; the others go on.
+- They share the Pod's network, so each reaches the others at `<name>:<port>`. The forwarder on `7421` passes requests to the port of the component with the URL and to no other, and an App without one has no route and no ingress policy.
+- **They are kept apart by user, not by machine.** One component cannot read another's files, environment or log, signal it, or ask the supervisor for anything. It can connect to any port another one opens. So a component should ask for a password, as the preset does.
+- The App is healthy when every component is. `healthDetail` names the one that is not.
+
+**Environment variables and secrets.**
+
+| | Environment variables | Secrets |
+| --- | --- | --- |
+| Who sees the value | Everyone who can read the App, and its cards | Nobody. Names, and whether each is set |
+| Who sets it | An agent at create and deploy, by the same card; the owner later, `PUT /api/services/:id/components/:component/environment` | The owner, on the card of `service_secret_request` or in Settings |
+| Whose it is | One component's | One component's |
+| Versions | Stored with the release, so a return brings back what that version had | None. A return keeps the current value, and its card says so |
+| Limit | 100 for a component, 16 KiB each, 192 KiB for the App | 64 and 128 KiB for the App |
+
+- A component gets its image's variables, then its environment variables, then its secrets; a later one wins. The start configuration stays below the supervisor's limit of 1 MiB.
+- One name cannot be both a variable and a secret of one component. `ORBIT_*` is refused, and so is `DATABASE_URL` where Orbit sets it. A return whose variables now have the name of a secret is refused, and says which.
+- A change waits for the next start. Until then the App lists it in `pendingChanges`: the component, the kind and the name. The apiserver records the variables, and the time each secret was set, for each Pod it configures.
+
+**The Postgres preset**, `{ name, preset: "postgres" }`. Everything else about it is Orbit's.
+
+- Postgres 17.12, pinned by digest. A new minor version is a new pin, taken by the next deploy that names the preset. A new major version needs `pg_upgrade` and is not built.
+- It keeps one folder, `<name>-data`. The first start builds the database beside its final place and renames it when it is whole. Data checksums are on.
+- It stops on `SIGINT`, listens on localhost only, and maps the memory of parallel queries from files, as `/dev/shm` is 64 MB (§9.3).
+- Orbit makes the password. Every component that starts after the database gets `DATABASE_URL`; without a `dependsOn` of its own, that is all of them. It opens the database `app` as the role `app`, which owns it and is no superuser. Neither the password nor the address is in an API answer, a card, a log or the Pod.
+- A database taken out of an App and added again under its old name opens its old data with its old password.
+
+**An App from before components** is one component, `web`. Nothing is moved: its release has no list, and is read as one component with the release's command, port, root filesystem, folders and secrets. It runs as it did, as root and without the image's variables, until its next deploy.
+
+**One card** shows the whole App: each component with its source, command, port, who can reach it, variables, the names of its secrets and its kept folders; and for the App the cores, memory, disk, core-hours a month and public access. The approval covers all of it, so a changed value needs a new card. The clients draw it as a list of fields; a layout of its own comes with the Apps page.
+
+**What a deploy does** is §9.7 for the App as a whole: one clone, and one return. The database is stopped with the rest, so it is down during a deploy of `web` too.
+
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md) as in §9.7, with an App of `web` and `db` on 0.5 core and 2 GiB, made by `orbit service create --components` and one card. Repeat it with `scripts/managed-runner/lab/services.sh drill components,delete`.
+
+| Check | Result |
+| --- | --- |
+| Created | One card. 139 s from the command to healthy, both images unpacked |
+| `web` asks the database | `db` is `127.0.0.1` in `/etc/hosts`; `DATABASE_URL` opens `app` as `app`, no superuser. `postgres` as the user is refused |
+| `web` looks at the database's process | UID 20001 against 999, no capability, no new privileges. Its environment, root and working directory: permission denied. A signal and a change to root: not permitted. No file of the database in its root filesystem |
+| Ways to port 5432 | Refused from the node, closed from another Pod. The one route goes to 8080, and the ingress policy opens 7421 only |
+| Secrets | The password, the address and `API_KEY` are in no Pod object, log, API answer or file of the App's root filesystems |
+| A parallel hash join of 2,000,000 rows, with `/dev/shm` at 64 MB | Works |
+| Every process of Postgres killed 15 times while four clients wrote, acknowledgements kept outside the App | 4,143 acknowledged, 0 missing. `web` was the same process throughout. Back in 4 to 65 s, nearly all of it the wait before a restart, which grows to a minute |
+| The whole gVisor sandbox killed 3 times while they wrote | 237 acknowledged, 0 missing. A new Pod with its secrets and variables answered in 36 to 44 s |
+| A deploy of `web`; a deploy of `db` | Every row there. Down for 117 s and 98 s |
+| A deploy of `web` that deletes half the rows and never gets healthy | Every row back. Down for 435 s, 300 s of it the wait for health |
+| A return by hand; delete | The rows stay. No PVC and no Ceph image left |
+
+The machine under the lab was busy with other work, so the times are upper bounds more than typical ones.
+
+Not measured: the production services namespace, a request through the edge itself to such an App, a component made from a sandbox on a real cluster, and a host that loses power. `pg_amcheck` was not run, as nobody is a superuser there; the checksums are on, and each table was read whole.
+
+### 9.10 The database within 5 minutes, and a restore to a chosen minute as built (step 5)
+
+**Status:** built for the Postgres preset. It is on where the backups of §9.8 are on, so it is off in production.
+
+The copy of §9.8 is the base, every 45 minutes rather than once a day: it is one moment of the whole volume, so Postgres starts from it as after a power cut. Between copies, the database's write-ahead log goes to the same storage. A copy and the log after it bring the database back to any moment.
+
+**How the log leaves.**
+
+1. Postgres finishes a segment of its log at least once a minute while there are changes (`archive_timeout`). `checkpoint_timeout` is a minute too: the process that looks at `archive_timeout` sleeps that long after a start, and with the default of 5 minutes the first segment came too late.
+2. Its `archive_command` leaves the segment on the volume, compressed and synced. It needs no network and no key.
+3. Every 30 seconds the apiserver runs `init service-wal` in the App's Pod. That encrypts each segment with a key of this log alone, sends it to the storage through a signed URL for those bytes, and then removes it. As in §9.8, the Pod never has the storage's key.
+
+| Case | What Orbit does |
+| --- | --- |
+| How far behind | `backup.database.completeUntil` and `behindSeconds` of `GET /api/services/:id`: every change up to then is in the storage. Normally about 2 minutes |
+| The storage refuses or cannot be reached | The segments wait on the App's disk and are sent, in order, once it answers. The owner is told once (`DATABASE_LOG_STOPPED`) when the log is more than 5 minutes behind, and at once when less than a quarter of the disk is free, or less than half while the storage fails and more than 8 segments wait. They are told once more when it is back |
+| Nobody collects the log for a day: backups are turned off, or no apiserver runs | `archive_command` drops the segments instead of filling the disk. When they are collected again, a new copy is made at once, and the time between cannot be chosen |
+| A volume is replaced by a restore or a failed deploy | A new log begins, with a new copy. A log belongs to one volume for good, so two histories of a database never mix |
+| A hole in the log | Seen when a segment is sent, and a new copy is made at once. A recovery that meets one fails and says so. It never stops early and calls that done |
+| Retention | A segment lies in the backup set that was open when it was sent. It has the set's lock, and goes when the set goes |
+
+**A restore to a chosen minute.** `POST /api/services/:id/restore` takes `at`, or `backupId` as before. Only the owner can. `GET /api/services/:id/backups` lists the stretches of time that can be chosen as `moments`.
+
+1. The App stops, and its data as it is now is copied first, with the last of its log. Restoring that copy undoes the restore, for 7 days.
+2. A new volume gets the newest copy from before that moment whose log reaches it. The other folders stay as they were in that copy, so they can be up to an hour older than the database.
+3. The backup Pod runs the App's own Postgres, as its own user and without a port, and it reads the log up to that moment. Then the App starts on the volume.
+
+A moment after the last change that was saved brings back everything that was saved. With the App's volume gone, that is the way back: `at` is now. `backup.restore.database.recoveredTo` is the time of the last change in the database.
+
+**The weekly restore test** does the same with the App's database, from the storage alone: it replays the log after the copy to its end, and then `pg_checksums` reads every page. It waits 10 minutes after its copy, so that there is some log to replay.
+
+**A database deployed before this** has only the copies until its next deploy that names the preset.
+
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md) as in §9.7, against the R2 bucket `orbit-app-backups-lab` and with the unchanged `sandbox-egress`: an App of `db` and `web` on 0.5 core, 2 GiB and a 4 GiB disk. The client of each check runs in the App; what the database acknowledged is kept by the drill, outside the lab. Repeat it with `scripts/managed-runner/lab/services.sh drill database,delete`, and the power cuts with `drill database,power,delete`.
+
+| Check | Result |
+| --- | --- |
+| The volume and its Ceph image deleted while a client writes 50 rows a second, then a restore | Last acknowledged write 10:13:56.5, last restored write 10:12:47.2 UTC: **69 s lost**. Every acknowledged write before that is there, of 7,164. The App ran again 150 s after the restore was asked for. In two earlier runs 33 s and 45 s were lost |
+| A restore to the time just before a row was deleted | Asked for 10:00:39.842; the newest row is from 10:00:39.841, the deleted row is back, and the note in the other folder is the one of the copy before. Down for 107 s; undone in 105 s |
+| The storage refuses while the App writes all it can | The owner is told after 64 s, with the disk 65% full. The App goes on, and the 24 segments that waited are sent once the storage answers. With the earlier rule, which waited for three quarters, it was 88% and 97% |
+| The weekly test | Passed: 42 segments replayed and every page's checksum right, in 94 s |
+| The virtual machine killed 5 times with SIGKILL while a client writes as fast as it can | 13,109 acknowledged, **0 lost**. The App answered 80 to 134 s after each of the first four cuts. After the fifth it took 12 min, 10 of them the wait of §9.6 after 5 lost Pods in 10 min |
+
+Not measured: production's cluster, a database larger than 1.5 GB, a real week of log, and the cache of a physical disk that loses power. An App that fills its disk within the half minute between two visits is not told of in time.
+
+**Not built:** choosing the minute in the clients. The owner's API has it.

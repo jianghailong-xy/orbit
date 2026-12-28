@@ -593,7 +593,7 @@ export const listAdminPublicPreviews = (): Promise<{ previews: AdminPublicPrevie
 export const revokeAdminPreview = (id: string): Promise<{ id: string; revoked: true }> =>
   api<{ id: string; revoked: true }>(`/admin/sandboxes/previews/${encodeURIComponent(id)}/revoke`, {
     method: 'POST',
-    body: '{}',
+    body: {},
   });
 
 export type ServiceState =
@@ -609,12 +609,15 @@ export type ServiceState =
   | 'DELETED';
 
 export interface ServiceSecretStatus {
+  /** The component that gets it, and no other. */
+  component: string;
   name: string;
   set: boolean;
 }
 
 export interface ServiceSecretMetadata {
   id: string;
+  component: string;
   name: string;
   createdAt: string;
   updatedAt: string;
@@ -625,6 +628,8 @@ export interface ServiceView {
   name: string;
   purpose: string | null;
   state: ServiceState;
+  /** The app's programs. The fields below describe the one with the URL. */
+  components: { name: string; hasUrl: boolean }[];
   url: string | null;
   port: number;
   visibility: 'owner' | 'public';
@@ -694,16 +699,16 @@ export const getServiceLogs = (
 };
 
 export const startService = (id: string): Promise<ServiceView> =>
-  api<ServiceView>(`/services/${encodeURIComponent(id)}/start`, { method: 'POST', body: '{}' });
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/start`, { method: 'POST', body: {} });
 
 export const stopService = (id: string): Promise<ServiceView> =>
-  api<ServiceView>(`/services/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' });
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/stop`, { method: 'POST', body: {} });
 
 export const restartService = (id: string): Promise<ServiceView> =>
-  api<ServiceView>(`/services/${encodeURIComponent(id)}/restart`, { method: 'POST', body: '{}' });
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/restart`, { method: 'POST', body: {} });
 
 export const rollbackService = (id: string): Promise<ServiceView> =>
-  api<ServiceView>(`/services/${encodeURIComponent(id)}/rollback`, { method: 'POST', body: '{}' });
+  api<ServiceView>(`/services/${encodeURIComponent(id)}/rollback`, { method: 'POST', body: {} });
 
 export const deleteService = (id: string): Promise<ServiceView> =>
   api<ServiceView>(`/services/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -721,14 +726,14 @@ export const setServiceVisibility = (
 export const listServiceSecrets = (id: string): Promise<ServiceSecretMetadata[]> =>
   api<ServiceSecretMetadata[]>(`/services/${encodeURIComponent(id)}/secrets`);
 
-export const putServiceSecret = (id: string, name: string, value: string): Promise<ServiceSecretMetadata> =>
-  api<ServiceSecretMetadata>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, {
+export const putServiceSecret = (id: string, component: string, name: string, value: string): Promise<ServiceSecretMetadata> =>
+  api<ServiceSecretMetadata>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}?component=${encodeURIComponent(component)}`, {
     method: 'PUT',
     body: { value },
   });
 
-export const deleteServiceSecret = (id: string, name: string): Promise<{ deleted: boolean }> =>
-  api<{ deleted: boolean }>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, {
+export const deleteServiceSecret = (id: string, component: string, name: string): Promise<{ deleted: boolean }> =>
+  api<{ deleted: boolean }>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}?component=${encodeURIComponent(component)}`, {
     method: 'DELETE',
   });
 
@@ -741,7 +746,7 @@ export const listAdminServiceRoutes = (): Promise<{ routes: AdminPublicServiceRo
 export const revokeAdminServiceRoute = (id: string): Promise<{ id: string; revoked: true }> =>
   api<{ id: string; revoked: true }>(`/admin/services/routes/${encodeURIComponent(id)}/revoke`, {
     method: 'POST',
-    body: '{}',
+    body: {},
   });
 
 /** Every sandbox the account has had, newest first, a deleted one included (Settings → Sandboxes, §9). */
@@ -782,7 +787,7 @@ export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
 
 /** Stop a queued or running SubAgent run of this session. */
 export const stopSubagentRun = (id: string, runId: string): Promise<SubagentRunUpdateResponse> =>
-  api<SubagentRunUpdateResponse>(`/sessions/${id}/subagents/${runId}/stop`, { method: 'POST', body: '{}' });
+  api<SubagentRunUpdateResponse>(`/sessions/${id}/subagents/${runId}/stop`, { method: 'POST', body: {} });
 
 /** The session's Orbit workflows, oldest first: what each `mcp__orbit__workflow` block shows beside its call. */
 export const getSessionWorkflows = (id: string): Promise<WorkflowRunView[]> =>

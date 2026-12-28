@@ -38,6 +38,9 @@ const ACTIVE_POLL_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', '
 const RUNNING_STATES = new Set<ServiceState>(['RUNNING']);
 const LIVE_LOG_STATES = new Set<ServiceState>(['PROVISIONING', 'DEPLOYING', 'RUNNING', 'CRASH_LOOP']);
 
+/** Two components can each have a secret of one name. */
+const secretKey = ({ component, name }: { component: string; name: string }): string => `${component}/${name}`;
+
 export type ServiceBadgeTone = 'healthy' | 'deploying' | 'warning' | 'danger' | 'stopped';
 
 export function serviceStateInfo(state: ServiceState, health?: ServiceView['health']): { label: string; tone: ServiceBadgeTone } {
@@ -413,7 +416,7 @@ function ServiceDetailDrawer({
   });
 
   const saveSecret = useMutation({
-    mutationFn: ({ name, value }: { name: string; value: string }) => putServiceSecret(service!.id, name, value),
+    mutationFn: ({ component, name, value }: { component: string; name: string; value: string }) => putServiceSecret(service!.id, component, name, value),
     onSuccess: (_res, { name }) => {
       toast.success(`Secret ${name} saved`);
       setNewSecretName('');
@@ -426,8 +429,8 @@ function ServiceDetailDrawer({
   });
 
   const removeSecret = useMutation({
-    mutationFn: (name: string) => deleteServiceSecret(service!.id, name),
-    onSuccess: (_res, name) => {
+    mutationFn: ({ component, name }: { component: string; name: string }) => deleteServiceSecret(service!.id, component, name),
+    onSuccess: (_res, { name }) => {
       toast.success(`Secret ${name} removed`);
       onChanged();
     },
@@ -445,6 +448,7 @@ function ServiceDetailDrawer({
   const deployFailure = serviceDeployFailure(service);
   const mounted = service.folders.filter((folder) => folder.mounted);
   const previous = service.previousRelease;
+  const newSecretComponent = (service.components.find(({ hasUrl }) => hasUrl) ?? service.components[0]).name;
 
   const handleAddSecret = (event: FormEvent) => {
     event.preventDefault();
@@ -457,7 +461,7 @@ function ServiceDetailDrawer({
       toast.error('Secret value is required');
       return;
     }
-    saveSecret.mutate({ name, value: newSecretValue });
+    saveSecret.mutate({ component: newSecretComponent, name, value: newSecretValue });
   };
 
   return (
@@ -627,7 +631,7 @@ function ServiceDetailDrawer({
               open={confirmRollback}
               onOpenChange={setConfirmRollback}
               title={`Return to version ${previous.sequence}?`}
-              description="This changes the code only. The data in the app's folders stays as it is now, and the app is down while the version starts."
+              description="This changes the code and its environment variables. The app's data and secrets stay as they are now, and the app is down while the version starts."
               confirmText="Return"
               side="bottom"
               align="end"
@@ -656,26 +660,28 @@ function ServiceDetailDrawer({
           <div className="service-drawer-heading">Secrets (write-only)</div>
           <p className="service-drawer-muted">
             Secret values are encrypted at rest and never shown again after saving.
+            {service.components.length > 1 && ` A secret added here goes to ${newSecretComponent}.`}
           </p>
           {service.secrets.length === 0 ? (
             <div className="service-drawer-muted">No secrets configured.</div>
           ) : (
             <ul className="service-secrets-list">
               {service.secrets.map((secret) => (
-                <li key={secret.name} className="service-secret-row" data-secret-name={secret.name}>
+                <li key={secretKey(secret)} className="service-secret-row" data-secret-name={secret.name}>
                   <div className="service-secret-meta">
                     <code className="service-secret-name">{secret.name}</code>
                     <span className="service-secret-status" data-set={secret.set || undefined}>
                       {secret.set ? 'Set' : 'Missing'}
+                      {service.components.length > 1 && ` · ${secret.component}`}
                     </span>
                   </div>
-                  {replacingSecret === secret.name ? (
+                  {replacingSecret === secretKey(secret) ? (
                     <form
                       className="service-secret-replace"
                       onSubmit={(e) => {
                         e.preventDefault();
                         if (!replaceValue) return;
-                        saveSecret.mutate({ name: secret.name, value: replaceValue });
+                        saveSecret.mutate({ component: secret.component, name: secret.name, value: replaceValue });
                       }}
                     >
                       <PasswordInput
@@ -703,7 +709,7 @@ function ServiceDetailDrawer({
                       <Button
                         size="small"
                         onClick={() => {
-                          setReplacingSecret(secret.name);
+                          setReplacingSecret(secretKey(secret));
                           setReplaceValue('');
                         }}
                       >
@@ -712,8 +718,8 @@ function ServiceDetailDrawer({
                       <Button
                         size="small"
                         danger
-                        loading={removeSecret.isPending && removeSecret.variables === secret.name}
-                        onClick={() => removeSecret.mutate(secret.name)}
+                        loading={removeSecret.isPending && secretKey(removeSecret.variables) === secretKey(secret)}
+                        onClick={() => removeSecret.mutate(secret)}
                       >
                         Remove
                       </Button>

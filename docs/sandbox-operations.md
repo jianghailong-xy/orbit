@@ -1148,7 +1148,7 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
 1. **Phase 1 previews enabled first.** Hosted services require `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`,
    `sandbox.preview` in `profile.json`, and `orbit-preview-edge` running in `orbit-cloud-ingress`.
 2. **Service-capable `orbit-sandbox-base`.** Confirm the `orbit-sandbox-base` image named by `sandbox.baseImage` in
-   `profile.json` carries label `org.orbit.sandbox-init.features` containing `service-v2` (published via `deploy/two-stage/publish-sandbox-images.sh`), and pre-pull that digest on the k3s nodes (`k3s crictl pull`).
+   `profile.json` carries label `org.orbit.sandbox-init.features` containing `service-v3` (published via `deploy/two-stage/publish-sandbox-images.sh`), and pre-pull that digest on the k3s nodes (`k3s crictl pull`).
 3. **Apply `deploy/managed-runner/services/`** in order (`--dry-run=server` first on every manifest; never edit
    `orbit-cloud` or `orbit-cloud-sandboxes/sandbox-egress`):
    - `namespace.json` (`orbit-cloud-services`).
@@ -1178,7 +1178,7 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
    - Ensure `gateway/preview-listener/http/preview.conf` matches `preview.conf.example` (passes `?authRequest=1` to
      `/api/preview/authorize` and sets `Retry-After` on `503` for `not-ready` deploy/recovery cutovers), run `nginx -t`,
      and reload `gateway`.
-   - Back up `data/managed-runners/profile.json`, update `sandbox.baseImage` to the `service-v2` digest, and add top-level
+   - Back up `data/managed-runners/profile.json`, update `sandbox.baseImage` to the `service-v3` digest, and add top-level
      `services`:
 
      ```json
@@ -1250,6 +1250,66 @@ The apiserver now asks the supervisor for `unpack-release` and `import-release`,
 
 A deploy needs room for a second PVC of the App's size in `service-budget`. Without it the deploy is refused and the App keeps
 running. `$V get pvc -l orbit.dev/service=<serviceId>` shows more than one PVC only during a deploy or just after one.
+
+### Updating to components (`service-v3`)
+
+The apiserver now describes an App to the supervisor as a list of components, which a `service-v2` image does not understand
+([cloud-services-design.md §9.9](cloud-services-design.md#99-components-and-the-postgres-preset-as-built-step-4)).
+
+1. Publish the new `orbit-sandbox-base`, pull it on the nodes, and confirm its label contains `service-v3`. Pull the image of
+   the Postgres preset too (`POSTGRES_IMAGE` in `src/apiserver/src/managed-runners/service-postgres.ts`).
+2. Set `sandbox.baseImage` to that digest in the same change that deploys the new apiserver. With the new apiserver on an old
+   image, no App starts again after a restart, a deploy or a lost Pod.
+3. No cluster manifest changes. Migration `2471` only adds columns, and one index gets the component in its key.
+4. An App that runs goes on in the Pod it has. It is healthy, and its log can be read, through the old supervisor until its next
+   start. Its secrets and folders are those of its one component, `web`.
+
+Going back to the old apiserver after an App with several components was made is not possible for that App: delete it first.
+
+### Off-cluster backups
+
+What is copied, how often, and what limits a delete: [cloud-services-design.md §9.8](cloud-services-design.md#98-off-cluster-backups-step-3).
+
+**Before turning them on**, the owner confirms that two things are kept off the apiserver's host: the value of `PROVIDER_SECRET_KEY`,
+and the archive of Orbit's database ([postgres-backup-restore.md](postgres-backup-restore.md)). Without either, every copy is
+unreadable once that host is lost.
+
+1. Publish an `orbit-sandbox-base` whose label `org.orbit.sandbox-init.features` contains `service-backup-v1` and `service-wal-v1`,
+   pull it on the nodes, and set `sandbox.baseImage` to its digest.
+2. Check the bucket: private, used for nothing else, with a lock of 15 days on every object, and a key that can read and write the
+   objects of that bucket only. With that key, deleting and overwriting an object must be refused.
+3. Set the five `ORBIT_SERVICE_BACKUP_S3_*` values ([configuration.md](configuration.md#managed-runners)) in `.env` and recreate
+   `apiserver`. If some are missing, its log names them and backups stay off. No cluster manifest changes.
+4. Within a few minutes `backup.state` of each App that keeps a folder is `OK`, and its first `backup.restoreTest` is `DONE`.
+
+`service-budget` needs room for one more Pod and one more PVC of the largest App's size, or two of each when Apps are copied at the
+same time. A copy that found no room says so in `backup.lastFailure`. Turning backups off is removing the five values: nothing is
+copied, tested or deleted from the bucket from then on.
+
+**Databases of the Postgres preset** also send their log every half minute ([§9.10](cloud-services-design.md#910-the-database-within-5-minutes-and-a-restore-to-a-chosen-minute-as-built-step-5)).
+`backup.database` of an App says how far it is complete. One deployed before `service-wal-v1` has no log until a deploy that names
+the preset. Segments that cannot be sent wait in `archive/` of the database's folder, on the App's own disk, and the owner is told.
+A day after the last collection, with backups turned off for example, the database drops them instead.
+
+**Reading a set without Orbit's restore**, for example for a deleted App within its 30 days. The set of each copy is in
+`managed_service_backup.set_id`. Print the set's key into a file only root can read, and use restic 0.20 with the bucket's own key:
+
+```bash
+umask 077
+docker compose exec -T -w /app/src/apiserver apiserver node -e '
+  const { openServiceSecret, serviceSecretAad } = require("./dist/managed-runners/service-secret-crypto.js");
+  const { Client } = require("pg");
+  (async () => {
+    const db = new Client(process.env.DATABASE_URL);
+    await db.connect();
+    const { rows: [set] } = await db.query("SELECT * FROM managed_service_backup_set WHERE id = $1", [process.argv[1]]);
+    process.stdout.write(openServiceSecret(set.password_enc, serviceSecretAad(set.id, set.service_id, set.owner_id)));
+    await db.end();
+  })();' <setId> > set.key
+AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... restic --no-lock --password-file set.key \
+  -r s3:<endpoint>/<bucket>/apps/<setId> snapshots
+shred -u set.key
+```
 
 ### Turn off
 

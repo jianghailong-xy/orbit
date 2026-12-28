@@ -516,7 +516,7 @@ func parseCLIArgument(argument string) cliArgument {
 // as in "(taskIds; repeatable, required)". A requirement stated later in a note is conditional ("required
 // of a session declaring it in no project") and a minimal call does not carry it.
 func noteSaysRequired(note string) bool {
-	if strings.HasPrefix(note, "required") {
+	if note == "required" || strings.HasPrefix(note, "required ") || strings.HasPrefix(note, "required;") || strings.HasPrefix(note, "required,") {
 		return true
 	}
 	for _, clause := range strings.FieldsFunc(note, func(r rune) bool { return r == ';' || r == ',' }) {
