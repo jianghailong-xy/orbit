@@ -1,9 +1,9 @@
 import { EXEC_STALE_MS } from './sandbox-exec-records';
 import { Logger } from '@nestjs/common';
-import { uuidToBase62 } from '@orbit/shared';
+import { deriveSessionLifecycleState, SessionEndReason, SessionLifecycleState, uuidToBase62 } from '@orbit/shared';
 import type { ManagedSandbox, ManagedSandboxStopReason, Prisma, PrismaClient } from '@prisma/client';
 
-import { sessionHasEnded } from '../common/session-release';
+import { sessionHasEnded, type SessionEndedRow } from '../common/session-release';
 import { isSessionExecuting } from '../common/session-working';
 import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
 import { KubeApiError, type KubeObjectMeta, type Pod } from './kube-client';
@@ -31,7 +31,8 @@ import type { SandboxReadiness } from './sandbox-readiness';
  *   account switch   every sandbox still on its way or running whose account's owner has sandboxes turned off in
  *                    Settings (the preference `sandboxesEnabled`) stops, TURNED_OFF_IN_SETTINGS: the write of that
  *                    preference stops them at once (sandbox-control.ts), and this is what holds if that was cut short
- *   session          one whose session has ended (Completed, Trash, or released) stops, SESSION_ENDED
+ *   session          one whose session has ended (Completed, Trash, or released) stops, SESSION_ENDED. One with a
+ *                    preview outlives a release nobody meant as the end, such as a failed turn (sessionStopsSandbox)
  *   queued           one waiting for room (§16.4) leaves the queue for the same reasons: the switches above, its
  *                    account disabled, its session ended. A queued wake stops with its volume kept; a queued create
  *                    never ran, and nothing of it is kept
@@ -78,6 +79,27 @@ const RESETTING: Prisma.ManagedSandboxWhereInput = { kind: { in: ['ANDROID', 'WI
 const RUNNING_STATES = ['RUNNING', 'SEEDING'] as const;
 /** Everything a switch-off stops: what holds compute, is on its way to, or is queued for room. */
 const SWITCH_OFF_STOPS = ['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'RUNNING', 'WAKING', 'QUEUED'] as const;
+
+/** The end reasons that stop a sandbox with a preview: the session itself was ended, or its task was over. */
+const PREVIEW_STOPPING_ENDS: readonly string[] = [
+  SessionEndReason.ENDED, SessionEndReason.COMPLETED, SessionEndReason.DELETED, SessionEndReason.TASK_DONE, SessionEndReason.TASK_CANCELLED,
+];
+
+/** The preview routes sessionStopsSandbox reads: one that is not revoked is enough. */
+const LIVE_ROUTE = { where: { revokedAt: null }, select: { id: true }, take: 1 } satisfies Prisma.ManagedSandbox$routesArgs;
+
+/**
+ * Whether the session a sandbox runs for stops it. Without a preview, any end does. With one, a link was given to a
+ * person, so only a session filed in Completed or Trash, or ended for one of PREVIEW_STOPPING_ENDS, does: a failed
+ * turn, an engine that exited, a lost runner, a stopped run and a move leave it to its idle time and its TTL.
+ */
+function sessionStopsSandbox(row: { runsForSession: SessionEndedRow | null; routes: readonly unknown[] }): boolean {
+  const session = row.runsForSession;
+  if (!session || !sessionHasEnded(session)) return false;
+  return row.routes.length === 0
+    || deriveSessionLifecycleState(session) !== SessionLifecycleState.OPEN
+    || PREVIEW_STOPPING_ENDS.includes(session.endReason ?? '');
+}
 
 /** Tells a session something about one of its sandboxes, as a turn of its own, once per `key`. */
 export interface SandboxNotifier {
@@ -175,7 +197,7 @@ export class SandboxSweep {
   }
 
   /**
-   * The queued sandboxes (§16.4): one whose account was disabled, or whose session has ended, leaves the queue, as a
+   * The queued sandboxes (§16.4): one whose account was disabled, or whose session stops it, leaves the queue, as a
    * running one stops. It would otherwise hold a place in the queue and start for no one.
    */
   private async queued(report: SandboxSweepReport): Promise<void> {
@@ -183,13 +205,14 @@ export class SandboxSweep {
       where: { deploymentId: this.deploymentId, state: 'QUEUED' },
       include: {
         account: { select: { disabledAt: true } },
+        routes: LIVE_ROUTE,
         runsForSession: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
       },
     });
     for (const row of rows) {
       try {
         if (row.account.disabledAt) await this.stop(row, 'ACCOUNT_DISABLED', report);
-        else if (row.runsForSession && sessionHasEnded(row.runsForSession)) await this.stop(row, 'SESSION_ENDED', report);
+        else if (sessionStopsSandbox(row)) await this.stop(row, 'SESSION_ENDED', report);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);
       }
@@ -202,6 +225,7 @@ export class SandboxSweep {
       where: { deploymentId: this.deploymentId, OR: [{ state: { in: [...RUNNING_STATES] } }, RESETTING] },
       include: {
         account: { select: { disabledAt: true } },
+        routes: LIVE_ROUTE,
         runsForSession: {
           select: {
             ...TURN_STATE_SELECT,
@@ -223,7 +247,7 @@ export class SandboxSweep {
           await this.stop(row, 'ACCOUNT_DISABLED', report);
           continue;
         }
-        if (row.runsForSession && sessionHasEnded(row.runsForSession)) {
+        if (sessionStopsSandbox(row)) {
           await this.stop(row, 'SESSION_ENDED', report);
           continue;
         }

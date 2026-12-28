@@ -24,7 +24,7 @@ import { Client } from 'pg';
 
 import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { sandboxWorld } from '../test-support/sandbox-world';
+import { PREVIEW_OUTLIVES, previewRoute, sandboxWorld } from '../test-support/sandbox-world';
 import { sandboxRunPodName } from './managed-sandbox-pods';
 import { attachExec } from './sandbox-exec-records';
 import { beatMount, sandboxMountViews, takeMount } from './sandbox-mount-records';
@@ -152,6 +152,22 @@ test('a worktree mount under the sweep and a stop', { skip: !URL, concurrency: 1
     w.later(MINUTE);
     assert.deepEqual((await w.sweepNow()).unmounted, [{ sandboxId: sandbox.id, mountId: id2 }]);
     assert.equal((await exec(at2.execId)).state, 'EXITED');
+    assert.equal((await w.row(sandbox.id)).state, 'RUNNING');
+  });
+
+  await t.test("3b. a failed session's mount is unmounted in its own previewed sandbox, which runs on", async () => {
+    const sessionId = await w.session(accountId);
+    const sandbox = await w.running(accountId, sessionId);
+    await previewRoute(db, sandbox.id);
+    const id = mountId();
+    const at = await takeMount(db, { accountId, sandboxId: sandbox.id, sessionId, mountId: id, mode: 'READ_WRITE' }, w.clock.now);
+    w.supervisors.set(sandboxRunPodName(sandbox.id), { mounts: [{ id, state: 'live' }] });
+    await db.session.update({ where: { id: sessionId }, data: PREVIEW_OUTLIVES['a failed turn'] });
+    w.later(MINUTE);
+    const report = await w.sweepNow();
+    assert.ok(!report.stopped.some((s) => s.id === sandbox.id), 'its preview keeps it running');
+    assert.deepEqual(report.unmounted, [{ sandboxId: sandbox.id, mountId: id }]);
+    assert.equal((await exec(at.execId)).state, 'EXITED');
     assert.equal((await w.row(sandbox.id)).state, 'RUNNING');
   });
 

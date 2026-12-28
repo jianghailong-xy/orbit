@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { RunStatus } from '@orbit/shared';
-import { RunnerStatus, type ManagedSandboxState, type PrismaClient } from '@prisma/client';
+import { RunnerStatus, type ManagedSandboxState, type Prisma, type PrismaClient } from '@prisma/client';
 
 import type { Pod, SandboxKubeClient } from '../managed-runners/kube-client';
 import { MacHosts } from '../managed-runners/mac-sandbox-hosts';
@@ -316,4 +316,27 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
     db, profile, sandbox, cluster, kube, clock, supervisors, unmounts, canary, endCanary, logs, told, readiness, lifecycle, sweep,
     account, session, row, drive, running, later, runPodOf, sweepNow, forwarderOf,
   };
+}
+
+/** Ways a session's run is over that leave its previewed sandbox running (sandbox-sweep.ts, sessionStopsSandbox). */
+export const PREVIEW_OUTLIVES: Record<string, Prisma.SessionUpdateInput> = {
+  'a failed turn': { finishedAt: new Date(), lastTurnOutcome: 'FAILED' },
+  'an engine exit': { finishedAt: new Date(), lastTurnOutcome: 'ANSWERED' },
+  'a lost runner': { finishedAt: new Date(), lastTurnOutcome: 'INTERRUPTED' },
+  'a stopped run': { finishedAt: new Date(), endReason: 'cancelled' },
+  'a stopped run not yet released': { turnState: 'ABANDONED', endReason: 'cancelled' },
+  'a move': { finishedAt: new Date(), endReason: 'moved' },
+};
+
+/** Ways a session ends that stop its sandbox, previewed or not. */
+export const PREVIEW_ENDS_WITH: Record<string, Prisma.SessionUpdateInput> = {
+  'filed in Completed': { completedAt: new Date() },
+  'filed in Trash': { deletedAt: new Date() },
+  'a failed turn, then filed in Completed': { finishedAt: new Date(), lastTurnOutcome: 'FAILED', completedAt: new Date() },
+  ...Object.fromEntries(['ended', 'completed', 'deleted', 'task_done', 'task_cancelled'].map((endReason) => [`end reason ${endReason}`, { finishedAt: new Date(), endReason }])),
+};
+
+/** A preview route of a sandbox, as its row alone: `revoked` for one an administrator revoked. */
+export async function previewRoute(db: PrismaClient, sandboxId: string, revoked = false): Promise<void> {
+  await db.managedSandboxRoute.create({ data: { sandboxId, port: 3000, host: `${randomUUID()}.preview.invalid`, revokedAt: revoked ? new Date() : null } });
 }

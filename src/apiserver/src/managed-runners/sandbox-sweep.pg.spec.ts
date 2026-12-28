@@ -18,6 +18,8 @@
  *       deployment whose canary passed before, until each one's canary passes again;
  *   (4) TTL and idle: notices five minutes before; sandbox_extend up to 8 hours and refused past it; idle counts
  *       commands, attached clients and the session's turn and jobs (S12), and only commands for the owner's (S17);
+ *   (4c) a sandbox with a preview outlives its session's failed turn until it is idle or reaches its TTL, and stops for
+ *       each deliberate end; one with no preview, or only a revoked one, stops for any end;
  *   (5) the lifecycle's events told to the session: RUNNING, FAILED, OUT_OF_MEMORY with T1b's words;
  *   (6) orphans: a Pod no row knows is deleted after 10 minutes, and only one of this deployment; a PVC no row holds
  *       is reported once, with its labels and age, and never deleted, 31 days on included;
@@ -38,7 +40,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import { managedRunnerWorld } from '../test-support/managed-runner-world';
-import { parkedSandboxSession, sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
+import { parkedSandboxSession, PREVIEW_ENDS_WITH, PREVIEW_OUTLIVES, previewRoute, sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
 import type { PersistentVolumeClaim, Pod } from './kube-client';
 import { SANDBOX_DEPLOYMENT_LABEL, sandboxRunPodName } from './managed-sandbox-pods';
 import { managedRunnerWaitingWork, managedRunnerWork, sleepingRunnersWithDemand } from './managed-runner-work';
@@ -415,6 +417,47 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.ok(notice.text.includes(`has been idle since ${startedAt.toISOString()}`), 'counted from this run');
     w.later(5 * MINUTE);
     assert.deepEqual((await w.sweepNow()).stopped, [{ id: first.id, reason: 'IDLE' }], 'stopped 15 minutes after this run started');
+  });
+
+  await t.test('(4c) a preview outlives a failed turn until IDLE or TTL, and stops for each deliberate end', async () => {
+    const w = await readyWorld();
+    const fresh = async (preview: 'live' | 'revoked' | 'none') => {
+      const accountId = await w.account();
+      const sessionId = await w.session(accountId);
+      const { id } = await w.running(accountId, sessionId, { ttlMinutes: 60 });
+      if (preview !== 'none') await previewRoute(db, id, preview === 'revoked');
+      return { id, sessionId };
+    };
+
+    for (const [how, data] of Object.entries(PREVIEW_OUTLIVES)) {
+      const [live, revoked, none] = [await fresh('live'), await fresh('revoked'), await fresh('none')];
+      for (const s of [live, revoked, none]) await db.session.update({ where: { id: s.sessionId }, data });
+      const ended = (await w.sweepNow()).stopped;
+      assert.deepEqual(new Set(ended.map((s) => `${s.id} ${s.reason}`)), new Set([`${revoked.id} SESSION_ENDED`, `${none.id} SESSION_ENDED`]), `${how}: only the two with no live preview stop`);
+      w.later(14 * MINUTE);
+      assert.deepEqual((await w.sweepNow()).stopped, [], `${how}: running 14 minutes on`);
+      assert.equal((await w.row(live.id)).state, 'RUNNING', how);
+      w.later(MINUTE);
+      assert.deepEqual((await w.sweepNow()).stopped, [{ id: live.id, reason: 'IDLE' }], `${how}: stopped idle at 15 minutes`);
+      await stoppedKeepingStorage(w, live.id, 'IDLE');
+    }
+
+    // Kept busy past its session's failure, it still stops at its TTL.
+    const busy = await fresh('live');
+    await db.session.update({ where: { id: busy.sessionId }, data: PREVIEW_OUTLIVES['a failed turn'] });
+    w.supervisors.set(sandboxRunPodName(busy.id), { commandsRunning: 1 });
+    w.later(59 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, []);
+    w.later(MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: busy.id, reason: 'TTL' }]);
+    await stoppedKeepingStorage(w, busy.id, 'TTL');
+
+    for (const [how, data] of Object.entries(PREVIEW_ENDS_WITH)) {
+      const live = await fresh('live');
+      await db.session.update({ where: { id: live.sessionId }, data });
+      assert.deepEqual((await w.sweepNow()).stopped, [{ id: live.id, reason: 'SESSION_ENDED' }], how);
+      await stoppedKeepingStorage(w, live.id, 'SESSION_ENDED');
+    }
   });
 
   await t.test('(5) the session is told when its sandbox runs, fails or runs out of memory', async () => {

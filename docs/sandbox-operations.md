@@ -276,6 +276,13 @@ A Linux `LOST` stop records what the Pod said, for example `The sandbox supervis
 Pod is gone, the failure is `Its run Pod is gone: it was deleted, or its node was lost.` TTL and IDLE stops are
 announced five minutes before they happen. `SESSION_ENDED` and `ACCOUNT_DISABLED` have no session left to tell.
 
+**A sandbox with a preview outlives a failed turn.** Any end of its session stops a sandbox with no preview route, or
+with only revoked ones, as `SESSION_ENDED`. One with a preview route that is not revoked, running or queued, stops for
+its session only when the session is in Completed or Trash, or its end reason is `ended`, `completed`, `deleted`,
+`task_done` or `task_cancelled`. After a failed turn, an engine exit, a lost runner, a stopped run (`cancelled`) or a
+move to another workspace (`moved`) it runs on until it is idle for 15 minutes or reaches its TTL. No notice is given
+before that stop, because the released session takes no message.
+
 **Reading the reason afterwards.** `sandbox_list` and `orbit sandbox list` show each row's `stopReason` and `failure`.
 A Linux sandbox stays `STOPPED`. An Android or Windows sandbox is `PURGED` as soon as it stops. One that stopped for
 one of the reasons above is still listed, `PURGED` with its `purgedAt`, for 24 hours after the stop. A deleted one is

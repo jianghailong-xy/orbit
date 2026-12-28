@@ -13,6 +13,7 @@
  *   (3) stop, delete, the end of its session, the account disabled, the account's own switch and the deployment's each
  *       take a sandbox out of the queue with the records those have today, releasing its reservation and writing
  *       QUEUE_ENDED (CANCELLED);
+ *   (3b) a queued wake with a preview keeps its place after its session's failed turn, and leaves for a deliberate end;
  *   (4) a request that cannot fit ends on the second refusal with no other Pod in the namespace, 30 seconds or more
  *       after the first, and not on the first, not sooner, and not while another Pod is there; a create ends FAILED
  *       with its reservation released and no PVC left, a wake ends STOPPED with its PVC kept;
@@ -29,7 +30,7 @@ import type { ManagedSandbox, PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
 import { QUEUE_MINUTE as MINUTE, QUEUE_SECOND as SECOND, queueSpecDatabase, queueWorld, type QueueWorld } from '../test-support/sandbox-queue-world';
-import { POSTGRES, sandboxWorld } from '../test-support/sandbox-world';
+import { POSTGRES, PREVIEW_ENDS_WITH, PREVIEW_OUTLIVES, previewRoute, sandboxWorld } from '../test-support/sandbox-world';
 import type { PersistentVolumeClaim } from './kube-client';
 import { parseManagedRunnerProfile } from './managed-runner-profile';
 import { sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
@@ -266,6 +267,39 @@ test('the sandbox queue: no limit, cancelling, cannot fit and the cap', { skip: 
     row = await left('deployment', [`QUEUE_ENDED CANCELLED ${waitedBy('deployment')}`, 'STOPPED']);
     assert.deepEqual([row.state, row.stopReason, row.failure], ['CANCELLED', 'SWITCHED_OFF', null]);
     assert.equal(await db.managedSandbox.count({ where: { deploymentId: w.deploymentId, state: 'QUEUED' } }), 0);
+  });
+
+  await t.test("(3b) a queued wake with a preview keeps its place after a failed turn, and leaves for each deliberate end", async () => {
+    const w = await queueWorld(db);
+    const cases = [
+      ...Object.entries(PREVIEW_OUTLIVES).flatMap(([how, data]) => [
+        { what: how, data, preview: 'live', stops: false },
+        { what: `${how}, its preview revoked`, data, preview: 'revoked', stops: true },
+        { what: `${how}, no preview`, data, preview: 'none', stops: true },
+      ]),
+      ...Object.entries(PREVIEW_ENDS_WITH).map(([how, data]) => ({ what: how, data, preview: 'live', stops: true })),
+    ];
+    const asleep: Array<{ accountId: string; id: string }> = [];
+    for (const { preview } of cases) {
+      const accountId = await w.account();
+      const { id } = await kept(w, accountId);
+      if (preview !== 'none') await previewRoute(db, id, preview === 'revoked');
+      asleep.push({ accountId, id });
+    }
+    w.quota({ 'requests.cpu': '500m' });
+    await w.made(await w.account());
+    for (const [i, { what, data }] of cases.entries()) {
+      const sessionId = await w.session(asleep[i].accountId);
+      await w.lifecycle.wake({ accountId: asleep[i].accountId, sandboxId: asleep[i].id, runsForSessionId: sessionId });
+      if ((await w.row(asleep[i].id)).state === 'WAKING') await w.lifecycle.advance(asleep[i].id);
+      assert.equal((await w.row(asleep[i].id)).state, 'QUEUED', what);
+      await db.session.update({ where: { id: sessionId }, data });
+    }
+    const swept = new Map((await w.sweepNow()).stopped.map((s) => [s.id, s.reason]));
+    for (const [i, { what, stops }] of cases.entries()) {
+      assert.equal(swept.get(asleep[i].id), stops ? 'SESSION_ENDED' : undefined, what);
+      if (!stops) assert.equal((await w.row(asleep[i].id)).state, 'QUEUED', `${what}: still queued`);
+    }
   });
 
   await t.test('(4) cannot fit: ended on the second lone refusal 30 seconds on, not on the first, not sooner, not beside another Pod', async () => {
