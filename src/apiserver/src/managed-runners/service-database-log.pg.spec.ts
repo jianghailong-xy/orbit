@@ -165,29 +165,22 @@ test('a database comes back to any minute, from a copy and the log after it', { 
     const due = async () => { await w.db.managedService.update({ where: { id }, data: { restoreTestDueAt: now(), backupDueAt: now() } }); };
     const before = (await tests()).length;
     await due();
+    await pass();
     await write(id, '/tested', 'yes');
-    await until(id, async () => (await tests()).length > before && (await tests())[0].state !== 'RUNNING');
+    await until(id, async () => (await tests()).length > before && (await tests())[0].state !== 'RUNNING', 150);
     const [passed] = await tests();
     assert.equal(passed.state, 'DONE', passed.failure ?? '');
-    assert.equal(typeof (passed.database as { segments: number }).segments, 'number');
+    assert.equal((passed.database as { segments: number }).segments, 1, 'the change after the copy came from the log');
 
     // A segment that is gone from the storage, between the copy that is tested and the end of the log.
     await calm(id);
-    storage.onUpload = async () => {
-      storage.onUpload = null;
-      for (let i = 0; i < 4; i++) {
-        await write(id, '/hole', String(i));
-        w.world.clock.now = new Date(now().getTime() + 2 * MINUTE);
-        await w.server().backups.sweep();
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      const newest = [...objects.keys()].filter((key) => key.includes(`/wal/${logId}/`)).sort();
-      objects.delete(newest.at(-2)!);
-    };
     const { id: logId } = await w.db.managedServiceDatabaseLog.findFirstOrThrow({ where: { serviceId: id, pvcName: (await read(id)).pvcName } });
     const from = w.notices.length;
     await due();
-    await until(id, async () => (await tests()).length > before + 1 && (await tests())[0].state !== 'RUNNING');
+    await pass();
+    for (let i = 0; i < 4; i++) { await write(id, '/hole', String(i)); await pass(MINUTE); await pass(MINUTE); }
+    objects.delete([...objects.keys()].filter((key) => key.includes(`/wal/${logId}/`)).sort().at(-2)!);
+    await until(id, async () => (await tests()).length > before + 1 && (await tests())[0].state !== 'RUNNING', 150);
     assert.match((await tests())[0].failure!, /The database could not be brought back: a part of the database's log is missing/);
     assert.ok(told(id, from).includes('RESTORE_TEST_FAILED'));
   });

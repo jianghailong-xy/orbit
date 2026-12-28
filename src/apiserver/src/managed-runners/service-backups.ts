@@ -55,6 +55,8 @@ const UNCHANGED_EVERY_MS = DAY;
 const RETRY_MS = 5 * MINUTE;
 const TEST_EVERY_MS = 7 * DAY;
 const TEST_RETRY_MS = DAY;
+/** A copy with a database is tested once this much of the log has followed it, so that the test replays some. */
+const TEST_LOG_MS = 10 * MINUTE;
 const RESTORE_ATTEMPTS = 3;
 const JOBS_AT_ONCE = 2;
 const LEASE_MS = 2 * MINUTE;
@@ -265,7 +267,10 @@ export class ServiceBackups {
     if (row.restoreTestDueAt && testDue) {
       // The copy made for the test, before the next one is due: a large app's would otherwise always come first.
       const [newest] = await this.restorable(row.id);
-      if (newest?.checksums && newest.dataAt >= row.restoreTestDueAt) return () => this.test(job, newest);
+      if (newest?.checksums && newest.dataAt >= row.restoreTestDueAt) {
+        if (!newest.databaseLogId || row.state !== 'RUNNING' || after(newest.dataAt, TEST_LOG_MS) <= now) return () => this.test(job, newest);
+        if (row.backupDueAt && row.backupDueAt > now) return null;
+      }
     }
     return !row.backupDueAt || row.backupDueAt <= now ? () => this.hourly(job, testDue) : null;
   }
