@@ -67,8 +67,8 @@ export interface PreviewGrantInput {
 
 export type PreviewAuthorization =
   | { kind: 'RETRY'; retryAfter: number }
-  /** `indexable`: a search engine may keep the answer, as only an app that is public until turned off lets it. */
-  | { kind: 'ALLOW'; target: string; cookie: string; indexable: boolean }
+  /** `indexable` permits indexing; `permanent` selects the gateway's permanent-App request budgets. */
+  | { kind: 'ALLOW'; target: string; cookie: string; indexable: boolean; permanent: boolean }
   | { kind: 'CHALLENGE'; location: string; cookie: string }
   | { kind: 'PUBLIC_WARNING'; html: string }
   | { kind: 'STOPPED'; html: string; sessionUrl: string; navigation: boolean };
@@ -171,7 +171,7 @@ export class PreviewService {
 
     const isPublic = publicPreviewActive(route, now) && await publicPreviewsEnabled(this.prisma);
     if (isPublic) {
-      this.limits.take(host, typeof input.ip === 'string' ? input.ip : '', now.getTime());
+      this.limits.take(host, typeof input.ip === 'string' ? input.ip : '', route.publicUntilTurnedOff, now.getTime());
       const acknowledged = previewCookieValues(input.cookie, PREVIEW_PUBLIC_ACK_COOKIE);
       if (navigation && (acknowledged.length !== 1 || acknowledged[0] !== '1')) {
         return { kind: 'PUBLIC_WARNING', html: publicPreviewWarningHtml(previewReturnPath(input.rt)) };
@@ -215,7 +215,8 @@ export class PreviewService {
       namespace: kube.namespace, podIP, port: route.port, peerPubKey: route.peerPublicKey,
       routeId: route.id, exp, auth: isPublic ? 'public' : 'owner',
     });
-    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie), indexable: isPublic && route.publicUntilTurnedOff };
+    const permanent = isPublic && route.publicUntilTurnedOff;
+    return { kind: 'ALLOW', target, cookie: sanitizedPreviewCookie(input.cookie), indexable: permanent, permanent };
   }
 
   /** Consume only once, after the browser proves the nonce bound into the code. */
@@ -263,7 +264,7 @@ export class PreviewService {
     const route = host ? await this.route(host) : null;
     if (!route || !(route.sandbox ? !route.sandbox.account.disabledAt : this.serviceRouteEnabled(route)) || !publicPreviewActive(route, this.now())
       || !(await publicPreviewsEnabled(this.prisma))) throw notFound();
-    return { location: previewReturnPath(rt), cookie: previewPublicAckCookie() };
+    return { location: previewReturnPath(rt), cookie: previewPublicAckCookie(route.publicUntilTurnedOff) };
   }
 
   async reportPage(hostInput: unknown): Promise<{ html: string }> {
