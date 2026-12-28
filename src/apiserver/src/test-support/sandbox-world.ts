@@ -104,6 +104,10 @@ export interface FakeSupervisorStatus {
   exposeRefusal?: { exitCode: number; stderr: string };
   /** Set: `ctl configure-service` starts a process that exits or never binds its port instead of becoming healthy. */
   previewStartFailure?: { exitCode?: number; signal?: number; neverListens?: boolean; logs?: string };
+  /** Number of `ctl status` polls a newly configured service spends in `starting` before turning `healthy`. */
+  previewStartPolls?: number;
+  /** Optional hook fired on each `ctl status` poll of a configured service (`poll` is 1-based for the current release). */
+  onServiceStatusPoll?: (poll: number, release: string) => void;
 }
 
 export interface SandboxWorldOptions {
@@ -190,10 +194,10 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
   /** Every `ctl unmount` the manager ran, in order. */
   const unmounts: Array<{ pod: string; mountId: string }> = [];
   /** The ports and supervised service each run Pod's preview forwarder holds, by the Pod's uid: a new run has none. */
-  const forwarders = new Map<string, { ports: Set<number>; service: FakePreviewService | null }>();
+  const forwarders = new Map<string, { ports: Set<number>; service: FakePreviewService | null; serviceStarts: number; pollsLeft: number; pollsSeen: number }>();
   const forwarderOf = (pod: string) => {
     const uid = cluster.object<Pod>('pods', pod)?.metadata.uid ?? pod;
-    if (!forwarders.has(uid)) forwarders.set(uid, { ports: new Set(), service: null });
+    if (!forwarders.has(uid)) forwarders.set(uid, { ports: new Set(), service: null, serviceStarts: 0, pollsLeft: 0, pollsSeen: 0 });
     const entry = forwarders.get(uid)!;
     // The supervisor's key is its run's own.
     return {
@@ -204,6 +208,26 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
       },
       set service(value: FakePreviewService | null) {
         entry.service = value;
+      },
+      get serviceStarts(): number {
+        return entry.serviceStarts;
+      },
+      get pollsLeft(): number {
+        return entry.pollsLeft;
+      },
+      set pollsLeft(value: number) {
+        entry.pollsLeft = value;
+      },
+      get pollsSeen(): number {
+        return entry.pollsSeen;
+      },
+      set pollsSeen(value: number) {
+        entry.pollsSeen = value;
+      },
+      noteStart(polls: number): void {
+        entry.serviceStarts += 1;
+        entry.pollsLeft = polls;
+        entry.pollsSeen = 0;
       },
     };
   };
@@ -249,29 +273,37 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
           const web = cfg.components.find((c) => c.name === cfg.public) ?? cfg.components[0];
           assert.ok(web, 'configure-service public component');
           const forwarder = forwarderOf(exec.pod);
-          if (forwarder.service && forwarder.service.port !== web.port) forwarder.ports.delete(forwarder.service.port);
-          forwarder.ports.add(web.port);
-          const startFailure = supervisors.get(exec.pod)?.previewStartFailure;
-          if (startFailure?.neverListens) {
-            forwarder.service = {
-              release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
-              state: 'running', health: 'starting', consecutiveFailures: 0, logs: startFailure.logs ?? '',
-            };
-          } else if (startFailure) {
-            forwarder.service = {
-              release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
-              state: 'backoff', health: 'unhealthy', consecutiveFailures: 1,
-              lastExit: {
-                ...(startFailure.exitCode !== undefined ? { code: startFailure.exitCode } : {}),
-                ...(startFailure.signal !== undefined ? { signal: startFailure.signal } : {}),
-              },
-              logs: startFailure.logs ?? '',
-            };
+          const alreadyConfigured = cfg.release !== '' && forwarder.service?.release === cfg.release;
+          if (!alreadyConfigured) {
+            if (forwarder.service && forwarder.service.port !== web.port) forwarder.ports.delete(forwarder.service.port);
+            forwarder.ports.add(web.port);
+            const played = supervisors.get(exec.pod);
+            const startFailure = played?.previewStartFailure;
+            const startPolls = played?.previewStartPolls ?? 0;
+            forwarder.noteStart(startPolls);
+            if (startFailure?.neverListens) {
+              forwarder.service = {
+                release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
+                state: 'running', health: 'starting', consecutiveFailures: 0, logs: startFailure.logs ?? '',
+              };
+            } else if (startFailure) {
+              forwarder.service = {
+                release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
+                state: 'backoff', health: 'unhealthy', consecutiveFailures: 1,
+                lastExit: {
+                  ...(startFailure.exitCode !== undefined ? { code: startFailure.exitCode } : {}),
+                  ...(startFailure.signal !== undefined ? { signal: startFailure.signal } : {}),
+                },
+                logs: startFailure.logs ?? '',
+              };
+            } else {
+              forwarder.service = {
+                release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
+                state: 'running', health: startPolls > 0 ? 'starting' : 'healthy', consecutiveFailures: 0, logs: '',
+              };
+            }
           } else {
-            forwarder.service = {
-              release: cfg.release, port: web.port, command: web.command, cwd: web.cwd, env: web.env,
-              state: 'running', health: 'healthy', consecutiveFailures: 0, logs: '',
-            };
+            forwarder.ports.add(web.port);
           }
           exec.stdout(JSON.stringify({
             port: web.port,
@@ -312,11 +344,28 @@ export async function sandboxWorld(db: PrismaClient, options: SandboxWorldOption
         return exec.exit(0);
       }
       assert.deepEqual(exec.command, ['/.orbit/init', 'ctl', 'status'], "the manager runs only the supervisor's status, unmount, expose, unexpose, configure-service and service-logs");
-      const { exitCode, unmountExitCode: _unmountExitCode, exposeRefusal: _exposeRefusal, previewStartFailure: _previewStartFailure, ...status }: FakeSupervisorStatus = {
+      const {
+        exitCode,
+        unmountExitCode: _unmountExitCode,
+        exposeRefusal: _exposeRefusal,
+        previewStartFailure: _previewStartFailure,
+        previewStartPolls: _previewStartPolls,
+        onServiceStatusPoll,
+        ...status
+      }: FakeSupervisorStatus = {
         state: 'confined', breaches: [], commandsRunning: 0, commands: [], ...supervisors.get(exec.pod),
       };
       if (exitCode !== undefined) return exec.exit(exitCode);
-      const { ports, pubKey, service } = forwarderOf(exec.pod);
+      const forwarder = forwarderOf(exec.pod);
+      const { ports, pubKey, service } = forwarder;
+      if (service && !supervisors.get(exec.pod)?.previewStartFailure) {
+        forwarder.pollsSeen += 1;
+        if (forwarder.pollsLeft > 0) {
+          forwarder.pollsLeft -= 1;
+          if (forwarder.pollsLeft === 0) service.health = 'healthy';
+        }
+        onServiceStatusPoll?.(forwarder.pollsSeen, service.release);
+      }
       const ingress = ports.size > 0 ? { ingress: { listenPort: 7421, pubKey, ports: [...ports], activeConnections: 0 } } : {};
       const serviceSnapshot = service ? {
         service: {

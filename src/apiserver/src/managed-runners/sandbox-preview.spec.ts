@@ -150,7 +150,7 @@ test("a route is open only on the run its key is of, and its host survives a cli
   const route = {
     id: OTHER_SANDBOX, sandboxId: SANDBOX, serviceId: null, port: 5173, host: previewHost(SANDBOX, 5173, 'preview.invalid'), visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false,
     createdBySessionId: null, lastIngressAt: null, revokedAt: null, peerPublicKey: 'a'.repeat(64), peerRunStartedAt: started,
-    startCommand: null, startCwd: null, startFailure: null, createdAt: started,
+    startCommand: null, startCwd: null, startFailure: null, startClaimId: null, startClaimUntil: null, createdAt: started,
   } satisfies ManagedSandboxRoute;
   const stateOf = (over: Partial<ManagedSandboxRoute>, sandbox: Parameters<typeof previewView>[1]) => previewView({ ...route, ...over }, sandbox).state;
   assert.equal(stateOf({}, { state: 'RUNNING', runStartedAt: started }), 'LIVE');
