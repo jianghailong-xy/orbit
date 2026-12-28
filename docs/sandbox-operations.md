@@ -1147,10 +1147,11 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
    - `namespace.json` (`orbit-cloud-services`).
    - `network-policy.template.json` (`orbit-cloud-services/sandbox-egress`), rendered with the exact same
      `sandboxBlockedCidrs` as `orbit-cloud-sandboxes/sandbox-egress` so both namespaces have byte-identical `.spec`.
-   - `resource-quota.template.json` (`service-budget`), rendered with the owner's totals (O3 ruling on `.3`: `requests.cpu`
-     `2`, `requests.memory` `12Gi`, `limits.memory` `12Gi`, `requests.ephemeral-storage` `16Gi`, `limits.ephemeral-storage`
-     `16Gi`, `requests.storage` `128Gi`, `sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage` `128Gi`, `pods` `16`,
-     `persistentvolumeclaims` `32`).
+   - `resource-quota.template.json` (`service-budget`), rendered with the owner's totals (raised on 2026-12-29 from the O3 values:
+     `requests.cpu` `6`, `requests.memory` `24Gi`, `limits.memory` `40Gi`, `requests.ephemeral-storage` `24Gi`,
+     `limits.ephemeral-storage` `24Gi`, `requests.storage` `512Gi`,
+     `sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage` `512Gi`, `pods` `24`, `persistentvolumeclaims` `48`).
+     The Orbit capacity dashboard in Grafana shows its use, and the alert **ResourceQuota over 90%** covers it.
    - `manager-rbac.json` (ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding `orbit-service-manager` — no
      `secrets` or `resourcequotas` access) plus a long-lived `kubernetes.io/service-account-token` Secret
      (`orbit-service-manager-token`).
@@ -1272,7 +1273,8 @@ The apiserver now tells the supervisor which folders only the image declares, wi
 4. An App that runs keeps its folders and its disk. The folders its image declares are kept from its next deploy on, with what
    it wrote there until then. Its free space is shown from its next start on.
 
-`service-budget` limits the sum of all disks and their copies: 128 GiB of storage has room for one App of 64 GiB, or for two of 32.
+`service-budget` limits the sum of all disks and their copies: 512 GiB of storage has room for 15 Apps of 32 GiB, since a new App
+needs free room for twice its disk.
 
 ### Updating permanent public request limits
 
