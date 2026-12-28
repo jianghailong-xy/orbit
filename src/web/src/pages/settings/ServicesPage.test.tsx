@@ -173,7 +173,7 @@ describe('Settings → Apps: the list', () => {
     await open();
     const row = container!.querySelector<HTMLElement>('[data-service-id="wikids"]')!;
     expect([...row.querySelectorAll('.app-part')].map((el) => el.textContent)).toEqual(['web', 'worker', 'Postgres 17']);
-    expect(row.querySelector('.app-part-note')?.textContent).toMatch(/^Backed up 2\s?m/);
+    expect(row.querySelector('.app-part-note')?.textContent).toMatch(/^Backed up 2 min ago/);
     expect(row.querySelector('.settings-row-description')?.textContent).toBe('wikids.orbitd.app · Public · 0.5 core · 2 GiB');
   });
 
@@ -237,7 +237,7 @@ describe('Settings → Apps: one app', () => {
     services = [wikids()];
     await open('wikids');
     const facts = [...section('backups').querySelectorAll('.app-fact')].map((el) => el.textContent ?? '');
-    expect(facts[0]).toMatch(/^DatabaseEvery few minutes · restore to any minute in the last 7 days\s+2\s?m/);
+    expect(facts[0]).toMatch(/^DatabaseEvery few minutes · restore to any minute in the last 7 days\s+2 min ago/);
     expect(facts[1]).toMatch(/^Files in \/dataEvery hour · kept for 7 days\s+38\s?m/);
     expect(facts[2]).toMatch(/^Restore test.*Passed /);
     expect(button('Restore…')!.disabled).toBe(false);

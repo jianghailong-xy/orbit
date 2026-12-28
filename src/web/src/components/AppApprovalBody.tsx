@@ -50,8 +50,8 @@ function Component({ part }: { part: Record<string, unknown> }) {
     <div className="app-fact" data-component={text(part.name)}>
       <div className="app-fact-main">
         <div className="app-fact-title">{database ? <DatabaseOutlined aria-hidden /> : <GlobalOutlined aria-hidden />}{text(part.name)}</div>
-        <div className="app-approval-line">From {text(part.source)}</div>
         <div className="app-approval-lines">
+          <Line label="Made from">{text(part.source)}</Line>
           {text(part.command) && <Line label="Command"><code>{text(part.command)}</code></Line>}
           <Line label="Reached from">{text(part.reachableFrom)}, on port {String(part.port)}</Line>
           {text(part.user) && <Line label="Runs as">{text(part.user)}</Line>}
@@ -86,7 +86,7 @@ export function AppApprovalBody({ ask: { input } }: { ask: AppAsk }): JSX.Elemen
   const isPublic = input.visibility === 'public';
   const minutes = typeof input.publicMinutes === 'number' ? ` for ${input.publicMinutes} minutes` : '';
   return (
-    <div className="app-dialog">
+    <div className="app-dialog app-approval">
       {text(input.purpose) && <p>{text(input.purpose)}</p>}
       {text(input.url) && <p className="service-drawer-muted">{text(input.url)}</p>}
       {changes.length > 0 && <ul className="app-approval-list">{changes.map((change) => <li key={change}>{change}</li>)}</ul>}
@@ -101,7 +101,8 @@ export function AppApprovalBody({ ask: { input } }: { ask: AppAsk }): JSX.Elemen
           {creating && <span className={isPublic ? 'is-warn' : undefined}>{isPublic ? `Public${minutes}` : 'Only you can open it'}</span>}
         </div>
       )}
-      {[input.publicAccess, input.afterDeploy, input.noLongerMounted, input.notice].map(text).filter(Boolean).map((line) => (
+      {text(input.publicAccess) && <p className="service-drawer-muted">Public access: {text(input.publicAccess)}</p>}
+      {[input.afterDeploy, input.noLongerMounted, input.notice].map(text).filter(Boolean).map((line) => (
         <p key={line} className="service-drawer-muted">{line}</p>
       ))}
       {creating && asked.length > 0 && (

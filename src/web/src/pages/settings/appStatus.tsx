@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { DatabaseOutlined, GlobalOutlined } from '@ant-design/icons';
 import type { ServiceComponentView, ServiceState, ServiceView } from '../../api';
-import { ago } from '../../lib/runnerEngines';
 import { formatPublicUntil } from '../../lib/sandboxRows';
 import './Apps.css';
 
@@ -12,7 +11,14 @@ export type AppTone = 'healthy' | 'deploying' | 'warning' | 'danger' | 'stopped'
 export const when = formatPublicUntil;
 
 /** "38 min ago", or "just now". */
-export const since = (iso: string): string => ago(iso, Date.now());
+export function since(iso: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
+  if (!(minutes >= 1)) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  const days = Math.floor(minutes / (24 * 60));
+  return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+}
 
 export const coresText = (cpuMillis: number): string => `${cpuMillis / 1000} ${cpuMillis <= 1000 ? 'core' : 'cores'}`;
 

@@ -1479,7 +1479,7 @@
 :root[data-theme='dark'] .service-state-badge[data-tone='deploying'] { color: var(--brand); background: var(--brand-tint); border-color: var(--brand-border); }
 :root[data-theme='dark'] .service-state-badge[data-tone='warning'] { color: var(--warning); background: var(--warning-bg); border-color: var(--warning-border); }
 :root[data-theme='dark'] .service-state-badge[data-tone='danger'] { color: var(--error); background: var(--error-bg); border-color: var(--error-border); }
-.service-state-badge[data-tone="stopped"] { color: var(--text-2); background: var(--bg-sunken, var(--bg-raised)); }
+.service-state-badge[data-tone="stopped"] { color: var(--text-2); background: var(--fill-muted); }
 .service-drawer-title { display: inline-flex; align-items: center; gap: 8px; }
 .service-drawer-body { display: flex; flex-direction: column; gap: 20px; }
 .service-drawer-purpose { margin: 0; font-size: 13px; color: var(--text-2); }
