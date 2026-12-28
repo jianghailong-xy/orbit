@@ -874,6 +874,7 @@ func TestADriveChatsRefusalsFailTheCallAndSayWhy(t *testing.T) {
 	const noOverwrite = `Not moved: /b.txt is already there, and a Drive chat never replaces a file. Moving: /a.txt (5 B). Already there: /b.txt (5 B).`
 	const held = `Held for the owner, not done: this turn has already made 200 changes in their Drive.`
 	writers := map[string][]string{}
+	f.mu.Lock()
 	f.refuseWrite = func(route string, body map[string]interface{}) (int, string, string) {
 		session := ""
 		if w, ok := body["writer"].(map[string]interface{}); ok {
@@ -888,6 +889,7 @@ func TestADriveChatsRefusalsFailTheCallAndSayWhy(t *testing.T) {
 		}
 		return 0, "", ""
 	}
+	f.mu.Unlock()
 	if err := os.Rename(filepath.Join(mnt, "a.txt"), filepath.Join(mnt, "b.txt")); !errors.Is(err, syscall.EEXIST) {
 		t.Fatalf("mv onto a live file: %v", err)
 	}
@@ -919,6 +921,10 @@ func TestADriveChatsRefusalsFailTheCallAndSayWhy(t *testing.T) {
 	if err := os.Remove(filepath.Join(mnt, "sorted")); err != nil {
 		t.Fatal(err)
 	}
+	// The server's goroutines fill writers under f.mu: with the hook taken off under it, nothing writes it any more.
+	f.mu.Lock()
+	f.refuseWrite = nil
+	f.mu.Unlock()
 	for _, route := range []string{"/mkdir", "/rename", "/delete"} {
 		if len(writers[route]) == 0 {
 			t.Fatalf("no %s", route)
