@@ -52,6 +52,7 @@ import {
   ExclamationCircleFilled,
   ExclamationCircleOutlined,
   ExportOutlined,
+  FilterOutlined,
   FolderOutlined,
   FormOutlined,
   GlobalOutlined,
@@ -13853,8 +13854,22 @@ export function WorkspaceView({
       </button>
     </span>
   );
-  // The list's scope menu, at the head of the workspace's list and of a folder's page alike: the trigger
-  // names the view, so a page scoped to Completed or narrowed by a tag always explains itself.
+  // Folders need room for navigation, and bulk actions replace the search row.
+  const compactHeader = !isMobile && !openFolder && pickedIds.length === 0;
+  const newSessionButton = (
+    <button
+      type="button"
+      className="session-new"
+      onClick={goNew}
+      aria-label={t('sessions.newSession')}
+      title={isStandalone ? `${t('sessions.newSession')} (${NEW_SESSION_HINT})` : t('sessions.newSession')}
+    >
+      <PlusOutlined />
+      <span className="session-new-label">{t('sessions.newSession')}</span>
+      {isStandalone && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
+    </button>
+  );
+  // Keep the current view visible even when a tag narrows the list.
   const scopeMenu = (
     <Menu
       side="bottom"
@@ -13868,6 +13883,7 @@ export function WorkspaceView({
           ref={scopeTrigger}
           className={`session-scope-menu${shownView !== 'open' || tagFilter || groupByTag ? ' on' : ''}`}
         >
+          {compactHeader && <FilterOutlined aria-hidden="true" />}
           {t(SESSION_VIEWS.find((v) => v.value === shownView)!.label)}
           <DownOutlined />
         </span>
@@ -14582,23 +14598,15 @@ export function WorkspaceView({
                 <span className="session-folder-title">{headWorkspaceName}</span>
                 <span className="session-folder-workspace">{shownScope}</span>
               </span>
-            ) : <span className="session-col-title">{headWorkspaceName}</span>}
+            ) : <span className="session-col-title" title={headWorkspaceName}>{headWorkspaceName}</span>}
             {waitingChip}
-            {/* View + tag filter/grouping, folded into one menu rather than a tab row and a
-                chip row — both read as clutter in a narrow column, and Open is nearly always
-                the answer. The trigger names the current view so a list scoped to
-                Completed/Trash always explains itself. (The native clients still tab.) */}
-            {isMobile ? phoneBarActions : scopeMenu}
+            {isMobile ? phoneBarActions : compactHeader ? newSessionButton : scopeMenu}
           </div>
         )}
         {openFolder && folderEdit?.id === openFolder.id && folderEdit.error && (
           <div className="session-folder-error">{folderEdit.error}</div>
         )}
-        {!listProjectId && !isMobile && <div className={`session-new ${composing ? 'active' : ''}`} onClick={goNew}>
-          <PlusOutlined />
-          <span>{t('sessions.newSession')}</span>
-          {isStandalone && <kbd className="session-new-kbd">{NEW_SESSION_HINT}</kbd>}
-        </div>}
+        {!isMobile && !compactHeader && newSessionButton}
         {/* The palette's click target, shaped like the field it opens rather than a bare glyph in
             the header. ⌘K stays the primary way in. A phone has the icon in its bar instead. */}
         {/* Rows picked with Shift/⌘-click: the field gives way to what can be done to them all. */}
@@ -14644,22 +14652,27 @@ export function WorkspaceView({
             </Tooltip>
           </div>
         )}
-        {!listProjectId && !isMobile && pickedIds.length === 0 && <div
-          className="session-search"
-          role="button"
-          tabIndex={0}
-          onClick={openSessionSearch}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter' && e.key !== ' ') return;
-            e.preventDefault();
-            openSessionSearch();
-          }}
-        >
-          <SearchOutlined />
-          {/* On a folder's page the palette opens scoped to it, and the field says so. */}
-          <span className="session-search-label">{openFolder ? folderWords.searchIn(openFolder.name) : t('common.searchSessions')}</span>
-          <kbd className="session-search-kbd">{SEARCH_HINT}</kbd>
-        </div>}
+        {!isMobile && pickedIds.length === 0 && (
+          <div className="session-search-row">
+            <div
+              className="session-search"
+              role="button"
+              tabIndex={0}
+              onClick={openSessionSearch}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                openSessionSearch();
+              }}
+            >
+              <SearchOutlined />
+              {/* On a folder's page the palette opens scoped to it, and the field says so. */}
+              <span className="session-search-label">{openFolder ? folderWords.searchIn(openFolder.name) : t('common.searchSessions')}</span>
+              <kbd className="session-search-kbd">{SEARCH_HINT}</kbd>
+            </div>
+            {compactHeader && scopeMenu}
+          </div>
+        )}
         {/* Trash says what it holds and offers to empty it, behind a confirmation. */}
         {!listProjectId && effectiveView === 'trash' && !listEmpty && !loadingSessions && (
           <div className="session-trash-line">

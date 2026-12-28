@@ -191,6 +191,28 @@ describe('the tab a press parks', () => {
     expect(text(card.querySelector('.rsi-warn'))).toBe('From the server.');
   });
 
+  it('closes on a failure, and the card links the page to open before trying again', async () => {
+    const card = mount('antigravity');
+    const { tab, steps } = parkedTab();
+    await press(card, tab);
+    const verify = 'https://accounts.google.com/signin/continue?x=1';
+    await report(state({ status: 'failed', engine: 'antigravity', message: 'Verify your account to continue.', url: verify }));
+
+    expect(steps).toEqual(['closed']);
+    expect(text(card.querySelector('.rsi-warn'))).toBe('Verify your account to continue.');
+    expect(card.querySelector<HTMLAnchorElement>('a.rsi-open')?.getAttribute('href')).toBe(verify);
+    expect(text(card.querySelector('a.rsi-open'))).toBe('Open link');
+  });
+
+  it('links nothing on a failure whose page is not https', async () => {
+    const card = mount('antigravity');
+    const { tab } = parkedTab();
+    await press(card, tab);
+    await report(state({ status: 'failed', engine: 'antigravity', message: 'No.', url: 'http://example.com' }));
+
+    expect(card.querySelector('a.rsi-open')).toBeNull();
+  });
+
   it('is left alone when the person closed it first', async () => {
     const card = mount('claude');
     const { tab, steps } = parkedTab();
