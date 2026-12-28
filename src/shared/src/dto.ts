@@ -6257,20 +6257,22 @@ export interface AdminPublicPreviewView {
 /**
  * Admin → Services (`GET` and `PUT /api/admin/services`, docs/cloud-services-design.md §6), an administrator's only.
  * `largestCpu` is the most CPU one service may ask for, in cores (steps of 0.25); `maxServicesPerAccount` is the
- * per-account cap. Null on either is no limit beyond the namespace's ResourceQuota.
+ * per-account cap; `largestDiskGiB` is the largest disk one app may have. Null on any is no limit beyond the namespace's ResourceQuota.
  */
 export interface ServiceAdminSettings {
   largestCpu: number | null;
   maxServicesPerAccount: number | null;
+  largestDiskGiB: number | null;
   memoryGiBPerCore: number;
   diskGiBPerCore: number;
   publicPreviews: boolean;
 }
 
-/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, or both. */
+/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, the disk limit, or several of them. */
 export interface ServiceAdminChange {
   largestCpu?: number | null;
   maxServicesPerAccount?: number | null;
+  largestDiskGiB?: number | null;
 }
 
 /** One active public hosted service route as Admin → Services lists it (`GET /admin/services/routes`). */

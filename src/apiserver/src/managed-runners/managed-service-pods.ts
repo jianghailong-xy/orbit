@@ -139,13 +139,17 @@ export function isServicePvcName(serviceId: string, name: string): boolean {
 
 const folderArgs = (folders: ServiceFolder[]): string[] => folders.flatMap(({ name, path }) => ['--folder', `${name}=${path}`]);
 
+/** One that only the image declares is left out where it cannot be kept, and does not fail the release. */
+const fillFolderArgs = (folders: ServiceFolder[]): string[] =>
+  folders.flatMap(({ name, path, fromImage }) => [fromImage ? '--image-folder' : '--folder', `${name}=${path}`]);
+
 /** What tells the supervisor where one component's files go, which ones they replace, which stay, and its folders. */
 function fillArgs(fill: ServiceFill): string[] {
   return [
     '--root', fill.rootDir,
     ...(fill.previousRootDir ? ['--previous-root', fill.previousRootDir] : []),
     ...fill.keepRoots.flatMap((root) => ['--keep-root', root]),
-    ...folderArgs(fill.folders),
+    ...fillFolderArgs(fill.folders),
   ];
 }
 

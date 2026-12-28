@@ -249,7 +249,7 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
       `SELECT column_name FROM information_schema.columns WHERE table_name = 'service_deployment_setting'`,
     )).rows.map((row) => row.column_name).sort();
     assert.deepEqual(columns, [
-      'id', 'largest_cpu_millis', 'max_services_per_account', 'updated_at', 'updated_by_id',
+      'id', 'largest_cpu_millis', 'largest_disk_gib', 'max_services_per_account', 'updated_at', 'updated_by_id',
     ]);
     await sql.query(MIGRATION);
 
@@ -260,6 +260,7 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
     assert.equal(defaults.status, 200, defaults.text);
     assert.equal(defaults.json.largestCpu, 2);
     assert.equal(defaults.json.maxServicesPerAccount, 3);
+    assert.equal(defaults.json.largestDiskGiB, 32);
     assert.equal(defaults.json.memoryGiBPerCore, 4);
     assert.equal(defaults.json.diskGiBPerCore, 16);
     assert.equal(defaults.json.publicPreviews, true);
@@ -267,6 +268,7 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
     assert.equal((await as('admin', 'PUT', '/admin/services', {})).status, 400);
     assert.equal((await as('admin', 'PUT', '/admin/services', { largestCpu: 0.1 })).status, 400);
     assert.equal((await as('admin', 'PUT', '/admin/services', { maxServicesPerAccount: 0 })).status, 400);
+    for (const largestDiskGiB of [3, 4.5]) assert.equal((await as('admin', 'PUT', '/admin/services', { largestDiskGiB })).status, 400);
     assert.equal((await as('owner', 'PUT', '/admin/services', { largestCpu: 1 })).status, 403);
 
     const saved = await as('admin', 'PUT', '/admin/services', { largestCpu: 0.5, maxServicesPerAccount: 1 });
@@ -292,11 +294,16 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
       (error) => errCode(error) === 'SERVICE_ACCOUNT_CAP',
     );
 
+    // One setting at a time leaves the others as they are.
+    const disk = await as('admin', 'PUT', '/admin/services', { largestDiskGiB: 6 });
+    assert.deepEqual([disk.json.largestDiskGiB, disk.json.largestCpu, disk.json.maxServicesPerAccount], [6, 0.5, 1]);
+
     const unlimited = await as('admin', 'PUT', '/admin/services', {
-      largestCpu: null, maxServicesPerAccount: null,
+      largestCpu: null, maxServicesPerAccount: null, largestDiskGiB: null,
     });
     assert.equal(unlimited.status, 200, unlimited.text);
     assert.equal(unlimited.json.largestCpu, null);
+    assert.equal(unlimited.json.largestDiskGiB, null);
     assert.equal(unlimited.json.maxServicesPerAccount, null);
     const overDefault = await lifecycle.create({ accountId: owner.id }, createInput('no-cpu-cap', 2250));
     assert.equal(overDefault.cpu, 2250);

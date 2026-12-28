@@ -233,7 +233,7 @@ async function backupWorld(t: TestContext, email: string) {
         const volume = volumeOf(mountOf(pod).claimName);
         const root = command[command.indexOf('--root') + 1];
         volume.roots[root] = { '/app/main': (pod.spec.containers as { image: string }[])[0].image };
-        command.forEach((part, i) => { if (part === '--folder') volume.data[command[i + 1].split('=')[0]] ??= {}; });
+        command.forEach((part, i) => { if (part === '--folder' || part === '--image-folder') volume.data[command[i + 1].split('=')[0]] ??= {}; });
         cluster.stopPod(name);
       } else if (!pod.status.podIP) {
         cluster.mutate<Pod>('pods', name, (p) => {
@@ -248,7 +248,8 @@ async function backupWorld(t: TestContext, email: string) {
   const notices: ServiceNotice[] = [];
   const apiserver = () => {
     const lifecycle = new ServiceLifecycle(db, serviceKube, world.lifecycle.kube, profile.sandbox!, profile.environmentId, {
-      resolve: async (ref) => ({ ...POSTGRES, digest: `sha256:${sha256(ref)}` }),
+      // `app:declares` has a VOLUME.
+      resolve: async (ref) => ({ ...POSTGRES, digest: `sha256:${sha256(ref)}`, volumes: ref === 'app:declares' ? ['/var/lib/app'] : [] }),
     }, {
       enabled: true, backups: true, now, allowlist: new Set([email]),
       notify: async (_accountId, notice) => { notices.push(notice); },
@@ -393,6 +394,28 @@ test('an app’s folders are copied outside the cluster, and come back from ther
     assert.deepEqual(told(id, from), ['BACKUPS_STOPPED', 'BACKUPS_BACK']);
     assert.equal((await view(id)).backup.state, 'OK');
     assert.equal((await view(id)).backup.lastFailure, null);
+  });
+
+  await t.test('a copy has the folder an image declares beside the listed one, and a grown disk is copied and restored at its new size', async () => {
+    const { id } = await app('Declares', [UPLOADS], 'app:declares');
+    const size = async () => {
+      const claim = w.cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', (await read(id)).pvcName)!;
+      return claim.spec.resources!.requests!.storage;
+    };
+    Object.assign(await data(id), { uploads: { '/photo': 'v1' }, 'var-lib-app': { '/rows': '1' } });
+    await w.server().lifecycle.growDisk(w.caller, id, 10);
+    await calm(id);
+    await live(HOUR);
+    const newest = (await copies(id)).at(-1)!;
+    assert.deepEqual([newest.state, (newest.folders as { name: string }[]).map(({ name }) => name)], ['DONE', ['uploads', 'var-lib-app']]);
+    Object.assign(await data(id), { uploads: {}, 'var-lib-app': { '/rows': 'spoilt' } });
+    const before = (await read(id)).pvcName;
+    await restore(id, newest.id);
+    await assert.rejects(w.server().lifecycle.growDisk(w.caller, id, 12), /being restored/);
+    await calm(id);
+    assert.notEqual((await read(id)).pvcName, before);
+    assert.deepEqual(await data(id), { uploads: { '/photo': 'v1' }, 'var-lib-app': { '/rows': '1' } });
+    assert.equal(await size(), '10Gi');
   });
 
   await t.test('a restore brings a chosen copy back, and saves the current data so that it can be undone', async () => {

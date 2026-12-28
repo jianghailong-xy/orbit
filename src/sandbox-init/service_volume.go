@@ -476,10 +476,15 @@ func unpackReleaseMain(args []string) int {
 	return code
 }
 
-// reportSkipped names the image's folders that were left out, a line for each, where a refusal would be.
+// reportSkipped names the image's folders that were left out, a line for each, where a refusal would be. A Pod's
+// termination message holds 4 KiB, and every one of 16 folders must be named in it.
 func (v *serviceVolume) reportSkipped() {
-	if len(v.skipped) > 0 {
-		fatal(0, "FOLDER_SKIPPED: "+strings.Join(v.skipped, "\nFOLDER_SKIPPED: "))
+	lines := make([]string, 0, len(v.skipped))
+	for _, why := range v.skipped {
+		lines = append(lines, "FOLDER_SKIPPED: "+why[:min(len(why), 220)])
+	}
+	if len(lines) > 0 {
+		fatal(0, strings.Join(lines, "\n"))
 	}
 }
 

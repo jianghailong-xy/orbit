@@ -489,7 +489,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     }
     await assert.rejects(runnerCtrl.deploy(runner as Runner, sAuto.id, serviceId, { from, folders: [{ name: 'x', path: '/a/../b' }] }), /without "\.\."/);
     const deployed = await runnerCtrl.deploy(runner as Runner, sDefault.id, serviceId, { from, folders: [uploads], approvalId: card.id });
-    assert.deepEqual(deployed.folders, [{ ...uploads, component: 'web', mounted: true }]);
+    assert.deepEqual(deployed.folders, [{ ...uploads, component: 'web', mounted: true, fromImage: false, usedBytes: null }]);
     await stepTo(serviceId, 'RUNNING');
 
     const left = await cardFor(SERVICE_DEPLOY_APPROVAL_TOOL_NAME, { serviceId, from, folders: [] });
