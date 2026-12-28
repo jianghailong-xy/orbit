@@ -31,8 +31,8 @@ export class PreviewRateLimiter {
   }
 
   take(host: string, ip: string, permanent = false, now?: number): void {
-    (permanent ? this.permanentHosts : this.hosts).take(`host:${host}`, now);
     (permanent ? this.permanentIps : this.ips).take(`ip:${ip}`, now);
+    (permanent ? this.permanentHosts : this.hosts).take(`host:${host}`, now);
   }
 
   report(ip: string, now?: number): void {

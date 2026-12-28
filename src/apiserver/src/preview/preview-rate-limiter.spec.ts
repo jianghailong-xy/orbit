@@ -15,10 +15,12 @@ test('a permanent App serves 3,000 requests across visitors in one minute, then 
   tooMany(() => limits.take('app.preview.invalid', 'visitor-6', true, NOW));
 });
 
-test('a permanent App refuses one visitor past 600 while another visitor is still answered', () => {
+test('thousands of requests refused to one visitor spend none of another visitor’s App budget', () => {
   const limits = new PreviewRateLimiter();
-  for (let i = 0; i < 600; i += 1) limits.take('app.preview.invalid', 'visitor-one', true, NOW);
-  tooMany(() => limits.take('app.preview.invalid', 'visitor-one', true, NOW));
+  for (let i = 0; i < 4_000; i += 1) {
+    if (i < 600) limits.take('app.preview.invalid', 'visitor-one', true, NOW);
+    else tooMany(() => limits.take('app.preview.invalid', 'visitor-one', true, NOW));
+  }
   limits.take('app.preview.invalid', 'visitor-two', true, NOW);
 });
 
