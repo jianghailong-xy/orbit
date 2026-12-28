@@ -1130,6 +1130,55 @@ Run after enabling previews and after any change to `orbit-preview-edge`, `orbit
   $K -n orbit-cloud-ingress scale deployment/orbit-preview-edge --replicas=0
   ```
 
+### Updating to server-started preview apps (`preview-app-v1`)
+
+An `expose` call may optionally carry `command` (and `cwd`, `/work` by default). The apiserver stores `start_command`,
+`start_cwd`, and `start_failure` on `managed_sandbox_route` (migration `2474_preview_start_command`), starts and supervises
+the command via `ctl configure-service` over `pods/exec` stdin (never in argv or server logs), and restarts it on each wake
+or seed completion through the same `SandboxPreviews.open` path. One supervised command runs per sandbox: re-exposing the
+same port with a new `command` replaces and restarts it; re-exposing the same port without `command` keeps the saved command;
+exposing a second port with `command` while another unrevoked route already has one is refused `409 PREVIEW_COMMAND_CONFLICT`
+until the first port is unexposed. A command that exits or fails to bind its port within the startup budget returns
+`409 PREVIEW_START_FAILED`, leaves the route in `state: FAILED` with `failure` populated, and writes no `expose-<id>`
+NetworkPolicy. An `expose` with no `command` continues to use `ctl expose` unchanged, including from older runners.
+
+1. **Publish and pre-pull `orbit-sandbox-base` (`preview-app-v1`).** Publish a new `orbit-sandbox-base` image via
+   `deploy/two-stage/publish-sandbox-images.sh v<version>`, confirm its `org.orbit.sandbox-init.features` label contains
+   `preview-app-v1` (which excludes supervised preview processes from `ctl status` `commandsRunning` so 15-minute `IDLE`
+   stops still fire, stops the supervised process on `ctl unexpose <port>`, and falls back to `[::1]:<port>` when probing TCP
+   readiness), pre-pull the digest on the k3s nodes (`k3s crictl pull`), and set `sandbox.baseImage` in `profile.json` to that
+   digest in the same rollout as the apiserver upgrade.
+2. **Existing running sandboxes.** A sandbox started on an older base image keeps working for `expose` without `command`. If
+   `expose` with `command` runs on a pre-`service-v3` base image, stop and wake the sandbox so its new run Pod boots on the
+   `preview-app-v1` base image. No cluster manifest, RBAC, or admission webhook template changes.
+
+**Recorded single-machine lab run (2026-12-28 UTC, `orbit-mr-lab`):**
+- **Environment:** k3s `v1.36.5+k3s1`, gVisor (`runsc`), Ceph `20.2.4` RBD `sandbox-data-xfs`, `orbit-sandbox-base`
+  `sha256:751ead7bdc597f45fa733a484cdcad682588eb71226eb0461f9f1ec32b0beb9e` (`preview-app-v1`), `orbit-preview-edge` in
+  `orbit-cloud-ingress`, and the three sandbox admission webhooks (`orbit-cloud-sandbox-pods`, `orbit-cloud-sandbox-exec`,
+  `orbit-cloud-sandbox-network-policy`) backed by `ManagedRunnerAdmissionController`.
+- **Supervisor Step 1 check (`sandbox-019b6500-0000-7000-8000-000000000001-run`):** Verified `ctl configure-service` with no
+  secrets runs in an ordinary gVisor sandbox run Pod past the 10-minute `defaultUnattachedLimit` without detaching, and
+  identified that `ctl status` previously counted the supervised process in `commandsRunning: 1` (resolved in
+  `preview-app-v1`).
+- **End-to-end server run (`sandbox cf9b33e7-4251-4b64-9dfb-0a23440f6ebb`):**
+  - Linux readiness canary passed egress confinement and `:7421` Ed25519 mTLS checks at `16:34:14Z`; sandbox reached
+    `RUNNING` on Pod `112f919c-a5b4-4a68-a2a4-20330dc627f5` (`10.42.0.15`) at `16:34:37Z`.
+  - `expose` on port `3000` with a failing command (`exit 42`) returned `409 PREVIEW_START_FAILED`, left the preview in
+    `state: FAILED`, and created no `expose-<id>` NetworkPolicy (`16:34:42Z`).
+  - `expose` on port `3000` with `httpd -f -p 127.0.0.1:3000 -h /work` returned `state: LIVE` at
+    `https://p-3000-cf9b33e742514b649dfb0a23440f6ebb.orbitd.app` (`pid: 59`, `startedAt: 16:34:42.87Z`) and answered
+    `HTTP/1.1 200 OK` through `orbit-preview-edge` at `16:34:44Z` with `commandsRunning: 0` and `commands: []`.
+  - After `920 s` (`15.33` minutes, `16:34:44Z`–`16:50:16Z`) with zero runner command, `pods/exec`, or client attached,
+    `GET /` through `orbit-preview-edge` answered `HTTP/1.1 200 OK` (`pid: 59`, `restarts: 0`, `commandsRunning: 0`).
+  - `stop` (`16:50:29Z`, `state: STOPPED`) followed by `wake` (`16:50:48Z`) booted a new run Pod
+    (`5070f947-a1da-4d28-8b43-a526a425bb79`, `10.42.0.16`), rotated the Ed25519 peer key and `expose-<id>` owner reference,
+    automatically restarted the supervised command via `previews.restore`, and answered `HTTP/1.1 200 OK` through
+    `orbit-preview-edge` at the same URL.
+  - Zero log lines contained the preview command, `sandbox-egress` `.spec` SHA-256 stayed
+    `860a321ee6982de3d8154fd80a056fe0672bf39615272453594c2913fba36e59`, and `scripts/managed-runner/lab/stop.sh` shut the
+    lab VM down cleanly at `16:52:55Z`.
+
 ## Hosted services
 
 Orbit Cloud persistent hosted services ([docs/cloud-services-design.md](cloud-services-design.md), Phase 2) run long-lived
