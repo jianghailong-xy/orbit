@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import {
   DINGTALK_CHAT_ALLOWED_MAX,
   DINGTALK_CHAT_MAX_CONCURRENT_LIMIT,
@@ -11,6 +11,8 @@ import {
   type DingTalkAppConnect,
   type DingTalkChatChange,
   type DingTalkChatConfirm,
+  type DingTalkSetupApproveRequest,
+  type DingTalkSetupStartRequest,
 } from '@orbit/shared';
 import { IsPublicId } from '../common/public-id';
 
@@ -126,4 +128,35 @@ export class ChangeDingTalkChatDto implements DingTalkChatChange {
   @Min(1)
   @Max(DINGTALK_CHAT_SESSIONS_PER_DAY_LIMIT)
   sessionsPerDay?: number;
+}
+
+/**
+ * `POST /integrations/dingtalk/setup-sessions`: the Client ID an agent stages. Anyone may send one and the owner reads it
+ * before approving, so it holds an id's characters only.
+ */
+export class StartDingTalkSetupDto implements DingTalkSetupStartRequest {
+  @IsString()
+  @MaxLength(DINGTALK_CLIENT_ID_MAX_LENGTH)
+  @Matches(/^[A-Za-z0-9_-]+$/, { message: 'Client ID must be the letters and digits the DingTalk developer console shows, such as dingabcdefghijklmnop' })
+  clientId!: string;
+}
+
+/** `POST /integrations/dingtalk/setup-sessions/poll`. */
+export class PollDingTalkSetupDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(256)
+  pollToken!: string;
+}
+
+/** `POST /integrations/dingtalk/setup-sessions/:userCode/approve`. */
+export class ApproveDingTalkSetupDto implements DingTalkSetupApproveRequest {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(DINGTALK_CLIENT_SECRET_MAX_LENGTH)
+  clientSecret!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  confirmReplace?: boolean;
 }

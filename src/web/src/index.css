@@ -28122,6 +28122,10 @@ a.evidence-decision-receipt-title:hover {
 .feishu-agent-setup {
   margin-bottom: 16px;
 }
+/* Under a request to approve: the settings pages take a card's own margin away. */
+.feishu-setup-approval + .feishu-agent-setup {
+  margin-top: 28px;
+}
 .feishu-agent-launch {
   display: flex;
   flex-wrap: wrap;

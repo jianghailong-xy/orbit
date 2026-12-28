@@ -38,8 +38,8 @@ Official docs are at `https://open.dingtalk.com/document/<path>.md`. "SDK" is `d
 
 **First release:** connect an app, bind the owner, start and continue sessions by direct message, alerts, allow / deny on a card.
 **Second:** group dispatch.
-**Not planned here:** answering agent questions on cards, streaming output, attachments, access for the whole org, agent-first
-setup, template cards, HTTP callbacks.
+**Not planned here:** answering agent questions on cards, streaming output, attachments, access for the whole org,
+template cards, HTTP callbacks. Agent-first setup was on this list and came later (§10).
 
 ## 3. Architecture
 
@@ -402,3 +402,23 @@ Both reviewers read revision 1 against the code and DingTalk's docs on 2026-12-2
 | If JSON cards fail | Link to Orbit | Carbon proposed template cards, then agreed with Fable on the link |
 | PushService seam | First step, "17 call sites" | Both: there are 26, the proposed methods were Feishu's, and it belongs just before alerts |
 | IP ban | Named, not handled | Both: a limiter and a breaker for the whole deployment |
+
+## 10. Agent-first setup
+
+Asked for by the owner on 2026-12-28, as Feishu has it: `docs/design/feishu-agent-setup.md` holds the design and its decisions, and this
+section only what is DingTalk's own. Web only, as all of DingTalk's settings are.
+
+- **The hand-off is Feishu's.** Settings has a prompt for a coding agent, which follows `/dingtalk-setup.md` (`src/web/public/`). The agent
+  prepares the app in DingTalk's console, stages its Client ID at `POST /integrations/dingtalk/setup-sessions` without signing in, and gives
+  the owner a link with a code. The owner, signed in, checks both and enters the Client Secret in Orbit, so the agent never has it. The
+  agent's poll token then shows the connection, the last error, the quota and whether the owner is bound, and nothing of another app.
+- **Its own table,** `dingtalk_setup_session` (§3.1). The deadlines and limits are Feishu's: 10 minutes to approve, 30 to poll, five
+  requests waiting per network. Staging asks DingTalk nothing, so it costs neither quota nor calls against the IP limit.
+- **The console order differs.** Feishu's console saves the long connection only once Orbit is connected. DingTalk's takes Stream mode at
+  any time, so the agent finishes the robot and the permissions before the owner is asked for anything, and only publishing comes after.
+- **The Client ID and the Client Secret are on one console page,** so the runbook forbids a screenshot or a dump of that page.
+- **Another app is replaced only after the owner ticks that they mean it,** since its groups and its owner go with it.
+- **"Set up with Orbit agent"** starts the session on the account's Cloud Browser runner, and is offered only while that can run. With an
+  app connected already the session is told to work on that one.
+
+Not tried on a real tenant: the runbook's console steps, as an agent carries them out.
