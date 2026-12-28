@@ -17,7 +17,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionTagsService } from '../session-tags/session-tags.service';
-import { seedCrossingDeadlines } from '../test-support/passed-deadlines';
+import { seedCrossingDeadlines, seedFiledEvidence } from '../test-support/passed-deadlines';
 import { AutoRetryService } from './auto-retry.service';
 import { MergeReceiptService } from './merge-receipt.service';
 import { SessionsController } from './sessions.controller';
@@ -44,7 +44,13 @@ interface Harness {
   base: string;
   sql: Client;
   db: PrismaClient;
+  sessions: SessionsService;
   bearers: Map<string, string>;
+}
+
+/** The queue and the realtime service, which a move to Trash tells and nothing here reads. */
+function inert<T>(): T {
+  return new Proxy({}, { get: () => () => undefined }) as T;
 }
 
 let harness: Promise<Harness> | undefined;
@@ -57,7 +63,7 @@ function boot(): Promise<Harness> {
     await verifyCoordinatorPgIdentity(sql);
     const db = prismaClientFor(URL!);
     const bearers = new Map<string, string>();
-    const sessions = new SessionsService(db as unknown as PrismaService, {} as never, {} as never);
+    const sessions = new SessionsService(db as unknown as PrismaService, inert(), inert());
 
     @Module({
       controllers: [SessionsController],
@@ -88,7 +94,7 @@ function boot(): Promise<Harness> {
     app.setGlobalPrefix('api');
     app.useGlobalInterceptors(new PublicIdInterceptor());
     await app.listen(0, '127.0.0.1');
-    return { app, base: await app.getUrl(), sql, db, bearers };
+    return { app, base: await app.getUrl(), sql, db, sessions, bearers };
   })();
   return harness;
 }
@@ -224,6 +230,56 @@ test('a deadline that passes while another is taken back reaches its row', { ski
   await sleep(crossing.closesAt - Date.now() + 200);
   assert.equal(pendingOf(await o.read('/sessions?view=open') as Row[]), 1, 'the evidence is not the owner\'s yet (the case proves nothing)');
   assert.equal(pendingOf(delta(await o.since(held.cursor)).upserts), 1, 'the since= read left the row out');
+});
+
+type Waiting = Row & { pendingApprovals: number };
+
+/**
+ * An evidence card moves to the run's row when the session that filed the task goes to Trash, and back when it is
+ * restored (ownerEvidenceCard): neither move writes anything of the run's row. The cursor is one a delta left, whose
+ * snapshot knows the run's empty overlay; a delta from a whole build reads every overlay again.
+ */
+async function filedEvidence() {
+  const o = await owner();
+  const [filer, run, bystander] = [await o.session('filer'), await o.session('run'), await o.session('bystander')];
+  await seedFiledEvidence(o.h.db, { ownerId: o.ownerId, filer, run, deliveredAt: new Date() });
+  const first = await o.since('');
+  await o.h.db.session.update({ where: { id: bystander }, data: { title: 'bystander, renamed' } });
+  const { cursor } = delta(await o.since(first.cursor));
+  /** The run's row in a fresh whole list. */
+  const fresh = async () => (await o.read('/sessions?view=open') as Waiting[]).find((row) => row.id === uuidToBase62(run))!;
+  assert.equal((await fresh()).pendingApprovals, 0, 'the filer does not hold the evidence (the case proves nothing)');
+  return { ...o, filer, run, cursor, fresh };
+}
+
+test('the filer of an evidence task going to Trash sends the run\'s row with its card, and its restore takes the card back', { skip }, async () => {
+  const o = await filedEvidence();
+  await o.h.sessions.remove(o.ownerId, o.filer);
+  const carded = await o.fresh();
+  assert.equal(carded.pendingApprovals, 1, 'the card is not on the run\'s row (the case proves nothing)');
+  const trashed = delta(await o.since(o.cursor));
+  assert.deepEqual(trashed.removedIds, [uuidToBase62(o.filer)]);
+  assert.deepEqual(trashed.upserts, [carded]);
+
+  await o.h.sessions.restore(o.ownerId, o.filer);
+  const cleared = await o.fresh();
+  assert.equal(cleared.pendingApprovals, 0, 'the card did not leave the run\'s row (the case proves nothing)');
+  const restored = delta(await o.since(trashed.cursor));
+  assert.deepEqual(new Set(restored.upserts.map((row) => row.id)), new Set([o.filer, o.run].map(uuidToBase62)));
+  assert.deepEqual(restored.upserts.find((row) => row.id === uuidToBase62(o.run)), cleared);
+});
+
+test('the filer of an evidence task deleted for good leaves the card on the run\'s row', { skip }, async () => {
+  const o = await filedEvidence();
+  await o.h.sessions.remove(o.ownerId, o.filer);
+  const trashed = delta(await o.since(o.cursor));
+  await o.h.sessions.purge(o.ownerId, o.filer);
+  const carded = await o.fresh();
+  assert.equal(carded.pendingApprovals, 1);
+  // Whoever read the list in between has the row already; whoever did not is sent it.
+  const held = delta(await o.since(trashed.cursor));
+  assert.deepEqual([held.upserts, held.removedIds], [[], []]);
+  assert.deepEqual(delta(await o.since(o.cursor)).upserts, [carded]);
 });
 
 test('a cursor the server does not hold asks for the whole list', { skip }, async () => {
