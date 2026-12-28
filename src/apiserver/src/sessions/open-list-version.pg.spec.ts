@@ -402,6 +402,84 @@ test('an evidence-review window closing moves the version with no write', { skip
   );
 });
 
+/** Whether the clock alone moves the version somewhere between `from` and `to`. */
+const movesBetween = async (f: Fixture, from: number, to: number) =>
+  await readOpenListVersion(f.db as never, f.ownerId, from) !== await readOpenListVersion(f.db as never, f.ownerId, to);
+
+/**
+ * The review a task's creator is asked for ends its window after the creator took the turn up (readConfirmationReviews),
+ * not at the `due_at` stored when the request was made: a creator busy for ten minutes has the whole window still.
+ */
+test("a creator's confirmation review running out moves the version, counted from when the turn was taken up", { skip }, async (t) => {
+  const f = await fixture(t);
+  const now = Date.now();
+  await f.db.runner.update({ where: { id: f.runnerId }, data: { lastHeartbeatAt: new Date(now + 3_600_000) } });
+  const task = await f.db.task.create({
+    data: {
+      ownerId: f.ownerId, title: 'olv confirm', creatorType: 'USER', creatorId: f.ownerId,
+      completionCriterion: 'OWNER_CONFIRMED', creatorSessionId: f.sessionId,
+    },
+  });
+  await f.db.session.update({ where: { id: f.otherId }, data: { taskId: task.id } });
+  const asked = await f.db.conversationTurn.create({
+    data: { sessionId: f.otherId, seq: 1, clientTurnId: randomUUID(), kind: 'message', deliveredAt: new Date(now), answeredAt: new Date(now) },
+  });
+  const request = await f.db.taskOwnerConfirmationRequest.create({
+    data: { taskId: task.id, ownerId: f.ownerId, sessionId: f.otherId, turnId: asked.id },
+  });
+  const clientTurnId = `olv-review-${randomUUID()}`;
+  const turn = await f.db.conversationTurn.create({
+    data: { sessionId: f.sessionId, seq: 1, clientTurnId, kind: 'message', status: 'IN_FLIGHT', deliveredAt: new Date(now + 600_000) },
+  });
+  const review = await f.db.taskOwnerConfirmationReview.create({
+    data: {
+      requestId: request.id, taskId: task.id, ownerId: f.ownerId, reviewerKind: 'TASK_CREATOR', reviewerSessionId: f.sessionId,
+      windowSeconds: 1_800, dueAt: new Date(now + 1_800_000), delivery: 'DELIVERED', deliveryTurnClientId: clientTurnId, deliveredAt: new Date(now),
+    },
+  });
+  assert.equal(await movesBetween(f, now + 1_790_000, now + 1_810_000), false, 'the stored due_at moved the version, though the row did not change');
+  assert.equal(await movesBetween(f, now + 2_390_000, now + 2_410_000), true, 'the review ran out and the version stood still');
+
+  // The row itself, on the real clock: under review, then waiting on the owner, with no write between.
+  await f.db.conversationTurn.update({ where: { id: turn.id }, data: { deliveredAt: new Date(Date.now() - 1_800_000 + 1_500) } });
+  const before = await poll(f);
+  const listBefore = await openList(f);
+  assert.ok(listBefore.includes('"confirmationUnderReview":{'), 'the row is not under review (the case proves nothing)');
+  await sleep(2_000);
+  assert.notEqual(await openList(f), listBefore, 'the review did not run out in the list');
+  assert.notEqual((await poll(f, before.etag)).etag, before.etag, 'the review ran out and the ETag stood still');
+
+  // Once the reviewer answered, the window decides nothing.
+  await f.db.conversationTurn.update({ where: { id: turn.id }, data: { deliveredAt: new Date(now + 600_000) } });
+  await f.db.taskOwnerConfirmationReviewRecord.create({
+    data: {
+      reviewId: review.id, requestId: request.id, taskId: task.id, ownerId: f.ownerId, kind: 'REVIEW', judgment: 'Done.',
+      body: { checked: [], notChecked: [], needsYou: [], leftOpen: [] }, sessionId: f.sessionId, turnId: turn.id, recordedAt: new Date(),
+    },
+  });
+  assert.equal(await movesBetween(f, now + 2_390_000, now + 2_410_000), false, 'an answered review still ran out');
+});
+
+/** The version reads the same moment as projectsToRecordAsDone; needs-you-owner-decision.pg.spec.ts (8a-clock) shows the row. */
+test('a finished project becoming its owner\'s to record moves the version, counted from when the turn was taken up', { skip }, async (t) => {
+  const f = await fixture(t);
+  const now = Date.now();
+  await f.db.runner.update({ where: { id: f.runnerId }, data: { lastHeartbeatAt: new Date(now + 36_000_000) } });
+  const project = await f.db.project.create({ data: { ownerId: f.ownerId, title: 'olv finished', exceptionEscalationSeconds: 7_200 } });
+  await f.db.project.update({ where: { id: project.id }, data: { coordinatorSessionId: f.otherId } });
+  const clientTurnId = randomUUID();
+  await f.db.conversationTurn.create({
+    data: { sessionId: f.otherId, seq: 1, clientTurnId, kind: 'message', deliveredAt: new Date(now + 600_000) },
+  });
+  await f.db.projectCoordinatorWake.create({
+    data: {
+      id: randomUUID(), projectId: project.id, event: 'PROJECT_TASKS_SETTLED', subjectType: 'PROJECT', subjectId: project.id,
+      subjectVersion: 'settled', idempotencyKey: `olv:${project.id}`, status: 'DELIVERED', sessionId: f.otherId, delivery: { clientTurnId },
+    },
+  });
+  assert.equal(await movesBetween(f, now + 7_790_000, now + 7_810_000), true, 'the escalation ran out and the version stood still');
+});
+
 /**
  * The version reads counters instead of rows (migration 0484), so a source whose table has no
  * triggers is a source that silently stops invalidating. This is the list of tables the probe's

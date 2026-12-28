@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { worktreeOperationFenceSql } from '../common/session-inbox-fence';
+import { LOOKS_FINISHED_DELIVERY } from '../projects/project-looks-finished';
 import { EVIDENCE_REVIEW_WINDOW_SECONDS } from '../tasks/evidence-review';
 import { freshRunningBgJobs } from './background-job-activity';
 import { sessionTurnStateSql } from './session-turn-state';
@@ -159,6 +160,10 @@ export async function readOpenListVersionParts(
       -- delivery moment is stamped on the evidence row by migration 0484, so no task or turn is
       -- joined here), a coordinator's escalation running out (from a delivered wake or a done
       -- request; at once when its session has ended, hence both), a confirmation review falling due.
+      -- Two are counted from the moment the coordinator or the task's creator took the turn up, as
+      -- their readers count them (projectsToRecordAsDone, readConfirmationReviews): the turn can wait
+      -- in the inbox for longer than the window. Each joins one turn by its unique key, for the few
+      -- wakes of open projects and reviews nobody has answered yet.
       (SELECT json_agg(${ms(Prisma.sql`at`)}) FROM (
         SELECT e.review_turn_at + ${EVIDENCE_REVIEW_WINDOW_SECONDS} * interval '1 second' AS at
           FROM task_completion_evidence e
@@ -168,11 +173,23 @@ export async function readOpenListVersionParts(
           FROM project_coordinator_wake w JOIN project p ON p.id = w.project_id
          WHERE p.owner_id = ${o} AND w.status = 'DELIVERED'
         UNION ALL
+        SELECT ct.delivered_at + p.exception_escalation_seconds * interval '1 second'
+          FROM project_coordinator_wake w JOIN project p ON p.id = w.project_id
+          JOIN conversation_turn ct ON ct.session_id = w.session_id AND ct.client_turn_id = w.delivery->>'clientTurnId'
+         WHERE p.owner_id = ${o} AND p.status = 'OPEN' AND w.status = 'DELIVERED' AND w.event = ${LOOKS_FINISHED_DELIVERY}
+        UNION ALL
         SELECT unnest(ARRAY[i.updated_at, i.updated_at + p.exception_escalation_seconds * interval '1 second'])
           FROM project_open_item i JOIN project p ON p.id = i.project_id
          WHERE i.owner_id = ${o} AND i.kind = 'DONE_REQUEST'
         UNION ALL
-        SELECT v.due_at FROM task_owner_confirmation_review v WHERE v.owner_id = ${o}
+        SELECT v.due_at FROM task_owner_confirmation_review v
+         WHERE v.owner_id = ${o} AND v.reviewer_kind = 'PROJECT_COORDINATOR'
+        UNION ALL
+        SELECT ct.delivered_at + v.window_seconds * interval '1 second'
+          FROM task_owner_confirmation_review v
+          JOIN conversation_turn ct ON ct.session_id = v.reviewer_session_id AND ct.client_turn_id = v.delivery_turn_client_id
+         WHERE v.owner_id = ${o} AND v.reviewer_kind = 'TASK_CREATOR' AND v.delivery = 'DELIVERED'
+           AND NOT EXISTS (SELECT 1 FROM task_owner_confirmation_review_record r WHERE r.request_id = v.request_id)
         UNION ALL
         -- An owner request stops being counted on its row at its deadline, before the sweep that
         -- writes it EXPIRED (owner-decision-signal.ts).
