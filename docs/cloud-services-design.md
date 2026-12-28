@@ -381,7 +381,7 @@ All 13 production `sandboxProbeTargets` (`192.168.1.11:6443`, `:10250`, `:3300`,
 
 ## 9. Phase 3 proposal: permanent apps made of several components
 
-**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), and step 2, safe deploys (§9.7). The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
+**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), step 2, safe deploys (§9.7), and the files part of step 3, off-cluster backups (§9.8). The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
 
 ### 9.1 Design
 
@@ -492,7 +492,7 @@ Not measured: the same in the production services namespace, and a deploy from a
 
 ### 9.8 Off-cluster backups (step 3)
 
-**Status:** being built. **The owner chose Cloudflare R2** on 2026-12-28, 00:48 UTC, on the prices and the delete limit below. The choice covers two private buckets with a 15-day lock, `orbit-app-backups` and `orbit-app-backups-lab`, and one key for the objects of those two. Turning backups on in production is a separate decision.
+**Status:** built for the folders an App keeps, and off in production. Postgres changes within 5 minutes come with the Postgres preset. **The owner chose Cloudflare R2** on 2026-12-28, 00:48 UTC, on the prices and the delete limit below. The choice covers two private buckets with a 15-day lock, `orbit-app-backups` and `orbit-app-backups-lab`, and one key for the objects of those two. Turning backups on in production is a separate decision.
 
 **Where the backups go.** Prices were read on 2026-12-28. "Full" is every volume the namespace's quota allows (128 GiB) filled, stored about three times over because of the delete limit below: 430 GB if little changes, 860 GB if everything changes every week. Production had no App on that day, so the cost starts near zero.
 
@@ -520,7 +520,7 @@ In every case Orbit encrypts before the bytes leave, so the vendor holds nothing
 
 This works with any S3-compatible storage, so the choice can be changed later.
 
-**What limits a delete.** Proposed for R2, and to be tested in the lab. A mistake in Orbit, or someone holding its storage key, must not be able to remove a copy the owner could still restore.
+**What limits a delete.** A mistake in Orbit, or someone holding its storage key, must not be able to remove a copy the owner could still restore.
 
 - **The bucket refuses it.** An R2 [bucket lock](https://developers.cloudflare.com/r2/buckets/bucket-locks/) on the backups' prefix refuses to delete or overwrite an object for 15 days, whoever asks. Orbit's key is [limited to the objects of its buckets](https://developers.cloudflare.com/r2/api/tokens/), so it cannot change the lock.
 - **Each App starts a new, complete backup set every 7 days.** Without this the lock would not be enough: an incremental copy needs pieces that may have been uploaded months before, whose lock has ended. With it, no copy from the last 7 days needs an object older than 14 days.
@@ -529,4 +529,44 @@ This works with any S3-compatible storage, so the choice can be changed later.
 
 What it does not cover: someone who can sign in to the Cloudflare account can remove the lock. The backups of a deleted App are kept for 30 days, but the lock covers only the first 15 days after each upload. Backblaze B2 has a lock of its own; the two disks have none.
 
-The lab test: with Orbit's own key, try to delete and to overwrite an object of every kept copy and to change the lock, expect each to be refused, then restore the oldest and the newest copy.
+**As built.**
+
+| Case | What Orbit does |
+| --- | --- |
+| A copy | Due 45 min after the moment of the last one, so that no two are more than an hour apart, and at once after a deploy or a restore. It has the whole `data/` directory, folders that are no longer mounted included, and the root filesystem of the release that runs. A stopped App is copied once a day, because its data does not change. |
+| An App that keeps no folder | Nothing is copied. Its `backup.state` is `NOTHING_TO_BACK_UP`, and no alert is sent. |
+| A copy that fails | Recorded with its reason and tried again every 5 min. When the last good copy is 3 hours old, `backup.state` is `LATE` and the owner is told once; they are told once more when copies work again. |
+| The age of the last good copy | `backup.lastGoodAt` and `backup.lastGoodAgeSeconds` of `GET /api/services/:id` and of `service_get`. |
+| A restore | `GET /api/services/:id/backups` lists the copies of the last 7 days and `POST /api/services/:id/restore` takes one. Only the owner can, not an agent. The App stops, its data as it is now is copied, a new volume gets the chosen folders, and the App starts on it. The release that runs stays the same. Until the volume is replaced, in one update, the App's own volume is only read, so a restore that fails leaves it as it was. |
+| Undoing a restore | Restoring the copy made just before it, `backup.restore.undoBackupId`, for 7 days. |
+| A volume that is gone | Everything comes from the copies, the release included. If the release that ran is in no copy yet, the newest one that is runs. A volume that exists but cannot be read is replaced only with `withoutUndo: true`. |
+| The weekly restore test | The first copy of an App, and then one a week, is made with a checksum of each folder. It is restored from the storage alone onto an empty volume, compared, and the volume deleted. The result is `backup.restoreTest`; after a failure the owner is told and the test runs again the next day. |
+| Retention | A copy can be restored for 7 days, and the newest one for as long as there is no newer. Sets are deleted whole once their lock has ended. A deleted App's copies go after 30 days. A deleted account's cannot be decrypted from that moment, because their key is deleted, and go when the lock ends. |
+
+One job at a time works on an App and at most two on all of them, each under a lease of 2 min in PostgreSQL. When the apiserver that runs a job ends, the next one deletes what it left and starts it again. A copy or a test takes one Pod and one PVC of the App's size from `service-budget` for as long as it runs, so the quota needs that much room to spare; without it the copy fails and says so.
+
+A clone is what the disk has at that moment. What an App wrote in its last seconds without `fsync` may only be in the next copy, as after a power cut.
+
+**Keys, and what a restore needs.** Each set has a random key of its own. Orbit's PostgreSQL has it, encrypted with `PROVIDER_SECRET_KEY` from the `.env` of the production server, and nothing else does: the bucket holds no key, and a set does not say which App it is of. The key of the bucket opens nothing.
+
+- **The Ceph cluster or a volume is lost:** the owner restores the App as above.
+- **The production server is lost:** a restore needs three things from somewhere else. 1. Orbit's database, from its off-host archive ([postgres-backup-restore.md](postgres-backup-restore.md)). 2. The value of `PROVIDER_SECRET_KEY`. 3. A key of the bucket, which the owner can make new in Cloudflare. With all three, a new server restores Apps in the normal way. Without either of the first two, **every copy is unreadable, for good**.
+
+So **backups must not be turned on in production before the owner has confirmed that `PROVIDER_SECRET_KEY` and the database archive are kept off that server.** A server with another `PROVIDER_SECRET_KEY` refuses a restore with a message that names the setting, before it changes anything. `service-backups.pg.spec.ts` shows both on a second server with a copy of the database and another bucket key. A recovery key that the owner keeps offline, which would remove both needs, can be added later.
+
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md) as in §9.7, against the R2 bucket `orbit-app-backups-lab` with Orbit's own key and the unchanged `sandbox-egress`. The App keeps two folders, 98 MB in 403 files; the checksums are §9.7's, read from the node. Repeat it with `scripts/managed-runner/lab/services.sh drill backup,delete`.
+
+| Check | Result |
+| --- | --- |
+| First copy | 100 MB sent. 18 s from its start to the end, the clone and the Pod included |
+| A copy when nothing changed | 27 to 36 KB sent, 12 to 14 s |
+| The automatic restore test | Passed: both folders came back onto an empty volume with the checksums of the copy, in 25 s |
+| The volume and its Ceph image deleted, then a restore | Both folders have the checksums from before the loss, one of them a folder no longer mounted. The copy was 77 s old. The App was healthy 45 s after the restore was asked for |
+| The oldest copy restored in place, then undone | Each time both checksums are the ones of that moment. Down for 82 s and 70 s |
+| With Orbit's key: delete and overwrite every object of the drill's copies | All 36 refused, both ways, with `409 ObjectLockedByBucketPolicy`; unchanged after |
+| With Orbit's key: change the lock or the lifecycle rules, or list `orbit-releases` | Refused, or not offered by R2 to such a key |
+| Reading a set with restic alone and the set's key | Works, on a local S3 server |
+
+Not measured: production's cluster, an App larger than 98 MB, and a real week of copies. The 7 and 30 days, the alert and the lost server are shown by `service-backups.pg.spec.ts` with a clock that is moved.
+
+**Not built:** a page for backups in the clients, and a restore of a deleted App by its owner. An operator can do the second with restic and the set's key ([sandbox-operations.md](sandbox-operations.md#off-cluster-backups)).

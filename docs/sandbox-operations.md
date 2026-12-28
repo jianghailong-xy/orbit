@@ -1244,6 +1244,46 @@ The apiserver now asks the supervisor for `unpack-release` and `import-release`,
 A deploy needs room for a second PVC of the App's size in `service-budget`. Without it the deploy is refused and the App keeps
 running. `$V get pvc -l orbit.dev/service=<serviceId>` shows more than one PVC only during a deploy or just after one.
 
+### Off-cluster backups
+
+What is copied, how often, and what limits a delete: [cloud-services-design.md §9.8](cloud-services-design.md#98-off-cluster-backups-step-3).
+
+**Before turning them on**, the owner confirms that two things are kept off the apiserver's host: the value of `PROVIDER_SECRET_KEY`,
+and the archive of Orbit's database ([postgres-backup-restore.md](postgres-backup-restore.md)). Without either, every copy is
+unreadable once that host is lost.
+
+1. Publish an `orbit-sandbox-base` whose label `org.orbit.sandbox-init.features` contains `service-backup-v1`, pull it on the
+   nodes, and set `sandbox.baseImage` to its digest.
+2. Check the bucket: private, used for nothing else, with a lock of 15 days on every object, and a key that can read and write the
+   objects of that bucket only. With that key, deleting and overwriting an object must be refused.
+3. Set the five `ORBIT_SERVICE_BACKUP_S3_*` values ([configuration.md](configuration.md#managed-runners)) in `.env` and recreate
+   `apiserver`. If some are missing, its log names them and backups stay off. No cluster manifest changes.
+4. Within a few minutes `backup.state` of each App that keeps a folder is `OK`, and its first `backup.restoreTest` is `DONE`.
+
+`service-budget` needs room for one more Pod and one more PVC of the largest App's size, or two of each when Apps are copied at the
+same time. A copy that found no room says so in `backup.lastFailure`. Turning backups off is removing the five values: nothing is
+copied, tested or deleted from the bucket from then on.
+
+**Reading a set without Orbit's restore**, for example for a deleted App within its 30 days. The set of each copy is in
+`managed_service_backup.set_id`. Print the set's key into a file only root can read, and use restic 0.20 with the bucket's own key:
+
+```bash
+umask 077
+docker compose exec -T -w /app/src/apiserver apiserver node -e '
+  const { openServiceSecret, serviceSecretAad } = require("./dist/managed-runners/service-secret-crypto.js");
+  const { Client } = require("pg");
+  (async () => {
+    const db = new Client(process.env.DATABASE_URL);
+    await db.connect();
+    const { rows: [set] } = await db.query("SELECT * FROM managed_service_backup_set WHERE id = $1", [process.argv[1]]);
+    process.stdout.write(openServiceSecret(set.password_enc, serviceSecretAad(set.id, set.service_id, set.owner_id)));
+    await db.end();
+  })();' <setId> > set.key
+AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... restic --no-lock --password-file set.key \
+  -r s3:<endpoint>/<bucket>/apps/<setId> snapshots
+shred -u set.key
+```
+
 ### Turn off
 
 - **Per-account:** the owner turns off **Enable hosted apps** in **Settings → Apps** (or an administrator disables the
