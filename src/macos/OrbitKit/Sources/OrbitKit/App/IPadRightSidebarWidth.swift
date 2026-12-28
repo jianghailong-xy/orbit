@@ -17,7 +17,7 @@ public enum IPadRightSidebarWidth {
     public static func width(stored: Double, detailWidth: Double, fallback: Double) -> Double {
         let wanted = stored > 0 ? stored : fallback
         guard detailWidth > 0 else { return wanted }
-        let range = range(detailWidth: detailWidth, fallback: fallback)
-        return Swift.min(Swift.max(wanted, range.lowerBound), range.upperBound)
+        let allowed = range(detailWidth: detailWidth, fallback: fallback)
+        return Swift.min(Swift.max(wanted, allowed.lowerBound), allowed.upperBound)
     }
 }
