@@ -166,8 +166,9 @@ its text. A group has no current session: an unquoted mention always starts one.
   the chat whose message it answers, and one that answers no chat's message (written in Orbit) to the chat that spoke last.
 - **Who sent it.** A turn from anyone but the owner has `external_sender_source = DINGTALK`, their staff id and their `senderNick`. Clients
   draw "From DingTalk · <name>", and the runner tells the agent that the message is not the owner's.
-- **The bot is gone.** DingTalk has no event for that. When a send answers `group.disbanded`, `bot.stopped`, `resource.unavailable` or
-  `invalid.openConversationId`, the group is switched off and Settings says why. Only another `@bot connect` brings it back.
+- **The bot is gone.** DingTalk has no event for that. When a send answers `resource.not.found` (what a removed bot really gets, §7.1),
+  `group.disbanded`, `bot.stopped`, `resource.unavailable` or `invalid.openConversationId`, the group is switched off and Settings says
+  why. Only another `@bot connect` brings it back.
 
 ## 6. Sending
 
@@ -343,6 +344,17 @@ a connection made at 08:49:52 on 27 December was asked to reconnect at 20:49:52,
 |---|---|---|
 | Message | 09:05:28, frame `<frame 1>`, `msgId` `<msg 3>` | 09:06:28, frame `<frame 2>`, `msgId` `<msg 3>` |
 | Click | 08:11:35, frame `<frame 3>`, `eventId` `<event 2>` | 08:12:35, frame `<frame 4>`, `eventId` `<event 2>` |
+
+**A real group** (S5, 28 December), with the apiserver built from this branch on an empty database, answers written by a script, and the
+second app's bot in an internal group. Only the owner wrote in it, and the script confirmed the group on the page the link opens.
+`@bot connect` sent the link to the owner's direct chat, a mention started a session, quoting its answer continued it, and an approval
+was drawn in the direct chat alone and settled there. So the inbound `conversationId` works as `openConversationId`, a quote of a message
+sent with `groupMessages/send` carries its `processQueryKey` in `originalProcessQueryKey`, and `senderCorpId` was present.
+
+**A removed bot is answered `resource.not.found`.** While the bot was in the group a send was taken. The owner then removed it, and the
+next send was refused with "robot 不存在" (the robot does not exist), and so was every retry. The group message document does not list
+that code. With it added, the next refusal switched the group off. Not tried: a disbanded group, someone from another organization, and
+the bot added back.
 
 ## 8. Decisions (owner, 2026-12-23: all as recommended)
 
