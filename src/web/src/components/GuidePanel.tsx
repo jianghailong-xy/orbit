@@ -11,7 +11,7 @@ import { useLocale } from '../lib/locale';
 import { useGuide } from '../lib/guide';
 import { useGuideAvailable } from '../lib/guideSwitch';
 import { useHelpDrawer } from '../lib/helpDrawer';
-import { helpAskListQuery } from '../lib/help/helpAsk';
+import { HELP_ASK_QUESTION_CHARS, helpAskListQuery } from '../lib/help/helpAsk';
 import { AskConversation, NewAsk, isCoarsePointer, type ComposerAutoFocus } from './help/HelpAsk';
 import { QuestionRow } from '../pages/help/HelpQuestionsPage';
 import { Spinner } from './ui/Spinner';
@@ -45,6 +45,17 @@ function OpenGuidePanel() {
   const { top, below, back } = useRightSlot();
   const host = top?.host;
   const failure = guide.failure;
+  const draftKey = guide.askSession ? `ask:${guide.askSession}` : `new:${guide.draft}`;
+  const [drafts, setDrafts] = useState<Record<string, { text: string; chipRemoved: boolean }>>({});
+  const heldDraft = drafts[draftKey];
+  const draftText = heldDraft?.text ?? (guide.askSession ? '' : (guide.query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
+  const chipRemoved = heldDraft?.chipRemoved ?? false;
+  const updateDraft = useCallback((update: Partial<{ text: string; chipRemoved: boolean }>) => {
+    setDrafts((current) => ({
+      ...current,
+      [draftKey]: { text: current[draftKey]?.text ?? draftText, chipRemoved: current[draftKey]?.chipRemoved ?? chipRemoved, ...update },
+    }));
+  }, [chipRemoved, draftKey, draftText]);
   const openArticle = (slug: string) => help.openHelp({ slug });
   const panelOwnsFocusRef = useRef(false);
   const lastOpenSeqRef = useRef<number | null>(null);
@@ -135,7 +146,7 @@ function OpenGuidePanel() {
           <GuideHistory onPick={(id) => { panelOwnsFocusRef.current = true; guide.setGuideSession(id); }} />
         ) : guide.askSession ? (
           // ＋ in the header starts a new one, so the conversation needs no way back of its own.
-          <AskConversation key={guide.askSession} onAutoFocus={syncComposerFocus} onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} />
+          <AskConversation key={guide.askSession} onAutoFocus={syncComposerFocus} onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} draftText={draftText} onDraftTextChange={(text) => updateDraft({ text })} />
         ) : failure ? (
           <div className="help-pane" role="status">
             <p>{guideObjectLabel(failure, t)}</p>
@@ -147,7 +158,7 @@ function OpenGuidePanel() {
             ) : t('common.guideReadingArticle')}
           </div>
         ) : (
-          <NewAsk key={guide.draft} onAutoFocus={syncComposerFocus} query={guide.query} article={guide.article} onAsked={guide.setGuideSession} />
+          <NewAsk key={guide.draft} onAutoFocus={syncComposerFocus} query={guide.query} article={guide.article} draftText={draftText} onDraftTextChange={(text) => updateDraft({ text })} chipRemoved={chipRemoved} onChipRemovedChange={(removed) => updateDraft({ chipRemoved: removed })} onAsked={guide.setGuideSession} />
         )}
       </div>
       <footer className="help-drawer-foot guide-panel-foot">

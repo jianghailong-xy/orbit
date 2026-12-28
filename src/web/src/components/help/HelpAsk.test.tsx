@@ -156,7 +156,11 @@ function Where() {
 
 function Opener({ at }: { at?: GuideAt }) {
   const guide = useGuide();
-  return !guide.open ? <button type="button" data-testid="open" onClick={() => guide.openGuide(at)} /> : null;
+  return <>
+    {!guide.open && <button type="button" data-testid="open" onClick={() => guide.openGuide(at)} />}
+    <button type="button" data-testid="select-other-ask" onClick={() => guide.setGuideSession('other-ask')} />
+    <button type="button" data-testid="select-original-ask" onClick={() => guide.setGuideSession('s-ask')} />
+  </>;
 }
 
 function ColumnHostSlot() {
@@ -698,6 +702,51 @@ describe('the shared SessionComposer (guide-in-ask §4.8, board 07 part 5)', () 
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, value);
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
+
+  it('keeps a new question and its removed context chip through host changes, while new conversations start blank', async () => {
+    await mount('/settings/machines');
+    const original = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => typeText(original, 'Draft for this question'));
+    await click(button('Remove Settings → Machines')!);
+    expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
+
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Draft for this question');
+    expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
+    await act(async () => setColumnHost(false));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Draft for this question');
+    expect(pane().querySelector('[data-help-ask-chip]')).toBeNull();
+
+    await click(button('New conversation')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    expect(pane().querySelector('[data-help-ask-chip]')).not.toBeNull();
+  });
+
+  it('keeps an unsent follow-up with its conversation through host changes and does not show it in another conversation', async () => {
+    ask([said('user', 'Why is build-box offline?'), said('assistant', 'Wake build-box.')], 'answered');
+    await mount('/sessions/s-1', { askSession: 's-ask' });
+    await act(async () => typeText(pane().querySelector<HTMLTextAreaElement>('textarea')!, 'Follow-up draft'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Follow-up draft');
+
+    await click(container.querySelector<HTMLElement>('[data-testid="select-other-ask"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('');
+    await click(container.querySelector<HTMLElement>('[data-testid="select-original-ask"]')!);
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Follow-up draft');
+  });
+
+  it('keeps a handed-over question through a host move without restoring it over later edits', async () => {
+    await mount('/settings/machines', { query: 'Handed over question' });
+    const textarea = pane().querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(textarea.value).toBe('Handed over question');
+    await act(async () => typeText(textarea, 'Person edited this'));
+    await act(async () => setColumnHost(true));
+    await settle();
+    expect(pane().querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('Person edited this');
+  });
 
   it('reuses SessionComposer from WorkspaceView across the side panel, Getting started and help pages, with AskComposer gone', async () => {
     const helpAskTsx = readWebFile('src/components/help/HelpAsk.tsx');

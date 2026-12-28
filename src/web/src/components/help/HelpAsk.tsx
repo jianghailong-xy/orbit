@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
@@ -65,6 +65,10 @@ export function NewAsk({
   article,
   setupQuestions,
   pageChip = true,
+  draftText,
+  onDraftTextChange,
+  chipRemoved,
+  onChipRemovedChange,
   onAutoFocus,
   onAsked,
 }: {
@@ -74,6 +78,11 @@ export function NewAsk({
   /** The composer's removable page tag; the first-run page's composer goes without it (board
    *  guide-in-ask/05), while the page still rides with the question. */
   pageChip?: boolean;
+  /** Optional owner for drafts that must outlive this component's portal mount. */
+  draftText?: string;
+  onDraftTextChange?: (text: string) => void;
+  chipRemoved?: boolean;
+  onChipRemovedChange?: (removed: boolean) => void;
   /** Side-panel focus coordinator: focuses once per user opening rather than per portal mount. */
   onAutoFocus?: ComposerAutoFocus;
   onAsked: (askId: string) => void;
@@ -88,7 +97,13 @@ export function NewAsk({
   const runners = useQuery(runnersQuery());
   const articles = index.data?.articles ?? [];
   const handed = article ? articles.find((a) => a.slug === article) : undefined;
-  const [chipOff, setChipOff] = useState(false);
+  const [localChipOff, setLocalChipOff] = useState(false);
+  const chipOff = chipRemoved ?? localChipOff;
+  const setChipOff: Dispatch<SetStateAction<boolean>> = (next) => {
+    const removed = typeof next === 'function' ? next(chipOff) : next;
+    if (onChipRemovedChange) onChipRemovedChange(removed);
+    else setLocalChipOff(removed);
+  };
   const page: HelpAskPage | null = chipOff
     ? null
     : handed
@@ -96,10 +111,18 @@ export function NewAsk({
       : askPage(pathname, routeLabel(pathname), errors);
   const qc = useQueryClient();
   const toast = useToast();
-  const [text, setText] = useState(() => (query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
+  const [localText, setLocalText] = useState(() => (query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
+  const text = draftText ?? localText;
+  const setText: Dispatch<SetStateAction<string>> = (next) => {
+    const value = typeof next === 'function' ? next(text) : next;
+    if (onDraftTextChange) onDraftTextChange(value);
+    else setLocalText(value);
+  };
   const [sending, setSending] = useState(false);
   const composer = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => setText((query ?? '').slice(0, HELP_ASK_QUESTION_CHARS)), [query]);
+  useEffect(() => {
+    if (draftText === undefined) setLocalText((query ?? '').slice(0, HELP_ASK_QUESTION_CHARS));
+  }, [draftText, query]);
   useEffect(() => {
     onAutoFocus?.(composer.current, { disabled: false });
   }, [onAutoFocus, query]);
@@ -205,11 +228,16 @@ function assistantChip(
  */
 export function AskConversation({
   askId,
+  draftText,
+  onDraftTextChange,
   onAutoFocus,
   onDetach,
   onOpenArticle,
 }: {
   askId: string;
+  /** Optional owner for drafts that must outlive this component's portal mount. */
+  draftText?: string;
+  onDraftTextChange?: (text: string) => void;
   onAutoFocus?: ComposerAutoFocus;
   onDetach?: () => void;
   onOpenArticle: (slug: string, path: string) => void;
@@ -221,7 +249,13 @@ export function AskConversation({
   const exchanges = useMemo(() => askExchanges(data?.messages ?? []), [data?.messages]);
   const checks = data?.checks ?? [];
   const toast = useToast();
-  const [text, setText] = useState('');
+  const [localText, setLocalText] = useState('');
+  const text = draftText ?? localText;
+  const setText: Dispatch<SetStateAction<string>> = (next) => {
+    const value = typeof next === 'function' ? next(text) : next;
+    if (onDraftTextChange) onDraftTextChange(value);
+    else setLocalText(value);
+  };
   const [sending, setSending] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
