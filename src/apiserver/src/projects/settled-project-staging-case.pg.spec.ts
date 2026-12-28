@@ -8,6 +8,7 @@
  * Uses only doors that existed before the fix, so it runs, and fails, on the code before it.
  */
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 import {
@@ -15,6 +16,7 @@ import {
   stagedTask, stageJobs, stagingWorld, syncItems,
 } from '../test-support/settled-staging-world';
 import { storeDerivedProjectStatus } from './project-done-derived';
+import { readProjectListBindings } from './project-integration-line';
 import { readTaskIntegrationViews } from './project-task-integration';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -26,6 +28,13 @@ test('a project becomes DONE while a staging job waits on its line-sync item: bo
     try {
       const w = await stagingWorld(stack, 'settled-case');
       const x = await stagedTask(stack, w, 'Sync the ledger');
+      // As recorded, the task was filed to fix the item of a landing candidate that failed, and that item is OPEN.
+      const fixed = await stack.db.projectOpenItem.create({ data: {
+        projectId: w.projectId, ownerId: w.ownerId, kind: 'INTEGRATION_CONFLICT', assignee: 'COORDINATOR',
+        assigneeReason: 'DEFAULT', dedupeKey: `IE:candidate:${randomUUID()}:CONFLICT`, title: 'A candidate conflicted',
+        payload: { candidateId: randomUUID() }, waitingSince: new Date(), assignedAt: new Date(),
+      } });
+      await stack.db.task.update({ where: { id: x.taskId }, data: { fixesOpenItemId: fixed.id } });
       const [first] = await claimJobs(stack, w);
       assert.ok(first);
       await reportJob(stack, w, first, MAIN_SYNC_CONFLICT);
@@ -50,6 +59,11 @@ test('a project becomes DONE while a staging job waits on its line-sync item: bo
       assert.notEqual(ended!.state, 'OPEN', 'the item only that job waited for ended too');
       assert.equal(ended!.resolvedBy, 'PLATFORM');
       assert.match(ended!.resolutionNote ?? '', /project is done/i);
+
+      assert.equal((await readProjectListBindings(stack.prisma, [w.projectId])).get(w.projectId)?.integration?.activeJobCount, 0,
+        'the session list draws no landing');
+      assert.deepEqual(await stack.db.projectOpenItem.findUniqueOrThrow({ where: { id: fixed.id } }), fixed,
+        'the item the task was filed to fix is left as it is');
 
       // Before the fix, closing the item released the job into the same conflict.
       await stack.openItems.resolveOpenItem(w.ownerId, w.projectId, item!.id, { note: 'close it' },
