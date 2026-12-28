@@ -1133,12 +1133,17 @@ Run after enabling previews and after any change to `orbit-preview-edge`, `orbit
 ### Updating to server-started preview apps (`preview-app-v1`)
 
 An `expose` call may optionally carry `command` (and `cwd`, `/work` by default). The apiserver stores `start_command`,
-`start_cwd`, and `start_failure` on `managed_sandbox_route` (migration `2474_preview_start_command`), starts and supervises
-the command via `ctl configure-service` over `pods/exec` stdin (never in argv or server logs), and restarts it on each wake
-or seed completion through the same `SandboxPreviews.open` path. One supervised command runs per sandbox: re-exposing the
-same port with a new `command` replaces and restarts it; re-exposing the same port without `command` keeps the saved command;
-exposing a second port with `command` while another unrevoked route already has one is refused `409 PREVIEW_COMMAND_CONFLICT`
-until the first port is unexposed. A command that exits or fails to bind its port within the startup budget returns
+`start_cwd`, `start_failure`, `start_claim_id`, and `start_claim_until` on `managed_sandbox_route` (migration
+`2474_preview_start_command`), starts and supervises the command via `ctl configure-service` over `pods/exec` stdin (never in
+argv or server logs), and restarts it on each wake or seed completion through the same `SandboxPreviews.open` path. Only one
+start attempt may run per sandbox run across apiserver processes (`start_claim_id` / `start_claim_until`, also passed as
+`configure-service` `release`), and only the caller holding that claim may mark the route `FAILED` or run `ctl unexpose`;
+`SandboxSweep` claims unstarted routes synchronously and polls readiness in the background so a slow preview start never
+holds up sweeping other sandboxes. One supervised command runs per sandbox: re-exposing the same port with a new `command`
+replaces and restarts it; re-exposing the same port without `command` keeps the saved command; exposing a second port with
+`command` while another unrevoked route already has one is refused `409 PREVIEW_COMMAND_CONFLICT` until the first port is
+unexposed. A command that exits or fails to bind its port within the `45 s` startup budget (`DEFAULT_START_TIMEOUT_MS`, paired
+with a `90 s` runner `sandboxExposeTimeout` so the runner never times out ahead of the server) returns
 `409 PREVIEW_START_FAILED`, leaves the route in `state: FAILED` with `failure` populated, and writes no `expose-<id>`
 NetworkPolicy. An `expose` with no `command` continues to use `ctl expose` unchanged, including from older runners.
 
@@ -1178,6 +1183,21 @@ NetworkPolicy. An `expose` with no `command` continues to use `ctl expose` uncha
   - Zero log lines contained the preview command, `sandbox-egress` `.spec` SHA-256 stayed
     `860a321ee6982de3d8154fd80a056fe0672bf39615272453594c2913fba36e59`, and `scripts/managed-runner/lab/stop.sh` shut the
     lab VM down cleanly at `16:52:55Z`.
+- **Node 24 + React 19 + Vite 8 startup timings under gVisor (`orbit-vite-bench` `sha256:1cb536ba77a0836a9007e3147554242ebd75f5cfb646c3bebca04ba77289120e`, guest OS page cache dropped before every first start and wake):**
+  - `0.5` CPU, `vite preview` (pre-built `dist/`): first start `1.08 s` `expose` wall (`1.00 s` supervisor spawn-to-healthy,
+    `0.30 s` first HTTP `/` through `orbit-preview-edge`); after wake `1.01 s` supervisor spawn-to-healthy (`21.52 s` total
+    wake including RBD PVC attach and gVisor Pod boot, `0.43 s` HTTP `/`).
+  - `0.5` CPU, `npx vite` dev (cold `.vite` dependency pre-bundle on first start, cached on PVC after wake): first start
+    `7.29 s` `expose` wall (`7.00 s` supervisor spawn-to-healthy, `0.57 s` HTTP `/`, `0.17 s` `/src/main.jsx`); after wake
+    `3.01 s` supervisor spawn-to-healthy (`16.92 s` total wake, `0.46 s` HTTP `/`, `0.17 s` `/src/main.jsx`).
+  - `1.0` CPU, `vite preview`: first start `5.49 s` `expose` wall (`5.01 s` supervisor spawn-to-healthy, `1.28 s` HTTP `/`);
+    after wake `2.01 s` supervisor spawn-to-healthy (`23.02 s` total wake, `1.90 s` HTTP `/`).
+  - `1.0` CPU, `npx vite` dev: first start `4.15 s` `expose` wall (`4.01 s` supervisor spawn-to-healthy, `0.43 s` HTTP `/`,
+    `0.17 s` `/src/main.jsx`); after wake `4.01 s` supervisor spawn-to-healthy (`24.82 s` total wake, `0.68 s` HTTP `/`,
+    `0.21 s` `/src/main.jsx`).
+  - `DEFAULT_START_TIMEOUT_MS = 45_000` (`45 s`) gives more than `6x` headroom over cold `npx vite` dev under `0.5` CPU
+    gVisor + Ceph RBD XFS, and `sandboxExposeTimeout = 90 s` on the runner gives headroom above `45 s` + `15 s` `ctl`
+    overhead while staying below the `120 s` link-gateway `proxy_read_timeout`.
 
 ## Hosted services
 
