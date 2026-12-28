@@ -228,7 +228,7 @@ else {
     });
 
     let id = '';
-    const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: PARTS.has('components') ? 'shop' : 'drill', deletedAt: null } });
+    const existing = await db.managedService.findFirst({ where: { accountId: owner.id, name: { in: ['shop', 'drill'] }, deletedAt: null } });
     if (existing) id = existing.id;
 
     if (PARTS.has('deploy')) {
