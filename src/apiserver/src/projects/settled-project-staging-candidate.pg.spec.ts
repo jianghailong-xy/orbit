@@ -12,7 +12,7 @@ import { after, test } from 'node:test';
 import { ProjectStatus } from '@prisma/client';
 
 import {
-  claimJobs, conflictedCandidate, connectStaging, endingOf, finishFix, heldSlots, MAIN_SYNC_CONFLICT, projectStatus,
+  claimJobs, conflictedCandidate, connectStaging, endingOf, finishFix, heldSlots, MAIN_SYNC_CONFLICT, nextSha, projectStatus,
   receiptOnMain, reportJob, STAGED, stagedTask, stageJobs, stagingWorld, syncItems,
   type StagedTask, type StagingStack, type StagingWorld,
 } from '../test-support/settled-staging-world';
@@ -117,10 +117,12 @@ test('a fix whose work is on main ends with the project, queued or refused, and 
   const stack = await stackOf();
   for (const when of ['queued', 'refused'] as const) {
     const { w, task, itemId } = await failedCandidate(stack, `fix-on-main-${when}`);
-    if (when === 'queued') await finishFix(stack, w, task);
-    await receiptOnMain(stack, w, task.sessionId);
+    // Merged by hand once it is delivered, or by its author, who names it, before that.
+    const fixSha = nextSha();
+    if (when === 'queued') await finishFix(stack, w, task, fixSha);
+    await receiptOnMain(stack, w, task.sessionId, when === 'refused' ? fixSha : undefined);
     await makeDone(stack, w);
-    if (when === 'refused') await finishFix(stack, w, task);
+    if (when === 'refused') await finishFix(stack, w, task, fixSha);
     const last = (await stageJobs(stack, task.taskId)).at(-1)!;
     assert.equal(last.state, 'CANCELLED', when);
     assert.match((await endingOf(stack, last.id))?.reason ?? '', /This task's work is on main\.$/, when);

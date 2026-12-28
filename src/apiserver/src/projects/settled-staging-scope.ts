@@ -33,28 +33,44 @@ function openCandidateItemSql(alias: string): Prisma.Sql {
 }
 
 /**
- * Whether the work this task delivers NOW is known to be on main, over a task alias: what staging it could no longer
- * add to. `taskLandingSql` alone also answers for work that landed, was sent back and was done again, by the first
- * landing's receipt. So one of its receipts on main has to be about this delivery: it names the delivered commit, or it
- * was recorded since the task was last reopened (0271's epoch, none for a task never reopened), as a merge by hand is.
- * One recorded since that names the commit a job from before the reopen staged or landed is about the earlier delivery:
- * a candidate made of it then, which reached main only now.
+ * Whether the commit this task delivers NOW is known to be on main, over a task alias: what staging it could no longer
+ * add to. `taskLandingSql` alone also answers for a commit the task delivered before, which a reopened task's next DONE
+ * or a failed landing's fix has replaced since. So one of its receipts on main has to be about this delivery:
+ *
+ *  - it names the delivered commit, or the one staging that commit made;
+ *  - or the task never delivered another: it was never reopened, and every job of it names that commit;
+ *  - or it was recorded by hand after this delivery, and names no other commit a job of the task staged or landed, nor
+ *    one a job of the project had before it. A receipt recorded before the delivery may be about what it replaced, and
+ *    one that a landing of Orbit's own wrote names what it carried, so it would name this commit.
+ *
+ * Anything else is not known to be on main. That costs at most a staging too many after a reopen; the other mistake
+ * hides work nobody has landed.
  */
 export function onMainSql(alias: string): Prisma.Sql {
   const task = Prisma.raw(alias);
   return Prisma.sql`((${Prisma.raw(taskLandingSql(alias))}) = 'ON_UPSTREAM' AND EXISTS (
     SELECT 1 FROM "session_merge_receipt" on_main
       JOIN "project_codebase" main_line ON main_line."project_id" = ${task}."project_id" AND main_line."slot" = 'primary'
-      LEFT JOIN "task_progress" epoch ON epoch."task_id" = ${task}."id"
      WHERE on_main."task_id" = ${task}."id" AND on_main."result" IN (${Prisma.join([...LANDED_RESULTS])})
        AND on_main."target_branch" = ${Prisma.raw(branchNameSql('main_line."upstream_ref"'))}
        AND (on_main."source_sha" = ${task}."delivered_sha"
-         OR epoch."epoch_started_at" IS NULL
-         OR (on_main."created_at" AT TIME ZONE 'UTC' >= epoch."epoch_started_at"
+         OR EXISTS (
+           SELECT 1 FROM "project_integration_job" staged
+            WHERE staged."task_id" = ${task}."id" AND staged."source_sha" = ${task}."delivered_sha"
+              AND staged."landed_sha" = on_main."source_sha")
+         OR (NOT EXISTS (
+             SELECT 1 FROM "task_progress" epoch
+              WHERE epoch."task_id" = ${task}."id" AND epoch."epoch_started_at" IS NOT NULL)
            AND NOT EXISTS (
-             SELECT 1 FROM "project_integration_job" before
-              WHERE before."task_id" = ${task}."id" AND before."created_at" < epoch."epoch_started_at"
-                AND on_main."source_sha" IN (before."source_sha", before."landed_sha"))))))`;
+             SELECT 1 FROM "project_integration_job" other
+              WHERE other."task_id" = ${task}."id" AND other."source_sha" IS DISTINCT FROM ${task}."delivered_sha"))
+         OR (on_main."created_at" AT TIME ZONE 'UTC' >= ${task}."delivered_at"
+           AND on_main."detail"->>'integrationJobId' IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM "project_integration_job" other
+              WHERE on_main."source_sha" IN (other."source_sha", other."landed_sha")
+                AND (other."task_id" = ${task}."id"
+                  OR (other."project_id" = ${task}."project_id" AND other."finished_at" < ${task}."delivered_at")))))))`;
 }
 
 function taskOnMainSql(taskId: Prisma.Sql): Prisma.Sql {
