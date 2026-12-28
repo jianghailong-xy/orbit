@@ -84,7 +84,7 @@ flowchart LR
   - All other requests run an internal `auth_request` to `apiserver` `GET /api/preview/authorize`. On `200`, `apiserver` returns a short-lived HMAC-signed `X-Orbit-Preview-Target` naming `{ namespace, podIP, port, peerPubKey, routeId, exp }` and a sanitized `Cookie` header (with Orbit's `__Host-orbit_preview` cookie removed).
   - Streaming config matches the `/api/sandboxes/*/exec` location in [gateway/nginx.conf](../gateway/nginx.conf): `proxy_http_version 1.1`, WebSocket `Upgrade`/`Connection` map, `proxy_buffering off`, `proxy_request_buffering off`, `proxy_cache off`, `gzip off` (no SSE buffering or BREACH oracle), `proxy_read_timeout 3600s`, `proxy_send_timeout 3600s`.
   - Redacts `code=` on `/.orbit/auth` in `$logged_request` access logs.
-  - Adds `X-Robots-Tag: noindex, nofollow, noarchive` and strips/rewrites any `Domain=<PREVIEW_DOMAIN>` / `Domain=.<PREVIEW_DOMAIN>` attribute on upstream `Set-Cookie` headers so sibling subdomains cannot toss app cookies onto each other.
+  - Adds `X-Robots-Tag: noindex, nofollow, noarchive` (except for an App that is public until turned off, §9.11) and strips/rewrites any `Domain=<PREVIEW_DOMAIN>` / `Domain=.<PREVIEW_DOMAIN>` attribute on upstream `Set-Cookie` headers so sibling subdomains cannot toss app cookies onto each other.
   - Cloudflare operational notes: Cloudflare drops idle connections and caps request body size by plan; `orbit-preview-edge` sends periodic WebSocket control pings (30 s) toward the edge, and SSE apps should emit keepalive comments. No gRPC in Phase 1.
 - **Edge proxy (`orbit-preview-edge`):**
   - Small stateless Go binary in `orbit-cloud-ingress`, running non-root (`uid 10001`), `readOnlyRootFilesystem: true`, `capabilities.drop: ["ALL"]`, `automountServiceAccountToken: false` (zero Kubernetes credentials).
@@ -119,7 +119,7 @@ No ambient Orbit credential crosses from `orbitd.io` to `*.PREVIEW_DOMAIN`:
 ### 3.2 Opt-in public access and abuse controls
 
 - **Server-enforced owner approval card (all permission modes):** Runner routes (`/runner/*`) treat an omitted `X-Orbit-Session-Id` as the owner's terminal ([sandbox-design.md](sandbox-design.md) §1), so runner endpoints **never** write `visibility: 'PUBLIC'` directly. Requesting `visibility: "public"` files a server-backed owner confirmation card (`owner-requests`) answerable only with an owner `LOGIN` JWT — even in `Auto` or `Bypass` mode (refused outright in `Plan` and `Don't Ask`).
-- **Time-boxed in Phase 1:** Public preview links expire by default after **24 h** (max **7 days**).
+- **Time-boxed in Phase 1:** Public preview links expire by default after **24 h** (max **7 days**). An App can be public until its owner turns it off (§9.11).
 - **Admin switch:** Deployment-level switch (`Public previews: off / everyone`) beside `Admin → Sandboxes`, off by default until enabled by the administrator.
 - **Phishing & abuse mitigations:**
   - Separate registrable domain isolates `orbitd.io`'s reputation; applying to the Public Suffix List (PSL) is recommended after launch.
@@ -381,7 +381,7 @@ All 13 production `sandboxProbeTargets` (`192.168.1.11:6443`, `:10250`, `:3300`,
 
 ## 9. Phase 3 proposal: permanent apps made of several components
 
-**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), step 2, safe deploys (§9.7), the files part of step 3, off-cluster backups (§9.8), and step 4, components with the Postgres preset (§9.9). No App is offered as permanent, and no real data invited, before the database's backups and a restore drill of them. The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
+**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), step 2, safe deploys (§9.7), the files part of step 3, off-cluster backups (§9.8), step 4, components with the Postgres preset (§9.9), and permanent public access (§9.11). No App is offered as permanent, and no real data invited, before the database's backups and a restore drill of them. The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
 
 ### 9.1 Design
 
@@ -692,3 +692,39 @@ A moment after the last change that was saved brings back everything that was sa
 Not measured: production's cluster, a database larger than 1.5 GB, a real week of log, and the cache of a physical disk that loses power. An App that fills its disk within the half minute between two visits is not told of in time.
 
 **Not built:** choosing the minute in the clients. The owner's API has it.
+
+### 9.11 Public until turned off, and a revoke that holds, as built (step 5 of the order in §9.5)
+
+| Subject | What Orbit does |
+| --- | --- |
+| The flag | `public_until_turned_off` on the App's route (migration 2473). A null `public_until` without it is not public anywhere: not to a visitor, in the admin list or in Shared links. A sandbox preview cannot have it |
+| Who sets it | The owner, signed in and with no acting session, in Settings → Apps after a confirmation: `POST /api/services/:id/visibility` with `untilTurnedOff: true`. An agent cannot ask for it; its card still gives at most 7 days |
+| Backups | Refused (`SERVICE_BACKUPS_OFF`) on a server that makes no backups, so it cannot be offered in production before §9.8 is turned on there |
+| Turning it off | The next request is refused. A response or WebSocket already open goes on until it ends |
+| The administrators' switch | "Public previews: off" closes these Apps too, while it is off |
+| Admin revoke | Sets `public_blocked_at`. No write makes the route public while it is set: not the owner's, not an old card's. The owner still opens the App, is told by a push, and reads it in Settings. **Allow again** in Admin → Apps gives the choice back and publishes nothing |
+| Search engines | The apiserver marks the answers of these Apps with `X-Orbit-Preview-Indexable: 1`, and the gateway then sends the App's own `X-Robots-Tag` or none. Everything else keeps `noindex`: previews, Apps with an end, Orbit's own pages, and every host behind an apiserver without the header. **The gateway's `preview.conf` must be rendered again for this** |
+| Abuse | A visitor reports at `/.orbit/report`, linked from the warning page. Admin → Apps lists every public App and every revoked one, with the number of reports and the five newest |
+
+The revoke is of one App. Its owner can make another App, at another address, and publish that; an owner who does is stopped by disabling the account.
+
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md): the gateway's nginx with this checkout's files, the real preview controller, `orbit-preview-edge` and an App in gVisor. The 8 days are the apiserver's clock moved on. Repeat it with `scripts/managed-runner/lab/services.sh edge`, then `services.sh drill public,delete`.
+
+| Request without an Orbit sign-in | Answer |
+| --- | --- |
+| Private App | 401 |
+| Public for 7 days; the same 8 days later | 200 with `noindex`; 401 |
+| Public until turned off; the same 8 days later | 200 without `noindex`, both times |
+| A browser's first visit; after Continue | The warning, with `noindex`; the App, without |
+| After a revoke, after the owner tried to publish again, and after Allow again | 401 each time |
+| After the owner turned it off | 401, 4 ms later. A 20-second response already open went on to its end, 19 s more |
+| 160 requests in 12 s | 119 answered, and 429 from the 120th on |
+
+**Recommendations, for the owner to decide.** None of these is built.
+
+1. **Raise the limits of Apps that are public until turned off, before one is announced.** The tightest limit today is the apiserver's 120 requests a minute for a whole App, all its visitors together. A page with 30 files is then four page views a minute, and anyone can use that up and close the site to others. I recommend 3,000 a minute for each such App and 600 for each visitor. Previews keep 120 and 240.
+2. **Count visitors, not Cloudflare, at the gateway.** `limit_req` counts the address that connects, which behind Cloudflare is Cloudflare's, so visitors through one of its servers share 20 requests a second. Set `real_ip_header` with Cloudflare's published ranges, then allow such an App 50 a second with a burst of 200. The apiserver needs `TRUSTED_PROXIES` for the same reason.
+3. **Keep the 64 open streams of one App** at the edge. It protects the one node that all Apps share.
+4. **Keep the warning page on the shared domain.** Every App there shares one reputation: one phishing page can put the whole domain on a block list. Its price is that search engines, which ask for HTML and keep no cookie, get the warning and its `noindex`. **So the pages of an App on the shared domain are not listed yet, although their own header allows it**; files and other answers that are not asked for as HTML can be.
+5. **Leave the warning out on an owner's own domain** (step 6). The site then answers for its own reputation, and its pages can be listed.
+6. **Remember Continue for 30 days instead of 24 hours** for these Apps, so that a returning visitor is not warned every day.
