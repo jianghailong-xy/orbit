@@ -495,6 +495,48 @@ class ComposerDeviceTest {
         SystemClock.sleep(1500)
         shot("sent")
     }
+    /** From Drive: files picked in a folder and by going back up to another join the draft as their mount paths, and Send uploads nothing. */
+    @Test fun fromDriveAddsPickedPathsAndSendsThem() = journey("from-drive") {
+        login()
+        compose.runOnIdle { model.edit("Compare these:", 14, 14) }
+        compose.onNodeWithTag("composer-plus").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithTag("composer-from-drive").fetchSemanticsNodes().isNotEmpty() }
+        capture("from-drive-menu")
+        compose.onNodeWithTag("composer-from-drive").performClick()
+        fun awaitTag(tag: String) = compose.waitUntil(15000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        awaitTag("drive-picker-folder:Scans")
+        compose.onNodeWithTag("drive-picker-add").assertIsNotEnabled()
+        capture("from-drive-root")
+        compose.onNodeWithTag("drive-picker-folder:Scans").performClick()
+        awaitTag("drive-picker-file:lease-2026.pdf")
+        compose.onNodeWithTag("drive-picker-file:lease-2026.pdf").performClick()
+        // A second tap takes a file back out.
+        compose.onNodeWithTag("drive-picker-file:scan 12.pdf").performClick()
+        compose.onNodeWithTag("drive-picker-file:scan 12.pdf").performClick()
+        compose.onNode(hasText("Drive") and hasClickAction() and hasAnyAncestor(hasTestTag("drive-picker"))).performClick()
+        awaitTag("drive-picker-folder:Receipts 2026")
+        compose.onNodeWithTag("drive-picker-folder:Receipts 2026").performClick()
+        awaitTag("drive-picker-file:2026 totals.xlsx")
+        compose.onNodeWithTag("drive-picker-file:2026 totals.xlsx").performClick()
+        capture("from-drive-picked")
+        compose.onNodeWithTag("drive-picker-add").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("drive-picker").fetchSemanticsNodes().isEmpty() }
+        val paths = listOf("/home/orbit/Drive/Scans/lease-2026.pdf", "/home/orbit/Drive/Receipts 2026/2026 totals.xlsx")
+        val draft = model.state.value.draft
+        assertTrue(draft.text, draft.text.startsWith("Compare these: /") && draft.text.endsWith(" "))
+        paths.forEach { assertTrue("$it in ${draft.text}", it in draft.text) }
+        assertFalse(draft.text, "scan 12.pdf" in draft.text)
+        assertTrue(draft.attachments.isEmpty())
+        capture("from-drive-draft")
+        ready()
+        clickSendWhenEnabled()
+        compose.waitUntil(10000) { stats()["uniqueTurns"]!!.jsonPrimitive.int == 1 }
+        val sent = stats()["turns"]!!.jsonObject.values.single().jsonObject["request"]!!.jsonObject["content"]!!.jsonPrimitive.content
+        paths.forEach { assertTrue("$it in $sent", it in sent) }
+        assertTrue(stats()["attachments"]!!.jsonObject.isEmpty())
+        SystemClock.sleep(1500)
+        capture("from-drive-sent")
+    }
     /**
      * Files → Storage with a full Drive (docs/mocks/drive-account-quota/02-storage): 52.1 GiB of a 50 GiB Drive quota, 8.3 GiB of
      * everything else. The attachments read still carries the 50 GiB attachment quota production had before the Drive quota, so
