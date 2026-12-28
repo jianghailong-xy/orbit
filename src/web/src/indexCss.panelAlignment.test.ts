@@ -198,7 +198,7 @@ export function assertPanelAlignmentCss(indexSource: string, helpAskSource: stri
 }
 
 describe('Assistant and Help panel alignment CSS rules (§4.8, board 07 part 5)', () => {
-  it('does not add a top offset when any page-specific top bar is hidden', () => {
+  it('keeps the session-list panels flush when its top bar is hidden', () => {
     const rules = parseRules(helpDrawerCss);
     const offset = rules.find((rule) => rule.media === '@media (min-width: 768px) and (max-width: 960px)'
       && rule.selectors.includes('.app-shell:not(:has(.workspace-split.show-conversation, .session-project-page, .session-phone-bar)) > :is(.help-drawer, .guide-panel)'));
