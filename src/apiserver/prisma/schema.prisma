@@ -1746,6 +1746,7 @@ model Workspace {
   feishuChatRoutes FeishuChatRoute[]
   /// The DingTalk app whose direct-message sessions open here, when its owner chose this one (migration 2440).
   dingtalkAppDefaults DingTalkApp[]
+  dingtalkChatRoutes  DingTalkChatRoute[]
   /// Compute machines attached to this workspace, ordered by `position` (migration 2276,
   /// docs/workspace-machines-design.md §3.1).
   machines WorkspaceMachine[]
@@ -2622,7 +2623,7 @@ model Session {
   // The platform wrote this session's opening prompt (0493): a coordinator's, a judgment's, a dispatch
   // console's or an @-mention reply's. Its `initial-<id>` turn is then Orbit's on the row and the queue.
   promptByOrbit         Boolean  @default(false) @map("prompt_by_orbit")
-  // Who sent lastUserText, when somebody outside Orbit did: 'FEISHU' and the sender's name, as the turn's
+  // Who sent lastUserText, when somebody outside Orbit did: 'FEISHU' or 'DINGTALK' and the sender's name, as the turn's
   // externalSender* columns record them (docs/feishu-bot-design.md §8.2). Both null for anybody else.
   // Written and cleared in the same statements as lastUserText (0502).
   lastUserFromExternalSource String? @map("last_user_from_external_source")
@@ -3531,8 +3532,9 @@ model ConversationTurn {
   senderSessionId String?   @map("sender_session_id") @db.Uuid
   /// Who outside Orbit sent this turn (docs/feishu-bot-design.md §8.2, migration 0502): 'FEISHU', the sender's
   /// open_id and the name Feishu gave when the turn was written (null when it would not say). Null for every
-  /// other turn — the owner (also the bot owner's own words in a group), a session, the platform. Written only
-  /// by the Feishu group door, never from a request body.
+  /// other turn — the owner (also the bot owner's own words in a group), a session, the platform. 'DINGTALK' and
+  /// the senderStaffId for a DingTalk group's member (migration 2454). Written only by the group doors, never from
+  /// a request body.
   externalSenderSource String? @map("external_sender_source")
   externalSenderId     String? @map("external_sender_id")
   externalSenderName   String? @map("external_sender_name")
@@ -11026,6 +11028,7 @@ model DingTalkApp {
   threads         DingTalkThread[]
   messages        DingTalkMessage[]
   outbox          DingTalkOutbox[]
+  chatRoutes      DingTalkChatRoute[]
 
   @@map("dingtalk_app")
 }
@@ -11042,8 +11045,45 @@ model DingTalkConnectCode {
   @@map("dingtalk_connect_code")
 }
 
-/// A session that belongs to a direct chat (docs/design/dingtalk-bot.md §5, migration 2440), written by
-/// dingtalk/dingtalk-direct.service.ts. The chat's current session is the one with the latest `lastSpokenAt`.
+/// A group its app's owner connected, or asked to (docs/design/dingtalk-bot.md §5, migration 2454), written by
+/// dingtalk/dingtalk-chat-route.service.ts, and switched off by dingtalk/dingtalk-outbox.ts when DingTalk says the bot or
+/// the group is gone. The CHECKs live only in the migration: a confirmed route has a workspace and a mode, and only a
+/// confirmed one is enabled.
+model DingTalkChatRoute {
+  id                    String      @id @default(uuid(7)) @db.Uuid
+  appId                 String      @map("app_id") @db.Uuid
+  app                   DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_chat_route_app_id_fkey")
+  /// The group, as its messages name it.
+  conversationId        String      @map("conversation_id")
+  /// As the message that asked to connect it named it, for display only.
+  chatName              String?     @map("chat_name")
+  /// Set once confirmed, with the PermissionMode every session of the group runs in.
+  workspaceId           String?     @map("workspace_id") @db.Uuid
+  workspace             Workspace?  @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "dingtalk_chat_route_workspace_id_fkey")
+  permissionMode        String?     @map("permission_mode")
+  /// `[{ staffId, name }]`: who may send work besides the owner; null is everyone in the group.
+  allowedSenders        Json?       @map("allowed_senders") @db.JsonB
+  maxConcurrentSessions Int         @default(2) @map("max_concurrent_sessions")
+  sessionsPerDay        Int         @default(20) @map("sessions_per_day")
+  enabled               Boolean     @default(false)
+  confirmedAt           DateTime?   @map("confirmed_at") @db.Timestamptz(3)
+  /// `BOT_REMOVED` | `OWNER`, while switched off after being confirmed.
+  disabledReason        String?     @map("disabled_reason")
+  /// The live one-time ticket: its SHA-256, the owner it was made for, and until when it works.
+  ticketHash            String?     @unique(map: "dingtalk_chat_route_ticket_hash_key") @map("ticket_hash")
+  ticketStaffId         String?     @map("ticket_staff_id")
+  ticketExpiresAt       DateTime?   @map("ticket_expires_at") @db.Timestamptz(3)
+  createdAt             DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([appId, conversationId], map: "dingtalk_chat_route_app_id_conversation_id_key")
+  @@index([workspaceId], map: "dingtalk_chat_route_workspace_id_idx")
+  @@map("dingtalk_chat_route")
+}
+
+/// A session that belongs to a chat (docs/design/dingtalk-bot.md §5, migration 2440), written by
+/// dingtalk/dingtalk-direct.service.ts, and for a group's by dingtalk/dingtalk-group.service.ts, where a row whose session is
+/// still to be made holds its slot. A direct chat's current session is the one with the latest `lastSpokenAt`.
 model DingTalkThread {
   appId          String      @map("app_id") @db.Uuid
   app            DingTalkApp @relation(fields: [appId], references: [id], onDelete: Cascade, map: "dingtalk_thread_app_id_fkey")
@@ -11051,8 +11091,10 @@ model DingTalkThread {
   conversationId String      @map("conversation_id")
   /// No foreign key, as FeishuThread.sessionId has none: every reader scopes it by the app's owner.
   sessionId      String      @map("session_id") @db.Uuid
-  /// The person in the chat (senderStaffId): where a reply is sent.
+  /// The person in the chat (senderStaffId): where a reply is sent. In a group, whoever spoke to the session last.
   staffId        String      @map("staff_id")
+  /// The chat is a group (migration 2454). Kept here so that it is known after the group's route is gone.
+  isGroup        Boolean     @default(false) @map("is_group")
   /// When the owner last spoke to the session here, by the message's createAt; null until its opening is applied.
   lastSpokenAt   DateTime?   @map("last_spoken_at") @db.Timestamptz(3)
   createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -11166,7 +11208,8 @@ model DingTalkInboundEvent {
   /// Why the last attempt failed.
   error       String?
   /// What the router decided (migration 2440), written before it is carried out, so a message routed again does the same:
-  /// `START` | `CURRENT` | `QUOTED` a session's turn, `ANSWER` a line in the chat, `NONE`. A CHECK holds the set.
+  /// `START` | `CURRENT` | `QUOTED` a session's turn, `CONNECT` a link to connect the group, `ANSWER` a line in the chat,
+  /// `NONE`. A CHECK holds the set.
   decision    String?
   /// The session START, CURRENT and QUOTED are about.
   sessionId   String?     @map("session_id") @db.Uuid
@@ -11174,6 +11217,9 @@ model DingTalkInboundEvent {
   answer      String?
   /// How far `answer` got: null not tried, `SENDING` the request may be out, `SENT`, `UNKNOWN` no answer came, `FAILED`.
   answerState String?     @map("answer_state")
+  /// The turn CURRENT and QUOTED wrote (migration 2454): its answer goes to this message's chat. Its partial index cannot be
+  /// spelled here.
+  turnId      String?     @map("turn_id") @db.Uuid
 
   @@unique([appId, msgId], map: "dingtalk_inbound_event_app_id_msg_id_key")
   @@map("dingtalk_inbound_event")

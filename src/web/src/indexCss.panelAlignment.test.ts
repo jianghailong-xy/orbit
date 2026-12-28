@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 const indexCss = readFileSync(new URL('./index.css', import.meta.url), 'utf8');
+const helpDrawerCss = readFileSync(new URL('./components/HelpDrawer.css', import.meta.url), 'utf8');
 const helpAskCss = readFileSync(new URL('./components/help/HelpAsk.css', import.meta.url), 'utf8');
 
 interface ParsedRule {
@@ -197,6 +198,14 @@ export function assertPanelAlignmentCss(indexSource: string, helpAskSource: stri
 }
 
 describe('Assistant and Help panel alignment CSS rules (§4.8, board 07 part 5)', () => {
+  it('keeps the session-list panels flush when its top bar is hidden', () => {
+    const rules = parseRules(helpDrawerCss);
+    const offset = rules.find((rule) => rule.media === '@media (min-width: 768px) and (max-width: 960px)'
+      && rule.selectors.includes('.app-shell:not(:has(.workspace-split.show-conversation, .session-project-page, .session-phone-bar)) > :is(.help-drawer, .guide-panel)'));
+    expect(offset?.declarations.get('margin-top')).toBe('48px');
+    expect(offset?.selectors[0]).toContain('.session-phone-bar');
+  });
+
   it('declares --panel-gap on .project-task-slot, zero padding and zero duplicate border on .is-task-host, and matching 16px inner edges', () => {
     assertPanelAlignmentCss(indexCss, helpAskCss);
   });

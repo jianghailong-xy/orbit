@@ -4186,6 +4186,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // approval cards (nullable columns, one CHECK, three indexes). The one UPDATE fills the new chat column of dingtalk_app.
       // No task, preserved relation, trigger, function or DONE fence is named: its approval_id is only a pointer.
       '2453_dingtalk_alerts',
+      // 2454 creates dingtalk_chat_route, keyed to dingtalk_app and workspace, adds a default-false flag to dingtalk_thread and a
+      // nullable column to dingtalk_inbound_event, and admits DINGTALK in the closed CHECKs of "conversation_turn"'s external
+      // sender and "session"'s copy of it; 2455 validates them. No row is written, and no task, preserved relation,
+      // trigger, function or DONE fence is named.
+      '2454_dingtalk_groups', '2455_dingtalk_external_sender_validate',
       // 2456 creates three enum types and three tables for the copies of a hosted service, and adds eleven columns to
       // `managed_service`. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
       '2456_service_backups',

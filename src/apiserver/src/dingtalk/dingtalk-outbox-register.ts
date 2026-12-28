@@ -2,11 +2,15 @@ import { randomUUID } from 'node:crypto';
 import type { Logger } from '@nestjs/common';
 import type { PrismaClient } from '@prisma/client';
 import { RunEventType } from '@orbit/shared';
+import { AUTO_RETRY_TURN_KEY_PREFIX } from '../sessions/watch-turn-key';
 
 /**
  * turn-complete's one DingTalk step (docs/design/dingtalk-bot.md §6), as registerFeishuReply is Feishu's: after the turn's
- * transaction has committed, one statement registers the turn's last assistant text for the direct chat the session
- * belongs to, and writes nothing when there is no such chat or no text. `turn_id` is unique, so a completion posted again
+ * transaction has committed, one statement registers the turn's last assistant text for the chat the session belongs to, and
+ * writes nothing when there is no such chat or no text. One session can be spoken to in a group and by its owner directly:
+ * the answer goes to the chat whose message the turn is, which for the opening is where the session was started, and else to
+ * the chat that spoke last. A message sent again after a failure is a new turn that names no chat: the owner's goes to their
+ * own chat when the session has one, and anyone else's to the group. `turn_id` is unique, so a completion posted again
  * writes nothing more.
  *
  * It never throws, and nothing here talks to DingTalk: DingTalkOutboxService (dingtalk-outbox.ts) does, on any replica.
@@ -24,7 +28,19 @@ export async function registerDingTalkReply(
         SELECT c."app_id", c."session_id", c."conversation_id", c."staff_id"
         FROM "dingtalk_thread" AS c JOIN "dingtalk_app" AS a ON a."id" = c."app_id"
         WHERE c."session_id" = ${turn.sessionId}::uuid AND a."owner_id" = ${turn.ownerId}::uuid
-        ORDER BY c."last_spoken_at" DESC NULLS LAST, c."conversation_id"
+        ORDER BY
+          EXISTS (
+            SELECT 1 FROM "dingtalk_inbound_event" AS i
+            WHERE i."turn_id" = ${turn.turnId}::uuid AND i."app_id" = c."app_id" AND i."payload"->>'conversationId' = c."conversation_id"
+          ) DESC,
+          CASE WHEN EXISTS (
+            SELECT 1 FROM "conversation_turn" AS o WHERE o."id" = ${turn.turnId}::uuid AND o."client_turn_id" = 'initial-' || c."session_id"::text
+          ) THEN c."created_at" END NULLS LAST,
+          (
+            SELECT c."is_group" = (o."external_sender_source" IS NOT NULL) FROM "conversation_turn" AS o
+            WHERE o."id" = ${turn.turnId}::uuid AND starts_with(o."client_turn_id", ${AUTO_RETRY_TURN_KEY_PREFIX})
+          ) DESC NULLS LAST,
+          c."last_spoken_at" DESC NULLS LAST, c."conversation_id"
         LIMIT 1
       ) AS t
       CROSS JOIN LATERAL (

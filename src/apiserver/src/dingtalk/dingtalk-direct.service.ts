@@ -6,26 +6,24 @@ import { isReleased } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { feishuDerivedUuid as derivedUuid } from '../feishu/feishu-derived-uuid';
 import { refusalWords } from '../feishu/feishu-direct.service';
+import { groupReason } from '../feishu/feishu-group.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ownerWordsForAgent } from '../sessions/reply-translation';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import { isSlashCommand, translationLanguages } from '../sessions/turn-translation';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { DingTalkClient, describeFailure, mayHaveArrived } from './dingtalk-client';
+import { DingTalkGroupService, NEW_SESSION } from './dingtalk-group.service';
 import { DINGTALK_OWNER_REPLIES, DingTalkOwnerService } from './dingtalk-owner.service';
 import type { InboundMessage } from './dingtalk-protocol';
 
 /** What the bot answers in the chat. English, as every word the bot sends (CLAUDE.md §5). */
 export const DINGTALK_DIRECT_REPLIES = {
-  groups: 'This bot only answers in direct messages for now.',
   unsupported: 'Orbit reads text messages only for now, so this one was not sent to any session.',
   newUsage: 'Write your message after /new, for example: /new Check why the build is slow.',
   /** Rule 2: the quote names nothing Orbit sent here with an id. */
   unknownQuote:
     "I can't tell which session the quoted message belongs to, so nothing was sent. Quote one of this bot's replies, not a message of your own, or use /new followed by your message to start a new session.",
-  /** Rule 6. */
-  whichSession:
-    "I can't tell which session this is for, so nothing was sent. Quote the bot's reply you're answering, not a message of your own, or use /new followed by your message to start a new session.",
   noWorkspace: 'You have no workspace in Orbit yet. Create one in Orbit, then send your message again.',
   chooseWorkspace:
     'Choose the default workspace for new sessions in Orbit (Settings → Integrations → DingTalk), then send your message again.',
@@ -36,9 +34,6 @@ export const DINGTALK_DIRECT_REPLIES = {
 /** A post this shortly before a message was sent may not have been seen by whoever was writing it (§5, rule 4). */
 const JUST_POSTED_MS = 5_000;
 
-/** `/new`, alone or with what to start the session with. */
-const NEW_SESSION = /^\/new(?:\s+([\s\S]+))?$/i;
-
 /** The app as a message is routed with. */
 export interface DingTalkDirectApp {
   /** The dingtalk_app row's id. */
@@ -46,6 +41,7 @@ export interface DingTalkDirectApp {
   ownerId: string;
   clientId: string;
   ownerStaffId: string | null;
+  ownerCorpId: string | null;
   ownerConversationId: string | null;
   defaultWorkspaceId: string | null;
 }
@@ -64,13 +60,17 @@ export interface DingTalkDirectMessage extends InboundMessage {
 }
 
 /** What a message comes to, as the inbox row keeps it (`decision`, `session_id`, `answer`; migration 2440). */
-interface Plan {
-  decision: 'START' | 'CURRENT' | 'QUOTED' | 'ANSWER' | 'NONE';
+export interface DingTalkPlan {
+  decision: 'START' | 'CURRENT' | 'QUOTED' | 'CONNECT' | 'ANSWER' | 'NONE';
   sessionId: string | null;
   answer: string | null;
 }
+type Plan = DingTalkPlan;
+type Chat = 'DIRECT' | 'GROUP';
 
 const answerWith = (answer: string): Plan => ({ decision: 'ANSWER', sessionId: null, answer });
+/** Why a message was refused, as its chat may read it: a group is told nothing of Orbit. */
+const whyNot = (error: HttpException, chat: Chat): string => (chat === 'GROUP' ? groupReason(refusalWords(error)) : refusalWords(error));
 
 /** An answer a ban on this server's address held back: all that is left of its message, and nothing can say it before `until`. */
 export class DingTalkAnswerHeldBack extends Error {
@@ -90,7 +90,7 @@ export function dingtalkTurnKey(appId: string, msgId: string): string {
 }
 
 /**
- * The owner's direct messages (docs/design/dingtalk-bot.md §4, §5).
+ * The owner's direct messages (docs/design/dingtalk-bot.md §4, §5), and a group's, whose decision is DingTalkGroupService's.
  *
  * A worker can die anywhere between claiming an inbox row and stamping it processed, and the row is then handled again,
  * so a message is handled in two steps:
@@ -114,37 +114,41 @@ export class DingTalkDirectService {
     private readonly owner: DingTalkOwnerService,
     private readonly sessions: SessionsService,
     private readonly client: DingTalkClient,
+    private readonly groups: DingTalkGroupService,
   ) {}
 
-  async handle(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: 'DIRECT' | 'GROUP'): Promise<void> {
+  async handle(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: Chat): Promise<void> {
     const plan = await this.decide(app, message, chat);
     if (!plan) return;
     // An answer beside a session is that session's refusal, already found out: only saying it is left.
-    const refused = plan.answer ?? (await this.carryOut(app, message, plan));
-    if (refused === null) return;
+    const words = plan.answer ?? (await this.carryOut(app, message, plan, chat));
+    if (words === null) return;
     if (plan.answer === null) {
-      await this.prisma.$executeRaw`UPDATE "dingtalk_inbound_event" SET "answer" = ${refused} WHERE "id" = ${message.id}::uuid AND "answer" IS NULL`;
+      await this.prisma.$executeRaw`UPDATE "dingtalk_inbound_event" SET "answer" = ${words} WHERE "id" = ${message.id}::uuid AND "answer" IS NULL`;
     }
-    await this.say(app, message, refused);
+    await this.say(app, message, words);
   }
 
   /** The decision on the message's row, made now if there is none; null when the row is gone. */
-  private async decide(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: 'DIRECT' | 'GROUP'): Promise<Plan | null> {
+  private async decide(app: DingTalkDirectApp, message: DingTalkDirectMessage, chat: Chat): Promise<Plan | null> {
     return withTransactionRetry(this.prisma, async (tx) => {
       const [row] = await tx.$queryRaw<Array<{ decision: Plan['decision'] | null; sessionId: string | null; answer: string | null }>>`
         SELECT "decision", "session_id" AS "sessionId", "answer" FROM "dingtalk_inbound_event"
         WHERE "id" = ${message.id}::uuid FOR UPDATE`;
       if (!row) return null;
       if (row.decision !== null) return { decision: row.decision, sessionId: row.sessionId, answer: row.answer };
-      const plan = chat === 'GROUP'
-        ? answerWith((await this.owner.handleGroup(tx, app, message)) ?? DINGTALK_DIRECT_REPLIES.groups)
-        : await this.planDirect(tx, app, message);
+      const plan = chat === 'GROUP' ? await this.planGroup(tx, app, message) : await this.planDirect(tx, app, message);
       await tx.$executeRaw`
         UPDATE "dingtalk_inbound_event"
         SET "decision" = ${plan.decision}, "session_id" = ${plan.sessionId}::uuid, "answer" = ${plan.answer}
         WHERE "id" = ${message.id}::uuid`;
       return plan;
     }, loggedRetry(this.logger, 'dingtalkDirect.decide'));
+  }
+
+  private async planGroup(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage): Promise<Plan> {
+    const aboutCode = await this.owner.handleGroup(tx, app, message);
+    return aboutCode === null ? this.groups.plan(tx, app, message, dingtalkSessionId(app.id, message.msgId)) : answerWith(aboutCode);
   }
 
   private async planDirect(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage): Promise<Plan> {
@@ -172,7 +176,7 @@ export class DingTalkDirectService {
         : answerWith(DINGTALK_DIRECT_REPLIES.unknownQuote);
     }
 
-    // Rules 4, 5 and 6: the chat's current session is the one the owner spoke to last.
+    // Rules 4 and 5: the chat's current session is the one the owner spoke to last.
     const current = await tx.dingTalkThread.findFirst({
       where: { appId: app.id, conversationId, lastSpokenAt: { not: null } },
       orderBy: [{ lastSpokenAt: 'desc' }, { createdAt: 'desc' }],
@@ -189,16 +193,10 @@ export class DingTalkDirectService {
       const others = await tx.dingTalkMessage.count({
         where: { appId: app.id, conversationId, sessionId: { not: current.sessionId }, OR: [{ postedAt: null }, { postedAt: { gt: since } }] },
       });
-      return others > 0 || sentAt < spokenAt
-        ? answerWith(DINGTALK_DIRECT_REPLIES.whichSession)
-        : { decision: 'CURRENT', sessionId: current.sessionId, answer: null };
+      if (others === 0 && sentAt >= spokenAt) return { decision: 'CURRENT', sessionId: current.sessionId, answer: null };
     }
-    const posts = await tx.dingTalkMessage.count({
-      where: { appId: app.id, conversationId, ...(spokenAt ? { OR: [{ postedAt: null }, { postedAt: { gt: spokenAt } }] } : {}) },
-    });
-    return posts > 0
-      ? answerWith(DINGTALK_DIRECT_REPLIES.whichSession)
-      : this.planStart(tx, app, message, conversationId, staffId);
+    // No session it is surely for: a new one, never a guess among those there are.
+    return this.planStart(tx, app, message, conversationId, staffId);
   }
 
   /** A session to start. It belongs to the chat from now on, so a turn that ends before `start` returns is still answered here. */
@@ -210,15 +208,16 @@ export class DingTalkDirectService {
     return { decision: 'START', sessionId, answer: null };
   }
 
-  /** Do what was decided. Null once it is done; the words of the refusal when it cannot be. */
-  private async carryOut(app: DingTalkDirectApp, message: DingTalkDirectMessage, plan: Plan): Promise<string | null> {
+  /** Do what was decided. Null once it is done; else what is left to say: the words of the refusal, when it cannot be. */
+  private async carryOut(app: DingTalkDirectApp, message: DingTalkDirectMessage, plan: Plan, chat: Chat): Promise<string | null> {
+    if (plan.decision === 'CONNECT') return this.groups.sendLink(app, message);
     if (plan.sessionId === null) return null;
     return plan.decision === 'START'
-      ? this.start(app, message, plan.sessionId)
-      : this.continue(app, message, plan.sessionId, plan.decision === 'QUOTED');
+      ? this.start(app, message, plan.sessionId, chat)
+      : this.continue(app, message, plan.sessionId, plan.decision === 'QUOTED', chat);
   }
 
-  private async start(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string): Promise<string | null> {
+  private async start(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, chat: Chat): Promise<string | null> {
     const find = () => this.prisma.session.findFirst({ where: { id: sessionId, ownerId: app.ownerId }, select: { workspaceId: true } });
     let session = await find();
     if (!session) {
@@ -226,18 +225,18 @@ export class DingTalkDirectService {
         await this.prisma.dingTalkThread.deleteMany({ where: { appId: app.id, sessionId, lastSpokenAt: null } });
         return words;
       };
-      const workspace = await this.workspaceFor(app);
+      const workspace = chat === 'GROUP' ? await this.groups.placeOf(app, message) : await this.workspaceFor(app);
       if ('refusal' in workspace) return refuse(workspace.refusal);
       const text = message.text!;
       const prompt = NEW_SESSION.exec(text)?.[1]?.trim() ?? text;
       try {
-        // No permissionMode: the account's default applies, as it does to a Feishu direct message.
+        // No permissionMode in a direct chat: the account's default applies, as it does to a Feishu direct message.
         await this.sessions.create(
           app.ownerId,
-          { workspaceId: workspace.id, prompt },
+          { workspaceId: workspace.id, prompt, ...(workspace.permissionMode === undefined ? {} : { permissionMode: workspace.permissionMode }) },
           {
             id: sessionId, credential: message.credential, openedBy: 'DINGTALK', openingSenderClient: { client: 'dingtalk' },
-            ...(await this.translated(app, prompt)),
+            ...(await this.asSaid(app, message, prompt, chat)),
           },
         );
         session = { workspaceId: workspace.id };
@@ -247,17 +246,22 @@ export class DingTalkDirectService {
         if (!session) {
           if (!(error instanceof HttpException)) throw error;
           this.logger.log(`dingtalk app ${app.clientId}: a session was not started (${error.getStatus()})`);
-          return refuse(DINGTALK_DIRECT_REPLIES.notStarted(refusalWords(error)));
+          return refuse(DINGTALK_DIRECT_REPLIES.notStarted(whyNot(error, chat)));
         }
       }
     }
     const { workspaceId } = session;
     await withTransactionRetry(this.prisma, async (tx) => {
-      await this.spokeTo(tx, app, message, sessionId);
+      await this.spokeTo(tx, app, message, sessionId, chat);
       await this.recordActivity(tx, app, message, 'dingtalk.session.created', { sessionId, workspaceId });
     }, loggedRetry(this.logger, 'dingtalkDirect.start'));
-    this.logger.log(`dingtalk app ${app.clientId}: session ${sessionId} started from a direct message`);
+    this.logger.log(`dingtalk app ${app.clientId}: session ${sessionId} started from a ${chat === 'GROUP' ? 'group' : 'direct'} message`);
     return null;
+  }
+
+  /** How the words are handed on: a group's as they were written and with who sent them, as Feishu's are; the owner's own translated. */
+  private async asSaid(app: DingTalkDirectApp, message: DingTalkDirectMessage, words: string, chat: Chat) {
+    return chat === 'GROUP' ? this.groups.senderOf(app, message) : this.translated(app, words);
   }
 
   /**
@@ -272,7 +276,7 @@ export class DingTalkDirectService {
   }
 
   /** Where a new session starts: the workspace chosen in Settings, or the account's only one. */
-  private async workspaceFor(app: DingTalkDirectApp): Promise<{ id: string } | { refusal: string }> {
+  private async workspaceFor(app: DingTalkDirectApp): Promise<{ id: string; permissionMode?: undefined } | { refusal: string }> {
     const chosen = app.defaultWorkspaceId === null
       ? null
       : await this.prisma.workspace.findFirst({ where: { id: app.defaultWorkspaceId, ownerId: app.ownerId, ...VISIBLE_WORKSPACE }, select: { id: true } });
@@ -283,7 +287,7 @@ export class DingTalkDirectService {
   }
 
   /** A turn of the session. A quote revives one that has ended, as a message from the App does (`revive`); one in Trash is refused. */
-  private async continue(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, revive: boolean): Promise<string | null> {
+  private async continue(app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, revive: boolean, chat: Chat): Promise<string | null> {
     const content = message.text!;
     const clientTurnId = dingtalkTurnKey(app.id, message.msgId);
     // Written by an earlier handling, with everything onTurnWritten adds. Looked for before the words are translated again.
@@ -291,13 +295,14 @@ export class DingTalkDirectService {
     try {
       const turn = { clientTurnId, content };
       const opts: NonNullable<Parameters<SessionsService['resume']>[3]> = {
-        ...(await this.translated(app, content)),
+        ...(await this.asSaid(app, message, content, chat)),
         senderClient: { client: 'dingtalk' },
         // A person's message, as at the owner's own doors: the row moves to the top of the list.
         listed: true,
         // Written with the turn, so handled again it writes nothing more.
         onTurnWritten: async (tx, written) => {
-          await this.spokeTo(tx, app, message, sessionId);
+          await this.spokeTo(tx, app, message, sessionId, chat);
+          await this.keepTurn(tx, message, written.id);
           await this.recordActivity(tx, app, message, 'dingtalk.session.turn', { sessionId, turnId: written.id });
         },
       };
@@ -310,19 +315,24 @@ export class DingTalkDirectService {
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;
       this.logger.log(`dingtalk app ${app.clientId}: a message was not sent to session ${sessionId} (${error.getStatus()})`);
-      return DINGTALK_DIRECT_REPLIES.notSent(refusalWords(error));
+      return DINGTALK_DIRECT_REPLIES.notSent(whyNot(error, chat));
     }
     this.logger.log(`dingtalk app ${app.clientId}: a message went to session ${sessionId} as a turn`);
     return null;
   }
 
-  /** The owner spoke to the session in this chat, which makes it the current one. Never moved back by an older message. */
-  private async spokeTo(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string): Promise<void> {
+  /** The session was spoken to in this chat, which makes it a direct chat's current one. Never moved back by an older message. */
+  private async spokeTo(tx: Prisma.TransactionClient, app: DingTalkDirectApp, message: DingTalkDirectMessage, sessionId: string, chat: Chat): Promise<void> {
     await tx.$executeRaw`
-      INSERT INTO "dingtalk_thread" AS t ("app_id", "conversation_id", "session_id", "staff_id", "last_spoken_at")
-      VALUES (${app.id}::uuid, ${message.conversationId}, ${sessionId}::uuid, ${message.staffId}, ${message.createAt}::timestamptz)
+      INSERT INTO "dingtalk_thread" AS t ("app_id", "conversation_id", "session_id", "staff_id", "is_group", "last_spoken_at")
+      VALUES (${app.id}::uuid, ${message.conversationId}, ${sessionId}::uuid, ${message.staffId}, ${chat === 'GROUP'}::boolean, ${message.createAt}::timestamptz)
       ON CONFLICT ("app_id", "conversation_id", "session_id") DO UPDATE
         SET "last_spoken_at" = GREATEST(t."last_spoken_at", EXCLUDED."last_spoken_at"), "staff_id" = EXCLUDED."staff_id"`;
+  }
+
+  /** The turn the message wrote: its answer goes to this chat, whoever speaks to the session elsewhere meanwhile (registerDingTalkReply). */
+  private async keepTurn(tx: Prisma.TransactionClient, message: DingTalkDirectMessage, turnId: string): Promise<void> {
+    await tx.dingTalkInboundEvent.updateMany({ where: { id: message.id }, data: { turnId } });
   }
 
   /** The record that this was done from DingTalk, by whom, with which message. Its id is the message's, so there is one. */

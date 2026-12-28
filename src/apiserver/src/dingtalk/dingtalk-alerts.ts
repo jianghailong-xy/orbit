@@ -91,9 +91,9 @@ export class DingTalkAlerts implements ChatTransport, OnModuleInit {
   private async alert(target: Target, alert: ChatAlert): Promise<boolean> {
     if (alert.kind === 'other' && alert.housekeeping) return false;
     try {
-      // The reply of the turn that finished is in the chat already: one message per finished turn (§6).
+      // The reply of the turn that finished is in the owner's chat already: one message per finished turn (§6). A group's is not.
       if (alert.kind === 'finished'
-        && (await this.prisma.dingTalkThread.count({ where: { appId: target.appId, sessionId: alert.sessionId } })) > 0) return false;
+        && (await this.prisma.dingTalkThread.count({ where: { appId: target.appId, sessionId: alert.sessionId, isGroup: false } })) > 0) return false;
       const { key, title, text, sessionId, url } = messageOf(alert);
       if (key !== null) {
         await this.prisma.$executeRaw`

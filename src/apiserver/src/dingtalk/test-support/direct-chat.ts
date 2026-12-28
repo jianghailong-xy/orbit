@@ -13,7 +13,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { encryptSecret } from '../../providers/provider-crypto';
 import { turnStateOfWord } from '../../sessions/session-turn-state';
 import '../../test-support/daemon-routes-over-http';
-import { CREATE_CARD_PATH, DINGTALK_TEST_API_ENV, SEND_TO_USERS_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
+import { CREATE_CARD_PATH, DINGTALK_TEST_API_ENV, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH, UPDATE_CARD_PATH } from '../dingtalk-protocol';
 import { DINGTALK_TEST_TIME_SCALE_ENV } from '../dingtalk-timing';
 import { FakeDingTalk } from './fake-dingtalk';
 
@@ -256,6 +256,9 @@ export async function directChat(t: TestContext, url: string, scale: number) {
     app: (a: Account) => db.dingTalkApp.findUniqueOrThrow({ where: { id: a.appId } }),
     /** What was sent to the owner through the send API: the markdown of each. */
     sent: () => fake.requestsTo(SEND_TO_USERS_PATH).map((r) => (JSON.parse(r.body.msgParam as string) as { text: string }).text),
+    /** What was sent to a group through the send API: the markdown of each. */
+    sentToGroup: (chat: string) => fake.requestsTo(SEND_TO_GROUP_PATH).filter((r) => r.body.openConversationId === chat)
+      .map((r) => (JSON.parse(r.body.msgParam as string) as { text: string }).text),
     /** Orbit's own API, as the account signed in. */
     api: (a: Account, method: string, path: string, body?: unknown) => call(server(), method, path, a.bearer, body),
     settings: (a: Account, method = 'GET', body?: unknown, rest = '') => call(server(), method, `/api/integrations/dingtalk${rest}`, a.bearer, body),

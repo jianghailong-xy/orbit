@@ -2417,5 +2417,16 @@
   "dingtalkSetupStep5Title": "发布应用",
   "dingtalkSetupStep5Body": "创建一个版本，设置可见范围（至少包含你自己），然后发布应用。",
   "dingtalkSetupStep6Title": "连接你的钉钉账号",
-  "dingtalkSetupStep6Body": "在本页生成绑定码并私聊发送给机器人。完成后，向机器人发送消息即可开启或继续会话。"
+  "dingtalkSetupStep6Body": "在本页生成绑定码并私聊发送给机器人。完成后，向机器人发送消息即可开启或继续会话。",
+  "dingtalkConnectGroupTitle": "连接钉钉群聊",
+  "dingtalkConnectLinkExpiredDesc": "请在群聊中重新发送“@bot connect”，并在 30 分钟内打开机器人私聊发给你的新链接。",
+  "dingtalkBackToSettings": "返回钉钉设置",
+  "dingtalkConnectGroupConsequenceDesc": "审批和代理的提问只会发给你本人，不会发到群里。群成员无法更改权限模式。",
+  "dingtalkEveryoneInGroup": "群内本组织的所有人",
+  "dingtalkPeopleHint": "钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以启动会话。",
+  "dingtalkGroupReadsTitle": "群内可看到每条回答",
+  "dingtalkGroupReadsDesc": "回答会发到群里，群内所有人（包括其他组织的成员）都能看到，但其他组织的成员无法启动或继续会话。如果某个会话最后由群内成员发言，你在 Orbit 中发送的消息的回答也会发到群里。引用机器人的消息即可继续对应会话。",
+  "dingtalkGroupsHint": "要连接群聊，请将机器人添加到群中并发送“@bot connect”。机器人会私聊发给你一个链接，供你选择工作区、权限模式和允许启动会话的成员。",
+  "dingtalkGroupToday": "{count, plural, one {今天（UTC）已启动 # 个会话。} other {今天（UTC）已启动 # 个会话。}}",
+  "dingtalkOnlyYou": "仅你自己"
 }

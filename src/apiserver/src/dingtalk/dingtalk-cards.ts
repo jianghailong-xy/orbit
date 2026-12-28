@@ -25,7 +25,7 @@ const TOO_LONG = 'This is cut short here, so it can only be answered in Orbit.';
  * plain text, since its words are the agent's and Markdown could hide or dress some of them.
  */
 export function approvalCard(
-  approval: { sessionTitle: string; toolName: string; input: unknown },
+  approval: { sessionTitle: string; startedBy?: string | null; toolName: string; input: unknown },
   answerHere: boolean,
   url: string,
 ): { summary: string; messages: CardMessages } {
@@ -48,8 +48,9 @@ export function approvalCard(
         updateComponents: {
           surfaceId: SURFACE,
           components: [
-            { id: 'root', component: 'Column', gap: 8, children: ['title', 'asks', ...(input === null ? [] : ['input']), 'answer', 'open'] },
+            { id: 'root', component: 'Column', gap: 8, children: ['title', ...(approval.startedBy ? ['started-by'] : []), 'asks', ...(input === null ? [] : ['input']), 'answer', 'open'] },
             { id: 'title', component: 'CardHeader', title },
+            ...(approval.startedBy ? [{ id: 'started-by', component: 'Text', variant: 'caption', text: approval.startedBy }] : []),
             { id: 'asks', component: 'Text', text: asks },
             // A Text shows three lines unless it is told otherwise, and says nothing of the rest.
             ...(input === null ? [] : [{

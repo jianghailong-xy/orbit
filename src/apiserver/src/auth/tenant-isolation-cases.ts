@@ -138,6 +138,8 @@ export interface Tenant {
   wikiTopicSlug: string;
   /** A Feishu group connected to the account's app (docs/feishu-bot-design.md §8.1). */
   feishuChatRouteId: string;
+  /** A DingTalk group connected to the account's app (docs/design/dingtalk-bot.md §5). */
+  dingtalkChatRouteId: string;
   /** Another account, invited to reply in `sessionId` (docs/session-guests-design.md): its email, as the owner invites it. */
   guestEmail: string;
   /** For /admin/*: a user an administrator acts on (with a profile photo), one of its tokens, a global provider. */
@@ -186,6 +188,7 @@ export interface Tenant {
     tagId: string;
     shareLinkId: string;
     feishuChatRouteId: string;
+    dingtalkChatRouteId: string;
     /** A second guest of `sessionId`, whom the owner's remove takes out. */
     guestUserId: string;
     listId: string;
@@ -325,6 +328,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   // A Feishu group the account connected (§8.1): changed, and the spare one removed.
   'PATCH /integrations/feishu/chats/:id': { request: (of) => ({ params: { id: of.feishuChatRouteId }, body: { maxConcurrentSessions: 3 } }) },
   'DELETE /integrations/feishu/chats/:id': { request: (of) => ({ params: { id: of.spare.feishuChatRouteId } }) },
+  // A DingTalk group likewise (docs/design/dingtalk-bot.md §5).
+  'PATCH /integrations/dingtalk/chats/:id': { request: (of) => ({ params: { id: of.dingtalkChatRouteId }, body: { maxConcurrentSessions: 3 } }) },
+  'DELETE /integrations/dingtalk/chats/:id': { request: (of) => ({ params: { id: of.spare.dingtalkChatRouteId } }) },
   // Agent-First Feishu setup handoff (docs/design/feishu-agent-setup.md §4.1): once decided by one account, another
   // account sees 404 (same as an unknown code).
   'GET /integrations/feishu/setup-sessions/:userCode': { request: (of) => ({ params: { userCode: of.feishuSetupUserCode } }) },
@@ -1480,6 +1486,13 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of) => ({
       params: {},
       body: { ticket: 'census-ticket', workspaceId: of.workspaceId, permissionMode: 'default', allowedOpenIds: [], maxConcurrentSessions: 2, sessionsPerDay: 20 },
+    }),
+  },
+  // A DingTalk one the same way.
+  'POST /integrations/dingtalk/chats/confirm body workspaceId': {
+    request: (of) => ({
+      params: {},
+      body: { ticket: 'census-ticket', workspaceId: of.workspaceId, permissionMode: 'default', allowedStaffIds: [], maxConcurrentSessions: 2, sessionsPerDay: 20 },
     }),
   },
   'POST /projects body workspaceId': { request: (of) => ({ params: {}, body: { title: 'census project', workspaceId: of.workspaceId } }) },

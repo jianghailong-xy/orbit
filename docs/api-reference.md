@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 49 |
-| `user` | 667 |
+| `user` | 671 |
 | `admin` | 60 |
 | `runner` | 309 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1089** |
+| **Total** | **1093** |
 
 ## Public routes
 
@@ -309,6 +309,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/integrations/dingtalk` | — | `DingTalkController.read` |
 | `PATCH` | `/api/integrations/dingtalk` | body `ChangeDingTalkAppDto` | `DingTalkController.change` |
 | `PUT` | `/api/integrations/dingtalk` | body `ConnectDingTalkAppDto` | `DingTalkController.connect` |
+| `GET` | `/api/integrations/dingtalk/chats` | query `ticket` | `DingTalkController.chatRoutes` |
+| `DELETE` | `/api/integrations/dingtalk/chats/:id` | path `id` | `DingTalkController.removeChat` |
+| `PATCH` | `/api/integrations/dingtalk/chats/:id` | body `ChangeDingTalkChatDto`; path `id` | `DingTalkController.changeChat` |
+| `POST` | `/api/integrations/dingtalk/chats/confirm` | body `ConfirmDingTalkChatDto` | `DingTalkController.confirmChat` |
 | `POST` | `/api/integrations/dingtalk/connect-codes` | — | `DingTalkController.createConnectCode` |
 | `POST` | `/api/integrations/dingtalk/test` | — | `DingTalkController.sendTest` |
 | `DELETE` | `/api/integrations/feishu` | — | `FeishuController.remove` |

@@ -2423,6 +2423,17 @@ object Settings {
     const val dingtalkSetupStep5Body = "settings.dingtalkSetupStep5Body"
     const val dingtalkSetupStep6Title = "settings.dingtalkSetupStep6Title"
     const val dingtalkSetupStep6Body = "settings.dingtalkSetupStep6Body"
+    const val dingtalkConnectGroupTitle = "settings.dingtalkConnectGroupTitle"
+    const val dingtalkConnectLinkExpiredDesc = "settings.dingtalkConnectLinkExpiredDesc"
+    const val dingtalkBackToSettings = "settings.dingtalkBackToSettings"
+    const val dingtalkConnectGroupConsequenceDesc = "settings.dingtalkConnectGroupConsequenceDesc"
+    const val dingtalkEveryoneInGroup = "settings.dingtalkEveryoneInGroup"
+    const val dingtalkPeopleHint = "settings.dingtalkPeopleHint"
+    const val dingtalkGroupReadsTitle = "settings.dingtalkGroupReadsTitle"
+    const val dingtalkGroupReadsDesc = "settings.dingtalkGroupReadsDesc"
+    const val dingtalkGroupsHint = "settings.dingtalkGroupsHint"
+    const val dingtalkGroupToday = "settings.dingtalkGroupToday"
+    const val dingtalkOnlyYou = "settings.dingtalkOnlyYou"
 }
 
 private fun putSettingsEn0(m: MutableMap<String, List<Node>>) {
@@ -4917,9 +4928,20 @@ private fun putSettingsEn24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSetupStep5Body"] = listOf(Node.Text("Create a version, set who can use the app (at least you), and publish it."))
     m["settings.dingtalkSetupStep6Title"] = listOf(Node.Text("Connect your DingTalk account"))
     m["settings.dingtalkSetupStep6Body"] = listOf(Node.Text("Generate a code on this page and send it to the bot in a direct message. After that, any message you send it starts or continues a session."))
+    m["settings.dingtalkConnectGroupTitle"] = listOf(Node.Text("Connect a DingTalk group"))
+    m["settings.dingtalkConnectLinkExpiredDesc"] = listOf(Node.Text("Send \"@bot connect\" in the group again, and open the new link the bot sends you within 30 minutes."))
+    m["settings.dingtalkBackToSettings"] = listOf(Node.Text("Back to DingTalk settings"))
+    m["settings.dingtalkConnectGroupConsequenceDesc"] = listOf(Node.Text("Approvals and agents' questions come only to you, never to the group. People in the group can't change the mode."))
+    m["settings.dingtalkEveryoneInGroup"] = listOf(Node.Text("Everyone in the group from your organization"))
+    m["settings.dingtalkPeopleHint"] = listOf(Node.Text("DingTalk doesn't say who is in a group, so this lists people from your organization who mentioned the bot here in the last 7 days. With nobody chosen, only you can start sessions."))
+    m["settings.dingtalkGroupReadsTitle"] = listOf(Node.Text("The group reads every answer"))
+    m["settings.dingtalkGroupReadsDesc"] = listOf(Node.Text("Answers are posted in the group for everyone in it to read, people from other organizations included, though those people can't start or continue sessions. If the group spoke last in a session, the answer to what you write in Orbit is posted there too. Quoting one of the bot's messages continues its session."))
+    m["settings.dingtalkGroupsHint"] = listOf(Node.Text("To connect a group, add the bot to it and send \"@bot connect\" there. The bot sends you a private link to choose the workspace, the permission mode and who can start sessions."))
+    m["settings.dingtalkGroupToday"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Arg("count"), Node.Text(" session")), "other" to listOf(Node.Arg("count"), Node.Text(" sessions")))), Node.Text(" started today (UTC)."))
+    m["settings.dingtalkOnlyYou"] = listOf(Node.Text("only you"))
 }
 
-internal val settingsEn: Map<String, List<Node>> = buildMap(2419) {
+internal val settingsEn: Map<String, List<Node>> = buildMap(2430) {
     putSettingsEn0(this)
     putSettingsEn1(this)
     putSettingsEn2(this)
@@ -7439,9 +7461,20 @@ private fun putSettingsZhHans24(m: MutableMap<String, List<Node>>) {
     m["settings.dingtalkSetupStep5Body"] = listOf(Node.Text("创建一个版本，设置可见范围（至少包含你自己），然后发布应用。"))
     m["settings.dingtalkSetupStep6Title"] = listOf(Node.Text("连接你的钉钉账号"))
     m["settings.dingtalkSetupStep6Body"] = listOf(Node.Text("在本页生成绑定码并私聊发送给机器人。完成后，向机器人发送消息即可开启或继续会话。"))
+    m["settings.dingtalkConnectGroupTitle"] = listOf(Node.Text("连接钉钉群聊"))
+    m["settings.dingtalkConnectLinkExpiredDesc"] = listOf(Node.Text("请在群聊中重新发送“@bot connect”，并在 30 分钟内打开机器人私聊发给你的新链接。"))
+    m["settings.dingtalkBackToSettings"] = listOf(Node.Text("返回钉钉设置"))
+    m["settings.dingtalkConnectGroupConsequenceDesc"] = listOf(Node.Text("审批和代理的提问只会发给你本人，不会发到群里。群成员无法更改权限模式。"))
+    m["settings.dingtalkEveryoneInGroup"] = listOf(Node.Text("群内本组织的所有人"))
+    m["settings.dingtalkPeopleHint"] = listOf(Node.Text("钉钉不提供群成员名单，因此这里列出最近 7 天内在此群 @过机器人的本组织成员。如果不选择任何人，则只有你可以启动会话。"))
+    m["settings.dingtalkGroupReadsTitle"] = listOf(Node.Text("群内可看到每条回答"))
+    m["settings.dingtalkGroupReadsDesc"] = listOf(Node.Text("回答会发到群里，群内所有人（包括其他组织的成员）都能看到，但其他组织的成员无法启动或继续会话。如果某个会话最后由群内成员发言，你在 Orbit 中发送的消息的回答也会发到群里。引用机器人的消息即可继续对应会话。"))
+    m["settings.dingtalkGroupsHint"] = listOf(Node.Text("要连接群聊，请将机器人添加到群中并发送“@bot connect”。机器人会私聊发给你一个链接，供你选择工作区、权限模式和允许启动会话的成员。"))
+    m["settings.dingtalkGroupToday"] = listOf(Node.Plural("count", mapOf("one" to listOf(Node.Text("今天（UTC）已启动 "), Node.Arg("count"), Node.Text(" 个会话。")), "other" to listOf(Node.Text("今天（UTC）已启动 "), Node.Arg("count"), Node.Text(" 个会话。")))))
+    m["settings.dingtalkOnlyYou"] = listOf(Node.Text("仅你自己"))
 }
 
-internal val settingsZhHans: Map<String, List<Node>> = buildMap(2419) {
+internal val settingsZhHans: Map<String, List<Node>> = buildMap(2430) {
     putSettingsZhHans0(this)
     putSettingsZhHans1(this)
     putSettingsZhHans2(this)

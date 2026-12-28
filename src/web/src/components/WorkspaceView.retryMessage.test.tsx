@@ -290,6 +290,7 @@ describe('the Retry button on a run that a provider outage killed', { timeout: 6
   // Sent from here an outsider's words would go out as the account owner's; the server's re-send keeps them theirs.
   it.each([
     ['a Feishu group member', { source: 'FEISHU', name: 'Li Wei' }],
+    ['a DingTalk group member', { source: 'DINGTALK', name: 'Li Wei' }],
     ['an invited guest', { source: 'ORBIT_GUEST', name: 'Dana Guest' }],
   ] as const)('has the server re-send the message of %s', async (_who, externalSender) => {
     vi.mocked(getSessionRetryMessage).mockResolvedValue({ text: 'Deploy it', externalSender });
