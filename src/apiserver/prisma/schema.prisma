@@ -12592,7 +12592,7 @@ model ManagedSandbox {
   imageDigest           String?                    @map("image_digest")
   imageEnv              Json?                      @map("image_env")
   imageWorkingDir       String?                    @map("image_working_dir")
-  /// The image's VOLUME paths, which an app made from this sandbox keeps (migration 2473). Null from before it.
+  /// The image's VOLUME paths, which an app made from this sandbox keeps (migration 2480). Null from before it.
   imageVolumes          Json?                      @map("image_volumes")
   /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
   /// UNPACKING deadline scales with (migration 2063).
@@ -12715,7 +12715,7 @@ model ServiceDeploymentSetting {
   largestCpuMillis      Int?     @map("largest_cpu_millis")
   /// Maximum active hosted services per account; null: no limit.
   maxServicesPerAccount Int?     @map("max_services_per_account")
-  /// The largest disk one hosted service may have, in GiB; null: no limit (migration 2473).
+  /// The largest disk one hosted service may have, in GiB; null: no limit (migration 2480).
   largestDiskGiB        Int?     @default(32) @map("largest_disk_gib")
   updatedAt             DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   /// The administrator who set it. An id rather than a relation, so deleting them writes nothing here.
@@ -12840,7 +12840,7 @@ model ManagedSandboxRoute {
   host                  String
   visibility            ManagedSandboxRouteVisibility  @default(OWNER)
   publicUntil           DateTime?                      @map("public_until") @db.Timestamptz(3)
-  /// Public with no end, for a service only (migration 2474). A null publicUntil without it is not public.
+  /// Public with no end, for a service only (migration 2481). A null publicUntil without it is not public.
   publicUntilTurnedOff  Boolean                        @default(false) @map("public_until_turned_off")
   /// An administrator revoked public access, and nothing makes the route public until one allows it again.
   publicBlockedAt       DateTime?                      @map("public_blocked_at") @db.Timestamptz(3)
@@ -13020,7 +13020,7 @@ model ManagedService {
   healthCheckedAt      DateTime?                  @map("health_checked_at") @db.Timestamptz(3)
   /// What the supervisor last said of each component (migration 2471): { name: { health, detail } }.
   componentHealth      Json?                      @map("component_health")
-  /// What the supervisor last said of the disk (migration 2473): { usedBytes, totalBytes, at, folders: { name: bytes } | null }.
+  /// What the supervisor last said of the disk (migration 2480): { usedBytes, totalBytes, at, folders: { name: bytes } | null }.
   diskUsage            Json?                      @map("disk_usage")
   /// Since when the disk is nearly full, and when the owner was told. Both end once there is room again.
   diskLowSince         DateTime?                  @map("disk_low_since") @db.Timestamptz(3)

@@ -147,8 +147,10 @@ export function DeleteDialog({ service, onClose, onDelete }: { service: ServiceV
 export function GrowDiskDialog({ service, onClose, onDone }: { service: ServiceView; onClose: () => void; onDone: () => Promise<void> }) {
   const [size, setSize] = useState<number | null>(service.diskGiB * 2);
   const grow = useAppAction();
+  const minimum = service.diskGiB + 1;
+  const accepted = size !== null && size >= minimum;
   const submit = async () => {
-    if (size !== null && await grow.run(() => growServiceDisk(service.id, size))) {
+    if (accepted && await grow.run(() => growServiceDisk(service.id, size))) {
       onClose();
       await onDone();
     }
@@ -158,7 +160,7 @@ export function GrowDiskDialog({ service, onClose, onDone }: { service: ServiceV
       footer={(
         <>
           <Button onClick={onClose} disabled={grow.busy}>Cancel</Button>
-          <Button variant="primary" danger disabled={size === null} loading={grow.busy} onClick={() => void submit()}>
+          <Button variant="primary" danger disabled={!accepted} loading={grow.busy} onClick={() => void submit()}>
             {service.state === 'STOPPED' ? 'Grow disk' : 'Grow disk and restart'}
           </Button>
         </>
@@ -166,8 +168,10 @@ export function GrowDiskDialog({ service, onClose, onDone }: { service: ServiceV
       <div className="app-dialog">
         <label className="app-field">
           <span>New size in GiB, now {service.diskGiB}</span>
-          <NumberInput aria-label="New size in GiB" min={1} step={1} precision={0} value={size} onValueChange={setSize} />
+          {/* No `min`: the field would hold back a smaller number, or raise it to the minimum, and a size nobody chose would be sent. */}
+          <NumberInput aria-label="New size in GiB" step={1} precision={0} value={size} onValueChange={setSize} />
         </label>
+        {size !== null && !accepted && <div className="app-form-error" role="alert">A disk can only grow, so enter at least {minimum} GiB.</div>}
         <Alert type="warning" title="A disk cannot be made smaller again"
           description={service.state === 'STOPPED'
             ? 'The app is stopped and stays stopped. Its data stays.'
