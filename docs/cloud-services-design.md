@@ -420,8 +420,7 @@ What it changes:
 
 ### 9.4 Still open
 
-- A power cut of the host with Postgres writing. The forced stops above kept the host's page cache.
-- Backups of Postgres within 5 minutes. Until then the hourly copy of §9.8 has the database's folder as it was on the disk at one moment, as after a crash.
+- A power cut of the host with Postgres writing. The forced stops above kept the host's page cache. See §9.10.
 
 ### 9.5 Order
 
@@ -493,7 +492,7 @@ Not measured: the same in the production services namespace, and a deploy from a
 
 ### 9.8 Off-cluster backups (step 3)
 
-**Status:** built for the folders an App keeps, and off in production. Postgres changes within 5 minutes come with the Postgres preset. **The owner chose Cloudflare R2** on 2026-12-28, 00:48 UTC, on the prices and the delete limit below. The choice covers two private buckets with a 15-day lock, `orbit-app-backups` and `orbit-app-backups-lab`, and one key for the objects of those two. Turning backups on in production is a separate decision.
+**Status:** built for the folders an App keeps, and off in production. The changes of the Postgres preset, within 5 minutes, are §9.10. **The owner chose Cloudflare R2** on 2026-12-28, 00:48 UTC, on the prices and the delete limit below. The choice covers two private buckets with a 15-day lock, `orbit-app-backups` and `orbit-app-backups-lab`, and one key for the objects of those two. Turning backups on in production is a separate decision.
 
 **Where the backups go.** Prices were read on 2026-12-28. "Full" is every volume the namespace's quota allows (128 GiB) filled, stored about three times over because of the delete limit below: 430 GB if little changes, 860 GB if everything changes every week. Production had no App on that day, so the cost starts near zero.
 
@@ -646,3 +645,36 @@ An App is one `ManagedService` with one volume and one Pod, as before. What runs
 The machine under the lab was busy with other work, so the times are upper bounds more than typical ones.
 
 Not measured: the production services namespace, a request through the edge itself to such an App, a component made from a sandbox on a real cluster, and a host that loses power. `pg_amcheck` was not run, as nobody is a superuser there; the checksums are on, and each table was read whole.
+
+### 9.10 The database within 5 minutes, and a restore to a chosen minute as built (step 5)
+
+**Status:** built for the Postgres preset. It is on where the backups of §9.8 are on, so it is off in production.
+
+The copy of §9.8 is the base, every 45 minutes rather than once a day: it is one moment of the whole volume, so Postgres starts from it as after a power cut. Between copies, the database's write-ahead log goes to the same storage. A copy and the log after it bring the database back to any moment.
+
+**How the log leaves.**
+
+1. Postgres finishes a segment of its log at least once a minute while there are changes (`archive_timeout`). `checkpoint_timeout` is a minute too: the process that looks at `archive_timeout` sleeps that long after a start, and with the default of 5 minutes the first segment came too late.
+2. Its `archive_command` leaves the segment on the volume, compressed and synced. It needs no network and no key.
+3. Every 30 seconds the apiserver runs `init service-wal` in the App's Pod. That encrypts each segment with a key of this log alone, sends it to the storage through a signed URL for those bytes, and then removes it. As in §9.8, the Pod never has the storage's key.
+
+| Case | What Orbit does |
+| --- | --- |
+| How far behind | `backup.database.completeUntil` and `behindSeconds` of `GET /api/services/:id`: every change up to then is in the storage. Normally about 2 minutes |
+| The storage refuses or cannot be reached | The segments wait on the App's disk and are sent, in order, once it answers. The owner is told once (`DATABASE_LOG_STOPPED`) when the log is more than 5 minutes behind, and at once when less than a quarter of the disk is free. They are told once more when it is back |
+| Nobody collects the log for a day: backups are turned off, or no apiserver runs | `archive_command` drops the segments instead of filling the disk. When they are collected again, a new copy is made at once, and the time between cannot be chosen |
+| A volume is replaced by a restore or a failed deploy | A new log begins, with a new copy. A log belongs to one volume for good, so two histories of a database never mix |
+| A hole in the log | Seen when a segment is sent, and a new copy is made at once. A recovery that meets one fails and says so. It never stops early and calls that done |
+| Retention | A segment lies in the backup set that was open when it was sent. It has the set's lock, and goes when the set goes |
+
+**A restore to a chosen minute.** `POST /api/services/:id/restore` takes `at`, or `backupId` as before. Only the owner can. `GET /api/services/:id/backups` lists the stretches of time that can be chosen as `moments`.
+
+1. The App stops, and its data as it is now is copied first, with the last of its log. Restoring that copy undoes the restore, for 7 days.
+2. A new volume gets the newest copy from before that moment whose log reaches it. The other folders stay as they were in that copy, so they can be up to an hour older than the database.
+3. The backup Pod runs the App's own Postgres, as its own user and without a port, and it reads the log up to that moment. Then the App starts on the volume.
+
+A moment after the last change that was saved brings back everything that was saved. With the App's volume gone, that is the way back: `at` is now. `backup.restore.database.recoveredTo` is the time of the last change in the database.
+
+**The weekly restore test** does the same with the App's database, from the storage alone: it replays the log after the copy to its end, and then `pg_checksums` reads every page. It waits 10 minutes after its copy, so that there is some log to replay.
+
+**A database deployed before this** has only the copies until its next deploy that names the preset.
