@@ -45,23 +45,27 @@ h2{font-size:27px;letter-spacing:-.01em;margin:52px 0 18px;padding-top:26px;bord
 .btn{display:inline-flex;height:32px;align-items:center;padding:0 13px;border-radius:8px;background:var(--brand);color:#fff;font-size:13px;font-weight:600;margin-right:8px}.btn.q{background:none;color:var(--t1);border:1px solid var(--track)}
 .det{zoom:1.42;height:700px;border-radius:12px;overflow:hidden;box-shadow:0 10px 26px rgba(0,0,0,.10)}
 .cap{font-size:17px;line-height:1.5;color:#3a3a40;margin-top:14px;width:454px}
-.close{position:relative;width:2160px;height:500px;overflow:hidden;border-radius:16px;background:#fff}
-.close .in{position:absolute;zoom:2.6;left:-770px;top:0;width:1600px;height:1200px}.close .shot{position:absolute;inset:0;background:url(00-today-owner.png) 0 0/1600px 1200px}
+.close{position:relative;width:1298px;height:400px;overflow:hidden;border-radius:16px;background:#fff}
+.close .in{position:absolute;zoom:2.6;left:-1100px;top:0;width:1600px;height:1200px}.close .shot{position:absolute;inset:0;background:url(00-today-owner.png) 0 0/1600px 1200px}
 .gl{position:absolute;left:0;right:0;border-top:.6px dashed #e5372b}.lb{position:absolute;left:14px;font-size:16px;font-weight:600;color:#e5372b;background:#fff;padding:0 6px}
 /* option B */
-.flush{padding:0;border-left:1px solid #dcdce0}.flush .card{border:0;border-radius:0}.flush .r.on{border-radius:0;margin:0 -6px;padding-left:14px;padding-right:14px}
+.flush{padding:0;border-left:1px solid #c5c5c7}.flush .card{border:0;border-radius:0}.dark.flush{--bg:#000;--line:#2c2c2e;border-left-color:#2c2c2e}
+.full{position:absolute;left:1280px;top:0;height:1200px;padding-top:32px;background:#fff}
+.canvas{position:absolute;inset:0;background:#f2f2f7}.lcol{position:absolute;left:0;top:0;width:319px;height:1200px;background:url(00-today-owner.png) 0 0/1600px 1200px;mix-blend-mode:multiply}
+.conv{position:absolute;left:326px;top:32px;width:948px;height:1160px;border-radius:12px;background:url(00-today-owner.png) -326px -32px/1600px 1200px;box-shadow:0 0 0 1px #eceef1}
+.cards{position:absolute;left:1274px;top:0;width:326px;height:1200px;padding-top:32px}
 /* narrow */
 .ip11{zoom:.92;width:834px;height:900px;border-radius:26px;overflow:hidden;box-shadow:0 0 0 9px #17171a;margin:9px;background:#fff;position:relative;font-size:14px}
 .ip11 .l{position:absolute;left:0;top:0;bottom:0;width:320px;background:url(00-today-owner.png) 0 0/1600px 1200px;border-right:1px solid #dcdce0}
 .ip11 .c{position:absolute;left:320px;right:0;top:0;bottom:0;background:url(00-today-owner.png) -320px 0/1600px 1200px}
 .ip11 .top{position:absolute;left:500px;right:0;top:0;height:31px;background:#fff}
-.float{position:absolute;right:8px;top:32px;bottom:8px;width:304px;padding:0;background:none}
-.float .card{box-shadow:0 2px 6px rgba(0,0,0,.08),0 8px 40px rgba(0,0,0,.18)}
+.float{position:absolute;right:0;top:0;bottom:0;width:320px;padding:32px 0 0;background:#fff;box-shadow:0 0 40px rgba(0,0,0,.18)}
+.float .card{border:0;border-radius:0}
 table{border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;font-size:18px;line-height:1.45;width:1500px}
 td,th{padding:16px 20px;text-align:left;vertical-align:top;border-bottom:1px solid #ececf0}th{background:#f4f4f7;font-size:16px;color:#5a5a62}td:last-child{color:#14602b;font-weight:600}
 </style></head><body><div class="board">
-<h1>iPad right sidebar: a card you can read, not a squeezed list</h1>
-<p class="lede">13″ iPad, landscape. The left list and the conversation are your own screenshot, untouched, and the sidebar keeps its 320 pt slot, so nothing else moves. The card is the one the iPad's Wiki, Drive and Scheduled chats already use.</p>
+<h1>iPad right sidebar: a list you can read, level with the conversation</h1>
+<p class="lede">13″ iPad, landscape. The left list and the conversation are your own screenshot, and the sidebar keeps its 320 pt slot, so nothing else moves. All three columns are white from the top edge of the screen, so no column starts lower than its neighbour.</p>
 <h2>1 &nbsp;Today and proposed</h2>
 <div class="row">
 <div><div class="fh"><span class="tag">Today</span></div><div class="screen">
@@ -75,26 +79,26 @@ td,th{padding:16px 20px;text-align:left;vertical-align:top;border-bottom:1px sol
 <li><span class="mk">3</span><span><b>Rows you can't tell apart.</b> “Task: ” takes the first word, then one line cuts the rest: three rows read “VM runner: merge mai…”.</span></li>
 <li><span class="mk">4</span><span><b>Space spent on little.</b> The first task starts a third of the way down. The bar has a red part that no words explain.</span></li>
 <li><span class="mk">5</span><span><b>One icon, two meanings.</b> The grid shows or hides this sidebar on the left, and opens the project on the right. The sidebar has no close button.</span></li></ul></div>
-<div><div class="fh"><span class="tag g">Proposed</span></div><div class="screen" id="proposed"><div class="pane" style="position:absolute;left:1279px;top:0;width:321px;height:1200px;padding:32px 8px 8px 9px" data-p="coord"></div><div class="strip" style="left:1280px"></div>
-<span class="mk g pin" style="left:1010px;top:2px">A</span><span class="mk g pin" style="left:1010px;top:53px">B</span><span class="mk g pin" style="left:1010px;top:84px">C</span><span class="mk g pin" style="left:1010px;top:113px">D</span><span class="mk g pin" style="left:1010px;top:196px">E</span></div>
-<ul class="notes g"><li><span class="mk">A</span><span><b>A rounded card on the grey canvas</b> starting right under the status bar, 8 pt from the other edges, 12 pt corners.</span></li><li><span class="mk">B</span><span><b>The header lines up with the conversation's.</b> Same 52 pt height: both titles and ✕ share one centre line, and the two rules meet at one height. Tap the title to open the project.</span></li><li><span class="mk">C</span><span><b>Progress sits under the rule.</b> Failures are named in words, next to the session count.</span></li><li><span class="mk">D</span><span><b>Coordinator is one row at the top</b> and does not repeat the project's name. Selection is a soft blue rounded fill.</span></li><li><span class="mk">E</span><span><b>Titles get two lines and lose “Task: ”.</b> Type is the Wiki card's: 14 pt titles, 12 pt details. It still follows your text size.</span></li></ul></div>
+<div><div class="fh"><span class="tag g">Proposed</span></div><div class="screen" id="proposed"><div class="pane flush full" data-p="coord"></div><div class="strip" style="left:1280px"></div><span class="mk g pin" style="left:1010px;top:2px">A</span><span class="mk g pin" style="left:1010px;top:53px">B</span><span class="mk g pin" style="left:1010px;top:84px">C</span><span class="mk g pin" style="left:1010px;top:113px">D</span><span class="mk g pin" style="left:1010px;top:196px">E</span></div>
+<ul class="notes g"><li><span class="mk">A</span><span><b>White to the very top.</b> The sidebar is a full-height pane like the other two columns, set apart by one thin divider. No grey, no step.</span></li><li><span class="mk">B</span><span><b>The header lines up with the conversation's.</b> Same 52 pt height: both titles and ✕ share one centre line, and the two rules meet at one height. Tap the title to open the project.</span></li><li><span class="mk">C</span><span><b>Progress sits under the rule.</b> Failures are named in words, next to the session count.</span></li><li><span class="mk">D</span><span><b>Coordinator is one row at the top</b> and does not repeat the project's name. Selection is a soft blue rounded fill.</span></li><li><span class="mk">E</span><span><b>Titles get two lines and lose “Task: ”.</b> Type is 14 pt titles, 12 pt details. It still follows your text size.</span></li></ul></div>
 </div>
-<h2>2 &nbsp;Top alignment, close up</h2>
-<div id="top" class="close"><div class="in"><div class="shot"></div><div class="pane" style="position:absolute;left:1279px;top:0;width:321px;height:1200px;padding:32px 8px 8px 9px" data-p="coord"></div><div class="strip" style="left:1280px"></div>
-<i class="gl" style="top:58px"></i><i class="gl" style="top:84px"></i></div><span class="lb" style="top:133px">centre line</span><span class="lb" style="top:201px">rule</span></div>
+<h2>2 &nbsp;Two ways to level the white tops</h2>
+<div class="row"><div><div class="fh"><span class="tag g">A · Recommended</span>Nothing is a card</div><div id="topA" class="close"><div class="in"><div class="shot"></div><div class="pane flush full" data-p="coord"></div><div class="strip" style="left:1280px"></div></div></div><div class="screen" id="optA" style="margin-top:28px"><div class="pane flush full" data-p="coord"></div><div class="strip" style="left:1280px"></div></div>
+<p class="cap" style="width:1290px">White runs to the top edge in all three columns. Only the sidebar changes, and it matches the left list as it is today.</p></div>
+<div><div class="fh"><span class="tag" style="background:#dcdce3;color:#44444b">B</span>Everything is a card</div><div id="topB" class="close"><div class="in"><div class="shot"></div><div class="canvas"></div><div class="lcol"></div><div class="conv"></div><div class="pane cards" data-p="coord"></div><div class="strip" style="left:1280px"></div></div></div><div class="screen" id="optB" style="margin-top:28px"><div class="canvas"></div><div class="lcol"></div><div class="conv"></div><div class="pane cards" data-p="coord"></div><div class="strip" style="left:1280px"></div></div>
+<p class="cap" style="width:1290px">The conversation becomes a card too, and both start right under the status bar. The left list sits on the grey, as on the Mac and web. This changes the frame of every iPad page, not just this sidebar.</p></div></div>
 <h2>3 &nbsp;States</h2>
 <div class="row" style="gap:44px">
-<div><div class="fh">A task session is open</div><div class="pane det" data-p="member"></div><p class="cap">The highlight moves to that row. The conversation beside it changes; the left list stays where it is.</p></div>
-<div><div class="fh">Something needs you</div><div class="pane det" data-p="needs"></div><p class="cap">The merge card stays under the header. A waiting row says so in orange. Orange is only used for things waiting on you.</p></div>
-<div><div class="fh">Dark</div><div class="pane det dark" data-p="coord"></div><p class="cap">Same layout with the app's dark colours.</p></div>
-<div><div class="fh"><span class="tag" style="background:#dcdce3;color:#44444b">Alternative</span>Flush pane</div><div class="pane det flush" data-p="coord"></div><p class="cap">The same contents without the card: a divider and square edges, as today. Calmer beside the white conversation, but unlike the other iPad sidebars.</p></div>
+<div><div class="fh">A task session is open</div><div class="pane det flush" data-p="member"></div><p class="cap">The highlight moves to that row. The conversation beside it changes; the left list stays where it is.</p></div>
+<div><div class="fh">Something needs you</div><div class="pane det flush" data-p="needs"></div><p class="cap">The merge card stays under the header. A waiting row says so in orange. Orange is only used for things waiting on you.</p></div>
+<div><div class="fh">Dark</div><div class="pane det dark flush" data-p="coord"></div><p class="cap">Same layout with the app's dark colours.</p></div>
 </div>
 <h2>4 &nbsp;Narrow window, and what to decide</h2>
-<div class="row"><div><div class="fh">11″ portrait <em>opened from the “50” button</em></div><div class="ip11"><div class="l"></div><div class="c"></div><div class="top"></div><div class="pane float" data-p="coord"></div></div><p class="cap" style="width:760px">Too narrow to sit side by side, so the same card floats over the conversation with a shadow, as it does today. ✕ closes it.</p></div>
+<div class="row"><div><div class="fh">11″ portrait <em>opened from the “50” button</em></div><div class="ip11"><div class="l"></div><div class="c"></div><div class="top"></div><div class="pane float" data-p="coord"></div></div><p class="cap" style="width:760px">Too narrow to sit side by side, so the same pane floats over the conversation with a shadow, as it does today. ✕ closes it.</p></div>
 <div style="margin-top:38px"><table><tr><th style="width:330px">Question</th><th>Options</th><th style="width:480px">My recommendation</th></tr>
-<tr><td>Card or flush pane?</td><td>Rounded card on grey, or today's divider with the spacing fixed</td><td>Card: Wiki, Drive and Scheduled already use it on iPad</td></tr>
+<tr><td>A or B for the frame?</td><td>A: full-height white panes. B: the conversation and sidebar both become cards on grey</td><td>A: it fixes the step by changing only this sidebar. Choose B if you want the Mac and web look on every iPad page</td></tr>
 <tr><td>How long can a title be?</td><td>Two lines, or one line for a more compact list</td><td>Two lines: the end of the title is what tells these tasks apart</td></tr>
-<tr><td>Does the Task sidebar change too?</td><td>It uses the same slot. Give it the same card, or leave it</td><td>Same card, contents unchanged, so the edge doesn't jump when you switch</td></tr>
+<tr><td>Does the Task sidebar change too?</td><td>It uses the same slot. Give it the same frame, or leave it</td><td>Same frame, contents unchanged, so the edge doesn't jump when you switch</td></tr>
 <tr><td>The left list's solid blue selection?</td><td>Leave it, or use the soft blue there too. Today “Checks failed” is blue on blue and hard to read</td><td>Change it too, as a separate small fix. Not drawn here</td></tr></table>
 <p class="cap" style="width:1500px;margin-top:22px"><b>Sample data:</b> titles cut off in your screenshot were completed by hand, and the failed count, merge card and waiting row are examples.</p></div></div>
 </div>
