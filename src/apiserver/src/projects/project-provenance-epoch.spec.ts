@@ -152,6 +152,8 @@ const ALLOWED_READERS: Readonly<Record<string, string>> = {
     'types completion-evidence source provenance; does not read task project provenance',
   'src/apiserver/src/tasks/task-completion-evidence.service.ts':
     'validates and records completion-evidence source provenance; grants no project authority',
+  'src/apiserver/src/sessions/session-listing-cpu.pg.e2e.ts':
+    'seeds completion-evidence source provenance for a read-cost fixture; grants no project authority',
   // §2.9 LS6's landing view reuses the same `sourceSessionId` spelling for a different fact: the
   // work session a landing attempt is about (`project_integration_job.session_id`, a history
   // reference). The view copies it into the attempt for a reader to display and answers NULL when
