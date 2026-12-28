@@ -2296,6 +2296,8 @@ extension OrbitL10n {
         public static let accountHealthCheckingAgain = "settings.accountHealthCheckingAgain"
         public static let accountHealthCheckFailed = "settings.accountHealthCheckFailed"
         public static let accountHealthNeedsActionSaid = "settings.accountHealthNeedsActionSaid"
+        public static let accountHealthClaudeHold = "settings.accountHealthClaudeHold"
+        public static let accountHealthClaudeHoldStatus = "settings.accountHealthClaudeHoldStatus"
         public static let accountHealthNeedsActionRefused = "settings.accountHealthNeedsActionRefused"
         public static let accountHealthNotUsedFailedRuns = "settings.accountHealthNotUsedFailedRuns"
         public static let accountHealthTryingNow = "settings.accountHealthTryingNow"
@@ -2481,7 +2483,7 @@ extension OrbitL10n {
     }
 
     static let settingsEn: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2477)
+        var m = [String: [Node]](minimumCapacity: 2479)
         fillSettingsEn0(&m)
         fillSettingsEn1(&m)
         fillSettingsEn2(&m)
@@ -4872,14 +4874,16 @@ extension OrbitL10n {
         m["settings.accountHealthCheckingAgain"] = [.text("Checking again: Orbit will use this account for the next run")]
         m["settings.accountHealthCheckFailed"] = [.text("Couldn't check again")]
         m["settings.accountHealthNeedsActionSaid"] = [.text("Needs action · "), .arg("product"), .text(" said \""), .arg("said"), .text("\"")]
+        m["settings.accountHealthClaudeHold"] = [.text("On hold by Anthropic")]
+        m["settings.accountHealthClaudeHoldStatus"] = [.text("On hold")]
         m["settings.accountHealthNeedsActionRefused"] = [.text("Needs action · "), .arg("product"), .text(" refused this account")]
         m["settings.accountHealthNotUsedFailedRuns"] = [.text("Not used for now · failed to start "), .arg("count"), .text(" runs")]
         m["settings.accountHealthTryingNow"] = [.text("trying it now")]
-        m["settings.accountHealthTriedAgainAt"] = [.text("tried again at "), .arg("time")]
-        m["settings.accountHealthSince"] = [.text("since "), .arg("since")]
     }
 
     private static func fillSettingsEn23(_ m: inout [String: [Node]]) {
+        m["settings.accountHealthTriedAgainAt"] = [.text("tried again at "), .arg("time")]
+        m["settings.accountHealthSince"] = [.text("since "), .arg("since")]
         m["settings.accountPauseLeftHoursMinutes"] = [.arg("hours"), .text("h "), .arg("minutes"), .text("m left")]
         m["settings.accountPauseLeftHours"] = [.arg("hours"), .text("h left")]
         m["settings.accountPauseLeftMinutes"] = [.arg("minutes"), .text("m left")]
@@ -4978,11 +4982,11 @@ extension OrbitL10n {
         m["settings.dingtalkAppSaved"] = [.text("DingTalk app saved")]
         m["settings.dingtalkAppSavedDetail"] = [.text("DingTalk accepted the Client ID and Client Secret.")]
         m["settings.dingtalkConnectYourApp"] = [.text("Connect your app")]
-        m["settings.dingtalkSecretPlaceholderReplace"] = [.text("Enter the Client Secret again")]
-        m["settings.dingtalkSecretPlaceholderNew"] = [.text("Paste the Client Secret")]
     }
 
     private static func fillSettingsEn24(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkSecretPlaceholderReplace"] = [.text("Enter the Client Secret again")]
+        m["settings.dingtalkSecretPlaceholderNew"] = [.text("Paste the Client Secret")]
         m["settings.dingtalkSecretHint"] = [.text("Orbit asks DingTalk whether these credentials work before saving them, keeps the secret encrypted, and never shows it again.")]
         m["settings.dingtalkSaveAppFailed"] = [.text("Couldn't save the app")]
         m["settings.dingtalkConnectButton"] = [.text("Connect")]
@@ -5063,7 +5067,7 @@ extension OrbitL10n {
     }
 
     static let settingsZhHans: [String: [Node]] = {
-        var m = [String: [Node]](minimumCapacity: 2477)
+        var m = [String: [Node]](minimumCapacity: 2479)
         fillSettingsZhHans0(&m)
         fillSettingsZhHans1(&m)
         fillSettingsZhHans2(&m)
@@ -7454,14 +7458,16 @@ extension OrbitL10n {
         m["settings.accountHealthCheckingAgain"] = [.text("正在重新检查：Orbit 将在下次运行中使用此账号")]
         m["settings.accountHealthCheckFailed"] = [.text("无法重新检查")]
         m["settings.accountHealthNeedsActionSaid"] = [.text("需要处理 · "), .arg("product"), .text(" 返回：“"), .arg("said"), .text("”")]
+        m["settings.accountHealthClaudeHold"] = [.text("已被 Anthropic 暂停使用")]
+        m["settings.accountHealthClaudeHoldStatus"] = [.text("已暂停使用")]
         m["settings.accountHealthNeedsActionRefused"] = [.text("需要处理 · "), .arg("product"), .text(" 拒绝了此账号")]
         m["settings.accountHealthNotUsedFailedRuns"] = [.text("暂时停用 · 连续 "), .arg("count"), .text(" 次启动运行失败")]
         m["settings.accountHealthTryingNow"] = [.text("正在尝试")]
-        m["settings.accountHealthTriedAgainAt"] = [.text("将于 "), .arg("time"), .text(" 重试")]
-        m["settings.accountHealthSince"] = [.text("始于 "), .arg("since")]
     }
 
     private static func fillSettingsZhHans23(_ m: inout [String: [Node]]) {
+        m["settings.accountHealthTriedAgainAt"] = [.text("将于 "), .arg("time"), .text(" 重试")]
+        m["settings.accountHealthSince"] = [.text("始于 "), .arg("since")]
         m["settings.accountPauseLeftHoursMinutes"] = [.text("剩余 "), .arg("hours"), .text(" 小时 "), .arg("minutes"), .text(" 分钟")]
         m["settings.accountPauseLeftHours"] = [.text("剩余 "), .arg("hours"), .text(" 小时")]
         m["settings.accountPauseLeftMinutes"] = [.text("剩余 "), .arg("minutes"), .text(" 分钟")]
@@ -7560,11 +7566,11 @@ extension OrbitL10n {
         m["settings.dingtalkAppSaved"] = [.text("钉钉应用已保存")]
         m["settings.dingtalkAppSavedDetail"] = [.text("钉钉已验证通过该 Client ID 和 Client Secret。")]
         m["settings.dingtalkConnectYourApp"] = [.text("连接你的应用")]
-        m["settings.dingtalkSecretPlaceholderReplace"] = [.text("重新输入 Client Secret")]
-        m["settings.dingtalkSecretPlaceholderNew"] = [.text("粘贴 Client Secret")]
     }
 
     private static func fillSettingsZhHans24(_ m: inout [String: [Node]]) {
+        m["settings.dingtalkSecretPlaceholderReplace"] = [.text("重新输入 Client Secret")]
+        m["settings.dingtalkSecretPlaceholderNew"] = [.text("粘贴 Client Secret")]
         m["settings.dingtalkSecretHint"] = [.text("Orbit 会在保存前向钉钉验证凭据是否有效，加密存储密钥，且不再显示。")]
         m["settings.dingtalkSaveAppFailed"] = [.text("无法保存应用")]
         m["settings.dingtalkConnectButton"] = [.text("连接")]

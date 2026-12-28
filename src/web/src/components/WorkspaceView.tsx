@@ -13127,6 +13127,8 @@ export function WorkspaceView({
           ? failedKeyRow ? `/settings/providers/keys/${encodeId(failedKeyRow.id)}` : '/settings/providers'
           : `/settings/machines/${encodeId(runner.id)}?engine=${selectedRuntime}`,
       ),
+    useAnotherProvider:
+      configEditableForCard && providerSwitchChoices.length > 1 ? openProviderMenu : () => navigate('/settings/providers'),
     OPEN_THE_RUNNER: neverStartedActions.openRunner,
     START_IT_AGAIN: failureRunAgain,
     EDIT_MESSAGE:

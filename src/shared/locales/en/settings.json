@@ -2294,6 +2294,8 @@
   "accountHealthCheckingAgain": "Checking again: Orbit will use this account for the next run",
   "accountHealthCheckFailed": "Couldn't check again",
   "accountHealthNeedsActionSaid": "Needs action · {product} said \"{said}\"",
+  "accountHealthClaudeHold": "On hold by Anthropic",
+  "accountHealthClaudeHoldStatus": "On hold",
   "accountHealthNeedsActionRefused": "Needs action · {product} refused this account",
   "accountHealthNotUsedFailedRuns": "Not used for now · failed to start {count} runs",
   "accountHealthTryingNow": "trying it now",

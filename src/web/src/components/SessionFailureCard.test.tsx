@@ -44,7 +44,7 @@ const ACTIONS: SessionFailureAction[] = [
 ];
 const pressed = vi.fn();
 
-function draw(session: any, opts: { help?: Partial<AutoRetryHelp>; workRan?: boolean; apiKey?: boolean; without?: SessionFailureAction[] } = {}) {
+function draw(session: any, opts: { help?: Partial<AutoRetryHelp>; workRan?: boolean; apiKey?: boolean; without?: SessionFailureAction[]; useAnotherProvider?: () => void } = {}) {
   pressed.mockClear();
   const presses = Object.fromEntries(
     ACTIONS.filter((id) => !opts.without?.includes(id)).map((id) => [id, () => pressed(id)]),
@@ -60,7 +60,7 @@ function draw(session: any, opts: { help?: Partial<AutoRetryHelp>; workRan?: boo
           workRan={!!opts.workRan}
           failedAt={new Date().toISOString()}
           help={{ provider: 'Claude', onArmAuto: (at) => pressed('ARM', at), onCancelAuto: () => pressed('CANCEL'), ...opts.help }}
-          presses={{ ...presses, modelLabel: 'Sonnet' }}
+          presses={{ ...presses, modelLabel: 'Sonnet', useAnotherProvider: opts.useAnotherProvider }}
         />
       </MemoryRouter>,
     ),
@@ -92,6 +92,30 @@ describe('the failure card per class', () => {
     });
     c.press('Try again');
     expect(pressed).toHaveBeenCalledWith('TRY_AGAIN');
+  });
+
+  // docs/mocks/claude-account-on-hold A1.
+  const HOLD = "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted";
+  it.each([
+    ['classified by the runner', failed('AUTH', 'ACCOUNT_ACTION_REQUIRED', HOLD, { failureReason: { class: 'AUTH', code: 'ACCOUNT_ACTION_REQUIRED', said: HOLD, canRetry: true } })],
+    ['from a runner too old to classify it', failed(null, 'UNCLASSIFIED', HOLD)],
+  ])('a held Claude account, %s: the appeal and another provider, never Try again', (_from, session) => {
+    const another = vi.fn();
+    const c = draw(session, { useAnotherProvider: another });
+    expect(c).toMatchObject({
+      title: 'Claude account on hold',
+      body: 'Anthropic says this account can’t use Claude Code. Trying again won’t help until the hold is lifted.',
+      tone: 'amber', buttons: ['Use another provider'],
+    });
+    const appeal = c.card.querySelector<HTMLAnchorElement>('.chat-quota-actions > a')!;
+    expect([appeal.textContent, appeal.getAttribute('href')]).toEqual(['View details or appeal ↗', 'https://claude.ai/restricted']);
+    expect(c.card.querySelector('.failure-raw')!.textContent).toBe(HOLD);
+    c.press('Use another provider');
+    expect(another).toHaveBeenCalledOnce();
+  });
+
+  it('a failure that only quotes the hold is not one', () => {
+    expect(draw(failed(null, null, 'The log said: Your account is on hold')).title).toBe('This run failed');
   });
 
   it('HARNESS, work had run: Continue', () => {

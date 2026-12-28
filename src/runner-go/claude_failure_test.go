@@ -36,6 +36,12 @@ var claudeFailureSamples = []failureSample{
 		kind: failureUsageLimit, scope: failureScopeModel,
 	},
 	{
+		// Verbatim from FAILED sessions on 2026-12-11 to 2026-12-17 (session.error).
+		where: "session.error 2026-12-17 (account on hold)",
+		said:  "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted",
+		kind:  failureAccountAction,
+	},
+	{
 		// Verbatim from FAILED sessions on 2026-11-13, all signed in (claude_test.go TestIsAPIErrorAndIsAuthError).
 		where: "claude_test.go 2026-11-13 ECONNRESET",
 		said:  "Failed to authenticate. API Error: 403 ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
