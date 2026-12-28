@@ -400,8 +400,8 @@ const PUBLIC_BLOCKS = PROJECT_PAGE_BLOCKS.filter((block) => block.public).map((b
 const OWNER_BLOCKS = PROJECT_PAGE_BLOCKS.filter((block) => !block.public).map((block) => block.key);
 
 describe('a project link’s public page', { timeout: 60_000 }, () => {
-  it('keeps the app project page’s seven blocks in the app’s order, and none of the other nine', async () => {
-    // The app page, as its owner reads it: every one of its sixteen blocks, in the order it draws them.
+  it('keeps the app project page’s seven blocks in the app’s order, and none of the owner’s', async () => {
+    // The app page, as its owner reads it: every one of its blocks, in the order it draws them.
     const app = appPageBlocks();
     expect(app).toEqual(PROJECT_PAGE_BLOCKS.map((block) => block.key));
 

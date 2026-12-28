@@ -11396,6 +11396,15 @@ export interface MessageParams {
   "projects.briefCheckedAgo": { age: string };
   "projects.briefLastChecked": { clock: string };
   "projects.briefBanner": { clock: string };
+  "projects.landedLatest": { time: string };
+  "projects.landedTasksOn": { count: number; branch: string };
+  "projects.landedMore": { count: string };
+  "projects.landedChecksPassed": { passed: string; total: string };
+  "projects.landedDetails": undefined;
+  "projects.landedShowMore": undefined;
+  "projects.landedLandings": undefined;
+  "projects.landedLandingsCount": { count: string };
+  "projects.landedEnlarge": { name: string };
   "wiki.aNewEntry": undefined;
   "wiki.acceptNote": undefined;
   "wiki.actionCopyLink": undefined;
