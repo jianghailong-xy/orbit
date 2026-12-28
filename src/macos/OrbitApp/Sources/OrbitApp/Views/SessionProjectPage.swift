@@ -709,11 +709,19 @@ struct SessionProjectPage: View {
             Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
         }
         #else
-        Section {
-            ForEach(section.sessions) { session in sessionRow(session) }
-        } header: {
-            Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
-                .projectColumnHeader(rightColumn)
+        if rightColumn {
+            // The heading is the section's first row, as in `TitledListSection`: a plain list's own
+            // header stands 38pt under the rows above it.
+            Section {
+                Text(SessionSectionL10n.title(section.title, l10n)).projectColumnHeading()
+                ForEach(section.sessions) { session in sessionRow(session) }
+            }
+        } else {
+            Section {
+                ForEach(section.sessions) { session in sessionRow(session) }
+            } header: {
+                Text(SessionSectionL10n.title(section.title, l10n)).textCase(nil)
+            }
         }
         #endif
     }
@@ -790,7 +798,7 @@ struct SessionProjectPage: View {
             if rightColumn { iPadColumnHeader }
         }
         .environment(\.inProjectColumn, rightColumn)
-        .environment(\.defaultMinListHeaderHeight, rightColumn ? 0 : nil)
+        .transformEnvironment(\.defaultMinListRowHeight) { if rightColumn { $0 = 0 } }
         // Before the sheets below, which keep the reader's own size.
         .dynamicTypeSize(listTypeSize)
         #endif
@@ -1843,15 +1851,15 @@ private extension View {
 
     #if os(iOS)
     /// A recency heading in the iPad's column: small and close to its rows.
-    @ViewBuilder func projectColumnHeader(_ inColumn: Bool) -> some View {
-        if inColumn {
-            font(.orbitListSubtitle.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .listRowInsets(EdgeInsets(top: 14, leading: ProjectColumnLayout.gutter,
-                                          bottom: 4, trailing: ProjectColumnLayout.gutter))
-        } else {
-            self
-        }
+    func projectColumnHeading() -> some View {
+        font(.orbitListSubtitle.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowInsets(EdgeInsets(top: 14, leading: ProjectColumnLayout.gutter,
+                                      bottom: 4, trailing: ProjectColumnLayout.gutter))
+            .listRowSeparator(.hidden)
+            .selectionDisabled()
+            .accessibilityAddTraits(.isHeader)
     }
     #endif
 }

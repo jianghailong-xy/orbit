@@ -2672,8 +2672,9 @@ struct AgentConsoleDetail: View {
                                            onClose: { app.setIPadProjectColumnFolded(true) })
                             .frame(width: projectWidth)
                             .frame(maxHeight: .infinity)
-                            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
-                            .shadow(color: .black.opacity(0.18), radius: 12)
+                            // The shadow is the pane's own: on the page it falls from every row too.
+                            .background(Color(uiColor: .systemBackground)
+                                .shadow(color: .black.opacity(0.18), radius: 12).ignoresSafeArea())
                     }
                 }
             if showsActiveConversation, let sidebarWidth = iPadTaskSidebarWidth {
@@ -3735,6 +3736,7 @@ struct AgentSessionRow: View {
             }
         }
         .padding(.vertical, 4)
+        .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
         .accessibilityElement(children: .combine)
         .accessibilityValue(statusValue)
     }

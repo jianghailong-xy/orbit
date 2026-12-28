@@ -161,7 +161,9 @@ struct SessionListRow<Content: View>: View {
         #if os(macOS)
         content.foregroundStyle(OrbitTokens.Palette.text1)
         #else
-        content.foregroundStyle(.primary)
+        // `Color.primary`, not `.primary`: a list with focus gives its selected row a white style for
+        // the block it would draw, and `.primary` is the first level of that.
+        content.foregroundStyle(Color.primary)
         #endif
     }
 
@@ -204,9 +206,16 @@ struct SessionListRow<Content: View>: View {
 #if os(iOS)
 /// The open conversation's row on the iPad, as the web and the Mac tint theirs.
 private struct SessionRowSelectionFill: View {
+    /// Stronger on black, where the light tint all but disappears. A dynamic colour, resolved as it is
+    /// drawn: the list keeps a row's background when only the appearance changes.
+    private static let tint = Color(uiColor: UIColor { traits in
+        UIColor(Color.accentColor).resolvedColor(with: traits)
+            .withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.28 : 0.12)
+    })
+
     var body: some View {
         RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(Color.accentColor.opacity(0.12))
+            .fill(Self.tint)
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
     }
