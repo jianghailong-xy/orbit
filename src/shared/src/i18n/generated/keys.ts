@@ -2804,6 +2804,10 @@ export interface MessageParams {
   "settings.dingtalkConnectAccount": undefined;
   "settings.dingtalkOwnerHint": undefined;
   "settings.dingtalkDefaultWorkspaceHint": undefined;
+  "settings.dingtalkGroupTemplate": undefined;
+  "settings.dingtalkGroupTemplateHint": undefined;
+  "settings.dingtalkGroupTemplateSaved": undefined;
+  "settings.dingtalkGroupTemplateCleared": undefined;
   "settings.dingtalkBadgeNeedsSecret": undefined;
   "settings.dingtalkBadgeConnecting": undefined;
   "settings.dingtalkAppRemoved": undefined;
@@ -2845,6 +2849,7 @@ export interface MessageParams {
   "settings.dingtalkSetupStep3Title": undefined;
   "settings.dingtalkSetupStep3PermDesc": undefined;
   "settings.dingtalkSetupStep3CardPermDesc": undefined;
+  "settings.dingtalkSetupStep3GroupPermDesc": undefined;
   "settings.dingtalkSendAlerts": undefined;
   "settings.dingtalkAlertsHint": undefined;
   "settings.dingtalkAnswerApprovals": undefined;
@@ -2864,6 +2869,7 @@ export interface MessageParams {
   "settings.dingtalkGroupReadsTitle": undefined;
   "settings.dingtalkGroupReadsDesc": undefined;
   "settings.dingtalkGroupsHint": undefined;
+  "settings.dingtalkOffReasonBotPending": undefined;
   "settings.dingtalkGroupToday": { count: number };
   "settings.dingtalkOnlyYou": undefined;
   "settings.dingtalkGroupPurpose": undefined;

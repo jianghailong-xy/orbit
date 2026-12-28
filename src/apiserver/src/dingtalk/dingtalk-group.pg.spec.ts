@@ -18,7 +18,9 @@
  *   (12) a group confirmed with a session follows it alone: every message goes to it, an ended one runs again, `/new` and another
  *       session's quote are refused, nobody but the owner instructs it unless allowed; what no chat asked is answered in the
  *       group, and in the owner's own chat only a quote reaches it, until the group is off;
- *   (13) nothing reaches another account's group, and no log line has a ticket or a message's words.
+ *   (13) `/group` in the owner's chat makes a group for one session, from the template when one is set; it is asked for once, and is on
+ *       only when the bot is in it;
+ *   (14) nothing reaches another account's group, and no log line has a ticket or a message's words.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/dingtalk/dingtalk-group.pg.spec.ts
  */
@@ -32,10 +34,10 @@ import { PAT_SCOPES, PatService } from '../auth/pat.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { DingTalkClient } from './dingtalk-client';
 import { dingtalkSessionId } from './dingtalk-direct.service';
-import { DINGTALK_GROUP_REPLIES as SAYS, DingTalkGroupService } from './dingtalk-group.service';
+import { DINGTALK_GROUP_REPLIES as SAYS, DINGTALK_MAKE_GROUP_REPLIES as MAKES, DingTalkGroupService } from './dingtalk-group.service';
 import { renderGroupMessage } from './dingtalk-outbox';
-import { SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH } from './dingtalk-protocol';
-import { FAKE_BANS } from './test-support/fake-dingtalk';
+import { CREATE_GROUP_PATH, CREATE_TEMPLATE_GROUP_PATH, SEND_TO_GROUP_PATH, SEND_TO_USERS_PATH } from './dingtalk-protocol';
+import { FAKE_BANS, type FakeAnswer } from './test-support/fake-dingtalk';
 import { directChat, until, type ChatAccount, type MessageOptions } from './test-support/direct-chat';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -567,7 +569,87 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     await allIdle();
   });
 
-  await t.test('(13) nothing reaches another account’s group, and nothing secret is logged', async () => {
+  await t.test('(13) the bot makes the group', async () => {
+    const template = async (groupTemplateId: string | null) => {
+      const reply = await chat.settings(alice, 'PATCH', { groupTemplateId });
+      assert.equal(reply.status, 200, reply.text);
+      return reply.json.app.groupTemplateId;
+    };
+    const old = () => fake.requests.filter((r) => r.path.startsWith(`${CREATE_GROUP_PATH}?`));
+    const scene = () => fake.requestsTo(CREATE_TEMPLATE_GROUP_PATH);
+    const asked = () => old().length + scene().length;
+    const routeOf = (sessionId: string) => db.dingTalkChatRoute.findFirst({ where: { appId: alice.appId, sessionId } });
+    const fresh = async (title: string) => {
+      const id = (await dm(alice, `/new ${title}`)).sessionId!;
+      await db.session.update({ where: { id }, data: { title } });
+      await answers(id, `About ${title}.`, await chat.firstTurn(id));
+      await chat.age(alice, 60);
+      return id;
+    };
+
+    // Without a template: the old API, and the bot is not in the group.
+    const s = await fresh('A title that is longer than twenty characters');
+    const notInIt: FakeAnswer = { status: 400, body: JSON.stringify({ code: 'resource.not.found', message: 'no such robot in the group' }) };
+    fake.nextGroupSends.push(notInIt);
+    const first = await dm(alice, '/group');
+    assert.deepEqual([first.decision, first.sessionId, first.answer, first.answerState], ['GROUP', s, MAKES.madeWithoutBot('A title that is long'), 'SENT']);
+    assert.deepEqual([old().length, scene().length, old()[0].body], [1, 0, { name: 'A title that is long', owner: alice.staff, useridlist: [alice.staff] }]);
+    const waiting = (await routeOf(s))!;
+    assert.deepEqual([waiting.enabled, waiting.disabledReason, waiting.allowedSenders], [false, 'BOT_PENDING', []]);
+    await again(alice, first.msgId!);
+    assert.equal(asked(), 1, 'the same message makes no second group');
+    assert.equal((await dm(alice, '/group')).answer, MAKES.waiting('A title that is long'));
+    assert.equal((await chats(alice, 'PATCH', { enabled: true }, `/${waiting.id}`)).status, 409);
+    // Until the bot is there, the direct chat goes on with the session.
+    assert.deepEqual([(await dm(alice, 'Meanwhile')).sessionId], [s]);
+    const there = (text: string, o: MessageOptions = {}) => mention(alice, text, { chat: waiting.conversationId, ...o });
+    await refused(SAYS.notAllowed, () => there('me first', BOB));
+    assert.equal((await routeOf(s))!.enabled, false);
+    // The owner added it, and the first message is the session's.
+    assert.deepEqual([(await there('And now here')).sessionId, (await routeOf(s))!.enabled, (await routeOf(s))!.disabledReason], [s, true, null]);
+    await answers(s, 'Here I am.', (await chat.turns(s)).at(-1)!.id);
+    assert.ok(chat.sentToGroup(waiting.conversationId).at(-1)!.endsWith('Here I am.'));
+
+    // With one: the template's API, by a quote, and the bot came with it.
+    assert.equal(await template('  template-1 '), 'template-1');
+    const second = await fresh('Second matter');
+    await fresh('Third matter');
+    const quote = (await db.dingTalkMessage.findFirstOrThrow({ where: { sessionId: second, conversationId: alice.chat } })).messageKey!;
+    const made = await dm(alice, '/group Our  second\nmatter', { quote });
+    assert.deepEqual([made.decision, made.sessionId, made.answer], ['GROUP', second, MAKES.made('Our second matter')]);
+    const { uuid, ...body } = scene()[0].body;
+    assert.deepEqual([old().length, scene().length, body], [1, 1, { title: 'Our second matter', template_id: 'template-1', owner_user_id: alice.staff, user_ids: [alice.staff] }]);
+    assert.ok(uuid);
+    const on = (await routeOf(second))!;
+    assert.deepEqual([on.enabled, on.disabledReason], [true, null]);
+    assert.equal(chat.sentToGroup(on.conversationId).at(-1), `**Second matter**\n\n${SAYS.following}`);
+    assert.equal((await mention(alice, 'Go on', { chat: on.conversationId })).sessionId, second);
+    assert.equal((await dm(alice, '/group', { quote })).answer, MAKES.has('Our second matter'));
+
+    // Asked for no session in particular, nothing is made; refused or unanswered, it says so and asks for no other.
+    const before = asked();
+    assert.equal((await dm(alice, '/group', { quote: 'unknown-to-orbit' })).answer, MAKES.which);
+    const fourth = await fresh('Fourth matter');
+    fake.nextGroups.push({ status: 400, body: JSON.stringify({ code: 'groupTemplate.notFound', message: 'no such template' }) });
+    assert.equal((await dm(alice, '/group')).answer, `${MAKES.notMade('DingTalk error groupTemplate.notFound: no such template')} ${MAKES.permission}`);
+    assert.equal(await template(' '), null);
+    fake.nextGroups.push({ status: 200, body: JSON.stringify({ errcode: 1002, errmsg: 'too many groups' }) });
+    assert.match((await dm(alice, '/group')).answer!, /DingTalk error 1002: too many groups/);
+    fake.nextGroups.push({ status: 500, body: JSON.stringify({ code: 'system.error', message: 'try again' }) });
+    const unknown = await dm(alice, '/group');
+    assert.equal(unknown.answer, MAKES.unsure);
+    await again(alice, unknown.msgId!);
+    assert.deepEqual([asked() - before, await routeOf(fourth)], [3, null]);
+
+    // [isolation:make-group] a quote of another account's message names no session.
+    const theirs = await db.dingTalkMessage.create({ data: { id: randomUUID(), appId: other.appId, conversationId: other.chat, sessionId: second, messageKey: `theirs-${RUN}`, postedAt: new Date() } });
+    assert.equal((await dm(alice, '/group', { quote: theirs.messageKey! })).answer, MAKES.which);
+    assert.equal(asked() - before, 3);
+    await db.dingTalkChatRoute.deleteMany({ where: { id: { in: [waiting.id, on.id] } } });
+    await allIdle();
+  });
+
+  await t.test('(14) nothing reaches another account’s group, and nothing secret is logged', async () => {
     // [isolation:connect-group] the same group connected through another account's bot: its link connects that account's alone.
     const theirs = await connect(other);
     assert.equal((await chats(alice, 'POST', { ...choice, ticket: theirs }, '/confirm')).status, 409);

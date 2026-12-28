@@ -11016,6 +11016,8 @@ model DingTalkApp {
   /// Where a direct message starts a session; null is the account's only workspace, when it has one.
   defaultWorkspaceId String?    @map("default_workspace_id") @db.Uuid
   defaultWorkspace   Workspace? @relation(fields: [defaultWorkspaceId], references: [id], onDelete: SetNull, map: "dingtalk_app_default_workspace_id_fkey")
+  /// The DingTalk template `/group` makes a group from (migration 2458); null makes it without one.
+  groupTemplateId String?   @map("group_template_id")
   lastConnectedAt DateTime? @map("last_connected_at") @db.Timestamptz(3)
   lastMessageAt   DateTime? @map("last_message_at") @db.Timestamptz(3)
   /// DingTalk's error code and message, never a credential.
@@ -11072,7 +11074,7 @@ model DingTalkChatRoute {
   sessionsPerDay        Int         @default(20) @map("sessions_per_day")
   enabled               Boolean     @default(false)
   confirmedAt           DateTime?   @map("confirmed_at") @db.Timestamptz(3)
-  /// `BOT_REMOVED` | `OWNER`, while switched off after being confirmed.
+  /// `BOT_REMOVED` | `BOT_PENDING` (the bot is still to be added, migration 2458) | `OWNER`, while switched off after being confirmed.
   disabledReason        String?     @map("disabled_reason")
   /// The live one-time ticket: its SHA-256, the owner it was made for, and until when it works.
   ticketHash            String?     @unique(map: "dingtalk_chat_route_ticket_hash_key") @map("ticket_hash")

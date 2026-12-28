@@ -33,7 +33,7 @@ const {
 const SECRET = 'dingtalk-secret-never-shown-again';
 const saved = (over: Partial<DingTalkAppSettings> = {}): DingTalkAppSettings => ({
   clientId: 'ding-x', hasSecret: true, secretUnreadable: false, enabled: true, ownerStaffId: null, ownerName: null, connection: 'CONNECTED',
-  defaultWorkspaceId: null, alertsInDingTalk: false, approvalsInDingTalk: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
+  defaultWorkspaceId: null, groupTemplateId: null, alertsInDingTalk: false, approvalsInDingTalk: false, undelivered: [], nextAttemptAt: null, lastConnectedAt: '2026-12-23T08:00:00.000Z', lastMessageAt: null, lastError: null, quotaExceededAt: null,
   createdAt: '2026-12-23T07:00:00.000Z', updatedAt: '2026-12-23T07:00:00.000Z', ...over,
 });
 
@@ -326,6 +326,23 @@ describe('Settings → Integrations → DingTalk', () => {
   });
 });
 
+describe('the group template', () => {
+  it('is saved trimmed, and cleared by a blank one', async () => {
+    server.app = saved();
+    await open();
+    const save = () => field('Group template ID (optional)')!.closest('form')!.querySelector<HTMLButtonElement>('button')!;
+    expect(field('Group template ID (optional)')!.value).toBe('');
+    expect(save().disabled).toBe(true);
+    await type(field('Group template ID (optional)'), ' tpl-1 ');
+    await click(save(), 'Save');
+    expect(field('Group template ID (optional)')!.value).toBe('tpl-1');
+    expect(save().disabled).toBe(true);
+    await type(field('Group template ID (optional)'), '');
+    await click(save(), 'Save');
+    expect(writes().map((w) => w.body)).toEqual([{ groupTemplateId: 'tpl-1' }, { groupTemplateId: null }]);
+  });
+});
+
 describe('the connected groups', () => {
   const group = (over: Partial<DingTalkChatRoute>): DingTalkChatRoute => ({
     id: 'g-1', chatName: 'Release team', workspaceId: 'ws-1', permissionMode: 'auto', allowedSenders: null, people: [], maxConcurrentSessions: 2,
@@ -348,6 +365,7 @@ describe('the connected groups', () => {
       group({}),
       group({ id: 'g-2', chatName: 'Gone', allowedSenders: [{ staffId: 's-1', name: 'Bob' }], enabled: false, disabledReason: 'BOT_REMOVED' }),
       group({ id: 'g-3', chatName: 'Mine', allowedSenders: [] }),
+      group({ id: 'g-5', chatName: 'Made', allowedSenders: [], enabled: false, disabledReason: 'BOT_PENDING', followsSession: { id: 's-2', title: 'New' } }),
       group({ id: 'g-4', chatName: 'Export', allowedSenders: [], followsSession: { id: 's-1', title: 'Export bug' } }),
     ];
     await open();
@@ -356,6 +374,8 @@ describe('the connected groups', () => {
     expect(row('Release team')!.textContent).toContain('orbit · Auto mode · Everyone in the group from your organization · up to 2 at a time, 20 a day');
     expect(row('Release team')!.textContent).toContain('1 session started today (UTC).');
     expect(row('Mine')!.textContent).toContain('only you');
+    expect(row('Made')!.textContent).toContain('Waiting for the bot');
+    expect(row('Made')!.querySelector('[role="switch"]')!.getAttribute('aria-disabled')).toBe('true');
     expect(row('Gone')!.textContent).toContain('1 person and you');
     expect(row('Gone')!.textContent).toContain('The bot was removed from the group.');
     const gone = row('Gone')!.querySelector('[role="switch"]')!;

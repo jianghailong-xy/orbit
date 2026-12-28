@@ -4196,7 +4196,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2456_dingtalk_group_follows',
       // 2457 creates dingtalk_setup_session with its indexes and a foreign key to "user". No row is written, and no task,
       // preserved relation, trigger, function or DONE fence is named.
-      '2457_dingtalk_setup_session'],
+      '2457_dingtalk_setup_session',
+      // 2458 adds a nullable column to dingtalk_app and widens two CHECKs of the dingtalk_ tables. No row is written, and no task,
+      // preserved relation, trigger, function or DONE fence is named.
+      '2458_dingtalk_make_group'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
