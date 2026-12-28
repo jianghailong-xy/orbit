@@ -3442,6 +3442,24 @@ model RunEvent {
   @@map("run_event")
 }
 
+/// Where the sweep that deletes run_event's stored progress pings has got to (realtime/run-event-ping-sweep.ts,
+/// migration 2475): at most one row, id 1 (`run_event_ping_sweep_one_row_chk`, in the migration alone), written when the
+/// sweep first starts. Pages are heap pages of run_event.
+model RunEventPingSweep {
+  id          Int       @id @default(1) @db.SmallInt
+  /// The first page not covered yet.
+  nextPage    BigInt    @default(0) @map("next_page")
+  /// How many pages the heap had when the sweep started: where it ends.
+  endPage     BigInt    @map("end_page")
+  rowsDeleted BigInt    @default(0) @map("rows_deleted")
+  walBytes    BigInt    @default(0) @map("wal_bytes")
+  startedAt   DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  /// Set once, at the end; nothing is scanned after it.
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  @@map("run_event_ping_sweep")
+}
+
 /// Every change of the mode a session's engine is actually running in (session.actual_permission_mode,
 /// migration 1805), with what caused it: CLAIM (the mode a claim handed the runner), OWNER_PICK (the owner's config
 /// change, `client` naming the app when known), ENGINE_REPORT (the engine said it runs in another mode), RUNNER_CORRECTION
@@ -12592,6 +12610,8 @@ model ManagedSandbox {
   imageDigest           String?                    @map("image_digest")
   imageEnv              Json?                      @map("image_env")
   imageWorkingDir       String?                    @map("image_working_dir")
+  /// The image's VOLUME paths, which an app made from this sandbox keeps (migration 2480). Null from before it.
+  imageVolumes          Json?                      @map("image_volumes")
   /// The image's compressed layers in bytes, from its registry manifest (§4.5): the 4 GiB ceiling, and what the
   /// UNPACKING deadline scales with (migration 2063).
   imageSizeBytes        BigInt?                    @map("image_size_bytes")
@@ -12713,6 +12733,8 @@ model ServiceDeploymentSetting {
   largestCpuMillis      Int?     @map("largest_cpu_millis")
   /// Maximum active hosted services per account; null: no limit.
   maxServicesPerAccount Int?     @map("max_services_per_account")
+  /// The largest disk one hosted service may have, in GiB; null: no limit (migration 2480).
+  largestDiskGiB        Int?     @default(32) @map("largest_disk_gib")
   updatedAt             DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   /// The administrator who set it. An id rather than a relation, so deleting them writes nothing here.
   updatedById           String?  @map("updated_by_id") @db.Uuid
@@ -12836,6 +12858,10 @@ model ManagedSandboxRoute {
   host                  String
   visibility            ManagedSandboxRouteVisibility  @default(OWNER)
   publicUntil           DateTime?                      @map("public_until") @db.Timestamptz(3)
+  /// Public with no end, for a service only (migration 2481). A null publicUntil without it is not public.
+  publicUntilTurnedOff  Boolean                        @default(false) @map("public_until_turned_off")
+  /// An administrator revoked public access, and nothing makes the route public until one allows it again.
+  publicBlockedAt       DateTime?                      @map("public_blocked_at") @db.Timestamptz(3)
   pendingPublicApproval Boolean                        @default(false) @map("pending_public_approval")
   createdBySessionId    String?                        @map("created_by_session_id") @db.Uuid
   createdBySession      Session?                       @relation("ManagedSandboxRouteCreatedBy", fields: [createdBySessionId], references: [id], onDelete: SetNull)
@@ -12981,7 +13007,7 @@ model ManagedService {
   targetReleaseId      String?                    @map("target_release_id") @db.Uuid
   /// The release before the current one, while its root filesystem is still on the volume.
   previousReleaseId    String?                    @map("previous_release_id") @db.Uuid
-  /// The folders a deploy keeps: [{ name, path, component }], as the target release has them.
+  /// The folders a deploy keeps: [{ name, path, component, fromImage? }], as the target release has them.
   folders              Json                       @default("[]")
   /// The clone of the volume a deploy under way returns to, and when it was complete.
   snapshotPvcName      String?                    @map("snapshot_pvc_name")
@@ -13017,6 +13043,11 @@ model ManagedService {
   healthCheckedAt      DateTime?                  @map("health_checked_at") @db.Timestamptz(3)
   /// What the supervisor last said of each component (migration 2471): { name: { health, detail } }.
   componentHealth      Json?                      @map("component_health")
+  /// What the supervisor last said of the disk (migration 2480): { usedBytes, totalBytes, at, folders: { name: bytes } | null }.
+  diskUsage            Json?                      @map("disk_usage")
+  /// Since when the disk is nearly full, and when the owner was told. Both end once there is room again.
+  diskLowSince         DateTime?                  @map("disk_low_since") @db.Timestamptz(3)
+  diskLowNoticeAt      DateTime?                  @map("disk_low_notice_at") @db.Timestamptz(3)
   /// What the Pod `podUid` was started with: each component's variables, and when each of its secrets was last set.
   appliedConfig        Json?                      @map("applied_config")
   /// Start of the current unhealthy spell; it ends once the app has stayed healthy for a minute.

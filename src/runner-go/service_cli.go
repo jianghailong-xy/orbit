@@ -12,13 +12,13 @@ import (
 )
 
 // `orbit service` (docs/cloud-services-design.md §5.2, milestone S4): the CLI companion to the
-// eleven hosted service MCP tools (service_tools.go). Offered only when the services switch is on.
+// twelve hosted service MCP tools (service_tools.go). Offered only when the services switch is on.
 // Deliberately provides no `exec` or `cp` subcommand: hosted services forbid agent shell/file access.
 
 const serviceHelp = `orbit service — Orbit Cloud persistent hosted services
 
 Usage:
-  orbit service create --name NAME (--components FILE | --command CMD --port PORT (--from-sandbox ID | --from-image REF)) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [--folder NAME=PATH]... [--json]
+  orbit service create --name NAME (--components FILE | --command CMD --port PORT (--from-sandbox ID | --from-image REF)) [--purpose TEXT] [--cpu N] [--disk GIB] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [--folder NAME=PATH]... [--json]
   orbit service deploy <id> (--components FILE | --from-sandbox ID | --from-image REF) [--command CMD] [--health-path PATH] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [[--folder NAME=PATH]... | --no-folders] [--json]
   orbit service rollback <id> [--json]
   orbit service list [--json]
@@ -27,10 +27,11 @@ Usage:
   orbit service restart <id> [--json]
   orbit service stop <id> [--json]
   orbit service start <id> [--json]
+  orbit service grow-disk <id> --disk GIB [--json]
   orbit service delete <id> [--json]
   orbit service secret-request <id> [--component NAME] --why TEXT --name NAME [--name NAME]... [--json]
 
-A deploy keeps only the folders listed with --folder; with none listed, nothing is kept after a deploy.
+A deploy keeps the folders the image declares with VOLUME and those listed with --folder, and nothing else.
 --components takes a JSON file, or - for standard input, with the list the service_create tool takes, for an app of several programs.
 
 Beta limits: single node, no backups, shared egress address; max 3 services per account; 0.25 to 2 CPU cores
@@ -44,9 +45,11 @@ var serviceActionHelp = map[string]string{
 	"create": `orbit service create — create a persistent hosted service (always requires an owner confirmation card)
 
 Usage:
-  orbit service create --name NAME (--components FILE | --command CMD --port PORT (--from-sandbox ID | --from-image REF)) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [--folder NAME=PATH]... [--json]
+  orbit service create --name NAME (--components FILE | --command CMD --port PORT (--from-sandbox ID | --from-image REF)) [--purpose TEXT] [--cpu N] [--disk GIB] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [--folder NAME=PATH]... [--json]
 
---folder names a folder a deploy keeps, for example --folder uploads=/app/uploads. Without one, nothing is kept after a deploy.
+--folder names a folder a deploy keeps, for example --folder uploads=/app/uploads. The folders the image declares with VOLUME
+are kept without being named, and nothing else is.
+--disk is the size of the app's one disk in whole GiB, from 4; without it, 4 GiB for each 0.25 core. It can grow later and never shrink.
 --env gives a plain variable that everyone who reads the app sees; a credential is a --secret.
 --components takes a JSON file, or - for standard input, with every program of the app, for example:
   [{"name": "db", "preset": "postgres"},
@@ -106,6 +109,14 @@ Usage:
 
 Requires an owner card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.
 `,
+	"grow-disk": `orbit service grow-disk — make the app's disk larger, and restart the app (always requires an owner confirmation card)
+
+Usage:
+  orbit service grow-disk <id> --disk GIB [--json]
+
+--disk is the size the disk is to have, not what is added to it. The data stays, and a disk can never shrink.
+Refused in Plan and Don't Ask modes, above the administrator's limit, and when the cluster has no room.
+`,
 	"delete": `orbit service delete — permanently delete a hosted service, its volume, route, and secrets (always requires an owner card)
 
 Usage:
@@ -126,7 +137,7 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "service_create",
 		Argv:  []string{"orbit", "service", "create"},
-		Usage: "orbit service create --name NAME (--components FILE | --command CMD --port PORT (--from-sandbox ID | --from-image REF)) [--purpose TEXT] [--cpu N] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [--folder NAME=PATH]... [--json]",
+		Usage: "orbit service create --name NAME (--components FILE | --command CMD --port PORT (--from-sandbox ID | --from-image REF)) [--purpose TEXT] [--cpu N] [--disk GIB] [--health-path PATH] [--visibility owner|public] [--public-minutes N] [--user USER] [--stop-signal SIGNAL] [--env NAME=VALUE]... [--secret NAME]... [--folder NAME=PATH]... [--json]",
 		Arguments: []string{
 			"--name <name> (required)",
 			"--components <file|-> (components, a JSON list; replaces the fields of a single program)",
@@ -136,6 +147,7 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 			"--from-image <imageRef> (from.image; mutually exclusive with --from-sandbox)",
 			"--purpose <text>",
 			"--cpu <0.25..2>",
+			"--disk <GiB> (diskGiB; 4 GiB per 0.25 core when left out)",
 			"--health-path </path>",
 			"--visibility owner|public (--public)",
 			"--public-minutes <n> (--minutes)",
@@ -221,6 +233,13 @@ var serviceCLICapabilities = []cliCapabilitySpec{
 		Argv:      []string{"orbit", "service", "start"},
 		Usage:     "orbit service start <id> [--json]",
 		Arguments: []string{"[id] (required)", "--json"},
+		Mutates:   true,
+	},
+	{
+		Tool:      "service_grow_disk",
+		Argv:      []string{"orbit", "service", "grow-disk"},
+		Usage:     "orbit service grow-disk <id> --disk GIB [--json]",
+		Arguments: []string{"[id] (required)", "--disk <GiB> (diskGiB; required, the size the disk is to have)", "--json"},
 		Mutates:   true,
 	},
 	{
@@ -314,6 +333,7 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		command := fs.String("command", "", "")
 		port := fs.Int("port", 0, "")
 		cpu := fs.Float64("cpu", 0, "")
+		disk := fs.Int("disk", 0, "")
 		healthPath := fs.String("health-path", "", "")
 		visibility := fs.String("visibility", "", "")
 		publicFlag := fs.Bool("public", false, "")
@@ -380,6 +400,9 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		}
 		if *cpu != 0 {
 			toolArgs["cpu"] = *cpu
+		}
+		if *disk != 0 {
+			toolArgs["diskGiB"] = *disk
 		}
 		if strings.TrimSpace(*healthPath) != "" {
 			toolArgs["healthPath"] = strings.TrimSpace(*healthPath)
@@ -494,6 +517,23 @@ func cmdServiceCLI(args []string, out io.Writer) error {
 		}
 		asJSON = *jsonOut
 		toolArgs["id"] = id
+
+	case "grow-disk":
+		toolName = "service_grow_disk"
+		fs := flag.NewFlagSet("service grow-disk", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		disk := fs.Int("disk", 0, "")
+		jsonOut := fs.Bool("json", false, "")
+		id, err := parseServiceFlagsWithID(action, fs, rest)
+		if err != nil {
+			return err
+		}
+		if *disk == 0 {
+			return errors.New("orbit service grow-disk: --disk is required")
+		}
+		asJSON = *jsonOut
+		toolArgs["id"] = id
+		toolArgs["diskGiB"] = *disk
 
 	case "logs":
 		toolName = "service_logs"

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -308,5 +309,94 @@ func TestImportReleaseReadsAPromotedSandbox(t *testing.T) {
 	}
 	if got := v.roots(); !reflect.DeepEqual(got, []string{releaseA, releaseB}) {
 		t.Fatalf("roots: %v", got)
+	}
+}
+
+// The volume of an image that declares /data and /srv/link, the second reached through a symbolic link.
+func TestServiceVolumeLeavesOutAnImagesFolderItCannotKeep(t *testing.T) {
+	linked := func(t *testing.T, link bool) func(string) error {
+		unpack := image(t, map[string]string{"app/main": "v", "data/seed": "from the image", "real/x": "x"})
+		return func(to string) error {
+			if err := unpack(to); err != nil {
+				return err
+			}
+			if link {
+				return os.Symlink("/real", filepath.Join(to, "srv"))
+			}
+			return os.MkdirAll(filepath.Join(to, "srv/link"), 0o755)
+		}
+	}
+	vol := t.TempDir()
+	args := []string{"--image-folder", "data=/data", "--image-folder", "srv-link=/srv/link"}
+	first := testVolume(t, vol, append([]string{"--root", releaseA}, args...)...)
+	if err := first.populate(linked(t, true)); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"srv-link (/srv/link): /srv is a symbolic link. List the folder it leads to"}
+	if !reflect.DeepEqual(first.skipped, want) {
+		t.Fatalf("skipped %q, want %q", first.skipped, want)
+	}
+	if got := contents(t, filepath.Join(vol, "data/data/seed")); got != "from the image" {
+		t.Fatalf("the other folder is kept: got %q", got)
+	}
+	if _, err := os.Lstat(filepath.Join(vol, "data/srv-link")); !os.IsNotExist(err) {
+		t.Fatalf("a folder that was left out has no data: %v", err)
+	}
+	// Run again after a lost answer: it reports the same.
+	again := testVolume(t, vol, append([]string{"--root", releaseA}, args...)...)
+	if err := again.populate(func(string) error { return errors.New("unpacked twice") }); err != nil || !reflect.DeepEqual(again.skipped, want) {
+		t.Fatalf("again: %v, skipped %q", err, again.skipped)
+	}
+
+	// The next version has a real folder there, so it is kept from then on. With data in it, a link is refused: to leave
+	// the folder out would look like lost data.
+	second := testVolume(t, vol, append([]string{"--root", releaseB, "--previous-root", releaseA}, args...)...)
+	if err := second.populate(linked(t, false)); err != nil || len(second.skipped) > 0 {
+		t.Fatalf("second: %v, skipped %q", err, second.skipped)
+	}
+	third := testVolume(t, vol, append([]string{"--root", releaseC, "--previous-root", releaseB}, args...)...)
+	if err := third.populate(linked(t, true)); !errors.Is(err, errFolderRefused) {
+		t.Fatalf("a folder with data behind a link: %v", err)
+	}
+}
+
+func TestFolderUsageNamesWhatEachFolderUses(t *testing.T) {
+	data := t.TempDir()
+	writeFile(t, filepath.Join(data, "big/deep/file"), strings.Repeat("x", 1<<20), 0o644)
+	if err := os.Link(filepath.Join(data, "big/deep/file"), filepath.Join(data, "big/again")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(data, "small/file"), "x", 0o644)
+	var u folderUsage
+	disk := diskUse{UsedBytes: 2 << 20, TotalBytes: 100 << 20}
+	wait := func(disk diskUse) []folderUse {
+		t.Helper()
+		for range 500 {
+			if got := u.read(data, disk); got != nil {
+				return got
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("the walk did not end")
+		return nil
+	}
+	got := wait(disk)
+	if len(got) != 2 || got[0].Name != "big" || got[0].Bytes < 1<<20 || got[0].Bytes >= 2<<20 || got[1].Name != "small" || got[1].Bytes >= 1<<20 {
+		t.Fatalf("a hard link is counted once, and each folder by itself: %+v", got)
+	}
+	// Much more on the disk: the old walk no longer says who has it, and no new one starts at once.
+	fuller := diskUse{UsedBytes: 90 << 20, TotalBytes: 100 << 20}
+	if got := u.read(data, fuller); got != nil {
+		t.Fatalf("stale usage was given: %+v", got)
+	}
+	u.mu.Lock()
+	if u.walking {
+		t.Fatal("walks follow one another without a pause")
+	}
+	u.next = time.Time{}
+	u.mu.Unlock()
+	writeFile(t, filepath.Join(data, "small/more"), strings.Repeat("x", 4<<20), 0o644)
+	if got := wait(fuller); got[1].Bytes < 4<<20 {
+		t.Fatalf("the next walk: %+v", got)
 	}
 }

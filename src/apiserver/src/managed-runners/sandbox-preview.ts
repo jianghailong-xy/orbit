@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException, ForbiddenException, type Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { PERSONAL_SETTINGS, type SandboxPreviewView, settingLink } from '@orbit/shared';
-import type { ManagedSandbox, ManagedSandboxRoute, PrismaClient } from '@prisma/client';
+import type { ManagedSandbox, ManagedSandboxRoute, Prisma, PrismaClient } from '@prisma/client';
 
 export type { SandboxPreviewView } from '@orbit/shared';
 
@@ -228,10 +228,24 @@ export function previewView(route: ManagedSandboxRoute, sandbox: RunOf, now = ne
   };
 }
 
-/** Public access is a time-boxed grant, never a permanent property of the route. */
-export function publicPreviewActive(route: Pick<ManagedSandboxRoute, 'visibility' | 'publicUntil' | 'revokedAt'>, now: Date): boolean {
-  return route.visibility === 'PUBLIC' && route.revokedAt === null && route.publicUntil !== null && route.publicUntil.getTime() > now.getTime();
+/**
+ * Public access ends at `publicUntil`, except for a service whose owner made it public until they turn it off. A null
+ * `publicUntil` alone is not public.
+ */
+export function publicPreviewActive(
+  route: Pick<ManagedSandboxRoute, 'visibility' | 'publicUntil' | 'publicUntilTurnedOff' | 'revokedAt'>, now: Date,
+): boolean {
+  return route.visibility === 'PUBLIC' && route.revokedAt === null
+    && (route.publicUntilTurnedOff || (route.publicUntil !== null && route.publicUntil.getTime() > now.getTime()));
 }
+
+/** The same as a query's condition. */
+export const publicRouteWhere = (now: Date) => ({
+  visibility: 'PUBLIC', revokedAt: null, OR: [{ publicUntilTurnedOff: true }, { publicUntil: { gt: now } }],
+}) satisfies Prisma.ManagedSandboxRouteWhereInput;
+
+/** What turning public access off writes. */
+export const NOT_PUBLIC = { visibility: 'OWNER', publicUntil: null, publicUntilTurnedOff: false, pendingPublicApproval: false } as const;
 
 export async function publicPreviewsEnabled(db: Pick<PrismaClient, 'sandboxDeploymentSetting'>): Promise<boolean> {
   const row = await db.sandboxDeploymentSetting.findUnique({ where: { id: 1 }, select: { publicPreviews: true } });

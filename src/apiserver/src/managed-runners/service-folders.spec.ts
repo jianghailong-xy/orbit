@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { canonicalServiceCreateTarget, canonicalServiceDeployTarget } from './service-approval';
-import { keptSentence, parseServiceFolders, refuseRenamedFolder } from './service-folders';
+import { addImageFolders, declaredPaths, keptSentence, parseServiceFolders, refuseRenamedFolder, type ServiceFolder } from './service-folders';
 
 const at = (path: unknown, name: unknown = 'data') => [{ name, path }];
 
@@ -61,4 +61,47 @@ test('the owner reads what is kept, and an approval covers the exact list', () =
   assert.throws(() => canonicalServiceCreateTarget({ ...create, folders: at('/proc') }), /Orbit provides/);
   assert.equal(canonicalServiceDeployTarget('id', { from: { image: 'x' } }, [{ name: 'web' }]).components[0].folders, undefined, 'left as it is');
   assert.deepEqual(canonicalServiceDeployTarget('id', { from: { image: 'x' }, folders: [] }, [{ name: 'web' }]).components[0].folders, [], 'none from now on');
+});
+
+const web = (name: string, path: string, more: Partial<ServiceFolder> = {}): ServiceFolder => ({ name, path, component: 'web', ...more });
+const image = (volumes: string[], listed: ServiceFolder[] = [], mounted: ServiceFolder[] = [], known = mounted) => {
+  const { folders, notKept } = addImageFolders('web', declaredPaths(volumes), listed, mounted, known);
+  return [folders.map(({ name, path, fromImage }) => `${fromImage ? '*' : ''}${name}=${path}`), notKept.map(({ path, reason }) => `${path}: ${reason}`)];
+};
+
+test('what an image declares is kept under a name made from its path', () => {
+  assert.deepEqual(image(['/var/lib/mysql/', '/data', '/data', '/Data/X_y']), [['*data=/data', '*data-x-y=/Data/X_y', '*var-lib-mysql=/var/lib/mysql'], []]);
+  assert.deepEqual(image(['/data', '/data/inner']), [['*data=/data'], []], 'one folder holds both');
+  const [[a, b]] = image(['/srv/one-very-long-path/that-goes-on/a', '/srv/one-very-long-path/that-goes-on/b']) as [string[], string[]];
+  for (const made of [a, b]) assert.match(made, /^\*[a-z][a-z0-9-]{0,30}=/);
+  assert.notEqual(a.split('=')[0], b.split('=')[0]);
+  assert.match((image(['/1'])[0] as string[])[0], /^\*folder-[0-9a-f]{8}=\/1$/);
+});
+
+test('a listed folder wins where the two meet, and what cannot be kept is reported', () => {
+  assert.deepEqual(image(['/data'], [web('mine', '/data')]), [['mine=/data'], []]);
+  assert.deepEqual(image(['/var/lib/app/db'], [web('mine', '/var/lib/app')]), [['mine=/var/lib/app'], []]);
+  assert.deepEqual(image(['/var/lib/app'], [web('mine', '/var/lib/app/db')]),
+    [['mine=/var/lib/app/db'], ['/var/lib/app: it has the folder mine (/var/lib/app/db) inside it.']]);
+  const [kept, why] = image(['/', '/run/app', '/proc', '/etc', '/a/../b', 'relative', '/ok']);
+  assert.deepEqual(kept, ['*ok=/ok']);
+  assert.deepEqual((why as string[]).map((line) => line.split(':')[0]), ['/', '/a/../b', '/etc', '/proc', '/run/app', 'relative']);
+  const many = Array.from({ length: 16 }, (_, i) => web(`f${i}`, `/f${i}`));
+  assert.deepEqual(image(['/more'], many)[1], ['/more: an app keeps at most 16 folders.']);
+  assert.throws(() => image(['/more'], many, [web('more', '/more')]), /more \(\/more\) has data/);
+  // The name another component's folder has is not taken from it.
+  assert.match((addImageFolders('web', ['/data'], [{ name: 'data', path: '/data', component: 'db' }], [], []).folders.find(({ fromImage }) => fromImage))!.name, /^data-[0-9a-f]{8}$/);
+});
+
+test('a path goes on with the data it had, and data is never hidden by a folder over it', () => {
+  assert.deepEqual(image(['/data'], [], [web('uploads', '/data')]), [['*uploads=/data'], []], 'listed until now');
+  assert.deepEqual(image(['/data'], [], [], [web('old', '/data'), web('older', '/data')]), [['*old=/data'], []], 'left out of a release since');
+  assert.match((image(['/data'], [], [], [web('data', '/elsewhere')])[0] as string[])[0], /^\*data-[0-9a-f]{8}=/, 'another folder’s data stays its own');
+  // As postgres:18 moved its VOLUME from /var/lib/postgresql/data to /var/lib/postgresql.
+  const before = web('pg', '/var/lib/postgresql/data', { fromImage: true });
+  assert.throws(() => image(['/var/lib/postgresql'], [before], [before]), /has data in \/var\/lib\/postgresql\/data, as pg/);
+  assert.throws(() => image(['/var/lib/postgresql'], [], [before]), /List the folder pg/);
+  assert.deepEqual(image(['/var/lib/postgresql'], [web('pg', '/var/lib/postgresql')], [before]), [['pg=/var/lib/postgresql'], []]);
+  assert.throws(() => refuseRenamedFolder([before], [web('mine', '/var/lib/postgresql/data')]), /Use the name pg to go on with its data\.$/);
+  assert.equal(keptSentence([before]), 'Kept after a deploy: pg (/var/lib/postgresql/data, declared by the image). Everything else is replaced.');
 });

@@ -4662,6 +4662,10 @@ export interface RunInboxResponse {
    *  the runner says so to the agent, after the words, so it does not take them as the account owner's. On the
    *  first delivery of a `message` or `steer` only; absent for every other turn, and ignored by an older runner. */
   externalSender?: ExternalMessageFrom;
+  /** This `message` turn is handed out again and a stored event says its runtime had started, so `content` is a
+   *  continuation rather than the message. The OpenCode runner records a turn's start once, and reads here that it
+   *  has. Absent otherwise; an older runner ignores it. */
+  runtimeStarted?: true;
   /** The process environment to re-spawn the engine with, present only on a `reload` that moved
    *  the session to another provider on the same runtime. It carries the new provider's decrypted
    *  key, so it is resolved here at delivery — the queued turn stores the provider's slug and
@@ -6263,23 +6267,25 @@ export interface AdminPublicPreviewView {
 /**
  * Admin → Services (`GET` and `PUT /api/admin/services`, docs/cloud-services-design.md §6), an administrator's only.
  * `largestCpu` is the most CPU one service may ask for, in cores (steps of 0.25); `maxServicesPerAccount` is the
- * per-account cap. Null on either is no limit beyond the namespace's ResourceQuota.
+ * per-account cap; `largestDiskGiB` is the largest disk one app may have. Null on any is no limit beyond the namespace's ResourceQuota.
  */
 export interface ServiceAdminSettings {
   largestCpu: number | null;
   maxServicesPerAccount: number | null;
+  largestDiskGiB: number | null;
   memoryGiBPerCore: number;
   diskGiBPerCore: number;
   publicPreviews: boolean;
 }
 
-/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, or both. */
+/** `PUT /api/admin/services`'s body: the CPU limit, the per-account cap, the disk limit, or several of them. */
 export interface ServiceAdminChange {
   largestCpu?: number | null;
   maxServicesPerAccount?: number | null;
+  largestDiskGiB?: number | null;
 }
 
-/** One active public hosted service route as Admin → Services lists it (`GET /admin/services/routes`). */
+/** One hosted service route that is public, or that an administrator revoked, as Admin → Apps lists it (`GET /admin/services/routes`). */
 export interface AdminPublicServiceRouteView {
   id: string;
   serviceId: string;
@@ -6287,6 +6293,13 @@ export interface AdminPublicServiceRouteView {
   host: string;
   port: number;
   publicUntil: string | null;
+  /** Public until its owner turns it off: `publicUntil` is null. */
+  untilTurnedOff: boolean;
+  /** When an administrator revoked its public access; the owner cannot make it public until one allows it again. */
+  blockedAt: string | null;
+  /** What visitors sent from the app's own report page: how many, and the five newest. */
+  reportCount: number;
+  latestReports: { at: string; reason: string; details: string | null }[];
   userId: string;
   ownerEmail: string;
 }

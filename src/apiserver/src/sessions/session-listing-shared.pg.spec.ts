@@ -19,6 +19,7 @@ import { ownerDecisionsBySession, readOwnerDecisionsBySession, readOwnerDecision
 import { RealtimeService } from '../realtime/realtime.service';
 import { SessionTagsService } from '../session-tags/session-tags.service';
 import { fixtureFacts } from '../test-support/session-word';
+import { assertOwnerDecisionLongListMatchesShort } from '../test-support/owner-decision-scope';
 import { AutoRetryService } from './auto-retry.service';
 import { MergeReceiptService } from './merge-receipt.service';
 import type { ListingView } from './session-listing';
@@ -235,6 +236,9 @@ test('one read of many sessions\' owner decisions says of each what a read scope
   for (const id of ids) {
     assert.deepEqual(folded.get(id), (await readOwnerDecisionsBySession(s.db, s.ownerId, { sessionIds: [id] })).get(id), id);
   }
+  await assertOwnerDecisionLongListMatchesShort(s.db, s.ownerId, ids, [
+    'CROSSING_REQUEST', 'MOVE_REQUEST', 'OWNER_CONFIRMATION', 'OWNER_ITEM', 'OWNER_REQUEST', 'SCHEDULE_CARD', 'START_REQUEST',
+  ]);
 });
 
 test('no build is shared across an owner, workspace, view, version, folder set or confined token', { skip }, async () => {
@@ -281,7 +285,9 @@ test('no build is shared across an owner, workspace, view, version, folder set o
   assert.deepEqual(await sessions.sessionListing(stranger.ownerId, opts, state), { folders: [], entries: [], next: null },
     'another owner at the same state is served nothing of it');
 
-  // Neither of these moves the Open list's version.
+  // Neither of these moves the Open list's version. Read at the current version first, so the next build can be
+  // caused only by the folder changing.
+  await builds('the workspace just before folder changes', s.ownerId, base, 1);
   const version = await sessions.openListVersion(s.ownerId);
   const empty = await s.folder('Brand new');
   const added = await builds('a new, empty folder', s.ownerId, base, 1);
@@ -290,7 +296,12 @@ test('no build is shared across an owner, workspace, view, version, folder set o
   const renamed = await builds('a renamed folder', s.ownerId, base, 1);
   assert.deepEqual(renamed.folders!.map((f) => f.rowCount), [3, 2, 0], 'and its row moves');
   await s.db.sessionFolder.delete({ where: { id: empty } });
-  assert.equal(await sessions.openListVersion(s.ownerId), version, 'the version stood through all three');
+  const replacement = await s.folder('Zed');
+  assert.notEqual(replacement, empty);
+  const recreated = await builds('a deleted folder recreated with the same name', s.ownerId, base, 1);
+  assert.deepEqual(recreated.folders!.map((folder) => folder.folderId), [s.a, s.b, replacement].map(uuidToBase62),
+    'the new id is a new folder, not the old row under its old name');
+  assert.equal(await sessions.openListVersion(s.ownerId), version, 'the version stood through all four');
 
   // A write moves it: the next read sees the write.
   await s.db.session.update({ where: { id: s.ids.plain }, data: { title: 'plain, renamed' } });
@@ -341,21 +352,72 @@ async function settledProject(s: Awaited<ReturnType<typeof seed>>, title: string
   });
 }
 
-/** The statements `run` sends. */
-async function statements(run: () => Promise<unknown>) {
+/** In every evidence envelope `waitingElsewhere` writes: a read that loads one is seen by it. */
+const EVIDENCE_MARK = 'evidence of another workspace';
+
+/** What waits on the owner in another workspace: `n` confirmations, and `n` evidence revisions of tasks in no project
+ *  and `n` of tasks in one, each a decision the door would take. */
+async function waitingElsewhere(s: Awaited<ReturnType<typeof seed>>, n: number) {
+  const { db, ownerId, elsewhere } = s;
+  const at = new Date(AT);
+  const text = 'The work holds.';
+  const digest = (label: string) => createHash('sha256').update(label).digest('hex');
+  const projectId = await s.project('evidence elsewhere', await s.session('evidence coordinator', { workspaceId: elsewhere }));
+  // Paused by its fuse: until it resumes, its evidence is the owner's to decide and not its coordinator's.
+  await db.projectFuseEpisode.create({
+    data: {
+      projectId, ownerId, generation: 1, dimension: 'SELF_STARTED_TURNS', observed: 31, limitValue: 30, windowStart: at,
+      spend: { selfStartedTurns: 31, sessionsOpened: 0, successorRetries: 0 }, crossingFact: { kind: 'SELF_STARTED_TURN' },
+    },
+  });
+  const run = async (title: string, data: { completionCriterion: 'OWNER_CONFIRMED' | 'EVIDENCE_JUDGMENT'; projectId?: string }) => {
+    const taskId = (await db.task.create({
+      data: { ownerId, creatorType: 'USER', creatorId: ownerId, title, status: 'IN_PROGRESS', acceptanceCriteria: text, ...data },
+    })).id;
+    return { taskId, sessionId: await s.session(`run of ${title}`, { workspaceId: elsewhere, taskId }) };
+  };
+  for (let i = 0; i < n; i += 1) {
+    const confirm = await run(`confirm ${i}`, { completionCriterion: 'OWNER_CONFIRMED' });
+    const turn = await db.conversationTurn.create({
+      data: { sessionId: confirm.sessionId, seq: 1, clientTurnId: randomUUID(), kind: 'message', deliveredAt: at, answeredAt: at },
+    });
+    await db.taskOwnerConfirmationRequest.create({ data: { ...confirm, ownerId, turnId: turn.id } });
+    for (const place of [{}, { projectId }]) {
+      const { taskId, sessionId } = await run(`evidence ${i}`, { completionCriterion: 'EVIDENCE_JUDGMENT', ...place });
+      const criterion = { key: uuidToBase62(taskId), text };
+      await db.taskCompletionEvidence.create({
+        data: {
+          taskId, ownerId, actorType: 'AGENT', actorId: sessionId, sourceSessionId: sessionId, criterionRevision: digest(text), criterion,
+          evidence: { claim: EVIDENCE_MARK, criterion, gaps: [], checks: [] }, evidenceDigest: digest(taskId), revision: 1,
+        },
+      });
+    }
+  }
+}
+
+/** The statements `run` sends, and how many of them were answered with evidence `waitingElsewhere` wrote. */
+async function traffic(run: () => Promise<unknown>) {
   const query = Client.prototype.query;
-  let sent = 0;
+  const seen = { sent: 0, evidence: 0 };
+  const look = (answer?: { rows?: unknown[] }) => {
+    if (JSON.stringify(answer?.rows ?? []).includes(EVIDENCE_MARK)) seen.evidence += 1;
+  };
   Client.prototype.query = function counted(this: Client, ...args: unknown[]) {
-    sent += 1;
-    return (query as (...a: unknown[]) => unknown).apply(this, args);
+    seen.sent += 1;
+    // The pool passes a callback; a transaction's own client awaits a promise.
+    const done = args.at(-1);
+    if (typeof done === 'function') args[args.length - 1] = (error: unknown, answer: never) => { look(answer); done(error, answer); };
+    const sent = (query as (...a: unknown[]) => unknown).apply(this, args);
+    return typeof done === 'function' ? sent : (sent as Promise<never>).then((answer) => { look(answer); return answer; });
   } as typeof Client.prototype.query;
   try {
     await run();
   } finally {
     Client.prototype.query = query;
   }
-  return sent;
+  return seen;
 }
+const statements = async (run: () => Promise<unknown>) => (await traffic(run)).sent;
 
 test('a folder\'s page without projects reads no tallies, and no read asks about another workspace\'s projects', { skip }, async () => {
   const s = await seed();
@@ -396,6 +458,33 @@ test('a folder\'s page without projects reads no tallies, and no read asks about
     await Promise.all(order.map((i) => read(sessions, s.ownerId, reads[i][1])));
     assert.deepEqual(count, { builds: 1, tallies: 1, decisions: 1 });
   }
+});
+
+test('a long folder read still does no work for each project, confirmation or evidence of another workspace', { skip }, async () => {
+  const s = await seed();
+  const home = await s.workspace('long home');
+  const folderId = (await s.db.sessionFolder.create({ data: { ownerId: s.ownerId, workspaceId: home, name: 'Long' } })).id;
+  for (let i = 0; i < 260; i += 1) await s.session(`long ${i}`, { workspaceId: home, folderId });
+  const measure = async () => {
+    const { sessions, count } = await service();
+    const seen = await traffic(() => read(sessions, s.ownerId, { workspaceId: home, folderId }));
+    assert.equal(count.decisions, 1);
+    return seen;
+  };
+  const before = await measure();
+  for (const title of ['settled 1', 'settled 2', 'settled 3']) await settledProject(s, title);
+  assert.deepEqual(await measure(), before, 'the long scope is applied before per-project work');
+
+  await waitingElsewhere(s, 3);
+  const account = await traffic(async () => {
+    const waiting = (kind: string, signals: Awaited<ReturnType<typeof readOwnerDecisionSignals>>) =>
+      signals.filter((signal) => signal.kind === kind).reduce((sum, signal) => sum + signal.count, 0);
+    const signals = await readOwnerDecisionSignals(s.db, s.ownerId);
+    assert.deepEqual(['OWNER_CONFIRMATION', 'EVIDENCE_DECISION', 'PROJECT_DECISION'].map((kind) => waiting(kind, signals)), [3, 3, 3],
+      'all of it waits on the owner');
+  });
+  assert.ok(account.evidence >= 2, 'and a read of the whole account loads the evidence, in and out of a project');
+  assert.deepEqual(await measure(), before, 'the long scope is applied before per-confirmation and per-evidence work, and loads no evidence');
 });
 
 test('over HTTP, the list and a folder read at one version make one build', { skip }, async () => {
