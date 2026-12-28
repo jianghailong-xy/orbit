@@ -42,8 +42,9 @@ const (
 type backupJob struct {
 	Op       string `json:"op"` // backup | restore
 	Password string `json:"password"`
-	// Root is the release whose files go with the data. backup: also copied. restore: restored instead of the data.
-	Root string `json:"root,omitempty"`
+	// Roots are the release's root filesystems, one for each component. backup: copied with the data. restore: restored
+	// instead of the data.
+	Roots []string `json:"roots,omitempty"`
 	// Checksums reads every kept file and reports one checksum for each folder.
 	Checksums bool `json:"checksums,omitempty"`
 	// Snapshot and Folders are the copy to restore and the folders in it.
@@ -479,10 +480,7 @@ func (b *backupRun) backup(ctx context.Context) (*backupResult, error) {
 		return nil, fmt.Errorf("open: %w with exit code %d", errResticFailed, code)
 	}
 	// Relative to the volume, so the copy's own paths are /data and /releases/ID.
-	args := []string{"backup", "--host", "orbit", "--group-by", "host", dataDir}
-	if b.job.Root != "" {
-		args = append(args, b.job.Root)
-	}
+	args := append([]string{"backup", "--host", "orbit", "--group-by", "host", dataDir}, b.job.Roots...)
 	err = b.must(ctx, "backup", func(line []byte) {
 		var m struct {
 			Type     string `json:"message_type"`
@@ -524,8 +522,12 @@ func (b *backupRun) restore(ctx context.Context) (*backupResult, error) {
 		}
 	}
 	result := &backupResult{Folders: []backupFolder{}}
-	if b.job.Root != "" {
-		if err := b.must(ctx, "restore", nil, "restore", b.job.Snapshot, "--verify", "--target", b.vol, "--include", "/"+b.job.Root); err != nil {
+	if len(b.job.Roots) > 0 {
+		args := []string{"restore", b.job.Snapshot, "--verify", "--target", b.vol}
+		for _, root := range b.job.Roots {
+			args = append(args, "--include", "/"+root)
+		}
+		if err := b.must(ctx, "restore", nil, args...); err != nil {
 			return nil, err
 		}
 	} else if len(b.job.Folders) > 0 {
@@ -534,6 +536,10 @@ func (b *backupRun) restore(ctx context.Context) (*backupResult, error) {
 		for _, name := range b.job.Folders {
 			// The volume is a new one, or a clone made for this restore: the App's own data is on another.
 			if err := os.RemoveAll(filepath.Join(data, name)); err != nil {
+				return nil, err
+			}
+			// The copy may be from when the component had another user: its next start gives the folder over again.
+			if err := os.RemoveAll(filepath.Join(b.vol, ownersDir, name)); err != nil {
 				return nil, err
 			}
 			args = append(args, "--include", "/"+name)
@@ -633,8 +639,10 @@ func (j *backupJob) check() error {
 	if j.Password == "" || (j.Op != "backup" && j.Op != "restore") {
 		return errors.New("the job is not complete")
 	}
-	if j.Root != "" && !serviceRootRe.MatchString(j.Root) {
-		return errors.New("the job names no release's root")
+	for _, root := range j.Roots {
+		if !serviceRootRe.MatchString(root) {
+			return errors.New("the job names no release's root")
+		}
 	}
 	if j.Op == "restore" && !objectNameRe.MatchString(j.Snapshot) {
 		return errors.New("the job names no copy")

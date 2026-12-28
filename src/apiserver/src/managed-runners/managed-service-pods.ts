@@ -17,7 +17,8 @@ import {
   sandboxImagePullRef,
 } from './managed-sandbox-pods';
 import { PREVIEW_EDGE_LABELS, PREVIEW_INGRESS_PORT } from './sandbox-preview';
-import type { ServiceVolume } from './service-folders';
+import type { ServiceFill, ServiceVolume } from './service-components';
+import type { ServiceFolder } from './service-folders';
 import { sandboxSizes, scaledCpuMillis, scaledMemoryMiB } from './sandbox-sizes';
 
 /**
@@ -78,17 +79,23 @@ export const SERVICE_STATUS_COMMAND: readonly string[] = Object.freeze([
 ]);
 
 /**
- * Validates that an exec argv is strictly `/.orbit/init ctl service-logs [--offset N | --tail N | --tail-bytes N] [--limit N]`.
+ * Validates that an exec argv is strictly
+ * `/.orbit/init ctl service-logs [--component NAME] [--offset N | --tail N | --tail-bytes N] [--limit N]`.
  * Refuses any extra positional argument, shell metacharacter, unknown flag, duplicate mode, or out-of-range integer.
  */
 export function isValidServiceLogsCommand(argv: unknown): boolean {
-  if (!Array.isArray(argv) || argv.length < SERVICE_LOGS_COMMAND_PREFIX.length || argv.length > SERVICE_LOGS_COMMAND_PREFIX.length + 4) {
+  if (!Array.isArray(argv) || argv.length < SERVICE_LOGS_COMMAND_PREFIX.length || argv.length > SERVICE_LOGS_COMMAND_PREFIX.length + 6) {
     return false;
   }
   if (!SERVICE_LOGS_COMMAND_PREFIX.every((part, i) => argv[i] === part)) return false;
   let modes = 0;
   let limits = 0;
-  for (let i = SERVICE_LOGS_COMMAND_PREFIX.length; i < argv.length; i++) {
+  let from = SERVICE_LOGS_COMMAND_PREFIX.length;
+  if (argv[from] === '--component') {
+    if (typeof argv[from + 1] !== 'string' || !/^[a-z][a-z0-9-]{0,30}$/.test(argv[from + 1] as string)) return false;
+    from += 2;
+  }
+  for (let i = from; i < argv.length; i++) {
     const flag = argv[i];
     const value = argv[i + 1];
     if (typeof flag !== 'string' || typeof value !== 'string' || !/^\d{1,12}$/.test(value)) return false;
@@ -130,18 +137,21 @@ export function isServicePvcName(serviceId: string, name: string): boolean {
   return name === own || (name.startsWith(own) && /^-[rb][1-9]\d{0,8}$/.test(name.slice(own.length)));
 }
 
-/** What tells the supervisor which release this is, which one it replaces, and which folders to keep. */
-function volumeArgs(volume: ServiceVolume, previous: boolean): string[] {
+const folderArgs = (folders: ServiceFolder[]): string[] => folders.flatMap(({ name, path }) => ['--folder', `${name}=${path}`]);
+
+/** What tells the supervisor where one component's files go, which ones they replace, which stay, and its folders. */
+function fillArgs(fill: ServiceFill): string[] {
   return [
-    '--root', volume.rootDir,
-    ...(previous && volume.previousRootDir ? ['--previous-root', volume.previousRootDir] : []),
-    ...volume.folders.flatMap(({ name, path }) => ['--folder', `${name}=${path}`]),
+    '--root', fill.rootDir,
+    ...(fill.previousRootDir ? ['--previous-root', fill.previousRootDir] : []),
+    ...fill.keepRoots.flatMap((root) => ['--keep-root', root]),
+    ...folderArgs(fill.folders),
   ];
 }
 
-/** The copier's command. `dropPrevious`: the second try, when the new release did not fit beside the one it replaces. */
-export function serviceImportCommand(volume: ServiceVolume, dropPrevious = false): string[] {
-  return [SANDBOX_INIT, 'import-release', ...volumeArgs(volume, true), ...(dropPrevious ? ['--drop-previous'] : [])];
+/** The copier's command. `dropPrevious`: the second try, when the new files did not fit beside the ones they replace. */
+export function serviceImportCommand(fill: ServiceFill, dropPrevious = false): string[] {
+  return [SANDBOX_INIT, 'import-release', ...fillArgs(fill), ...(dropPrevious ? ['--drop-previous'] : [])];
 }
 
 export function serviceUnpackPodName(serviceId: string): string {
@@ -177,12 +187,10 @@ export function serviceOfExposePolicy(name: string | undefined): string | null {
   return match ? match[1] : null;
 }
 
-/** What a service Pod is built from: identity, volume, optional image digest (for unpack), and reservation. */
+/** What a service Pod is built from: identity, volume, components, and reservation. */
 export interface ServicePodRow extends ServiceVolume {
   id: string;
   deploymentId: string;
-  imageRef: string | null;
-  imageDigest: string | null;
   reservedCpu: number;
   reservedMemoryMiB: number;
   reservedEphemeralMiB: number;
@@ -252,13 +260,14 @@ function pod(name: string, namespace: string, podLabels: Record<string, string>,
   return { apiVersion: 'v1', kind: 'Pod', metadata: { name, namespace, labels: podLabels }, spec };
 }
 
-/** The service unpack Pod: copies a public OCI image by digest onto its volume without running image code. */
+/** The service unpack Pod: copies one component's public OCI image by digest onto the volume without running image code. */
 export function buildServiceUnpackPod(
   row: ServicePodRow,
   sandbox: ManagedRunnerSandboxProfile,
   namespace: string = SERVICE_NAMESPACE,
 ): Pod {
-  if (!row.imageRef || !row.imageDigest) {
+  const fill = row.next;
+  if (!fill?.imageRef || !fill.imageDigest) {
     throw new Error(`service ${row.id} has no image ref and digest to unpack`);
   }
   const resources = rowResources(row, sandbox);
@@ -269,7 +278,7 @@ export function buildServiceUnpackPod(
       securityContext: { ...asRoot, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true },
       volumeMounts: [{ name: 'orbit-bin', mountPath: SANDBOX_UNPACK_BIN_MOUNT }],
     })],
-    containers: [container('unpack', sandboxImagePullRef(row.imageRef, row.imageDigest), [`${SANDBOX_UNPACK_BIN_MOUNT}/init`, 'unpack-release', ...volumeArgs(row, true)], resources, {
+    containers: [container('unpack', sandboxImagePullRef(fill.imageRef, fill.imageDigest), [`${SANDBOX_UNPACK_BIN_MOUNT}/init`, 'unpack-release', ...fillArgs(fill)], resources, {
       securityContext: { ...asRoot, allowPrivilegeEscalation: false },
       volumeMounts: [
         { name: 'data', mountPath: SANDBOX_UNPACK_VOLUME_MOUNT },
@@ -346,7 +355,10 @@ export function buildServiceRunPod(
   return pod(serviceRunPodName(row.id), namespace, labels(row.deploymentId, 'run', row.id), {
     ...commonSpec(sandbox),
     terminationGracePeriodSeconds: SANDBOX_TERMINATION_GRACE_SECONDS,
-    containers: [container(SERVICE_RUN_CONTAINER, sandbox.baseImage, [...SANDBOX_SERVE_COMMAND, ...volumeArgs(row, false)], rowResources(row, sandbox), {
+    containers: [container(SERVICE_RUN_CONTAINER, sandbox.baseImage, [
+      ...SANDBOX_SERVE_COMMAND,
+      ...row.components.flatMap(({ name, rootDir, folders }) => ['--component', name, '--root', rootDir, ...folderArgs(folders)]),
+    ], rowResources(row, sandbox), {
       readinessProbe: {
         exec: { command: [SANDBOX_INIT, 'ctl', 'service-ready'] },
         periodSeconds: 2,

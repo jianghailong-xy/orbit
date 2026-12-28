@@ -37,8 +37,8 @@ const GATE = { enabled: true, problem: null };
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-const UPLOADS: ServiceFolder = { name: 'uploads', path: '/app/uploads' };
-const RECORDS: ServiceFolder = { name: 'records', path: '/app/records' };
+const UPLOADS: ServiceFolder = { name: 'uploads', path: '/app/uploads', component: 'web' };
+const RECORDS: ServiceFolder = { name: 'records', path: '/app/records', component: 'web' };
 
 type Files = Record<string, string>;
 interface Volume { roots: Record<string, Files>; data: Record<string, Files> }
@@ -129,7 +129,7 @@ async function backupWorld(t: TestContext, email: string) {
         await tick();
       }
     };
-    const job = await line() as { op: string; password: string; root?: string; checksums?: boolean; snapshot?: string; folders?: string[]; listed?: string[] };
+    const job = await line() as { op: string; password: string; roots?: string[]; checksums?: boolean; snapshot?: string; folders?: string[]; listed?: string[] };
     const { claimName, readOnly } = mountOf(cluster.object<Pod>('pods', exec.pod)!);
     jobs.push({ op: job.op, claim: claimName, checksums: job.checksums ?? false });
     const volume = volumeOf(claimName);
@@ -179,12 +179,12 @@ async function backupWorld(t: TestContext, email: string) {
       const names = Object.keys(volume.data).sort();
       const tree: Record<string, string> = {};
       for (const name of names) tree[`data/${name}`] = await put('data', seal(volume.data[name]));
-      tree[job.root!] = await put('data', seal(volume.roots[job.root!]));
+      for (const root of job.roots!) tree[root] = await put('data', seal(volume.roots[root]));
       result = { snapshot: await put('snapshots', seal(tree)), addedBytes: 1, folders: names.map(folder) };
     } else {
       assert.equal((await ask({ op: 'put', type: 'data', name: 'a'.repeat(64), size: 1, sha256: 'a'.repeat(64) })).error, 'refused', 'a restore writes nothing');
       const tree = open(await get('snapshots', job.snapshot!)) as Record<string, string>;
-      if (job.root) volume.roots[job.root] = open(await get('data', tree[job.root])) as Files;
+      for (const root of job.roots ?? []) volume.roots[root] = open(await get('data', tree[root])) as Files;
       for (const name of job.folders ?? []) {
         volume.data[name] = open(await get('data', tree[`data/${name}`])) as Files;
         if (storage.corrupt) for (const file of Object.keys(volume.data[name])) volume.data[name][file] = volume.data[name][file].toUpperCase();
@@ -217,7 +217,7 @@ async function backupWorld(t: TestContext, email: string) {
     if (!pod) return exec.lose();
     const volume = volumeOf(mountOf(pod).claimName);
     const command = (pod.spec.containers as { command: string[] }[])[0].command;
-    assert.ok(volume.roots[command[command.indexOf('--root') + 1]], 'the version that runs is on the volume');
+    command.forEach((part, i) => { if (part === '--root') assert.ok(volume.roots[command[i + 1]], 'the version that runs is on the volume'); });
     command.forEach((part, i) => {
       if (part === '--folder') assert.ok(volume.data[command[i + 1].split('=')[0]], `FOLDER_MISSING: ${command[i + 1]}`);
     });

@@ -289,6 +289,7 @@ import { readSchedulePageChatContext, sameSchedulePageChatContext } from '../sch
 import { driveContextOutsideChat, readDriveChatContext, sameDriveChatContext } from '../drive/drive-chat-context';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { chatFiledItsOpening, sessionChatOrigin } from './chat-opening';
+import { sessionChatPlaces } from './session-chat-place';
 import {
   LANDING_FIX_TURN_KEY_PREFIX,
   deterministicTurnAttachmentCopyId,
@@ -6362,8 +6363,10 @@ export class SessionsService {
     const detail = withSessionCapabilities({
       ...rest,
       // Which chat door opened it, for the header's origin tag (@orbit/shared SESSION_ORIGIN_TAGS: From Wiki, From
-      // Drive, From Scheduled); null for every other session. `openedBy` itself stays internal.
+      // Drive, From Scheduled, Feishu, DingTalk); null for every other session. `openedBy` itself stays internal.
       chatOrigin: sessionChatOrigin({ wikiChatSpaceId: rest.wikiChatSpaceId, openedBy, scheduleChatAt: rest.scheduleChatAt }),
+      // `chatPlace` and `answersTo`: the group or person of a chat-app session, for the badge and the composer's line.
+      ...(await sessionChatPlaces(this.prisma, ownerId, { id: session.id, openedBy })),
       engine,
       // What its Trash note says when a file is keeping it there past the 30 days.
       trashHold: session.deletedAt ? await trashHoldOf(this.prisma, session.id) : null,

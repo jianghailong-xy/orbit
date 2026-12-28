@@ -68,6 +68,7 @@ import type {
   SessionMessageCard,
   SessionMessageFrom,
   ExternalMessageFrom,
+  SessionChatPlace,
   OrbitMessageFrom,
   SessionReplyCard,
   SessionMoveTargets,
@@ -608,12 +609,15 @@ export type ServiceState =
   | 'DELETED';
 
 export interface ServiceSecretStatus {
+  /** The component that gets it, and no other. */
+  component: string;
   name: string;
   set: boolean;
 }
 
 export interface ServiceSecretMetadata {
   id: string;
+  component: string;
   name: string;
   createdAt: string;
   updatedAt: string;
@@ -624,6 +628,8 @@ export interface ServiceView {
   name: string;
   purpose: string | null;
   state: ServiceState;
+  /** The app's programs. The fields below describe the one with the URL. */
+  components: { name: string; hasUrl: boolean }[];
   url: string | null;
   port: number;
   visibility: 'owner' | 'public';
@@ -720,14 +726,14 @@ export const setServiceVisibility = (
 export const listServiceSecrets = (id: string): Promise<ServiceSecretMetadata[]> =>
   api<ServiceSecretMetadata[]>(`/services/${encodeURIComponent(id)}/secrets`);
 
-export const putServiceSecret = (id: string, name: string, value: string): Promise<ServiceSecretMetadata> =>
-  api<ServiceSecretMetadata>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, {
+export const putServiceSecret = (id: string, component: string, name: string, value: string): Promise<ServiceSecretMetadata> =>
+  api<ServiceSecretMetadata>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}?component=${encodeURIComponent(component)}`, {
     method: 'PUT',
     body: { value },
   });
 
-export const deleteServiceSecret = (id: string, name: string): Promise<{ deleted: boolean }> =>
-  api<{ deleted: boolean }>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}`, {
+export const deleteServiceSecret = (id: string, component: string, name: string): Promise<{ deleted: boolean }> =>
+  api<{ deleted: boolean }>(`/services/${encodeURIComponent(id)}/secrets/${encodeURIComponent(name)}?component=${encodeURIComponent(component)}`, {
     method: 'DELETE',
   });
 
@@ -2573,6 +2579,12 @@ export interface SessionDetail {
   lastUserFrom?: SessionMessageFrom | null;
   /** That Orbit wrote it, as the list row carries it (`SessionListItem.lastUserFromOrbit`). */
   lastUserFromOrbit?: OrbitMessageFrom | null;
+  /** Which chat door opened it (`SessionChatOrigin`); null, or absent from an older server, for any other session. */
+  chatOrigin?: string | null;
+  /** Where a session opened from Feishu or DingTalk was started, and who else is sent the next answer. Null, or absent from
+   *  an older server, when only the owner reads there. */
+  chatPlace?: SessionChatPlace | null;
+  answersTo?: SessionChatPlace | null;
   /** And when somebody outside Orbit sent it (`SessionListItem.lastUserFromExternal`). */
   lastUserFromExternal?: ExternalMessageFrom | null;
   startedAt?: string | null;

@@ -1,7 +1,7 @@
-import { DesktopOutlined, GithubOutlined } from '@ant-design/icons';
+import { DesktopOutlined, DownOutlined, GithubOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { MANAGED_RUNNER_COPY_KEYS, managedSetupState, newFolderRootFor, type LoginEngine } from '@orbit/shared';
 import { githubIntegrationQuery } from '../lib/githubIntegration';
 import { encodeId } from '../lib/idCodec';
@@ -45,6 +45,7 @@ import { probeReportsSignedIn } from './RunnerSignIn';
 import type { Runner } from './TasksSidePanel';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
+import { Menu } from './ui/Menu';
 import { MultiSelect } from './ui/MultiSelect';
 import { MachineChoice } from './settings/WorkspaceMachinesPanel';
 import { managedFirst, managedRowOf, useMachineName } from '../lib/managedRunner';
@@ -139,7 +140,9 @@ export function MachineSetupCard({
 }) {
   const { t } = useLocale();
   // Orbit Cloud for the account's managed runner (machineName).
-  const machineSelectId = useId();
+  const machineLabelId = useId();
+  const machineTriggerId = useId();
+  const navigate = useNavigate();
   const runOnId = useId();
   const machineNameOf = useMachineName();
   const github = useQuery(githubIntegrationQuery());
@@ -155,6 +158,8 @@ export function MachineSetupCard({
   const activeIds = runners.length === 1 ? [runners[0].id] : selectedIds.filter(id => runners.some(r => r.id === id));
   const runner = runners.find(r => r.id === (fromGithub ? activeIds[0] : localId)) ?? initialRunner;
   const machine = machineNameOf(runner);
+  const machineStatus = (r: Runner) =>
+    managedRowOf(managed ?? null, r.id, t)?.label ?? (runnerIsOffline(r, Date.now()) ? t('settings.runnerOffline') : t('settings.runnerOnline'));
   const cloudId = runners.find(r => isManagedRunner(r, managed?.status.runnerId))?.id ?? null;
   const managedState = managedSetupState(runner.id, managed?.status);
   const offline = !managedState && runner.online !== true;
@@ -249,18 +254,45 @@ export function MachineSetupCard({
         <div className="msc-sub">{fromGithub ? t('projects.machineSetupGithubSub') : t('projects.machineSetupLocalSub')}</div>
         {!fromGithub && (
           <div className="msc-machine">
-            <label htmlFor={machineSelectId}>{t('settings.secretsColMachine')}</label>
-            <select id={machineSelectId} value={runner.id} disabled={creating} onChange={e => {
-              setLocalId(e.target.value);
-              setTyped('');
-              setEditedName(null);
-            }}>
-              {runners.map(r => {
-                const status = managedRowOf(managed ?? null, r.id, t)?.label ?? (runnerIsOffline(r, Date.now()) ? t('settings.runnerOffline') : t('settings.runnerOnline'));
-                return <option key={r.id} value={r.id}>{machineNameOf(r)} · {status}</option>;
-              })}
-            </select>
-            <Link to="/runners/register">{t('projects.machineSetupConnect')}</Link>
+            <div id={machineLabelId} className="msc-step-title">{t('settings.secretsColMachine')}</div>
+            <Menu
+              disabled={creating}
+              popupClassName="msc-machine-menu"
+              trigger={
+                <button id={machineTriggerId} type="button" className="msc-machine-trigger" aria-labelledby={`${machineLabelId} ${machineTriggerId}`}>
+                  <span className="msc-machine-name">{machine} · {machineStatus(runner)}</span>
+                  <DownOutlined aria-hidden />
+                </button>
+              }
+              items={[
+                {
+                  type: 'group',
+                  key: 'machines',
+                  label: t('settings.secretsColMachine'),
+                  children: runners.map(r => ({
+                    key: r.id,
+                    textValue: machineNameOf(r),
+                    label: (
+                      <span className="msc-machine-row">
+                        <span className="msc-machine-name">{machineNameOf(r)}</span>
+                        <span className="msc-meta">{machineStatus(r)}</span>
+                      </span>
+                    ),
+                    checked: r.id === runner.id,
+                    closeOnSelect: true,
+                    onSelect: () => {
+                      // Picking the machine already chosen keeps what is typed.
+                      if (r.id === runner.id) return;
+                      setLocalId(r.id);
+                      setTyped('');
+                      setEditedName(null);
+                    },
+                  })),
+                },
+                { type: 'separator', key: 'connect-separator' },
+                { key: 'connect', icon: <PlusOutlined />, label: `${t('projects.machineSetupConnect')}…`, onSelect: () => navigate('/runners/register') },
+              ]}
+            />
           </div>
         )}
       </div>

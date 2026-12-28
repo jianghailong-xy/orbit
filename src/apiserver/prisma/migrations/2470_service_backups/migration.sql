@@ -1,4 +1,4 @@
--- 2459 — Hosted services: off-cluster copies of the folders an App keeps, and their restores
+-- 2470 — Hosted services: off-cluster copies of the folders an App keeps, and their restores
 -- (docs/cloud-services-design.md §9.8). Only adds: a server from before it ignores all of it.
 
 CREATE TYPE "managed_service_backup_kind" AS ENUM ('HOURLY', 'BEFORE_RESTORE');

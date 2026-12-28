@@ -36,10 +36,11 @@ export interface DispatchRefusalDelivery {
  *
  * AND WHAT HAPPENS WHEN IT CANNOT BE
  * ==================================
- * Exactly what happens to every delivery on that carrier: no conversation, an ended one or a
- * conversation still holding an unread message is REFUSED, with the code, in
- * the ledger, and the key goes back. The refusal itself does not depend on it — it is on the task,
- * which is what the detail and the list show.
+ * No conversation, or an ended one, is REFUSED, with the code, in the ledger, and the key goes back.
+ * The refusal itself does not depend on it — it is on the task, which is what the detail and the
+ * list show. A conversation that is busy, or still holds an unread message, is NOT refused: this goes
+ * through `queue` rather than `deliver`, because nothing re-derives a refused start later and the
+ * coordinator is the only one told about it.
  *
  * WHY IT RE-READS
  * ===============
@@ -78,7 +79,7 @@ export class TaskDispatchRefusalProducer {
   async deliver(taskIds: ReadonlyArray<string | null | undefined>): Promise<DispatchRefusalDelivery[]> {
     const deliveries: DispatchRefusalDelivery[] = [];
     for (const fact of await this.factsFor(taskIds)) {
-      const delivered = await this.delivery.deliver(fact, this.authorize);
+      const delivered = await this.delivery.queue(fact, this.authorize);
       deliveries.push({
         taskId: fact.subjectId,
         outcome: delivered.outcome,

@@ -1141,7 +1141,7 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
 1. **Phase 1 previews enabled first.** Hosted services require `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=true`,
    `sandbox.preview` in `profile.json`, and `orbit-preview-edge` running in `orbit-cloud-ingress`.
 2. **Service-capable `orbit-sandbox-base`.** Confirm the `orbit-sandbox-base` image named by `sandbox.baseImage` in
-   `profile.json` carries label `org.orbit.sandbox-init.features` containing `service-v2` (published via `deploy/two-stage/publish-sandbox-images.sh`), and pre-pull that digest on the k3s nodes (`k3s crictl pull`).
+   `profile.json` carries label `org.orbit.sandbox-init.features` containing `service-v3` (published via `deploy/two-stage/publish-sandbox-images.sh`), and pre-pull that digest on the k3s nodes (`k3s crictl pull`).
 3. **Apply `deploy/managed-runner/services/`** in order (`--dry-run=server` first on every manifest; never edit
    `orbit-cloud` or `orbit-cloud-sandboxes/sandbox-egress`):
    - `namespace.json` (`orbit-cloud-services`).
@@ -1171,7 +1171,7 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
    - Ensure `gateway/preview-listener/http/preview.conf` matches `preview.conf.example` (passes `?authRequest=1` to
      `/api/preview/authorize` and sets `Retry-After` on `503` for `not-ready` deploy/recovery cutovers), run `nginx -t`,
      and reload `gateway`.
-   - Back up `data/managed-runners/profile.json`, update `sandbox.baseImage` to the `service-v2` digest, and add top-level
+   - Back up `data/managed-runners/profile.json`, update `sandbox.baseImage` to the `service-v3` digest, and add top-level
      `services`:
 
      ```json
@@ -1243,6 +1243,21 @@ The apiserver now asks the supervisor for `unpack-release` and `import-release`,
 
 A deploy needs room for a second PVC of the App's size in `service-budget`. Without it the deploy is refused and the App keeps
 running. `$V get pvc -l orbit.dev/service=<serviceId>` shows more than one PVC only during a deploy or just after one.
+
+### Updating to components (`service-v3`)
+
+The apiserver now describes an App to the supervisor as a list of components, which a `service-v2` image does not understand
+([cloud-services-design.md §9.9](cloud-services-design.md#99-components-and-the-postgres-preset-as-built-step-4)).
+
+1. Publish the new `orbit-sandbox-base`, pull it on the nodes, and confirm its label contains `service-v3`. Pull the image of
+   the Postgres preset too (`POSTGRES_IMAGE` in `src/apiserver/src/managed-runners/service-postgres.ts`).
+2. Set `sandbox.baseImage` to that digest in the same change that deploys the new apiserver. With the new apiserver on an old
+   image, no App starts again after a restart, a deploy or a lost Pod.
+3. No cluster manifest changes. Migration `2471` only adds columns, and one index gets the component in its key.
+4. An App that runs goes on in the Pod it has. It is healthy, and its log can be read, through the old supervisor until its next
+   start. Its secrets and folders are those of its one component, `web`.
+
+Going back to the old apiserver after an App with several components was made is not possible for that App: delete it first.
 
 ### Off-cluster backups
 

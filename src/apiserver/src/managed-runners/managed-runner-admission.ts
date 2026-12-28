@@ -50,7 +50,7 @@ import {
 } from './managed-service-pods';
 import { policyDifference, type PolicyAdmissionRequest } from './sandbox-mount-direct';
 import { buildExposePolicy, sandboxOfExposePolicy } from './sandbox-preview';
-import type { ServiceVolume } from './service-folders';
+import type { ServiceVolume } from './service-components';
 import { windowsProfiles } from './windows-sandbox-profile';
 
 /**
@@ -818,7 +818,6 @@ export function decideExposePolicyAdmission(
 
 /** What the service Pod admission decision reads of a `ManagedService` row. */
 export interface ServiceAdmissionRow extends ServicePodRow {
-  sourceKind?: 'SANDBOX' | 'IMAGE';
   state: ManagedServiceState;
   queuedFrom?: ManagedServiceState | null;
   reservedPods: number;
@@ -921,10 +920,10 @@ export function decideServicePodAdmission(
     );
   }
   if (row.reservedPods !== 1) return deny('NOT_RESERVED', `service ${row.id} holds no compute reservation`);
-  if (named.kind === 'unpack' && (!row.imageRef || !row.imageDigest)) {
-    return deny('NO_DIGEST', `service ${row.id} has no resolved image digest`);
+  if (named.kind === 'unpack' && (!row.next?.imageRef || !row.next.imageDigest)) {
+    return deny('NO_DIGEST', `service ${row.id} has no component waiting for an image with a resolved digest`);
   }
-  if (named.kind === 'copy' && row.sourceKind !== 'SANDBOX') {
+  if (named.kind === 'copy' && row.next?.sourceKind !== 'SANDBOX') {
     return deny('NOT_A_SANDBOX_SOURCE', 'the copier needs a sandbox source');
   }
   const secretProblem = serviceSecretSpecProblem(pod);
@@ -962,7 +961,6 @@ export function noServicesDecision(): PodAdmissionDecision {
 
 /** What `decideServiceExecAdmission` reads of the target service row. */
 export interface ServiceExecRow {
-  sourceKind?: 'SANDBOX' | 'IMAGE';
   deploymentId: string;
   state: ManagedServiceState;
   podName: string | null;
@@ -1025,13 +1023,13 @@ export function decideServiceExecAdmission(
   } | undefined;
   const argv = options?.command;
   const copier = named.kind === 'copy';
-  if (copier && (row.sourceKind !== 'SANDBOX' || row.state !== 'DEPLOYING')) {
+  const fill = row.volume?.next;
+  if (copier && (fill?.sourceKind !== 'SANDBOX' || row.state !== 'DEPLOYING')) {
     return deny('SERVICE_EXEC_REFUSED', 'the copier only accepts a sandbox promotion during deployment');
   }
   if (copier) {
-    const volume = row.volume;
-    const exactImport = volume !== undefined && [false, true].some((dropPrevious) =>
-      (!dropPrevious || volume.previousRootDir !== null) && sameJson(argv, serviceImportCommand(volume, dropPrevious)));
+    const exactImport = [false, true].some((dropPrevious) =>
+      (!dropPrevious || fill!.previousRootDir !== null) && sameJson(argv, serviceImportCommand(fill!, dropPrevious)));
     if (
       options?.container !== SERVICE_COPY_CONTAINER
       || options.tty === true

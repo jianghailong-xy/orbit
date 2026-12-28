@@ -30,7 +30,7 @@ var usage = `usage:
   init copy-self --to PATH
   init unpack --to DIR
   init serve --probe HOST:PORT [--probe HOST:PORT]... [--reprobe-every DURATION] [--unattached-kill DURATION]
-             [--root ROOT] [--folder NAME=PATH]...
+             [--component NAME --root ROOT [--folder NAME=PATH]...]...
   init canary
 ` + ctlUsage[len("usage:\n"):]
 

@@ -843,7 +843,7 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'previousReleaseId',
   'returnedFromReleaseId',
   'codeFromId',
-  // Its off-cluster copies (migration 2459, §9.8): the copy a restore brings back, the one that undoes it, the restore
+  // Its off-cluster copies (migration 2470, §9.8): the copy a restore brings back, the one that undoes it, the restore
   // itself, and the release a copy has. Addresses the backup routes return and accept; never a fence.
   'backupId',
   'undoBackupId',
@@ -899,9 +899,9 @@ export const NEVER_PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // `runner.worktree_reclaim_id` (migration 2322): opaque compare-and-swap correlation token echoed as `operationId`
   // between runner and apiserver, never exposed as a public row address.
   'worktreeReclaimId',
-  // A hosted service's backup job lease (`managed_service.backup_lease_id`, migration 2459): a compare-and-swap fence.
+  // A hosted service's backup job lease (`managed_service.backup_lease_id`, migration 2470): a compare-and-swap fence.
   'backupLeaseId',
-  // The set a hosted service's copy is in (`managed_service_backup.set_id`, migration 2459). It is part of the names of the
+  // The set a hosted service's copy is in (`managed_service_backup.set_id`, migration 2470). It is part of the names of the
   // set's objects in the bucket and of what binds its sealed key, byte for byte, and it is in no request and no response.
   'setId',
   // Deployment and coordinator epochs are equality identities, not rows with a public lookup

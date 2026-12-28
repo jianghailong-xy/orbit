@@ -144,7 +144,7 @@ No ambient Orbit credential crosses from `orbitd.io` to `*.PREVIEW_DOMAIN`:
 
 Reuses the write-only `owner-requests` secret card ([docs/design/owner-request-secrets.md](design/owner-request-secrets.md)) and authenticated encryption:
 
-- **Storage:** `ManagedServiceSecret` (`serviceId`, `ownerId`, `name` matching `^[A-Z][A-Z0-9_]{0,63}$`, `valueEnc`), encrypted via HKDF-SHA-256 (`orbit:service-secret:v1`) + AES-256-GCM with AAD `(secretId, serviceId, ownerId)`. Write-only: plaintext is never returned by any API; agents see secret names and set/missing status only.
+- **Storage:** `ManagedServiceSecret` (`serviceId`, `component`, `ownerId`, `name` matching `^[A-Z][A-Z0-9_]{0,63}$`, `valueEnc`), encrypted via HKDF-SHA-256 (`orbit:service-secret:v1`) + AES-256-GCM with AAD `(secretId, serviceId, ownerId)`. Write-only: plaintext is never returned by any API; agents see secret names and set/missing status only.
 - **In-memory delivery:** Secrets are never placed in `Pod.spec.env`, Kubernetes `Secret` objects, or the Ceph RBD PVC. After `proveEgress` passes, `apiserver` runs `pods/exec` (`/.orbit/init ctl configure-service`) and streams the start spec and decrypted secrets over stdin into `orbit-sandbox-init` RAM (`PR_SET_DUMPABLE=0`), which injects them as environment variables for the supervised process.
 - **Agent isolation & log scrubbing:** Phase 2 forbids agent `exec` and `cp` into `orbit-cloud-services` Pods. `orbit-sandbox-init` passes child `stdout`/`stderr` through a streaming exact-value redactor (raw, base64, base64url, hex, URL-encoded) before writing rotated log files (64 MiB cap), so `service_logs` cannot leak production secrets. *(Caveat stated transparently to owners: the service's own code holds its secrets and has public internet egress.)*
 
@@ -197,12 +197,12 @@ Refusal codes match existing conventions: `SANDBOX_PREVIEWS_OFF`, `PREVIEW_PORT_
 
 | Tool / CLI | Inputs | Returns | Gate |
 | --- | --- | --- | --- |
-| `service_create` / `orbit service create` | `name`, `purpose`, `from` (`{ sandboxId }` or `{ image }`), `command`, `port`, `cpu?` (`0.25` default), `healthPath?`, `visibility?` (`"owner"` default \| `"public"`), `requiredSecrets?` (names only) | Receipt + session wake on `RUNNING` or `FAILED` | **Owner card always** (standing compute cost; collects missing secrets via write-only SECRET card if needed) |
-| `service_deploy` / `orbit service deploy <id>` | `id`, `from`, `command?`, `healthPath?` | Release receipt + wake on ready/failed | Card in Default & Accept Edits; direct in Auto & Bypass; refused in Plan & Don't Ask |
-| `service_list`, `service_get`, `service_logs` | `id`, `tail?`, `offset?` | Receipts; logs redacted & bounded | Read-only (allowed in all modes) |
+| `service_create` / `orbit service create` | `name`, `purpose`, `from` (`{ sandboxId }` or `{ image }`), `command`, `port`, or `components` (§9.9), `cpu?` (`0.25` default), `healthPath?`, `visibility?` (`"owner"` default \| `"public"`), `requiredSecrets?` (names only) | Receipt + session wake on `RUNNING` or `FAILED` | **Owner card always** (standing compute cost; collects missing secrets via write-only SECRET card if needed) |
+| `service_deploy` / `orbit service deploy <id>` | `id`, `from`, `command?`, `healthPath?`, or `components` (§9.9) | Release receipt + wake on ready/failed | Card in Default & Accept Edits; direct in Auto & Bypass; refused in Plan & Don't Ask |
+| `service_list`, `service_get`, `service_logs` | `id`, `component?`, `tail?`, `offset?` | Receipts; logs redacted & bounded | Read-only (allowed in all modes) |
 | `service_restart`, `service_stop`, `service_start` | `id` | Updated service receipt | Card in Default & Accept Edits; allowed in Auto & Bypass |
 | `service_delete` | `id` | Deletion receipt | **Owner card always** (destructive) |
-| `service_secret_request` | `id`, `names[]`, `why` | `owner-requests` SECRET card receipt | The card is the gate |
+| `service_secret_request` | `id`, `component?`, `names[]`, `why` | `owner-requests` SECRET card receipt | The card is the gate |
 
 ---
 
@@ -381,7 +381,7 @@ All 13 production `sandboxProbeTargets` (`192.168.1.11:6443`, `:10250`, `:3300`,
 
 ## 9. Phase 3 proposal: permanent apps made of several components
 
-**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), step 2, safe deploys (§9.7), and the files part of step 3, off-cluster backups (§9.8). The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
+**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), step 2, safe deploys (§9.7), the files part of step 3, off-cluster backups (§9.8), and step 4, components with the Postgres preset (§9.9). No App is offered as permanent, and no real data invited, before the database's backups and a restore drill of them. The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
 
 ### 9.1 Design
 
@@ -421,6 +421,7 @@ What it changes:
 ### 9.4 Still open
 
 - A power cut of the host with Postgres writing. The forced stops above kept the host's page cache.
+- Backups of Postgres within 5 minutes. Until then the hourly copy of §9.8 has the database's folder as it was on the disk at one moment, as after a crash.
 
 ### 9.5 Order
 
@@ -570,3 +571,78 @@ So **backups must not be turned on in production before the owner has confirmed 
 Not measured: production's cluster, an App larger than 98 MB, and a real week of copies. The 7 and 30 days, the alert and the lost server are shown by `service-backups.pg.spec.ts` with a clock that is moved.
 
 **Not built:** a page for backups in the clients, and a restore of a deleted App by its owner. An operator can do the second with restic and the set's key ([sandbox-operations.md](sandbox-operations.md#off-cluster-backups)).
+
+### 9.9 Components and the Postgres preset as built (step 4)
+
+An App is one `ManagedService` with one volume and one Pod, as before. What runs in it is a list of components, stored with each release.
+
+**A component.**
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Its name in `/etc/hosts` of every component. Its data, secrets and log go by it |
+| `from`, `command`, `port` | Its files, the shell command, and a TCP port no other component has |
+| `user` | A user of the image. Left out, the image's own. Beside other components none is root and no two share a user, so where the image says root, Orbit gives it one (`20001` and up) and keeps it in later versions |
+| `healthPath`, `stopSignal`, `dependsOn` | An HTTP path, or a TCP check without one; `SIGTERM` without one; the components that must be healthy before it starts |
+| `environment`, `requiredSecrets` | Plain variables, and the names of secrets the owner enters |
+| `folders` | The folders a deploy keeps, mounted in this component only |
+| `url` | True for the one component behind the App's URL, or for none. Settled when the App is created |
+
+- `service_create` and `service_deploy` take `components`, or the fields of one component beside the App's own, which is then `web`. A deploy names only what changes: each named component keeps the fields left out, and the ones not named keep their files as they are. `remove: true` takes one out; its folders stay on the disk.
+- The image's own variables, user and working directory now apply. They were dropped before.
+- Limits: 8 components, 16 folders, 3 Apps for each account however many components they have, and the App's cores, memory and disk as one total that its components share.
+
+**How they run.** The supervisor starts each component as its own process, chrooted in its own root filesystem, with `no_new_privs` and no capability.
+
+- They start in the order of `dependsOn`, each once the ones before it are healthy, and stop in the reverse order. One that crashes is started again alone, with a wait that grows to a minute; the others go on.
+- They share the Pod's network, so each reaches the others at `<name>:<port>`. The forwarder on `7421` passes requests to the port of the component with the URL and to no other, and an App without one has no route and no ingress policy.
+- **They are kept apart by user, not by machine.** One component cannot read another's files, environment or log, signal it, or ask the supervisor for anything. It can connect to any port another one opens. So a component should ask for a password, as the preset does.
+- The App is healthy when every component is. `healthDetail` names the one that is not.
+
+**Environment variables and secrets.**
+
+| | Environment variables | Secrets |
+| --- | --- | --- |
+| Who sees the value | Everyone who can read the App, and its cards | Nobody. Names, and whether each is set |
+| Who sets it | An agent at create and deploy, by the same card; the owner later, `PUT /api/services/:id/components/:component/environment` | The owner, on the card of `service_secret_request` or in Settings |
+| Whose it is | One component's | One component's |
+| Versions | Stored with the release, so a return brings back what that version had | None. A return keeps the current value, and its card says so |
+| Limit | 100 for a component, 16 KiB each, 192 KiB for the App | 64 and 128 KiB for the App |
+
+- A component gets its image's variables, then its environment variables, then its secrets; a later one wins. The start configuration stays below the supervisor's limit of 1 MiB.
+- One name cannot be both a variable and a secret of one component. `ORBIT_*` is refused, and so is `DATABASE_URL` where Orbit sets it. A return whose variables now have the name of a secret is refused, and says which.
+- A change waits for the next start. Until then the App lists it in `pendingChanges`: the component, the kind and the name. The apiserver records the variables, and the time each secret was set, for each Pod it configures.
+
+**The Postgres preset**, `{ name, preset: "postgres" }`. Everything else about it is Orbit's.
+
+- Postgres 17.12, pinned by digest. A new minor version is a new pin, taken by the next deploy that names the preset. A new major version needs `pg_upgrade` and is not built.
+- It keeps one folder, `<name>-data`. The first start builds the database beside its final place and renames it when it is whole. Data checksums are on.
+- It stops on `SIGINT`, listens on localhost only, and maps the memory of parallel queries from files, as `/dev/shm` is 64 MB (§9.3).
+- Orbit makes the password. Every component that starts after the database gets `DATABASE_URL`; without a `dependsOn` of its own, that is all of them. It opens the database `app` as the role `app`, which owns it and is no superuser. Neither the password nor the address is in an API answer, a card, a log or the Pod.
+- A database taken out of an App and added again under its old name opens its old data with its old password.
+
+**An App from before components** is one component, `web`. Nothing is moved: its release has no list, and is read as one component with the release's command, port, root filesystem, folders and secrets. It runs as it did, as root and without the image's variables, until its next deploy.
+
+**One card** shows the whole App: each component with its source, command, port, who can reach it, variables, the names of its secrets and its kept folders; and for the App the cores, memory, disk, core-hours a month and public access. The approval covers all of it, so a changed value needs a new card. The clients draw it as a list of fields; a layout of its own comes with the Apps page.
+
+**What a deploy does** is §9.7 for the App as a whole: one clone, and one return. The database is stopped with the rest, so it is down during a deploy of `web` too.
+
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md) as in §9.7, with an App of `web` and `db` on 0.5 core and 2 GiB, made by `orbit service create --components` and one card. Repeat it with `scripts/managed-runner/lab/services.sh drill components,delete`.
+
+| Check | Result |
+| --- | --- |
+| Created | One card. 139 s from the command to healthy, both images unpacked |
+| `web` asks the database | `db` is `127.0.0.1` in `/etc/hosts`; `DATABASE_URL` opens `app` as `app`, no superuser. `postgres` as the user is refused |
+| `web` looks at the database's process | UID 20001 against 999, no capability, no new privileges. Its environment, root and working directory: permission denied. A signal and a change to root: not permitted. No file of the database in its root filesystem |
+| Ways to port 5432 | Refused from the node, closed from another Pod. The one route goes to 8080, and the ingress policy opens 7421 only |
+| Secrets | The password, the address and `API_KEY` are in no Pod object, log, API answer or file of the App's root filesystems |
+| A parallel hash join of 2,000,000 rows, with `/dev/shm` at 64 MB | Works |
+| Every process of Postgres killed 15 times while four clients wrote, acknowledgements kept outside the App | 4,143 acknowledged, 0 missing. `web` was the same process throughout. Back in 4 to 65 s, nearly all of it the wait before a restart, which grows to a minute |
+| The whole gVisor sandbox killed 3 times while they wrote | 237 acknowledged, 0 missing. A new Pod with its secrets and variables answered in 36 to 44 s |
+| A deploy of `web`; a deploy of `db` | Every row there. Down for 117 s and 98 s |
+| A deploy of `web` that deletes half the rows and never gets healthy | Every row back. Down for 435 s, 300 s of it the wait for health |
+| A return by hand; delete | The rows stay. No PVC and no Ceph image left |
+
+The machine under the lab was busy with other work, so the times are upper bounds more than typical ones.
+
+Not measured: the production services namespace, a request through the edge itself to such an App, a component made from a sandbox on a real cluster, and a host that loses power. `pg_amcheck` was not run, as nobody is a superuser there; the checksums are on, and each table was read whole.

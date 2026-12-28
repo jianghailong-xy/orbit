@@ -2,7 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 
 import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import type {
-  ManagedService, ManagedServiceBackup, ManagedServiceBackupKind, ManagedServiceBackupSet, ManagedServiceRestore, Prisma, PrismaClient,
+  ManagedService, ManagedServiceBackup, ManagedServiceBackupKind, ManagedServiceBackupSet, ManagedServiceRelease, ManagedServiceRestore,
+  Prisma, PrismaClient,
 } from '@prisma/client';
 
 import { sandboxPodState, type KubeExec } from './kube-client';
@@ -11,6 +12,7 @@ import {
 } from './managed-service-pods';
 import { quotaRefused } from './sandbox-queue';
 import type { BackupObject, ServiceBackupBucket, SignedRequest } from './service-backup-bucket';
+import { componentsOf } from './service-components';
 import { keptFolders, storedFolders, targetRelease } from './service-folders';
 import {
   asJson, BACKUP_EVERY_MS, BACKUP_LATE_MS, type Caller, codeOf, FRESH_START, NO_BACKUP_JOB, podReady, type ServiceLifecycle,
@@ -72,7 +74,7 @@ interface CopiedFolder { name: string; files: number; bytes: number; sha256?: st
 interface PodResult { snapshot?: string; addedBytes: number; folders: CopiedFolder[] }
 interface PodJob {
   op: 'backup' | 'restore';
-  root?: string;
+  roots?: string[];
   checksums?: boolean;
   snapshot?: string;
   folders?: string[];
@@ -80,6 +82,9 @@ interface PodJob {
 }
 
 const copiedFolders = (json: Prisma.JsonValue): CopiedFolder[] => json as unknown as CopiedFolder[];
+/** The root filesystem of every component of a release. */
+const rootsOf = (release: ManagedServiceRelease): string[] => componentsOf(release, { requiredSecrets: [] }).map(({ rootDir }) => rootDir);
+const copiedRoots = (copy: ManagedServiceBackup): string[] => (copy.rootDirs.length ? copy.rootDirs : [copy.rootDir]);
 const after = (at: Date, ms: number): Date => new Date(at.getTime() + ms);
 
 export class ServiceBackups {
@@ -340,14 +345,14 @@ export class ServiceBackups {
       const set = await this.openSet(row);
       const release = await targetRelease(this.db, row);
       return { set, release, backup: await this.db.managedServiceBackup.create({ data: {
-        setId: set.id, serviceId: row.id, kind, releaseId: release.id, rootDir: release.rootDir, dataAt: this.now(), startedAt: this.now(),
+        setId: set.id, serviceId: row.id, kind, releaseId: release.id, rootDir: release.rootDir, rootDirs: rootsOf(release), dataAt: this.now(), startedAt: this.now(),
       } }) };
     });
     try {
       const claim = await this.held(job, (row) => this.lifecycle.claim(row));
       if (!claim) throw new BackupFailure('The app’s volume is missing.');
       await this.startPod(job, kind === 'HOURLY' ? await this.makeClaim(job, claim.metadata.name!) : claim.metadata.name!, false);
-      const result = await this.run(set, { op: 'backup', root: release.rootDir, checksums });
+      const result = await this.run(set, { op: 'backup', roots: rootsOf(release), checksums });
       const now = this.now();
       const [done] = await this.db.$transaction([
         this.db.managedServiceBackup.update({ where: { id: backup.id, state: 'RUNNING' }, data: {
@@ -423,9 +428,10 @@ export class ServiceBackups {
     }
 
     let release = await targetRelease(this.db, row);
-    const code = empty ? copies.find(({ rootDir }) => rootDir === release.rootDir) ?? copies[0] : null;
+    const whole = (copy: Copy) => rootsOf(release).every((root) => copiedRoots(copy).includes(root));
+    const code = empty ? copies.find(whole) ?? copies[0] : null;
     // The version that ran is in no copy yet, so the newest version that is in one runs.
-    const older = code !== null && code.rootDir !== release.rootDir;
+    const older = code !== null && !whole(code);
     if (older) release = await this.db.managedServiceRelease.findUniqueOrThrow({ where: { id: code.releaseId } });
 
     const claim = await this.makeClaim(job, empty ? null : row.pvcName);
@@ -454,7 +460,7 @@ export class ServiceBackups {
   /** Brings a copy onto a volume, with the release in `code` when the volume is an empty one. */
   private async fill(job: Job, claim: string, copy: Copy, code: Copy | null, listed: string[]): Promise<CopiedFolder[]> {
     await this.startPod(job, claim, true);
-    if (code) await this.run(code.set, { op: 'restore', snapshot: code.snapshot!, root: code.rootDir });
+    if (code) await this.run(code.set, { op: 'restore', snapshot: code.snapshot!, roots: copiedRoots(code) });
     const copied = copiedFolders(copy.folders);
     const { folders } = await this.run(copy.set, {
       op: 'restore', snapshot: copy.snapshot!, folders: copied.map(({ name }) => name), listed, checksums: copy.checksums,

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sessions from Feishu and DingTalk</title>
+<style>
+/* Values from src/web/src/index.css; only .tag-chat, .badge-chat and .goes-to are new. */
+:root,.light{--bg:#fff;--subtle:#fafbfc;--hover:#f5f6f7;--border:#dee0e3;--bsub:#eceef1;--t1:#1f2329;--t2:#646a73;--t3:#8f959e;--brand:#3370ff;--tint:#eaf1ff;--bb:#bcd3ff;--warn:#fa8c16;--ok:#1a7f37}
+.dark{--bg:#202023;--subtle:#252528;--hover:#343437;--border:#424246;--bsub:#343437;--t1:#c9ced5;--t2:#a7adb6;--t3:#9a9fa8;--brand:#5b8cff;--tint:rgba(91,140,255,.16);--bb:rgba(91,140,255,.32);--warn:#e0902b;--ok:#4ac26b}
+*{box-sizing:border-box}body{margin:0;background:#eef0f3;font:14px/1.5 Inter,"Helvetica Neue",Arial,sans-serif;color:#1f2329}
+.part{width:1400px;padding:34px 40px 38px;background:#fff;margin-bottom:24px}
+h2{font-size:25px;margin:0 0 4px}.sub{color:#646a73;margin:0 0 22px;max-width:1120px;font-size:15px}
+.row{display:flex;gap:24px;align-items:flex-start}.col{display:flex;flex-direction:column;gap:12px}
+.lab{align-self:flex-start;font-size:13px;font-weight:600;padding:2px 10px;border-radius:99px;background:#f2f3f5;color:#646a73}.lab.new{background:#eaf1ff;color:#3370ff}
+.cap{margin:0;color:#646a73;font-size:13.5px}.cap b{color:#1f2329}
+.app{display:flex;background:var(--bg);color:var(--t1);border:1px solid var(--border);border-radius:10px;overflow:hidden;position:relative}
+.list{width:350px;flex:none;border-right:1px solid var(--bsub);padding:10px 10px}
+.lh{font-weight:600;padding:4px 8px 8px}
+.s{display:flex;align-items:center;gap:12px;min-height:64px;padding:6px 8px;border-bottom:1px solid var(--hover)}.s.on{background:var(--tint);border-radius:6px}
+.ic{width:16px;flex:none;display:flex;justify-content:center}.ic i{width:9px;height:9px;border-radius:50%;background:var(--brand)}.ic i.a{background:var(--warn)}.ic i.n{background:none}
+.m{flex:1;min-width:0}.tr{display:flex;align-items:center;gap:8px}.tt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}
+.tm{flex:none;font-size:12.5px;color:var(--t3)}.pv{font-size:13px;color:var(--t2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.35}.pv.w{color:var(--warn)}
+.tag{flex:none;padding:0 6px;border-radius:4px;font-size:11px;line-height:16px;background:var(--tint);color:var(--brand);white-space:nowrap}
+.tag-chat{background:var(--hover);color:var(--t2)}.on .tag-chat{background:var(--bg)}
+.dark .on .tag-chat{background:var(--hover)}
+.con{flex:1;min-width:0;display:flex;flex-direction:column;padding:16px 22px 18px}
+.hd{display:flex;align-items:center;gap:8px;padding-bottom:14px;border-bottom:1px solid var(--bsub)}.hd b{font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hd .sp{flex:1}.hd .dots{color:var(--t1);font-size:18px}
+.badge-chat{flex:none;height:20px;line-height:18px;padding:0 8px;border:1px solid var(--border);border-radius:99px;background:var(--subtle);color:var(--t2);font-size:11.5px;font-weight:500;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.tx{flex:1;padding:14px 0;min-height:236px}
+.u{width:fit-content;max-width:80%;margin:8px 0 8px auto}.u small{display:block;text-align:right;font-size:12px;color:var(--t2);margin-bottom:3px}.u div{background:var(--tint);padding:8px 12px;border-radius:10px;width:fit-content;margin-left:auto}
+.a{max-width:88%;margin:10px 0}
+.goes-to{display:flex;align-items:center;gap:6px;margin-bottom:8px;padding:0 2px;color:var(--t2);font-size:12px;line-height:1.45}.goes-to b{color:var(--t1);font-weight:600}
+.box{border:1px solid var(--bsub);border-radius:24px;padding:12px 24px;box-shadow:0 1px 6px rgba(0,0,0,.05);color:var(--t3)}.box .ft{display:flex;justify-content:space-between;align-items:center;margin-top:12px;color:var(--t2)}.box .send{width:28px;height:28px;border-radius:50%;background:var(--brand);color:#fff;text-align:center;line-height:28px}
+.pin{display:inline-block;flex:none;width:20px;height:20px;border-radius:50%;background:#f54a45;color:#fff;font:700 12px/20px Arial;text-align:center}.pin.g{background:#3370ff}
+.at{position:absolute;box-shadow:0 0 0 2px var(--bg)}
+ul.n{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}ul.n li{display:flex;gap:10px}
+.flow{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:26px}.q{border:1px solid #dee0e3;border-radius:10px;padding:14px 18px}.q h3{margin:0 0 2px;font-size:16px}.q p{margin:0;color:#646a73}
+.path{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13px}.path span{border:1px solid #dee0e3;border-radius:7px;padding:5px 10px;background:#fafbfc}.path span.hot{border-color:#fa8c16;background:#fff7ec}.path span.or{border-color:#bcd3ff;background:#eaf1ff}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #eceef1;vertical-align:middle}th{background:#f7f8fa;color:#646a73;font-size:13px}
+.no{color:#8f959e}td .badge-chat,td .tag{display:inline-block;vertical-align:middle}.pv.r{color:var(--brand)}
+.phone{width:350px;border:1px solid var(--border);border-radius:26px;background:var(--bg);color:var(--t1);padding:16px 14px 18px;overflow:hidden}
+.phone .hd b{font-size:16px}
+.opt{border:1px solid #dee0e3;border-radius:10px;padding:14px;width:424px}.opt.pick{border:2px solid #3370ff;padding:13px}.opt h3{margin:0 0 8px;font-size:15px}.opt .s{border:1px solid var(--bsub);border-radius:6px;margin-bottom:8px;width:330px}
+</style></head><body>
+
+<section class="part">
+<h2>Sessions from Feishu and DingTalk: today</h2>
+<p class="sub">Yes, people should be able to tell. There are two separate questions, and today Orbit answers neither once the first reply is in.</p>
+<div class="flow">
+ <div class="q"><h3>Where did it come from?</h3><p>Fixed when the session starts. Helps you recognise and find it.</p><div class="path"><span>Feishu or DingTalk message</span>→<span class="or">Session in Orbit</span></div></div>
+ <div class="q"><h3>Who reads the next answer?</h3><p>Can change. For a group, other people read what you ask for in Orbit.</p><div class="path"><span class="or">You type in Orbit</span>→<span>Agent answers</span>→<span class="hot">Answer is posted in the group</span></div></div>
+</div>
+<div class="row"><div class="app light" style="width:900px" id="today"></div>
+<ul class="n" style="flex:1">
+ <li><span class="pin">1</span><span>A group member's name shows on the row only while their message is the row's preview. After the answer, it is gone.</span></li>
+ <li><span class="pin">2</span><span>A session you started from a direct message looks the same as one started in Orbit.</span></li>
+ <li><span class="pin">3</span><span>The header says nothing about the chat. You have to scroll up to a group member's message to see it.</span></li>
+ <li><span class="pin">4</span><span><b>The bigger gap.</b> An answer to something you type here is also posted in the group. Nothing tells you before you send.</span></li>
+</ul></div>
+<p class="cap" style="margin-top:14px">Redrawn from the web client's code and styles, not a screenshot. Names and messages are examples.</p>
+</section>
+
+<section class="part">
+<h2>Proposal: name the chat, and say when others will read the answer</h2>
+<p class="sub">Three small additions. Grey, because blue means running and amber means you need to act.</p>
+<div class="row"><div class="app light" style="width:900px" id="new"></div>
+<ul class="n" style="flex:1">
+ <li><span class="pin g">1</span><span><b>Row tag.</b> <code>Feishu</code> or <code>DingTalk</code>, on every session started there, for as long as it exists.</span></li>
+ <li><span class="pin g">2</span><span><b>Header badge.</b> Adds the group's name. A direct message shows the app's name alone.</span></li>
+ <li><span class="pin g">3</span><span><b>Line above the message box.</b> Only when other people will read the next answer. Your own direct chat needs no warning.</span></li>
+ <li><span class="pin" style="background:#8f959e">=</span><span><b>Unchanged.</b> <code>From Feishu · Li Wei</code> over a group member's message.</span></li>
+</ul></div>
+</section>
+
+<section class="part">
+<h2>Every case, dark mode and phone</h2>
+<p class="sub">The tag and badge follow where the session started. The line follows where the next answer goes, so the two can differ.</p>
+<div class="row"><div style="flex:1"><table>
+<tr><th style="width:43%">Session</th><th>Row tag</th><th>Header badge</th><th>Line above the message box</th></tr>
+<tr><td>Your direct message to the bot</td><td><span class="tag tag-chat">DingTalk</span></td><td><span class="badge-chat">DingTalk</span></td><td class="no">None</td></tr>
+<tr><td>Someone else's direct message (Feishu, bot open to others)</td><td><span class="tag tag-chat">Feishu</span></td><td><span class="badge-chat">Feishu · Li Wei</span></td><td>The answer is also sent to <b>Li Wei</b> in Feishu.</td></tr>
+<tr><td>A connected group</td><td><span class="tag tag-chat">Feishu</span></td><td><span class="badge-chat">Feishu · Release crew</span></td><td>The answer is also posted in the Feishu group <b>Release crew</b>.</td></tr>
+<tr><td>A group whose name is unknown</td><td><span class="tag tag-chat">DingTalk</span></td><td><span class="badge-chat">DingTalk group</span></td><td>The answer is also posted in a <b>DingTalk group</b>.</td></tr>
+<tr><td>Started in a group, last continued by you in your direct chat</td><td><span class="tag tag-chat">DingTalk</span></td><td><span class="badge-chat">DingTalk · Ops</span></td><td class="no">None: the answer goes to your direct chat</td></tr>
+<tr><td>Bot removed, app off, or (DingTalk) group switched off</td><td><span class="tag tag-chat">Feishu</span></td><td><span class="badge-chat">Feishu · Release crew</span></td><td class="no">None: nothing will be sent</td></tr>
+<tr><td>Started in Orbit, then continued by you from Feishu</td><td class="no">None</td><td class="no">None</td><td class="no">None: the answer goes to your direct chat</td></tr>
+</table>
+<div class="app dark" style="margin-top:24px" id="dark"></div></div>
+<div class="col"><span class="lab new">Phone</span><div class="phone light" id="phone"></div></div></div>
+</section>
+
+<section class="part">
+<h2>Decisions</h2>
+<p class="sub">The recommended choice is outlined in blue.</p>
+<h3 style="margin:0 0 10px">1. How the row says it</h3>
+<div class="row" id="opts"></div>
+<h3 style="margin:26px 0 10px">2. When you type in a group's session</h3>
+<div class="row light">
+ <div class="opt pick"><h3>A. Keep posting, and say so</h3><div class="goes-to">↗ <span>The answer is also posted in the Feishu group <b>Release crew</b>.</span></div><p class="cap">Delivery stays as it is. To keep something private, use another session.</p></div>
+ <div class="opt"><h3>B. Add a choice for each message</h3><div class="goes-to">↗ <span>Also post the answer in <b>Release crew</b></span><span style="margin-left:auto;width:30px;height:17px;border-radius:9px;background:#3370ff;position:relative"><i style="position:absolute;right:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#fff"></i></span></div><p class="cap">More control. Orbit has to store the choice with each message, on every client. Can follow A.</p></div>
+ <div class="opt"><h3>C. Never post what you ask in Orbit</h3><div class="goes-to"><span class="no">No line needed</span></div><p class="cap">Safest, but you can no longer step in from Orbit and have the group see the result.</p></div>
+</div>
+</section>
+
+<script>
+const row=(d,t,tag,time,pv,o={})=>`<div class="s ${o.on?'on':''}"><span class="ic"><i class="${d}"></i></span><div class="m"><div class="tr"><div class="tt">${t}</div>${o.pin||''}${tag||''}<span class="tm">${time}</span></div><div class="pv ${o.w?'w':o.r?'r':''}">${pv}</div></div></div>`;
+const tag=n=>`<span class="tag tag-chat">${n}</span>`,pin=(n,g,s='')=>`<span class="pin ${g?'g':''}" style="${s}">${n}</span>`;
+const line=`<div class="goes-to">↗ <span>The answer is also posted in the Feishu group <b>Release crew</b>.</span></div>`;
+const box=`<div class="box">Message orbit-app…<div class="ft"><span>+ &nbsp; Auto</span><span class="send">↑</span></div></div>`;
+const talk=`<div class="u"><small>From Feishu · Li Wei</small><div>Why did last night's build fail?</div></div><div class="a">The signing certificate expired at 02:00. I can renew it and start the build again.</div><div class="u"><div>Is Li Wei allowed to renew it?</div></div>`;
+const list=(n,p)=>`<div class="list"><div class="lh">Sessions</div>`+
+ row('n','Why last night\'s build failed',n&&tag('Feishu'),'4m','The signing certificate expired at 02:00',{on:1,pin:p&&!n?pin(1):''})+
+ row('','Tidy the export script',n&&tag('DingTalk'),'12s','Running tests…',{r:1,pin:p?pin(n?1:2,n):''})+
+ row('n','Weekly numbers for Ops',n&&tag('DingTalk'),'1h','From DingTalk · Chen Yu: add last week too')+
+ row('a','Rename the billing table','','2h','Waiting for approval',{w:1})+
+ row('n','Morning report','<span class="tag">From Scheduled</span>','6h','All checks passed')+`</div>`;
+const con=(n,p)=>`<div class="con"><div class="hd"><b>Why last night's build failed</b>${n?'<span class="badge-chat">Feishu · Release crew</span>':''}${p?pin(n?2:3,n):''}<span class="sp"></span><span class="dots">⋯</span></div><div class="tx">${talk}</div>${n?line.replace('</div>',(p?pin(3,1):'')+'</div>'):(p?`<div style="margin:0 0 6px 2px">${pin(4)}</div>`:'')}${box}</div>`;
+today.innerHTML=list(0,1)+con(0,1);
+document.getElementById('new').innerHTML=list(1,1)+con(1,1);
+dark.innerHTML=list(1,0)+con(1,0);
+phone.innerHTML=`<div class="hd"><span>‹</span><b>Why last night's build failed</b><span class="sp"></span><span class="dots">⋯</span></div><div style="padding-top:10px"><span class="badge-chat" style="display:inline-block">Feishu · Release crew</span></div><div class="tx" style="min-height:330px">${talk}</div>${line}${box}<p class="cap" style="margin-top:14px">The title keeps the header row. The badge sits at the top of the conversation and scrolls with it.</p>`;
+const o=(h,t,c,k)=>`<div class="opt ${k?'pick':''}"><h3>${h}</h3><div class="light">${row('n','Weekly numbers for the Ops team',t,'1h','Here are the numbers for last week')}</div><p class="cap">${c}</p></div>`;
+opts.innerHTML=o('A. Short grey name',tag('DingTalk'),'Readable at once, and leaves the most room of the two text tags.',1)+
+ o('B. Same as From Scheduled','<span class="tag">From DingTalk</span>','Matches the tag that exists, but takes more of the title and uses the running colour.')+
+ o('C. Icon with a tooltip','<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8f959e" stroke-width="2"><path d="M4 5h16v11H10l-5 4v-4H4z" stroke-linejoin="round"/></svg>','Smallest, but does not say which app, and phones have no tooltip.');
+</script></body></html>
