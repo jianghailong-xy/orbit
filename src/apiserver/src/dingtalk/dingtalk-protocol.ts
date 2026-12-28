@@ -64,10 +64,11 @@ const THROTTLE_CODES: ReadonlySet<string> = new Set([
 const TOKEN_CODES: ReadonlySet<string> = new Set(['InvalidAuthentication', '40014']);
 /**
  * What `development/the-robot-sends-a-group-message` answers when the group is gone or the bot is no longer in it. Nothing
- * else says so: DingTalk has no event for a bot that was removed.
+ * else says so: DingTalk has no event for a bot that was removed. The first is what a removed bot was really answered; the
+ * document does not list it.
  */
 export const GROUP_GONE_CODES: ReadonlySet<string> = new Set([
-  'group.disbanded', 'bot.stopped', 'resource.unavailable', 'invalid.openConversationId',
+  'resource.not.found', 'group.disbanded', 'bot.stopped', 'resource.unavailable', 'invalid.openConversationId',
 ]);
 
 /**

@@ -405,7 +405,8 @@ test('DingTalk: a connected group starts and continues sessions, within what its
     fake.nextGroupSends.push({ status: 400, body: JSON.stringify({ code: 'param.invalid', message: 'something else' }) });
     await chat.settled(await reply('refused for another reason'), 'SENT');
     assert.equal((await route()).enabled, true);
-    fake.nextGroupSends.push({ status: 400, body: JSON.stringify({ code: 'bot.stopped', message: 'the bot is stopped' }) });
+    // What the real DingTalk says once the bot is removed (docs/design/dingtalk-bot.md §7.1), which its documents do not list.
+    fake.nextGroupSends.push({ status: 400, body: JSON.stringify({ code: 'resource.not.found', message: 'robot 不存在' }) });
     const row = await chat.settled(await reply('to nobody'), 'GAVE_UP');
     assert.deepEqual([row.attempts, (await route()).enabled, (await route()).disabledReason], [1, false, 'BOT_REMOVED']);
     const on = await chats(alice, 'PATCH', { enabled: true }, `/${(await route()).id}`);
