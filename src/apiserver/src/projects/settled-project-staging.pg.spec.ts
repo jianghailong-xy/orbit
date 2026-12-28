@@ -334,3 +334,49 @@ test('reopened: what the DONE cancelled, stopped or refused is staged again, onc
   await stack.projects.update(w.ownerId, w.projectId, { status: ProjectStatus.DONE } as never);
   assert.deepEqual(await heldSlots(stack, w), []);
 });
+
+test('reopened: work that reached main by hand while its staging was owed is not staged again', options, async () => {
+  const stack = await stackOf();
+  const w = await stagingWorld(stack, 'reopen-on-main');
+  const byHand = await stagedTask(stack, w, 'merged by hand');
+  const owed = await stagedTask(stack, w, 'not on main');
+  await stack.db.projectLandingPolicy.updateMany({ where: { projectId: w.projectId }, data: { confirmedAt: null, confirmedByUserId: null } });
+  await receipt(stack, w, byHand.sessionId, 'main');
+  await stack.db.projectLandingPolicy.updateMany({ where: { projectId: w.projectId }, data: { confirmedAt: new Date(), confirmedByUserId: w.ownerId } });
+  await stack.projects.update(w.ownerId, w.projectId, { status: ProjectStatus.DONE } as never);
+  await stack.projects.update(w.ownerId, w.projectId, { status: ProjectStatus.OPEN } as never);
+  assert.deepEqual(await runSettledStagingPass(stack.prisma), { ended: 0, restaged: 1 });
+  assert.deepEqual(await stateOf(stack, byHand.taskId), ['CANCELLED']);
+  assert.deepEqual(await stateOf(stack, owed.taskId), ['CANCELLED', 'QUEUED'], 'CONTROL: work not on main is');
+});
+
+test('a refused generation opens no landing', options, async () => {
+  const stack = await stackOf();
+  const w = await stagingWorld(stack, 'refused-landing');
+  await leftDone(stack, w);
+  const task = await codeTask(stack, w, 'refused');
+  assert.equal((await finishTask(stack, w, task)).enqueued, false);
+  assert.deepEqual(await stateOf(stack, task.taskId), ['CANCELLED'], 'CONTROL: the refusal is recorded');
+  assert.equal(await stack.db.projectLanding.count({ where: { taskId: task.taskId, settledAt: null } }), 0);
+});
+
+test('a line-sync item another project’s job waits for stays until nothing does', options, async () => {
+  const stack = await stackOf();
+  const w = await stagingWorld(stack, 'shared-done');
+  await stagedTask(stack, w, 'conflicts');
+  const [job] = await claimJobs(stack, w);
+  await reportJob(stack, w, job!, MAIN_SYNC_CONFLICT);
+  const other = await stagingWorld(stack, 'shared-open');
+  const waiting = await stagedTask(stack, other, 'waits on the same branch');
+  const [held] = await stageJobs(stack, waiting.taskId);
+  const [line] = await stack.db.projectIntegrationJob.findMany({ where: { id: job!.jobId }, select: { serialKey: true } });
+  await stack.db.projectIntegrationJob.update({ where: { id: held!.id }, data: { serialKey: line!.serialKey } });
+
+  await stack.projects.update(w.ownerId, w.projectId, { status: ProjectStatus.DONE } as never);
+  await runSettledStagingPass(stack.prisma);
+  assert.deepEqual(await heldSlots(stack, w), [], 'its own staging ended');
+  assert.deepEqual((await syncItems(stack, w.projectId)).map((item) => item.state), ['OPEN']);
+  await stack.projects.update(other.ownerId, other.projectId, { status: ProjectStatus.DONE } as never);
+  await runSettledStagingPass(stack.prisma);
+  assert.deepEqual((await syncItems(stack, w.projectId)).map((item) => item.state), ['SUPERSEDED']);
+});

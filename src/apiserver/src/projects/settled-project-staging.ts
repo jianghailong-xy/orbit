@@ -35,8 +35,11 @@ import { resolveCandidateItemsOnMain, settledStagingSql } from './settled-stagin
  */
 const logger = new Logger('SettledProjectStaging');
 
-/** At most this many projects each way in one pass; the next minute takes the rest. */
+/** At most this many projects each way in one pass, taken in no fixed order: one that keeps failing holds no other up. */
 const PASS_LIMIT = 100;
+
+/** How long the reaper waits for one pass. What is left is the next pass's. */
+const PASS_TIME_LIMIT_MS = 10_000;
 
 /** This project's binding, locked: rank 55, the lock that orders an enqueue against the end of staging. */
 async function lockBinding(tx: Prisma.TransactionClient, projectId: string): Promise<{ upstreamRef: string } | null> {
@@ -86,7 +89,6 @@ export async function endStagingOfDoneProject(
       if (stopped.outcome === 'CANCELLED' || stopped.outcome === 'ENDED') jobs += 1;
       if (job.onMain) await resolveCandidateItemsOnMain(tx, { jobId: job.id }, now);
     }
-    // A line-sync item another kind of job still waits for stays: that job carries work to main.
     const items = await tx.$executeRaw(Prisma.sql`
       UPDATE "project_open_item" item
          SET "state" = 'SUPERSEDED', "resolved_at" = ${now}::timestamptz, "resolved_by" = 'PLATFORM',
@@ -97,7 +99,8 @@ export async function endStagingOfDoneProject(
   }, loggedRetry(logger, 'settledProjectStaging.end'));
 }
 
-/** An OPEN line-sync item of a line that stages, which nothing but staging waits for. */
+/** An OPEN line-sync item of a line that stages, which nothing waits for but staging that ends with its project. The
+ *  item holds its repository and branch (`lineSyncHoldSql`), so a job of any project on them waits for it. */
 function stagingOnlySyncItemSql(alias: string): Prisma.Sql {
   const item = Prisma.raw(alias);
   return Prisma.sql`
@@ -108,10 +111,9 @@ function stagingOnlySyncItemSql(alias: string): Prisma.Sql {
          AND ${item}."dedupe_key" = 'IMS:' || staging."serial_key")
     AND NOT EXISTS (
       SELECT 1 FROM "project_integration_job" waiting
-       WHERE waiting."project_id" = ${item}."project_id" AND waiting."kind" <> 'OBSERVE_LANDING'
-         AND NOT ${settledStagingSql('waiting')}
-         AND waiting."state" IN ${IN_FLIGHT_JOB_STATES_SQL}
-         AND ${item}."dedupe_key" = 'IMS:' || waiting."serial_key")`;
+       WHERE waiting."state" IN ${IN_FLIGHT_JOB_STATES_SQL} AND waiting."kind" <> 'OBSERVE_LANDING'
+         AND ${item}."dedupe_key" = 'IMS:' || waiting."serial_key"
+         AND NOT ${settledStagingSql('waiting')})`;
 }
 
 /** After a committed DONE. Never fails the write it follows: the pass ends what a failure here left. */
@@ -123,11 +125,14 @@ export async function endStagingAfterDone(prisma: Pick<PrismaService, '$transact
 
 /**
  * `FROM … WHERE` over the DONE tasks owed another staging: the newest generation (`owed`) is one the project's end
- * stopped or refused, and it did not reach the line. A generation that failed without having been stopped is not one
- * of them, and stays a person's to retry (J5).
+ * stopped or refused, and its work is not on main, where staging it again could only conflict. A generation that failed
+ * without having been stopped is not one of them, and stays a person's to retry (J5). Nor is one `queueLandingRetry`
+ * would queue nothing for (its work sessions are in Trash, or the line stages nothing), until that changes.
  */
 const stagingOwedSql = (): Prisma.Sql => Prisma.sql`
   FROM "project_integration_job" owed
+  JOIN "project" p ON p."id" = owed."project_id" AND p."status" = 'OPEN'
+  JOIN "project_codebase" line ON line."project_id" = owed."project_id" AND line."slot" = 'primary'
   JOIN "task" t ON t."id" = owed."task_id" AND t."project_id" = owed."project_id" AND t."status" = 'DONE'
  WHERE owed."kind" = 'STAGE_TASK' AND owed."state" IN ('CANCELLED', 'CONFLICT', 'ERROR')
    AND EXISTS (
@@ -136,7 +141,15 @@ const stagingOwedSql = (): Prisma.Sql => Prisma.sql`
    AND NOT EXISTS (
      SELECT 1 FROM "project_integration_job" newer
       WHERE newer."task_id" = owed."task_id" AND newer."kind" IN ('STAGE_TASK', 'LAND_TASK')
-        AND (newer."created_at", newer."id") > (owed."created_at", owed."id"))`;
+        AND (newer."created_at", newer."id") > (owed."created_at", owed."id"))
+   AND EXISTS (
+     SELECT 1 FROM "session" work
+      WHERE work."task_id" = t."id" AND work."starts_task_work" AND work."deleted_at" IS NULL
+        AND work."isolation_status" = 'worktree' AND work."branch" IS NOT NULL)
+   AND (line."integration_ref" <> line."upstream_ref" OR EXISTS (
+     SELECT 1 FROM "project_landing_policy" sealed
+      WHERE sealed."project_id" = owed."project_id" AND sealed."confirmed_at" IS NOT NULL))
+   AND (${Prisma.raw(taskLandingSql('t'))}) <> 'ON_UPSTREAM'`;
 
 /** Queue again the staging a project's DONE ended, now that it is OPEN. Answers how many tasks were queued. */
 export async function restageReopenedProject(
@@ -166,27 +179,43 @@ export async function restageReopenedProject(
   }, loggedRetry(logger, 'settledProjectStaging.restage'));
 }
 
-/** The projects whose staging does not match their status, each put right in its own transaction. */
+/** One pass at a time: one that outlived its limit is still running when the next minute comes. */
+let passRunning = false;
+
+/** The projects whose staging does not match their status, each put right in its own transaction. Answers after
+ *  `timeLimitMs` at the latest, with what it did by then, so that a held lock does not hold the reaper up. */
 export async function runSettledStagingPass(
   prisma: Pick<PrismaService, '$transaction' | '$queryRaw'>,
+  timeLimitMs = PASS_TIME_LIMIT_MS,
 ): Promise<{ ended: number; restaged: number }> {
-  const done = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-    SELECT p."id" FROM "project" p
-     WHERE p."status" = 'DONE' AND (
-       EXISTS (SELECT 1 FROM "project_integration_job" j
-                WHERE j."project_id" = p."id" AND ${settledStagingSql('j')}
-                  AND j."state" IN ${IN_FLIGHT_JOB_STATES_SQL})
-       OR EXISTS (SELECT 1 FROM "project_open_item" item
-                   WHERE item."project_id" = p."id" AND ${stagingOnlySyncItemSql('item')}))
-     ORDER BY p."id" LIMIT ${PASS_LIMIT}`);
-  const reopened = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-    SELECT DISTINCT owed."project_id" AS "id" ${stagingOwedSql()}
-       AND EXISTS (SELECT 1 FROM "project" p WHERE p."id" = owed."project_id" AND p."status" = 'OPEN')
-     ORDER BY 1 LIMIT ${PASS_LIMIT}`);
   const result = { ended: 0, restaged: 0 };
-  const each = async (projectId: string, what: string, run: () => Promise<void>) => run().catch((error: unknown) =>
-    logger.warn(`staging of project ${projectId} not ${what}, the next pass tries again: ${
-      error instanceof Error ? error.message : String(error)}`));
+  if (passRunning) return result;
+  passRunning = true;
+  const pass = settleStaging(prisma, Date.now() + timeLimitMs, result).finally(() => { passRunning = false; });
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      logger.warn(`settled staging pass passed its ${timeLimitMs}ms, the next one takes the rest`);
+      resolve();
+    }, timeLimitMs);
+  });
+  await Promise.race([pass, limit]).finally(() => clearTimeout(timer));
+  return { ...result };
+}
+
+async function settleStaging(
+  prisma: Pick<PrismaService, '$transaction' | '$queryRaw'>,
+  deadline: number,
+  result: { ended: number; restaged: number },
+): Promise<void> {
+  const done = await prisma.$queryRaw<Array<{ id: string }>>(settledStagingLeftSql());
+  const reopened = await prisma.$queryRaw<Array<{ id: string }>>(stagingOwedProjectsSql());
+  const each = async (projectId: string, what: string, run: () => Promise<void>) => {
+    if (Date.now() >= deadline) return;
+    await run().catch((error: unknown) =>
+      logger.warn(`staging of project ${projectId} not ${what}, the next pass tries again: ${
+        error instanceof Error ? error.message : String(error)}`));
+  };
   for (const { id } of done) await each(id, 'ended', async () => {
     const { jobs, items } = await endStagingOfDoneProject(prisma, id);
     result.ended += jobs + items;
@@ -197,5 +226,25 @@ export async function runSettledStagingPass(
     result.restaged += queued;
     if (queued > 0) logger.log(`project ${id} is open again: queued ${queued} task(s) to stage`);
   });
-  return result;
+}
+
+/** The DONE projects with staging, or a line-sync item only staging waited for, still to end. Starts from the jobs in
+ *  flight and the OPEN items, which are few, never from the DONE projects, which only grow. */
+export function settledStagingLeftSql(): Prisma.Sql {
+  return Prisma.sql`
+    SELECT "id" FROM (
+      SELECT j."project_id" AS "id" FROM "project_integration_job" j
+       WHERE j."state" IN ${IN_FLIGHT_JOB_STATES_SQL} AND ${settledStagingSql('j')}
+      UNION
+      SELECT item."project_id" FROM "project_open_item" item
+        JOIN "project" p ON p."id" = item."project_id" AND p."status" = 'DONE'
+       WHERE ${stagingOnlySyncItemSql('item')}) staging
+     ORDER BY random() LIMIT ${PASS_LIMIT}`;
+}
+
+/** The OPEN projects with a task owed another staging. */
+export function stagingOwedProjectsSql(): Prisma.Sql {
+  return Prisma.sql`
+    SELECT "id" FROM (SELECT DISTINCT owed."project_id" AS "id" ${stagingOwedSql()}) staging
+     ORDER BY random() LIMIT ${PASS_LIMIT}`;
 }
