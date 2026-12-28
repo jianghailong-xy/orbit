@@ -324,14 +324,19 @@ test('a build is kept five seconds after it finished, and a failed one not at al
 /** An open project of another workspace whose work is all settled, which its coordinator was told: a read of the
  *  account's owner decisions looks into each such project by itself (`projectsToRecordAsDone`). */
 async function settledProject(s: Awaited<ReturnType<typeof seed>>, title: string) {
-  const id = await s.project(title, await s.session(`coordinator of ${title}`, { workspaceId: s.elsewhere }));
+  const coordinator = await s.session(`coordinator of ${title}`, { workspaceId: s.elsewhere });
+  const id = await s.project(title, coordinator);
+  const clientTurnId = randomUUID();
   await s.db.task.create({
-    data: { ownerId: s.ownerId, creatorType: 'USER', creatorId: s.ownerId, title, projectId: id, completionCriterion: 'OWNER_CONFIRMED', status: 'DONE' },
+    data: { ownerId: s.ownerId, creatorType: 'USER', creatorId: s.ownerId, title, projectId: id, completionCriterion: 'OWNER_CONFIRMED', status: 'CANCELLED' },
+  });
+  await s.db.conversationTurn.create({
+    data: { sessionId: coordinator, seq: 1, clientTurnId, kind: 'message', deliveredAt: new Date(AT), answeredAt: new Date(AT) },
   });
   await s.db.projectCoordinatorWake.create({
     data: {
       id: randomUUID(), projectId: id, event: 'PROJECT_TASKS_SETTLED', subjectType: 'PROJECT', subjectId: id, subjectVersion: '1',
-      idempotencyKey: `settled ${id}`, status: 'REFUSED', refusalCode: 'COORDINATOR_DISABLED',
+      idempotencyKey: `settled ${id}`, status: 'DELIVERED', sessionId: coordinator, delivery: { clientTurnId },
     },
   });
 }

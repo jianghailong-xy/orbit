@@ -188,21 +188,27 @@ async function seedAlone(db: PrismaClient) {
   const coordinators = Array.from({ length: Math.max(...SETTLED) }, () => session({ workspaceId: other }));
   await db.session.createMany({ data: rows });
   let settled = 0;
-  /** Open projects of the other workspace whose one task is done, which their coordinators were told, up to `n`. */
+  /** Open projects of the other workspace whose one task is settled, which their coordinators were told, up to `n`. */
   const settle = async (n: number) => {
     for (; settled < n; settled += 1) {
       const id = idOf(`${tag} project ${settled}`);
+      const coordinator = coordinators[settled];
+      const clientTurnId = idOf(`${tag} turn ${settled}`);
       await seedProject(db, { id, ownerId, title: `Settled project ${settled}` });
-      await db.$executeRaw`UPDATE project SET coordinator_session_id = ${coordinators[settled]}::uuid WHERE id = ${id}::uuid`;
+      await db.$executeRaw`UPDATE project SET coordinator_session_id = ${coordinator}::uuid WHERE id = ${id}::uuid`;
       await db.task.createMany({
         data: [{
-          id: idOf(`${tag} task ${settled}`), ownerId, creatorType: 'USER', creatorId: ownerId, title: 'done', projectId: id,
-          completionCriterion: 'OWNER_CONFIRMED', status: 'DONE',
+          id: idOf(`${tag} task ${settled}`), ownerId, creatorType: 'USER', creatorId: ownerId, title: 'settled', projectId: id,
+          completionCriterion: 'OWNER_CONFIRMED', status: 'CANCELLED',
         }],
       });
+      await db.conversationTurn.createMany({
+        data: [{ sessionId: coordinator, seq: 1, clientTurnId, kind: 'message', deliveredAt: at, answeredAt: at }],
+      });
       await db.$executeRaw`
-        INSERT INTO project_coordinator_wake (id, project_id, event, subject_type, subject_id, subject_version, idempotency_key, status, refusal_code)
-        VALUES (${idOf(`${tag} wake ${settled}`)}::uuid, ${id}::uuid, 'PROJECT_TASKS_SETTLED', 'PROJECT', ${id}, '1', ${`settled ${id}`}, 'REFUSED', 'COORDINATOR_DISABLED')`;
+        INSERT INTO project_coordinator_wake (id, project_id, event, subject_type, subject_id, subject_version, idempotency_key, status, session_id, delivery)
+        VALUES (${idOf(`${tag} wake ${settled}`)}::uuid, ${id}::uuid, 'PROJECT_TASKS_SETTLED', 'PROJECT', ${id}, '1', ${`settled ${id}`}, 'DELIVERED',
+          ${coordinator}::uuid, ${JSON.stringify({ clientTurnId })}::jsonb)`;
     }
   };
   return { bearer, workspaceId, folders, settle, nudge: rows[0].id! };
