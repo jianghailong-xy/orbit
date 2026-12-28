@@ -233,6 +233,35 @@ export const STAGED: Omit<IntegrationJobResultRequest, 'claimGeneration' | 'leas
   aheadOfUpstream: 1,
 };
 
+/** The next staging claimed and landed, answering the commit it was handed and one of its own, as a runner does. */
+export async function stageCommit(stack: StagingStack, w: StagingWorld): Promise<{ jobId: string; sourceSha: string; landedSha: string }> {
+  const [job] = await claimJobs(stack, w);
+  assert.ok(job?.sourceSha, 'CONTROL: a staging that names its commit was claimed');
+  const landedSha = nextSha();
+  await reportJob(stack, w, job, { ...STAGED, sourceSha: job.sourceSha, testedSha: landedSha, landedSha });
+  return { jobId: job.jobId, sourceSha: job.sourceSha, landedSha };
+}
+
+/** `task` submitted for landing again, through the coordinator's own door. */
+export async function submitAgain(stack: StagingStack, w: StagingWorld, task: StagedTask): Promise<string> {
+  return (await stack.candidates.submitCandidate({
+    ownerId: w.ownerId, projectId: w.projectId, taskIds: [task.taskId],
+    caller: { kind: 'COORDINATOR', sessionId: w.coordinatorSessionId },
+  })).candidateId;
+}
+
+/** That candidate judged and landed on main, with the receipts and the project's status its landing writes. */
+export async function landCandidate(stack: StagingStack, w: StagingWorld, candidateId: string): Promise<void> {
+  const { landingId } = await stack.db.projectLandingCandidate.update({ where: { id: candidateId }, data: { state: 'LANDING' } });
+  await stack.db.projectIntegrationJob.updateMany({
+    where: { landingId, kind: 'PREPARE_CANDIDATE' }, data: { state: 'READY', finishedAt: new Date() },
+  });
+  const { receiptIds } = await stack.candidates.transitionCandidateState({
+    ownerId: w.ownerId, candidateId, to: 'LANDED', landedSha: nextSha(), landedTreeSha: 'e'.repeat(40), targetShaBefore: nextSha(),
+  });
+  assert.equal(receiptIds?.length, 1, 'CONTROL: its landing is recorded for the task');
+}
+
 /**
  * A candidate of `task`'s staged work that conflicts with main: its item is handed to the task's own finished session,
  * which is revived to fix it (§8.1 W7). Answers the candidate's item.
@@ -264,7 +293,9 @@ export async function conflictedCandidate(stack: StagingStack, w: StagingWorld, 
 }
 
 /** The revived author commits a fix and its session finishes, through the runner's own door. */
-export async function finishFix(stack: StagingStack, w: StagingWorld, task: StagedTask): Promise<void> {
+export async function finishFix(
+  stack: StagingStack, w: StagingWorld, task: StagedTask, deliveredSha = nextSha(),
+): Promise<void> {
   const { db } = stack;
   const turn = await db.conversationTurn.findFirstOrThrow({ where: { sessionId: task.sessionId, status: 'PENDING' } });
   const now = new Date();
@@ -283,7 +314,7 @@ export async function finishFix(stack: StagingStack, w: StagingWorld, task: Stag
     await tx.inboxLeaseGeneration.create({ data: { generation, sessionId: task.sessionId, leaseOwner } });
   });
   await stack.api.finalize({ id: w.runnerId } as never, task.sessionId, {
-    status: RunStatus.SUCCEEDED, isolationStatus: 'worktree', branch: task.branch, branchSha: nextSha(),
+    status: RunStatus.SUCCEEDED, isolationStatus: 'worktree', branch: task.branch, branchSha: deliveredSha,
     baseSha: 'b'.repeat(40), leaseOwner,
   } as never);
 }
