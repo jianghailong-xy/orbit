@@ -2294,6 +2294,8 @@
   "accountHealthCheckingAgain": "正在重新检查：Orbit 将在下次运行中使用此账号",
   "accountHealthCheckFailed": "无法重新检查",
   "accountHealthNeedsActionSaid": "需要处理 · {product} 返回：“{said}”",
+  "accountHealthClaudeHold": "已被 Anthropic 暂停使用",
+  "accountHealthClaudeHoldStatus": "已暂停使用",
   "accountHealthNeedsActionRefused": "需要处理 · {product} 拒绝了此账号",
   "accountHealthNotUsedFailedRuns": "暂时停用 · 连续 {count} 次启动运行失败",
   "accountHealthTryingNow": "正在尝试",
