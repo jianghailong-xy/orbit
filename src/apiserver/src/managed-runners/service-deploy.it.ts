@@ -810,9 +810,10 @@ while (1) {
           await sql('create table if not exists churn(id int primary key, data text)');
           // Text that gzip can hardly make smaller, written over and over: the log grows, and the table does not.
           let busy = true;
+          let refused = '';
           const churn = (async () => {
-            while (busy) {
-              await sql("insert into churn select i, (select string_agg(md5(random()::text || i), '') from generate_series(1, 200)) from generate_series(1, 5000) i "
+            while (busy && !refused) {
+              refused = await sql("insert into churn select i, (select string_agg(md5(random()::text || i || g), '') from generate_series(1, 200) g) from generate_series(1, 5000) i "
                 + 'on conflict (id) do update set data = excluded.data', 60);
             }
           })();
@@ -821,14 +822,16 @@ while (1) {
           const at = await space();
           busy = false;
           await churn;
-          assert.ok(at.usedPercent < 100, JSON.stringify(at));
+          assert.equal(refused, '');
+          const fullest = await space();
+          assert.ok(at.usedPercent > before.usedPercent && fullest.usedPercent < 100, JSON.stringify({ before, at, fullest }));
           await answers();
           assert.equal((await read(id)).state, 'RUNNING');
           await crash();
           await until('the end of the alert', async () => notices('DATABASE_LOG_BACK').length === 1);
           await until('an empty spool', async () => (await space()).spool <= 1);
           assert.equal(notices('DATABASE_LOG_STOPPED').length, 1);
-          say('a blocked archive', { before, whenTold: at, toldAfterMs, notice, after: await space() });
+          say('a blocked archive', { before, whenTold: at, toldAfterMs, notice, fullest, after: await space() });
         });
 
         await part('the weekly test restores the copy and replays the log after it, from the storage alone', async () => {
