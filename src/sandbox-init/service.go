@@ -80,8 +80,9 @@ type componentConfig struct {
 }
 
 type serviceConfig struct {
-	Release string `json:"release,omitempty"`
-	EdgeKey string `json:"edgeKey,omitempty"`
+	Release    string `json:"release,omitempty"`
+	Generation int64  `json:"generation,omitempty"`
+	EdgeKey    string `json:"edgeKey,omitempty"`
 	// Public names the component the ingress may reach. Without one, no port is reachable from outside the Pod.
 	Public     string            `json:"public,omitempty"`
 	Components []componentConfig `json:"components,omitempty"`
@@ -132,7 +133,8 @@ type componentStatus struct {
 // serviceStatus is the App's: the process fields are the public component's (or the first one's), and health is
 // healthy only when every component is.
 type serviceStatus struct {
-	Configured bool `json:"configured"`
+	Configured bool   `json:"configured"`
+	Release    string `json:"release,omitempty"`
 	processStatus
 	Components []componentStatus `json:"components,omitempty"`
 }
@@ -159,6 +161,7 @@ type serviceManager struct {
 
 	mu         sync.Mutex
 	release    string
+	generation int64
 	closed     bool
 	publicPort int
 	components []*serviceComponent        // the public one first, then as configured
@@ -487,6 +490,10 @@ func (m *serviceManager) configure(cfg serviceConfig) (*configureServiceResult, 
 		m.mu.Unlock()
 		return nil, errors.New("the sandbox is stopping")
 	}
+	if cfg.Generation > 0 && m.generation > cfg.Generation {
+		m.mu.Unlock()
+		return nil, errors.New("superseded by a newer service configuration")
+	}
 	alreadyConfigured := cfg.Release != "" && m.release == cfg.Release
 	oldPort := m.publicPort
 	m.mu.Unlock()
@@ -518,6 +525,13 @@ func (m *serviceManager) configure(cfg serviceConfig) (*configureServiceResult, 
 		}
 	}
 	if alreadyConfigured {
+		if cfg.Generation > 0 {
+			m.mu.Lock()
+			if cfg.Generation > m.generation {
+				m.generation = cfg.Generation
+			}
+			m.mu.Unlock()
+		}
 		return result, nil
 	}
 
@@ -541,6 +555,9 @@ func (m *serviceManager) configure(cfg serviceConfig) (*configureServiceResult, 
 			return nil, err
 		}
 		c.ring = ring
+	}
+	if cfg.Generation > m.generation {
+		m.generation = cfg.Generation
 	}
 	m.release, m.publicPort, m.components = cfg.Release, result.Port, components
 	for _, c := range components {
@@ -603,37 +620,45 @@ func (m *serviceManager) close() {
 	m.mu.Unlock()
 }
 
-// stopPort stops the supervised components when they serve port, leaving the manager open for a later configure.
-func (m *serviceManager) stopPort(port int) {
-	if port <= 0 {
-		return
-	}
+// unexposePort stops the supervised components when they serve port and closes port on the forwarder.
+// When release is non-empty, it acts only if that exact release is still active, leaving any newer
+// release and its ingress port untouched.
+func (m *serviceManager) unexposePort(port int, release string) (*unexposeResult, error) {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
 
 	m.mu.Lock()
-	if m.closed || len(m.components) == 0 || m.publicPort != port {
+	if release != "" && m.release != release {
 		m.mu.Unlock()
-		return
+		var ports []int
+		if snap, _ := m.sup.ingress.snapshot(); snap != nil {
+			ports = snap.Ports
+		}
+		return &unexposeResult{Port: port, Ports: ports}, nil
 	}
-	m.publicPort = 0
+	stopService := port > 0 && !m.closed && len(m.components) > 0 && m.publicPort == port
+	if stopService {
+		m.publicPort = 0
+	}
 	m.mu.Unlock()
 
-	m.stopComponents()
-
-	m.mu.Lock()
-	m.closeRingsLocked()
-	m.mu.Unlock()
+	if stopService {
+		m.stopComponents()
+		m.mu.Lock()
+		m.closeRingsLocked()
+		m.mu.Unlock()
+	}
+	return m.sup.ingress.unexpose(port)
 }
 
 func (m *serviceManager) snapshot() *serviceStatus {
 	m.mu.Lock()
-	components := m.components
+	components, release := m.components, m.release
 	m.mu.Unlock()
 	if len(components) == 0 {
 		return nil
 	}
-	st := &serviceStatus{Configured: true}
+	st := &serviceStatus{Configured: true, Release: release}
 	for i, c := range components {
 		one := c.snapshot()
 		if i == 0 {
@@ -1230,7 +1255,11 @@ func (s *supervisor) handleConfigureService(c *net.UnixConn, req ctlRequest) {
 		// A retry of the same release polls the same process, including after an ambiguous exec result.
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			if st := s.service.snapshot(); st != nil && st.Health == "healthy" {
+			st := s.service.snapshot()
+			if st == nil || (st.Release != "" && st.Release != cfg.Release) {
+				break
+			}
+			if st.Health == "healthy" {
 				res.State = "healthy"
 				break
 			}

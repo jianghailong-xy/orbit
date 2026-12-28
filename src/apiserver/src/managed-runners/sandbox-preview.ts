@@ -173,8 +173,25 @@ function runClaimPrefix(runStartedAt: Date): string {
   return `preview-${runStartedAt.getTime()}-`;
 }
 
-function makeStartClaimId(runStartedAt: Date): string {
-  return `${runClaimPrefix(runStartedAt)}${randomUUID()}`;
+function claimGenerationOf(claimId: string | null | undefined, runStartedAt: Date): number {
+  const prefix = runClaimPrefix(runStartedAt);
+  if (!claimId?.startsWith(prefix)) return 0;
+  const rest = claimId.slice(prefix.length);
+  const dash = rest.indexOf('-');
+  if (dash <= 0) return 0;
+  const parsed = Number(rest.slice(0, dash));
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function makeStartClaimId(
+  runStartedAt: Date,
+  now: Date,
+  previousClaims: ReadonlyArray<string | null | undefined> = [],
+): string {
+  let prev = 0;
+  for (const claim of previousClaims) prev = Math.max(prev, claimGenerationOf(claim, runStartedAt));
+  const generation = Math.max(now.getTime(), prev + 1);
+  return `${runClaimPrefix(runStartedAt)}${generation}-${randomUUID()}`;
 }
 
 /** Whether an unexpired supervised-command start attempt is currently in progress for `route` on `sandbox`'s present run. */
@@ -350,9 +367,10 @@ export class SandboxPreviews {
       const now = this.now();
       const host = previewHost(row.id, request.port, preview.domain);
       const where = { sandboxId_port: { sandboxId: row.id, port: request.port } };
+      const previousClaims = routes.map((r) => r.startClaimId);
       if (!existing) {
         const claimId = row.state === 'RUNNING' && row.runStartedAt !== null && nextCommand !== null
-          ? makeStartClaimId(row.runStartedAt)
+          ? makeStartClaimId(row.runStartedAt, now, previousClaims)
           : null;
         const startFields = {
           startCommand: nextCommand,
@@ -389,7 +407,7 @@ export class SandboxPreviews {
       }
       const restartCommand = nextCommand !== null && (command !== undefined || cwd !== undefined || !previewIsLive(existing, row));
       const claimId = restartCommand && row.state === 'RUNNING' && row.runStartedAt !== null
-        ? makeStartClaimId(row.runStartedAt)
+        ? makeStartClaimId(row.runStartedAt, now, previousClaims)
         : null;
       const resetStart = restartCommand
         ? {
@@ -563,13 +581,14 @@ export class SandboxPreviews {
   private async claimStart(row: ManagedSandbox, route: ManagedSandboxRoute): Promise<string | null> {
     if (!row.runStartedAt) return null;
     const now = this.now();
-    const claimId = makeStartClaimId(row.runStartedAt);
+    const claimId = makeStartClaimId(row.runStartedAt, now, [route.startClaimId]);
     const { count } = await this.prisma.managedSandboxRoute.updateMany({
       where: {
         id: route.id,
         revokedAt: null,
         startCommand: route.startCommand,
         startCwd: route.startCwd,
+        startClaimId: route.startClaimId,
         sandbox: { state: 'RUNNING', runStartedAt: row.runStartedAt },
         AND: [
           { OR: [{ peerRunStartedAt: null }, { peerRunStartedAt: { not: row.runStartedAt } }] },
@@ -597,11 +616,21 @@ export class SandboxPreviews {
         id: routeId,
         revokedAt: null,
         startClaimId: claimId,
+        startClaimUntil: { not: null },
         sandbox: { state: 'RUNNING', runStartedAt: row.runStartedAt },
       },
       select: { id: true },
     });
     return current !== null;
+  }
+
+  /** Used only when falling back to bare `ctl unexpose` on a pre-`preview-app-v1` base image without `--release`. */
+  private async stillNoNewerStart(routeId: string, claimId: string): Promise<boolean> {
+    const current = await this.prisma.managedSandboxRoute.findUnique({
+      where: { id: routeId },
+      select: { startClaimId: true, startClaimUntil: true, peerPublicKey: true },
+    });
+    return !current || (current.startClaimId === claimId && current.startClaimUntil === null && current.peerPublicKey === null);
   }
 
   private async routeStillActiveOnRun(row: ManagedSandbox, routeId: string): Promise<boolean> {
@@ -638,8 +667,11 @@ export class SandboxPreviews {
       if (found.startCommand !== route.startCommand || found.startCwd !== route.startCwd) {
         throw supersededConflict(route.port);
       }
-      if (found.startClaimId !== joinClaimId && !previewStartInProgress(found, current, this.now())) {
-        return previewView(found, current, this.now());
+      if (!previewStartInProgress(found, current, this.now())) {
+        throw new ServiceUnavailableException({
+          code: PREVIEW_EXPOSE_FAILED,
+          message: `Port ${route.port} could not be exposed now: its start was interrupted. Try again.`,
+        });
       }
       if (Date.now() >= deadline) {
         throw new ServiceUnavailableException({
@@ -677,61 +709,77 @@ export class SandboxPreviews {
             message: `Port ${route.port} was not exposed: the sandbox stopped, or the preview was removed, meanwhile.`,
           });
         }
-        await inSandboxAccount(this.prisma as PrismaClient, row.accountId, async (tx) => {
-          const current = await tx.managedSandboxRoute.findUnique({
-            where: { id: route.id },
-            select: { startClaimId: true, peerPublicKey: true },
-          });
-          if (current?.startClaimId === null && current.peerPublicKey === null) {
-            await this.ctlUnexpose(pod, route.port);
-          }
-        });
+        await this.ctlUnexpose(pod, route.port, activeClaim, () => this.stillNoNewerStart(route.id, activeClaim!));
         await this.syncPolicy(row.id).catch(() => undefined);
         throw new ConflictException({ code: PREVIEW_START_FAILED, message: error.message });
+      }
+      if (activeClaim) {
+        const released = await this.releaseStartClaim(route.id, activeClaim);
+        if (!released) {
+          if (await this.routeStillActiveOnRun(row, route.id)) throw supersededConflict(route.port);
+        } else {
+          await this.ctlUnexpose(pod, route.port, activeClaim, () => this.stillNoNewerStart(route.id, activeClaim));
+          await this.syncPolicy(row.id).catch(() => undefined);
+        }
       }
       if (error instanceof ConflictException) throw error;
       throw new ServiceUnavailableException({ code: PREVIEW_EXPOSE_FAILED, message: `Port ${route.port} could not be exposed now: ${(error as Error).message}. Try again.` });
     }
-    // Only on the run the key is of, while the route is still there, and (for a command) while this caller still holds the start claim.
+    // Only on the run the key is of, while the route is still there, and (for a command) while this caller still holds the unexpired start claim.
     const { count } = await this.prisma.managedSandboxRoute.updateMany({
       where: {
         id: route.id,
         revokedAt: null,
-        ...(activeClaim ? { startClaimId: activeClaim } : {}),
+        ...(activeClaim ? { startClaimId: activeClaim, startClaimUntil: { not: null } } : {}),
         sandbox: { state: 'RUNNING', runStartedAt: row.runStartedAt },
       },
       data: {
         peerPublicKey: key,
         peerRunStartedAt: row.runStartedAt,
         startFailure: null,
-        ...(activeClaim ? { startClaimId: null, startClaimUntil: null } : {}),
+        ...(activeClaim ? { startClaimUntil: null } : {}),
       },
     });
     if (count === 0) {
       if (activeClaim && (await this.routeStillActiveOnRun(row, route.id))) {
         throw supersededConflict(route.port);
       }
-      await this.ctlUnexpose(pod, route.port);
+      await this.ctlUnexpose(pod, route.port, activeClaim, activeClaim ? () => this.stillNoNewerStart(route.id, activeClaim) : undefined);
       await this.syncPolicy(row.id);
       throw new ConflictException({ code: PREVIEW_EXPOSE_FAILED, message: `Port ${route.port} was not exposed: the sandbox stopped, or the preview was removed, meanwhile.` });
     }
-    return { ...route, peerPublicKey: key, peerRunStartedAt: row.runStartedAt, startFailure: null, startClaimId: null, startClaimUntil: null };
+    return { ...route, peerPublicKey: key, peerRunStartedAt: row.runStartedAt, startFailure: null, startClaimUntil: null };
   }
 
-  /** Marks the route as FAILED on the sandbox's present run only if `claimId` still owns the start. */
+  /** Marks the route as FAILED on the sandbox's present run only if `claimId` still owns the active start. */
   private async recordStartFailure(row: ManagedSandbox, routeId: string, claimId: string, failure: string): Promise<boolean> {
     const { count } = await this.prisma.managedSandboxRoute.updateMany({
       where: {
         id: routeId,
         revokedAt: null,
         startClaimId: claimId,
+        startClaimUntil: { not: null },
         sandbox: { state: 'RUNNING', runStartedAt: row.runStartedAt },
       },
       data: {
         peerPublicKey: null,
         peerRunStartedAt: row.runStartedAt,
         startFailure: failure,
-        startClaimId: null,
+        startClaimUntil: null,
+      },
+    });
+    return count === 1;
+  }
+
+  /** Releases `claimId`'s in-progress lease after an infrastructure error without touching any newer caller's claim. */
+  private async releaseStartClaim(routeId: string, claimId: string): Promise<boolean> {
+    const { count } = await this.prisma.managedSandboxRoute.updateMany({
+      where: {
+        id: routeId,
+        startClaimId: claimId,
+        startClaimUntil: { not: null },
+      },
+      data: {
         startClaimUntil: null,
       },
     });
@@ -743,7 +791,10 @@ export class SandboxPreviews {
     const { count } = await this.prisma.managedSandboxRoute.deleteMany({ where });
     if (where.startClaimId !== undefined && count === 0) return;
     if (row.state !== 'RUNNING' || !row.podName) return;
-    if (!(await this.ctlUnexpose(row.podName, port))) this.log.warn(`sandbox ${row.id}: port ${port} was not closed by its supervisor, tried again next minute`);
+    const guard = where.startClaimId ? () => this.stillNoNewerStart(where.id, where.startClaimId!) : undefined;
+    if (!(await this.ctlUnexpose(row.podName, port, where.startClaimId, guard))) {
+      this.log.warn(`sandbox ${row.id}: port ${port} was not closed by its supervisor, tried again next minute`);
+    }
     try {
       await this.syncPolicy(row.id);
     } catch (error) {
@@ -802,63 +853,75 @@ export class SandboxPreviews {
 
   /**
    * `ctl configure-service`: starts the route's supervised command over stdin (never in argv or logs), opens the
-   * forwarder on `route.port`, and waits until the supervisor reports the port healthy while `claimId` still owns the
-   * start. Sending `configure-service` runs under the account's advisory lock after verifying `startClaimId === claimId`,
-   * so an older caller can never overwrite a newer command's configuration.
+   * forwarder on `route.port`, and waits until the supervisor reports `claimId` healthy — all completely outside any
+   * database transaction or advisory lock.
+   *
+   * Ordering across apiserver processes:
+   * - On `preview-app-v1`, each claim carries a monotonic `generation` that the supervisor enforces under `opMu`
+   *   (refusing stale out-of-order `configure-service` calls), `ctl status` echoes `service.release`, and if `ctl status`
+   *   ever reports another release or an unconfigured service while `claimId` still owns the DB claim, the holder sends
+   *   its configuration again.
+   * - On a pre-`preview-app-v1` (`service-v3`) base image whose `ctl status` lacks `service.release` (and ignores
+   *   `generation`), single-start DB leasing, transaction-free `pods/exec`, infrastructure-error claim release, and CAS
+   *   completion/failure writes all still hold; `ctlStartPreview` trusts `st.health` once `stillOwnsStart` confirms no
+   *   newer DB claim exists, while out-of-order wire rejection, `commandsRunning` exclusion, and `--release`-scoped
+   *   `unexpose` activate once the sandbox wakes on `preview-app-v1`.
    */
   private async ctlStartPreview(pod: string, row: ManagedSandbox, route: ManagedSandboxRoute, claimId: string): Promise<string> {
     const command = route.startCommand!;
     const env = Array.isArray(row.imageEnv) ? (row.imageEnv as unknown[]).filter((e): e is string => typeof e === 'string') : [];
     const script = (route.startCwd === null ? 'mkdir -p /work && cd /work || exit; ' : '') + PREVIEW_SHELL_SCRIPT;
-    const payload = Buffer.from(JSON.stringify({
-      release: claimId,
-      edgeKey: this.sandbox.preview!.edgePublicKey,
-      public: 'web',
-      components: [{
-        name: 'web',
-        command: ['/bin/sh', '-c', script, 'orbit-preview', command],
-        cwd: route.startCwd ?? '/',
-        port: route.port,
-        env,
-      }],
-    }));
-    let exitCode: number;
-    let out: string;
-    let err: string;
-    try {
-      const configured = await inSandboxAccount(this.prisma as PrismaClient, row.accountId, async (tx) => {
-        const current = await tx.managedSandboxRoute.findUnique({
-          where: { id: route.id },
-          select: { revokedAt: true, startClaimId: true, sandbox: { select: { state: true, runStartedAt: true } } },
+    const generation = row.runStartedAt ? claimGenerationOf(claimId, row.runStartedAt) : 0;
+    const sendConfigure = async (): Promise<{ state?: unknown; key: string }> => {
+      if (!(await this.stillOwnsStart(row, route.id, claimId))) {
+        throw new PreviewStartSupersededError(route.port);
+      }
+      const payload = Buffer.from(JSON.stringify({
+        release: claimId,
+        ...(generation > 0 ? { generation } : {}),
+        edgeKey: this.sandbox.preview!.edgePublicKey,
+        public: 'web',
+        components: [{
+          name: 'web',
+          command: ['/bin/sh', '-c', script, 'orbit-preview', command],
+          cwd: route.startCwd ?? '/',
+          port: route.port,
+          env,
+        }],
+      }));
+      let exitCode: number;
+      let out: string;
+      let err: string;
+      try {
+        ({ exitCode, out, err } = await this.ctl(pod, ['configure-service'], payload));
+      } finally {
+        payload.fill(0);
+      }
+      if (exitCode === 2 && out === '') {
+        throw new ConflictException({
+          code: PREVIEW_BASE_IMAGE_TOO_OLD,
+          message: 'This sandbox runs an older base image without supervised preview apps. Stop and wake it to start a preview command.',
         });
-        if (!current || current.revokedAt !== null || current.startClaimId !== claimId
-            || current.sandbox?.state !== 'RUNNING' || current.sandbox.runStartedAt?.getTime() !== row.runStartedAt?.getTime()) {
-          return null;
+      }
+      if (exitCode !== 0) {
+        if (err.includes('superseded by a newer service configuration') || !(await this.stillOwnsStart(row, route.id, claimId))) {
+          throw new PreviewStartSupersededError(route.port);
         }
-        return this.ctl(pod, ['configure-service'], payload);
-      });
-      if (!configured) throw new PreviewStartSupersededError(route.port);
-      ({ exitCode, out, err } = configured);
-    } finally {
-      payload.fill(0);
-    }
-    if (exitCode === 2 && out === '') {
-      throw new ConflictException({
-        code: PREVIEW_BASE_IMAGE_TOO_OLD,
-        message: 'This sandbox runs an older base image without supervised preview apps. Stop and wake it to start a preview command.',
-      });
-    }
-    if (exitCode !== 0) {
-      const said = scrubCommand(err.trim().replace(/^orbit-sandbox-init: /, ''), command).slice(0, 300)
-        || `ctl configure-service exited ${exitCode}`;
-      throw new ConflictException({ code: PREVIEW_EXPOSE_FAILED, message: `The sandbox did not expose port ${route.port}: ${said}.` });
-    }
-    const parsed = JSON.parse(out) as { state?: unknown; ingress?: { pubKey?: unknown } };
-    const key = parsed.ingress?.pubKey;
-    if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) throw new Error('its supervisor answered with no public key');
-    if (parsed.state === 'healthy') return key;
+        const said = scrubCommand(err.trim().replace(/^orbit-sandbox-init: /, ''), command).slice(0, 300)
+          || `ctl configure-service exited ${exitCode}`;
+        throw new ConflictException({ code: PREVIEW_EXPOSE_FAILED, message: `The sandbox did not expose port ${route.port}: ${said}.` });
+      }
+      const parsed = JSON.parse(out) as { state?: unknown; ingress?: { pubKey?: unknown } };
+      const parsedKey = parsed.ingress?.pubKey;
+      if (typeof parsedKey !== 'string' || !/^[0-9a-f]{64}$/.test(parsedKey)) throw new Error('its supervisor answered with no public key');
+      return { state: parsed.state, key: parsedKey };
+    };
+
+    let { state, key } = await sendConfigure();
+    if (state === 'healthy') return key;
 
     const deadline = Date.now() + this.startTimeoutMs;
+    let reconfigures = 0;
     for (;;) {
       if (!(await this.stillOwnsStart(row, route.id, claimId))) {
         throw new PreviewStartSupersededError(route.port);
@@ -867,10 +930,20 @@ export class SandboxPreviews {
       if (!(await this.stillOwnsStart(row, route.id, claimId))) {
         throw new PreviewStartSupersededError(route.port);
       }
-      if (st?.health === 'healthy') return key;
-      if (st && (st.consecutiveFailures > 0 || st.lastExit !== undefined || st.state === 'backoff' || st.state === 'stopped')) {
-        const detail = await this.ctlServiceFailureDetail(pod, command);
-        throw new PreviewStartFailedError(formatPreviewExitFailure(route.port, st.lastExit, detail));
+      if (st.kind === 'unconfigured' || (st.kind === 'configured' && st.release !== undefined && st.release !== claimId)) {
+        if (reconfigures < 3 && Date.now() < deadline) {
+          reconfigures += 1;
+          ({ state, key } = await sendConfigure());
+          if (state === 'healthy') return key;
+          continue;
+        }
+      }
+      if (st.kind === 'configured' && (st.release === undefined || st.release === claimId)) {
+        if (st.health === 'healthy') return key;
+        if (st.consecutiveFailures > 0 || st.lastExit !== undefined || st.state === 'backoff' || st.state === 'stopped') {
+          const detail = await this.ctlServiceFailureDetail(pod, command);
+          throw new PreviewStartFailedError(formatPreviewExitFailure(route.port, st.lastExit, detail));
+        }
       }
       if (Date.now() >= deadline) {
         const detail = await this.ctlServiceFailureDetail(pod, command);
@@ -883,28 +956,36 @@ export class SandboxPreviews {
     }
   }
 
-  private async ctlServiceStatus(pod: string): Promise<{
-    state?: string;
-    health?: string;
-    consecutiveFailures: number;
-    lastExit?: { code?: number; signal?: number };
-  } | null> {
+  private async ctlServiceStatus(pod: string): Promise<
+    | { kind: 'unreachable' }
+    | { kind: 'unconfigured' }
+    | {
+      kind: 'configured';
+      release?: string;
+      state?: string;
+      health?: string;
+      consecutiveFailures: number;
+      lastExit?: { code?: number; signal?: number };
+    }
+  > {
     try {
       const { exitCode, out } = await this.ctl(pod, ['status']);
-      if (exitCode !== 0) return null;
+      if (exitCode !== 0) return { kind: 'unreachable' };
       const service = (JSON.parse(out) as { service?: Record<string, unknown> }).service;
-      if (!service || typeof service !== 'object') return null;
+      if (!service || typeof service !== 'object') return { kind: 'unconfigured' };
       const lastExit = service.lastExit && typeof service.lastExit === 'object'
         ? (service.lastExit as { code?: number; signal?: number })
         : undefined;
       return {
+        kind: 'configured',
+        release: typeof service.release === 'string' && service.release !== '' ? service.release : undefined,
         state: typeof service.state === 'string' ? service.state : undefined,
         health: typeof service.health === 'string' ? service.health : undefined,
         consecutiveFailures: typeof service.consecutiveFailures === 'number' ? service.consecutiveFailures : 0,
         lastExit,
       };
     } catch {
-      return null;
+      return { kind: 'unreachable' };
     }
   }
 
@@ -924,10 +1005,26 @@ export class SandboxPreviews {
     }
   }
 
-  /** `ctl unexpose`: the port closed, with every connection on it. Whether the supervisor did. */
-  private async ctlUnexpose(pod: string, port: number): Promise<boolean> {
+  /**
+   * `ctl unexpose`: the port closed, with every connection on it. When `release` is provided, `preview-app-v1` closes
+   * and stops only if that exact release is still active; on an older base image that exits 2 without `--release`,
+   * `canLegacyFallback` verifies in PostgreSQL that no newer start took over before running bare `ctl unexpose`.
+   */
+  private async ctlUnexpose(
+    pod: string,
+    port: number,
+    release?: string,
+    canLegacyFallback?: () => Promise<boolean>,
+  ): Promise<boolean> {
     try {
-      return (await this.ctl(pod, ['unexpose', String(port)])).exitCode === 0;
+      const args = release ? ['unexpose', String(port), '--release', release] : ['unexpose', String(port)];
+      const { exitCode, out } = await this.ctl(pod, args);
+      if (exitCode === 0) return true;
+      if (release && exitCode === 2 && out === '') {
+        if (canLegacyFallback && !(await canLegacyFallback())) return true;
+        return (await this.ctl(pod, ['unexpose', String(port)])).exitCode === 0;
+      }
+      return false;
     } catch {
       return false;
     }

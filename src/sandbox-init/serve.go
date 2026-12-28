@@ -534,7 +534,7 @@ func (s *supervisor) unexpose(req ctlRequest) (*unexposeResult, error) {
 		return nil, errors.New("ingress forwarder is not initialized")
 	}
 	if s.service != nil {
-		s.service.stopPort(req.Port)
+		return s.service.unexposePort(req.Port, req.Release)
 	}
 	return s.ingress.unexpose(req.Port)
 }

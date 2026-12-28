@@ -41,7 +41,7 @@ const ctlUsage = `usage:
   init ctl tar-out PATH    (the archive on stdout)
   init ctl df
   init ctl expose PORT --edge-key PUBKEY
-  init ctl unexpose PORT
+  init ctl unexpose PORT [--release RELEASE]
   init ctl configure-service [--edge-key PUBKEY] (start spec and secrets JSON on stdin)
   init ctl service-logs [--component NAME] [--offset N | --tail N | --tail-bytes N] [--limit N]
   init ctl mount ID [--read-only]
@@ -251,16 +251,37 @@ func parseExposeArgs(args []string) (ctlRequest, bool) {
 	return req, havePort
 }
 
-// parseUnexposeArgs parses `ctl unexpose PORT`.
+// parseUnexposeArgs parses `ctl unexpose PORT [--release RELEASE]`.
 func parseUnexposeArgs(args []string) (ctlRequest, bool) {
-	if len(args) != 1 {
-		return ctlRequest{}, false
+	req := ctlRequest{Op: "unexpose"}
+	havePort := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--release" && i+1 < len(args):
+			i++
+			if strings.TrimSpace(args[i]) == "" {
+				return ctlRequest{}, false
+			}
+			req.Release = args[i]
+		case strings.HasPrefix(a, "--release="):
+			val := strings.TrimPrefix(a, "--release=")
+			if strings.TrimSpace(val) == "" {
+				return ctlRequest{}, false
+			}
+			req.Release = val
+		case len(a) > 0 && a[0] != '-' && !havePort:
+			p, ok := parsePortArg(a)
+			if !ok {
+				return ctlRequest{}, false
+			}
+			req.Port = p
+			havePort = true
+		default:
+			return ctlRequest{}, false
+		}
 	}
-	p, ok := parsePortArg(args[0])
-	if !ok {
-		return ctlRequest{}, false
-	}
-	return ctlRequest{Op: "unexpose", Port: p}, true
+	return req, havePort
 }
 
 // parseConfigureServiceArgs parses `ctl configure-service [--edge-key PUBKEY]`.

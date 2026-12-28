@@ -265,6 +265,7 @@ func freeTCPPort(t *testing.T) int {
 // singleConfig is the start configuration from before components: one process, at the top level.
 type singleConfig struct {
 	Release     string            `json:"release,omitempty"`
+	Generation  int64             `json:"generation,omitempty"`
 	Command     []string          `json:"command"`
 	Cwd         string            `json:"cwd,omitempty"`
 	Port        int               `json:"port"`
@@ -993,20 +994,54 @@ func TestSandboxPreviewServiceExcludesCommandsRunningStopsOnUnexposeAndProbesIPv
 		t.Fatalf("configure-service: code=%d res=%+v msg=%s", code, res, msg)
 	}
 
-	// A supervised preview app must not count as an active runner command in ctl status (so sandbox idle still fires).
+	// A supervised preview app must not count as an active runner command in ctl status (so sandbox idle still fires),
+	// and ctl status echoes the running service release.
 	st := ctlStatus(t, addr)
-	if st.CommandsRunning != 0 || st.Service == nil || st.Service.State != "running" || st.Service.Health != "healthy" {
-		t.Fatalf("expected commandsRunning=0 with healthy service, got commandsRunning=%d service=%+v", st.CommandsRunning, st.Service)
+	if st.CommandsRunning != 0 || st.Service == nil || st.Service.Release != "preview-1" || st.Service.State != "running" || st.Service.Health != "healthy" {
+		t.Fatalf("expected commandsRunning=0 with healthy release preview-1, got commandsRunning=%d service=%+v", st.CommandsRunning, st.Service)
 	}
 
-	// ctl unexpose stops the supervised process on that port and leaves the supervisor ready for a later configure-service.
+	// Advancing to generation 2 succeeds; a late out-of-order generation 1 configure-service is refused without
+	// stopping generation 2, and unexpose --release preview-1 leaves preview-2 untouched.
+	code, res, msg = callConfigureService(t, addr, "", singleConfig{
+		Release:    "preview-2",
+		Generation: 2,
+		Command:    []string{exe, "__service-test", "http", strconv.Itoa(port)},
+		Port:       port,
+		EdgeKey:    hex.EncodeToString(edgePub),
+	})
+	if code != 0 || res.State != "healthy" {
+		t.Fatalf("configure-service gen 2: code=%d res=%+v msg=%s", code, res, msg)
+	}
+	pidGen2 := ctlStatus(t, addr).Service.Pid
+	staleCode, _, staleMsg := callConfigureService(t, addr, "", singleConfig{
+		Release:    "preview-stale-1",
+		Generation: 1,
+		Command:    []string{exe, "__service-test", "http", strconv.Itoa(port)},
+		Port:       port,
+		EdgeKey:    hex.EncodeToString(edgePub),
+	})
+	if staleCode == 0 || !strings.Contains(staleMsg, "superseded") {
+		t.Fatalf("expected stale generation to be refused, got code=%d msg=%q", staleCode, staleMsg)
+	}
 	var uOut, uErr bytes.Buffer
-	if rc := ctlQuery(addr, ctlRequest{Op: "unexpose", Port: port}, &uOut, &uErr); rc != 0 {
-		t.Fatalf("unexpose: rc=%d err=%s", rc, uErr.String())
+	if rc := ctlQuery(addr, ctlRequest{Op: "unexpose", Port: port, Release: "preview-1"}, &uOut, &uErr); rc != 0 {
+		t.Fatalf("scoped unexpose wrong release: rc=%d err=%s", rc, uErr.String())
 	}
 	st = ctlStatus(t, addr)
-	if st.Service != nil || st.CommandsRunning != 0 {
-		t.Fatalf("expected service cleared after unexpose, got %+v", st)
+	if st.Service == nil || st.Service.Release != "preview-2" || st.Service.Pid != pidGen2 || st.Ingress == nil || len(st.Ingress.Ports) != 1 {
+		t.Fatalf("expected preview-2 untouched by stale configure/unexpose, got service=%+v ingress=%+v", st.Service, st.Ingress)
+	}
+
+	// Scoped ctl unexpose with the active release stops the supervised process and closes the port.
+	uOut.Reset()
+	uErr.Reset()
+	if rc := ctlQuery(addr, ctlRequest{Op: "unexpose", Port: port, Release: "preview-2"}, &uOut, &uErr); rc != 0 {
+		t.Fatalf("scoped unexpose active release: rc=%d err=%s", rc, uErr.String())
+	}
+	st = ctlStatus(t, addr)
+	if st.Service != nil || st.CommandsRunning != 0 || (st.Ingress != nil && len(st.Ingress.Ports) != 0) {
+		t.Fatalf("expected service and port cleared after active unexpose, got %+v", st)
 	}
 
 	// Reconfiguring after unexpose works, including for an IPv6-only ([::1]) listener when IPv6 loopback is available.
