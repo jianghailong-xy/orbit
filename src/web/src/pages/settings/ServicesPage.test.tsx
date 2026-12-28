@@ -634,6 +634,34 @@ describe('Settings → Apps: disk', () => {
     expect(button('Grow disk and restart')).toBeUndefined();
   });
 
+  it.each(['4', '8', '0', '-20'])('does not send %s GiB for a disk of 8 GiB, and says why', async (size) => {
+    await open('wikids');
+    await press('Grow…');
+    await type('New size in GiB', size);
+    const check = () => {
+      expect(button('Grow disk and restart')!.disabled).toBe(true);
+      expect(document.body.querySelector('.app-dialog .app-form-error')?.textContent).toBe('A disk can only grow, so enter at least 9 GiB.');
+    };
+    check();
+    // Leaving the field keeps the size as typed: it is not raised to one that would be sent.
+    await act(async () => { field('New size in GiB').focus(); field('New size in GiB').blur(); });
+    expect(field('New size in GiB').value).toBe(size);
+    check();
+    await act(async () => { button('Grow disk and restart')!.click(); });
+    await settle();
+    expect(writes()).toEqual([]);
+  });
+
+  it('sends the smallest larger size, one GiB more', async () => {
+    await open('wikids');
+    await press('Grow…');
+    await type('New size in GiB', '8');
+    await type('New size in GiB', '9');
+    expect(document.body.querySelector('.app-dialog .app-form-error')).toBeNull();
+    await press('Grow disk and restart');
+    expect(writes()).toEqual([{ method: 'POST', url: '/api/services/wikids/disk', body: { diskGiB: 9 } }]);
+  });
+
   it.each(['A disk can grow and never shrink. This app has 8 GiB, and nothing was changed.', 'There is no room on the cluster to grow this disk from 8 to 16 GiB.'])(
     'keeps the dialog open with the server’s reason: %s', async (message) => {
       refuse['POST /services/wikids/disk'] = { status: 409, body: { message } };
