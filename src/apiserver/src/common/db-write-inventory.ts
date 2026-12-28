@@ -6390,6 +6390,10 @@ export const EXCLUDED_SOURCES: readonly ExcludedSource[] = [
     why: 'A PostgreSQL-spec fixture helper. It appends the tool_use and tool_result run_event rows a runner\'s batch would have stored to sessions the specs created, so the specs of the tool-call readers seed events. Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
   {
+    path: 'test-support/passed-deadlines.ts',
+    why: 'A PostgreSQL-spec fixture helper. It seeds a confirmation review and an evidence review whose deadlines cross between two reads of the Open list. Imported by the since= and hint specs alone, never by an application module or reachable from an HTTP route.',
+  },
+  {
     path: 'test-support/past-create-allowance.ts',
     why: 'A PostgreSQL-spec fixture helper. It seeds tasks a session already created, so the specs about the card a person answers start past the session\'s card-free creates (session-create-allowance.ts). Imported by those specs alone, never by an application module or reachable from an HTTP route.',
   },
