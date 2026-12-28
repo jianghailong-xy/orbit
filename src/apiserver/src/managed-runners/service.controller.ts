@@ -32,7 +32,9 @@ import {
   ServiceControl,
   ServiceCreateDto,
   ServiceDeployDto,
+  ServiceEnvironmentDto,
   ServicePutSecretDto,
+  ServiceRestoreDto,
   ServiceSecretRequestDto,
   ServicesAvailableGuard,
   ServiceVisibilityDto,
@@ -40,6 +42,7 @@ import {
   type ServiceSecretRequestReceipt,
   type ServiceView,
 } from './service-control';
+import type { ServiceBackupList } from './service-backups';
 import type { ServiceLogsResult } from './service-lifecycle';
 import type { ServiceSecretMetadata } from './service-secret-store';
 
@@ -105,8 +108,9 @@ export class RunnerServiceController {
     @Query('tail') tail?: string,
     @Query('tailBytes') tailBytes?: string,
     @Query('limit') limit?: string,
+    @Query('component') component?: string,
   ): Promise<ServiceLogsResult> {
-    return this.control.logs(this.serviceCaller(runner, session), id, { offset, tail, tailBytes, limit });
+    return this.control.logs(this.serviceCaller(runner, session), id, { component, offset, tail, tailBytes, limit });
   }
 
   @Post(':id/deploy')
@@ -257,8 +261,9 @@ export class OwnerServiceController {
     @Query('tail') tail?: string,
     @Query('tailBytes') tailBytes?: string,
     @Query('limit') limit?: string,
+    @Query('component') component?: string,
   ): Promise<ServiceLogsResult> {
-    return this.control.logs(this.serviceCaller(user), id, { offset, tail, tailBytes, limit });
+    return this.control.logs(this.serviceCaller(user), id, { component, offset, tail, tailBytes, limit });
   }
 
   @Post(':id/deploy')
@@ -272,12 +277,39 @@ export class OwnerServiceController {
     return this.control.deploy(this.serviceCaller(user), id, dto);
   }
 
-  /** Changes the code only: the data stays as it is now. */
+  /** Changes one component's variables. They take effect at the next start. */
+  @Put(':id/components/:component/environment')
+  @HttpCode(200)
+  @Reads('ownerId')
+  setEnvironment(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('component') component: string,
+    @Body() dto: ServiceEnvironmentDto,
+  ): Promise<ServiceView> {
+    return this.control.setEnvironment(this.serviceCaller(user), id, component, dto);
+  }
+
+  /** Changes the code and its variables: the data stays as it is now, and so does every secret. */
   @Post(':id/rollback')
   @HttpCode(202)
   @Reads('ownerId')
   rollback(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceView> {
     return this.control.rollback(this.serviceCaller(user), id);
+  }
+
+  @Get(':id/backups')
+  @Reads('ownerId')
+  listBackups(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<ServiceBackupList> {
+    return this.control.listBackups(this.serviceCaller(user), id);
+  }
+
+  /** Changes the data only: the code stays as it is now. */
+  @Post(':id/restore')
+  @HttpCode(202)
+  @Reads('ownerId')
+  restore(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() dto: ServiceRestoreDto): Promise<ServiceView> {
+    return this.control.restore(this.serviceCaller(user), id, dto);
   }
 
   @Post(':id/restart')
@@ -345,6 +377,7 @@ export class OwnerServiceController {
     @Param('id', PublicIdPipe) id: string,
     @Param('name') name: string,
     @Body() dto: ServicePutSecretDto,
+    @Query('component') component?: string,
   ): Promise<ServiceSecretMetadata> {
     this.requireOwnerInteractiveLogin(
       user,
@@ -352,7 +385,7 @@ export class OwnerServiceController {
       'SECRET_OWNER_CHANNEL_ONLY',
       'Only the account owner, signed in without an acting session, can store hosted service secrets.',
     );
-    return this.control.putSecret(this.serviceCaller(user), id, name, dto.value);
+    return this.control.putSecret(this.serviceCaller(user), id, component, name, dto.value);
   }
 
   @Delete(':id/secrets/:name')
@@ -365,6 +398,7 @@ export class OwnerServiceController {
     @Req() req: Request,
     @Param('id', PublicIdPipe) id: string,
     @Param('name') name: string,
+    @Query('component') component?: string,
   ): Promise<{ deleted: boolean }> {
     this.requireOwnerInteractiveLogin(
       user,
@@ -372,6 +406,6 @@ export class OwnerServiceController {
       'SECRET_OWNER_CHANNEL_ONLY',
       'Only the account owner, signed in without an acting session, can delete hosted service secrets.',
     );
-    return this.control.deleteSecret(this.serviceCaller(user), id, name);
+    return this.control.deleteSecret(this.serviceCaller(user), id, component, name);
   }
 }

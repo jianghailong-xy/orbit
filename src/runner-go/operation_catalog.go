@@ -5852,15 +5852,18 @@ var catalogMetadata = map[string]operationMeta{
 	// ── Orbit Cloud hosted services ──
 	"service_create": {
 		Object:          objectService,
-		Intent:          "Create a persistent Orbit Cloud hosted service with its own HTTPS URL and single chrooted volume.",
+		Intent:          "Create a persistent Orbit Cloud hosted service, of one program or several components such as a web server and its Postgres, with one HTTPS URL and one volume.",
 		Approval:        approvalKindCard,
 		ApprovalKey:     serviceCreateApprovalToolName,
 		SuccessEvidence: "A receipt with the service's id, url, state (PROVISIONING or AWAITING_SECRETS), and write-only secret status.",
-		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, secrets (names and set/missing only).",
+		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, components, secrets (names and set/missing only).",
+		Example: map[string]interface{}{
+			"name": "photos", "from": map[string]interface{}{"image": "ghcr.io/example/photos:1"}, "command": "node server.js", "port": 8080,
+		},
 	},
 	"service_deploy": {
 		Object:          objectService,
-		Intent:          "Deploy a new release to an existing hosted service, keeping its listed folders; a release that does not become healthy gives way to the previous one and its data.",
+		Intent:          "Deploy a new release to an existing hosted service or to some of its components, keeping the listed folders; a release that does not become healthy gives way to the previous one and its data.",
 		Approval:        approvalKindCard,
 		ApprovalKey:     serviceDeployApprovalToolName,
 		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
@@ -5869,7 +5872,7 @@ var catalogMetadata = map[string]operationMeta{
 	},
 	"service_rollback": {
 		Object:          objectService,
-		Intent:          "Return a hosted service to its previous version: the code only, on the data it has now.",
+		Intent:          "Return a hosted service to its previous version: its code and environment variables, on the data and secrets it has now.",
 		Approval:        approvalKindCard,
 		ApprovalKey:     serviceRollbackApprovalToolName,
 		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",
@@ -5880,23 +5883,23 @@ var catalogMetadata = map[string]operationMeta{
 		Object:          objectService,
 		Intent:          "List the account's hosted services with state, URL, visibility, and write-only secret names (set/missing only).",
 		SuccessEvidence: "An array of services with their states, URLs, and secret statuses (never secret values).",
-		Returns:         "JSON: services[] of id, name, state, url, port, visibility, pendingPublicApproval, secrets.",
+		Returns:         "JSON: services[] of id, name, state, url, port, visibility, pendingPublicApproval, components, pendingChanges, secrets.",
 	},
 	"service_get": {
 		Object:          objectService,
 		Intent:          "Inspect one hosted service's state, URL, visibility, and write-only secret names (set/missing only).",
 		SuccessEvidence: "The service record with its state, URL, and secret statuses (never secret values).",
-		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, secrets.",
+		Returns:         "The service (JSON): id, name, state, url, port, visibility, pendingPublicApproval, components, pendingChanges, secrets.",
 	},
 	"service_logs": {
 		Object:          objectService,
-		Intent:          "Read bounded, secret-redacted stdout/stderr logs from a hosted service's rotated ring buffer.",
+		Intent:          "Read bounded, secret-redacted stdout/stderr logs from one component of a hosted service.",
 		SuccessEvidence: "The log window with offsets, truncation flag, and redacted data.",
 		Returns:         "JSON: startOffset, nextOffset, oldestOffset, endOffset, truncated, hasMore, data.",
 	},
 	"service_restart": {
 		Object:          objectService,
-		Intent:          "Restart a hosted service on a fresh Pod, reloading current secrets into supervisor RAM.",
+		Intent:          "Restart a hosted service on a fresh Pod, with its current variables and secrets.",
 		Approval:        approvalKindCard,
 		ApprovalKey:     serviceRestartApprovalToolName,
 		ApprovalDetail:  "Requires an owner confirmation card in Default and Accept Edits modes; runs directly in Auto and Bypass; refused in Plan and Don't Ask.",

@@ -55,6 +55,7 @@ import { freshRunningBgJobs } from './background-job-activity';
 import {
   bgJobsStalled,
   movingBgJobs,
+  SANDBOX_ON_ITS_WAY_STATES,
   SESSION_EXECUTING_EXCEPT_BG_JOB_WHERE,
   SESSION_RUNNING_BG_JOB_WHERE,
 } from '../common/session-working';
@@ -83,7 +84,7 @@ import {
 } from './steer-withdraw';
 import { deleteTurnsKeepingAttachments } from './withdrawn-turn-attachments';
 import {
-  buildSessionListing, listingPage, type ListingCoordinator, type ListingFolder, type ListingRowFacts, type ListingSession,
+  buildSessionListing, listingPage, type ListingActivity, type ListingCoordinator, type ListingFolder, type ListingRowFacts, type ListingSession,
   type ListingView,
 } from './session-listing';
 import {
@@ -272,8 +273,11 @@ import {
   ownerItemsForRow,
   ownerRequestsForRow,
   taskMovesForRow,
+  ownerDecisionsBySession,
   readOwnerDecisionSignals,
   readOwnerDecisionsBySession,
+  type OwnerDecisionSignal,
+  type OwnerDecisionsOnSession,
   sessionWaitingKind,
 } from '../projects/owner-decision-signal';
 import {
@@ -471,7 +475,7 @@ import {
 } from './session-recovery';
 import { isClaudeRegionError } from '../runners/runner-region';
 import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
-import { sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
+import { SANDBOX_NOT_AT_REST, sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
 import {
   MANAGED_RUNNER_DEMAND,
   demandAnswer,
@@ -645,8 +649,9 @@ type ListOverlay = {
  *   `conversation_turn` (the turn in flight, on a PENDING or RUNNING row), `task` (the title and the
  *   project of the task, context task and root's tasks a row names), `project` and `coordinator_wake`
  *   (the project a row's membership resolves to, and its title and status), `workspace` (the name,
- *   model and effort a row shows; its clone and disk columns gate only a queued row) and `watch`
- *   (whether a row waits on one);
+ *   model and effort a row shows; its clone and disk columns gate only a queued row), `watch`
+ *   (whether a row waits on one) and `managed_sandbox` (whether its sandboxes all wait for room, and
+ *   whether one has not started yet);
  * - not read by the row query of a conversation at all, only by `listOverlay`, which such a read
  *   reads for every row and compares row by row.
  *
@@ -654,7 +659,7 @@ type ListOverlay = {
  * — sends the read to a whole build, which is what every read did before.
  */
 const OPEN_LIST_ROW_SOURCES: ReadonlySet<string> = new Set([
-  'session', 'conversation_turn', 'task', 'project', 'coordinator_wake', 'workspace', 'watch',
+  'session', 'conversation_turn', 'task', 'project', 'coordinator_wake', 'workspace', 'watch', 'managed_sandbox',
 ]);
 const OPEN_LIST_OVERLAY_SOURCES: ReadonlySet<string> = new Set([
   'approval', 'session_request', 'owner_decision',
@@ -665,7 +670,7 @@ const OPEN_LIST_OVERLAY_SOURCES: ReadonlySet<string> = new Set([
   // project_open_item (OPEN owner items), promotion and integration_job (an item's owed state), codebase
   // (a merge approval's main branch) and merge_receipt (a LANDING_UNOBSERVED item, via taskLandingSql).
   // None of them leaves the hint token (docs/list-freshness-scope-hints.md §5.4, D1 withdrawn).
-  'promotion', 'integration_job', 'project_open_item', 'merge_receipt', 'codebase',
+  'promotion', 'integration_job', 'project_open_item', 'merge_receipt', 'codebase', 'landing_candidate',
 ]);
 
 /** Whether every source that moved between two reads of the counters is one a `since=` read finds row by row. */
@@ -1257,7 +1262,8 @@ export class SessionsService {
   private readonly logger = new Logger(SessionsService.name);
   /** The snapshots `listOpenSince` answers a cursor against — see open-list-delta.ts. */
   private readonly openListDelta = new OpenListDeltaStore();
-  /** Open lists built at a version, shared by the reads that ask for the same one (`sharedOpenList`). */
+  /** Open lists, and `sessionListing`'s scopes, built at a version and shared by the reads that ask for the same one
+   *  (`sharedBuild`). */
   private readonly openListBuilds = new Map<string, { builtAt: number; rows: Promise<unknown> }>();
   /** The newest read of each unversioned list, while it runs or waits to (`coalescedList`). */
   private readonly listReads = new Map<string, { started: boolean; rows: Promise<unknown> }>();
@@ -4463,7 +4469,12 @@ export class SessionsService {
    * as needing you is in neither of the others. `GET /sessions/listing` groups the same sets by folder, so
    * a folder row, the sidebar's workspace row and the row glyphs cannot say two things.
    */
-  private async sessionTallies(reader: WorkReader, open: Prisma.SessionWhereInput) {
+  private async sessionTallies(
+    reader: WorkReader,
+    open: Prisma.SessionWhereInput,
+    /** The owner decisions of the sessions the caller tallies at least, when it already read them. */
+    signals?: readonly OwnerDecisionSignal[],
+  ) {
     const [running, jobs, blocked, jobCards] = await Promise.all([
       // Rows rather than a `groupBy`, so a session that needs you can be taken back out by id.
       // These are the sessions in flight right now — a handful even for a busy account.
@@ -4526,7 +4537,7 @@ export class SessionsService {
     // nothing is blocked on the start and the owner makes it when they choose, so it lights no
     // tally — the clients' bar leaves the same row out (`SessionGrouping.countsOnlyAStart`), and the
     // APNs badge never counted it.
-    const decisions = (await readOwnerDecisionSignals(this.prisma, reader))
+    const decisions = (signals ?? await readOwnerDecisionSignals(this.prisma, reader))
       .filter((signal) => signal.kind !== 'START_REQUEST');
     const awaitingDecision =
       decisions.length === 0
@@ -4624,6 +4635,11 @@ export class SessionsService {
    * interceptors rewrite ids in place, per request.
    */
   private async sharedOpenList<T>(key: string, build: () => Promise<T>): Promise<T> {
+    return structuredClone(await this.sharedBuild(key, build));
+  }
+
+  /** `sharedOpenList`'s build itself, the one value every reader of it holds: read from, never written to or sent. */
+  private async sharedBuild<T>(key: string, build: () => Promise<T>): Promise<T> {
     const now = Date.now();
     for (const [k, entry] of this.openListBuilds) {
       if (now - entry.builtAt >= OPEN_LIST_BUILD_KEEP_MS) this.openListBuilds.delete(k);
@@ -4638,7 +4654,7 @@ export class SessionsService {
       this.openListBuilds.set(key, fresh);
       entry = fresh;
     }
-    return structuredClone((await entry.rows) as T);
+    return (await entry.rows) as T;
   }
 
   /**
@@ -5098,6 +5114,7 @@ export class SessionsService {
       watching: string[] | null;
       shared: string[] | null;
       guests: string[] | null;
+      sandboxes: Array<[string, boolean, boolean]> | null;
       questions: unknown;
     }>>(Prisma.sql`${Prisma.raw(PREPARED_STATEMENT)}
       SELECT
@@ -5118,6 +5135,15 @@ export class SessionsService {
             AND (sl.expires_at IS NULL OR sl.expires_at > now())) AS shared,
         (SELECT json_agg(DISTINCT sg.session_id)
            FROM session_guest sg WHERE sg.owner_id = ${o} AND sg.removed_at IS NULL) AS guests,
+        -- Each session's sandboxes as its row reads them: all of them waiting for room
+        -- (sandboxQueuedSessions), and one that has not started yet (SANDBOX_ON_ITS_WAY).
+        (SELECT json_agg(json_build_array(b.runs_for_session_id, b.queued, b.coming))
+           FROM (SELECT ms.runs_for_session_id, bool_and(ms.state = 'QUEUED') AS queued,
+                        bool_or(ms.state::text = ANY(${[...SANDBOX_ON_ITS_WAY_STATES]}::text[])) AS coming
+                   FROM managed_sandbox ms
+                  WHERE ms.account_id = ${o} AND ms.runs_for_session_id IS NOT NULL
+                    AND ms.state = ANY(${SANDBOX_NOT_AT_REST}::managed_sandbox_state[])
+                  GROUP BY ms.runs_for_session_id) b) AS sandboxes,
         -- What decides whether a pending question is held with its coordinator (questionHolds): the
         -- request, the recipient's row and the turn it was delivered in. Only an OPEN request can be
         -- held; one leaving OPEN is a session_request write, after which every overlay is read again.
@@ -5137,6 +5163,7 @@ export class SessionsService {
     const watching = new Set(account.watching ?? []);
     const shared = new Set(account.shared ?? []);
     const guests = new Set(account.guests ?? []);
+    const sandboxes = new Map((account.sandboxes ?? []).map(([session, queued, coming]) => [session, [queued, coming]]));
     // What each row's task badge reads: its created tasks carried now, still open, and their tallies. Other sessions'
     // and tasks' rows, which the row's own version cannot see.
     const createdTasks = await readCreatedTasksActive(this.prisma, viewer, rows.map((row) => row.id));
@@ -5159,7 +5186,7 @@ export class SessionsService {
         // Every project a direct membership candidate of the row can name.
         project(row.taskProjectId), project(row.contextProjectId),
         project(coordinatorOf.get(row.id)), project(wakeOf.get(row.id)),
-        watching.has(row.id), shared.has(row.id), guests.has(row.id),
+        watching.has(row.id), shared.has(row.id), guests.has(row.id), sandboxes.get(row.id) ?? null,
         createdTasks.get(row.id) ?? null,
         // A task's or a project's visibility is its sessions' too, and is not in their own rows.
         standing.get(row.id)?.details ?? null,
@@ -5290,24 +5317,34 @@ export class SessionsService {
   }
 
   /**
-   * What `GET /sessions/listing`'s ETag stands for besides the Open list's data version: which folders the
-   * workspace has. A folder is no source of that version (nothing of a list row reads it), yet a new, empty
-   * one is a folder row of its own here.
+   * What `GET /sessions/listing`'s ETag stands for: the Open list's data version, and which folders the workspace
+   * has. A folder is no source of that version (nothing of a list row reads it), yet a new, empty one is a folder
+   * row of its own here. `sessionListing` shares its build between the reads of one state.
    */
-  async sessionListingFolderMark(ownerId: string, workspaceId: string, confinedTo?: readonly string[]): Promise<string> {
-    return shortHash((await this.listingFolders(ownerId, workspaceId, confinedTo)).map((folder) => folder.id));
+  async sessionListingState(
+    reader: WorkReader,
+    workspaceId: string,
+    confinedTo?: readonly string[],
+  ): Promise<{ version: string; folders: ListingFolder[]; folderMark: string }> {
+    const [version, folders] = await Promise.all([
+      this.openListVersion(reader),
+      this.listingFolders(viewerFrom(reader).ownerId, workspaceId, confinedTo),
+    ]);
+    return { version, folders, folderMark: shortHash(folders.map((folder) => folder.id)) };
   }
 
   /**
    * `GET /sessions/listing` (docs/session-list-scale-design.md §3.2): one page of a workspace's list as
    * top-level entries, and on the first page of the workspace's own list its folder rows. The rules are in
-   * session-listing.ts; this reads what they take — the scope's sessions, narrowly, each with the project
-   * its membership names, those projects' coordinators, the live folders, and for the folder rows and the
-   * project entries the tallies `workspaceSessionCounts` counts — and builds full rows only for the sessions
-   * and coordinators the page shows. In Open it also reads, for every session of the scope, what its list row says
-   * that places it in the web's attention sections (`ListingRowFacts`): the row query's status word, turn state and
-   * execution columns for its phase (`deriveSessionPhase`), and the approval cards and owner decisions its
-   * `pendingApprovals` counts (`listOverlay`'s).
+   * session-listing.ts, over what `listingScope` reads; full rows are built only for the sessions and
+   * coordinators the page shows.
+   *
+   * Given the `state` the caller read for its ETag, the scope is built once for every read at that state, whichever
+   * folder, page or limit it asks for (`sharedBuild`): a change hints every tab of the account at once, and each reads
+   * its list and every folder it has open. The tallies are a second such part, built only once a read needs them: a
+   * folder's page of a workspace without projects needs none. The key names the folders too, by id and name: neither
+   * moves the version, and folder rows are in name order. What a reader is sent is its own: every object of it is made
+   * here, per read.
    */
   async sessionListing(
     reader: WorkReader,
@@ -5319,120 +5356,31 @@ export class SessionsService {
       after: Parameters<typeof listingPage>[1];
       confinedTo?: readonly string[];
     },
+    state?: { version: string; folders: readonly ListingFolder[] },
   ) {
-    const { ownerId } = viewerFrom(reader);
-    const { query } = this.listShape(ownerId, { workspaceId: opts.workspaceId, view: opts.view, confinedTo: opts.confinedTo });
-    const [scoped, folders] = await Promise.all([
-      this.prisma.$queryRaw<ListingScoped[]>(Prisma.sql`
-        SELECT s.id, s.folder_id AS "folderId", s.pinned_at AS "pinnedAt", s.listed_at AS "listedAt",
-               s.created_at AS "createdAt", s.last_turn_at AS "lastTurnAt",
-               s.title, s.updated_at AS "updatedAt",
-               COALESCE(s.completed_at, s.archived_at) AS "completedAt",
-               (${sessionProjectMembershipSql('s')} ->> 'projectId') AS "projectId",
-               -- What the row's attention section reads (Open only): the words and facts readSessionPhaseFields
-               -- and listOverlay read.
-               ${legacySessionStatusSql('s')} AS status, ${sessionTurnStateSql('s')} AS "turnState",
-               s.finished_at AS "finishedAt", s.engine_turn_active AS "engineTurnActive", s.task_id AS "taskId",
-               s.running_bg_shells AS "runningBgShells", cardinality(s.running_subagents)::int AS "runningSubagentCount",
-               s.running_subagents AS "runningSubagents", s.running_bg_jobs AS "runningBgJobs",
-               s.retry_at AS "retryAt", s.last_turn_outcome AS "lastTurnOutcome", s.end_reason AS "endReason"
-          FROM session s
-         WHERE ${seenSql(reader, 'session', 's')}
-           ${query.scope}
-           AND (${query.visibility})
-         ORDER BY (s.pinned_at IS NOT NULL) DESC, COALESCE(s.listed_at, s.created_at) DESC, s.created_at DESC, s.id`),
-      this.listingFolders(ownerId, opts.workspaceId, opts.confinedTo),
-    ]);
-    const sessions: ListingSession[] = await this.listingRowFacts(reader, opts.view, scoped);
-    const projectIds = [...new Set(sessions.flatMap((session) => session.projectId ? [session.projectId] : []))];
-    const confined = opts.confinedTo
-      ? Prisma.sql`AND c.workspace_id = ANY(${[...opts.confinedTo]}::uuid[])`
-      : Prisma.empty;
-    // Each project's coordinator as `projectPlacement` finds it: in either lifecycle, never in Trash, and
-    // only while its own membership still names this project (one that coordinates another first is that one's).
-    const tallyScope: Prisma.SessionWhereInput = {
-      ...seenWhere(reader, 'session'),
-      workspaceId: opts.workspaceId,
-      deletedAt: null,
-      ...(opts.view === 'open'
-        ? { completedAt: null, archivedAt: null }
-        : opts.view === 'completed' ? { NOT: { completedAt: null, archivedAt: null } } : {}),
-      sessionKind: SESSION_KIND_CONVERSATION,
-      runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
-      wikiChatSpaceId: null,
-    };
-    // A folder's waiting clock reads the sessions a full runner holds, by the rule the sidebar's row does.
-    const tallies = async () => {
-      const [counted, capacityHeld] = await Promise.all([
-        this.sessionTallies(reader, tallyScope),
-        this.capacityHeldSessions(tallyScope),
-      ]);
-      return { ...counted, capacityHeld };
-    };
-    // The coordinator is read by its id inside a LATERAL, with OFFSET 0 so it stays one probe per project: as a
-    // plain LEFT JOIN … ON with the membership in the condition, the planner hashed every session of the owner
-    // and computed each one's membership (production, 2026-12-03: 180 ms a list, against 3 ms).
-    const [found, tallied] = await Promise.all([
-      projectIds.length === 0 ? [] : this.prisma.$queryRaw<
-        Array<{ projectId: string; pausedAt: Date | null; pausedReason: string | null } & Partial<ListingCoordinator>>
-      >(Prisma.sql`
-        SELECT p.id AS "projectId", p.paused_at AS "pausedAt", p.paused_reason AS "pausedReason",
-               c.id, c.workspace_id AS "workspaceId", c.folder_id AS "folderId",
-               c.pinned_at AS "pinnedAt", c.created_at AS "createdAt"
-          FROM project p
-          LEFT JOIN LATERAL (
-            SELECT c.id, c.workspace_id, c.folder_id, c.pinned_at, c.created_at
-              FROM session c
-             WHERE c.id = p.coordinator_session_id
-               AND c.deleted_at IS NULL AND c.kind = 'CONVERSATION' AND c.help_ask IS NULL ${confined}
-               AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
-            OFFSET 0
-          ) c ON true
-         WHERE p.owner_id = ${ownerId}::uuid AND p.id = ANY(${projectIds}::uuid[])`),
-      // A project entry reads them too: whether a member it holds runs, or has a job moving.
-      (!opts.after && !opts.folderId && folders.length > 0) || projectIds.length > 0 ? tallies() : null,
-    ]);
-    const coordinators = new Map(found.map((row) => [row.projectId, row.id ? row as ListingCoordinator : null]));
-    const pausedCoordinatorEnded = new Set(
-      found.filter((row) => row.pausedAt != null && row.pausedReason === 'COORDINATOR_ENDED').map((row) => row.projectId),
-    );
-    // The filed sessions running a task they created: a folder row lights for them too. Read with the tallies only,
-    // so only where folder rows are built, and only for the sessions filed in a folder.
-    const filedIds = folders.length === 0 ? [] : sessions.filter((session) => session.folderId).map((session) => session.id);
-    const tasksRunning = async (): Promise<Set<string>> => new Set(
-      [...(await readCreatedTasksActive(this.prisma, reader, filedIds))].filter(([, counts]) => counts.running > 0).map(([id]) => id),
-    );
-    let withTasks: Set<string> | null = null;
-    const listing = (activity: Awaited<ReturnType<typeof tallies>> | null) => buildSessionListing({
-      view: opts.view,
-      workspaceId: opts.workspaceId,
-      folderId: opts.folderId,
-      sessions,
-      coordinators,
-      folders,
-      pausedCoordinatorEnded,
-      activity: activity && {
-        needsYou: new Set(activity.needsYou.keys()),
-        running: new Set(activity.running.map((session) => session.id)),
-        // Every session with a background job in flight, quiet or not: a quiet job still executes (common/session-working.ts),
-        // and its row spins on `phase` RUNNING. Leaving the quiet ones out lit nothing on a folder while its row spun.
-        jobs: new Set(activity.jobs.map((session) => session.id)),
-        capacityHeld: new Set(activity.capacityHeld.map((session) => session.id)),
-        tasks: withTasks ?? undefined,
-      },
+    const viewer = viewerFrom(reader);
+    const { ownerId } = viewer;
+    const folders = state?.folders ?? await this.listingFolders(ownerId, opts.workspaceId, opts.confinedTo);
+    const part = <T>(name: string, build: () => Promise<T>): Promise<T> => state
+      ? this.sharedBuild(JSON.stringify([
+        'listing', name, viewerKey(viewer), state.version, opts.workspaceId, opts.view, opts.confinedTo ?? null,
+        folders.map((folder) => [folder.id, folder.name]),
+      ]), build)
+      : build();
+    const { signals, decisions, ...scope } = await part('scope', () => this.listingScope(viewer, opts));
+    const tallies = () => part('tallies', () => this.listingTallies(viewer, opts, scope.sessions, folders, signals));
+    const listing = (activity: ListingActivity | null) => buildSessionListing({
+      ...scope, folders, activity, view: opts.view, workspaceId: opts.workspaceId, folderId: opts.folderId,
     });
-    if (tallied) withTasks = await tasksRunning();
-    let built = listing(tallied);
+    // The folder rows read the tallies, and a project entry: whether a member it holds runs, or has a job moving.
+    const tallied = (!opts.after && !opts.folderId && folders.length > 0) || scope.sessions.some((session) => session.projectId);
+    let built = listing(tallied ? await tallies() : null);
     // A cursor written under the other order (the Completed view's switches on whether anything is held;
     // session-listing.ts) places nothing in this one: the list starts again, and says so with `restarted`,
     // carrying what a first page carries, so a client replaces the pages it holds rather than appending.
     const restarted = !!opts.after && opts.after.order !== built.order;
     const withFolders = !opts.folderId && (!opts.after || restarted);
-    if (restarted && withFolders && folders.length > 0 && !tallied) {
-      const late = await tallies();
-      withTasks = await tasksRunning();
-      built = listing(late);
-    }
+    if (restarted && withFolders && folders.length > 0 && !tallied) built = listing(await tallies());
     const { page, next } = listingPage(built.entries, restarted ? null : opts.after, opts.limit, built.order);
     const shown = page.flatMap((entry) => entry.kind === 'session' ? [entry.id] : entry.coordinatorId ? [entry.coordinatorId] : []);
     const rowConfined = opts.confinedTo
@@ -5443,7 +5391,7 @@ export class SessionsService {
       visibility: Prisma.sql`s.deleted_at IS NULL AND s.kind = 'CONVERSATION'`,
       orderBy: Prisma.sql`s.id`,
       pageLimit: Prisma.empty,
-    });
+    }, undefined, decisions ?? undefined);
     const byId = new Map(rows.map((row) => [row.id, row]));
     type Row = (typeof rows)[number];
     type Entry =
@@ -5470,11 +5418,130 @@ export class SessionsService {
     return { ...(withFolders ? { folders: built.folders } : {}), entries, next, ...(restarted ? { restarted: true } : {}) };
   }
 
+  /**
+   * What every read of one workspace view takes, whichever folder or page it asks for: the scope's sessions, narrowly,
+   * each with the project its membership names, and those projects' coordinators. In Open it also reads, for every
+   * session of the scope, what its list row says that places it in the web's attention sections (`ListingRowFacts`):
+   * the row query's status word, turn state and execution columns for its phase (`deriveSessionPhase`), and the
+   * approval cards and owner decisions its `pendingApprovals` counts (`listOverlay`'s).
+   *
+   * The owner decisions are read once, for the scope's sessions and those coordinators, which are every session a page
+   * of it can show: they answer the rows' facts, the tallies and the page's rows alike. Never for the whole account: a
+   * settled project costs such a read statements of its own, whichever workspace it runs in. Completed reads none here
+   * (its rows are in no section): both are null, and its tallies and each page read their own.
+   *
+   * Shared between reads, so nothing may change what it returns.
+   */
+  private async listingScope(
+    reader: WorkReader,
+    opts: { workspaceId: string; view: ListingView; confinedTo?: readonly string[] },
+  ) {
+    const { ownerId } = viewerFrom(reader);
+    const { query } = this.listShape(ownerId, { workspaceId: opts.workspaceId, view: opts.view, confinedTo: opts.confinedTo });
+    const scoped = await this.prisma.$queryRaw<ListingScoped[]>(Prisma.sql`
+        SELECT s.id, s.folder_id AS "folderId", s.pinned_at AS "pinnedAt", s.listed_at AS "listedAt",
+               s.created_at AS "createdAt", s.last_turn_at AS "lastTurnAt",
+               s.title, s.updated_at AS "updatedAt",
+               COALESCE(s.completed_at, s.archived_at) AS "completedAt",
+               (${sessionProjectMembershipSql('s')} ->> 'projectId') AS "projectId",
+               -- What the row's attention section reads (Open only): the words and facts readSessionPhaseFields
+               -- and listOverlay read.
+               ${legacySessionStatusSql('s')} AS status, ${sessionTurnStateSql('s')} AS "turnState",
+               s.finished_at AS "finishedAt", s.engine_turn_active AS "engineTurnActive", s.task_id AS "taskId",
+               s.running_bg_shells AS "runningBgShells", cardinality(s.running_subagents)::int AS "runningSubagentCount",
+               s.running_subagents AS "runningSubagents", s.running_bg_jobs AS "runningBgJobs",
+               s.retry_at AS "retryAt", s.last_turn_outcome AS "lastTurnOutcome", s.end_reason AS "endReason"
+          FROM session s
+         WHERE ${seenSql(reader, 'session', 's')}
+           ${query.scope}
+           AND (${query.visibility})
+         ORDER BY (s.pinned_at IS NOT NULL) DESC, COALESCE(s.listed_at, s.created_at) DESC, s.created_at DESC, s.id`);
+    const projectIds = [...new Set(scoped.flatMap((session) => session.projectId ? [session.projectId] : []))];
+    const confined = opts.confinedTo
+      ? Prisma.sql`AND c.workspace_id = ANY(${[...opts.confinedTo]}::uuid[])`
+      : Prisma.empty;
+    // Each project's coordinator as `projectPlacement` finds it: in either lifecycle, never in Trash, and
+    // only while its own membership still names this project (one that coordinates another first is that one's).
+    // The coordinator is read by its id inside a LATERAL, with OFFSET 0 so it stays one probe per project: as a
+    // plain LEFT JOIN … ON with the membership in the condition, the planner hashed every session of the owner
+    // and computed each one's membership (production, 2026-12-03: 180 ms a list, against 3 ms).
+    const found = projectIds.length === 0 ? [] : await this.prisma.$queryRaw<
+      Array<{ projectId: string; pausedAt: Date | null; pausedReason: string | null } & Partial<ListingCoordinator>>
+    >(Prisma.sql`
+        SELECT p.id AS "projectId", p.paused_at AS "pausedAt", p.paused_reason AS "pausedReason",
+               c.id, c.workspace_id AS "workspaceId", c.folder_id AS "folderId",
+               c.pinned_at AS "pinnedAt", c.created_at AS "createdAt"
+          FROM project p
+          LEFT JOIN LATERAL (
+            SELECT c.id, c.workspace_id, c.folder_id, c.pinned_at, c.created_at
+              FROM session c
+             WHERE c.id = p.coordinator_session_id
+               AND c.deleted_at IS NULL AND c.kind = 'CONVERSATION' AND c.help_ask IS NULL ${confined}
+               AND (${sessionProjectMembershipSql('c')} ->> 'projectId')::uuid = p.id
+            OFFSET 0
+          ) c ON true
+         WHERE p.owner_id = ${ownerId}::uuid AND p.id = ANY(${projectIds}::uuid[])`);
+    const signals = opts.view === 'completed' ? null : await readOwnerDecisionSignals(this.prisma, reader, {
+      sessionIds: [...new Set([...scoped.map((session) => session.id), ...found.flatMap((row) => row.id ? [row.id] : [])])],
+    });
+    const decisions = signals && ownerDecisionsBySession(signals);
+    return {
+      sessions: await this.listingRowFacts(opts.view, scoped, decisions ?? new Map()),
+      coordinators: new Map(found.map((row) => [row.projectId, row.id ? row as ListingCoordinator : null])),
+      pausedCoordinatorEnded: new Set(
+        found.filter((row) => row.pausedAt != null && row.pausedReason === 'COORDINATOR_ENDED').map((row) => row.projectId),
+      ),
+      signals,
+      decisions,
+    };
+  }
+
+  /**
+   * What `workspaceSessionCounts` counts the scope's sessions as, for the folder rows and the project entries. Given
+   * the scope's owner decisions it reads none itself; Completed gives none. Shared as `listingScope` is.
+   */
+  private async listingTallies(
+    reader: WorkReader,
+    opts: { workspaceId: string; view: ListingView },
+    sessions: readonly ListingSession[],
+    folders: readonly ListingFolder[],
+    signals: readonly OwnerDecisionSignal[] | null,
+  ): Promise<ListingActivity> {
+    const tallyScope: Prisma.SessionWhereInput = {
+      ...seenWhere(reader, 'session'),
+      workspaceId: opts.workspaceId,
+      deletedAt: null,
+      ...(opts.view === 'open'
+        ? { completedAt: null, archivedAt: null }
+        : opts.view === 'completed' ? { NOT: { completedAt: null, archivedAt: null } } : {}),
+      sessionKind: SESSION_KIND_CONVERSATION,
+      runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] },
+      wikiChatSpaceId: null,
+    };
+    const [counted, capacityHeld, createdTasks] = await Promise.all([
+      this.sessionTallies(reader, tallyScope, signals ?? undefined),
+      // A folder's waiting clock reads the sessions a full runner holds, by the rule the sidebar's row does.
+      this.capacityHeldSessions(tallyScope),
+      // The filed sessions running a task they created: a folder row lights for them too.
+      readCreatedTasksActive(this.prisma, reader, folders.length === 0 ? []
+        : sessions.filter((session) => session.folderId).map((session) => session.id)),
+    ]);
+    return {
+      needsYou: new Set(counted.needsYou.keys()),
+      running: new Set(counted.running.map((session) => session.id)),
+      // Every session with a background job in flight, quiet or not: a quiet job still executes (common/session-working.ts),
+      // and its row spins on `phase` RUNNING. Leaving the quiet ones out lit nothing on a folder while its row spun.
+      jobs: new Set(counted.jobs.map((session) => session.id)),
+      capacityHeld: new Set(capacityHeld.map((session) => session.id)),
+      tasks: new Set([...createdTasks].filter(([, counts]) => counts.running > 0).map(([id]) => id)),
+    };
+  }
+
   /** The scope's sessions for `buildSessionListing`, in Open each with what its list row says (`ListingRowFacts`). */
   private async listingRowFacts(
-    reader: WorkReader,
     view: ListingView,
     scoped: readonly ListingScoped[],
+    decisions: ReadonlyMap<string, OwnerDecisionsOnSession>,
   ): Promise<ListingSession[]> {
     const place = (s: ListingScoped, row: ListingRowFacts | null): ListingSession => ({
       id: s.id, folderId: s.folderId, pinnedAt: s.pinnedAt, listedAt: s.listedAt, createdAt: s.createdAt,
@@ -5482,9 +5549,8 @@ export class SessionsService {
       title: s.title, updatedAt: s.updatedAt, row,
     });
     if (view === 'completed' || scoped.length === 0) return scoped.map((s) => place(s, null));
-    const [cards, decisions, sandboxQueued] = await Promise.all([
+    const [cards, sandboxQueued] = await Promise.all([
       this.liveCardCounts(scoped),
-      readOwnerDecisionsBySession(this.prisma, reader, { sessionIds: scoped.map((s) => s.id) }),
       sandboxQueuedSessions(this.prisma, scoped.map((s) => s.id)),
     ]);
     return scoped.map((s) => place(s, {
@@ -5517,6 +5583,8 @@ export class SessionsService {
     },
     /** These rows' `listOverlay`, when the caller already read it. */
     overlay?: ReadonlyMap<string, ListOverlay>,
+    /** The owner decisions of these rows at least, when the caller already read them. */
+    decisions?: ReadonlyMap<string, OwnerDecisionsOnSession>,
   ) {
     const { ownerId } = viewerFrom(reader);
     // Raw query so the (potentially multi-KB) last-reply preview is truncated in SQL —
@@ -6071,7 +6139,7 @@ export class SessionsService {
     // read it for these rows (`listOpenSince`), read here otherwise.
     const given = overlay ?? new Map<string, ListOverlay>();
     const missing = rows.filter((r) => !given.has(r.id));
-    const read = missing.length === 0 ? new Map<string, ListOverlay>() : await this.listOverlay(reader, missing);
+    const read = missing.length === 0 ? new Map<string, ListOverlay>() : await this.listOverlay(reader, missing, decisions);
     const overlays = new Map(rows.map((r) => [r.id, given.get(r.id) ?? read.get(r.id)!]));
     // phase, released, lastTurnOutcome, waitingOn (sessions/session-phase.ts), over the approvals the overlay counted.
     const phases = await readSessionPhaseFields(
@@ -6181,7 +6249,11 @@ export class SessionsService {
    * one of them is read by session id, so `listOpenSince` reads them for a whole list while building
    * only the rows that moved, and compares them row by row.
    */
-  private async listOverlay(reader: WorkReader, inputs: ListOverlayInput[]): Promise<Map<string, ListOverlay>> {
+  private async listOverlay(
+    reader: WorkReader,
+    inputs: ListOverlayInput[],
+    known?: ReadonlyMap<string, OwnerDecisionsOnSession>,
+  ): Promise<Map<string, ListOverlay>> {
     const { ownerId } = viewerFrom(reader);
     const byId = await this.liveCardCounts(inputs);
     const heldQuestions = await questionsWithCoordinator(this.prisma, inputs.filter(s => s.taskId).map(s => s.id));
@@ -6191,7 +6263,7 @@ export class SessionsService {
     // The count is a signal and grants nothing; the decision door re-reads every fact it needs.
     // A row whose only question is an owner confirmation also says which, so it can read "Waiting
     // for your confirmation" rather than "Waiting for approval" (`sessionWaitingKind`).
-    const decisions = await readOwnerDecisionsBySession(this.prisma, reader, {
+    const decisions = known ?? await readOwnerDecisionsBySession(this.prisma, reader, {
       sessionIds: inputs.map((s) => s.id),
     });
     // Who is waiting on whose reply (session-request.ts, contract §6): on each row, the sessions it

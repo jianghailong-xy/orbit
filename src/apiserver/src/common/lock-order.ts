@@ -459,7 +459,9 @@ export const LOCK_ORDER_COMPATIBLE = [
       'lock-free reads of the transition tables and the session rows they name; `open_list_bump` is unchanged, ' +
       'so each of those keys is taken the same way, a statement in k workspaces takes k such rows, and none waits. ' +
       'Since 2000 a session UPDATE takes its keys through `open_list_bump_keys`, one statement that takes each ' +
-      'as `open_list_bump` does: the first shard row no one holds, SKIP LOCKED, or a new one keyed from the sequence.',
+      'as `open_list_bump` does: the first shard row no one holds, SKIP LOCKED, or a new one keyed from the sequence. ' +
+      '2473 adds `project_landing_candidate` and `managed_sandbox`, whose UPDATEs compare the transition tables the same way: ' +
+      'a candidate\'s bump takes the account\'s key, a sandbox\'s its session\'s workspace key.',
   },
 ] as const;
 

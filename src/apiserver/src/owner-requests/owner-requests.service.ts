@@ -1433,7 +1433,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   async requestServiceSecrets(
     ownerId: string,
     askingSessionId: string,
-    service: { id: string; name: string },
+    service: { id: string; name: string; component: string },
     rawNames: readonly string[],
     rawWhy: string,
   ): Promise<OwnerRequestView> {
@@ -1469,11 +1469,12 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       envVar: names[0],
       serviceId: service.id,
       serviceName: service.name,
+      component: service.component,
       ...(keys.length > 1 ? { keys } : {}),
     };
     const title = names.length === 1
-      ? `Provide ${names[0]} for service ${service.name}`
-      : `Provide ${names.length} secrets for service ${service.name}`;
+      ? `Provide ${names[0]} for ${service.component} of service ${service.name}`
+      : `Provide ${names.length} secrets for ${service.component} of service ${service.name}`;
     const created = await this.prisma.ownerRequest.create({
       data: {
         ownerId,

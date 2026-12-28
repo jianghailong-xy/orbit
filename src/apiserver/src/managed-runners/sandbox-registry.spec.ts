@@ -102,6 +102,7 @@ test('an image is resolved to its linux/amd64 manifest, with its Env, WorkingDir
     digest: registry.platformDigest,
     env: ['PATH=/usr/lib/postgresql/17/bin:/usr/bin', 'PGDATA=/var/lib/postgresql/data'],
     workingDir: '/srv',
+    user: null,
     sizeBytes: 150_000_000,
   });
   // One token, fetched when the registry asked; never sent to the host a blob is redirected to.
@@ -109,6 +110,11 @@ test('an image is resolved to its linux/amd64 manifest, with its Env, WorkingDir
   const cdn = registry.seen.filter((s) => s.url.startsWith('https://cdn.example.net/'));
   assert.equal(cdn.length, 1);
   assert.equal(cdn[0].authorization, undefined);
+});
+
+test('an image with a User reads as it', async () => {
+  const registry = fakeRegistry({ config: { architecture: 'amd64', os: 'linux', config: { User: 'node:node' } } });
+  assert.equal((await new RegistryImageResolver(registry.transport).resolve('postgres:17')).user, 'node:node');
 });
 
 test('an image with no WorkingDir and no Env reads as none', async () => {

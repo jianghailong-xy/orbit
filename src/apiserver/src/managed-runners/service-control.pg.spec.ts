@@ -43,6 +43,7 @@ import {
 import { ServiceControl, ServicesAvailableGuard } from './service-control';
 import { OwnerServiceController, RunnerServiceController } from './service.controller';
 import { SERVICE_LOGS_MAX_LIMIT, ServiceLifecycle } from './service-lifecycle';
+import { POSTGRES_IMAGE } from './service-postgres';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const GATE = { enabled: true, problem: null };
@@ -300,7 +301,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     assert.equal(created.pendingPublicApproval, true);
     assert.ok(created.publicApprovalRequestId, 'public visibility files the Phase 1 PUBLIC_PREVIEW owner card');
     publicRequestId = created.publicApprovalRequestId!;
-    assert.deepEqual(created.secrets, [{ name: 'API_TOKEN', set: false }]);
+    assert.deepEqual(created.secrets, [{ component: 'web', name: 'API_TOKEN', set: false }]);
 
     // Card is spent: replaying the same approvalId is refused.
     await assert.rejects(
@@ -337,7 +338,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     });
     assert.equal(receipt.state, 'PENDING');
     assert.deepEqual(receipt.names, ['API_TOKEN']);
-    assert.deepEqual(receipt.secrets, [{ name: 'API_TOKEN', set: false }]);
+    assert.deepEqual(receipt.secrets, [{ component: 'web', name: 'API_TOKEN', set: false }]);
 
     // Owner submits secret through OwnerSecretsService (same path as POST /owner-requests/:id/secret).
     await ownerSecrets.submit(owner.id, receipt.requestId, { value: CANARY_SECRET });
@@ -349,7 +350,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     assert.equal(JSON.stringify(reqView).includes(CANARY_SECRET), false);
 
     const storedRow = await db.managedServiceSecret.findUniqueOrThrow({
-      where: { serviceId_name: { serviceId, name: 'API_TOKEN' } },
+      where: { serviceId_component_name: { serviceId, component: 'web', name: 'API_TOKEN' } },
     });
     assert.equal(storedRow.valueEnc.includes(CANARY_SECRET), false);
 
@@ -363,7 +364,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
       ownerCtrl.get({ ownerId: owner.id, actorId: owner.id, email: owner.email } as never, serviceId),
       ownerCtrl.listSecrets({ ownerId: owner.id, actorId: owner.id, email: owner.email } as never, serviceId),
     ]);
-    assert.deepEqual(gotRunner.secrets, [{ name: 'API_TOKEN', set: true }]);
+    assert.deepEqual(gotRunner.secrets, [{ component: 'web', name: 'API_TOKEN', set: true }]);
     for (const payload of [gotRunner, listRunner, gotOwner, metaOwner]) {
       assert.equal(JSON.stringify(payload).includes(CANARY_SECRET), false);
     }
@@ -446,6 +447,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     await assert.rejects(ownerCtrl.get(otherUser, serviceId), /not found/i);
     await assert.rejects(ownerCtrl.logs(otherUser, serviceId), /not found/i);
     await assert.rejects(ownerCtrl.listSecrets(otherUser, serviceId), /not found/i);
+    await assert.rejects(ownerCtrl.setEnvironment(otherUser, serviceId, 'web', { environment: { TAKEN: '1' } }), /not found/i);
     await assert.rejects(runnerCtrl.get(otherRunner as Runner, undefined, serviceId), /not found/i);
     await assert.rejects(runnerCtrl.get(otherRunner as Runner, sAuto.id, serviceId), (e) => errCode(e) === SERVICE_SESSION_REFUSED);
 
@@ -463,7 +465,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     );
   });
 
-  await t.test('the cards say what a deploy keeps, the approval covers the folders, and a return says it changes the code only', async () => {
+  await t.test('the cards say what a deploy keeps, the approval covers the folders, and a return says it leaves the data and the secrets', async () => {
     const cardFor = (toolName: string, input: Record<string, unknown>) => serviceCardInput(
       prisma, lifecycle, { ownerId: owner.id, runnerId: runner.id, sessionId: sDefault.id }, toolName, input);
     const uploads = { name: 'uploads', path: '/app/uploads' };
@@ -471,7 +473,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
 
     assert.equal((await cardFor(SERVICE_CREATE_APPROVAL_TOOL_NAME, createPayload))?.afterDeploy, 'Nothing is kept after a deploy.');
     const kept = await cardFor(SERVICE_CREATE_APPROVAL_TOOL_NAME, { ...createPayload, folders: [uploads] });
-    assert.deepEqual(kept?.folders, [uploads]);
+    assert.deepEqual((kept?.components as { keptFolders: string[] }[]).map(({ keptFolders }) => keptFolders), [['uploads (/app/uploads)']]);
     assert.equal(kept?.afterDeploy, 'Kept after a deploy: uploads (/app/uploads). Everything else is replaced.');
     await assert.rejects(cardFor(SERVICE_CREATE_APPROVAL_TOOL_NAME, { ...createPayload, folders: [{ name: 'p', path: '/proc' }] }), /Orbit provides/);
 
@@ -487,7 +489,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     }
     await assert.rejects(runnerCtrl.deploy(runner as Runner, sAuto.id, serviceId, { from, folders: [{ name: 'x', path: '/a/../b' }] }), /without "\.\."/);
     const deployed = await runnerCtrl.deploy(runner as Runner, sDefault.id, serviceId, { from, folders: [uploads], approvalId: card.id });
-    assert.deepEqual(deployed.folders, [{ ...uploads, mounted: true }]);
+    assert.deepEqual(deployed.folders, [{ ...uploads, component: 'web', mounted: true }]);
     await stepTo(serviceId, 'RUNNING');
 
     const left = await cardFor(SERVICE_DEPLOY_APPROVAL_TOOL_NAME, { serviceId, from, folders: [] });
@@ -498,7 +500,7 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     await assert.rejects(runnerCtrl.rollback(runner as Runner, sPlan.id, serviceId, {}), (e) => errCode(e) === SERVICE_REFUSED_IN_MODE);
     await assert.rejects(runnerCtrl.rollback(runner as Runner, sDefault.id, serviceId, {}), (e) => errCode(e) === SERVICE_APPROVAL_REQUIRED);
     const back = await approveCard(sDefault.id, SERVICE_ROLLBACK_APPROVAL_TOOL_NAME, { serviceId });
-    assert.match(String((back.input as { notice?: string }).notice), /^Changes the code only: .* on the data the app has now/);
+    assert.match(String((back.input as { notice?: string }).notice), /^Changes the code and its environment variables: .* on the data the app has now.*their current values stay/);
     assert.equal((await runnerCtrl.rollback(runner as Runner, sDefault.id, serviceId, { approvalId: back.id })).state, 'DEPLOYING');
     await stepTo(serviceId, 'RUNNING');
     const { previousRelease } = await runnerCtrl.get(runner as Runner, sAuto.id, serviceId);
@@ -507,6 +509,58 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     await stepTo(serviceId, 'RUNNING');
     await assert.rejects(ownerCtrl.rollback({ ownerId: other.id, actorId: other.id, email: other.email, credential: { kind: 'LOGIN' } } as never, serviceId), /not found/i);
     assert.match(String((await cardFor(SERVICE_DELETE_APPROVAL_TOOL_NAME, { serviceId }))?.notice), /Permanently deletes .* with the data in every folder it keeps/);
+  });
+
+  await t.test('one card shows a whole app, creates exactly that, and a secret request names the component', async () => {
+    const payload = {
+      name: 'Shop', cpu: 0.5,
+      components: [
+        { name: 'db', preset: 'postgres' },
+        {
+          name: 'web', from: { image: 'postgres:19' }, command: 'node .', port: 3000, environment: { LOG_LEVEL: 'info' }, requiredSecrets: ['API_KEY'],
+          folders: [{ name: 'uploads', path: '/app/uploads' }],
+        },
+      ],
+    };
+    const card = await approveCard(sAuto.id, SERVICE_CREATE_APPROVAL_TOOL_NAME, payload);
+    const shown = card.input as Record<string, unknown>;
+    assert.deepEqual(shown.components, [
+      {
+        name: 'db', source: `Postgres, set up by Orbit (${POSTGRES_IMAGE.split('@')[0]})`, port: 5432, reachableFrom: 'the other components only', environment: {}, secretsItNeeds: [],
+        keptFolders: ['db-data (/var/lib/postgresql/data)'],
+      },
+      {
+        name: 'web', source: 'image postgres:19', command: 'node .', port: 3000, reachableFrom: 'the app’s URL, and the other components', startsAfter: ['db'],
+        environment: { LOG_LEVEL: 'info' }, setByOrbit: ['DATABASE_URL'], secretsItNeeds: ['API_KEY'], keptFolders: ['uploads (/app/uploads)'],
+      },
+    ]);
+    assert.deepEqual([shown.cpu, shown.memoryMiB, shown.diskGiB, shown.monthlyCoreHours, shown.publicAccess],
+      [0.5, 2048, 8, 365, 'None: only you can open the URL.']);
+
+    // Another value of one variable is another app.
+    const other = structuredClone(payload);
+    other.components[1].environment!.LOG_LEVEL = 'debug';
+    await assert.rejects(runnerCtrl.create(runner as Runner, sAuto.id, { ...other, approvalId: card.id } as never), (e) => errCode(e) === SERVICE_APPROVAL_REQUIRED);
+    const made = await runnerCtrl.create(runner as Runner, sAuto.id, { ...payload, approvalId: card.id } as never);
+    assert.deepEqual([made.state, made.components.map(({ name }) => name)], ['AWAITING_SECRETS', ['db', 'web']]);
+
+    await assert.rejects(runnerCtrl.requestSecrets(runner as Runner, sAuto.id, made.id, { names: ['POSTGRES_PASSWORD'], component: 'db', why: 'x' }), /Orbit sets the variables and secrets of db itself/);
+    await assert.rejects(runnerCtrl.requestSecrets(runner as Runner, sAuto.id, made.id, { names: ['DATABASE_URL'], component: 'web', why: 'x' }), /Orbit sets DATABASE_URL/);
+    await assert.rejects(runnerCtrl.requestSecrets(runner as Runner, sAuto.id, made.id, { names: ['LOG_LEVEL'], component: 'web', why: 'x' }), /both an environment variable and a secret/);
+    const asked = await runnerCtrl.requestSecrets(runner as Runner, sAuto.id, made.id, { names: ['API_KEY'], component: 'web', why: 'To take payments' });
+    assert.equal((await ownerRequests.get(owner.id, asked.requestId)).title, 'Provide API_KEY for web of service Shop');
+    await ownerSecrets.submit(owner.id, asked.requestId, { value: CANARY_SECRET });
+    const seen = await runnerCtrl.get(runner as Runner, sAuto.id, made.id);
+    assert.deepEqual(seen.components.map(({ name, secrets }) => [name, secrets]), [['db', []], ['web', [{ name: 'API_KEY', required: true, set: true }]]]);
+    const password = await db.managedServiceSecret.findFirstOrThrow({ where: { serviceId: made.id, managed: true } });
+    assert.deepEqual([password.component, password.name], ['db', 'POSTGRES_PASSWORD']);
+
+    const change = { serviceId: made.id, components: [{ name: 'web', environment: { LOG_LEVEL: 'debug', NEW: '1' } }] };
+    const deploy = await serviceCardInput(prisma, lifecycle, { ownerId: owner.id, runnerId: runner.id, sessionId: sDefault.id }, SERVICE_DEPLOY_APPROVAL_TOOL_NAME, change);
+    assert.deepEqual(deploy?.changes, ['web gets the new variables NEW.', 'web gets other values for LOG_LEVEL.']);
+    assert.equal(JSON.stringify([shown, deploy, seen]).includes(CANARY_SECRET), false);
+    const remove = await approveCard(sAuto.id, SERVICE_DELETE_APPROVAL_TOOL_NAME, { serviceId: made.id });
+    await runnerCtrl.delete(runner as Runner, sAuto.id, undefined, made.id, { approvalId: remove.id });
   });
 
   await t.test('service_delete requires a person-answered owner card in every mode (including Auto and Bypass) and purges PVC and secrets', async () => {

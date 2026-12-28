@@ -988,7 +988,9 @@ struct NavigationDrawer: View {
     /// machine's new session page (`AppModel.newSessionTarget`).
     private var actionBar: some View {
         let canCompose = model.newSessionTarget != nil
-        return HStack(spacing: 12) {
+        // The Spacer is the only gap: the iPad's sidebar column can be 260pt wide, and stack spacing on
+        // both sides of it left the capsule too narrow for its label, which broke onto two lines.
+        return HStack(spacing: 0) {
             Button {
                 model.newSessionInCurrentAgent()
                 close()
@@ -996,6 +998,8 @@ struct NavigationDrawer: View {
                 HStack(spacing: 8) {
                     Image(systemName: "square.and.pencil")
                     Text(l10n.t(OrbitL10n.Common.newSession))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 .font(.orbitControl.weight(.semibold))
                 .foregroundStyle(.white)
@@ -1012,7 +1016,7 @@ struct NavigationDrawer: View {
             .buttonStyle(.plain)
             .disabled(!canCompose)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 12)
 
             Button {
                 close()

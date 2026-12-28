@@ -13343,7 +13343,7 @@ model ManagedService {
   targetReleaseId      String?                    @map("target_release_id") @db.Uuid
   /// The release before the current one, while its root filesystem is still on the volume.
   previousReleaseId    String?                    @map("previous_release_id") @db.Uuid
-  /// The folders a deploy keeps: [{ name, path }], as the target release has them.
+  /// The folders a deploy keeps: [{ name, path, component }], as the target release has them.
   folders              Json                       @default("[]")
   /// The clone of the volume a deploy under way returns to, and when it was complete.
   snapshotPvcName      String?                    @map("snapshot_pvc_name")
@@ -13352,12 +13352,35 @@ model ManagedService {
   retiredPvcNames      String[]                   @default([]) @map("retired_pvc_names")
   /// The failed release Orbit returned from, until the owner is told.
   returnedFromReleaseId String?                   @map("returned_from_release_id") @db.Uuid
+  /// Off-cluster copies (migration 2470, §9.8): when the next one is due, and when the owner is told there was none.
+  backupDueAt          DateTime?                  @map("backup_due_at") @db.Timestamptz(3)
+  backupLateAt         DateTime?                  @map("backup_late_at") @db.Timestamptz(3)
+  backupLateNoticeAt   DateTime?                  @map("backup_late_notice_at") @db.Timestamptz(3)
+  restoreTestDueAt     DateTime?                  @map("restore_test_due_at") @db.Timestamptz(3)
+  /// The one backup or restore job at work, and until when it is taken to be alive.
+  backupLeaseId        String?                    @map("backup_lease_id") @db.Uuid
+  backupLeaseUntil     DateTime?                  @map("backup_lease_until") @db.Timestamptz(3)
+  /// The volume that job's Pod may mount now, and whether it may write to it. Admission reads both.
+  backupPodClaim       String?                    @map("backup_pod_claim")
+  backupPodWrites      Boolean                    @default(false) @map("backup_pod_writes")
+  /// Volumes made for backup jobs, until each is deleted or becomes the working one. The count names the next.
+  backupClaims         String[]                   @default([]) @map("backup_claims")
+  backupClaimCount     Int                        @default(0) @map("backup_claim_count")
+  /// The restore under way. The app is down until it ends.
+  restoreId            String?                    @map("restore_id") @db.Uuid
+  /// The database's log (migration 2472, §9.10): when it is next collected, and when the owner was told it is not.
+  logDueAt             DateTime?                  @map("log_due_at") @db.Timestamptz(3)
+  logLateNoticeAt      DateTime?                  @map("log_late_notice_at") @db.Timestamptz(3)
   runStartedAt         DateTime?                  @map("run_started_at") @db.Timestamptz(3)
   lastHealthyAt        DateTime?                  @map("last_healthy_at") @db.Timestamptz(3)
   /// What the supervisor last reported, or UNHEALTHY while a release that was live is being brought back.
   health               ManagedServiceHealth?
   healthDetail         String?                    @map("health_detail")
   healthCheckedAt      DateTime?                  @map("health_checked_at") @db.Timestamptz(3)
+  /// What the supervisor last said of each component (migration 2471): { name: { health, detail } }.
+  componentHealth      Json?                      @map("component_health")
+  /// What the Pod `podUid` was started with: each component's variables, and when each of its secrets was last set.
+  appliedConfig        Json?                      @map("applied_config")
   /// Start of the current unhealthy spell; it ends once the app has stayed healthy for a minute.
   unhealthySince       DateTime?                  @map("unhealthy_since") @db.Timestamptz(3)
   /// When the owner was told of the spell. Cleared when they are told it is over.
@@ -13384,6 +13407,8 @@ model ManagedService {
   secrets              ManagedServiceSecret[]
   runs                 ManagedServiceRun[]
   routes               ManagedSandboxRoute[]
+  restores             ManagedServiceRestore[]
+  databaseLogs         ManagedServiceDatabaseLog[]
 
   @@unique([deploymentId, pvcName], map: "managed_service_pvc_key")
   @@index([accountId, state])
@@ -13406,6 +13431,9 @@ model ManagedServiceRelease {
   port               Int
   healthPath         String?                    @map("health_path")
   folders            Json                       @default("[]")
+  /// The App's components (service-components.ts, migration 2471). Null is one component, `web`, from the columns above,
+  /// which otherwise repeat the component with the URL.
+  components         Json?
   /// Its root filesystem, relative to the volume. A return to the previous version uses that release's.
   rootDir            String                     @default("rootfs") @map("root_dir")
   /// The release whose code this one runs, when it is a return to it.
@@ -13435,12 +13463,16 @@ model ManagedServiceSecret {
   service   ManagedService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   ownerId   String         @map("owner_id") @db.Uuid
   owner     Account        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// The one component that gets it (migration 2471).
+  component String         @default("web")
   name      String
   valueEnc  String         @map("value_enc")
+  /// Made by Orbit for a preset. No list shows it, and nobody sets it.
+  managed   Boolean        @default(false)
   createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  @@unique([serviceId, name], map: "managed_service_secret_name_key")
+  @@unique([serviceId, component, name], map: "managed_service_secret_name_key")
   @@index([ownerId])
   @@map("managed_service_secret")
 }
@@ -13458,4 +13490,127 @@ model ManagedServiceRun {
 
   @@index([serviceId, startedAt])
   @@map("managed_service_run")
+}
+
+enum ManagedServiceBackupKind {
+  HOURLY
+  BEFORE_RESTORE
+
+  @@map("managed_service_backup_kind")
+}
+
+enum ManagedServiceRestoreKind {
+  RESTORE
+  TEST
+
+  @@map("managed_service_restore_kind")
+}
+
+enum ManagedServiceJobState {
+  RUNNING
+  DONE
+  FAILED
+
+  @@map("managed_service_job_state")
+}
+
+/// One encrypted restic repository outside the cluster, with up to 7 days of a service's copies
+/// (docs/cloud-services-design.md §9.8; migration 2470). It is deleted whole, never in part. No foreign key to the
+/// service or its owner: the copies outlive both, by up to 30 days.
+model ManagedServiceBackupSet {
+  id           String                 @id @default(uuid(7)) @db.Uuid
+  deploymentId String                 @map("deployment_id")
+  serviceId    String                 @map("service_id") @db.Uuid
+  ownerId      String                 @map("owner_id") @db.Uuid
+  /// The repository's key, sealed like a service secret. Null once the owner's account is deleted: nothing opens it then.
+  passwordEnc  String?                @map("password_enc")
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// A later set has a good copy, so this one takes no more.
+  closedAt     DateTime?              @map("closed_at") @db.Timestamptz(3)
+  purgeAt      DateTime?              @map("purge_at") @db.Timestamptz(3)
+  backups      ManagedServiceBackup[]
+
+  @@index([serviceId, createdAt])
+  @@index([purgeAt])
+  @@map("managed_service_backup_set")
+}
+
+/// One copy of a service's data area and of the release that ran (migration 2470).
+model ManagedServiceBackup {
+  id         String                   @id @default(uuid(7)) @db.Uuid
+  setId      String                   @map("set_id") @db.Uuid
+  set        ManagedServiceBackupSet  @relation(fields: [setId], references: [id], onDelete: Cascade)
+  serviceId  String                   @map("service_id") @db.Uuid
+  kind       ManagedServiceBackupKind
+  state      ManagedServiceJobState   @default(RUNNING)
+  /// The app's data as it was at this moment.
+  dataAt     DateTime                 @map("data_at") @db.Timestamptz(3)
+  releaseId  String                   @map("release_id") @db.Uuid
+  rootDir    String                   @map("root_dir")
+  /// Every root filesystem in it. Empty in a copy from before migration 2471, which has the one above.
+  rootDirs   String[]                 @default([]) @map("root_dirs")
+  snapshot   String?
+  /// [{ name, files, bytes, sha256? }]
+  folders    Json                     @default("[]")
+  /// Each folder has a checksum.
+  checksums  Boolean                  @default(false)
+  addedBytes BigInt?                  @map("added_bytes")
+  /// The database log that goes on from this copy, and the latest moment the copy can have changes of (migration 2472).
+  databaseLogId String?               @map("database_log_id") @db.Uuid
+  dataUntil  DateTime?                @map("data_until") @db.Timestamptz(3)
+  failure    String?
+  startedAt  DateTime                 @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt    DateTime?                @map("ended_at") @db.Timestamptz(3)
+
+  @@index([serviceId, state, dataAt])
+  @@index([setId])
+  @@map("managed_service_backup")
+}
+
+/// The log of a service's database on one volume, outside the cluster (docs/cloud-services-design.md §9.10; migration
+/// 2472). A volume put in the place of another starts a new one: both go on from the same segment names with other contents.
+model ManagedServiceDatabaseLog {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  serviceId     String         @map("service_id") @db.Uuid
+  service       ManagedService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  pvcName       String         @map("pvc_name")
+  /// What its segments are encrypted with, sealed like a service secret.
+  keyEnc        String         @map("key_enc")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Every change up to here is in the storage. Null until it is first collected.
+  completeUntil DateTime?      @map("complete_until") @db.Timestamptz(3)
+  lastSegment   String?        @map("last_segment")
+  /// Why the last try sent nothing, or not all.
+  failure       String?
+  failedAt      DateTime?      @map("failed_at") @db.Timestamptz(3)
+
+  @@unique([serviceId, pvcName], map: "managed_service_database_log_volume_key")
+  @@map("managed_service_database_log")
+}
+
+/// A copy brought back: onto the app, or for the weekly test onto a volume that is then deleted (migration 2470).
+model ManagedServiceRestore {
+  id           String                    @id @default(uuid(7)) @db.Uuid
+  serviceId    String                    @map("service_id") @db.Uuid
+  service      ManagedService            @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  kind         ManagedServiceRestoreKind
+  state        ManagedServiceJobState    @default(RUNNING)
+  backupId     String                    @map("backup_id") @db.Uuid
+  /// The data the app had before: restoring this copy is the undo.
+  undoBackupId String?                   @map("undo_backup_id") @db.Uuid
+  /// The owner chose not to save the current data first.
+  withoutUndo  Boolean                   @default(false) @map("without_undo")
+  /// The moment asked for, when it was not a copy (migration 2472).
+  targetAt     DateTime?                 @map("target_at") @db.Timestamptz(3)
+  /// { recoveredTo, segments } of the database, where its log was used.
+  database     Json?
+  attempts     Int                       @default(0)
+  /// [{ name, files, bytes, sha256? }] as they were read back.
+  folders      Json                      @default("[]")
+  failure      String?
+  startedAt    DateTime                  @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt      DateTime?                 @map("ended_at") @db.Timestamptz(3)
+
+  @@index([serviceId, startedAt])
+  @@map("managed_service_restore")
 }

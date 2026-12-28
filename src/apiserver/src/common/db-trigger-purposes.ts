@@ -145,9 +145,17 @@ export const TRIGGER_PURPOSES: Readonly<Record<string, TriggerPurpose>> = {
     class: 'guard',
     purpose: 'Refuses with SQLSTATE `check_violation` (no message code) a change to a pooled volume\'s identity or, once set, to the claim, persistent volume, handle, mapping or runner it went to, and any state move other than PREPARING to READY or FAILED, READY to CLAIMED or FAILED, and CLAIMED to BOUND or FAILED.',
   },
+  open_list_bump_landing_candidate: {
+    class: 'event',
+    purpose: 'Once per statement, bumps the list-freshness epoch (`open_list_epoch`) of the owner of each landing candidate an update moved between waiting on the owner, in flight and settled, or whose owner, project, target branch, source tasks or commits, or creation time changed, or whose verdict changed while the owner is asked; its other steps, counters and summaries bump nothing.',
+  },
   open_list_bump_owner: {
     class: 'event',
     purpose: 'Once per statement, bumps the list-freshness epoch (`open_list_epoch`, through `open_list_bump`, which takes a free shard with SKIP LOCKED or opens a new one) of every account whose rows changed in the table it is attached to, so their open lists reload; for `workspace` it keys the bump by workspace, for `session_request` by the peers\' workspace and listed-ness, and on `project_integration_job` it ignores an update of a job that stays RUNNING when only its heartbeat, `updated_at`, phase, round, step, step start, output time or current check moved.',
+  },
+  open_list_bump_sandbox: {
+    class: 'event',
+    purpose: 'Once per statement, bumps the list-freshness epoch (`open_list_epoch`) for the workspace of each session that gained or lost a sandbox, or whose sandbox moved between waiting for room, on its way, up and at rest; activity, disk, deadline and queue bookkeeping bumps nothing.',
   },
   open_list_bump_session: {
     class: 'event',
