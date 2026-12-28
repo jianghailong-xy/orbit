@@ -45,7 +45,9 @@ docker exec orbit-gateway nginx -t && docker compose up -d --wait --no-deps gate
   `__Host-orbit_preview_nonce`, `/.orbit/stopped`, `/.orbit/public-warning`, `404`, `429`, `503`).
 - **`Set-Cookie` isolation:** `proxy_cookie_domain` rewrites `Domain=<PREVIEW_DOMAIN>` and `Domain=.<PREVIEW_DOMAIN>`
   on upstream `Set-Cookie` headers to `$host`, preventing sibling preview subdomains from sharing cookies.
-- **Crawler suppression:** `X-Robots-Tag: noindex, nofollow, noarchive` is enforced on every preview response.
+- **Crawler suppression:** `X-Robots-Tag: noindex, nofollow, noarchive` is enforced on every response, except those of an app
+  its owner made public until they turn it off. The apiserver marks these with `X-Orbit-Preview-Indexable: 1`, and they
+  carry the app's own `X-Robots-Tag`, or none. Orbit's own pages under `/.orbit/` are never indexed.
 - **Access-log redaction:** `gateway/nginx.conf`'s `$logged_request` map strips the query string on `/.orbit/auth`
   requests carrying `code=`, so one-time authorization codes never appear in `access.log`.
 - **Rate limiting:** `limit_req` is enforced per preview host (`orbit_preview_per_host`) and per client IP
