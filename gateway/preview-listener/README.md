@@ -64,8 +64,10 @@ docker exec orbit-gateway nginx -t && docker compose up -d --wait --no-deps gate
   carry the app's own `X-Robots-Tag`, or none. Orbit's own pages under `/.orbit/` are never indexed.
 - **Access-log redaction:** `gateway/nginx.conf`'s `$logged_request` map strips the query string on `/.orbit/auth`
   requests carrying `code=`, so one-time authorization codes never appear in `access.log`.
-- **Rate and stream limiting:** Before authorization, every host and visitor has a 200-request-a-second ceiling with a
-  burst of 400, so refused floods can also return `429` at the gateway. After authorization, a loopback-only listener
+- **Rate and stream limiting:** Before authorization, each host has a 200-request-a-second ceiling with a burst of
+  400, and each visitor has 50 with a burst of 200, so refused floods can also return `429` at the gateway. The visitor
+  zone is checked first, so an over-limit visitor spends none of the shared host budget; many addresses together can
+  still fill it, as intended. After authorization, a loopback-only listener
   on port 18081 applies the selected budgets and `limit_conn`. Timed Apps and previews keep 30 requests a second per
   host with a burst of 60, and 20 per visitor with a burst of 40. An App public until turned off gets 200 a second per
   host with a burst of 400, and 50 per visitor with a burst of 200, so one visitor cannot use the whole App budget.

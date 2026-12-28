@@ -1291,7 +1291,9 @@ old gateway limits in front of the App:
 
    The rendered file contains the loopback-only second listener on port 18081, the request budgets, and the
    64-open-stream cap for each App at the edge. Port 8081 remains the gateway's `stub_status` listener. Before
-   authorization, every host and visitor has a 200-request-a-second ceiling with a burst of 400. Timed Apps and previews
+   authorization, every host has a 200-request-a-second ceiling with a burst of 400 and every visitor has 50 with a
+   burst of 200. The visitor zone is checked first, so an over-limit visitor spends none of the host budget; many
+   addresses together can still fill it, as intended. Timed Apps and previews
    keep 30 a second per host with a burst of 60 and 20 per visitor with a burst of 40. Permanent public Apps get 200 a
    second per host with a burst of 400 and 50 per visitor with a burst of 200. A timed request refused at the second hop
    has already cost one apiserver authorization and one timed counter hit. Both preview hops allow request bodies up to

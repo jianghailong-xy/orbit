@@ -37,7 +37,7 @@ map $http_x_orbit_preview_permanent $orbit_permanent_addr_key {
 }
 
 limit_req_zone $host zone=orbit_preview_preauth_per_host:10m rate=200r/s;
-limit_req_zone $binary_remote_addr zone=orbit_preview_preauth_per_addr:10m rate=200r/s;
+limit_req_zone $binary_remote_addr zone=orbit_preview_preauth_per_addr:10m rate=50r/s;
 limit_req_zone $orbit_preview_host_key zone=orbit_preview_per_host:10m rate=30r/s;
 limit_req_zone $orbit_preview_addr_key zone=orbit_preview_per_addr:10m rate=20r/s;
 limit_req_zone $orbit_permanent_host_key zone=orbit_permanent_per_host:10m rate=200r/s;
@@ -143,10 +143,11 @@ server {
     # matching request budgets before it proxies to orbit-preview-edge. limit_req runs before auth_request in one
     # location, which is why selection needs this second hop.
     location / {
-        # Even a request authorization will refuse gets this ceiling before it can reach the apiserver. It is no
-        # tighter than a permanent App's budgets; timed and permanent selection still happens after authorization.
+        # Even a request authorization will refuse gets this ceiling before it can reach the apiserver. The visitor
+        # check comes first, so a refused visitor spends none of the host budget. Timed and permanent selection still
+        # happens after authorization.
+        limit_req zone=orbit_preview_preauth_per_addr burst=200 nodelay;
         limit_req zone=orbit_preview_preauth_per_host burst=400 nodelay;
-        limit_req zone=orbit_preview_preauth_per_addr burst=400 nodelay;
 
         auth_request /_orbit_preview_authorize;
         auth_request_set $orbit_preview_target $upstream_http_x_orbit_preview_target;
@@ -200,10 +201,10 @@ server {
     resolver 127.0.0.11 valid=10s ipv6=off;
 
     location / {
-        limit_req zone=orbit_preview_per_host burst=60 nodelay;
         limit_req zone=orbit_preview_per_addr burst=40 nodelay;
-        limit_req zone=orbit_permanent_per_host burst=400 nodelay;
+        limit_req zone=orbit_preview_per_host burst=60 nodelay;
         limit_req zone=orbit_permanent_per_addr burst=200 nodelay;
+        limit_req zone=orbit_permanent_per_host burst=400 nodelay;
         limit_conn orbit_preview_open_streams 64;
 
         set $preview_edge __PREVIEW_EDGE_UPSTREAM__;

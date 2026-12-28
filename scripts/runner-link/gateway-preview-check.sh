@@ -276,6 +276,55 @@ console.log(JSON.stringify({
 }));
 EOF
 
+cat > "$work/flood.mjs" <<'EOF'
+import http from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const [base, host, secondsText] = process.argv.slice(2);
+const deadline = Date.now() + Number(secondsText) * 1000;
+const one = (visitor) => new Promise((resolve, reject) => {
+  const req = http.request(`${base}/health`, {
+    agent: false,
+    headers: { host, 'x-test-mode': 'permanent', 'cf-connecting-ip': visitor, cookie: '__Host-orbit_preview=secret_preview_tok' },
+  }, (res) => {
+    res.resume();
+    res.on('end', () => resolve(res.statusCode));
+  });
+  req.on('error', reject);
+  req.end();
+});
+
+const started = Date.now();
+let floodAttempts = 0;
+const floodStatuses = [];
+const floodWorker = async () => {
+  while (Date.now() < deadline) {
+    floodAttempts += 1;
+    floodStatuses.push(await one('203.0.113.30'));
+  }
+};
+const normalStatuses = [];
+const normalVisitor = async () => {
+  while (Date.now() < deadline) {
+    const before = Date.now();
+    normalStatuses.push(await one('203.0.113.31'));
+    await sleep(Math.max(0, 100 - (Date.now() - before)));
+  }
+};
+await Promise.all([...Array.from({ length: 40 }, floodWorker), normalVisitor()]);
+const elapsed = (Date.now() - started) / 1000;
+console.log(JSON.stringify({
+  floodAttempts,
+  floodRequestsPerSecond: Math.round(floodAttempts / elapsed),
+  floodOk: floodStatuses.filter((s) => s === 200).length,
+  floodTooMany: floodStatuses.filter((s) => s === 429).length,
+  normalAttempts: normalStatuses.length,
+  normalOk: normalStatuses.filter((s) => s === 200).length,
+  normalTooMany: normalStatuses.filter((s) => s === 429).length,
+  normalOther: normalStatuses.filter((s) => s !== 200 && s !== 429).length,
+}));
+EOF
+
 # --- 3. Unmounted: existing routes unchanged --------------------------------------------------------------------------
 log "2. unmounted gateway: existing routes unchanged"
 up_mode unmounted
@@ -465,6 +514,17 @@ if grep -q '"ok":[1-9]' <<<"$shared_rates" && ! grep -q '"tooMany":0' <<<"$share
   ok "650 requests from one visitor do not close the App to another ($shared_rates; second=200)"
 else
   fail "one visitor closed the permanent App: $shared_rates; second=$second_code"
+fi
+
+# A sustained flood above 200/s must not let one visitor consume the host's pre-authorization budget.
+flood_result="$(node "$work/flood.mjs" "$gw" flood-permanent.preview.test 6)"
+if node -e 'const r = JSON.parse(process.argv[1]); process.exit(
+  r.floodRequestsPerSecond > 200 && r.floodTooMany > 0 && r.normalAttempts >= 40
+    && r.normalOk === r.normalAttempts && r.normalOther === 0 ? 0 : 1,
+)' "$flood_result"; then
+  ok "a normal visitor is answered throughout a sustained concurrent flood ($flood_result)"
+else
+  fail "sustained concurrent flood starved the normal visitor: $flood_result"
 fi
 
 # Refused requests hit the pre-authorization ceiling instead of all reaching the apiserver.
