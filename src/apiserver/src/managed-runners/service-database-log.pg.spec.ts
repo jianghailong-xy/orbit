@@ -159,6 +159,36 @@ test('a database comes back to any minute, from a copy and the log after it', { 
     assert.equal(done!.undoBackupId, null);
   });
 
+  await t.test('almost 7 days later any minute can still be chosen, also when its copy is in one set and its log in the next', async () => {
+    await live(16 * DAY, HOUR);
+    const sets = () => w.db.managedServiceBackupSet.findMany({ where: { serviceId: id }, orderBy: { createdAt: 'desc' } });
+    const [{ id: before, createdAt }] = await sets();
+    await live(createdAt.getTime() + 7 * DAY - 10 * MINUTE - now().getTime(), HOUR);
+    await calm(id);
+    // No copy for an hour, so the log begins the next set by itself.
+    await w.db.managedService.update({ where: { id }, data: { backupDueAt: new Date(now().getTime() + HOUR) } });
+    for (let i = 0; i < 20 && (await sets())[0].id === before; i++) await pass(MINUTE);
+    await write(id, '/week', 'kept');
+    await pass(MINUTE);
+    const chosen = now();
+    await pass(MINUTE);
+    await write(id, '/week', null);
+    const [next] = await sets();
+    await live(7 * DAY - 10 * MINUTE, HOUR);
+    assert.ok(now().getTime() - chosen.getTime() > 7 * DAY - 10 * MINUTE);
+    const gone = (await w.db.managedServiceBackup.findMany({ where: { serviceId: id }, orderBy: { dataAt: 'asc' } }))[0];
+    assert.ok(now().getTime() - gone.dataAt.getTime() > 7 * DAY);
+
+    const { backup } = await restore(id, chosen);
+    const base = await w.db.managedServiceBackup.findUniqueOrThrow({ where: { id: backup.restore!.backupId } });
+    assert.equal(base.setId, before);
+    assert.notEqual(next.id, before);
+    await calm(id);
+    assert.equal((await rows(id))['/week'], 'kept');
+    const { restore: done } = (await view(id)).backup;
+    assert.deepEqual([done!.state, done!.targetAt], ['DONE', chosen.toISOString()]);
+  });
+
   await t.test('the weekly test brings the database forward too, and says when a part of its log is missing', async () => {
     await live(2 * HOUR);
     const tests = () => w.db.managedServiceRestore.findMany({ where: { serviceId: id, kind: 'TEST' }, orderBy: { startedAt: 'desc' } });
