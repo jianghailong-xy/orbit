@@ -223,7 +223,7 @@ struct ConsoleView: View {
             HStack(spacing: 8) {
                 macHeaderTitle(session)
                 if let session { SessionCoordinatorBadge(session: session) }
-                if let console, let badge = SessionChat.badge(console.chatOrigin, place: console.chatPlace, l10n: l10n) {
+                if let console = registry.peek(sessionID), let badge = SessionChat.badge(console.chatOrigin, place: console.chatPlace, l10n: l10n) {
                     SessionChatBadgeView(badge: badge)
                 }
                 if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {
@@ -999,7 +999,7 @@ struct ConsoleView: View {
                     .truncationMode(.tail)
                     .accessibilityAddTraits(.isHeader)
                 if let session { SessionCoordinatorBadge(session: session) }
-                if let console, let badge = SessionChat.badge(console.chatOrigin, place: console.chatPlace, l10n: l10n) {
+                if let console = registry.peek(sessionID), let badge = SessionChat.badge(console.chatOrigin, place: console.chatPlace, l10n: l10n) {
                     SessionChatBadgeView(badge: badge)
                 }
                 if let session, session.taskId != nil, session.effectiveLifecycleState != .trash {

@@ -1546,7 +1546,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             chatOrigin = try? values.decodeIfPresent(String.self, forKey: .chatOrigin)
             chatPlace = try? values.decodeIfPresent(SessionChatPlace.self, forKey: .chatPlace)
             answersTo = try? values.decodeIfPresent(SessionChatPlace.self, forKey: .answersTo)
-            saysAnswersTo = values.contains(.answersTo)
+            saysAnswersTo = values.contains(.answersTo) ? true : try? values.decodeIfPresent(Bool.self, forKey: .saysAnswersTo)
             projectId = try values.decodeIfPresent(String.self, forKey: .projectId)
             projectTitle = try values.decodeIfPresent(String.self, forKey: .projectTitle)
             projectMembership = try values.decodeIfPresent(SessionProjectMembership.self, forKey: .projectMembership)

@@ -38,9 +38,9 @@ final class SessionChatTests: XCTestCase {
 
     func testBadgeOpensTheConversationOnceItsFirstPageIsIn() {
         let state = TranscriptState()
-        let whole = TranscriptRows.build(state: state, canPageOlder: false, showWorkingIndicator: false, chatBadge: "Feishu")
+        let whole = TranscriptRows.build(state: state, statusCards: [], canPageOlder: false, showWorkingIndicator: false, chatBadge: "Feishu")
         XCTAssertEqual(whole.first, .chatBadge("Feishu"))
-        let paged = TranscriptRows.build(state: state, canPageOlder: true, showWorkingIndicator: false, chatBadge: "Feishu")
+        let paged = TranscriptRows.build(state: state, statusCards: [], canPageOlder: true, showWorkingIndicator: false, chatBadge: "Feishu")
         XCTAssertFalse(paged.contains(.chatBadge("Feishu")))
     }
 }
