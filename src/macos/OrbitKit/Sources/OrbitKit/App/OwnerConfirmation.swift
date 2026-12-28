@@ -945,7 +945,7 @@ public enum OwnerConfirmations {
     public static func reportHeading(_ report: OwnerConfirmationReport?, time: String?,
                                      l10n: OrbitL10n = OrbitL10n(.en)) -> String {
         let said = Words(l10n).whatTheRunReported
-        guard let report, let time else { return said }
+        guard report != nil, let time else { return said }
         return "\(said) · \(time)"
     }
 
