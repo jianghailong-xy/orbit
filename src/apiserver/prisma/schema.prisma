@@ -12896,7 +12896,7 @@ model ManagedService {
   targetReleaseId      String?                    @map("target_release_id") @db.Uuid
   /// The release before the current one, while its root filesystem is still on the volume.
   previousReleaseId    String?                    @map("previous_release_id") @db.Uuid
-  /// The folders a deploy keeps: [{ name, path }], as the target release has them.
+  /// The folders a deploy keeps: [{ name, path, component }], as the target release has them.
   folders              Json                       @default("[]")
   /// The clone of the volume a deploy under way returns to, and when it was complete.
   snapshotPvcName      String?                    @map("snapshot_pvc_name")
@@ -12927,6 +12927,10 @@ model ManagedService {
   health               ManagedServiceHealth?
   healthDetail         String?                    @map("health_detail")
   healthCheckedAt      DateTime?                  @map("health_checked_at") @db.Timestamptz(3)
+  /// What the supervisor last said of each component (migration 2457): { name: { health, detail } }.
+  componentHealth      Json?                      @map("component_health")
+  /// What the Pod `podUid` was started with: each component's variables, and when each of its secrets was last set.
+  appliedConfig        Json?                      @map("applied_config")
   /// Start of the current unhealthy spell; it ends once the app has stayed healthy for a minute.
   unhealthySince       DateTime?                  @map("unhealthy_since") @db.Timestamptz(3)
   /// When the owner was told of the spell. Cleared when they are told it is over.
@@ -12976,6 +12980,9 @@ model ManagedServiceRelease {
   port               Int
   healthPath         String?                    @map("health_path")
   folders            Json                       @default("[]")
+  /// The App's components (service-components.ts, migration 2457). Null is one component, `web`, from the columns above,
+  /// which otherwise repeat the component with the URL.
+  components         Json?
   /// Its root filesystem, relative to the volume. A return to the previous version uses that release's.
   rootDir            String                     @default("rootfs") @map("root_dir")
   /// The release whose code this one runs, when it is a return to it.
@@ -13005,12 +13012,16 @@ model ManagedServiceSecret {
   service   ManagedService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
   ownerId   String         @map("owner_id") @db.Uuid
   owner     User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  /// The one component that gets it (migration 2457).
+  component String         @default("web")
   name      String
   valueEnc  String         @map("value_enc")
+  /// Made by Orbit for a preset. No list shows it, and nobody sets it.
+  managed   Boolean        @default(false)
   createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  @@unique([serviceId, name], map: "managed_service_secret_name_key")
+  @@unique([serviceId, component, name], map: "managed_service_secret_name_key")
   @@index([ownerId])
   @@map("managed_service_secret")
 }
@@ -13085,6 +13096,8 @@ model ManagedServiceBackup {
   dataAt     DateTime                 @map("data_at") @db.Timestamptz(3)
   releaseId  String                   @map("release_id") @db.Uuid
   rootDir    String                   @map("root_dir")
+  /// Every root filesystem in it. Empty in a copy from before migration 2457, which has the one above.
+  rootDirs   String[]                 @default([]) @map("root_dirs")
   snapshot   String?
   /// [{ name, files, bytes, sha256? }]
   folders    Json                     @default("[]")

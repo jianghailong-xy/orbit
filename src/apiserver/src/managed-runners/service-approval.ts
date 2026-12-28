@@ -6,8 +6,10 @@ import { PermissionMode, toUuid } from '@orbit/shared';
 import { accountDefaultPermissionMode, DEFAULT_PERMISSION_MODE } from '../common/permission-mode';
 import type { PrismaService } from '../prisma/prisma.service';
 import { canonicalJson } from '../projects/canonical-json';
-import { keptSentence, parseServiceFolders, type ServiceFolder, storedFolders } from './service-folders';
-import { isValidServiceSecretName } from './service-secret-crypto';
+import {
+  type AppPlan, type ComponentInput, parseComponentChanges, parseNewComponents, planNewApp, primaryOf, providedByOrbit, type ServiceComponent,
+} from './service-components';
+import { keptSentence } from './service-folders';
 import type { ServiceLifecycle } from './service-lifecycle';
 
 /**
@@ -49,7 +51,8 @@ export const SERVICES_UNAVAILABLE = 'SERVICES_UNAVAILABLE';
 
 const DEPLOY_NOTICE = 'The app is down while its data is copied and the new version starts. '
   + 'If the new version does not become healthy, Orbit returns the previous version and the data from before the deploy.';
-const ROLLBACK_NOTICE = 'Changes the code only: the previous version runs again on the data the app has now. '
+const ROLLBACK_NOTICE = 'Changes the code and its environment variables: the previous version runs again on the data the app has now. '
+  + 'Secrets have no versions, so their current values stay. '
   + 'Nothing written since the last deploy is undone. The app is down while it changes.';
 
 const SPENT_KEY = 'serviceAppliedAt';
@@ -100,103 +103,93 @@ export function refuseServiceWriteInMode(
   return { decision: gate.decision, modeName: gate.modeName };
 }
 
-export interface ServiceSourceSpec {
-  sandboxId?: string;
-  image?: string;
-}
-
 export interface CanonicalServiceCreate {
   name: string;
   purpose: string | null;
-  from: { sandboxId: string } | { image: string };
-  command: string;
-  port: number;
   cpu: number;
-  healthPath: string | null;
   visibility: 'owner' | 'public';
   publicMinutes: number | null;
-  requiredSecrets: string[];
-  folders: ServiceFolder[];
+  components: ComponentInput[];
 }
 
 export interface CanonicalServiceDeploy {
   serviceId: string;
-  from: { sandboxId: string } | { image: string };
-  command: string | null;
-  healthPath: string | null | undefined;
-  /** Undefined leaves the app's list as it is. */
-  folders: ServiceFolder[] | undefined;
-}
-
-export function normalizeServiceSource(raw: unknown): { sandboxId: string } | { image: string } {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new BadRequestException('from must specify either { sandboxId } or { image }.');
-  }
-  const obj = raw as Record<string, unknown>;
-  const hasSandbox = typeof obj.sandboxId === 'string' && obj.sandboxId.trim() !== '';
-  const hasImage = typeof obj.image === 'string' && obj.image.trim() !== '';
-  if (hasSandbox === hasImage) {
-    throw new BadRequestException('from must specify exactly one of sandboxId or image.');
-  }
-  if (hasSandbox) {
-    let id: string;
-    try {
-      id = toUuid((obj.sandboxId as string).trim());
-    } catch {
-      throw new BadRequestException('from.sandboxId is not a valid sandbox ID.');
-    }
-    return { sandboxId: id };
-  }
-  return { image: (obj.image as string).trim() };
+  components: ComponentInput[];
 }
 
 export function canonicalServiceCreateTarget(raw: Record<string, unknown>): CanonicalServiceCreate {
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
   if (!name || name.length > 63) throw new BadRequestException('Service names must be 1 to 63 characters.');
   const purpose = typeof raw.purpose === 'string' && raw.purpose.trim() ? raw.purpose.trim() : null;
-  const from = normalizeServiceSource(raw.from);
-  const command = typeof raw.command === 'string' ? raw.command : '';
-  if (!command.trim() || command.includes('\0')) throw new BadRequestException('A service command is required.');
-  const port = typeof raw.port === 'number' ? raw.port : Number(raw.port);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535 || port === 7421) {
-    throw new BadRequestException('Choose a service port from 1024 to 65535 other than 7421.');
-  }
+  const components = parseNewComponents(raw);
   const cpu = raw.cpu === undefined ? 0.25 : Number(raw.cpu);
   const cpuMillis = Math.round(cpu * 1000);
   if (!Number.isFinite(cpu) || cpuMillis < 250 || cpuMillis > 2000 || cpuMillis % 250 !== 0 || Math.abs(cpu * 1000 - cpuMillis) > 1e-6) {
     throw new BadRequestException('Service CPU must be between 0.25 and 2 cores in steps of 0.25.');
-  }
-  const healthPath = typeof raw.healthPath === 'string' && raw.healthPath.trim() ? raw.healthPath.trim() : null;
-  if (healthPath && (!healthPath.startsWith('/') || /\s/.test(healthPath))) {
-    throw new BadRequestException('A service health path must start with / and contain no whitespace.');
   }
   const visibility = raw.visibility === undefined ? 'owner' : raw.visibility;
   if (visibility !== 'owner' && visibility !== 'public') {
     throw new BadRequestException('visibility must be "owner" or "public".');
   }
   const publicMinutes = raw.publicMinutes === undefined || raw.publicMinutes === null ? null : Number(raw.publicMinutes);
-  const rawSecrets = Array.isArray(raw.requiredSecrets) ? raw.requiredSecrets : [];
-  const requiredSecrets = [...new Set(rawSecrets.map((s) => (typeof s === 'string' ? s.trim() : '')))].sort();
-  if (requiredSecrets.some((s) => !isValidServiceSecretName(s))) {
-    throw new BadRequestException('A required secret name is invalid.');
-  }
-  return { name, purpose, from, command, port, cpu: cpuMillis / 1000, healthPath, visibility, publicMinutes, requiredSecrets, folders: parseServiceFolders(raw.folders) };
+  return { name, purpose, cpu: cpuMillis / 1000, visibility, publicMinutes, components };
 }
 
-export function canonicalServiceDeployTarget(serviceId: string, raw: Record<string, unknown>): CanonicalServiceDeploy {
-  const from = normalizeServiceSource(raw.from);
-  const command = raw.command === undefined ? null : (typeof raw.command === 'string' ? raw.command : '');
-  if (command !== null && (!command.trim() || command.includes('\0'))) {
-    throw new BadRequestException('A service command is required.');
-  }
-  const healthPath = raw.healthPath === undefined
-    ? undefined
-    : (raw.healthPath === null || raw.healthPath === '' ? null : String(raw.healthPath).trim());
-  if (typeof healthPath === 'string' && (!healthPath.startsWith('/') || /\s/.test(healthPath))) {
-    throw new BadRequestException('A service health path must start with / and contain no whitespace.');
-  }
-  const folders = raw.folders === undefined ? undefined : parseServiceFolders(raw.folders);
-  return { serviceId, from, command, healthPath, folders };
+/** `current`: the components the app has, which say whose fields those given without a list are. */
+export function canonicalServiceDeployTarget(
+  serviceId: string, raw: Record<string, unknown>, current: Pick<ServiceComponent, 'name'>[],
+): CanonicalServiceDeploy {
+  return { serviceId, components: parseComponentChanges(raw, current) };
+}
+
+/** The average month, in hours. */
+const HOURS_A_MONTH = 730;
+
+const sourceText = (component: ServiceComponent): string => (component.preset === 'postgres'
+  ? `Postgres, set up by Orbit (${component.imageRef!.split('@')[0]})`
+  : component.sourceKind === 'IMAGE' ? `image ${component.imageRef}` : `a copy of sandbox ${component.sourceSandboxId}`);
+
+/** One component as the owner reads it on a card: all it will be, and no secret's value. */
+function componentCard(component: ServiceComponent, { components, folders }: AppPlan): Record<string, unknown> {
+  const kept = folders.filter((folder) => folder.component === component.name).map(({ name, path }) => `${name} (${path})`);
+  return {
+    name: component.name,
+    source: sourceText(component),
+    ...(component.preset ? {} : { command: component.command }),
+    port: component.port,
+    reachableFrom: component.url ? 'the app’s URL, and the other components' : 'the other components only',
+    ...(component.user && !component.preset ? { user: component.user } : {}),
+    ...(component.healthPath ? { healthPath: component.healthPath } : {}),
+    ...(component.stopSignal && !component.preset ? { stopSignal: component.stopSignal } : {}),
+    ...(component.dependsOn.length ? { startsAfter: component.dependsOn } : {}),
+    environment: component.environment,
+    ...(providedByOrbit(component, components).length ? { setByOrbit: providedByOrbit(component, components) } : {}),
+    secretsItNeeds: component.requiredSecrets,
+    keptFolders: kept,
+  };
+}
+
+/** What a deploy changes, a line for each thing. */
+function deployChanges(before: AppPlan, after: AppPlan, changes: ComponentInput[]): string[] {
+  return changes.flatMap((change): string[] => {
+    const old = before.components.find(({ name }) => name === change.name);
+    const now = after.components.find(({ name }) => name === change.name);
+    if (!now) return [`${change.name} is removed.`];
+    if (!old) return [`${change.name} is new: ${sourceText(now)}.`];
+    const names = [...new Set([...Object.keys(old.environment), ...Object.keys(now.environment)])];
+    const variable = (label: string, test: (name: string) => boolean) => {
+      const those = names.filter(test);
+      return those.length ? [`${change.name} ${label} ${those.join(', ')}.`] : [];
+    };
+    const has = (component: ServiceComponent, name: string) => Object.hasOwn(component.environment, name);
+    return [
+      ...(now.rootDir === old.rootDir ? [] : [`${change.name} gets new files: ${sourceText(now)}.`]),
+      ...(now.command === old.command ? [] : [`${change.name} runs another command.`]),
+      ...variable('gets the new variables', (name) => !has(old, name)),
+      ...variable('gets other values for', (name) => has(old, name) && has(now, name) && old.environment[name] !== now.environment[name]),
+      ...variable('loses the variables', (name) => !has(now, name)),
+    ];
+  });
 }
 
 export function serviceWriteDigest(salt: string, toolName: string, target: unknown): string {
@@ -237,14 +230,25 @@ export async function serviceCardInput(
       throw new ForbiddenException('Hosted services are unavailable for this account.');
     }
     const target = canonicalServiceCreateTarget(rawInput);
+    const plan = planNewApp(target.components);
+    const hasUrl = primaryOf(plan.components).url;
     const cpuMillis = Math.round(target.cpu * 1000);
     return {
       action: 'create',
-      ...target,
+      name: target.name,
+      purpose: target.purpose,
+      components: plan.components.map((component) => componentCard(component, plan)),
+      cpu: target.cpu,
       memoryMiB: (cpuMillis / 250) * 1024,
       diskGiB: (cpuMillis / 250) * 4,
-      afterDeploy: keptSentence(target.folders),
-      notice: 'Standing compute cost (metered in core-hours until stopped or deleted). Beta: single node, no backups, shared egress address.',
+      monthlyCoreHours: Math.round(target.cpu * HOURS_A_MONTH * 10) / 10,
+      visibility: target.visibility,
+      publicMinutes: target.publicMinutes,
+      publicAccess: !hasUrl ? 'None: the app has no URL.'
+        : target.visibility === 'public' ? 'Asked for. It opens once you confirm a second card.' : 'None: only you can open the URL.',
+      afterDeploy: keptSentence(plan.folders),
+      notice: 'The components share the cores, memory and disk above. Metered in core-hours until the app is stopped or deleted. '
+        + 'Beta: single node, shared egress address.',
       writeSalt,
       writeDigest: serviceWriteDigest(writeSalt, toolName, target),
     };
@@ -273,18 +277,20 @@ export async function serviceCardInput(
   };
 
   if (toolName === SERVICE_DEPLOY_APPROVAL_TOOL_NAME) {
-    const target = canonicalServiceDeployTarget(service.id, rawInput);
-    const listed = storedFolders(service.folders);
-    const folders = target.folders ?? listed;
-    const left = listed.filter(({ name }) => !folders.some((folder) => folder.name === name)).map(({ name }) => name);
+    const before = await lifecycle.app(service);
+    const target = canonicalServiceDeployTarget(service.id, rawInput, before.components);
+    const plan = await lifecycle.deployPlan(service, { components: target.components });
+    const left = before.folders.filter(({ name }) => !plan.folders.some((folder) => folder.name === name)).map(({ name }) => name);
     return {
       action: 'deploy',
       ...base,
-      from: target.from,
-      command: target.command ?? service.command,
-      healthPath: target.healthPath === undefined ? service.healthPath : target.healthPath,
-      folders,
-      afterDeploy: keptSentence(folders),
+      changes: deployChanges(before, plan, target.components),
+      components: plan.components.map((component) => componentCard(component, plan)),
+      cpu: service.cpu / 1000,
+      memoryMiB: service.memoryMiB,
+      diskGiB: service.diskGiB,
+      monthlyCoreHours: Math.round(service.cpu / 1000 * HOURS_A_MONTH * 10) / 10,
+      afterDeploy: keptSentence(plan.folders),
       ...(left.length ? { noLongerMounted: `The app no longer sees ${left.join(', ')}. The data stays on its disk.` } : {}),
       ...(service.currentReleaseId ? { notice: DEPLOY_NOTICE } : {}),
       writeSalt,

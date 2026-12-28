@@ -16,13 +16,18 @@ import {
   serviceBackupPodName, serviceImportCommand, servicePvcName, serviceRunPodName, serviceSnapshotPvcName, serviceUnpackPodName,
 } from './managed-service-pods';
 import { lockSandboxAccount } from './managed-sandbox-capacity';
-import { checkedPublicPreviewMinutes, PREVIEW_INGRESS_PORT, PREVIEW_PUBLIC_OFF, previewHost, publicPreviewsEnabled } from './sandbox-preview';
+import { checkedPublicPreviewMinutes, PREVIEW_PUBLIC_OFF, previewHost, publicPreviewsEnabled } from './sandbox-preview';
 import { quotaRefused } from './sandbox-queue';
 import type { SandboxImageResolver } from './sandbox-registry';
 import { sandboxSizes } from './sandbox-sizes';
-import { refuseRenamedFolder, type ServiceFolder, type ServiceVolume, serviceVolume, storedFolders, targetRelease } from './service-folders';
-import { isValidServiceSecretName } from './service-secret-crypto';
-import { ServiceSecretStore } from './service-secret-store';
+import {
+  type AppPlan, APP_SECRETS_MAX, APP_SECRETS_MAX_BYTES, type ComponentImage, type ComponentInput, componentNamed, componentsJson, componentsOf, databaseFor,
+  parseComponentChanges, parseComponentName, parseEnvironment, parseNewComponents, planDeploy, planNewApp, planReturn, primaryOf, refuseNameClash, refusePreset,
+  resolveComponents, type ServiceComponent, type ServiceFill, serviceVolume, startedWith,
+} from './service-components';
+import { type ServiceFolder, storedFolders, targetRelease } from './service-folders';
+import { DATABASE_URL, databaseUrl, POSTGRES_PASSWORD } from './service-postgres';
+import { type ServiceSecretMetadata, ServiceSecretStore } from './service-secret-store';
 import { isServiceCpuMillis, largestServiceCpuMillis, maxServicesPerAccount, SERVICE_ACCOUNT_CAP, SERVICE_MAX_CPU_MILLIS } from './service-admin-setting';
 
 export { SERVICE_ACCOUNT_CAP, SERVICE_MAX_CPU_MILLIS };
@@ -52,6 +57,8 @@ const SERVICE_LOCK_NAMESPACE = 2446;
 const logger = new Logger('ServiceLifecycle');
 
 export interface ServiceLogsOptions {
+  /** Whose log. Left out, the component with the URL, or the first. */
+  component?: string;
   offset?: number;
   tail?: number;
   tailBytes?: number;
@@ -68,18 +75,16 @@ export interface ServiceLogsResult {
   data: string;
 }
 
-type Source = { sandboxId: string } | { image: string };
 type ServiceSource = Pick<ManagedService, 'sourceKind' | 'sourceSandboxId' | 'imageRef' | 'imageDigest'>;
 type ReleaseCode = ServiceSource & Pick<ManagedService, 'command' | 'port' | 'healthPath'>;
 export type Caller = { accountId: string; sessionId?: string };
-type ReleaseInput = { from: Source; command: string; port: number; healthPath?: string | null };
-type CreateInput = ReleaseInput & {
+/** An App's components, or the fields of its only one (service-components.ts reads both). */
+type ComponentsInput = { components?: ComponentInput[] } | Omit<ComponentInput, 'name' | 'remove' | 'preset' | 'url'>;
+type CreateInput = ComponentsInput & {
   name: string;
   purpose?: string;
+  /** Of the whole App: its components share it. */
   cpuMillis?: number;
-  requiredSecrets?: string[];
-  /** What a deploy keeps, checked by parseServiceFolders. */
-  folders?: ServiceFolder[];
   visibility?: 'OWNER' | 'PUBLIC';
   /** True only when the account owner's interactive LOGIN session requests public access directly. */
   ownerDirectPublic?: boolean;
@@ -119,7 +124,7 @@ export const NO_BACKUP_JOB = {
   backupLeaseId: null, backupLeaseUntil: null, backupPodClaim: null, backupPodWrites: false,
 } satisfies Prisma.ManagedServiceUpdateInput;
 
-/** The code of a release, which its service carries too. */
+/** The code of a release, which its service carries too: that of the component with the URL, or the first. */
 export const codeOf = ({ sourceKind, sourceSandboxId, imageRef, imageDigest, command, port, healthPath }: ReleaseCode): ReleaseCode =>
   ({ sourceKind, sourceSandboxId, imageRef, imageDigest, command, port, healthPath });
 
@@ -167,9 +172,10 @@ export class ServiceLifecycle {
           : `Service CPU must be between 0.25 and ${largestCpu / 1000} cores in steps of 0.25.`,
       );
     }
-    const requiredSecrets = [...new Set(input.requiredSecrets ?? [])];
-    if (requiredSecrets.some((name) => !isValidServiceSecretName(name))) throw new BadRequestException('A required secret name is invalid.');
+    const { name: _name, purpose: _purpose, ...fields } = input;
+    const plan = planNewApp(parseNewComponents(fields));
     const wantsPublic = input.visibility === 'PUBLIC';
+    if (wantsPublic && !primaryOf(plan.components).url) throw new BadRequestException('An app without a URL cannot be public.');
     if (wantsPublic && !(await publicPreviewsEnabled(this.db))) {
       throw new ForbiddenException({
         code: PREVIEW_PUBLIC_OFF,
@@ -179,10 +185,12 @@ export class ServiceLifecycle {
     const directPublicUntil = wantsPublic && input.ownerDirectPublic
       ? new Date(this.now().getTime() + checkedPublicPreviewMinutes(input.publicMinutes) * 60_000)
       : null;
-    const release = await this.releaseInput(caller, input);
+    const components = await resolveComponents(plan.components, (component) => this.source(caller, component));
+    const primary = primaryOf(components);
+    const database = components.find(({ preset }) => preset === 'postgres');
     const id = randomUUID();
     const first = randomUUID();
-    const folders = asJson(input.folders ?? []);
+    const folders = asJson(plan.folders);
     const preview = this.sandbox.preview!;
     try {
       return await withTransactionRetry(this.db, async (tx) => {
@@ -198,26 +206,25 @@ export class ServiceLifecycle {
               : `This account already has ${cap} hosted service${cap === 1 ? '' : 's'}.`,
           });
         }
-        return tx.managedService.create({ data: {
-          id, ...release, name, purpose: input.purpose, accountId: caller.accountId, deploymentId: this.deploymentId,
-          state: requiredSecrets.length ? 'AWAITING_SECRETS' : 'PROVISIONING',
+        const row = await tx.managedService.create({ data: {
+          id, ...codeOf(primary), name, purpose: input.purpose, accountId: caller.accountId, deploymentId: this.deploymentId,
+          state: components.some(({ requiredSecrets }) => requiredSecrets.length) ? 'AWAITING_SECRETS' : 'PROVISIONING',
           pvcName: servicePvcName(id), cpu, memoryMiB: cpu / 250 * 1024, diskGiB: cpu / 250 * 4,
-          requiredSecrets, createdBySessionId: caller.sessionId, folders, targetReleaseId: first,
+          requiredSecrets: primary.requiredSecrets, createdBySessionId: caller.sessionId, folders, targetReleaseId: first,
           releases: { create: {
-            ...release, id: first, sequence: 1, rootDir: releaseRoot(first), folders, createdBySessionId: caller.sessionId,
+            ...codeOf(primary), id: first, sequence: 1, rootDir: primary.rootDir, components: componentsJson(components), folders,
+            createdBySessionId: caller.sessionId,
           } },
-          routes: { create: directPublicUntil
-            ? {
-                host: previewHost(id, input.port, preview.domain), port: input.port,
-                visibility: 'PUBLIC', publicUntil: directPublicUntil, pendingPublicApproval: false,
-                createdBySessionId: caller.sessionId,
-              }
-            : {
-                host: previewHost(id, input.port, preview.domain), port: input.port,
-                visibility: 'OWNER', pendingPublicApproval: wantsPublic,
-                createdBySessionId: caller.sessionId,
-              } },
+          // The one component with the URL has the App's only route: no other port has one.
+          ...(primary.url ? { routes: { create: {
+            host: previewHost(id, primary.port, preview.domain), port: primary.port, createdBySessionId: caller.sessionId,
+            ...(directPublicUntil
+              ? { visibility: 'PUBLIC', publicUntil: directPublicUntil, pendingPublicApproval: false }
+              : { visibility: 'OWNER', pendingPublicApproval: wantsPublic }),
+          } } } : {}),
         } });
+        if (database) await new ServiceSecretStore(tx).makeDatabasePassword({ serviceId: id, ownerId: caller.accountId, component: database.name });
+        return row;
       }, loggedRetry(logger, 'services.create'));
     } catch (error) {
       if ((error as { code?: string }).code === 'P2002') throw new ConflictException('A hosted service already has that name.');
@@ -225,20 +232,103 @@ export class ServiceLifecycle {
     }
   }
 
-  /** `folders` replaces the list of folders to keep; without it the list stays as it is. */
-  async deploy(
-    caller: Caller, id: string, input: Omit<ReleaseInput, 'port' | 'command'> & { command?: string; folders?: ServiceFolder[] },
-  ): Promise<ManagedService> {
+  /**
+   * Changes the components that are named, and in each only what is given: a list or a set of variables is replaced whole.
+   * A component that gets no new source keeps its files, and so is not unpacked again.
+   */
+  async deploy(caller: Caller, id: string, input: ComponentsInput): Promise<ManagedService> {
     await this.requireEligible(this.db, caller.accountId);
-    const original = await this.owned(caller, id);
-    const next = await this.releaseInput(caller, {
-      ...input, port: original.port, command: input.command ?? original.command,
-      healthPath: input.healthPath === undefined ? original.healthPath : input.healthPath,
+    const before = await this.deployPlan(await this.owned(caller, id), input);
+    const sources = new Map<string, { digest: string | null; image: ComponentImage }>();
+    await resolveComponents(before.components, async (component) => {
+      const source = await this.source(caller, component);
+      sources.set(component.name, source);
+      return source;
     });
     return this.changeRelease(caller, id, async (row) => {
-      if (input.folders && row.currentReleaseId) refuseRenamedFolder(storedFolders(row.folders), input.folders);
-      return { code: next, folders: input.folders };
+      const plan = await this.deployPlan(row, input);
+      return { plan: { ...plan, components: await resolveComponents(plan.components, async ({ name }) => sources.get(name)!) } };
     });
+  }
+
+  /** The components and folders of a service now: those of the release it runs or is being brought to. */
+  async app(row: ManagedService): Promise<AppPlan & { release: ManagedServiceRelease }> {
+    const release = await targetRelease(this.db, row);
+    return { release, components: componentsOf(release, row), folders: storedFolders(row.folders) };
+  }
+
+  /** What a deploy makes of an App, before any image is looked up. The card shows it, and the deploy does it. */
+  async deployPlan(row: ManagedService, input: ComponentsInput): Promise<AppPlan> {
+    const current = await this.app(row);
+    const releases = await this.db.managedServiceRelease.findMany({
+      where: { serviceId: row.id, liveAt: { not: null } }, orderBy: { sequence: 'asc' }, select: { folders: true },
+    });
+    const owners = new Map(releases.flatMap(({ folders }) => storedFolders(folders)).map(({ name, component }) => [name, component]));
+    const plan = planDeploy(
+      current, parseComponentChanges(input as Record<string, unknown>, current.components), owners, row.currentReleaseId !== null,
+    );
+    const secrets = await this.secretNames(row);
+    for (const component of plan.components) {
+      const set = secrets.get(component.name) ?? [];
+      refuseNameClash(component, plan.components, set);
+      const before = current.components.find(({ name }) => name === component.name)?.requiredSecrets ?? [];
+      const missing = component.requiredSecrets.filter((name) => !before.includes(name) && !set.includes(name));
+      if (missing.length) {
+        throw new ConflictException({
+          code: 'SERVICE_SECRETS_MISSING',
+          message: `${component.name} would need ${missing.join(', ')}, which is not set. The app would be down until it is, so nothing was changed. Ask for it with service_secret_request first, then deploy.`,
+        });
+      }
+    }
+    return plan;
+  }
+
+  private async secretNames(row: ManagedService): Promise<Map<string, string[]>> {
+    const names = new Map<string, string[]>();
+    for (const { component, name } of await this.secrets.listSecrets({ serviceId: row.id, ownerId: row.accountId })) {
+      names.set(component, [...(names.get(component) ?? []), name]);
+    }
+    return names;
+  }
+
+  /**
+   * The owner's change to one component's variables. It is kept with the version that runs, and takes effect at the next
+   * start: nothing is restarted here.
+   */
+  async setEnvironment(caller: Caller, id: string, name: string, raw: unknown): Promise<ManagedService> {
+    const environment = parseEnvironment(raw);
+    return this.serial(id, async () => {
+      const row = await this.owned(caller, id);
+      const { release, components, folders } = await this.app(row);
+      if (row.currentReleaseId && row.currentReleaseId !== release.id) {
+        throw new ConflictException('A deploy is under way. Change the variables once it is done.');
+      }
+      const component = componentNamed(components, name);
+      refusePreset(component);
+      const plan = planDeploy({ components, folders }, [{ name: component.name, environment }], new Map(), false);
+      refuseNameClash(plan.components.find((other) => other.name === component.name)!, plan.components, (await this.secretNames(row)).get(component.name) ?? []);
+      await this.db.managedServiceRelease.update({ where: { id: release.id }, data: { components: componentsJson(plan.components) } });
+      return row;
+    });
+  }
+
+  /** The owner's secret for one component. One the App does not have yet may be named: a deploy that adds it can then need it. */
+  async putSecret(row: ManagedService, component: string | undefined, name: string, plaintext: string): Promise<ServiceSecretMetadata> {
+    const target = await this.secretTarget(row, component, name);
+    const stored = await this.db.managedServiceSecret.findMany({ where: { serviceId: row.id }, select: { component: true, name: true, valueEnc: true } });
+    refuseTooManySecrets(stored.filter((secret) => secret.component !== target || secret.name !== name), plaintext);
+    return this.secrets.putSecret({ serviceId: row.id, ownerId: row.accountId, component: target, name, plaintext });
+  }
+
+  /** The component a secret goes to, once nothing else gives that component the name. */
+  async secretTarget(row: ManagedService, component: string | undefined, name: string): Promise<string> {
+    const { components } = await this.app(row);
+    const found = component ? components.find((other) => other.name === parseComponentName(component)) : primaryOf(components);
+    if (/^ORBIT_/.test(name)) throw new BadRequestException(`${name} is a name Orbit keeps for itself.`);
+    if (!found) return component!;
+    refusePreset(found);
+    refuseNameClash(found, components, [name]);
+    return found.name;
   }
 
   /** Runs the previous version's code again, on the data the app has now. It is a release like any other, and can fail like one. */
@@ -250,14 +340,23 @@ export class ServiceLifecycle {
       if (!previous) {
         throw new ConflictException({ code: 'SERVICE_NO_PREVIOUS_VERSION', message: 'This app has no previous version to return to.' });
       }
-      return { code: codeOf(previous), reuse: previous };
+      const plan = planReturn(await this.app(row), { components: componentsOf(previous, row), folders: storedFolders(previous.folders) });
+      // The variables come back with the version. Secrets are not versioned, so one may have taken a variable's name since.
+      const secrets = await this.secretNames(row);
+      for (const component of plan.components) {
+        const taken = (secrets.get(component.name) ?? []).find((name) => Object.hasOwn(component.environment, name));
+        if (taken) {
+          throw new ConflictException(`The previous version has ${taken} as an environment variable of ${component.name}, and it is a secret now. Remove the secret first, or deploy instead.`);
+        }
+      }
+      return { plan, codeFromId: previous.codeFromId ?? previous.id };
     });
   }
 
   /** Records a new release as the target and closes the app. The sweep clones the volume, then replaces what runs. */
   private changeRelease(
     caller: Caller, id: string,
-    choose: (row: ManagedService) => Promise<{ code: ReleaseCode; folders?: ServiceFolder[]; reuse?: ManagedServiceRelease }>,
+    choose: (row: ManagedService) => Promise<{ plan: AppPlan; codeFromId?: string }>,
   ): Promise<ManagedService> {
     return this.serial(id, async () => {
       await this.requireEligible(this.db, caller.accountId);
@@ -266,18 +365,20 @@ export class ServiceLifecycle {
       if (row.state !== 'RUNNING' && !TERMINAL_STATES.includes(row.state) && !(await this.recovering(row))) {
         throw new ConflictException('The hosted service is already changing state.');
       }
-      const { code, folders, reuse } = await choose(row);
+      const { plan: { components, folders }, codeFromId } = await choose(row);
+      const code = codeOf(primaryOf(components));
+      const database = components.find(({ preset }) => preset === 'postgres');
       if (row.currentReleaseId) await this.requireRoomToClone(row);
       return withTransactionRetry(this.db, async (tx) => {
         const last = await tx.managedServiceRelease.findFirstOrThrow({ where: { serviceId: id }, orderBy: { sequence: 'desc' } });
         const releaseId = randomUUID();
-        const kept = asJson(folders ?? storedFolders(row.folders));
+        const kept = asJson(folders);
         await tx.managedServiceRelease.create({ data: {
           ...code, id: releaseId, serviceId: id, sequence: last.sequence + 1, folders: kept, createdBySessionId: caller.sessionId,
-          ...(reuse
-            ? { rootDir: reuse.rootDir, codeFromId: reuse.codeFromId ?? reuse.id, filesystemReadyAt: this.now() }
-            : { rootDir: releaseRoot(releaseId) }),
+          components: componentsJson(components), rootDir: primaryOf(components).rootDir, codeFromId,
+          filesystemReadyAt: components.every(({ ready }) => ready) ? this.now() : null,
         } });
+        if (database) await new ServiceSecretStore(tx).makeDatabasePassword({ serviceId: id, ownerId: row.accountId, component: database.name });
         // Close the authorize gate before touching the old Pod or its volume.
         return tx.managedService.update({ where: { id, state: row.state, stopReason: row.stopReason }, data: {
           ...code, ...FRESH_START, folders: kept, targetReleaseId: releaseId, state: 'DEPLOYING', queuedFrom: null, queuedAt: null,
@@ -398,6 +499,8 @@ export class ServiceLifecycle {
 
   async logs(caller: Caller, id: string, opts: ServiceLogsOptions = {}): Promise<ServiceLogsResult> {
     const row = await this.owned(caller, id);
+    const { components } = await this.app(row);
+    const component = componentNamed(components, opts.component);
     const { args, limit } = buildServiceLogsArgs(opts);
     const empty: ServiceLogsResult = {
       startOffset: 0, nextOffset: 0, oldestOffset: 0, endOffset: 0,
@@ -412,7 +515,8 @@ export class ServiceLifecycle {
     let outputBytes = 0;
     const maxRawBytes = SERVICE_LOGS_MAX_LIMIT + 64 * 1024;
     const exec = await this.kube.exec(serviceRunPodName(row.id), {
-      command: [...SERVICE_LOGS_COMMAND_PREFIX, ...args],
+      // An App with one component may run in a Pod from before there were several, which knows no --component.
+      command: [...SERVICE_LOGS_COMMAND_PREFIX, ...(components.length > 1 ? ['--component', component.name] : []), ...args],
       container: SERVICE_RUN_CONTAINER,
       stdin: false,
       onStdout: (chunk) => {
@@ -453,16 +557,15 @@ export class ServiceLifecycle {
   }
 
   private async secretRedactionLiterals(input: { serviceId: string; ownerId: string }): Promise<string[]> {
-    const metadata = await this.secrets.listSecrets(input);
-    if (metadata.length === 0) return [];
-    let secrets: Record<string, string>;
+    let secrets: Record<string, Record<string, string>>;
     try {
       secrets = await this.secrets.decryptForSupervisor(input);
     } catch {
       return [];
     }
     const literals: string[] = [];
-    for (const raw of Object.values(secrets)) {
+    // Every component's: what one of them writes may have come from another.
+    for (const raw of Object.values(secrets).flatMap((values) => Object.values(values))) {
       if (!raw) continue;
       literals.push(raw);
       for (const line of raw.split(/\r?\n/)) {
@@ -657,11 +760,12 @@ export class ServiceLifecycle {
     const podIp = pod.status?.podIP;
     if (podIp && podIp !== row.podIp) data.podIp = podIp;
     if (!row.healthCheckedAt || now.getTime() - row.healthCheckedAt.getTime() >= HEALTH_EVERY_MS) {
-      const reading = podReady(pod) ? await this.readHealth(row) : { healthy: false, detail: 'The app’s machine is not responding.', since: null };
+      const reading = podReady(pod) ? await this.readHealth(row) : { healthy: false, detail: 'The app’s machine is not responding.', since: null, components: {} };
       if (reading) {
         data.health = reading.healthy ? 'HEALTHY' : 'UNHEALTHY';
         data.healthDetail = reading.healthy ? null : reading.detail;
         data.healthCheckedAt = now;
+        data.componentHealth = reading.components;
         if (reading.healthy) {
           data.lastHealthyAt = now;
           if (row.unhealthySince && (!reading.since || now.getTime() - reading.since.getTime() >= HEALTHY_STABLE_MS)) data.unhealthySince = null;
@@ -677,7 +781,7 @@ export class ServiceLifecycle {
   }
 
   /** The supervisor's own health check, or null when it could not be read, which says nothing about the app. */
-  private async readHealth(row: ManagedService): Promise<{ healthy: boolean; detail: string; since: Date | null } | null> {
+  private async readHealth(row: ManagedService): Promise<HealthReading | null> {
     let exec: KubeExec | undefined;
     try {
       const out: Buffer[] = [];
@@ -692,7 +796,7 @@ export class ServiceLifecycle {
       void exec.done.catch(() => undefined);
       if ((await within(exec.done, 10_000)).exitCode !== 0) return null;
       const { service } = JSON.parse(Buffer.concat(out).toString('utf8')) as {
-        service?: { health?: string; healthDetail?: string; healthySince?: string };
+        service?: { health?: string; healthDetail?: string; healthySince?: string; components?: { name?: string; health?: string; healthDetail?: string }[] };
       };
       if (service?.health !== 'healthy' && service?.health !== 'unhealthy') return null;
       const since = service.healthySince ? new Date(service.healthySince) : null;
@@ -700,6 +804,10 @@ export class ServiceLifecycle {
         healthy: service.health === 'healthy',
         detail: (service.healthDetail || 'The app does not answer its health check.').slice(0, 300),
         since: since && !Number.isNaN(since.getTime()) ? since : null,
+        components: Object.fromEntries((service.components ?? []).filter(({ name }) => typeof name === 'string').map((component) => [component.name!, {
+          health: component.health === 'healthy' ? 'HEALTHY' : component.health === 'unhealthy' ? 'UNHEALTHY' : null,
+          detail: component.health === 'healthy' ? null : component.healthDetail?.slice(0, 300) || null,
+        }])),
       };
     } catch {
       return null;
@@ -754,7 +862,6 @@ export class ServiceLifecycle {
   }
 
   private async start(row: ManagedService, release: ManagedServiceRelease): Promise<void> {
-    const secretInput = { serviceId: row.id, ownerId: row.accountId };
     if (await this.missingRequiredSecrets(row)) {
       if (row.state !== 'AWAITING_SECRETS' || row.podName) await this.setAwaitingSecrets(row);
       return;
@@ -842,14 +949,23 @@ export class ServiceLifecycle {
     if (late) {
       await this.db.managedService.update({ where: { id: row.id }, data: { stateDeadlineAt: new Date(this.now().getTime() + START_TIMEOUT_MS) } });
     }
-    await this.ensureExpose(row, pod.metadata.uid);
+    // Read again: the owner may have changed the variables since this pass began, and what is sent is what is recorded.
+    const { components } = await this.app(row);
+    if (primaryOf(components).url) await this.ensureExpose(row, pod.metadata.uid);
+    const secretInput = { serviceId: row.id, ownerId: row.accountId };
     const metadata = await this.secrets.listSecrets(secretInput);
-    const secrets = metadata.length ? await this.secrets.decryptForSupervisor(secretInput) : {};
-    if (row.requiredSecrets.some((name) => !Object.hasOwn(secrets, name))) {
+    const secrets = await this.secrets.decryptForSupervisor(secretInput);
+    if (components.some(({ name, requiredSecrets }) => requiredSecrets.some((secret) => !Object.hasOwn(secrets[name] ?? {}, secret)))) {
       await this.setAwaitingSecrets(row);
       return;
     }
-    const healthy = await this.configure(row, release.id, secrets);
+    // The supervisor keeps the first configuration of a release, so what a Pod started with is recorded once, before it.
+    if ((row.appliedConfig as { podUid?: string } | null)?.podUid !== pod.metadata.uid) {
+      row = await this.db.managedService.update({ where: { id: row.id }, data: {
+        appliedConfig: { podUid: pod.metadata.uid, components: startedWith(components, metadata) },
+      } });
+    }
+    const healthy = await this.configure(row, release.id, components, secrets);
     if (healthy) await this.markRunning(row, release, healthy, pod.status?.podIP ?? null);
   }
 
@@ -882,19 +998,28 @@ export class ServiceLifecycle {
   private async populate(row: ManagedService, release: ManagedServiceRelease): Promise<void> {
     if (this.timedOut(row)) throw new ServiceStepFailure('The hosted service filesystem did not finish preparing in time.');
     const volume = await serviceVolume(this.db, row);
-    const spec = row.sourceKind === 'IMAGE'
+    const fill = volume.next!;
+    const fromImage = fill.sourceKind === 'IMAGE';
+    // One component after another, each by a Pod of its own kind.
+    if (!(await this.removePod(fromImage ? serviceCopyPodName(row.id) : serviceUnpackPodName(row.id), row))) return;
+    const spec = fromImage
       ? buildServiceUnpackPod({ ...row, ...volume }, this.sandbox, this.kube.namespace)
       : buildServiceCopyPod({ ...row, ...volume }, this.sandbox, this.kube.namespace);
     const pod = await this.ensurePod(row, spec);
+    if (runs(pod) !== runs(spec)) {
+      // The Pod that prepared the component before this one.
+      await this.removePod(spec.metadata.name!, row);
+      return;
+    }
     const phase = sandboxPodState(pod);
     if (phase.state === 'ENDED' && phase.phase === 'Failed') {
       throw new ServiceStepFailure(volumeRefusal(terminationMessage(pod)) ?? 'The hosted service filesystem could not be prepared.');
     }
-    if (row.sourceKind === 'IMAGE') {
+    if (fromImage) {
       if (phase.state !== 'ENDED' || phase.phase !== 'Succeeded') return;
     } else {
       if (!podReady(pod)) return;
-      const source = await this.sourceSandbox(row.accountId, row.sourceSandboxId!);
+      const source = await this.sourceSandbox(row.accountId, fill.sourceSandboxId!);
       if (!source?.podName) throw new ServiceStepFailure('The source sandbox is no longer running.');
       const sourcePod = await this.sourceKube.pods.get(source.podName);
       if (sourcePod?.metadata.labels?.['orbit.dev/sandbox'] !== source.id || !podReady(sourcePod)) {
@@ -902,17 +1027,20 @@ export class ServiceLifecycle {
       }
       await this.db.managedService.update({ where: { id: row.id }, data: { podName: spec.metadata.name } });
       const deadline = Date.now() + COPY_TIMEOUT_MS;
-      let copy = await this.copyFilesystem(source.podName, spec.metadata.name!, serviceImportCommand(volume), deadline);
-      if (copy.exitCode === COPY_TOO_LARGE && volume.previousRootDir) {
+      let copy = await this.copyFilesystem(source.podName, spec.metadata.name!, serviceImportCommand(fill), deadline);
+      if (copy.exitCode === COPY_TOO_LARGE && fill.previousRootDir) {
         // It does not fit beside the release it replaces, which the clone has too.
-        copy = await this.copyFilesystem(source.podName, spec.metadata.name!, serviceImportCommand(volume, true), deadline);
+        copy = await this.copyFilesystem(source.podName, spec.metadata.name!, serviceImportCommand(fill, true), deadline);
       }
       if (copy.exitCode !== 0) {
         throw new ServiceStepFailure(volumeRefusal(copy.stderr) ?? 'The source filesystem could not be copied to the hosted service.');
       }
     }
+    const components = componentsOf(release, row).map((component) => (component.name === fill.name ? { ...component, ready: true } : component));
     await this.db.$transaction([
-      this.db.managedServiceRelease.update({ where: { id: release.id }, data: { filesystemReadyAt: this.now() } }),
+      this.db.managedServiceRelease.update({ where: { id: release.id }, data: {
+        components: componentsJson(components), ...(components.every(({ ready }) => ready) ? { filesystemReadyAt: this.now() } : {}),
+      } }),
       this.db.managedService.update({ where: { id: row.id }, data: {
         podName: null, stateDeadlineAt: new Date(this.now().getTime() + START_TIMEOUT_MS),
       } }),
@@ -966,8 +1094,12 @@ export class ServiceLifecycle {
     }
   }
 
-  private async configure(row: ManagedService, release: string, secrets: Record<string, string>): Promise<{ pubKey: string; roots: string[] } | null> {
+  private async configure(
+    row: ManagedService, release: string, components: ServiceComponent[], secrets: Record<string, Record<string, string>>,
+  ): Promise<{ pubKey: string | null; roots: string[] } | null> {
+    const published = components.find(({ url }) => url);
     const out: Buffer[] = [];
+    let refusal = '';
     let outputSize = 0;
     const exec = await this.kube.exec(serviceRunPodName(row.id), {
       command: [...SERVICE_CONFIGURE_COMMAND], container: SERVICE_RUN_CONTAINER, stdin: true,
@@ -975,11 +1107,18 @@ export class ServiceLifecycle {
         outputSize += chunk.length;
         if (outputSize <= 4096) out.push(chunk);
       },
+      onStderr: (chunk) => { refusal = (refusal + chunk.toString('utf8')).slice(0, 4096); },
     });
     void exec.done.catch(() => undefined);
     const payload = Buffer.from(JSON.stringify({
-      release, command: ['/bin/sh', '-c', row.command], port: row.port, healthPath: row.healthPath ?? undefined,
-      edgeKey: this.sandbox.preview!.edgePublicKey, secrets,
+      release, edgeKey: this.sandbox.preview!.edgePublicKey, public: published?.name ?? '',
+      components: components.map((component) => ({
+        name: component.name, user: component.runUser ?? undefined, command: ['/bin/sh', '-c', component.command],
+        cwd: component.image?.workingDir ?? undefined, port: component.port, healthPath: component.healthPath ?? undefined,
+        health: component.preset ?? undefined, stopSignal: component.stopSignal ?? undefined, dependsOn: component.dependsOn,
+        // In the order they give way: the image, then the variables, then the secrets.
+        env: component.image?.env ?? [], environment: component.environment, secrets: secretsFor(component, components, secrets),
+      })),
     }));
     try {
       if (payload.length > 1 << 20) throw new ServiceStepFailure('The hosted service configuration exceeds 1 MiB.');
@@ -988,11 +1127,15 @@ export class ServiceLifecycle {
         exec.closeStdin();
         return exec.done;
       };
-      if ((await within(send(), 15_000)).exitCode !== 0) return null;
+      if ((await within(send(), 15_000)).exitCode !== 0) {
+        const why = configurationRefusal(refusal);
+        if (why) throw new ServiceStepFailure(why);
+        return null;
+      }
       if (outputSize > 4096 || !out.length) return null;
       const answer = JSON.parse(Buffer.concat(out).toString()) as { state?: string; ingress?: { pubKey?: string }; roots?: string[] };
-      if (!answer.ingress?.pubKey || !/^[a-f0-9]{64}$/.test(answer.ingress.pubKey)) return null;
-      return answer.state === 'healthy' ? { pubKey: answer.ingress.pubKey, roots: answer.roots ?? [] } : null;
+      if (published && !/^[a-f0-9]{64}$/.test(answer.ingress?.pubKey ?? '')) return null;
+      return answer.state === 'healthy' ? { pubKey: answer.ingress?.pubKey ?? null, roots: answer.roots ?? [] } : null;
     } finally {
       payload.fill(0);
       exec.close();
@@ -1000,7 +1143,7 @@ export class ServiceLifecycle {
   }
 
   private async markRunning(
-    row: ManagedService, release: ManagedServiceRelease, supervisor: { pubKey: string; roots: string[] }, podIp: string | null,
+    row: ManagedService, release: ManagedServiceRelease, supervisor: { pubKey: string | null; roots: string[] }, podIp: string | null,
   ): Promise<void> {
     const now = this.now();
     const replaced = replaces(row, release)
@@ -1016,7 +1159,7 @@ export class ServiceLifecycle {
           backupLateAt: earlier(row.backupLateAt, now, BACKUP_LATE_MS),
         } : {}),
         // A new release works: the one before it can be returned to while its files are there, and the clone goes.
-        ...(replaced ? { previousReleaseId: supervisor.roots.includes(replaced.rootDir) ? replaced.id : null } : {}),
+        ...(replaced ? { previousReleaseId: componentsOf(replaced, row).every(({ rootDir }) => supervisor.roots.includes(rootDir)) ? replaced.id : null } : {}),
         ...(row.snapshotPvcName ? {
           snapshotPvcName: null, snapshotReadyAt: null, retiredPvcNames: [...row.retiredPvcNames, row.snapshotPvcName],
         } : {}),
@@ -1065,10 +1208,9 @@ export class ServiceLifecycle {
   }
 
   private async missingRequiredSecrets(row: ManagedService): Promise<boolean> {
-    if (!row.requiredSecrets.length) return false;
-    const statuses = await this.secrets.secretStatuses({
-      serviceId: row.id, ownerId: row.accountId, requiredNames: row.requiredSecrets,
-    });
+    const required = (await this.app(row)).components.flatMap(({ name: component, requiredSecrets }) => requiredSecrets.map((name) => ({ component, name })));
+    if (!required.length) return false;
+    const statuses = await this.secrets.secretStatuses({ serviceId: row.id, ownerId: row.accountId, required });
     return statuses.some(({ set }) => !set);
   }
 
@@ -1152,25 +1294,23 @@ export class ServiceLifecycle {
     await tx.managedServiceRun.updateMany({ where: { serviceId: row.id, endedAt: null }, data: { endedAt } });
   }
 
-  private async releaseInput(caller: Caller, input: ReleaseInput): Promise<ReleaseCode> {
-    if (!input.command.trim() || input.command.includes('\0')) throw new BadRequestException('A service command is required.');
-    if (!Number.isInteger(input.port) || input.port < 1024 || input.port > 65535 || input.port === PREVIEW_INGRESS_PORT) throw new BadRequestException('Choose a service port from 1024 to 65535 other than 7421.');
-    if (input.healthPath && (!input.healthPath.startsWith('/') || /\s/.test(input.healthPath))) {
-      throw new BadRequestException('A service health path must start with / and contain no whitespace.');
+  /** What a component's source is now: an image pinned to its digest, or a sandbox that runs. */
+  private async source(caller: Caller, component: ServiceComponent): Promise<{ digest: string | null; image: ComponentImage }> {
+    if (component.sourceKind === 'SANDBOX') {
+      const sandbox = await this.sourceSandbox(caller.accountId, component.sourceSandboxId!);
+      if (!sandbox) throw new NotFoundException('No running Linux sandbox can be promoted from that ID.');
+      const env = Array.isArray(sandbox.imageEnv) ? sandbox.imageEnv.filter((entry): entry is string => typeof entry === 'string') : [];
+      // Everything in a sandbox runs as root, and so do the files it made.
+      return { digest: null, image: { env, user: null, workingDir: sandbox.imageWorkingDir } };
     }
-    const fields = { command: input.command, port: input.port, healthPath: input.healthPath || null };
-    if ('sandboxId' in input.from) {
-      if (!await this.sourceSandbox(caller.accountId, input.from.sandboxId)) throw new NotFoundException('No running Linux sandbox can be promoted from that ID.');
-      return { ...fields, sourceKind: 'SANDBOX', sourceSandboxId: input.from.sandboxId, imageRef: null, imageDigest: null };
-    }
-    const image = await this.images.resolve(input.from.image);
-    return { ...fields, sourceKind: 'IMAGE', sourceSandboxId: null, imageRef: input.from.image, imageDigest: image.digest };
+    const { digest, env, user, workingDir } = await this.images.resolve(component.imageRef!);
+    return { digest, image: { env, user: user ?? null, workingDir } };
   }
 
   private sourceSandbox(accountId: string, id: string) {
     return this.db.managedSandbox.findFirst({
       where: { id, accountId, deploymentId: this.deploymentId, kind: 'LINUX', state: 'RUNNING', pvcName: { not: null } },
-      select: { id: true, podName: true },
+      select: { id: true, podName: true, imageEnv: true, imageWorkingDir: true },
     });
   }
 
@@ -1334,7 +1474,36 @@ function unrequestedStop(row: ManagedService, now: Date): string | null {
   }
 }
 
-const releaseRoot = (releaseId: string): string => `releases/${releaseId}`;
+/** What a component gets as secrets: its own, and the address of the database it starts after. Never another component's. */
+function secretsFor(
+  component: ServiceComponent, components: ServiceComponent[], secrets: Record<string, Record<string, string>>,
+): Record<string, string> {
+  const database = databaseFor(component, components);
+  const password = database && secrets[database.name]?.[POSTGRES_PASSWORD];
+  if (database && !password) throw new ServiceStepFailure('The password of the app’s database is missing.');
+  return { ...secrets[component.name], ...(database ? { [DATABASE_URL]: databaseUrl(database.name, password!) } : {}) };
+}
+
+/** A new secret among the others: together they must fit the start configuration, and the search of every log line for them. */
+export function refuseTooManySecrets(others: { valueEnc: string }[], plaintext: string): void {
+  if (others.length >= APP_SECRETS_MAX) throw new BadRequestException(`An app has at most ${APP_SECRETS_MAX} secrets.`);
+  const bytes = others.reduce((sum, { valueEnc }) => sum + Buffer.byteLength(valueEnc.split(':')[2] ?? '', 'base64'), Buffer.byteLength(plaintext));
+  if (bytes > APP_SECRETS_MAX_BYTES) throw new BadRequestException(`An app's secrets are at most ${APP_SECRETS_MAX_BYTES / 1024} KiB together.`);
+}
+
+interface HealthReading {
+  healthy: boolean;
+  detail: string;
+  since: Date | null;
+  components: Record<string, { health: 'HEALTHY' | 'UNHEALTHY' | null; detail: string | null }>;
+}
+
+/** Why the supervisor refused to start a component, such as a user its image does not have. No other output is shown. */
+function configurationRefusal(output: string): string | null {
+  const refused = /^orbit-sandbox-init: (components? [^\n]{1,300})/.exec(output);
+  return refused ? `The app could not be started: ${refused[1].replace(/[^\x20-\x7e]/g, '?')}.` : null;
+}
+
 export const asJson = (folders: ServiceFolder[]): Prisma.InputJsonValue => folders as unknown as Prisma.InputJsonValue;
 
 /** What a run Pod runs, and on which volume: two that differ belong to two releases. */

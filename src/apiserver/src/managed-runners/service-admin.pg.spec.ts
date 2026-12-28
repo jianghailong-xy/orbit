@@ -220,7 +220,9 @@ test('S5a admin services, usage, revoke, and SERVICE share-link turn-off', {
   };
 
   const publicService = async (accountId: string, name: string) => {
-    const service = await db.managedService.create({ data: serviceData(accountId, { name }) });
+    const service = await db.managedService.create({ data: {
+      ...serviceData(accountId, { name }), releases: { create: { sequence: 1, sourceKind: 'IMAGE', command: 'node .', port: 8080 } },
+    } });
     const route = await db.managedSandboxRoute.create({
       data: {
         serviceId: service.id,

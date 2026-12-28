@@ -4188,7 +4188,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2453_dingtalk_alerts',
       // 2456 creates three enum types and three tables for the copies of a hosted service, and adds eleven columns to
       // `managed_service`. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2456_service_backups'],
+      '2456_service_backups',
+      // 2457 adds six columns to the hosted service tables, and widens the unique index of `managed_service_secret` by the
+      // component. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2457_service_components'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
