@@ -4,6 +4,7 @@
 //	init copy-self --to PATH                   copy this binary to PATH (the unpack Pod's init container)
 //	init unpack --to DIR                       copy this container's / onto the PVC (the unpack Pod)
 //	init unpack-release --root ROOT ...         copy this container's / into a hosted service's volume (service_volume.go)
+//	init service-backup                         back up or restore a hosted service's volume (service_backup.go)
 //	init serve --probe HOST:PORT [--probe ...]  PID 1 of the run Pod: mounts, egress proof, commands, stop
 //	init canary                                the readiness canary (canary.go): its targets and resolvers from the env
 //	init ctl run|attach|kill|status|tar-in|tar-out|df|expose|unexpose ...
@@ -52,6 +53,8 @@ func main() {
 		stop()
 	case "service-export", "import-release", "service-extract":
 		os.Exit(serviceCopyMain(os.Args[1], args))
+	case "service-backup":
+		os.Exit(serviceBackupMain(args))
 	case "unpack-release":
 		os.Exit(unpackReleaseMain(args))
 	case "serve":
