@@ -384,6 +384,11 @@ services:
       # Orbit Cloud persistent hosted services, off unless the host's .env says true (docs/cloud-services-design.md).
       ORBIT_MANAGED_RUNNER_SERVICES_ENABLED: "${ORBIT_MANAGED_RUNNER_SERVICES_ENABLED:-false}"
       ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST: "${ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST:-}"
+      ORBIT_SERVICE_BACKUP_S3_ENDPOINT: "${ORBIT_SERVICE_BACKUP_S3_ENDPOINT:-}"
+      ORBIT_SERVICE_BACKUP_S3_BUCKET: "${ORBIT_SERVICE_BACKUP_S3_BUCKET:-}"
+      ORBIT_SERVICE_BACKUP_S3_REGION: "${ORBIT_SERVICE_BACKUP_S3_REGION:-}"
+      ORBIT_SERVICE_BACKUP_S3_ACCESS_KEY_ID: "${ORBIT_SERVICE_BACKUP_S3_ACCESS_KEY_ID:-}"
+      ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY: "${ORBIT_SERVICE_BACKUP_S3_SECRET_ACCESS_KEY:-}"
       # The OpenCode free-model trial on Orbit Cloud, off unless the host's .env says true (docs/configuration.md). It stays
       # off until OpenCode approves Orbit Cloud's use of its free models in writing; neither the install nor an upgrade writes it.
       ORBIT_OPENCODE_FREE_TRIAL_CLOUD: "${ORBIT_OPENCODE_FREE_TRIAL_CLOUD:-false}"

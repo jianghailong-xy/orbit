@@ -49,6 +49,7 @@ import {
   type CriterionSatisfaction,
 } from './project-criterion-satisfaction';
 import { tellCoordinatorProjectReopened, type ProjectReopenReason } from './project-started';
+import { endStagingAfterDone } from './settled-project-staging';
 
 /**
  * `project.status = 'DONE'` as a PROJECTION of two committed facts, rather than a column somebody
@@ -579,7 +580,7 @@ export async function readStandardSetConfirmationState(
  * over.
  */
 export async function storeDerivedProjectStatus(
-  prisma: DerivationClient,
+  prisma: DerivationClient & Pick<PrismaService, '$transaction'>,
   ownerId: string,
   projectId: string,
   options: StoreDerivedProjectStatusOptions = {},
@@ -601,6 +602,8 @@ export async function storeDerivedProjectStatus(
       ...NO_REOPEN_RECORD,
     },
   });
+
+  if (written.count === 1 && derived.done) await endStagingAfterDone(prisma, projectId);
 
   if (written.count === 1 && derived.done && stored.status === ProjectStatus.OPEN && options.push) {
     await options.push.notifyProjectDone({

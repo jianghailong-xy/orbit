@@ -111,16 +111,16 @@ beforeEach(() => {
     found.visibility = visibility;
     return structuredClone(found);
   });
-  vi.mocked(putServiceSecret).mockReset().mockImplementation(async (id, name) => {
+  vi.mocked(putServiceSecret).mockReset().mockImplementation(async (id, component, name) => {
     const found = services.find((s) => s.id === id)!;
-    const existing = found.secrets.find((s) => s.name === name);
+    const existing = found.secrets.find((s) => s.component === component && s.name === name);
     if (existing) existing.set = true;
-    else found.secrets.push({ name, set: true });
-    return { id: 'sec-1', name, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    else found.secrets.push({ component, name, set: true });
+    return { id: 'sec-1', component, name, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
   });
-  vi.mocked(deleteServiceSecret).mockReset().mockImplementation(async (id, name) => {
+  vi.mocked(deleteServiceSecret).mockReset().mockImplementation(async (id, component, name) => {
     const found = services.find((s) => s.id === id)!;
-    found.secrets = found.secrets.filter((s) => s.name !== name);
+    found.secrets = found.secrets.filter((s) => s.component !== component || s.name !== name);
     return { deleted: true };
   });
 });
@@ -207,7 +207,7 @@ describe('Settings → Apps', () => {
     expect(document.body.textContent).not.toContain('Return to this version');
   });
 
-  it('says why the last deploy failed, and returns to the previous version only after saying it changes the code only', async () => {
+  it('says why the last deploy failed, and returns to the previous version only after saying what it changes', async () => {
     await open('svc-healthy-1');
     expect(document.body.querySelector('.service-drawer-error')?.textContent).toMatch(
       /^The last deploy failed at .+, and the app went back to the version before it\. The app did not become healthy/,
@@ -220,10 +220,26 @@ describe('Settings → Apps', () => {
     };
     await press('Return to this version');
     expect(document.body.textContent).toContain('Return to version 3?');
-    expect(document.body.textContent).toContain('This changes the code only.');
+    expect(document.body.textContent).toContain('This changes the code and its environment variables.');
     expect(vi.mocked(rollbackService)).not.toHaveBeenCalled();
     await press('Return');
     expect(vi.mocked(rollbackService)).toHaveBeenCalledWith('svc-healthy-1');
+  });
+
+  it('says which component of an app has a secret, and removes that one alone', async () => {
+    services = [{
+      ...services[0], components: [{ name: 'web', hasUrl: true }, { name: 'worker', hasUrl: false }],
+      secrets: [{ component: 'web', name: 'API_KEY', set: true }, { component: 'worker', name: 'API_KEY', set: false }],
+    }];
+    await open('svc-healthy-1');
+    const rows = [...document.body.querySelectorAll<HTMLElement>('[data-secret-name]')];
+    expect(rows.map((el) => el.querySelector('.service-secret-meta')?.textContent)).toEqual(['API_KEYSet · web', 'API_KEYMissing · worker']);
+    expect(document.body.textContent).toContain('A secret added here goes to web.');
+    await act(async () => {
+      [...rows[1].querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Remove')!.click();
+    });
+    await settle();
+    expect(vi.mocked(deleteServiceSecret)).toHaveBeenCalledWith('svc-healthy-1', 'worker', 'API_KEY');
   });
 
   it('asks before turning off servicesEnabled and saves on confirm', async () => {
@@ -287,7 +303,7 @@ describe('Settings → Apps', () => {
       addBtn.click();
     });
     await settle();
-    expect(vi.mocked(putServiceSecret)).toHaveBeenCalledWith('svc-healthy-1', 'STRIPE_KEY', 'sk_test_123');
+    expect(vi.mocked(putServiceSecret)).toHaveBeenCalledWith('svc-healthy-1', 'web', 'STRIPE_KEY', 'sk_test_123');
 
     // Remove a secret
     const removeBtns = [...document.body.querySelectorAll<HTMLButtonElement>('button')].filter(

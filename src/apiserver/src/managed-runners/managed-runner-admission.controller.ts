@@ -59,7 +59,7 @@ const WINDOWS_EXEC_REFUSED: PodAdmissionDecision = { allowed: false, code: 'WIND
 import { managedRunnerUnavailableReason } from './managed-runner-status';
 import { decideMountPeerPolicyAdmission, sandboxOfMountPeerPolicy, type PolicyAdmissionRequest } from './sandbox-mount-direct';
 import { accountPreviewsEnabled, sandboxOfExposePolicy } from './sandbox-preview';
-import { serviceVolume } from './service-folders';
+import { serviceVolume } from './service-components';
 
 /** A server running managed runners on Docker has no Kubernetes admission webhook to answer. */
 export const MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE = 'MANAGED_RUNNER_ADMISSION_NOT_APPLICABLE';
@@ -349,9 +349,6 @@ export async function reviewServicePodAdmission(
         deploymentId: true,
         state: true,
         queuedFrom: true,
-        sourceKind: true,
-        imageRef: true,
-        imageDigest: true,
         pvcName: true,
         folders: true,
         targetReleaseId: true,
@@ -360,6 +357,8 @@ export async function reviewServicePodAdmission(
         reservedMemoryMiB: true,
         reservedEphemeralMiB: true,
         reservedPods: true,
+        backupPodClaim: true,
+        backupPodWrites: true,
       },
     })
     : null;
@@ -386,8 +385,8 @@ export async function reviewServiceExecAdmission(
     ? await prisma.managedService.findUnique({
       where: { id: named.id },
       select: {
-        id: true, deploymentId: true, state: true, podName: true, sourceKind: true,
-        pvcName: true, folders: true, targetReleaseId: true, currentReleaseId: true,
+        id: true, deploymentId: true, state: true, podName: true,
+        pvcName: true, folders: true, targetReleaseId: true, currentReleaseId: true, backupPodClaim: true,
       },
     })
     : null;

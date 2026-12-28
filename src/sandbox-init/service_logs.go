@@ -48,6 +48,7 @@ type serviceLogRing struct {
 }
 
 type serviceLogsRequest struct {
+	Component string `json:"component,omitempty"`
 	Offset    *int64 `json:"offset,omitempty"`
 	Tail      int    `json:"tail,omitempty"`
 	TailBytes int64  `json:"tailBytes,omitempty"`

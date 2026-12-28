@@ -112,6 +112,7 @@ import { planCriterionMove, readCriterionMoveFacts, writeCriterionMove } from '.
 import { readCriterionMoveRecord } from './criterion-move-record';
 import { readLiveRulings } from './project-ruling';
 import { settleTaskSegmentAfterMove } from './landing-session';
+import { endStagingAfterDone } from './settled-project-staging';
 import { lockOwnerTaskGraph, orderedIds } from '../common/lock-order';
 import {
   CRITERIA_DECISION_ALREADY_SETTLED,
@@ -4255,6 +4256,8 @@ export class ProjectsService {
       if (reopenRequests.length > 0) {
         this.realtime?.publishOwnerSignalChanged(ownerId, reopenRequests.flatMap((request) => request.askers));
       }
+      // Post-commit edge: a project written DONE stages nothing more.
+      if (dto.status === SharedProjectStatus.DONE) await endStagingAfterDone(this.prisma, id);
       // Post-commit edge: reopening a project with uncovered staged work re-wakes its coordinator
       // under the new reopen episode so it can submit a landing candidate.
       if (reopened) {
