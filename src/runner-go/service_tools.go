@@ -13,10 +13,10 @@ import (
 
 // Orbit Cloud hosted service tools (docs/cloud-services-design.md §5.2, milestone S4):
 // service_create, service_deploy, service_rollback, service_list, service_get, service_logs, service_restart,
-// service_stop, service_start, service_delete, and service_secret_request.
+// service_stop, service_start, service_grow_disk, service_delete, and service_secret_request.
 //
 // Gated behind ORBIT_SERVICES (from ClaimedSession.ServicesEnabled, managed-runner-services-gate.ts):
-// when off, all eleven tools are omitted from tools/list and orbit capabilities, and stray calls are
+// when off, all twelve tools are omitted from tools/list and orbit capabilities, and stray calls are
 // refused with servicesOffMessage.
 const envServices = "ORBIT_SERVICES"
 
@@ -29,6 +29,7 @@ const (
 	serviceRestartApprovalToolName  = "orbit_service_restart"
 	serviceStopApprovalToolName     = "orbit_service_stop"
 	serviceStartApprovalToolName    = "orbit_service_start"
+	serviceGrowDiskApprovalToolName = "orbit_service_grow_disk"
 	serviceDeleteApprovalToolName   = "orbit_service_delete"
 )
 
@@ -38,9 +39,16 @@ const serviceBetaNotice = "Beta hosted service limits: runs on a single node wit
 
 // serviceFoldersRule tells an agent to find out what the app writes before it is lost to a deploy.
 const serviceFoldersRule = "A deploy replaces everything on the service's disk except the folders it keeps. " +
-	"List every folder the app writes data to in `folders` (uploads, a SQLite file's folder, a database's data directory): each a name and an absolute path, for example uploads at /app/uploads. " +
-	"No folder is kept by default, /data included: with none listed, nothing is kept after a deploy. " +
+	"It keeps by itself every folder the image declares with VOLUME. " +
+	"List every other folder the app writes data to in `folders` (uploads, a SQLite file's folder, a database's data directory): each a name and an absolute path, for example uploads at /app/uploads. " +
+	"No other folder is kept, /data included: with none listed or declared, nothing is kept after a deploy. " +
+	"A listed path wins over the same path from the image. A declared path that Orbit cannot keep is in the component's notKept with the reason. " +
 	"Read the app's code or image documentation to find those folders before you create or deploy it."
+
+// serviceDiskRule tells an agent to ask for the room the app needs, by itself.
+const serviceDiskRule = "An app has one disk, which its components and folders share. " +
+	"Work out how much the app will store and ask for it with `diskGiB`: a whole number of GiB from 4 to the limit an administrator sets (32 unless changed), or 4 GiB for each 0.25 core when left out. " +
+	"service_grow_disk makes it larger later; it can never shrink. Each deploy and backup makes a copy of the disk, so the cluster needs room for twice its size, and SERVICE_NO_ROOM says when it has none."
 
 // serviceComponentsRule tells an agent how to describe an app that is more than one program.
 const serviceComponentsRule = "An app that is more than one program lists them in `components`: each has its own files, user, port, environment variables, secrets, kept folders and log, and reaches the others by name, for example http://api:8081. " +
@@ -93,6 +101,7 @@ var serviceToolNames = map[string]bool{
 	"service_restart":        true,
 	"service_stop":           true,
 	"service_start":          true,
+	"service_grow_disk":      true,
 	"service_delete":         true,
 	"service_secret_request": true,
 }
@@ -167,7 +176,9 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"secrets":     map[string]interface{}{"type": "array", "items": secretStatusObj, "description": "Names and set/missing only."},
 		"setByOrbit":  map[string]interface{}{"type": "array", "items": str, "description": "Variables Orbit sets itself, such as DATABASE_URL."},
 		"folders":     map[string]interface{}{"type": "array", "items": str},
-		"health":      map[string]interface{}{"type": nullable("string")}, "healthDetail": map[string]interface{}{"type": nullable("string")},
+		"notKept": map[string]interface{}{"type": "array", "description": "Folders the image declares that a deploy does not keep, each with the reason.",
+			"items": obj(map[string]interface{}{"path": str, "reason": str}, "path", "reason")},
+		"health": map[string]interface{}{"type": nullable("string")}, "healthDetail": map[string]interface{}{"type": nullable("string")},
 	}, "name", "hasUrl", "port")
 
 	serviceView := obj(map[string]interface{}{
@@ -188,10 +199,13 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		"cpuMillis":  map[string]interface{}{"type": "integer"},
 		"memoryMiB":  map[string]interface{}{"type": "integer"},
 		"diskGiB":    map[string]interface{}{"type": "integer"},
-		"secrets":    map[string]interface{}{"type": "array", "items": secretStatusObj, "description": "Write-only secret status (names and set/missing only; values are never returned)."},
-		"failure":    map[string]interface{}{"type": []string{"string", "null"}},
-		"folders": map[string]interface{}{"type": "array", "description": "The folders a deploy keeps. mounted false: left out of a later deploy, its data still on the disk.",
-			"items": obj(map[string]interface{}{"component": str, "name": str, "path": str, "mounted": map[string]interface{}{"type": "boolean"}}, "name", "path", "mounted")},
+		"disk": map[string]interface{}{"type": []string{"object", "null"},
+			"description": "The disk as last read: totalBytes, usedBytes, freeBytes, low (nearly full, and the owner is told), largestFolder and measuredAt. Null before the app has run."},
+		"secrets": map[string]interface{}{"type": "array", "items": secretStatusObj, "description": "Write-only secret status (names and set/missing only; values are never returned)."},
+		"failure": map[string]interface{}{"type": []string{"string", "null"}},
+		"folders": map[string]interface{}{"type": "array", "description": "The folders a deploy keeps. mounted false: left out of a later deploy, its data still on the disk. fromImage: the image declares it, nobody listed it. usedBytes: how much of the disk it uses, null until known.",
+			"items": obj(map[string]interface{}{"component": str, "name": str, "path": str, "mounted": map[string]interface{}{"type": "boolean"},
+				"fromImage": map[string]interface{}{"type": "boolean"}, "usedBytes": map[string]interface{}{"type": nullable("integer")}}, "name", "path", "mounted")},
 		"previousRelease":         map[string]interface{}{"type": []string{"object", "null"}, "description": "The version service_rollback returns to; null when none is kept."},
 		"lastDeployFailure":       map[string]interface{}{"type": []string{"object", "null"}, "description": "Set when the last deploy failed and Orbit returned the version before it with its data: sequence, failure and at."},
 		"publicApprovalRequestId": str,
@@ -221,7 +235,7 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"description": "Create a persistent Orbit Cloud hosted service with its own HTTPS URL and single chrooted volume. " +
 				"Always puts an owner confirmation card in front of the owner in every permission mode (standing compute cost); refused in Plan and Don't Ask. " +
 				"Public visibility never activates directly — it files the Phase 1 owner confirmation card. " +
-				"Required secrets start the service in AWAITING_SECRETS until provided via service_secret_request. " + serviceComponentsRule + " " + serviceEnvironmentRule + " " + serviceFoldersRule + " " + serviceBetaNotice,
+				"Required secrets start the service in AWAITING_SECRETS until provided via service_secret_request. " + serviceComponentsRule + " " + serviceEnvironmentRule + " " + serviceFoldersRule + " " + serviceDiskRule + " " + serviceBetaNotice,
 			"inputSchema": obj(map[string]interface{}{
 				"name":            map[string]interface{}{"type": "string", "description": "Unique service name for this account (1-63 characters)."},
 				"purpose":         map[string]interface{}{"type": "string", "description": "Short sentence describing what this hosted service does."},
@@ -232,12 +246,13 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"user":            userProp,
 				"stopSignal":      stopSignalProp,
 				"port":            map[string]interface{}{"type": "integer", "description": "TCP port the service listens on (1024-65535, other than 7421)."},
-				"cpu":             map[string]interface{}{"type": "number", "description": "CPU cores in steps of 0.25, from 0.25 (default) to 2. Memory (1 GiB per 0.25 core) and disk (4 GiB per 0.25 core) follow cpu."},
+				"cpu":             map[string]interface{}{"type": "number", "description": "CPU cores in steps of 0.25, from 0.25 (default) to 2. Memory (1 GiB per 0.25 core) follows cpu, and so does the disk (4 GiB per 0.25 core) unless diskGiB is given."},
+				"diskGiB":         map[string]interface{}{"type": "integer", "description": "Size of the app's one disk in whole GiB, from 4. Omit for 4 GiB per 0.25 core. It can grow later and never shrink."},
 				"healthPath":      map[string]interface{}{"type": "string", "description": "Optional HTTP health check path starting with / (e.g. /health). Omit for TCP readiness check."},
 				"visibility":      map[string]interface{}{"type": "string", "enum": []string{"owner", "public"}, "description": "owner (default) or public (files an owner confirmation card; stays owner-only until confirmed)."},
 				"publicMinutes":   map[string]interface{}{"type": "integer", "description": "Optional public grant lifetime in minutes when visibility is public (default 1440, max 10080)."},
 				"requiredSecrets": secretNamesProp,
-				"folders":         foldersProp("The folders the app keeps across deploys. Omit only for an app that writes nothing it needs again: then nothing is kept after a deploy."),
+				"folders":         foldersProp("The folders the app keeps across deploys, beside those its image declares. Omit only for an app that writes nothing it needs again anywhere else."),
 			}, "name"),
 			"outputSchema": serviceView,
 			"annotations":  map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
@@ -259,7 +274,7 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"stopSignal":      stopSignalProp,
 				"command":         map[string]interface{}{"type": "string", "description": "Optional replacement start command; omit to keep the current command."},
 				"healthPath":      map[string]interface{}{"type": "string", "description": "Optional replacement health check path starting with /; omit to keep current."},
-				"folders": foldersProp("Replaces the list of folders the app keeps; omit to keep the current list. A folder listed for the first time takes the files the running release has there, or else the new release's own. " +
+				"folders": foldersProp("Replaces the list of folders the app keeps, and the folders the new image declares are added to it; omit to keep the current list. A folder listed for the first time takes the files the running release has there, or else the new release's own. " +
 					"A folder left out is no longer mounted, and its data stays on the disk."),
 			}, "id"),
 			"outputSchema": serviceView,
@@ -326,6 +341,19 @@ func serviceToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
 			"outputSchema": serviceView,
 			"annotations":  map[string]interface{}{"readOnlyHint": false, "idempotentHint": true},
+		},
+		{
+			"name": "service_grow_disk",
+			"description": "Make a hosted service's disk larger and restart the app, which then sees the new size. Its data stays. A disk can never shrink. " +
+				"service_get shows how full the disk is and which folder uses the most of it; the owner is told before it is full. " +
+				"The copy each deploy and backup makes grows too, so the cluster needs room for the added size and one copy of the new size; without it, or above the administrator's limit, nothing is changed and the owner is not asked. " +
+				"Always puts an owner confirmation card in front of the owner in every permission mode; refused in Plan and Don't Ask.",
+			"inputSchema": obj(map[string]interface{}{
+				"id":      idProp,
+				"diskGiB": map[string]interface{}{"type": "integer", "description": "The size the disk is to have, in whole GiB: the total, not what is added."},
+			}, "id", "diskGiB"),
+			"outputSchema": serviceView,
+			"annotations":  map[string]interface{}{"readOnlyHint": false, "destructiveHint": false},
 		},
 		{
 			"name": "service_delete",
@@ -463,7 +491,7 @@ func runServiceTool(t *Transport, sessionID, name string, args map[string]interf
 		if sessionID == "" {
 			return nil, "", errors.New("service_create requires an owner confirmation card in a live Orbit session (ORBIT_SESSION_ID is unset); nothing was created")
 		}
-		body := pick("name", "purpose", "components", "from", "command", "port", "cpu", "healthPath", "visibility", "publicMinutes", "requiredSecrets", "folders", "environment", "user", "stopSignal")
+		body := pick("name", "purpose", "components", "from", "command", "port", "cpu", "diskGiB", "healthPath", "visibility", "publicMinutes", "requiredSecrets", "folders", "environment", "user", "stopSignal")
 		dec, err := askCreateCard(t, sessionID, serviceCreateApprovalToolName, body, nil)
 		if err != nil {
 			return nil, "", formatServiceError(err)
@@ -474,6 +502,31 @@ func runServiceTool(t *Transport, sessionID, name string, args map[string]interf
 		body["approvalId"] = dec.ID
 		var out map[string]interface{}
 		if err := t.doHeaders(nil, "POST", base, body, &out, taskOpTimeout, headers); err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		return out, "", nil
+
+	case "service_grow_disk":
+		if sessionID == "" {
+			return nil, "", errors.New("service_grow_disk requires an owner confirmation card in a live Orbit session (ORBIT_SESSION_ID is unset); nothing was changed")
+		}
+		if args["diskGiB"] == nil {
+			return nil, "", errors.New("service_grow_disk needs diskGiB, the size the disk is to have")
+		}
+		diskGiB, err := parseServiceIntValue(name, "diskGiB", args["diskGiB"])
+		if err != nil {
+			return nil, "", err
+		}
+		dec, err := askCreateCard(t, sessionID, serviceGrowDiskApprovalToolName, map[string]interface{}{"serviceId": id, "diskGiB": diskGiB}, nil)
+		if err != nil {
+			return nil, "", formatServiceError(err)
+		}
+		if dec == nil || dec.Status != "ALLOWED" {
+			return nil, declinedCardRefusal(serviceGrowDiskApprovalToolName, "growing this hosted service's disk", dec), nil
+		}
+		var out map[string]interface{}
+		body := map[string]interface{}{"diskGiB": diskGiB, "approvalId": dec.ID}
+		if err := t.doHeaders(nil, "POST", base+"/"+url.PathEscape(id)+"/disk", body, &out, taskOpTimeout, headers); err != nil {
 			return nil, "", formatServiceError(err)
 		}
 		return out, "", nil
