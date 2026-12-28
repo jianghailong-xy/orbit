@@ -24,9 +24,6 @@ export const DINGTALK_DIRECT_REPLIES = {
   /** Rule 2: the quote names nothing Orbit sent here with an id. */
   unknownQuote:
     "I can't tell which session the quoted message belongs to, so nothing was sent. Quote one of this bot's replies, not a message of your own, or use /new followed by your message to start a new session.",
-  /** Rule 6. */
-  whichSession:
-    "I can't tell which session this is for, so nothing was sent. Quote the bot's reply you're answering, not a message of your own, or use /new followed by your message to start a new session.",
   noWorkspace: 'You have no workspace in Orbit yet. Create one in Orbit, then send your message again.',
   chooseWorkspace:
     'Choose the default workspace for new sessions in Orbit (Settings → Integrations → DingTalk), then send your message again.',
@@ -179,7 +176,7 @@ export class DingTalkDirectService {
         : answerWith(DINGTALK_DIRECT_REPLIES.unknownQuote);
     }
 
-    // Rules 4, 5 and 6: the chat's current session is the one the owner spoke to last.
+    // Rules 4 and 5: the chat's current session is the one the owner spoke to last.
     const current = await tx.dingTalkThread.findFirst({
       where: { appId: app.id, conversationId, lastSpokenAt: { not: null } },
       orderBy: [{ lastSpokenAt: 'desc' }, { createdAt: 'desc' }],
@@ -196,16 +193,10 @@ export class DingTalkDirectService {
       const others = await tx.dingTalkMessage.count({
         where: { appId: app.id, conversationId, sessionId: { not: current.sessionId }, OR: [{ postedAt: null }, { postedAt: { gt: since } }] },
       });
-      return others > 0 || sentAt < spokenAt
-        ? answerWith(DINGTALK_DIRECT_REPLIES.whichSession)
-        : { decision: 'CURRENT', sessionId: current.sessionId, answer: null };
+      if (others === 0 && sentAt >= spokenAt) return { decision: 'CURRENT', sessionId: current.sessionId, answer: null };
     }
-    const posts = await tx.dingTalkMessage.count({
-      where: { appId: app.id, conversationId, ...(spokenAt ? { OR: [{ postedAt: null }, { postedAt: { gt: spokenAt } }] } : {}) },
-    });
-    return posts > 0
-      ? answerWith(DINGTALK_DIRECT_REPLIES.whichSession)
-      : this.planStart(tx, app, message, conversationId, staffId);
+    // No session it is surely for: a new one, never a guess among those there are.
+    return this.planStart(tx, app, message, conversationId, staffId);
   }
 
   /** A session to start. It belongs to the chat from now on, so a turn that ends before `start` returns is still answered here. */
