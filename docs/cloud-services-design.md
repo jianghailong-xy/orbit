@@ -420,7 +420,7 @@ What it changes:
 
 ### 9.4 Still open
 
-- A power cut of the host with Postgres writing. The forced stops above kept the host's page cache. See §9.10.
+- A real power failure with Postgres writing. The forced stops above kept the host's page cache. §9.10 cut a virtual machine, which loses that cache but not what a physical disk has in its own.
 
 ### 9.5 Order
 
@@ -678,3 +678,17 @@ A moment after the last change that was saved brings back everything that was sa
 **The weekly restore test** does the same with the App's database, from the storage alone: it replays the log after the copy to its end, and then `pg_checksums` reads every page. It waits 10 minutes after its copy, so that there is some log to replay.
 
 **A database deployed before this** has only the copies until its next deploy that names the preset.
+
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md) as in §9.7, against the R2 bucket `orbit-app-backups-lab` and with the unchanged `sandbox-egress`: an App of `db` and `web` on 0.5 core, 2 GiB and a 4 GiB disk. The client of each check runs in the App; what the database acknowledged is kept by the drill, outside the lab. Repeat it with `scripts/managed-runner/lab/services.sh drill database,delete`, and the power cuts with `drill database,power,delete`.
+
+| Check | Result |
+| --- | --- |
+| The volume and its Ceph image deleted while a client writes 50 rows a second, then a restore | Last acknowledged write 10:13:56.5, last restored write 10:12:47.2 UTC: **69 s lost**. Every acknowledged write before that is there, of 7,164. The App ran again 150 s after the restore was asked for. In two earlier runs 33 s and 45 s were lost |
+| A restore to the time just before a row was deleted | Asked for 10:00:39.842; the newest row is from 10:00:39.841, the deleted row is back, and the note in the other folder is the one of the copy before. Down for 107 s; undone in 105 s |
+| The storage refuses while the App writes all it can | The owner is told after 64 s, with the disk 65% full. The App goes on, and the 24 segments that waited are sent once the storage answers. With the earlier rule, which waited for three quarters, it was 88% and 97% |
+| The weekly test | Passed: 42 segments replayed and every page's checksum right, in 94 s |
+| The virtual machine killed 5 times with SIGKILL while a client writes as fast as it can | 13,109 acknowledged, **0 lost**. The App answered 80 to 134 s after each of the first four cuts. After the fifth it took 12 min, 10 of them the wait of §9.6 after 5 lost Pods in 10 min |
+
+Not measured: production's cluster, a database larger than 1.5 GB, a real week of log, and the cache of a physical disk that loses power. An App that fills its disk within the half minute between two visits is not told of in time.
+
+**Not built:** choosing the minute in the clients. The owner's API has it.
