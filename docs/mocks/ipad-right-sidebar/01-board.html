@@ -21,10 +21,11 @@ h2{font-size:27px;letter-spacing:-.01em;margin:52px 0 18px;padding-top:26px;bord
  background:var(--canvas);width:320px;padding:8px;color:var(--t1)}
 .dark{--bg:#202023;--canvas:#000;--t1:#e4e7eb;--t2:#a7adb6;--t3:#9a9fa8;--line:#343437;--sel:rgba(91,140,255,.18);--brand:#5b8cff;--track:#424246;--ok:#3fb45b;--bad:#f0837b;--warn:#e0a23b;--warnbg:rgba(250,140,22,.15);--warnbd:rgba(250,140,22,.38)}
 .card{background:var(--bg);border:1px solid var(--line);border-radius:12px;height:100%;overflow:hidden;display:flex;flex-direction:column}
-.hd{padding:12px 14px 12px;border-bottom:1px solid var(--line);position:relative}
-.hd .tt{font-size:14px;font-weight:650;line-height:18px;padding-right:34px}
-.hd .tt i{font-style:normal;color:var(--t3);font-weight:500}
-.x{position:absolute;right:6px;top:4px;width:36px;height:36px;display:flex;align-items:center;justify-content:center}
+.hd{height:52px;flex:none;padding:0 14px;border-bottom:1px solid var(--line);position:relative;display:flex;align-items:center}
+.pg{padding:2px 14px 4px}
+.hd .tt{font-size:14px;font-weight:650;line-height:18px;padding-right:30px;display:flex;min-width:0;width:100%}.hd .tt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hd .tt i{margin-left:5px;font-style:normal;color:var(--t3);font-weight:500}
+.x{position:absolute;right:4px;top:3px;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
 .bar{height:4px;border-radius:2px;background:var(--track);display:flex;overflow:hidden;margin:10px 0 7px}
 .bar b{background:var(--ok)}.bar u{background:var(--bad)}
 .st{font-size:12px;color:var(--t2);font-variant-numeric:tabular-nums;display:flex}.st>span:last-child{margin-left:auto;color:var(--t3)}.bad{color:var(--bad)}
@@ -44,6 +45,9 @@ h2{font-size:27px;letter-spacing:-.01em;margin:52px 0 18px;padding-top:26px;bord
 .btn{display:inline-flex;height:32px;align-items:center;padding:0 13px;border-radius:8px;background:var(--brand);color:#fff;font-size:13px;font-weight:600;margin-right:8px}.btn.q{background:none;color:var(--t1);border:1px solid var(--track)}
 .det{zoom:1.42;height:700px;border-radius:12px;overflow:hidden;box-shadow:0 10px 26px rgba(0,0,0,.10)}
 .cap{font-size:17px;line-height:1.5;color:#3a3a40;margin-top:14px;width:454px}
+.close{position:relative;width:2160px;height:500px;overflow:hidden;border-radius:16px;background:#fff}
+.close .in{position:absolute;zoom:2.6;left:-770px;top:0;width:1600px;height:1200px}.close .shot{position:absolute;inset:0;background:url(00-today-owner.png) 0 0/1600px 1200px}
+.gl{position:absolute;left:0;right:0;border-top:.6px dashed #e5372b}.lb{position:absolute;left:14px;font-size:16px;font-weight:600;color:#e5372b;background:#fff;padding:0 6px}
 /* option B */
 .flush{padding:0;border-left:1px solid #dcdce0}.flush .card{border:0;border-radius:0}.flush .r.on{border-radius:0;margin:0 -6px;padding-left:14px;padding-right:14px}
 /* narrow */
@@ -51,7 +55,7 @@ h2{font-size:27px;letter-spacing:-.01em;margin:52px 0 18px;padding-top:26px;bord
 .ip11 .l{position:absolute;left:0;top:0;bottom:0;width:320px;background:url(00-today-owner.png) 0 0/1600px 1200px;border-right:1px solid #dcdce0}
 .ip11 .c{position:absolute;left:320px;right:0;top:0;bottom:0;background:url(00-today-owner.png) -320px 0/1600px 1200px}
 .ip11 .top{position:absolute;left:500px;right:0;top:0;height:31px;background:#fff}
-.float{position:absolute;right:8px;top:40px;bottom:8px;width:304px;padding:0;background:none}
+.float{position:absolute;right:8px;top:32px;bottom:8px;width:304px;padding:0;background:none}
 .float .card{box-shadow:0 2px 6px rgba(0,0,0,.08),0 8px 40px rgba(0,0,0,.18)}
 table{border-collapse:collapse;background:#fff;border-radius:14px;overflow:hidden;font-size:18px;line-height:1.45;width:1500px}
 td,th{padding:16px 20px;text-align:left;vertical-align:top;border-bottom:1px solid #ececf0}th{background:#f4f4f7;font-size:16px;color:#5a5a62}td:last-child{color:#14602b;font-weight:600}
@@ -71,21 +75,21 @@ td,th{padding:16px 20px;text-align:left;vertical-align:top;border-bottom:1px sol
 <li><span class="mk">3</span><span><b>Rows you can't tell apart.</b> “Task: ” takes the first word, then one line cuts the rest: three rows read “VM runner: merge mai…”.</span></li>
 <li><span class="mk">4</span><span><b>Space spent on little.</b> The first task starts a third of the way down. The bar has a red part that no words explain.</span></li>
 <li><span class="mk">5</span><span><b>One icon, two meanings.</b> The grid shows or hides this sidebar on the left, and opens the project on the right. The sidebar has no close button.</span></li></ul></div>
-<div><div class="fh"><span class="tag g">Proposed</span></div><div class="screen" id="proposed"><div class="pane" style="position:absolute;left:1280px;top:0;height:1200px;padding-top:40px" data-p="coord"></div><div class="strip" style="left:1280px"></div>
-<span class="mk g pin" style="left:1010px;top:4px">A</span><span class="mk g pin" style="left:1010px;top:78px">B</span><span class="mk g pin" style="left:1010px;top:128px">C</span><span class="mk g pin" style="left:1010px;top:212px">D</span></div>
-<ul class="notes g"><li><span class="mk">A</span><span><b>A rounded card on the grey canvas</b>, 8 pt from the edges, 12 pt corners. All text lines up on one left edge.</span></li>
-<li><span class="mk">B</span><span><b>Header and progress become one block.</b> Failures are named in words. Tap the title to open the project; ✕ hides the sidebar.</span></li>
-<li><span class="mk">C</span><span><b>Coordinator is one row at the top</b>, called “Coordinator” instead of repeating the project's name. Selection is a soft blue rounded fill.</span></li>
-<li><span class="mk">D</span><span><b>Titles get two lines and lose “Task: ”.</b> Type is the Wiki card's: 14 pt titles, 12 pt details. It still follows your text size.</span></li></ul></div>
+<div><div class="fh"><span class="tag g">Proposed</span></div><div class="screen" id="proposed"><div class="pane" style="position:absolute;left:1279px;top:0;width:321px;height:1200px;padding:32px 8px 8px 9px" data-p="coord"></div><div class="strip" style="left:1280px"></div>
+<span class="mk g pin" style="left:1010px;top:2px">A</span><span class="mk g pin" style="left:1010px;top:53px">B</span><span class="mk g pin" style="left:1010px;top:84px">C</span><span class="mk g pin" style="left:1010px;top:113px">D</span><span class="mk g pin" style="left:1010px;top:196px">E</span></div>
+<ul class="notes g"><li><span class="mk">A</span><span><b>A rounded card on the grey canvas</b> starting right under the status bar, 8 pt from the other edges, 12 pt corners.</span></li><li><span class="mk">B</span><span><b>The header lines up with the conversation's.</b> Same 52 pt height: both titles and ✕ share one centre line, and the two rules meet at one height. Tap the title to open the project.</span></li><li><span class="mk">C</span><span><b>Progress sits under the rule.</b> Failures are named in words, next to the session count.</span></li><li><span class="mk">D</span><span><b>Coordinator is one row at the top</b> and does not repeat the project's name. Selection is a soft blue rounded fill.</span></li><li><span class="mk">E</span><span><b>Titles get two lines and lose “Task: ”.</b> Type is the Wiki card's: 14 pt titles, 12 pt details. It still follows your text size.</span></li></ul></div>
 </div>
-<h2>2 &nbsp;States</h2>
+<h2>2 &nbsp;Top alignment, close up</h2>
+<div id="top" class="close"><div class="in"><div class="shot"></div><div class="pane" style="position:absolute;left:1279px;top:0;width:321px;height:1200px;padding:32px 8px 8px 9px" data-p="coord"></div><div class="strip" style="left:1280px"></div>
+<i class="gl" style="top:58px"></i><i class="gl" style="top:84px"></i></div><span class="lb" style="top:133px">centre line</span><span class="lb" style="top:201px">rule</span></div>
+<h2>3 &nbsp;States</h2>
 <div class="row" style="gap:44px">
 <div><div class="fh">A task session is open</div><div class="pane det" data-p="member"></div><p class="cap">The highlight moves to that row. The conversation beside it changes; the left list stays where it is.</p></div>
 <div><div class="fh">Something needs you</div><div class="pane det" data-p="needs"></div><p class="cap">The merge card stays under the header. A waiting row says so in orange. Orange is only used for things waiting on you.</p></div>
 <div><div class="fh">Dark</div><div class="pane det dark" data-p="coord"></div><p class="cap">Same layout with the app's dark colours.</p></div>
 <div><div class="fh"><span class="tag" style="background:#dcdce3;color:#44444b">Alternative</span>Flush pane</div><div class="pane det flush" data-p="coord"></div><p class="cap">The same contents without the card: a divider and square edges, as today. Calmer beside the white conversation, but unlike the other iPad sidebars.</p></div>
 </div>
-<h2>3 &nbsp;Narrow window, and what to decide</h2>
+<h2>4 &nbsp;Narrow window, and what to decide</h2>
 <div class="row"><div><div class="fh">11″ portrait <em>opened from the “50” button</em></div><div class="ip11"><div class="l"></div><div class="c"></div><div class="top"></div><div class="pane float" data-p="coord"></div></div><p class="cap" style="width:760px">Too narrow to sit side by side, so the same card floats over the conversation with a shadow, as it does today. ✕ closes it.</p></div>
 <div style="margin-top:38px"><table><tr><th style="width:330px">Question</th><th>Options</th><th style="width:480px">My recommendation</th></tr>
 <tr><td>Card or flush pane?</td><td>Rounded card on grey, or today's divider with the spacing fixed</td><td>Card: Wiki, Drive and Scheduled already use it on iPad</td></tr>
@@ -100,8 +104,8 @@ const term='<svg width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="
 const spin='<span class="spin"></span>';
 const row=(n,t,s,o={})=>`<div class="r ${o.on?'on':''}"><div class="l1"><div class="n">${n}</div><div class="w">${o.i||''}${t}</div></div><div class="s ${o.warn?'warn':''}">${s}</div></div>`;
 function panel(k){const need=k=='needs';
-return `<div class="card"><div class="hd"><div class="tt">Cloud runner microVMs: build the VM runner and pilot it <i>›</i></div><div class="x"><svg width="13" height="13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M1.500 1.500l10 10M11.500 1.500l-10 10"/></svg></div>
-<div class="bar"><b style="width:80.4%"></b><u style="width:1.8%"></u></div><div class="st"><span>45 of 56 done · <span class="bad">1 failed</span></span><span>50 sessions</span></div></div>
+return `<div class="card"><div class="hd"><div class="tt"><span>Cloud runner microVMs: build the VM runner and pilot it</span> <i>›</i></div><div class="x"><svg width="13" height="13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M1.500 1.500l10 10M11.500 1.500l-10 10"/></svg></div></div>
+<div class="pg"><div class="bar"><b style="width:80.4%"></b><u style="width:1.8%"></u></div><div class="st"><span>45 of 56 done · <span class="bad">1 failed</span></span><span>50 sessions</span></div></div>
 <div class="list">${need?'<div class="merge"><b>Merge into main</b><p>38 tasks · checks passed</p><span class="btn">Merge to main</span><span class="btn q">Details</span></div>':''}
 ${row('Coordinator','40m','Confirmed clock evidence rev 2; early-stop panic still open',{on:k!='member',i:eye})}
 <div class="sh">Today</div>
