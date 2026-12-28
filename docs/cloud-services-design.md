@@ -197,10 +197,11 @@ Refusal codes match existing conventions: `SANDBOX_PREVIEWS_OFF`, `PREVIEW_PORT_
 
 | Tool / CLI | Inputs | Returns | Gate |
 | --- | --- | --- | --- |
-| `service_create` / `orbit service create` | `name`, `purpose`, `from` (`{ sandboxId }` or `{ image }`), `command`, `port`, or `components` (§9.9), `cpu?` (`0.25` default), `healthPath?`, `visibility?` (`"owner"` default \| `"public"`), `requiredSecrets?` (names only) | Receipt + session wake on `RUNNING` or `FAILED` | **Owner card always** (standing compute cost; collects missing secrets via write-only SECRET card if needed) |
+| `service_create` / `orbit service create` | `name`, `purpose`, `from` (`{ sandboxId }` or `{ image }`), `command`, `port`, or `components` (§9.9), `cpu?` (`0.25` default), `diskGiB?` (§9.11), `folders?`, `healthPath?`, `visibility?` (`"owner"` default \| `"public"`), `requiredSecrets?` (names only) | Receipt + session wake on `RUNNING` or `FAILED` | **Owner card always** (standing compute cost; collects missing secrets via write-only SECRET card if needed) |
 | `service_deploy` / `orbit service deploy <id>` | `id`, `from`, `command?`, `healthPath?`, or `components` (§9.9) | Release receipt + wake on ready/failed | Card in Default & Accept Edits; direct in Auto & Bypass; refused in Plan & Don't Ask |
 | `service_list`, `service_get`, `service_logs` | `id`, `component?`, `tail?`, `offset?` | Receipts; logs redacted & bounded | Read-only (allowed in all modes) |
 | `service_restart`, `service_stop`, `service_start` | `id` | Updated service receipt | Card in Default & Accept Edits; allowed in Auto & Bypass |
+| `service_grow_disk` / `orbit service grow-disk <id> --disk GIB` | `id`, `diskGiB` | Updated service receipt | **Owner card always** (§9.11) |
 | `service_delete` | `id` | Deletion receipt | **Owner card always** (destructive) |
 | `service_secret_request` | `id`, `component?`, `names[]`, `why` | `owner-requests` SECRET card receipt | The card is the gate |
 
@@ -214,7 +215,7 @@ Web ships first (matching S11); native clients follow.
 - **Settings → Sandboxes ([SandboxesPage.tsx](../src/web/src/pages/settings/SandboxesPage.tsx)):** Active previews list across the account plus a per-account `previewsEnabled` switch (mirroring S19; agents may propose turning it off, never on).
 - **Settings → Services (Phase 2):** Per-account `servicesEnabled` switch, core-hour hero & daily/monthly charts (reusing `SandboxesPage.tsx` charts), and per-service drawer: URL, state (`Healthy`, `Unhealthy`, `Deploying`, `Awaiting secrets`, `Crash loop`, `Stopped`), visibility toggle, **Start / Stop / Restart / Delete**, redacted live log tail, and write-only secret names with add/replace/remove.
 - **Settings → Shared links:** Public previews and public services appear when queried with `?kind=SESSION,TASK,PROJECT,WIKI,PREVIEW,SERVICE` (opt-in query parameter to stay backward-compatible with older iOS builds), giving one audit page to turn off any public link.
-- **Admin → Sandboxes / Services ([AdminSandboxesPage.tsx](../src/web/src/pages/AdminSandboxesPage.tsx)):** Deployment switch for public previews, Phase 2 caps (`Largest service CPU`, `Max services per account`), active public routes table with one-click **Revoke**, and per-account service core-hours in `Admin → Users`.
+- **Admin → Sandboxes / Services ([AdminSandboxesPage.tsx](../src/web/src/pages/AdminSandboxesPage.tsx)):** Deployment switch for public previews, Phase 2 caps (`Largest app CPU`, `Largest app disk (GiB)`, `Max apps per account`), active public routes table with one-click **Revoke**, and per-account service core-hours in `Admin → Users`.
 
 ---
 
@@ -381,7 +382,7 @@ All 13 production `sandboxProbeTargets` (`192.168.1.11:6443`, `:10250`, `:3300`,
 
 ## 9. Phase 3 proposal: permanent apps made of several components
 
-**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), step 2, safe deploys (§9.7), the files part of step 3, off-cluster backups (§9.8), and step 4, components with the Postgres preset (§9.9). No App is offered as permanent, and no real data invited, before the database's backups and a restore drill of them. The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
+**Status:** proposed (2026-12-28). Built: step 1 of §9.5, recovery and alerts (§9.6), step 2, safe deploys (§9.7), the files part of step 3, off-cluster backups (§9.8), step 4, components with the Postgres preset (§9.9), and an image's own folders with a disk of a chosen size (§9.11). No App is offered as permanent, and no real data invited, before the database's backups and a restore drill of them. The layout and the defaults in §9.2 were approved by the owner on the [mockup](mocks/multi-component-apps/01-board.html). An **App** is what Settings already calls a hosted service; it gains one or more **components**, for example `web` and `db`.
 
 ### 9.1 Design
 
@@ -453,7 +454,7 @@ Notices are phone pushes, sent at most once. While the Kubernetes API is unreach
 
 **The folders an App keeps.**
 
-- The list goes with `service_create` and `service_deploy` as `folders: [{ name, path }]`, at most 16. A deploy without `folders` leaves the list as it is; `[]` empties it. With no folder listed, nothing is kept after a deploy, and the owner's card says so.
+- The list goes with `service_create` and `service_deploy` as `folders: [{ name, path }]`, at most 16. A deploy without `folders` leaves the list as it is; `[]` empties it. The folders the image declares are kept beside them (§9.11). With none listed or declared, nothing is kept after a deploy, and the owner's card says so.
 - Refused: `/`, anything in `/proc`, `/sys`, `/dev`, `/run` or `/.orbit`, the image’s own `/etc`, `/usr`, `/bin` and `/lib`, `..`, a path inside another, a path or a name used twice, and a new name for a folder that is mounted now. The supervisor also refuses a path with a symbolic link anywhere in it.
 - A folder listed for the first time is filled once: from the running release if it has files there, otherwise from the new release.
 - A folder left out of a later deploy is no longer mounted. Its data stays, `folders` lists it with `mounted: false`, and listing the name again mounts the same data.
@@ -692,3 +693,45 @@ A moment after the last change that was saved brings back everything that was sa
 Not measured: production's cluster, a database larger than 1.5 GB, a real week of log, and the cache of a physical disk that loses power. An App that fills its disk within the half minute between two visits is not told of in time.
 
 **Not built:** choosing the minute in the clients. The owner's API has it.
+
+### 9.11 An image's own folders, and the size of the disk, as built
+
+**The folders an image declares.** The `VOLUME` paths of an image are kept without anyone listing them, on the one volume of §9.7.
+
+| Case | What Orbit does |
+| --- | --- |
+| Where they come from | The image's configuration, read when an App is created or deployed. A sandbox remembers the ones of the image it was made from, so an App promoted from it has them too |
+| The name | Made from the path: `/var/lib/mysql` is `var-lib-mysql`. A path that already has data on the disk keeps that data's name |
+| An agent lists the same path, or a folder above it | The listed one wins |
+| A path that is refused (§9.7), one with a listed folder inside it, or a 17th folder | Not mounted, and in the component's `notKept` with the reason, on the card and in the API |
+| A path that is a symbolic link or a file in the image | Only the supervisor can see it. It leaves the folder out, says so, and the App starts; the path then moves to `notKept`. A folder an agent listed still fails the deploy |
+| A new image that no longer declares the path | The folder stays until a deploy gives a list of folders, so that data does not vanish with a new image |
+| A new image that declares a folder above or inside one with data, as Postgres 18 does | The deploy is refused and says which folder to list |
+
+`folders` of an App marks these with `fromImage: true`.
+
+**The size.** `diskGiB` of `service_create` is a whole number from 4 to an administrator's limit, **Admin → Apps → Largest app disk (GiB)**: 32 until changed, empty for none. Left out, it is 4 GiB for each quarter core as before, and no more than the limit. Each deploy and backup makes a copy of the disk, so an App is created only where the quota has room for twice its size. Without it the answer is `409 SERVICE_NO_ROOM`, which says how much was needed, and the owner is not asked.
+
+**Growing.** `service_grow_disk`, or `POST /api/services/:id/disk` for the owner. An agent's call asks the owner with one card in every permission mode.
+
+1. Before the card: a smaller size is refused (`SERVICE_DISK_SHRINK`), and so are one above the limit and one the quota has no room for, counted as the growth and one copy at the new size.
+2. The new size is recorded, and the PVC is asked for it. The StorageClass allows that, and the service manager's role already may.
+3. The App restarts. The filesystem grows when the new Pod mounts the volume. A stopped App stays stopped and has the new size when it starts.
+
+A growth cut off by an apiserver's end is finished at the App's next start. If the quota has filled up by then, the App starts on the disk it has. A copy that is being made while the disk grows may fail; it is made again 5 minutes later.
+
+**Free space.** The supervisor reads how full the disk is with each health check, and adds up each folder in the background. `disk` of an App has the total, used and free bytes and the largest folder, and each of `folders` has `usedBytes`. At 85% the owner is told once, with the folder that uses the most (`DISK_LOW`); once less than 80% is used, a later rise tells them again.
+
+**Measured (2026-12-28)** in the [lab](managed-runner-lab.md) as in §9.7: an App of 0.25 core made by `service_create` through the runner's MCP server, from `redis:7.2-alpine`, which declares `/data`, with `/app/uploads` listed and a 5 GiB disk. Each folder has 202 files and 34 MB. The copies went to a MinIO server inside the lab, not to R2. Repeat it with `scripts/managed-runner/lab/services.sh drill disk,delete`.
+
+| Check | Result |
+| --- | --- |
+| One card at creation | It shows the 5 GiB, `uploads (/app/uploads)` and `data (/data, declared by the image)` |
+| A deploy of `redis:7.4-alpine` | Both folders have the same checksums. Down for 71 s |
+| A deploy that deletes from and writes to both folders, then exits | The release before it runs again with the same checksums, 386 s after the deploy was asked for, 300 of them the wait for a healthy release |
+| Growing to 4 GiB, to 33 GiB, and to 8 GiB with a quota that has no room | Each refused with its reason, and no card |
+| Growing to 8 GiB | One card. The filesystem went from 4.9 to 7.9 GiB, with the same checksums. Down for 39 s |
+| 7 GiB written to `/app/uploads` | The owner was told once, at 92% full, that `uploads` uses the most. `low` ended after the file was deleted, with no second notice |
+| The volume deleted, then a restore from the copy | Both folders have the same checksums on an 8 GiB disk, 70 s after the restore was asked for |
+
+Not measured: production's cluster, an App promoted from a sandbox whose image declares a folder, a growth cut off by an apiserver's end (specs only), and a disk that fills between two health checks.
