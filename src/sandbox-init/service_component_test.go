@@ -301,7 +301,7 @@ func TestServeReadsEachComponentsRootAndFolders(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(rest, []string{"--reprobe-every", "5s"}) || len(all) != 2 {
 		t.Fatalf("%v %v %v", all, rest, err)
 	}
-	if all[1].component != "db" || all[1].root != releaseB || !reflect.DeepEqual(all[1].folders, []keptFolder{{"db-data", "/var/lib/postgresql/data"}}) {
+	if all[1].component != "db" || all[1].root != releaseB || !reflect.DeepEqual(all[1].folders, []keptFolder{{name: "db-data", path: "/var/lib/postgresql/data"}}) {
 		t.Fatalf("db: %+v", all[1])
 	}
 	legacy, _, err := parseServiceComponents("/vol", []string{"--root", "rootfs", "--folder", "uploads=/app/uploads"})

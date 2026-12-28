@@ -300,7 +300,7 @@ export async function backupWorld(t: TestContext, email: string) {
         const volume = volumeOf(mountOf(pod).claimName);
         const root = command[command.indexOf('--root') + 1];
         volume.roots[root] = { '/app/main': (pod.spec.containers as { image: string }[])[0].image };
-        command.forEach((part, i) => { if (part === '--folder') volume.data[command[i + 1].split('=')[0]] ??= {}; });
+        command.forEach((part, i) => { if (part === '--folder' || part === '--image-folder') volume.data[command[i + 1].split('=')[0]] ??= {}; });
         cluster.stopPod(name);
       } else if (!pod.status.podIP) {
         cluster.mutate<Pod>('pods', name, (p) => {
@@ -315,7 +315,8 @@ export async function backupWorld(t: TestContext, email: string) {
   const notices: ServiceNotice[] = [];
   const apiserver = () => {
     const lifecycle = new ServiceLifecycle(db, serviceKube, world.lifecycle.kube, profile.sandbox!, profile.environmentId, {
-      resolve: async (ref) => ({ ...POSTGRES, digest: `sha256:${sha256(ref)}` }),
+      // `app:declares` has a VOLUME.
+      resolve: async (ref) => ({ ...POSTGRES, digest: `sha256:${sha256(ref)}`, volumes: ref === 'app:declares' ? ['/var/lib/app'] : [] }),
     }, {
       enabled: true, backups: true, now, allowlist: new Set([email]),
       notify: async (_accountId, notice) => { notices.push(notice); },

@@ -175,7 +175,7 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: "A transient conflict that outlives retry is 503.",
   },
   {
-    at: 'managed-runners/service-lifecycle.ts#restart', shape: 'TX_RETRIED', isolation: '', attempts: 4,
+    at: 'managed-runners/service-lifecycle.ts#restartNow', shape: 'TX_RETRIED', isolation: '', attempts: 4,
     locks: "Under the outer service advisory lock: ends any open run, clears route keys, optionally resets a failed release, and fences the service update on prior state.",
     identity: "The service ID and its prior running or stopped state.",
     replay: "Rollback leaves no partial state update. Retry re-applies the same fenced transition idempotently.",
@@ -5412,6 +5412,7 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: 'managed-runners/service-secret-store.ts#putSecret', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Upsert one write-only hosted service secret by (service_id, component, name): reads existing id to bind AAD (id, serviceId, ownerId), then inserts or updates `value_enc` for that single row (managed_service and user FOR KEY SHARE via FKs). Concurrent inserts of the same name meet on `managed_service_secret_name_key` (P2002); caller retries safely." },
   { at: 'managed-runners/service-secret-store.ts#makeDatabasePassword', class: 'INSERT', statements: 1, note: "Under the service advisory lock, or before its service can be stepped, store the password Orbit makes for a Postgres component, where that component has none. One that is there is never replaced, so a replay keeps the password the data was made with." },
   { at: 'managed-runners/service-lifecycle.ts#setEnvironment', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Under the service advisory lock, and only while no deploy is under way, store one component's environment variables in the release the service runs. A replay writes the same list." },
+  { at: 'managed-runners/service-lifecycle.ts#growDisk', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Under the service advisory lock: record the larger disk, fenced on the service's state and stop reason, before the cluster is asked for it; and put the size back when the cluster refuses. A process that ends in between leaves a size that the next start asks for again." },
   { at: 'managed-runners/service-secret-store.ts#deleteSecret', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Delete one hosted service secret by (service_id, owner_id, component, name). Already absent matches nothing and returns `{ deleted: false }`." },
   // Android sandbox writes introduced with migration 2227.
   { at: 'managed-runners/sandbox-exec-records.ts#attachAdb', class: 'ONE_ROW_BY_KEY', statements: 2, note: "Android ADB relay attach/resume (migration 2227): runs inside inSandboxAccount's retried transaction (pg_advisory_xact_lock 4002020 on accountId first; scanned as AUTOCOMMIT because the closure sits directly in attachAdb). After checking the sandbox and attachment cap, issues one UPDATE of managed_sandbox_exec by (sandbox_id, command_id) incrementing mount_holder or one INSERT of managed_sandbox_exec (FKs take managed_sandbox and session FOR KEY SHARE), then one UPDATE of managed_sandbox.last_exec_at by id. No trigger on either table." },

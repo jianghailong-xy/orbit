@@ -64,6 +64,7 @@ type supervisor struct {
 	commands    map[string]*command          // by id, running and ended
 	ingress     *ingressForwarder            // TCP 7421 mTLS preview forwarder
 	service     *serviceManager              // hosted service supervisor
+	folderUsage folderUsage                  // what each kept folder uses of the disk
 	volumes     []*serviceVolume             // each component of a hosted service; none in a sandbox
 }
 
@@ -364,6 +365,8 @@ type status struct {
 	Commands        []commandStatus `json:"commands"`
 	// Disk is the sandbox volume's used and total bytes (statfs), left out when statfs fails.
 	Disk *diskUse `json:"disk,omitempty"`
+	// Folders is what each kept folder of a hosted service uses of Disk, left out until it is known.
+	Folders []folderUse `json:"folders,omitempty"`
 	// LastIngressAt records the latest forwarded connection or stream activity on TCP 7421, split
 	// by owner-authenticated versus public traffic.
 	LastIngressAt *ingressActivity `json:"lastIngressAt,omitempty"`
@@ -514,6 +517,9 @@ func (s *supervisor) status() *status {
 	}
 	if s.service != nil {
 		st.Service = s.service.snapshot()
+		if st.Disk != nil {
+			st.Folders = s.folderUsage.read(filepath.Join(s.vol, dataDir), *st.Disk)
+		}
 	}
 	return st
 }

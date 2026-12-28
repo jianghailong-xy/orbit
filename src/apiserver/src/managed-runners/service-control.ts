@@ -41,11 +41,13 @@ import {
 import {
   canonicalServiceCreateTarget,
   canonicalServiceDeployTarget,
+  canonicalServiceGrowDiskTarget,
   claimServiceApproval,
   refuseServiceWriteInMode,
   SERVICE_CREATE_APPROVAL_TOOL_NAME,
   SERVICE_DELETE_APPROVAL_TOOL_NAME,
   SERVICE_DEPLOY_APPROVAL_TOOL_NAME,
+  SERVICE_GROW_DISK_APPROVAL_TOOL_NAME,
   SERVICE_RESTART_APPROVAL_TOOL_NAME,
   SERVICE_ROLLBACK_APPROVAL_TOOL_NAME,
   SERVICE_SESSION_REFUSED,
@@ -59,11 +61,12 @@ import {
 import {
   type ComponentInput, componentsOf, pendingChanges, primaryOf, type PendingChange, providedByOrbit, SERVICE_COMPONENTS_MAX,
 } from './service-components';
-import { keptFolders, SERVICE_FOLDERS_MAX, type ServiceFolder } from './service-folders';
+import { type FolderNotKept, keptFolders, SERVICE_FOLDERS_MAX } from './service-folders';
 import {
   type ServiceLifecycle,
   type ServiceLogsOptions,
   type ServiceLogsResult,
+  storedDiskUsage,
 } from './service-lifecycle';
 import type { ServiceSecretMetadata, ServiceSecretStatus } from './service-secret-store';
 import { isTimeZone, sandboxUsage, type SandboxUsage } from './sandbox-usage';
@@ -94,6 +97,8 @@ export class ServiceCreateDto {
   @IsOptional() @IsString() @MaxLength(16) stopSignal?: string;
   @IsOptional() @IsObject() environment?: Record<string, string>;
   @IsOptional() @IsNumber() cpu?: number;
+  /** The one disk the app's components and folders share. Left out, 4 GiB for each quarter core. */
+  @IsOptional() @IsInt() @Min(1) diskGiB?: number;
   @IsOptional() @IsIn(['owner', 'public']) visibility?: 'owner' | 'public';
   @IsOptional() @IsInt() @Min(1) @Max(PUBLIC_PREVIEW_MAX_MINUTES) publicMinutes?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(16) @IsString({ each: true }) requiredSecrets?: string[];
@@ -130,6 +135,12 @@ export class ServiceRestoreDto {
 }
 
 export class ServiceActionApprovalDto {
+  @IsOptional() @IsString() approvalId?: string;
+}
+
+export class ServiceGrowDiskDto {
+  /** The size the disk is to have, not what is added to it. */
+  @IsInt() @Min(1) diskGiB!: number;
   @IsOptional() @IsString() approvalId?: string;
 }
 
@@ -183,9 +194,22 @@ export interface ServiceComponentView {
   /** Names Orbit sets itself, such as DATABASE_URL. */
   setByOrbit: string[];
   folders: string[];
+  /** Paths its image declares (VOLUME) that are not kept, each with the reason. */
+  notKept: FolderNotKept[];
   /** Null while the app is not up, or the component is still starting. */
   health: 'HEALTHY' | 'UNHEALTHY' | null;
   healthDetail: string | null;
+}
+
+export interface ServiceDiskView {
+  totalBytes: number;
+  usedBytes: number;
+  freeBytes: number;
+  /** Nearly full: the owner was told, or is about to be. */
+  low: boolean;
+  /** The folder that uses the most of it. Null until it is known, and for an app without folders. */
+  largestFolder: string | null;
+  measuredAt: string;
 }
 
 export interface ServiceView {
@@ -215,12 +239,17 @@ export interface ServiceView {
   cpuMillis: number;
   memoryMiB: number;
   diskGiB: number;
+  /** The one disk, as last read while the app ran. Null before that. */
+  disk: ServiceDiskView | null;
   requiredSecrets: string[];
   /** Write-only secret status: names and set/missing only, never values. */
   secrets: ServiceSecretStatus[];
   currentReleaseId: string | null;
-  /** What a deploy keeps. One not mounted was left out of a later deploy: its data stays on the disk. */
-  folders: (ServiceFolder & { mounted: boolean })[];
+  /**
+   * What a deploy keeps. One not mounted was left out of a later deploy: its data stays on the disk. `fromImage`: the
+   * image declares it, and nobody listed it. `usedBytes` is null until it is known.
+   */
+  folders: { name: string; path: string; component: string; mounted: boolean; fromImage: boolean; usedBytes: number | null }[];
   /** The copies outside the cluster, of the data in every folder above. */
   backup: ServiceBackupView;
   /** The version a return goes to, or null when none is kept. A return changes the code, never the data. */
@@ -343,6 +372,7 @@ export class ServiceControl {
         name: canonical.name,
         purpose: canonical.purpose ?? undefined,
         cpuMillis: Math.round(canonical.cpu * 1000),
+        diskGiB: canonical.diskGiB,
         components: canonical.components,
         visibility: canonical.visibility === 'public' ? 'PUBLIC' : 'OWNER',
         // Runner routes NEVER write PUBLIC directly: ownerDirectPublic is allowed only on the owner LOGIN door.
@@ -481,6 +511,21 @@ export class ServiceControl {
     }
     const row = await lifecycle.restart({ accountId: caller.accountId, sessionId }, id);
     return this.viewFor(row);
+  }
+
+  /** Asks the owner in every mode: the disk never shrinks again, and takes its room from every app of the cluster. */
+  async growDisk(caller: ServiceCaller, id: string, dto: ServiceGrowDiskDto): Promise<ServiceView> {
+    const lifecycle = this.requireLifecycle();
+    const canonical = canonicalServiceGrowDiskTarget(id, { ...dto });
+    let sessionId: string | undefined;
+    if (caller.runnerId !== null) {
+      const session = await this.requireRunnerSession(caller);
+      refuseServiceWriteInMode(session, session.owner, 'get a larger disk');
+      await lifecycle.requireGrowth(await lifecycle.owned({ accountId: caller.accountId }, id), canonical.diskGiB);
+      await claimServiceApproval(this.prisma, session.id, dto.approvalId, SERVICE_GROW_DISK_APPROVAL_TOOL_NAME, canonical);
+      sessionId = session.id;
+    }
+    return this.viewFor(await lifecycle.growDisk({ accountId: caller.accountId, sessionId }, id, canonical.diskGiB));
   }
 
   async stop(caller: ServiceCaller, id: string, approvalId?: string): Promise<ServiceView> {
@@ -631,7 +676,10 @@ export class ServiceControl {
     const lifecycle = this.requireLifecycle();
     const stored = await lifecycle.secrets.listSecrets({ serviceId: row.id, ownerId: row.accountId });
     const releases = await this.prisma.managedServiceRelease.findMany({ where: { serviceId: row.id }, orderBy: { sequence: 'desc' } });
-    const folders = keptFolders(row, releases);
+    const usage = storedDiskUsage(row);
+    const folders = keptFolders(row, releases).map(({ name, path, component, mounted, fromImage }) => ({
+      name, path, component, mounted, fromImage: fromImage ?? false, usedBytes: usage?.folders?.[name] ?? null,
+    }));
     const previous = releases.find(({ id }) => id === row.previousReleaseId);
     const last = releases[0];
     const target = releases.find(({ id }) => id === row.targetReleaseId) ?? last;
@@ -661,6 +709,7 @@ export class ServiceControl {
         healthPath: component.healthPath, stopSignal: component.stopSignal, dependsOn: component.dependsOn, environment: component.environment,
         secrets: secretsOf(component.name, component.requiredSecrets), setByOrbit: providedByOrbit(component, components),
         folders: folders.filter((folder) => folder.mounted && folder.component === component.name).map(({ name }) => name),
+        notKept: component.notKept ?? [],
         // One that is alone is as healthy as the app: a supervisor from before components says no more.
         health: health[component.name]?.health ?? (components.length === 1 && row.state === 'RUNNING' ? row.health : null),
         healthDetail: health[component.name]?.detail ?? (components.length === 1 && row.state === 'RUNNING' ? row.healthDetail : null),
@@ -682,6 +731,10 @@ export class ServiceControl {
       cpuMillis: row.cpu,
       memoryMiB: row.memoryMiB,
       diskGiB: row.diskGiB,
+      disk: usage && {
+        totalBytes: usage.totalBytes, usedBytes: usage.usedBytes, freeBytes: usage.totalBytes - usage.usedBytes, low: row.diskLowSince !== null,
+        largestFolder: Object.entries(usage.folders ?? {}).sort(([, a], [, b]) => b - a)[0]?.[0] ?? null, measuredAt: usage.at,
+      },
       requiredSecrets: primary.requiredSecrets,
       secrets,
       currentReleaseId: row.currentReleaseId,
