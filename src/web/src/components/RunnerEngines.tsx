@@ -26,7 +26,7 @@ import { api } from '../api';
 import { agentFixView, engineNotUpdatingFixTarget, installFixTarget } from '../lib/agentFix';
 import { AgentFixButton, AgentFixLine } from './AgentFix';
 import { accountIsPaused, usePauseClock } from '../lib/accountPause';
-import { AccountHealthLine } from './AccountHealthLine';
+import { AccountHealthLine, useClaudeHold } from './AccountHealthLine';
 import { AccountPauseActions, AccountPauseStatus, type AccountPauseControls } from './AccountPause';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -436,6 +436,9 @@ function statusOf(
   const resetsAt = binding.window.resetsAt;
   return { color: 'orange', label: resetsAt ? t('settings.poolStatusSpentResets', { when: formatResetTime(resetsAt, now, locale, t) }) : t('settings.poolStatusSpent') };
 }
+
+/** A sign-in Anthropic has on hold: signed in, and refused (AccountHealthLine says so and links to the appeal). */
+const heldStatus = (t: TranslateFn) => ({ color: 'orange', label: t('settings.accountHealthClaudeHoldStatus') });
 
 /** Whether a login can take a session now: signed in, and no window of its spent. */
 function available(kind: RowKind, quota: Quota): boolean {
@@ -847,6 +850,7 @@ function EngineRow({
   // What the head says for its group: how many of its accounts could take a session now, out of
   // those staying — one being removed is counted as gone already.
   const kept = accounts.filter((account) => !beingRemoved(runner, engine, account.id));
+  const held = useClaudeHold(runner.id, engine, single?.id ?? 'default') && kind === 'in';
   // A group's head counts its paused accounts out, and folded there are no account rows to keep
   // time for them: it keeps the earliest pause's itself.
   const now = usePauseClock(
@@ -1101,7 +1105,7 @@ function EngineRow({
           {signOut.pending ? (
             <div className="re-status"><Badge tone="info" icon={<LoadingOutlined />}>{t('settings.runnerDefaultSigningOut')}</Badge></div>
           ) : (
-            <AccountPauseStatus until={single?.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={antigravity?.supported === false ? { color: 'orange', label: t('settings.runnerResourcesUpdate') } : statusOf(kind, quota, now, loginEngine !== null, health, t, resolved)} />
+            <AccountPauseStatus until={single?.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={held ? heldStatus(t) : antigravity?.supported === false ? { color: 'orange', label: t('settings.runnerResourcesUpdate') } : statusOf(kind, quota, now, loginEngine !== null, health, t, resolved)} />
           )}
           {envKey ? <div className="re-quota re-meta">{t('settings.accountCopyEnvKeyLine')}</div> : <QuotaCell kind={kind} quota={quota} signIn={loginEngine !== null} />}
         </>
@@ -1554,6 +1558,7 @@ function AccountRow({
       : swapping || setDefault.isPending
         ? t('settings.runnerAccountSetDefaultBusy')
         : null;
+  const held = useClaudeHold(runner.id, engine, account.id) && kind === 'in';
   // Each account's quota is its own: the runner reads every account in that account's CODEX_HOME,
   // and an account it has not read shows none rather than borrowing another's limit.
   const now = usePauseClock(account.pausedUntil);
@@ -1663,7 +1668,7 @@ function AccountRow({
       ) : (
         // On a machine blocked for its region the account can take no session there: its sign-in is all
         // there is to say, never Available.
-        <AccountPauseStatus until={account.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={statusOf(kind, regionBlocked ? NO_QUOTA : quota, now, undefined, undefined, t, resolved)} />
+        <AccountPauseStatus until={account.pausedUntil} now={now} detail={kind === 'in' ? t('settings.runnerEngineSignedIn') : undefined} status={held ? heldStatus(t) : statusOf(kind, regionBlocked ? NO_QUOTA : quota, now, undefined, undefined, t, resolved)} />
       )}
       {/* What the engine's own row says for the same key when it is the machine's one account. */}
       {envKey ? (

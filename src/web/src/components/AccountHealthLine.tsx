@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatUiDate, formatUiTime, type UiLanguage } from '@orbit/shared';
 import { accountHealthQuery, ACCOUNT_HEALTH_QUERY_KEY, checkAgain, runnerAccountBlock, type AccountHealthBlock } from '../lib/accountHealth';
 import { pauseResumeTime } from '../lib/accountPause';
+import { CLAUDE_HOLD_URL, isClaudeHold } from '../lib/claudeHold';
 import { useLocale } from '../lib/locale';
 import { useToast } from '../lib/toast';
 import { Button } from './ui/Button';
@@ -32,18 +33,21 @@ export function AccountHealthBlockLine({ block, now = Date.now() }: { block: Acc
     },
     onError: (error: Error) => { message.error(t('settings.accountHealthCheckFailed'), error.message); },
   });
-  const lead = block.line ? block.line : classified
+  const held = isClaudeHold(block.said);
+  const lead = held ? t('settings.accountHealthClaudeHold') : block.line ? block.line : classified
     ? (block.said
         ? t('settings.accountHealthNeedsActionSaid', { product, said: block.said })
         : t('settings.accountHealthNeedsActionRefused', { product }))
     : t('settings.accountHealthNotUsedFailedRuns', { count: String(block.trips + 1) });
-  const next = block.trialRunning
+  // Trying a held account again changes nothing, so its line offers the appeal instead of the next try.
+  const next = held ? null : block.trialRunning
     ? t('settings.accountHealthTryingNow')
     : block.nextTrialAt ? t('settings.accountHealthTriedAgainAt', { time: pauseResumeTime(block.nextTrialAt, now, resolved) }) : null;
   return (
     <div className="re-health" role="status">
       <span className={`re-health-text${classified ? ' needs-action' : ''}`}>
         {[lead, t('settings.accountHealthSince', { since: sinceLabel(block.since, resolved) }), next].filter(Boolean).join(' · ')}
+        {held && <>{' · '}<a href={CLAUDE_HOLD_URL} target="_blank" rel="noreferrer">{t('sessions.failureClaudeHoldAppeal')} ↗</a></>}
       </span>
       <Button size="small" className="re-health-check" loading={check.isPending} onClick={() => check.mutate()}>
         {t('settings.machineSetupCheckAgain')}
@@ -57,6 +61,12 @@ export function AccountHealthLine({ runnerId, engine, account }: { runnerId: str
   const { data } = useQuery(accountHealthQuery);
   const block = runnerAccountBlock(data?.blocks, runnerId, engine, account);
   return block ? <AccountHealthBlockLine block={block} /> : null;
+}
+
+/** Whether Anthropic has this runner sign-in on hold: its row's status says so instead of Signed in or Available. */
+export function useClaudeHold(runnerId: string, engine: string, account: string): boolean {
+  const { data } = useQuery(accountHealthQuery);
+  return isClaudeHold(runnerAccountBlock(data?.blocks, runnerId, engine, account)?.said);
 }
 
 /** The line for a key (or a Claude pool member, which is a key): `provider:<id>`, drawn only while it is blocked. */

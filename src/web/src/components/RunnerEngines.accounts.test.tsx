@@ -92,10 +92,11 @@ afterEach(() => {
 });
 
 /** Mount these runners' engine rows, their accounts open, the way a user who opened them sees them. */
-function mount(runners: Runner[]) {
+function mount(runners: Runner[], blocks: unknown[] = []) {
   openAccountGroups(runners);
   apiMock.mockImplementation(async (path: string, options?: { method?: string }) => {
     if (path === '/runners') return runners;
+    if (path === '/account-health') return { blocks };
     if (path.endsWith('/login') && (options?.method ?? 'GET') === 'GET') {
       return { status: null, engine: null, url: null, userCode: null, message: null, account: null };
     }
@@ -138,6 +139,29 @@ const loginPosts = () =>
   apiMock.mock.calls
     .filter(([path, options]) => path === `/runners/${RUNNER_ID}/login` && options?.method === 'POST')
     .map(([, options]) => options?.body);
+
+describe('a Claude account Anthropic has on hold (docs/mocks/claude-account-on-hold A2)', () => {
+  const draw = async (auth: 'yes' | 'no') => {
+    const held = runner({}, { engines: [health({ engine: 'claude', auth, accounts: [{ id: 'default', home: '/root/.claude', auth }] })], planUsage: undefined });
+    mount([held], [{
+      id: 'B', runnerId: RUNNER_ID, engine: 'claude', account: 'default', scopeModel: '', kind: 'ACCOUNT_ACTION_REQUIRED',
+      said: "Your account is on hold and can't use Claude Code.", trips: 1, since: '2026-12-11T09:20:00', nextTrialAt: null,
+      trialRunning: false, line: '',
+    }]);
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    return host!.querySelector('[data-engine="claude"]')!;
+  };
+
+  it('reads On hold where it read Signed in', async () => {
+    const row = await draw('yes');
+    expect(row.querySelector('.re-status')!.textContent).toBe('On hold');
+    expect(row.textContent).toContain('On hold by Anthropic');
+  });
+
+  it('still reads Signed out once its login is gone', async () => {
+    expect((await draw('no')).querySelector('.re-status')!.textContent).toBe('Signed out');
+  });
+});
 
 describe('a runner with two Codex accounts', () => {
   it('draws a row per account, each with its own status, under a Codex head that has none', () => {
