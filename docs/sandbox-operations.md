@@ -1267,7 +1267,7 @@ The apiserver now tells the supervisor which folders only the image declares, wi
 1. Publish the new `orbit-sandbox-base`, pull it on the nodes, and confirm its label contains `service-v4`.
 2. Set `sandbox.baseImage` to that digest in the same change that deploys the new apiserver. With the new apiserver on an old
    image, a deploy of an image that declares a `VOLUME` fails and returns to the release that ran.
-3. No cluster manifest changes. Migration `2473` only adds columns. The service manager's role may already grow a PVC, and
+3. No cluster manifest changes. Migration `2480` only adds columns. The service manager's role may already grow a PVC, and
    `sandbox-data-xfs` has `allowVolumeExpansion`.
 4. An App that runs keeps its folders and its disk. The folders its image declares are kept from its next deploy on, with what
    it wrote there until then. Its free space is shown from its next start on.
