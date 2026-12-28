@@ -113,6 +113,8 @@ First release: `dingtalk_app` (with `robot_code`), `dingtalk_link`, `dingtalk_in
 
 A direct chat has one **current session**: the last one started there, or continued by quoting.
 
+*Changed 2026-12-28 at the owner's request: rule 6 used to send nothing and ask which session was meant; such a message now starts one.*
+
 1. A quoted reply to a message Orbit sent goes to that message's session, which becomes current. The match is
    `originalProcessQueryKey` against the stored `processQueryKey` or `carrierId`, within the same app and conversation.
 2. A quote with a missing or unknown id goes nowhere, and the bot says so. `originalMsgId` and `repliedMsg` are not used to route:
@@ -120,16 +122,15 @@ A direct chat has one **current session**: the last one started there, or contin
 3. `/new <text>` starts a session.
 4. An unquoted message continues the current session only if it is live **and no other session has posted in the chat since the owner
    last spoke**, or within a few seconds of the message's own `createAt`.
-5. With no live current session, an unquoted message starts one, unless a session has posted since the owner last spoke.
-6. In every other case nothing is sent, and the bot asks the owner to quote one of its replies or use `/new`.
+5. Every other unquoted message starts a session, which becomes current: there is no live current session, or another session's post
+   makes it unclear which one is meant.
 
 **Every message that can be continued by quoting is sent through the send API, not `sessionWebhook`,** because a webhook reply returns
-no id to match. The webhook is only for messages that belong to no session, such as "quote a message or use `/new`".
+no id to match. The webhook is only for messages that belong to no session, such as the answer to an unknown quote.
 
 Details the rules leave open, as built in S2:
 
-- **The owner spoke** means a message of theirs reached a session. One that was only answered (rules 2 and 6) does not count, so
-  asking twice does not make the second message go through. Times are the message's `createAt`; "a few seconds" is 5.
+- **The owner spoke** means a message of theirs reached a session. One that was only answered (rule 2) does not count. Times are the message's `createAt`; "a few seconds" is 5.
 - A session's post counts from before its send, and also when DingTalk gave no answer to it.
 - `/new` starts a session even when it is written as a quote.
 - A quote revives a session that has ended, as a message from the App does. One in Trash is refused.
@@ -139,10 +140,10 @@ Details the rules leave open, as built in S2:
   before its turn is written: the agent gets the translation, and Orbit shows the owner's own words. When it cannot be translated,
   nothing is created or sent and the bot says so in the chat. It is not held as the App's opening is: the hold and its Retry are
   only visible in Orbit, and the owner is in DingTalk.
-- The answers of rules 2 and 6 say to quote one of the bot's replies, not a message of one's own.
+- The answer of rule 2 says to quote one of the bot's replies, not a message of one's own.
 - Starting a session or sending a turn is not confirmed in the chat; the finished turn's reply is the answer (§6).
 
-So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it gets a question back. Feishu starts
+So "yes, go ahead" never reaches a session other than the one the owner was looking at; at worst it starts a new one. Feishu starts
 a new session for every unquoted message; its topics and quotes make that workable, and DingTalk's do not.
 
 ### 5.1 Groups
@@ -362,7 +363,7 @@ the bot added back.
 | # | Question | Recommendation | Otherwise |
 |---|---|---|---|
 | D1 | What is in the first release? | Direct messages, alerts and approvals; groups second | Groups first: more people benefit sooner, but it meets the missing topics and the quota at their worst |
-| D2 | What does an unquoted direct message do? | Continue the current session when that is unambiguous, otherwise ask (§5) | Always start a new one, as Feishu does: simpler, but every follow-up must be quoted |
+| D2 | What does an unquoted direct message do? | Continue the current session when that is unambiguous, otherwise start a new one (§5; until 2026-12-28 it asked) | Always start a new one, as Feishu does: simpler, but every follow-up must be quoted |
 | D3 | Shared chat-platform layer? | No, a parallel module | Shared: less duplication, but reworks Feishu in production |
 | D4 | What if JSON card clicks do not name the clicker? | Approvals become a link to Orbit | Template cards: buttons keep working, but each owner imports and maintains a template |
 
