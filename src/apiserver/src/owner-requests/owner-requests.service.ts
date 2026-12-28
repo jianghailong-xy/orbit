@@ -1353,13 +1353,13 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       const publicUntil = new Date(now.getTime() + minutes * 60_000);
       const granted = await tx.managedSandboxRoute.updateMany({
         where: {
-          id: payload.routeId, pendingPublicApproval: true, revokedAt: null, visibility: 'OWNER',
+          id: payload.routeId, pendingPublicApproval: true, revokedAt: null, publicBlockedAt: null, visibility: 'OWNER',
           OR: [
             { sandbox: { accountId: ownerId, account: { disabledAt: null } } },
             { service: { accountId: ownerId, deletedAt: null, state: { not: 'DELETED' }, account: { disabledAt: null } } },
           ],
         },
-        data: { visibility: 'PUBLIC', publicUntil, pendingPublicApproval: false },
+        data: { visibility: 'PUBLIC', publicUntil, publicUntilTurnedOff: false, pendingPublicApproval: false },
       });
       if (granted.count !== 1) {
         throw new ConflictException({ code: 'PREVIEW_PUBLIC_REQUEST_STALE', message: 'The preview is no longer waiting for this approval.' });

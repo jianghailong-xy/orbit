@@ -6273,7 +6273,7 @@ export interface ServiceAdminChange {
   maxServicesPerAccount?: number | null;
 }
 
-/** One active public hosted service route as Admin → Services lists it (`GET /admin/services/routes`). */
+/** One hosted service route that is public, or that an administrator revoked, as Admin → Apps lists it (`GET /admin/services/routes`). */
 export interface AdminPublicServiceRouteView {
   id: string;
   serviceId: string;
@@ -6281,6 +6281,13 @@ export interface AdminPublicServiceRouteView {
   host: string;
   port: number;
   publicUntil: string | null;
+  /** Public until its owner turns it off: `publicUntil` is null. */
+  untilTurnedOff: boolean;
+  /** When an administrator revoked its public access; the owner cannot make it public until one allows it again. */
+  blockedAt: string | null;
+  /** What visitors sent from the app's own report page: how many, and the five newest. */
+  reportCount: number;
+  latestReports: { at: string; reason: string; details: string | null }[];
   userId: string;
   ownerEmail: string;
 }

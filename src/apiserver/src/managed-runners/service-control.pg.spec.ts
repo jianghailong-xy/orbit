@@ -319,6 +319,17 @@ test('hosted service controllers enforce owner cards, mode gates, write-only sec
     assert.equal(afterPublic.visibility, 'public');
     assert.equal(afterPublic.pendingPublicApproval, false);
     assert.ok(afterPublic.publicUntil);
+
+    // A card left over from before an administrator's revoke publishes nothing.
+    const route = await db.managedSandboxRoute.findUniqueOrThrow({ where: { serviceId } });
+    await db.managedSandboxRoute.update({
+      where: { id: route.id }, data: { visibility: 'OWNER', publicUntil: null, publicBlockedAt: new Date(), pendingPublicApproval: true },
+    });
+    const late = await ownerRequests.requestPublicPreview(owner.id, sBypass.id, route.id);
+    await assert.rejects(ownerRequests.confirmPublicPreview(owner.id, late.id, null, { kind: 'LOGIN' } as never), /no longer waiting/);
+    assert.equal((await db.managedSandboxRoute.findUniqueOrThrow({ where: { id: route.id } })).visibility, 'OWNER');
+    await db.managedSandboxRoute.update({ where: { id: route.id }, data: { publicBlockedAt: null } });
+    await ownerRequests.confirmPublicPreview(owner.id, late.id, null, { kind: 'LOGIN' } as never);
   });
 
   await t.test('service_secret_request files write-only SECRET card storing into ManagedServiceSecret and never exposes values', async () => {

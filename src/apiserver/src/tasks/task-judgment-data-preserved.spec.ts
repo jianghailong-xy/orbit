@@ -134,6 +134,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
     // 2472 creates one table for the log of a hosted service's database, and adds six columns to the hosted service
     // tables. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
     '2472_service_database_log',
+    // 2473 adds two columns and a check to `managed_sandbox_route`, and a partial index of `activity` over the abuse
+    // reports alone. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2473_service_public_until_turned_off',
   ];
   assert.deepEqual(all.filter((dir) => APPS_LINE.includes(dir)), APPS_LINE,
     'a migration of the Apps project line is missing');
