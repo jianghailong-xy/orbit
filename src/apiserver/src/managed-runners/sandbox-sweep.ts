@@ -260,7 +260,6 @@ export class SandboxSweep {
           // Only a running sandbox is measured; a stopped one keeps its last value.
           await this.lifecycle.note(row, { diskUsedBytes: BigInt(Math.round(status.disk.usedBytes)), diskMeasuredAt: now });
         }
-        if (typeof status !== 'string' && row.kind === 'LINUX' && row.state === 'RUNNING') await this.lifecycle.previews.reconcile(row.id, status.ingressPorts);
         if (typeof status !== 'string') for (const mount of status.mounts) await noteMountMemory(this.prisma, row.id, mount);
         if (row.stopsAt && now >= row.stopsAt) {
           await this.stop(row, 'TTL', report);
@@ -286,6 +285,7 @@ export class SandboxSweep {
           await this.stop(row, 'IDLE', report);
           continue;
         }
+        if (typeof status !== 'string' && row.kind === 'LINUX' && row.state === 'RUNNING') await this.lifecycle.previews.reconcile(row.id, status.ingressPorts);
         await this.warn(row, lastActiveAt, now);
       } catch (error) {
         this.log.error(`sandbox ${row.id}: the sweep failed on it and tries again next minute: ${(error as Error).message}`);

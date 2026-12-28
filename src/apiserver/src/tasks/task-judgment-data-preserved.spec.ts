@@ -134,6 +134,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
     // 2472 creates one table for the log of a hosted service's database, and adds six columns to the hosted service
     // tables. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
     '2472_service_database_log',
+    // 2480 adds five columns to the hosted service and sandbox tables, one of them with a constant default. No row is
+    // written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2480_service_disks',
+    // 2481 adds two columns and a check to `managed_sandbox_route`, and a partial index of `activity` over the abuse
+    // reports alone. No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
+    '2481_service_public_until_turned_off',
   ];
   assert.deepEqual(all.filter((dir) => APPS_LINE.includes(dir)), APPS_LINE,
     'a migration of the Apps project line is missing');
@@ -4223,7 +4229,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2473 adds statement triggers on project_landing_candidate and managed_sandbox and the three functions they need, so the
       // Open list's version moves when either changes a row; they write `open_list_epoch` alone. No row is written at apply time,
       // and no preserved relation, trigger, function or DONE fence is named.
-      '2473_open_list_landing_and_sandbox'],
+      '2473_open_list_landing_and_sandbox',
+      // 2474 adds five nullable columns to `managed_sandbox_route` (`start_command`, `start_cwd`, `start_failure`, `start_claim_id`, `start_claim_until`), and names nothing else.
+      '2474_preview_start_command',
+      // 2475 creates `run_event_ping_sweep`, the saved position of the sweep that deletes run_event's stored progress
+      // pings: at most one row, no foreign key. No existing table, row, trigger, function or DONE fence is touched.
+      '2475_run_event_ping_sweep'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

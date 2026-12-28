@@ -84,6 +84,7 @@ import { ProjectOpenItemService } from './project-open-item.service';
 import { ProjectsController } from './projects.controller';
 import { ProjectsService } from './projects.service';
 import { turnStateOfWord } from '../sessions/session-turn-state';
+import { assertOwnerDecisionLongListMatchesShort } from '../test-support/owner-decision-scope';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -994,6 +995,7 @@ test('a coordinator asks its owner to record the project done, and the project i
     const row = await sessionRow(p.sessionId);
     assert.equal(row.pendingApprovals, 1, 'the coordinator row says somebody is waiting on it');
     assert.equal(row.waitingKind, 'DONE_REQUEST', 'and names what is waiting: Ready to close');
+    await assertOwnerDecisionLongListMatchesShort(prisma, ownerId, [p.sessionId], ['DONE_REQUEST']);
     const asking = await listed(p.id);
     assert.ok(asking, 'the list carries the open request');
     assert.ok(asking.waitingSince instanceof Date, 'and since when it has been asking');

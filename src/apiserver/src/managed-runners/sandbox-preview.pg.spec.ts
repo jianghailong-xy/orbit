@@ -36,12 +36,12 @@ import { Client } from 'pg';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
-import { sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
+import { POSTGRES, sandboxWorld, type SandboxWorld } from '../test-support/sandbox-world';
 import type { NetworkPolicy } from './kube-client';
 import { reviewPolicyAdmission } from './managed-runner-admission.controller';
 import { sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
 import type { PolicyAdmissionRequest } from './sandbox-mount-direct';
-import { buildExposePolicy, previewHost } from './sandbox-preview';
+import { buildExposePolicy, PREVIEW_COMMAND_MAX, PREVIEW_CWD_MAX, previewHost } from './sandbox-preview';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const MINUTE = 60_000;
@@ -116,6 +116,7 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     assert.deepEqual(first, {
       id: (await routes(id))[0].id, sandboxId: id, url: `https://${previewHost(id, 5173, 'preview.invalid')}`, port: 5173,
       visibility: 'owner', state: 'LIVE', publicUntil: null, pendingPublicApproval: false,
+      command: null, cwd: null, failure: null,
     });
     await openFor(w, id, [5173]);
     const uid = policy(w, id)!.metadata.uid;
@@ -429,5 +430,551 @@ test('sandbox preview routes', { skip: !URL, concurrency: 1, timeout: 900_000 },
     const written = w.cluster.calls.slice(from).filter((call) => 'kind' in call && call.kind === 'networkpolicies' && (call.op === 'create' || call.op === 'delete' || call.op === 'patch'));
     assert.ok(written.length > 0);
     assert.deepEqual([...new Set(written.map((call) => call.name))], [`expose-${id}`]);
+  });
+
+  await t.test('(11) expose with a supervised start command: live start, wake restart, single-command rule, start failures, and no command in logs', async () => {
+    const w = await world();
+    w.lifecycle.previews.startTimeoutMs = 40;
+    w.lifecycle.previews.startPollMs = 10;
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const { id } = await w.running(accountId, null);
+
+    const SECRET_A = 'preview-canary-secret-9f8e7d6c5b4a';
+    const SECRET_B = 'preview-canary-secret-1a2b3c4d5e6f';
+    const FAIL_SECRET = 'preview-canary-secret-fail-778899';
+    const CMD_A = `TOKEN=${SECRET_A} node server.js --port 3000`;
+    const CMD_B = `TOKEN=${SECRET_B} python3 -m http.server 3000`;
+    const FAIL_CMD = `TOKEN=${FAIL_SECRET} ./broken-server --port 4000`;
+
+    // Validation bounds on command and cwd.
+    await refused(w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: '   ' }), 400, 'PREVIEW_COMMAND_INVALID');
+    await refused(w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: 'node\0app.js' }), 400, 'PREVIEW_COMMAND_INVALID');
+    await refused(w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: 'x'.repeat(PREVIEW_COMMAND_MAX + 1) }), 400, 'PREVIEW_COMMAND_INVALID');
+    await refused(w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: CMD_A, cwd: 'relative/path' }), 400, 'PREVIEW_CWD_INVALID');
+    await refused(w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: CMD_A, cwd: '/' + 'a'.repeat(PREVIEW_CWD_MAX) }), 400, 'PREVIEW_CWD_INVALID');
+    await refused(w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, cwd: '/work/app' }), 400, 'PREVIEW_CWD_INVALID');
+    assert.deepEqual(await routes(id), []);
+
+    // Healthy start with explicit cwd: yields LIVE preview with command and cwd, passes image env over stdin.
+    const started = await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: CMD_A, cwd: '/work/app' });
+    assert.deepEqual(started, {
+      id: (await routes(id))[0].id,
+      sandboxId: id,
+      url: `https://${previewHost(id, 3000, 'preview.invalid')}`,
+      port: 3000,
+      visibility: 'owner',
+      state: 'LIVE',
+      publicUntil: null,
+      pendingPublicApproval: false,
+      command: CMD_A,
+      cwd: '/work/app',
+      failure: null,
+    });
+    await openFor(w, id, [3000]);
+    const svc1 = w.forwarderOf(sandboxRunPodName(id)).service;
+    assert.ok(svc1);
+    assert.equal(svc1.port, 3000);
+    assert.equal(svc1.cwd, '/work/app');
+    assert.deepEqual(svc1.env, POSTGRES.env);
+    assert.equal(svc1.command.at(-1), CMD_A);
+
+    // Re-expose same port without command (e.g. asking for public access) preserves saved command without restarting.
+    w.lifecycle.previews.publicPreviews = async () => true;
+    const visibilityAsked = await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId, port: 3000, visibility: 'public' });
+    assert.deepEqual([visibilityAsked.state, visibilityAsked.command, visibilityAsked.cwd, visibilityAsked.pendingPublicApproval], ['LIVE', CMD_A, '/work/app', true]);
+    assert.equal(w.forwarderOf(sandboxRunPodName(id)).service?.release, svc1.release, 'live app was not restarted');
+
+    // Second expose on a different port WITH a command is refused 409 PREVIEW_COMMAND_CONFLICT; without command is allowed.
+    await refused(
+      w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 8080, command: 'node second.js' }),
+      409,
+      'PREVIEW_COMMAND_CONFLICT',
+      /already supervises a preview command on port 3000/,
+    );
+    const plainSecond = await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 8080 });
+    assert.deepEqual([plainSecond.state, plainSecond.command], ['LIVE', null]);
+    await openFor(w, id, [3000, 8080]);
+
+    // Re-expose same port WITH a new command (omitting cwd resets to default /work) replaces and restarts.
+    const replaced = await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: CMD_B });
+    assert.deepEqual([replaced.state, replaced.command, replaced.cwd], ['LIVE', CMD_B, null]);
+    const svc2 = w.forwarderOf(sandboxRunPodName(id)).service;
+    assert.ok(svc2);
+    assert.notEqual(svc2.release, svc1.release, 'reconfigured with a fresh release');
+    assert.equal(svc2.cwd, '/');
+    assert.match(svc2.command[2], /^mkdir -p \/work && cd \/work \|\| exit;/);
+    assert.equal(svc2.command.at(-1), CMD_B);
+
+    // Stop then wake restarts the saved command on the new run Pod and serves the same URL.
+    const firstPodUid = w.runPodOf(id)!.metadata.uid;
+    await stop(w, accountId, id);
+    assert.deepEqual((await viewOf(w, id)).map((p) => [p.port, p.state, p.command]), [
+      [3000, 'STOPPED', CMD_B],
+      [8080, 'STOPPED', null],
+    ]);
+    w.later(MINUTE);
+    await wake(w, accountId, id);
+    assert.notEqual(w.runPodOf(id)!.metadata.uid, firstPodUid);
+    await openFor(w, id, [3000, 8080]);
+    const wokenSvc = w.forwarderOf(sandboxRunPodName(id)).service;
+    assert.ok(wokenSvc, 'restarted on the woken run Pod');
+    assert.equal(wokenSvc.command.at(-1), CMD_B);
+    const wokenViews = await viewOf(w, id);
+    assert.deepEqual(wokenViews.map((p) => [p.port, p.state, p.url]), [
+      [3000, 'LIVE', started.url],
+      [8080, 'LIVE', plainSecond.url],
+    ]);
+
+    // Unexpose stops the supervised service and frees the sandbox to supervise a command on another port.
+    await unexpose(w, accountId, id, 3000);
+    assert.equal(w.forwarderOf(sandboxRunPodName(id)).service, null);
+    await openFor(w, id, [8080]);
+    const movedPort = await w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 4000, command: CMD_A });
+    assert.deepEqual([movedPort.state, movedPort.port, movedPort.command], ['LIVE', 4000, CMD_A]);
+    await openFor(w, id, [4000, 8080]);
+
+    // Seeded sandbox: expose with command before RUNNING starts the command once seedEnded moves to RUNNING.
+    const seeded = await w.lifecycle.create({ accountId, createdBySessionId: sessionId, runsForSessionId: sessionId, createdByRunnerId: null, imageRef: 'postgres:17', seed: true });
+    const preSeed = await w.lifecycle.previews.expose({ accountId, sandboxId: seeded.id, sessionId, port: 3000, command: CMD_A });
+    assert.deepEqual([preSeed.state, preSeed.command], ['STARTING', CMD_A]);
+    await w.drive(seeded.id, 'UNPACKING');
+    await w.lifecycle.advance(seeded.id);
+    w.cluster.stopPod(sandboxUnpackPodName(seeded.id), 0);
+    await w.drive(seeded.id, 'SEEDING');
+    await openFor(w, seeded.id, []);
+    await w.lifecycle.seedEnded(accountId, seeded.id, null);
+    await openFor(w, seeded.id, [3000]);
+    assert.equal(w.forwarderOf(sandboxRunPodName(seeded.id)).service?.command.at(-1), CMD_A);
+
+    // Command that fails to start (non-zero exit and timeout): reported 409 PREVIEW_START_FAILED, shown as FAILED, never LIVE.
+    const { id: broken } = await w.running(accountId, null);
+    const brokenPod = sandboxRunPodName(broken);
+    w.supervisors.set(brokenPod, {
+      previewStartFailure: { exitCode: 1, logs: `sh: 1: ${FAIL_CMD}: EADDRINUSE\nError: address in use` },
+    });
+    await refused(
+      w.lifecycle.previews.expose({ accountId, sandboxId: broken, sessionId: null, port: 4000, command: FAIL_CMD }),
+      409,
+      'PREVIEW_START_FAILED',
+      /exited with code 1 before listening: sh: 1: \[command\]: EADDRINUSE — Error: address in use/,
+    );
+    await openFor(w, broken, []);
+    const [brokenView] = await viewOf(w, broken);
+    assert.equal(brokenView.state, 'FAILED');
+    assert.equal(brokenView.command, FAIL_CMD);
+    assert.ok(brokenView.failure && !brokenView.failure.includes(FAIL_SECRET), 'command scrubbed from failure detail');
+
+    // Timeout before listening is also reported 409 PREVIEW_START_FAILED and never shown as LIVE.
+    w.supervisors.set(brokenPod, { previewStartFailure: { neverListens: true } });
+    await refused(
+      w.lifecycle.previews.expose({ accountId, sandboxId: broken, sessionId: null, port: 4000, command: FAIL_CMD }),
+      409,
+      'PREVIEW_START_FAILED',
+      /did not listen on port 4000/,
+    );
+    await openFor(w, broken, []);
+    assert.equal((await viewOf(w, broken))[0].state, 'FAILED');
+
+    // Fixing the app and calling expose again recovers the preview from FAILED to LIVE.
+    w.supervisors.delete(brokenPod);
+    const recovered = await w.lifecycle.previews.expose({ accountId, sandboxId: broken, sessionId: null, port: 4000 });
+    assert.deepEqual([recovered.state, recovered.failure, recovered.command], ['LIVE', null, FAIL_CMD]);
+    await openFor(w, broken, [4000]);
+
+    // Start failure on wake: wake completes, route is marked FAILED (not LIVE), policy is not opened, command is not logged.
+    await stop(w, accountId, broken);
+    w.supervisors.set(brokenPod, { previewStartFailure: { exitCode: 127, logs: `${FAIL_CMD}: not found` } });
+    w.later(MINUTE);
+    await wake(w, accountId, broken);
+    await openFor(w, broken, []);
+    const [wokenBroken] = await viewOf(w, broken);
+    assert.equal(wokenBroken.state, 'FAILED');
+    assert.match(wokenBroken.failure ?? '', /exited with code 127 before listening/);
+    assert.ok(!wokenBroken.failure!.includes(FAIL_SECRET));
+
+    // Secret-safety: no log line and no pods/exec command argv ever contains any preview start command or canary secret.
+    for (const secret of [SECRET_A, SECRET_B, FAIL_SECRET, CMD_A, CMD_B, FAIL_CMD]) {
+      for (const entry of w.logs) {
+        assert.equal(entry.message.includes(secret), false, `log leaked command/secret: ${entry.message}`);
+      }
+      for (const exec of w.cluster.execs) {
+        for (const arg of exec.command) {
+          assert.equal(arg.includes(secret), false, `pods/exec argv leaked command/secret: ${arg}`);
+        }
+      }
+    }
+  });
+
+  await t.test('(12) slow startup concurrency: reconcile during expose, reconcile during wake restore, superseded command replacement, and non-blocking sweep', async () => {
+    // (a) reconcile() during an expose (across a second apiserver process): the app is started once, and the preview ends LIVE.
+    {
+      const w = await world();
+      const replica = await sandboxWorld(db, { previews: true, sameDeploymentAs: w });
+      w.lifecycle.previews.startTimeoutMs = 90;
+      w.lifecycle.previews.startPollMs = 20;
+      replica.lifecycle.previews.startTimeoutMs = 90;
+      replica.lifecycle.previews.startPollMs = 20;
+      const accountId = await w.account();
+      const { id } = await w.running(accountId, null);
+      const pod = sandboxRunPodName(id);
+      let reconcilePromise: Promise<void> | null = null;
+      w.supervisors.set(pod, {
+        previewStartPolls: 4,
+        onServiceStatusPoll: (poll) => {
+          if (poll === 2 && !reconcilePromise) {
+            reconcilePromise = Promise.all([
+              w.lifecycle.previews.reconcile(id, [3000]),
+              replica.lifecycle.previews.reconcile(id, [3000]),
+            ]).then(() => undefined);
+          }
+        },
+      });
+      const preview = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'npx vite preview --host 127.0.0.1 --port 3000',
+      });
+      await reconcilePromise;
+      await w.lifecycle.previews.waitForBackgroundStarts();
+      await replica.lifecycle.previews.waitForBackgroundStarts();
+      assert.equal(preview.state, 'LIVE');
+      assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'app started exactly once despite mid-start reconcile');
+      await openFor(w, id, [3000]);
+    }
+
+    // (b) reconcile() during restore() after a wake (across a second apiserver process): started once, ends LIVE.
+    {
+      const w = await world();
+      const replica = await sandboxWorld(db, { previews: true, sameDeploymentAs: w });
+      w.lifecycle.previews.startTimeoutMs = 90;
+      w.lifecycle.previews.startPollMs = 20;
+      replica.lifecycle.previews.startTimeoutMs = 90;
+      replica.lifecycle.previews.startPollMs = 20;
+      const accountId = await w.account();
+      const { id } = await w.running(accountId, null);
+      const pod = sandboxRunPodName(id);
+      const initial = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 5173,
+        command: 'npx vite --host 127.0.0.1 --port 5173',
+      });
+      assert.equal(initial.state, 'LIVE');
+      await stop(w, accountId, id);
+      w.later(MINUTE);
+
+      let reconcilePromise: Promise<void> | null = null;
+      w.supervisors.set(pod, {
+        previewStartPolls: 4,
+        onServiceStatusPoll: (poll) => {
+          if (poll === 2 && !reconcilePromise) {
+            reconcilePromise = Promise.all([
+              w.lifecycle.previews.reconcile(id, [5173]),
+              replica.lifecycle.previews.reconcile(id, []),
+            ]).then(() => undefined);
+          }
+        },
+      });
+      await wake(w, accountId, id);
+      await reconcilePromise;
+      await w.lifecycle.previews.waitForBackgroundStarts();
+      await replica.lifecycle.previews.waitForBackgroundStarts();
+      assert.equal(w.forwarderOf(pod).serviceStarts, 1, 'woken app started exactly once despite mid-restore reconcile');
+      await openFor(w, id, [5173]);
+      const [wokenView] = await viewOf(w, id);
+      assert.deepEqual([wokenView.state, wokenView.url], ['LIVE', initial.url]);
+    }
+
+    // (c) A start replaced by a newer command: the older caller neither stops the newer app nor marks it FAILED;
+    //     and two concurrent expose calls with the same command share the single start.
+    {
+      const w = await world();
+      w.lifecycle.previews.startTimeoutMs = 60;
+      w.lifecycle.previews.startPollMs = 15;
+      const accountId = await w.account();
+      const { id } = await w.running(accountId, null);
+      const pod = sandboxRunPodName(id);
+
+      // Start v1 (configured to never listen so v1 would otherwise time out, unexpose, and mark FAILED).
+      // On poll 2, caller 2 replaces port 3000 with v2 (which becomes healthy after 2 polls).
+      let secondExpose: Promise<Awaited<ReturnType<typeof w.lifecycle.previews.expose>>> | null = null;
+      w.supervisors.set(pod, {
+        previewStartFailure: { neverListens: true },
+      });
+      const firstExpose = w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node slow-never-listens-v1.js',
+      });
+      // Let v1 enter its polling loop, then replace with healthy v2 before v1's 60 ms deadline expires.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      w.supervisors.set(pod, { previewStartPolls: 2 });
+      secondExpose = w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node healthy-v2.js',
+      });
+
+      await refused(firstExpose, 409, 'PREVIEW_EXPOSE_FAILED', /reconfigured by a newer expose request/);
+      const secondResult = await secondExpose;
+      // Wait past v1's original 60 ms timeout window to ensure no late cleanup touches v2.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      assert.deepEqual([secondResult.state, secondResult.command, secondResult.failure], ['LIVE', 'node healthy-v2.js', null]);
+      assert.equal(w.forwarderOf(pod).service?.command.at(-1), 'node healthy-v2.js', 'newer service stays running');
+      await openFor(w, id, [3000]);
+      const [afterView] = await viewOf(w, id);
+      assert.deepEqual([afterView.state, afterView.command, afterView.failure], ['LIVE', 'node healthy-v2.js', null]);
+
+      // Two concurrent expose calls with the SAME command share one start (`serviceStarts` increments by 1, not 2).
+      await unexpose(w, accountId, id, 3000);
+      const startsBefore = w.forwarderOf(pod).serviceStarts;
+      w.supervisors.set(pod, { previewStartPolls: 3 });
+      const [sameA, sameB] = await Promise.all([
+        w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: 'node shared-v3.js' }),
+        new Promise((resolve) => setTimeout(resolve, 15)).then(() =>
+          w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: 'node shared-v3.js' }),
+        ),
+      ]);
+      assert.equal(sameA.state, 'LIVE');
+      assert.equal(sameB.state, 'LIVE');
+      assert.equal(w.forwarderOf(pod).serviceStarts - startsBefore, 1, 'identical concurrent expose joins the in-flight start');
+    }
+
+    // (d) One slow preview start in SandboxSweep does not hold up the sweep of other sandboxes.
+    {
+      const w = await world();
+      w.lifecycle.previews.startTimeoutMs = 5_000;
+      w.lifecycle.previews.startPollMs = 50;
+      const accountId = await w.account();
+      const { id: slowSandbox } = await w.running(accountId, null, { ttlMinutes: 60 });
+      const { id: idleSandbox } = await w.running(accountId, null, { ttlMinutes: 60 });
+      // Insert an unopened command route on slowSandbox (e.g. restore failed transiently earlier, so sweep starts it).
+      await db.managedSandboxRoute.create({
+        data: {
+          sandboxId: slowSandbox,
+          port: 3000,
+          host: previewHost(slowSandbox, 3000, 'preview.invalid'),
+          startCommand: 'npx vite --port 3000',
+        },
+      });
+      // Keep slowSandbox active (`commandsRunning: 1`) and require 25 polls (~1.25 s) before its preview is healthy.
+      w.supervisors.set(sandboxRunPodName(slowSandbox), { commandsRunning: 1, previewStartPolls: 25 });
+      w.later(15 * MINUTE);
+
+      const t0 = Date.now();
+      const report = await w.sweepNow();
+      const sweepElapsedMs = Date.now() - t0;
+      assert.ok(sweepElapsedMs < 1_000, `sweep returned promptly (${sweepElapsedMs}ms) without waiting on 1.25s slow start`);
+      assert.deepEqual(report.stopped, [{ id: idleSandbox, reason: 'IDLE' }], 'other sandboxes were swept without delay');
+      await w.lifecycle.previews.waitForBackgroundStarts();
+      await openFor(w, slowSandbox, [3000]);
+      assert.equal((await viewOf(w, slowSandbox))[0].state, 'LIVE');
+    }
+  });
+
+  await t.test('(13) transaction-free supervisor execs: >5s configure-service replacement, infra-error claim release, and out-of-order configure-service', async () => {
+    // (a) configure-service taking longer than 5 s while replacing a running app ends LIVE with one start of the new
+    //     command, and another sandbox call of the same account completes meanwhile without waiting on the account lock.
+    {
+      const w = await world();
+      const accountId = await w.account();
+      const { id } = await w.running(accountId, null);
+      const pod = sandboxRunPodName(id);
+
+      const first = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node sigterm-ignoring-v1.js',
+      });
+      assert.equal(first.state, 'LIVE');
+      const startsBefore = w.forwarderOf(pod).serviceStarts;
+
+      let enteredConfigure!: () => void;
+      const configureStarted = new Promise<void>((resolve) => {
+        enteredConfigure = resolve;
+      });
+      w.supervisors.set(pod, {
+        configureDelayMs: 5_400,
+        onConfigureService: () => {
+          enteredConfigure();
+        },
+      });
+
+      const replacePromise = w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node replaced-v2.js',
+      });
+
+      await configureStarted;
+      const siblingStart = Date.now();
+      const sibling = await w.lifecycle.create({
+        accountId,
+        createdBySessionId: null,
+        runsForSessionId: null,
+        createdByRunnerId: null,
+        imageRef: 'postgres:17',
+        purpose: 'sibling create during >5s preview configure-service',
+      });
+      const siblingElapsedMs = Date.now() - siblingStart;
+      assert.ok(sibling.id, 'sibling sandbox created');
+      assert.ok(siblingElapsedMs < 2_000, `same-account sandbox call completed in ${siblingElapsedMs}ms (< 2000ms) while configure-service took >5s`);
+
+      const replaced = await replacePromise;
+      assert.deepEqual([replaced.state, replaced.command, replaced.failure], ['LIVE', 'node replaced-v2.js', null]);
+      assert.equal(w.forwarderOf(pod).serviceStarts - startsBefore, 1, 'new command started exactly once');
+      assert.equal(w.forwarderOf(pod).service?.command.at(-1), 'node replaced-v2.js');
+      await openFor(w, id, [3000]);
+    }
+
+    // (b) After an infrastructure error, the start releases its own claim (and only its own), so an immediate expose
+    //     of the same command starts it right away instead of joining a dead claim — for both new and existing routes.
+    {
+      const w = await world();
+      w.lifecycle.previews.startTimeoutMs = 1_500;
+      w.lifecycle.previews.startPollMs = 20;
+      const accountId = await w.account();
+      const { id } = await w.running(accountId, null);
+      const pod = sandboxRunPodName(id);
+
+      // Brand-new route hits a cluster policy infrastructure refusal (503), then immediate retry with the same command succeeds.
+      const admission = w.cluster.policyAdmission;
+      w.cluster.policyAdmission = async () => ({ allowed: false, message: 'transient webhook outage' });
+      await refused(
+        w.lifecycle.previews.expose({ accountId, sandboxId: id, sessionId: null, port: 3000, command: 'node app-retry.js' }),
+        503,
+        'PREVIEW_EXPOSE_FAILED',
+      );
+      w.cluster.policyAdmission = admission;
+      const afterNewInfra = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node app-retry.js',
+      });
+      assert.deepEqual([afterNewInfra.state, afterNewInfra.command], ['LIVE', 'node app-retry.js']);
+      await openFor(w, id, [3000]);
+
+      // Existing route (after stop + wake where restore hit a transient exec error, and on a re-expose infra error):
+      // immediate expose of the SAME command starts fresh in milliseconds instead of joining a dead 75 s lease.
+      await stop(w, accountId, id);
+      w.later(MINUTE);
+      let failNextExec = true;
+      const realExec = w.kube.exec;
+      w.kube.exec = async (targetPod, options) => {
+        if (failNextExec && targetPod === pod && options.command[2] === 'configure-service') {
+          failNextExec = false;
+          throw new Error('apiserver-to-kubelet stream reset');
+        }
+        return realExec(targetPod, options);
+      };
+      await wake(w, accountId, id);
+      const startsBeforeRetry = w.forwarderOf(pod).serviceStarts;
+      const retryT0 = Date.now();
+      const afterExistingInfra = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node app-retry.js',
+      });
+      assert.ok(Date.now() - retryT0 < 1_000, 'immediate retry started right away without waiting on a dead claim');
+      assert.deepEqual([afterExistingInfra.state, afterExistingInfra.command], ['LIVE', 'node app-retry.js']);
+      assert.equal(w.forwarderOf(pod).serviceStarts - startsBeforeRetry, 1, 'retry started the command fresh');
+      w.kube.exec = realExec;
+      await openFor(w, id, [3000]);
+    }
+
+    // (c) An older caller's configure-service arriving after the newer one still ends with the newer command running and LIVE.
+    {
+      const w = await world();
+      w.lifecycle.previews.startTimeoutMs = 1_500;
+      w.lifecycle.previews.startPollMs = 20;
+      const accountId = await w.account();
+      const { id } = await w.running(accountId, null);
+      const pod = sandboxRunPodName(id);
+
+      let releaseOldConfigure!: () => void;
+      let oldArrived!: () => void;
+      const oldConfigurePaused = new Promise<void>((resolve) => {
+        oldArrived = resolve;
+      });
+      const allowOldToProceed = new Promise<void>((resolve) => {
+        releaseOldConfigure = resolve;
+      });
+
+      w.supervisors.set(pod, {
+        previewStartPolls: 2,
+        onConfigureService: async ({ command }) => {
+          if (command === 'node stale-v1.js') {
+            oldArrived();
+            await allowOldToProceed;
+          }
+        },
+      });
+
+      const olderExpose = w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node stale-v1.js',
+      });
+      await oldConfigurePaused;
+
+      // Newer expose commits its claim, runs configure-service FIRST, and becomes LIVE before older configure-service lands.
+      const newerExpose = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: id,
+        sessionId: null,
+        port: 3000,
+        command: 'node winning-v2.js',
+      });
+      assert.deepEqual([newerExpose.state, newerExpose.command], ['LIVE', 'node winning-v2.js']);
+
+      // Now let the older caller's delayed configure-service arrive at the supervisor after the newer one finished.
+      releaseOldConfigure();
+      await refused(olderExpose, 409, 'PREVIEW_EXPOSE_FAILED', /reconfigured by a newer expose request/);
+
+      assert.equal(w.forwarderOf(pod).service?.command.at(-1), 'node winning-v2.js', 'newer command stays running');
+      await openFor(w, id, [3000]);
+      const [finalView] = await viewOf(w, id);
+      assert.deepEqual([finalView.state, finalView.command, finalView.failure], ['LIVE', 'node winning-v2.js', null]);
+
+      // Pre-`preview-app-v1` base image (`ctl status` omits `service.release`, `unexpose --release` exits 2):
+      // single-start DB leasing and safe `ctl unexpose` fallback still work for both failing and healthy starts.
+      const { id: legacyId } = await w.running(accountId, null);
+      const legacyPod = sandboxRunPodName(legacyId);
+      w.supervisors.set(legacyPod, { legacyPreviewSupervisor: true, previewStartFailure: { exitCode: 1, logs: 'bad port' } });
+      await refused(
+        w.lifecycle.previews.expose({ accountId, sandboxId: legacyId, sessionId: null, port: 4000, command: 'node legacy-bad.js' }),
+        409,
+        'PREVIEW_START_FAILED',
+      );
+      await openFor(w, legacyId, []);
+      w.supervisors.set(legacyPod, { legacyPreviewSupervisor: true, previewStartPolls: 2 });
+      const legacyLive = await w.lifecycle.previews.expose({
+        accountId,
+        sandboxId: legacyId,
+        sessionId: null,
+        port: 4000,
+        command: 'node legacy-ok.js',
+      });
+      assert.deepEqual([legacyLive.state, legacyLive.command], ['LIVE', 'node legacy-ok.js']);
+      await openFor(w, legacyId, [4000]);
+    }
   });
 });

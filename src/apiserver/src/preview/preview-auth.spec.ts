@@ -55,6 +55,7 @@ test('the owner cookie is bound to route, account and host, and expires after ei
   assert.match(previewNonceCookie('n'.repeat(43)), new RegExp(`^${PREVIEW_NONCE_COOKIE}=.*; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=300$`));
   assert.match(previewNonceCookie(null), /Max-Age=0$/);
   assert.match(previewPublicAckCookie(), new RegExp(`^${PREVIEW_PUBLIC_ACK_COOKIE}=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=86400$`));
+  assert.match(previewPublicAckCookie(true), new RegExp(`^${PREVIEW_PUBLIC_ACK_COOKIE}=1; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000$`));
 });
 
 test('only Orbit cookies are stripped, all of their copies, while application cookies survive in order', () => {

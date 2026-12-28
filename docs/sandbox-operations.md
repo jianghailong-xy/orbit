@@ -1130,6 +1130,94 @@ Run after enabling previews and after any change to `orbit-preview-edge`, `orbit
   $K -n orbit-cloud-ingress scale deployment/orbit-preview-edge --replicas=0
   ```
 
+### Updating to server-started preview apps (`preview-app-v1`)
+
+An `expose` call may optionally carry `command` (and `cwd`, `/work` by default). The apiserver stores `start_command`,
+`start_cwd`, `start_failure`, `start_claim_id`, and `start_claim_until` on `managed_sandbox_route` (migration
+`2474_preview_start_command`), starts and supervises the command via `ctl configure-service` over `pods/exec` stdin (never in
+argv or server logs), and restarts it on each wake or seed completion through the same `SandboxPreviews.open` path. Every
+`pods/exec` runs outside database transactions and advisory locks so a slow `configure-service` (for example, waiting out the
+`5 s` `SIGTERM` grace when replacing a running app) never hits Prisma's transaction timeout or blocks other sandbox calls of
+the same account. Only one start attempt may run per sandbox run across apiserver processes (`start_claim_id` /
+`start_claim_until`, carrying a monotonic generation passed to `configure-service` alongside `release = start_claim_id`), only
+the caller holding that claim may mark the route `FAILED` or run `ctl unexpose <port> --release <claim>`, and an infrastructure
+error immediately releases that caller's own claim so a retry starts fresh instead of waiting on a stale lease; `SandboxSweep`
+claims unstarted routes synchronously and polls readiness in the background so a slow preview start never holds up sweeping
+other sandboxes. One supervised command runs per sandbox: re-exposing the same port with a new `command` replaces and restarts
+it; re-exposing the same port without `command` keeps the saved command; exposing a second port with `command` while another
+unrevoked route already has one is refused `409 PREVIEW_COMMAND_CONFLICT` until the first port is unexposed. A command that
+exits or fails to bind its port within the `45 s` startup budget (`DEFAULT_START_TIMEOUT_MS`, paired with a `90 s` runner
+`sandboxExposeTimeout` so the runner never times out ahead of the server) returns `409 PREVIEW_START_FAILED`, leaves the route
+in `state: FAILED` with `failure` populated, and writes no `expose-<id>` NetworkPolicy. An `expose` with no `command` continues
+to use `ctl expose` unchanged, including from older runners.
+
+1. **Publish and pre-pull `orbit-sandbox-base` (`preview-app-v1`).** Publish a new `orbit-sandbox-base` image via
+   `deploy/two-stage/publish-sandbox-images.sh v<version>`, confirm its `org.orbit.sandbox-init.features` label contains
+   `preview-app-v1` (which excludes supervised preview processes from `ctl status` `commandsRunning` so 15-minute `IDLE`
+   stops still fire, echoes `service.release` in `ctl status`, refuses out-of-order stale `generation` calls in
+   `ctl configure-service`, scopes `ctl unexpose <port> --release <release>` to the active release, and falls back to
+   `[::1]:<port>` when probing TCP readiness), pre-pull the digest on the k3s nodes (`k3s crictl pull`), and set
+   `sandbox.baseImage` in `profile.json` to that digest in the same rollout as the apiserver upgrade.
+2. **Existing running sandboxes.** A sandbox started on an older base image keeps working for `expose` without `command`. If
+   `expose` with `command` runs on a pre-`service-v3` base image, it returns `409 PREVIEW_BASE_IMAGE_TOO_OLD` asking to stop
+   and wake. On a `service-v3` base image predating `preview-app-v1` (whose `ctl status` has no `service.release` field, ignores
+   `generation`, and exits `2` on `ctl unexpose --release`), single-start PostgreSQL leasing, transaction-free `pods/exec`,
+   infrastructure-error claim release, and CAS completion/failure checks still hold (with `ctl unexpose` falling back after a
+   PostgreSQL check that no newer start took over); stopping and waking moves the sandbox onto `preview-app-v1` for supervisor
+   `generation` ordering, `service.release` reporting, and `commandsRunning` exclusion. No cluster manifest, RBAC, or admission
+   webhook template changes.
+
+**Recorded single-machine lab run (2026-12-28 UTC, `orbit-mr-lab`):**
+- **Environment:** k3s `v1.36.5+k3s1`, gVisor (`runsc`), Ceph `20.2.4` RBD `sandbox-data-xfs`, `orbit-sandbox-base`
+  `sha256:751ead7bdc597f45fa733a484cdcad682588eb71226eb0461f9f1ec32b0beb9e` (`preview-app-v1`), `orbit-preview-edge` in
+  `orbit-cloud-ingress`, and the three sandbox admission webhooks (`orbit-cloud-sandbox-pods`, `orbit-cloud-sandbox-exec`,
+  `orbit-cloud-sandbox-network-policy`) backed by `ManagedRunnerAdmissionController`.
+- **Supervisor Step 1 check (`sandbox-019b6500-0000-7000-8000-000000000001-run`):** Verified `ctl configure-service` with no
+  secrets runs in an ordinary gVisor sandbox run Pod past the 10-minute `defaultUnattachedLimit` without detaching, and
+  identified that `ctl status` previously counted the supervised process in `commandsRunning: 1` (resolved in
+  `preview-app-v1`).
+- **End-to-end server run (`sandbox cf9b33e7-4251-4b64-9dfb-0a23440f6ebb`):**
+  - Linux readiness canary passed egress confinement and `:7421` Ed25519 mTLS checks at `16:34:14Z`; sandbox reached
+    `RUNNING` on Pod `112f919c-a5b4-4a68-a2a4-20330dc627f5` (`10.42.0.15`) at `16:34:37Z`.
+  - `expose` on port `3000` with a failing command (`exit 42`) returned `409 PREVIEW_START_FAILED`, left the preview in
+    `state: FAILED`, and created no `expose-<id>` NetworkPolicy (`16:34:42Z`).
+  - `expose` on port `3000` with `httpd -f -p 127.0.0.1:3000 -h /work` returned `state: LIVE` at
+    `https://p-3000-cf9b33e742514b649dfb0a23440f6ebb.orbitd.app` (`pid: 59`, `startedAt: 16:34:42.87Z`) and answered
+    `HTTP/1.1 200 OK` through `orbit-preview-edge` at `16:34:44Z` with `commandsRunning: 0` and `commands: []`.
+  - After `920 s` (`15.33` minutes, `16:34:44Z`–`16:50:16Z`) with zero runner command, `pods/exec`, or client attached,
+    `GET /` through `orbit-preview-edge` answered `HTTP/1.1 200 OK` (`pid: 59`, `restarts: 0`, `commandsRunning: 0`).
+  - `stop` (`16:50:29Z`, `state: STOPPED`) followed by `wake` (`16:50:48Z`) booted a new run Pod
+    (`5070f947-a1da-4d28-8b43-a526a425bb79`, `10.42.0.16`), rotated the Ed25519 peer key and `expose-<id>` owner reference,
+    automatically restarted the supervised command via `previews.restore`, and answered `HTTP/1.1 200 OK` through
+    `orbit-preview-edge` at the same URL.
+  - Zero log lines contained the preview command, `sandbox-egress` `.spec` SHA-256 stayed
+    `860a321ee6982de3d8154fd80a056fe0672bf39615272453594c2913fba36e59`, and `scripts/managed-runner/lab/stop.sh` shut the
+    lab VM down cleanly at `16:52:55Z`.
+- **Node 24 + React 19 + Vite 8 startup timings under gVisor (`orbit-vite-bench` `sha256:1cb536ba77a0836a9007e3147554242ebd75f5cfb646c3bebca04ba77289120e`, guest OS page cache dropped before every first start and wake):**
+  - `0.5` CPU, `vite preview` (pre-built `dist/`): first start `1.08 s` `expose` wall (`1.00 s` supervisor spawn-to-healthy,
+    `0.30 s` first HTTP `/` through `orbit-preview-edge`); after wake `1.01 s` supervisor spawn-to-healthy (`21.52 s` total
+    wake including RBD PVC attach and gVisor Pod boot, `0.43 s` HTTP `/`).
+  - `0.5` CPU, `npx vite` dev (cold `.vite` dependency pre-bundle on first start, cached on PVC after wake): first start
+    `7.29 s` `expose` wall (`7.00 s` supervisor spawn-to-healthy, `0.57 s` HTTP `/`, `0.17 s` `/src/main.jsx`); after wake
+    `3.01 s` supervisor spawn-to-healthy (`16.92 s` total wake, `0.46 s` HTTP `/`, `0.17 s` `/src/main.jsx`).
+  - `1.0` CPU, `vite preview`: first start `5.49 s` `expose` wall (`5.01 s` supervisor spawn-to-healthy, `1.28 s` HTTP `/`);
+    after wake `2.01 s` supervisor spawn-to-healthy (`23.02 s` total wake, `1.90 s` HTTP `/`).
+  - `1.0` CPU, `npx vite` dev: first start `4.15 s` `expose` wall (`4.01 s` supervisor spawn-to-healthy, `0.43 s` HTTP `/`,
+    `0.17 s` `/src/main.jsx`); after wake `4.01 s` supervisor spawn-to-healthy (`24.82 s` total wake, `0.68 s` HTTP `/`,
+    `0.21 s` `/src/main.jsx`).
+  - `DEFAULT_START_TIMEOUT_MS = 45_000` (`45 s`) gives more than `6x` headroom over cold `npx vite` dev under `0.5` CPU
+    gVisor + Ceph RBD XFS, and `sandboxExposeTimeout = 90 s` on the runner gives headroom above `45 s` + `15 s` `ctl`
+    overhead while staying below the `120 s` link-gateway `proxy_read_timeout`.
+- **`SIGTERM`-ignoring replacement and wake check on rebuilt `orbit-sandbox-base` (`sha256:c9d1a972dfd7d94f9b7e46471a31bf67d8f7143747cc822377b18b42aa5355c7`, `sandbox 57be1102-73a4-4bdd-95d9-add03c6c9217`):**
+  - Started an app ignoring `SIGTERM` (`22:39:32Z`), verified `ctl status` reported `service.release` matching
+    `start_claim_id` with `commandsRunning: 0`, and answered `HTTP/1.1 200 OK` through `orbit-preview-edge`.
+  - Replaced it via `expose` with a new command (`22:39:38Z`): `ctl configure-service` waited out the `5 s` `SIGTERM` grace
+    (`6.10 s` wall time) and ended `LIVE` answering `HTTP/1.1 200 OK` with the new response while a concurrent
+    `SandboxLifecycle.create` on the same account completed in `16 ms` without waiting on any transaction or advisory lock.
+  - `stop` (`22:39:51Z`) followed by `wake` (`22:40:12Z`) booted a new run Pod (`276018b2-10f6-41f5-bd31-db72e07d7b60`,
+    `10.42.0.12`), minted a new release, and answered `HTTP/1.1 200 OK` at the same URL; `sandbox-egress` `.spec` SHA-256
+    stayed `860a321ee6982de3d8154fd80a056fe0672bf39615272453594c2913fba36e59` and the lab VM stopped cleanly.
+
 ## Hosted services
 
 Orbit Cloud persistent hosted services ([docs/cloud-services-design.md](cloud-services-design.md), Phase 2) run long-lived
@@ -1154,10 +1242,11 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
    - `namespace.json` (`orbit-cloud-services`).
    - `network-policy.template.json` (`orbit-cloud-services/sandbox-egress`), rendered with the exact same
      `sandboxBlockedCidrs` as `orbit-cloud-sandboxes/sandbox-egress` so both namespaces have byte-identical `.spec`.
-   - `resource-quota.template.json` (`service-budget`), rendered with the owner's totals (O3 ruling on `.3`: `requests.cpu`
-     `2`, `requests.memory` `12Gi`, `limits.memory` `12Gi`, `requests.ephemeral-storage` `16Gi`, `limits.ephemeral-storage`
-     `16Gi`, `requests.storage` `128Gi`, `sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage` `128Gi`, `pods` `16`,
-     `persistentvolumeclaims` `32`).
+   - `resource-quota.template.json` (`service-budget`), rendered with the owner's totals (raised on 2026-12-29 from the O3 values:
+     `requests.cpu` `6`, `requests.memory` `24Gi`, `limits.memory` `40Gi`, `requests.ephemeral-storage` `24Gi`,
+     `limits.ephemeral-storage` `24Gi`, `requests.storage` `512Gi`,
+     `sandbox-data-xfs.storageclass.storage.k8s.io/requests.storage` `512Gi`, `pods` `24`, `persistentvolumeclaims` `48`).
+     The Orbit capacity dashboard in Grafana shows its use, and the alert **ResourceQuota over 90%** covers it.
    - `manager-rbac.json` (ServiceAccount, Role, RoleBinding, ClusterRole, ClusterRoleBinding `orbit-service-manager` — no
      `secrets` or `resourcequotas` access) plus a long-lived `kubernetes.io/service-account-token` Secret
      (`orbit-service-manager-token`).
@@ -1194,9 +1283,9 @@ Conventions below add `V="$K --namespace orbit-cloud-services"`.
      ```
 
    - Check the profile with `parseManagedRunnerProfile` ([Before switching on](#before-switching-on)).
-   - Back up `.env`, set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=true`, and set `ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST`
-     to a comma-separated list of non-admin account emails (or leave it unset/empty for administrators only under O3's
-     `ADMIN_AND_ALLOWLIST` policy).
+   - Back up `.env` and set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=true`. Every account can then create services,
+     within the per-account cap and the namespace's `service-budget`, which all accounts share. An
+     `ORBIT_MANAGED_RUNNER_SERVICES_ALLOWLIST` line left from an earlier release is ignored and can be removed.
    - Recreate `apiserver` (`docker compose up -d --wait --no-deps --no-build --force-recreate apiserver`) and confirm
      `https://<ORBIT_HOST>/api/health` and the Linux `sandbox readiness` log lines pass.
 
@@ -1266,6 +1355,67 @@ The apiserver now describes an App to the supervisor as a list of components, wh
 
 Going back to the old apiserver after an App with several components was made is not possible for that App: delete it first.
 
+### Updating to an image's own folders and disk sizes (`service-v4`)
+
+The apiserver now tells the supervisor which folders only the image declares, with an option a `service-v3` image does not have
+([cloud-services-design.md §9.11](cloud-services-design.md#911-an-images-own-folders-and-the-size-of-the-disk-as-built)).
+
+1. Publish the new `orbit-sandbox-base`, pull it on the nodes, and confirm its label contains `service-v4`.
+2. Set `sandbox.baseImage` to that digest in the same change that deploys the new apiserver. With the new apiserver on an old
+   image, a deploy of an image that declares a `VOLUME` fails and returns to the release that ran.
+3. No cluster manifest changes. Migration `2480` only adds columns. The service manager's role may already grow a PVC, and
+   `sandbox-data-xfs` has `allowVolumeExpansion`.
+4. An App that runs keeps its folders and its disk. The folders its image declares are kept from its next deploy on, with what
+   it wrote there until then. Its free space is shown from its next start on.
+
+`service-budget` limits the sum of all disks and their copies: 512 GiB of storage has room for 15 Apps of 32 GiB, since a new App
+needs free room for twice its disk.
+
+### Updating permanent public request limits
+
+A deploy of the permanent public request limits must render or set all of these again; updating only the apiserver leaves the
+old gateway limits in front of the App:
+
+1. **Render `preview.conf` from this release.** Replace `gateway/preview-listener/http/preview.conf` using the domain and
+   edge NodePort, then validate it before reload:
+
+   ```bash
+   sed -e 's/__PREVIEW_DOMAIN__/orbitd.app/g' \
+       -e 's/__PREVIEW_EDGE_UPSTREAM__/10.66.0.3:30742/g' \
+       gateway/preview-listener/http/preview.conf.example > gateway/preview-listener/http/preview.conf
+   docker exec orbit-gateway nginx -t
+   ```
+
+   The rendered file contains the loopback-only second listener on port 18081, the request budgets, and the
+   64-open-stream cap for each App at the edge. Port 8081 remains the gateway's `stub_status` listener. Before
+   authorization, every host has a 200-request-a-second ceiling with a burst of 400 and every visitor has 50 with a
+   burst of 200. The visitor zone is checked first, so an over-limit visitor spends none of the host budget; many
+   addresses together can still fill it, as intended. Timed Apps and previews
+   keep 30 a second per host with a burst of 60 and 20 per visitor with a burst of 40. Permanent public Apps get 200 a
+   second per host with a burst of 400 and 50 per visitor with a burst of 200. A timed request refused at the second hop
+   has already cost one apiserver authorization and one timed counter hit. Both preview hops allow request bodies up to
+   100 MB; the original listener's 1 MiB default returned 413 for a tested 2 MiB upload.
+2. **Set the same Cloudflare ranges at both hops.** Run `scripts/update-cloudflare-ranges.sh`; it fetches and validates
+   <https://www.cloudflare.com/ips-v4/> and <https://www.cloudflare.com/ips-v6/>, rewrites the single source file
+   `gateway/preview-listener/trusted-proxies/cloudflare.conf.example`, and prints the matching `TRUSTED_PROXIES` value.
+   Copy the example to `trusted-proxies/cloudflare.conf` and put the printed value in `.env`. Re-run those steps for a
+   Cloudflare range change. With no `cloudflare.conf` and an empty `TRUSTED_PROXIES`, visitor headers are ignored and
+   addresses are counted from the connecting proxy, as before.
+3. **Recreate both services** so the apiserver reads `TRUSTED_PROXIES` and the gateway reads the two rendered files:
+
+   ```bash
+   docker compose up -d --wait --no-deps --no-build --force-recreate apiserver gateway
+   ```
+
+An old gateway ignores the new permanent-App authorization header and keeps its own limits. A new gateway with an old
+apiserver receives no such header and selects the old limits, so either order keeps serving during a rolling deploy.
+`scripts/runner-link/gateway-preview-check.sh` checks both directions, loads the configuration with and without trusted
+ranges, checks a forged header from an untrusted peer, and measures 160 permanent-App requests in about 12 seconds.
+The full lab check is `scripts/managed-runner/lab/services.sh drill public,delete` after `up` and `edge`.
+
+The lab uses a stand-in for the Cloudflare hop. The real Cloudflare-to-gateway address restoration and request rates
+still need a production-side check during rollout; no production setting was changed by this work.
+
 ### Off-cluster backups
 
 What is copied, how often, and what limits a delete: [cloud-services-design.md §9.8](cloud-services-design.md#98-off-cluster-backups-step-3).
@@ -1317,7 +1467,7 @@ shred -u set.key
   account in **Admin → Users**). Active services stop (`TURNED_OFF_IN_SETTINGS` / `ACCOUNT_DISABLED`) and their
   `expose-<id>` policies are removed.
 - **Public service links:** toggle **Admin → Sandboxes → Public previews** off (demotes all public previews and services
-  to owner-only immediately) or click **Revoke** on a single service in **Admin → Services** (demotes that service's
+  to owner-only immediately) or click **Revoke** on a single service in **Admin → Apps** (demotes that service's
   route back to owner-only without revoking its host permanently).
 - **Deployment-wide:** set `ORBIT_MANAGED_RUNNER_SERVICES_ENABLED=false` (or remove it) in `.env` and recreate
   `apiserver`. Service routes answer `404`, tools are omitted from new sessions, and the sweep stops running services

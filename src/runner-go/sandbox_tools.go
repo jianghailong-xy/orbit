@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The Orbit Cloud sandbox tools (docs/sandbox-design.md §7.1): sandbox_create, sandbox_wake, sandbox_list,
@@ -23,6 +24,10 @@ import (
 // reaches a process with them off anyway is refused with sandboxesOffMessage.
 const envSandbox = "ORBIT_SANDBOX"
 const envPreview = "ORBIT_PREVIEW"
+
+// sandboxExposeTimeout gives clear headroom above the apiserver's 45s preview startup budget (DEFAULT_START_TIMEOUT_MS)
+// plus 15s supervisor ctl overhead, while staying below the 120s gateway read timeout.
+const sandboxExposeTimeout = 90 * time.Second
 
 // sandboxesOffMessage is what a sandbox call says on a server without sandboxes, from the switch or from the
 // server's own 404 (it answers the routes as a path it does not have while the switch is off).
@@ -785,7 +790,11 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 	if body != nil {
 		reqBody = body
 	}
-	err = t.doHeaders(nil, method, path, reqBody, &raw, taskOpTimeout, sessionHeader(strings.TrimSpace(sessionID)))
+	timeout := taskOpTimeout
+	if name == "sandbox_expose" {
+		timeout = sandboxExposeTimeout
+	}
+	err = t.doHeaders(nil, method, path, reqBody, &raw, timeout, sessionHeader(strings.TrimSpace(sessionID)))
 	var httpErr *transportHTTPError
 	// The collection routes answer 404 only while the server's switch is off; a sandbox id's 404 is "not yours".
 	if errors.As(err, &httpErr) && httpErr.statusCode == http.StatusNotFound && (name == "sandbox_create" || name == "sandbox_list") {

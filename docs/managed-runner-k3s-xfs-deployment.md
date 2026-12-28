@@ -1146,6 +1146,14 @@ Rolled out in S5b after owner rulings `35KKCstJHYJAMtNNGrUcq` (O3: max `3` servi
   - **Isolation, webhooks, and quota:** All 13 `sandboxProbeTargets` + `10.43.0.10:53` + edge Pod `10.42.0.65:8080` (`15/15`) were refused from inside the service Pod while `1.1.1.1:443` succeeded (`bgj_28f75a2cf766`, all 15 verified open from the unconfined host in `35Lhoeziblij3TzUiH7GK`); `exec.services.orbit.dev` refused `sh -c id` (`SERVICE_EXEC_REFUSED`) and `networkpolicies.services.orbit.dev` refused `sandbox-egress` deletion and `allow-all` creation (`NOT_AN_EXPOSE_POLICY`); `orbit-cloud-sandboxes/sandbox-egress` remained byte-identical (`uid a373730d-2c08-46b5-aa0d-2474859a7bd3`, `rv 2699407`, spec sha `4b744ac0…`); live `service-budget` showed `pods 1/16`, `persistentvolumeclaims 1/32`, `requests.cpu 125m/2`, `requests.memory 512Mi/12Gi`, `limits.memory 1Gi/12Gi`, `requests.storage 4Gi/128Gi`, `ephemeral-storage 1Gi/16Gi` (`bgj_16d3b6a59332`).
   - **Owner live UI confirmation & cleanup:** Owner confirmed `Settings → Services` usage and live owner-only browser access to `https://p-8080-bb7032185a664a26b9bec76cc1e18520.orbitd.app/` returning `v2` JSON (`01a2b547-c43f-7358-8ef0-151444e7dce7` at `03:14:34Z`). Purged smoke sandbox `1CYD1ie1wQLmHwfckSdcdR`, deleted `s5b-smoke` via owner-confirmed `service_delete` (`03:15:34Z`, `service_list: []`), and verified zero leftover Pods/PVCs/`expose-*` policies in `orbit-cloud-services` (`service-budget` `Used: 0`), `HTTP 404` on the deleted service URL, and matching `sandbox-egress` hashes in both namespaces (`bgj_32f74f72a2b3`).
 
+### Hosted services quota raised (2026-12-29)
+
+With the owner's approval, before hosted services opened to every account: `orbit-cloud-services/service-budget` went from the O3 values to
+`requests.cpu` `6`, `requests.memory` `24Gi`, `limits.memory` `40Gi`, `requests.ephemeral-storage` and `limits.ephemeral-storage` `24Gi`, both
+storage keys `512Gi`, `pods` `24` and `persistentvolumeclaims` `48` ([measurements](cloud-services-capacity-deploys-domains-plan.md)). No App ran
+at the time. The object as it was is in `/root/backups/service-budget-before-raise-20261229.json` on `hpc`; to go back, patch its `.spec.hard`
+in again. `sandbox-budget` is unchanged.
+
 ## Rollback
 
 The Docker profile, the owner's mapping row and the Docker volume are preserved. To roll back: delete the Kubernetes

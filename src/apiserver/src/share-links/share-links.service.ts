@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { RunEventType } from '@orbit/shared';
+import { NOT_PUBLIC, publicRouteWhere } from '../managed-runners/sandbox-preview';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { LEGACY_STATUS_SELECT } from '../sessions/session-legacy-words';
@@ -396,9 +397,7 @@ export class ShareLinksService {
             where: {
               serviceId: { not: null },
               service: { accountId: ownerId, deletedAt: null },
-              visibility: 'PUBLIC',
-              revokedAt: null,
-              OR: [{ publicUntil: null }, { publicUntil: { gt: now } }],
+              ...publicRouteWhere(now),
             },
             include: { service: { select: { id: true, name: true } } },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -468,7 +467,7 @@ export class ShareLinksService {
         revokedAt: null,
         OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId } }],
       },
-      data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
+      data: NOT_PUBLIC,
     });
     if (route.count === 0) throw new NotFoundException('share link not found');
   }
@@ -486,7 +485,7 @@ export class ShareLinksService {
           revokedAt: null,
           OR: [{ sandbox: { accountId: ownerId } }, { service: { accountId: ownerId } }],
         },
-        data: { visibility: 'OWNER', publicUntil: null, pendingPublicApproval: false },
+        data: NOT_PUBLIC,
       }),
     ]);
     return { count: shareCount + routeResult.count };

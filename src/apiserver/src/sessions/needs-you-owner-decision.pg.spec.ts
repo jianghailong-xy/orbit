@@ -115,6 +115,7 @@ import { readPendingEvidenceJudgments } from '../tasks/pending-evidence-judgment
 import { TaskCompletionEvidenceService } from '../tasks/task-completion-evidence.service';
 import { recordedPush } from '../push/test-support/recorded-push';
 import { seedToolCalls } from '../test-support/tool-call-events';
+import { assertOwnerDecisionLongListMatchesShort } from '../test-support/owner-decision-scope';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
@@ -385,6 +386,7 @@ test('the badge counts an owner decision, points at it, and hands out no key', {
     assert.deepEqual(signals,
       [{ sessionId: f.coordinatorSessionId, projectId: f.projectId, count: 1, kind: 'PROJECT_DECISION' }],
       'a count, an address and its kind, and nothing else in the row');
+    await assertOwnerDecisionLongListMatchesShort(db, f.ownerId, [f.coordinatorSessionId], ['PROJECT_DECISION']);
 
     // And the owner is pushed about it, once, opening the conversation the card is drawn in.
     assert.deepEqual(await sweep(), [['CRITERIA_DECISION', f.coordinatorSessionId]]);
@@ -1181,6 +1183,7 @@ test('the badge says Record as done… once a finished-looking project has waite
     assert.deepEqual(await readOwnerDecisionSignals(db as never, f.ownerId), [{
       sessionId: f.coordinatorSessionId, projectId: f.projectId, count: 1, kind: 'RECORD_AS_DONE',
     }], 'it lands on the conversation the card is drawn in');
+    await assertOwnerDecisionLongListMatchesShort(db, f.ownerId, [f.coordinatorSessionId], ['RECORD_AS_DONE']);
     const row = await rowOf();
     assert.equal(row.pendingApprovals, 1);
     assert.equal(row.waitingKind, 'RECORD_AS_DONE', 'and the row names it in words of its own');
