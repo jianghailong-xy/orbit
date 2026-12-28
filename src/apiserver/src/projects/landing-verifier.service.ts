@@ -183,6 +183,7 @@ export function renderLandingVerifierPrompt(input: {
     input.spec.expectedEvidence
       ? `${clipPromptText(input.spec.expectedEvidence, MAX_STEP_EXPECTED_EVIDENCE)} (MANDATORY: upload artifacts via \`file_upload\` and pass their IDs in \`evidenceFileIds\`; reporting PASS without \`evidenceFileIds\` will be rejected as INCONCLUSIVE.)`
       : 'None required, though uploading supporting transcripts/screenshots via `file_upload` is encouraged.',
+    'If you take screenshots of the change, the owner sees them after it lands. Upload the three or fewer that show it best as single image files, each with a short `label` saying what it shows (for example "Projects page, dark mode"), and put their IDs first in `evidenceFileIds`, best first. Other screenshots can go in a folder.',
     '',
     `AttemptBudget: maxTurns=${LANDING_VERIFIER_ATTEMPT_BUDGET.maxTurns}, maxWallClockMs=${LANDING_VERIFIER_ATTEMPT_BUDGET.maxWallClockMs}, maxToolCalls=${LANDING_VERIFIER_ATTEMPT_BUDGET.maxToolCalls}.`,
     'When finished, call `verifier_report_step_result` with `{ projectId, candidateId, stepId, result: "PASS" | "FAIL" | "NEEDS_OWNER", summary, evidenceFileIds }`.',

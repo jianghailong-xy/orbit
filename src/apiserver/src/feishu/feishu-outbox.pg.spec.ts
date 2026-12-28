@@ -38,6 +38,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { encryptSecret } from '../providers/provider-crypto';
 import '../test-support/daemon-routes-over-http';
+import { feishuDerivedUuid } from './feishu-derived-uuid';
 import { feishuDedupeUuid } from './feishu-outbound';
 import { FEISHU_TEST_OPEN_PLATFORM_ENV } from './feishu-open-platform';
 import { FEISHU_TEST_TIME_SCALE_ENV } from './feishu-timing';
@@ -370,6 +371,35 @@ test('Feishu: a session\'s replies go back to its chain, and turn-complete never
       assert.deepEqual(contentOf(reply!).body.elements, [{ tag: 'markdown', content: `Shipped (${detail}).` }], 'the words alone');
       assert.ok(!JSON.stringify(reply!.body).includes('/sessions/'), 'no Orbit link in a group');
     }
+  });
+
+  await t.test('(5b) a group switched off, or no longer connected, is sent no answer; switched on again, the next one', async () => {
+    const where = { appId: X.appId, chatId: GROUP };
+    const topic = `om_topic_off_${RUN}`;
+    // The session a mention in the group opens: known for the group's by its root once the route is gone.
+    const session = await db.session.create({
+      data: {
+        id: feishuDerivedUuid('feishu-group-session', X.appId, topic),
+        ownerId, creatorId: ownerId, workspaceId: workspace.id, assignedRunnerId: runnerId, title: 'group off', prompt: 'x', provider: 'claude',
+        turnState: null, numTurns: 1, dispatchOrigin: SessionDispatchOrigin.USER, runSource: SessionRunSource.MANUAL,
+      },
+    });
+    await db.feishuThread.create({ data: { ownerId, ...where, rootMessageId: topic, sessionId: session.id } });
+    let seq = 0;
+    const answered = async (text: string, status: string) => {
+      const turn = await db.conversationTurn.create({ data: { sessionId: session.id, seq: ++seq, clientTurnId: randomUUID(), kind: 'message', status: 'PENDING', content: 'typed in Orbit' } });
+      assert.equal((await runTurn(session.id, turn.id, [{ text }])).status, 200);
+      await until(`${text} ${status}`, async () => (await outbox(turn.id))?.status === status);
+      return repliesTo(topic).length;
+    };
+    await db.feishuChatRoute.updateMany({ where, data: { enabled: false, disabledReason: 'OWNER' } });
+    assert.equal(await answered('While off.', 'GAVE_UP'), 0);
+    await db.feishuChatRoute.updateMany({ where, data: { enabled: true, disabledReason: null } });
+    assert.equal(await answered('On again.', 'SENT'), 1);
+    const route = await db.feishuChatRoute.findFirstOrThrow({ where });
+    await db.feishuChatRoute.deleteMany({ where });
+    assert.equal(await answered('Disconnected.', 'GAVE_UP'), 1);
+    await db.feishuChatRoute.create({ data: route });
   });
 
   await t.test('(6) Show Orbit in Feishu off: the direct chat\'s reply is plain text, with no Open in Orbit and no link', async () => {
