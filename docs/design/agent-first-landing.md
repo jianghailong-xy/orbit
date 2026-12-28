@@ -295,6 +295,7 @@ interface AgentInspectionStep {
   - `SANDBOX_SMOKE` sandboxes are tagged with `landingStepId` and **auto-stopped by the platform** the moment the step finishes, fails, or is cancelled.
   - Runner verifies `git status --porcelain` and `HEAD == candidateCommitSha` after the verifier completes (`CHECK_MUTATED_TREE` → fails step if tracked files were modified).
   - If `expectedEvidence` is declared and the verifier reports `PASS` with `evidenceFileIds.length === 0`, the platform rejects the report and marks the step **`INCONCLUSIVE`** (1 automatic retry; second `INCONCLUSIVE` fails the step or routes to `JUDGING` → `NEEDS_OWNER`).
+  - **Pictures of what landed:** the planner asks for screenshots when the diff is visible on screen, and the verifier puts the three or fewer to show first in `evidenceFileIds`, each with a `label`. A `LANDED` candidate's DTO carries `evidencePictures` (at most 12): files cited by themselves first, then the images of a cited folder. A `REUSED` step brings its original's. When the landed attempt has none, those of the nearest earlier attempt that passed with the same `candidatePatchDigest` are used, never those of a different change.
 
 ### 6.5 Staged Execution & Strict Evidence Reuse
 

@@ -24,6 +24,7 @@ import {
   ownerActionsFor,
   verificationOf,
 } from './landing-candidate';
+import { landedPicturesOf } from './landing-evidence-pictures';
 import { PULL_REQUEST_VIEW_SELECT, pullRequestViewOf } from './pull-request-landing';
 
 export interface LandingCandidateHydrationRow {
@@ -291,6 +292,8 @@ export async function hydrateLandingCandidateDtos(
         })
       : Promise.resolve([]),
   ]);
+  const landed = candidates.filter((c) => c.state === 'LANDED');
+  const pictures = await landedPicturesOf(prisma, ownerId, landed, steps);
   const taskTitleById = new Map(landedTasks.map((task) => [task.id, task.title]));
 
   const planByCandidate = new Map(plans.map((p) => [p.candidateId, p]));
@@ -468,7 +471,10 @@ export async function hydrateLandingCandidateDtos(
       upstreamRef: c.upstreamRef,
       sourceTaskIds: c.sourceTaskIds,
       ...(c.state === 'LANDED'
-        ? { sourceTaskTitles: c.sourceTaskIds.flatMap((id) => taskTitleById.get(id) ?? []) }
+        ? {
+            sourceTaskTitles: c.sourceTaskIds.flatMap((id) => taskTitleById.get(id) ?? []),
+            evidencePictures: pictures.get(c.id) ?? [],
+          }
         : {}),
       sourceCommits: Array.isArray(c.sourceCommits)
         ? (c.sourceCommits as unknown as ProjectLandingCandidateDto['sourceCommits'])

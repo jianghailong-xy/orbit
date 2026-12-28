@@ -54,6 +54,7 @@ import { freshRunningBgJobs } from './background-job-activity';
 import {
   bgJobsStalled,
   movingBgJobs,
+  SANDBOX_ON_ITS_WAY_STATES,
   SESSION_EXECUTING_EXCEPT_BG_JOB_WHERE,
   SESSION_RUNNING_BG_JOB_WHERE,
 } from '../common/session-working';
@@ -462,7 +463,7 @@ import {
 } from './session-recovery';
 import { isClaudeRegionError } from '../runners/runner-region';
 import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
-import { sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
+import { SANDBOX_NOT_AT_REST, sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
 import {
   MANAGED_RUNNER_DEMAND,
   demandAnswer,
@@ -631,8 +632,9 @@ type ListOverlay = {
  *   `conversation_turn` (the turn in flight, on a PENDING or RUNNING row), `task` (the title and the
  *   project of the task, context task and root's tasks a row names), `project` and `coordinator_wake`
  *   (the project a row's membership resolves to, and its title and status), `workspace` (the name,
- *   model and effort a row shows; its clone and disk columns gate only a queued row) and `watch`
- *   (whether a row waits on one);
+ *   model and effort a row shows; its clone and disk columns gate only a queued row), `watch`
+ *   (whether a row waits on one) and `managed_sandbox` (whether its sandboxes all wait for room, and
+ *   whether one has not started yet);
  * - not read by the row query of a conversation at all, only by `listOverlay`, which such a read
  *   reads for every row and compares row by row.
  *
@@ -640,7 +642,7 @@ type ListOverlay = {
  * — sends the read to a whole build, which is what every read did before.
  */
 const OPEN_LIST_ROW_SOURCES: ReadonlySet<string> = new Set([
-  'session', 'conversation_turn', 'task', 'project', 'coordinator_wake', 'workspace', 'watch',
+  'session', 'conversation_turn', 'task', 'project', 'coordinator_wake', 'workspace', 'watch', 'managed_sandbox',
 ]);
 const OPEN_LIST_OVERLAY_SOURCES: ReadonlySet<string> = new Set([
   'approval', 'session_request', 'owner_decision',
@@ -651,7 +653,7 @@ const OPEN_LIST_OVERLAY_SOURCES: ReadonlySet<string> = new Set([
   // project_open_item (OPEN owner items), promotion and integration_job (an item's owed state), codebase
   // (a merge approval's main branch) and merge_receipt (a LANDING_UNOBSERVED item, via taskLandingSql).
   // None of them leaves the hint token (docs/list-freshness-scope-hints.md §5.4, D1 withdrawn).
-  'promotion', 'integration_job', 'project_open_item', 'merge_receipt', 'codebase',
+  'promotion', 'integration_job', 'project_open_item', 'merge_receipt', 'codebase', 'landing_candidate',
 ]);
 
 /** Whether every source that moved between two reads of the counters is one a `since=` read finds row by row. */
@@ -5026,6 +5028,7 @@ export class SessionsService {
       watching: string[] | null;
       shared: string[] | null;
       guests: string[] | null;
+      sandboxes: Array<[string, boolean, boolean]> | null;
       questions: unknown;
     }>>(Prisma.sql`${Prisma.raw(PREPARED_STATEMENT)}
       SELECT
@@ -5046,6 +5049,15 @@ export class SessionsService {
             AND (sl.expires_at IS NULL OR sl.expires_at > now())) AS shared,
         (SELECT json_agg(DISTINCT sg.session_id)
            FROM session_guest sg WHERE sg.owner_id = ${o} AND sg.removed_at IS NULL) AS guests,
+        -- Each session's sandboxes as its row reads them: all of them waiting for room
+        -- (sandboxQueuedSessions), and one that has not started yet (SANDBOX_ON_ITS_WAY).
+        (SELECT json_agg(json_build_array(b.runs_for_session_id, b.queued, b.coming))
+           FROM (SELECT ms.runs_for_session_id, bool_and(ms.state = 'QUEUED') AS queued,
+                        bool_or(ms.state::text = ANY(${[...SANDBOX_ON_ITS_WAY_STATES]}::text[])) AS coming
+                   FROM managed_sandbox ms
+                  WHERE ms.account_id = ${o} AND ms.runs_for_session_id IS NOT NULL
+                    AND ms.state = ANY(${SANDBOX_NOT_AT_REST}::managed_sandbox_state[])
+                  GROUP BY ms.runs_for_session_id) b) AS sandboxes,
         -- What decides whether a pending question is held with its coordinator (questionHolds): the
         -- request, the recipient's row and the turn it was delivered in. Only an OPEN request can be
         -- held; one leaving OPEN is a session_request write, after which every overlay is read again.
@@ -5065,6 +5077,7 @@ export class SessionsService {
     const watching = new Set(account.watching ?? []);
     const shared = new Set(account.shared ?? []);
     const guests = new Set(account.guests ?? []);
+    const sandboxes = new Map((account.sandboxes ?? []).map(([session, queued, coming]) => [session, [queued, coming]]));
     // What each row's task badge reads: its created tasks carried now, still open, and their tallies. Other sessions'
     // and tasks' rows, which the row's own version cannot see.
     const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((row) => row.id));
@@ -5086,7 +5099,7 @@ export class SessionsService {
         // Every project a direct membership candidate of the row can name.
         project(row.taskProjectId), project(row.contextProjectId),
         project(coordinatorOf.get(row.id)), project(wakeOf.get(row.id)),
-        watching.has(row.id), shared.has(row.id), guests.has(row.id),
+        watching.has(row.id), shared.has(row.id), guests.has(row.id), sandboxes.get(row.id) ?? null,
         createdTasks.get(row.id) ?? null,
       ]);
       return {
