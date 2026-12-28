@@ -119,7 +119,7 @@ async function seedAccount(db: PrismaClient, tag: string, size: number) {
     const row = fixtureFacts<Prisma.SessionCreateManyInput & Pick<SessionFixture, 'status'>>({
       id: idOf(`${tag} session ${i}`), ownerId, creatorId: ownerId, title: `Listing session ${i}, a title of ordinary length`,
       prompt: 'p', dispatchOrigin: 'USER', workspaceId, status, assignedRunnerId: runnerId,
-      createdAt: placed, listedAt: placed, lastTurnAt: placed, updatedAt: placed,
+      createdAt: placed, listedAt: placed, lastTurnAt: placed, updatedAt: placed, startedAt: placed,
       lastAssistantText: 'Recap: '.padEnd(400, 'x'), lastUserText: 'Please '.padEnd(200, 'y'),
       // Every row names the same columns: one a createMany row leaves out is written NULL, not its default.
       folderId: null, pinnedAt: null, taskId: null, runningBgJobs: [], runningBgShells: [], runningBgJobActivity: {},
