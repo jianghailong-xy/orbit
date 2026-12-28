@@ -1,5 +1,5 @@
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
-import { Prisma, TaskStatus } from '@prisma/client';
+import { Prisma, ProjectStatus, TaskStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { INTEGRATION_CLAIM_STALE_MS, type IntegrationCheckBaselineRun, type IntegrationGithubCheck } from '@orbit/shared';
 import { RELEASE_WORK_SELECT, releaseFinishedTheWork } from '../common/session-release';
@@ -24,6 +24,8 @@ import { isCodeTask, projectBranchRef, startOnFirstIntegration } from './project
 import {
   appendIntegrationJobEvent,
   enqueuedText,
+  PROJECT_DONE_CAUSE,
+  stagingEndedReason,
   timedOutText,
   type EnqueueCause,
 } from './project-integration-event';
@@ -1096,7 +1098,8 @@ export function timedOutErrorCode(job: {
 /** Which door ended a timed-out attempt, for the timeline's `TIMED_OUT` fact (§2.9 LS2). The two
  *  the job row cannot tell apart from an ordinary J-T9 end are the candidate's recheck gate and
  *  M-T13's retirement, which today write the same `error_detail` as the retry door. */
-export type TimeoutEndCause = 'RETRY' | 'RECHECK' | 'M13' | 'STOP' | 'SUPERSEDE' | 'TASK_REOPEN' | 'SKIP_CHECK';
+export type TimeoutEndCause = 'RETRY' | 'RECHECK' | 'M13' | 'STOP' | 'SUPERSEDE' | 'TASK_REOPEN' | 'SKIP_CHECK'
+  | typeof PROJECT_DONE_CAUSE;
 
 export async function endTimedOutLanding(
   tx: Prisma.TransactionClient,
@@ -2135,9 +2138,11 @@ export type EnqueueOutcome =
        * WORK_ELSEWHERE — the same empty branch, but a session holds work of its own (a branch past its
        *   base, or a checkout left dirty): `LANDING_UNOBSERVED` (WORK_ELSEWHERE) was opened instead of
        *   a route (§10.5 O-L7).
+       * PROJECT_DONE — the project is DONE and stages under a sealed policy, so nothing is staged
+       *   until it is reopened (`settled-project-staging.ts`).
        */
       reason: 'NOT_A_CODE_TASK' | 'ALREADY_QUEUED' | 'INTEGRATION_REPOSITORY_UNKNOWN' | 'AGENT_PUSH'
-        | 'WORK_MOVING' | 'NOTHING_TO_LAND' | 'WORK_ELSEWHERE';
+        | 'WORK_MOVING' | 'NOTHING_TO_LAND' | 'WORK_ELSEWHERE' | 'PROJECT_DONE';
       projectId: string | null;
     };
 
@@ -2365,7 +2370,11 @@ async function queueForDoneTask(
     // The explicit reopen was already answered by an existing generation; do not let its marker
     // leak into a later, unrelated DONE.
     if (!stopped) await tx.taskReopenIntent.deleteMany({ where: { taskId } });
-    return { enqueued: false, reason: 'ALREADY_QUEUED', projectId };
+    return {
+      enqueued: false,
+      reason: sealedPolicy && await projectIsDone(tx, projectId) ? 'PROJECT_DONE' : 'ALREADY_QUEUED',
+      projectId,
+    };
   }
 
   // A task_reopen followed by DONE is a new landing generation, not a retry of the failed row.
@@ -2820,10 +2829,19 @@ async function resolveStageTaskTargetRef(
   return taskHoldingRef(input.taskId);
 }
 
+async function projectIsDone(tx: Prisma.TransactionClient, projectId: string): Promise<boolean> {
+  const project = await tx.project.findUnique({ where: { id: projectId }, select: { status: true } });
+  return project?.status === ProjectStatus.DONE;
+}
+
 /**
  * Insert one check-free `STAGE_TASK` job for an Agent-First project (agent-first-landing.md §5.1,
  * D4), scheduled on the task session's runner so `delivered_sha` stages in ~2 seconds with zero
  * project checks.
+ *
+ * A DONE project queues none, whichever door asked: null, like every other "nothing queued". The generation is still
+ * recorded, already ended by the project's DONE, so its timeline says why nothing runs and a reopen knows the task
+ * is owed one (`settled-project-staging.ts`).
  */
 async function queueStageTask(
   tx: Prisma.TransactionClient,
@@ -2864,11 +2882,16 @@ async function queueStageTask(
   });
   if (alreadyOwed) return null;
 
-  const targetRef = input.targetRef ?? await resolveStageTaskTargetRef(tx, {
+  // The lock the insert's foreign key takes anyway, taken before the status is read: the end of a DONE project's
+  // staging holds the same row FOR UPDATE, so it either sees this job or this reads the DONE.
+  await tx.$queryRaw(Prisma.sql`
+    SELECT "id" FROM "project_codebase" WHERE "id" = ${input.codebase.id}::uuid FOR KEY SHARE`);
+  const projectDone = await projectIsDone(tx, input.projectId);
+  const targetRef = input.targetRef ?? (projectDone ? input.codebase.integrationRef : await resolveStageTaskTargetRef(tx, {
     projectId: input.projectId,
     taskId: input.taskId,
     codebase: input.codebase,
-  });
+  }));
   const delivered = await tx.task.findFirst({
     where: { id: input.taskId, ownerId: input.ownerId },
     select: DELIVERED_WORK_COLUMNS,
@@ -2883,6 +2906,7 @@ async function queueStageTask(
   });
   const runnerId = await jobRunnerId(tx, input.session.id);
   const jobId = randomUUID();
+  const now = new Date();
   const created = await tx.projectIntegrationJob.createManyAndReturn({
     data: [{
       id: jobId,
@@ -2890,6 +2914,7 @@ async function queueStageTask(
       ownerId: input.ownerId,
       codebaseId: input.codebase.id,
       kind: 'STAGE_TASK' satisfies IntegrationJobKind,
+      ...(projectDone ? { state: 'CANCELLED', cancelRequestedAt: now, finishedAt: now } : {}),
       generation,
       taskId: input.taskId,
       landingId: landing.id,
@@ -2921,6 +2946,26 @@ async function queueStageTask(
   });
   if (!created[0]?.id) {
     await discardOpenedLanding(tx, landing);
+    return null;
+  }
+  if (projectDone) {
+    const [work] = await tx.$queryRaw<Array<{ landing: string }>>(Prisma.sql`
+      SELECT (${Prisma.raw(taskLandingSql('t'))}) AS "landing" FROM "task" t WHERE t."id" = ${input.taskId}::uuid`);
+    await appendIntegrationJobEvent(tx, {
+      jobId: created[0].id,
+      key: 'cancelled',
+      kind: 'CANCELLED',
+      claim: 0,
+      actor: { type: 'PLATFORM' },
+      reason: stagingEndedReason({
+        mainBranch: shortBranchName(input.codebase.upstreamRef),
+        sourceRef: `refs/heads/${input.session.branch}`,
+        onMain: work?.landing === 'ON_UPSTREAM',
+      }),
+      data: { cause: PROJECT_DONE_CAUSE, state: 'CANCELLED' },
+      text: 'Not staged · the project is done',
+      at: now,
+    });
     return null;
   }
   const cause = input.cause ?? 'DONE';

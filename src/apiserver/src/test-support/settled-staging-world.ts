@@ -10,6 +10,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { criteriaFromDefinitions } from '../projects/project-acceptance';
 import { ProjectAcceptanceService } from '../projects/project-acceptance.service';
+import { IN_FLIGHT_JOB_STATES_SQL } from '../projects/in-flight-job-states';
 import { enqueueForDoneTask, INTEGRATION_JOB_CLAIM } from '../projects/project-integration-job';
 import { configureProjectIntegration } from '../projects/project-integration-line';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
@@ -106,10 +107,7 @@ export async function stagingWorld(stack: StagingStack, label: string): Promise<
     dispatchOrigin: SessionDispatchOrigin.USER, numTurns: 1, startedAt: new Date(),
     runtimeSessionId: `runtime-${coordinatorSessionId}`,
   } });
-  await db.project.create({ data: {
-    id: projectId, ownerId, title: `${label} project`, coordinatorWorkspaceId: workspaceId, coordinatorSessionId,
-  } });
-  await db.projectRuntime.upsert({ where: { projectId }, create: { projectId }, update: {} });
+  await seedProject(db, { id: projectId, ownerId, title: `${label} project`, coordinatorWorkspaceId: workspaceId, coordinatorSessionId });
   await db.$transaction((tx) => configureProjectIntegration(tx, { ownerId, projectId, settings: { line: 'PROJECT_BRANCH' } }));
   const [criterion] = criteriaFromDefinitions((await stack.projects.update(ownerId, projectId, {
     acceptanceCriteriaItems: [{ text: 'The change is delivered', verificationMethod: 'HUMAN' }],
@@ -117,7 +115,7 @@ export async function stagingWorld(stack: StagingStack, label: string): Promise<
   assert.ok(criterion);
   const w = { ownerId, runnerId, workspaceId, projectId, coordinatorSessionId, digest: '' };
   const served = await codeTask(stack, w, `${label} served`, criterion.key);
-  await db.task.update({ where: { id: served.taskId }, data: { status: 'DONE' } });
+  await writeTaskDone(db, served.taskId, {});
   w.digest = (await stack.acceptance.standardSetConfirmation(ownerId, projectId)).currentVersion.digest;
   await stack.acceptance.confirmStandardSet(ownerId, projectId, { criteriaDigest: w.digest });
   // Landed after the confirmation, and with no router behind the receipt: each spec takes the last step itself.
@@ -129,6 +127,11 @@ export async function stagingWorld(stack: StagingStack, label: string): Promise<
   } });
   assert.equal(await projectStatus(stack, w), 'OPEN', 'CONTROL: nothing has projected the project yet');
   return w;
+}
+
+async function seedProject(db: PrismaClient, data: Prisma.ProjectUncheckedCreateInput & { id: string }): Promise<void> {
+  await db.project.create({ data });
+  await db.projectRuntime.upsert({ where: { projectId: data.id }, create: { projectId: data.id }, update: {} });
 }
 
 export async function projectStatus(stack: StagingStack, w: StagingWorld): Promise<string> {
@@ -161,13 +164,17 @@ export async function codeTask(stack: StagingStack, w: StagingWorld, title: stri
   return { taskId: task.id, sessionId, branch };
 }
 
+function writeTaskDone(tx: Prisma.TransactionClient, taskId: string, delivered: Prisma.TaskUncheckedUpdateInput) {
+  return tx.task.update({ where: { id: taskId }, data: { status: 'DONE', ...delivered } });
+}
+
 /** The task written DONE with its delivered commit, and its staging queued in the same transaction (J-T1a). */
 export async function finishTask(stack: StagingStack, w: StagingWorld, task: StagedTask) {
   return stack.db.$transaction(async (tx) => {
-    await tx.task.update({ where: { id: task.taskId }, data: {
-      status: 'DONE', deliveredSha: nextSha(), deliveredBaseSha: 'b'.repeat(40), deliveredBranch: task.branch,
+    await writeTaskDone(tx, task.taskId, {
+      deliveredSha: nextSha(), deliveredBaseSha: 'b'.repeat(40), deliveredBranch: task.branch,
       deliveredSessionId: task.sessionId, deliveredAt: new Date(),
-    } });
+    });
     return enqueueForDoneTask(tx, w.ownerId, task.taskId);
   });
 }
@@ -232,6 +239,6 @@ export function syncItems(stack: StagingStack, projectId: string) {
 export function heldSlots(stack: StagingStack, w: StagingWorld) {
   return stack.db.$queryRaw<Array<{ id: string; kind: string; state: string }>>(Prisma.sql`
     SELECT "id", "kind", "state" FROM "project_integration_job"
-     WHERE "project_id" = ${w.projectId}::uuid AND "state" IN ('QUEUED', 'RUNNING')
+     WHERE "project_id" = ${w.projectId}::uuid AND "state" IN ${IN_FLIGHT_JOB_STATES_SQL}
        AND "kind" <> 'OBSERVE_LANDING' ORDER BY "created_at"`);
 }

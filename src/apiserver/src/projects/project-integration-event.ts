@@ -426,6 +426,17 @@ export function cancelledText(beforeItRan: boolean): string {
     : 'Stopped · cancelled when the answer came back';
 }
 
+/** The `cause` on a staging job's timeline when its project's DONE ended it (`settled-project-staging.ts`). */
+export const PROJECT_DONE_CAUSE = 'PROJECT_DONE';
+
+/** Why the project's end ended a staging job, and whether the work it carried is known to be on main. */
+export function stagingEndedReason(input: { mainBranch: string; sourceRef: string; onMain: boolean }): string {
+  return 'The project is done, so its finished work is no longer staged. ' + (input.onMain
+    ? `This task's work is on ${input.mainBranch}.`
+    : `Orbit has no record that this task's work reached ${input.mainBranch}: it stays on `
+      + `${branchNameOf(input.sourceRef)}, and reopening the project stages it again.`);
+}
+
 export function abandonedText(by: 'OWNER' | 'COORDINATOR', reason: string | null): string {
   const who = by === 'OWNER' ? 'the owner' : 'the coordinator';
   return reason ? `Abandoned by ${who} · ${reason}` : `Abandoned by ${who}`;
