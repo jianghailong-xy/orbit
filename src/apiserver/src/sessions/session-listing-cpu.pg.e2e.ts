@@ -25,14 +25,13 @@ import { Worker } from 'node:worker_threads';
 import { Module } from '@nestjs/common';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { type Prisma, PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 import { uuidToBase62 } from '@orbit/shared';
 import { Client } from 'pg';
 
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PublicIdInterceptor } from '../common/public-id.interceptor';
-import { PG_ADAPTER_OPTIONS } from '../prisma/prisma-client';
+import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { readOwnerDecisionSignals } from '../projects/owner-decision-signal';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
@@ -83,6 +82,11 @@ parentPort.on('message', async (reads) => parentPort.postMessage(await Promise.a
 `;
 interface Answer { status: number; bytes: number; digest: string; next: string | null }
 
+/** A project of its own function: the census of what writes a project's status reads one function at a time. */
+async function seedProject(db: PrismaClient, data: { id: string; ownerId: string; title: string }) {
+  await db.project.create({ data });
+}
+
 async function seed(db: PrismaClient, size: number) {
   const tag = `listing-cpu-${size}`;
   const ownerId = idOf(`${tag} owner`);
@@ -124,7 +128,7 @@ async function seed(db: PrismaClient, size: number) {
   const coordinated: Array<{ id: string; coordinatorSessionId: string }> = [];
   for (let p = 0; p < PROJECTS; p += 1) {
     const projectId = idOf(`${tag} project ${p}`);
-    await db.project.create({ data: { id: projectId, ownerId, title: `Listing project ${p}` } });
+    await seedProject(db, { id: projectId, ownerId, title: `Listing project ${p}` });
     coordinated.push({ id: projectId, coordinatorSessionId: session({ folderId: p < 2 ? folders[p] : null, pinnedAt: p === 0 ? at : null }) });
     const tasks = Array.from({ length: MEMBERS }, (_, m) => ({
       id: idOf(`${tag} task ${p} ${m}`), ownerId, creatorType: 'USER' as const, creatorId: ownerId, title: `listing task ${p} ${m}`,
@@ -144,7 +148,9 @@ async function seed(db: PrismaClient, size: number) {
   }
   for (let i = 0; i < 200; i += 1) session({ workspaceId: other });
   await db.session.createMany({ data: rows });
-  for (const { id, coordinatorSessionId } of coordinated) await db.project.update({ where: { id }, data: { coordinatorSessionId } });
+  for (const { id, coordinatorSessionId } of coordinated) {
+    await db.$executeRaw`UPDATE project SET coordinator_session_id = ${coordinatorSessionId}::uuid WHERE id = ${id}::uuid`;
+  }
   // Two questions waiting on the owner in ordinary sessions, one of them filed in a folder.
   const plain = rows.slice(PROJECTS * (MEMBERS + 1), size);
   const asking = [plain.find((r) => r.folderId)!, plain.find((r) => !r.folderId)!];
@@ -200,7 +206,7 @@ async function measure() {
   const sql = new Client({ connectionString: URL });
   await sql.connect();
   await verifyCoordinatorPgIdentity(sql);
-  const db = new PrismaClient({ adapter: new PrismaPg(URL!, PG_ADAPTER_OPTIONS) });
+  const db = prismaClientFor(URL!);
   const prisma = db as unknown as PrismaService;
   const realtime = new RealtimeService(prisma, { scheduleBadgeSync: () => undefined } as never);
 
