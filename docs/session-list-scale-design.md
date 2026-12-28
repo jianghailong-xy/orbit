@@ -98,6 +98,11 @@ GET /sessions/listing?workspaceId=<id>&view=open|completed[&folderId=<id>][&limi
   - **`session_guest`。** 邀请的人加入或被移除：行上的访客图标晚变。
 
   只有它们变了时，不带 ETag 的读最多晚 5 秒（共享结果的保留时间）；带 ETag 的读一直得到 304，直到版本因为别的事动了，包括在线 runner 的一次心跳（约 30 秒一次）；没有 runner 在线时可以远不止 5 秒。拿到旧结果的读者同时拿到这个版本的 ETag，所以它也属于后一种。平的 Open 列表同样如此。
+- **带 `scopes` 的提示流**：平的 Open 列表用 `since=` 读，提示流（`realtime/open-list-hints.ts`）只点名动了的 workspace。一行的内容来自另一个 workspace 的会话时，客户端只要去读，`since=` 读就能读对，但它要先被告知。
+  - **证据卡随派发会话进出回收站。** 会告知：派发会话在回收站里时，它和任务的 run 是一对（规则 6），派发会话每次移入或移出都点名 run 所在的 workspace。run 已释放时没有这一对，不告知。
+  - **`runningOverLimit` 和 `slotWait` 的数字。** 它们数的是同一台 runner 上的其他会话。那个会话在另一个 workspace 时，它开始或结束只点名它自己的 workspace，不告知这一行所在的 workspace（除非那里正好有 PENDING 行，规则 4）。后台作业或 SubAgent 占的 slot 变了时，最多 15 秒后有一次不带 `scopes` 的提示。
+
+  不告知的两种，这一行会晚变，直到下一次点名它的 workspace 或不带 `scopes` 的提示；行自己的下一次写（比如 turn 往前走、拿到 slot）就会点名。没有为它们给每秒一次的语句加规则：这样的行很少，状态也短。不要 `scopes` 的流每次都会被告知。
 
 主线程 CPU（2026-12-28，`session-listing-cpu.pg.e2e.ts`，本地库、造的数据；同一棵树，改前只把 owner 决定的三个 reader 换回 9a5a9e0b56 的版本，两边用同一份 benchmark 和确定性数据交替跑，除特别注明单次对照的表外，各 20 轮取中位数，再取三次的中位数）。机器当时很忙，绝对值偏高，看比例和语句条数。
 

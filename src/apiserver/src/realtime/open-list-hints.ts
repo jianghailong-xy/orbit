@@ -88,7 +88,9 @@ const listed = (alias: string): Prisma.Sql => {
  *   other sessions on its runner, which a `since=` read rebuilds on every read. Those are read again
  *   whenever the account's `session` keys moved. A row rooted in a LANDING session, which that read
  *   rebuilds too, is not one of them: the landing's own writes move no counter (open_list_bump_session
- *   counts CONVERSATION rows only) and its progress writes account-wide sources, which name no workspace;
+ *   counts CONVERSATION rows only) and its progress writes account-wide sources, which name no workspace. Nor is
+ *   one showing runningOverLimit or slotWait, which counts them too: not told of a session in another workspace
+ *   (docs/session-list-scale-design.md §3.4);
  * - when a session running a task moved, for the workspace of the session that created the task (rule 5):
  *   that row counts its created tasks that are running and queued (`readCreatedTasksActive`). The pairs are
  *   the runs that carry a task now and those that did at the previous tick, so the write that ends a run's
