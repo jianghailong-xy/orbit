@@ -42,7 +42,7 @@ const MIGRATION = path.resolve(__dirname, '../../prisma/migrations/2473_open_lis
 
 BigInt.prototype.toJSON = function () { return this.toString(); };
 
-interface Harness { app: INestApplication; base: string; sql: Client; db: PrismaClient; bearers: Map<string, string> }
+interface Harness { app: INestApplication; base: string; sql: Client; db: PrismaClient; bearers: Map<string, string>; /** List rows built so far. */ built: () => number }
 let harness: Promise<Harness> | undefined;
 
 function boot(): Promise<Harness> {
@@ -56,6 +56,14 @@ function boot(): Promise<Harness> {
     const bearers = new Map<string, string>();
     const sessions = new SessionsService(prisma, {} as never,
       new RealtimeService(prisma, { scheduleBadgeSync: () => undefined } as never));
+    let built = 0;
+    const builder = sessions as unknown as { listRows: (...args: unknown[]) => Promise<unknown[]> };
+    const listRows = builder.listRows.bind(sessions);
+    builder.listRows = async (...args) => {
+      const rows = await listRows(...args);
+      built += rows.length;
+      return rows;
+    };
 
     @Module({
       controllers: [SessionsController],
@@ -86,7 +94,7 @@ function boot(): Promise<Harness> {
     app.setGlobalPrefix('api');
     app.useGlobalInterceptors(new PublicIdInterceptor());
     await app.listen(0, '127.0.0.1');
-    return { app, base: await app.getUrl(), sql, db, bearers };
+    return { app, base: await app.getUrl(), sql, db, bearers, built: () => built };
   })();
   return harness;
 }
@@ -212,8 +220,11 @@ async function reaches(s: Seeded, label: string, table: string, sessionId: strin
   const list = await s.get(PLAIN, plain.etag);
   assert.equal(list.status, 200, `${label}: the Open list answered 304 over a changed row`);
   assert.deepEqual(pick(shown(list.body, sessionId, label), now), now, `${label}: the row in the Open list`);
+  // A whole build answers with a delta too, so it is the rows built that show the read found the one that moved.
+  const built = s.h.built();
   const delta = (await s.get(`${PLAIN}&since=${encodeURIComponent(cursor)}`)).body as { full: boolean; upserts: Row[]; removedIds: string[] };
   assert.equal(delta.full, false, `${label}: the since= read was a whole list`);
+  assert.equal(s.h.built() - built, 1, `${label}: the rows the since= read built`);
   assert.deepEqual(delta.upserts.map((row) => row.id), [uuidToBase62(sessionId)], `${label}: the rows the since= read sent`);
   assert.deepEqual(pick(shown(delta.upserts, sessionId, label), now), now, `${label}: the row in the since= read`);
   const next = await s.get(listing(s), page.etag);
