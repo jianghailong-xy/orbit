@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { t as zh } from './i18n/generated/zh-Hans.js';
 import { sessionFailureReason, SESSION_FAILURE_CLASSES } from './sessionFailureReason';
 import {
   CODEX_STARTUP_FAILURES,
@@ -48,6 +49,26 @@ describe('sessionFailureCopy: the golden table', () => {
     for (const reason of [null, undefined, { class: null }, { class: 'SOMETHING_NEWER' }, { class: 'toString' }]) {
       expect(sessionFailureMark(reason)).toBeNull();
     }
+  });
+});
+
+describe('localized generic failure bodies', () => {
+  it.each([
+    ['Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.', 'failureOpenCodeFreeLimit'],
+    ['AI_APICallError: Free usage limit reached', 'failureFreeLimit'],
+    ['Model beam-free has been deprecated.', 'failureModelDeprecated'],
+    ['Upstream request failed: Model is unavailable.', 'failureModelUnavailable'],
+    ['Unexpected server error. Check server logs for details.', 'failureUnexpectedServer'],
+  ] as const)('%s', (error, key) => {
+    const input = { reason: null, error: `\n${error}\ntrace`, retrying: '5s' };
+    expect(sessionFailureCard(input, zh).body).toBe(
+      `${zh(`sessions.${key}`)} ${zh('sessions.failureTryingAgain', { retrying: '5s' })}`,
+    );
+  });
+
+  it('keeps unrelated diagnostics verbatim even if they mention a limit', () => {
+    const error = 'Test failed: expected Free usage limit reached';
+    expect(sessionFailureCard({ reason: null, error }, zh).body).toBe(error);
   });
 });
 

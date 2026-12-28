@@ -1067,6 +1067,23 @@
       "alert": "This run failed"
     },
     {
+      "name": "OpenCode free usage limit with provider guidance",
+      "input": {
+        "reason": null,
+        "error": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."
+      },
+      "card": {
+        "title": "This run failed",
+        "body": "Free usage limit reached. Connect a provider, subscribe to OpenCode Go, or switch models to continue.",
+        "tone": "red",
+        "actions": [
+          "TRY_AGAIN",
+          "CHAT_ABOUT_THIS"
+        ]
+      },
+      "alert": "This run failed"
+    },
+    {
       "name": "an older server: no reason",
       "input": {
         "reason": null,

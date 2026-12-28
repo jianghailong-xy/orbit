@@ -6280,6 +6280,11 @@ export interface MessageParams {
   "sessions.failureTaskCheckBodyDefault": undefined;
   "sessions.failurePolicyGateTitle": undefined;
   "sessions.failurePolicyGateBody": { branch: string };
+  "sessions.failureOpenCodeFreeLimit": undefined;
+  "sessions.failureFreeLimit": undefined;
+  "sessions.failureModelDeprecated": undefined;
+  "sessions.failureModelUnavailable": undefined;
+  "sessions.failureUnexpectedServer": undefined;
   "sessions.failureGenericTitle": undefined;
   "sessions.failureGenericNoReason": undefined;
   "sessions.failureAlertPrefix": { title: string };
