@@ -447,7 +447,7 @@ test('the Open-list counters are taken without waiting, as their compatibility a
     assert.match(bump, /nextval\('open_list_epoch_shard_seq'\)/, `${taker} keys a new counter row some other way`);
     assert.doesNotMatch(bump, /ON CONFLICT/i, 'an insert that can conflict waits for the transaction holding the key');
   }
-  for (const fn of ['open_list_bump_owner', 'open_list_bump_via_project', 'open_list_bump_via_session', 'open_list_bump_session', 'open_list_bump_watch']) {
+  for (const fn of ['open_list_bump_owner', 'open_list_bump_via_project', 'open_list_bump_via_session', 'open_list_bump_session', 'open_list_bump_watch', 'open_list_bump_landing_candidate', 'open_list_bump_sandbox']) {
     const body = lastFunctionBody(fn);
     assert.match(body, /PERFORM open_list_bump(_keys)?\(/, `${fn} no longer bumps through open_list_bump or open_list_bump_keys`);
     assert.doesNotMatch(body, /open_list_epoch/, `${fn} writes open_list_epoch itself`);

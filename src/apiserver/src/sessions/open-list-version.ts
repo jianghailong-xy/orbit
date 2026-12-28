@@ -24,8 +24,9 @@ import { RUNNER_OFFLINE_AFTER_MS, runnerIsOnline, runnerPresenceSql } from '../r
  * behind the open transaction holding it, and two writers taking two counters in opposite orders
  * deadlocked.
  *
- * The sources are every table `listRows` and the readers it calls reach (owner decisions,
- * request peers, confirmations under review, project membership, the queued-gate lateral). The
+ * The sources are every table `listRows` and the readers it calls reach (owner decisions, landing
+ * candidates and sandboxes included, request peers, confirmations under review, project membership,
+ * the queued-gate lateral). The
  * probe reads their counters, not their rows: hashing the rows of an account with a hundred
  * thousand tasks and eight thousand sessions was most of the database's read time on every poll.
  * Anyone adding a source to the list row must add it here and give its table triggers

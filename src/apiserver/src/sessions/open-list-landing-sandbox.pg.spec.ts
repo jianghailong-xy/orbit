@@ -169,17 +169,26 @@ function shown(answer: unknown, sessionId: string, label: string): Shown {
   return { pendingApprovals: row.pendingApprovals, items: row.ownerItems.map((item) => item.title), waitingOn: row.waitingOn, sandboxQueued: row.sandboxQueued };
 }
 
+/** How many rows this connection's transaction wrote to each table. PostgreSQL adds the counts of the transactions
+ *  before it that it has not reported yet, so a reader compares two of these. */
+async function rowsWritten(sql: Client): Promise<Map<string, string>> {
+  const { rows } = await sql.query<{ relname: string; n: string }>(
+    'SELECT relname, (n_tup_ins + n_tup_upd + n_tup_del)::text AS n FROM pg_stat_xact_user_tables');
+  return new Map(rows.map((row) => [row.relname, row.n]));
+}
+const grew = (before: Map<string, string>, now: Map<string, string>) =>
+  [...now].filter(([table, n]) => (before.get(table) ?? '0') !== n).map(([table]) => table).sort();
+
 /** Runs `statement` alone in a transaction, and returns the tables it wrote besides the counters. */
 async function writtenBy(s: Seeded, statement: string): Promise<string[]> {
   await s.sql.query('BEGIN');
   try {
+    const before = await rowsWritten(s.sql);
     const { rowCount } = await s.sql.query(statement);
     assert.equal(rowCount, 1, `wrote ${rowCount} rows: ${statement}`);
-    const { rows } = await s.sql.query<{ relname: string }>(`
-      SELECT relname FROM pg_stat_xact_user_tables
-       WHERE n_tup_ins + n_tup_upd + n_tup_del > 0 AND relname <> 'open_list_epoch' ORDER BY relname`);
+    const tables = grew(before, await rowsWritten(s.sql)).filter((table) => table !== 'open_list_epoch');
     await s.sql.query('COMMIT');
-    return rows.map((row) => row.relname);
+    return tables;
   } catch (error) {
     await s.sql.query('ROLLBACK');
     throw error;
@@ -271,23 +280,15 @@ test('a session\'s sandbox entering and leaving the queue moves the version and 
     { sandboxQueued: true, waitingOn: 'WAKE' }, { sandboxQueued: false, waitingOn: null });
 });
 
-test('a Policy Gate session\'s project follows the candidate that names it', { skip }, async () => {
-  const s = await seed();
-  const gate = await s.session('policy gate', { openedBy: 'POLICY_GATE' });
-  const id = randomUUID();
-  await s.sql.query(s.candidateSql(id, 'PLANNING'));
-  const { cursor } = (await s.get(`${PLAIN}&since=`)).body as { cursor: string };
-  assert.deepEqual(await writtenBy(s, `UPDATE project_landing_candidate SET policy_session_id = '${gate}' WHERE id = '${id}'`), ['project_landing_candidate']);
-  const delta = (await s.get(`${PLAIN}&since=${encodeURIComponent(cursor)}`)).body as { full: boolean; upserts: Row[] };
-  assert.deepEqual([delta.full, delta.upserts.map((row) => [row.id, row.projectId])], [false, [[uuidToBase62(gate), uuidToBase62(s.projectId)]]]);
-});
-
 test('writes of a landing candidate that no row shows leave the version alone', { skip }, async () => {
   const s = await seed();
   const id = randomUUID();
   const set = (what: string) => `UPDATE project_landing_candidate SET ${what} WHERE id = '${id}'`;
   await s.sql.query(s.candidateSql(id, 'PREPARING'));
   await stands(s, 'prepared', set(`state = 'PLANNING', candidate_commit_sha = repeat('c', 40), candidate_tree_sha = repeat('d', 40)`));
+  // A Policy Gate's own session is in no list the version answers for.
+  const gate = await s.session('policy gate', { openedBy: 'POLICY_GATE' });
+  await stands(s, 'its Policy Gate opened', set(`policy_session_id = '${gate}'`));
   await stands(s, 'verifying', set(`state = 'VERIFYING', plan_amend_count = 1, policy_retry_count = 1`));
   await stands(s, 'judging', set(`state = 'JUDGING', catch_up_attempt = 1, non_clean_catch_up_count = 1`));
   await stands(s, 'held by the coordinator', set(`state = 'AWAITING_OWNER', owner_review_holder = 'COORDINATOR', gate_verdict = 'NEEDS_OWNER'`));
@@ -379,7 +380,7 @@ test('the states the triggers tell apart are the ones the readers do', { skip },
 /** Everything of the schema but functions and triggers, as one text. */
 const SCHEMA = `
   SELECT md5(string_agg(line, E'\\n' ORDER BY line)) AS schema FROM (
-    SELECT c.relname || '/' || c.relkind || '/' || a.attname || '/' || format_type(a.atttypid, a.atttypmod) || a.attnotnull AS line
+    SELECT c.relname || '/' || c.relkind::text || '/' || a.attname || '/' || format_type(a.atttypid, a.atttypmod) || a.attnotnull AS line
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
     UNION ALL SELECT conrelid::regclass || '/' || conname || '/' || pg_get_constraintdef(oid) FROM pg_constraint
@@ -403,8 +404,9 @@ test('the migration only adds its triggers and functions, and writes no row', { 
     for (const { name, on } of triggers) await s.sql.query(`DROP TRIGGER ${name} ON ${on}`);
     for (const name of [...functions].reverse()) await s.sql.query(`DROP FUNCTION ${name}`);
     const [schema, objects] = [await read(SCHEMA), (await read(OBJECTS)).map((row) => row.name)];
+    const written = await rowsWritten(s.sql);
     await s.sql.query(migration);
-    assert.deepEqual(await read(`SELECT relname FROM pg_stat_xact_user_tables WHERE n_tup_ins + n_tup_upd + n_tup_del > 0`), [], 'rows written');
+    assert.deepEqual(grew(written, await rowsWritten(s.sql)), [], 'rows written');
     assert.deepEqual(await read(SCHEMA), schema, 'a table, column, constraint or enum changed');
     const added = (await read(OBJECTS)).map((row) => row.name).filter((name) => !objects.includes(name));
     assert.deepEqual(added.sort(), [...functions.map((name) => `function ${name}`), ...triggers.map(({ name }) => `trigger ${name}`)].sort());

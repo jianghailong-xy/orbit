@@ -416,13 +416,14 @@ test('every counter source has its table triggers', { skip }, async (t) => {
     const table = tbl.replace(/^public\./, '');
     // Migration 2277's two argument-less functions bump the workspace source: workspace's update trigger and
     // the triggers on a workspace's machine rows.
-    const source = /open_list_bump_(?:owner|via_project|via_session|watch)\('([^']+)'\)/.exec(def)?.[1]
+    const source = /open_list_bump_(?:owner|via_project|via_session|watch|landing_candidate|sandbox)\('([^']+)'\)/.exec(def)?.[1]
       ?? (/open_list_bump_workspace_(?:update|machine)\(\)/.test(def) ? 'workspace' : undefined);
     return `${table}:${source ?? (table === 'session' ? 'session' : '?')}`;
   }));
   const expected = new Set([
     'approval:approval',
     'conversation_turn:conversation_turn',
+    'managed_sandbox:managed_sandbox',
     'owner_request:owner_request',
     'project:project',
     'project_acceptance_criterion_definition:criterion_definition',
@@ -432,6 +433,7 @@ test('every counter source has its table triggers', { skip }, async (t) => {
     'project_criteria_decision:criteria_decision',
     'project_handoff_approval:handoff_approval',
     'project_integration_job:integration_job',
+    'project_landing_candidate:landing_candidate',
     'project_open_item:project_open_item',
     'project_promotion:promotion',
     'project_ratified_action_commit:ratified_commit',
